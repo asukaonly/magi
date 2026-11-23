@@ -33,14 +33,16 @@ def test_set_active_persona_updates_registry_and_live_prompt_state(tmp_path, mon
     persona_id = asyncio.run(repo.create(_SAMPLE_CONFIG, locale="en", slug="trace_persona"))
 
     state_calls: list[tuple[str, str]] = []
-    reload_calls: list[tuple[str, str]] = []
+    reload_calls: list[tuple[str, str, str | None]] = []
 
     def fake_set_current_personality(slug, *, config=None):
         state_calls.append((slug, config.name if config is not None else ""))
 
     class _FakeMemory:
-        async def reload_personality(self, slug, *, personality_config=None):
-            reload_calls.append((slug, personality_config.name if personality_config is not None else ""))
+        async def reload_personality(self, slug, *, personality_config=None, persona_id=None):
+            reload_calls.append(
+                (slug, personality_config.name if personality_config is not None else "", persona_id)
+            )
 
     class _FakeManager:
         async def ensure_agent(self, task_agent_type, agent_id):
@@ -67,7 +69,7 @@ def test_set_active_persona_updates_registry_and_live_prompt_state(tmp_path, mon
     assert response.json()["persona_id"] == persona_id
     assert asyncio.run(repo.get_active_id()) == persona_id
     assert state_calls == [("trace_persona", "Trace Persona")]
-    assert reload_calls == [("trace_persona", "Trace Persona")]
+    assert reload_calls == [("trace_persona", "Trace Persona", persona_id)]
 
 
 @pytest.mark.asyncio
@@ -97,8 +99,8 @@ async def test_concurrent_active_switches_finish_with_the_latest_persona(
         global_slugs.append(slug)
 
     class _FakeMemory:
-        async def reload_personality(self, slug, *, personality_config=None):
-            _ = personality_config
+        async def reload_personality(self, slug, *, personality_config=None, persona_id=None):
+            _ = (personality_config, persona_id)
             if slug == "first_persona":
                 first_reload_started.set()
                 await release_first_reload.wait()
@@ -179,8 +181,8 @@ def test_set_active_persona_rolls_back_when_live_reload_fails(tmp_path, monkeypa
         global_slugs.append(slug)
 
     class _FakeMemory:
-        async def reload_personality(self, slug, *, personality_config=None):
-            _ = personality_config
+        async def reload_personality(self, slug, *, personality_config=None, persona_id=None):
+            _ = (personality_config, persona_id)
             reload_slugs.append(slug)
             if slug == "target_persona":
                 raise RuntimeError("reload failed")
@@ -276,8 +278,8 @@ async def test_cancelled_active_switch_restores_previous_persona(tmp_path, monke
         global_slugs.append(slug)
 
     class _FakeMemory:
-        async def reload_personality(self, slug, *, personality_config=None):
-            _ = personality_config
+        async def reload_personality(self, slug, *, personality_config=None, persona_id=None):
+            _ = (personality_config, persona_id)
             if slug == "cancelled_target_persona":
                 reload_started.set()
                 await asyncio.Event().wait()
@@ -357,9 +359,9 @@ async def test_cancelled_active_switch_after_registry_write_restores_previous_pe
         cache_slugs.append(slug)
 
     class _FakeMemory:
-        async def reload_personality(self, slug, *, personality_config=None):
+        async def reload_personality(self, slug, *, personality_config=None, persona_id=None):
             nonlocal live_memory_slug
-            _ = personality_config
+            _ = (personality_config, persona_id)
             live_memory_slug = slug
 
     class _FakeManager:

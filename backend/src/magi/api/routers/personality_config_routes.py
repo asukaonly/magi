@@ -138,7 +138,11 @@ async def api_set_current_personality(request: Dict[str, str]):
             chat_agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
             memory = getattr(chat_agent, "memory", None)
             if memory:
-                await memory.reload_personality(name, personality_config=config)
+                await memory.reload_personality(
+                    name,
+                    personality_config=config,
+                    persona_id=record.persona_id,
+                )
         except Exception as exc:
             legacy.logger.warning("Failed to reload agent personality: %s", exc)
 

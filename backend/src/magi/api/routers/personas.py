@@ -150,6 +150,7 @@ async def _restore_previous_persona(
             await memory.reload_personality(
                 previous_record.slug,
                 personality_config=previous_record.config,
+                persona_id=previous_record.persona_id,
             )
         except Exception as exc:
             rollback_errors.append(f"live memory: {exc}")
@@ -245,6 +246,7 @@ async def set_active_persona(request: Request, payload: ActivePersonaRequest):
                 await memory.reload_personality(
                     record.slug,
                     personality_config=record.config,
+                    persona_id=record.persona_id,
                 )
         except asyncio.CancelledError:
             await _restore_previous_persona_safely(repo, previous_record, memory)

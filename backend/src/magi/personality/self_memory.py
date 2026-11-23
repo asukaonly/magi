@@ -94,14 +94,20 @@ class SelfMemory:
         self,
         new_personality_name: str = None,
         personality_config: Optional[PersonalityConfig] = None,
+        *,
+        persona_id: Optional[str] = None,
     ):
-        """Switch the active persona name and optionally swap in a preloaded config."""
+        """Switch the active persona identity and optionally swap in a preloaded config."""
         old_personality_name = self.personality_name
         old_personality_config = self._personality_config
+        old_persona_id = self.persona_id
 
         try:
             if new_personality_name:
                 self.personality_name = new_personality_name
+
+            if persona_id is not None:
+                self.persona_id = str(persona_id)
 
             # Use the explicitly passed config, or clear so _load_personality
             # re-resolves from cache / registry.
@@ -111,7 +117,22 @@ class SelfMemory:
         except Exception:
             self.personality_name = old_personality_name
             self._personality_config = old_personality_config
+            self.persona_id = old_persona_id
             raise
+
+        if persona_id is not None and self.persona_id != old_persona_id:
+            if self._emotion_engine is not None:
+                self._emotion_engine.persona_id = self.persona_id
+                self._emotion_engine._current_state = None
+                event_history = getattr(self._emotion_engine, "_event_history", None)
+                if isinstance(event_history, list):
+                    event_history.clear()
+            if self._growth_engine is not None:
+                self._growth_engine.persona_id = self.persona_id
+                relationship_cache = getattr(self._growth_engine, "_relationship_cache", None)
+                if isinstance(relationship_cache, dict):
+                    relationship_cache.clear()
+                self._growth_engine._milestone_cache = None
 
         if self.enable_evolution and self._growth_engine and self._personality_config:
             from .growth_memory import MilestoneType
@@ -125,7 +146,9 @@ class SelfMemory:
                 logger.warning("Failed to record personality switch milestone: %s", exc)
 
         name = self._personality_config.name if self._personality_config else "Unknown"
-        logger.info(f"Personality reloaded: {old_personality_name} -> {self.personality_name} ({name})")
+        logger.info(
+            f"Personality reloaded: {old_personality_name} -> {self.personality_name} ({name}, persona_id={self.persona_id})"
+        )
 
 
     async def get_core_personality(self) -> PersonalityConfig:
