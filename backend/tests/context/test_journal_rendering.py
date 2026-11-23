@@ -64,7 +64,7 @@ class TestPersonaJournalRendering:
         layers = renderer.render_prompt_layers(ctx)
         prompt = layers.working_context
 
-        assert "Persona Runtime Plan" in layers.system_prompt
+        assert "# Persona: Kai" in layers.system_prompt
         assert SYSTEM_PROMPT_CACHE_BOUNDARY in layers.system_prompt
         assert "Internal Reflections" not in layers.system_prompt
         if not entries:
@@ -75,6 +75,7 @@ class TestPersonaJournalRendering:
             assert entry["content"] in prompt
             assert entry["content"] not in layers.system_prompt
         assert prompt.index("Internal Reflections") < prompt.index("Memory Library")
+        assert prompt.index("Memory Library") < prompt.index("# Persona Turn Steer")
 
     def test_skips_entries_without_content(self):
         renderer = PromptContextRenderer()

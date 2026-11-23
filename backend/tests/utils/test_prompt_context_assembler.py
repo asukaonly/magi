@@ -81,14 +81,16 @@ class TestPromptContextAssembler(unittest.IsolatedAsyncioTestCase):
         layers = renderer.render_prompt_layers(assembled)
 
         i_definition = layers.system_prompt.find("# System Definition")
-        i_persona = layers.system_prompt.find("# Persona Runtime Plan")
+        i_persona = layers.system_prompt.find("# Persona:")
         i_tools = layers.system_prompt.find("# Tool Use Guidance")
         i_profile = layers.working_context.find("# Profile Memory")
+        i_steer = layers.working_context.find("# Persona Turn Steer")
 
         self.assertTrue(i_definition >= 0)
         self.assertTrue(i_persona > i_definition)
         self.assertTrue(i_tools > i_persona)
         self.assertTrue(i_profile >= 0)
+        self.assertTrue(i_steer > i_profile)
         self.assertIn("# Runtime World State", layers.runtime_world_state)
         self.assertNotIn("weather", layers.working_context)
         self.assertIn("* User Name: 哈基米", layers.working_context)

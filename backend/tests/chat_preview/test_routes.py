@@ -380,15 +380,16 @@ def test_post_preview_accepts_complete_persona_override() -> None:
     )
     # The complete override (not the seed loader) supplied the normal prompt.
     assert "# System Definition" in prompt
-    assert "# Persona Runtime Plan" in prompt
+    assert "# Persona: Aria" in prompt
     assert "# Persona Turn Steer" not in prompt
     assert "# Persona Turn Steer" in working_context
     assert "Aria" in prompt
     assert "a calm, curious companion" in prompt
     assert "short and warm" in prompt
     assert "Use short sentences and quick particles." in working_context
-    assert "[User: hello]" in working_context
-    assert "Keep ordinary chat concise. Expand whenever the question or task needs" in prompt
+    assert "[User: hello]" in prompt
+    assert "[User: hello]" not in working_context
+    assert "Keep ordinary chat concise, and expand whenever technical work, code, or explanation needs depth." in prompt
     assert "# Tool Use Guidance" not in working_context
     assert "Persona preview scene" not in working_context
     assert "seed prompt" not in working_context
@@ -465,7 +466,7 @@ async def test_locale_preset_reaches_normal_prompt_assembly(tmp_path, monkeypatc
         assert config.identity_core.identity_statement == identity
         package = await build_preview_prompt_package(persona_config=config, user_message="hi")
         assert identity in package.system_prompt and other not in package.system_prompt
-        assert "# Persona Runtime Plan" in package.system_prompt
+        assert "# Persona: Echo-01" in package.system_prompt
         assert "# Persona Turn Steer" not in package.system_prompt
         assert "# Persona Turn Steer" in package.working_context
         assert "# Memory Library" not in package.working_context

@@ -134,6 +134,7 @@ class PersonaTurnPlan:
     active_layer: str | None = None
     layer_modifiers: dict[str, Any] = field(default_factory=dict)
     dynamic_modulations: dict[str, Any] = field(default_factory=dict)
+    baseline_examples: list[str] = field(default_factory=list)
     selected_examples: list[str] = field(default_factory=list)
     recent_user_context_cue: str | None = None
 
@@ -512,8 +513,36 @@ class PersonaTurnPlanner:
             active_layer=active_layer,
             layer_modifiers=layer_modifiers,
             dynamic_modulations=dynamic_modulations,
+            baseline_examples=self._extract_baseline_examples(config),
             selected_examples=self._select_examples(register=register, user_message=user_message),
         )
+
+    @staticmethod
+    def _extract_baseline_examples(
+        config: PersonalityConfig,
+        *,
+        limit: int = 7,
+    ) -> list[str]:
+        """Return stable voice-anchor examples from the persona's everyday chat register.
+
+        These examples are independent of the current user turn so they can live
+        above the system prompt cache boundary and keep the persona's voice
+        anchored even on unseen topics.
+        """
+        if limit <= 0:
+            return []
+        chat_register = config.registers.get("chat") or config.registers.get("casual")
+        if chat_register is None or not chat_register.examples:
+            return []
+        anchors: list[str] = []
+        for example in chat_register.examples:
+            cue = re.match(r"\s*\[User:\s*(.*?)\]\s*\n", example, flags=re.DOTALL)
+            if cue is None or not example[cue.end():].strip():
+                continue
+            anchors.append(example.strip())
+            if len(anchors) >= limit:
+                break
+        return anchors
 
     def _select_register_candidates(
         self,
@@ -537,7 +566,7 @@ class PersonaTurnPlanner:
         elif self._contains_any(user_message, _PLAY_TERMS):
             candidates.extend(("casual", "chat"))
         else:
-            candidates.extend(("casual", "chat", "analysis"))
+            candidates.extend(("casual", "chat"))
         return self._available_registers(config, tuple(candidates), limit=3), False
 
     @staticmethod

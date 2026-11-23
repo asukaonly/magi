@@ -68,10 +68,10 @@ def test_static_and_dynamic_blocks_render_in_separate_layers() -> None:
     layers = PromptContextRenderer().render_prompt_layers(ctx)
 
     assert layers.system_prompt.index("# System Definition") < layers.system_prompt.index(
-        "# Persona Runtime Plan"
+        "# Persona: Seven"
     )
     assert layers.system_prompt.endswith(SYSTEM_PROMPT_CACHE_BOUNDARY)
-    assert layers.system_prompt.index("# Persona Runtime Plan") < layers.system_prompt.index(
+    assert layers.system_prompt.index("# Persona: Seven") < layers.system_prompt.index(
         "# Tool Use Guidance"
     )
     assert layers.system_prompt.index("# Tool Use Guidance") < layers.system_prompt.index(
@@ -190,23 +190,41 @@ def test_profile_memory_recent_emotion_uses_labels_without_scores() -> None:
 
 
 def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
-    # The persona DEFINITION (Identity Core + Baseline Voice) is stable across
-    # turns and stays in the cached head. The per-turn run input (register,
-    # modulation, examples) is recomputed every turn by PersonaTurnPlanner, so it
-    # must sit below the boundary or it invalidates the cached prefix each turn
-    # (root cause of cache read=0 on the chat path).
-    layers = PromptContextRenderer().render_prompt_layers(
-        _assembly_context(["alpha_tool"])
-    )
+    # The persona DEFINITION (Identity Core + Baseline Voice + cached baseline
+    # voice-anchor examples) is stable across turns and stays in the cached head.
+    # The per-turn run input (register, modulation, extra matched examples) is
+    # recomputed every turn by PersonaTurnPlanner, so it must sit below the
+    # boundary or it invalidates the cached prefix each turn.
+    ctx_a = _assembly_context(["alpha_tool"])
+    ctx_a.self_memory.persona_turn_plan.baseline_examples = ["[User: ping]\nSeven: pong"]
+    ctx_a.self_memory.persona_turn_plan.selected_examples = [
+        "[User: ping]\nSeven: pong",
+        "[User: hi]\nSeven: yo",
+    ]
+    ctx_b = _assembly_context(["alpha_tool"])
+    ctx_b.self_memory.persona_turn_plan.baseline_examples = ["[User: ping]\nSeven: pong"]
+    ctx_b.self_memory.persona_turn_plan.register = "chat"
+    ctx_b.self_memory.persona_turn_plan.register_behavior = "Keep it light."
+    ctx_b.self_memory.persona_turn_plan.dynamic_modulations = {"positive_mood": "looser"}
+    ctx_b.self_memory.persona_turn_plan.selected_examples = ["[User: bye]\nSeven: later"]
 
-    assert "## Identity Core" in layers.system_prompt
-    assert "## Baseline Voice" in layers.system_prompt
-    assert "## Expression Policy" not in layers.system_prompt
-    assert "## Dynamic Modulation" not in layers.system_prompt
-    assert "## Relevant Persona Examples" not in layers.system_prompt
-    assert "## Expression Policy" in layers.working_context
-    assert "## Dynamic Modulation" in layers.working_context
-    assert "## Relevant Persona Examples" in layers.working_context
+    layers_a = PromptContextRenderer().render_prompt_layers(ctx_a)
+    layers_b = PromptContextRenderer().render_prompt_layers(ctx_b)
+
+    assert layers_a.system_prompt == layers_b.system_prompt
+    assert "# Persona: Seven" in layers_a.system_prompt
+    assert "## Baseline Voice" in layers_a.system_prompt
+    assert "## Voice Reference" in layers_a.system_prompt
+    assert "[User: ping]" in layers_a.system_prompt
+    assert "# Persona Turn Steer" not in layers_a.system_prompt
+    assert "## Dynamic Modulation" not in layers_a.system_prompt
+    assert "## Relevant Persona Examples" not in layers_a.system_prompt
+    assert "# Persona Turn Steer" in layers_a.working_context
+    assert "## Dynamic Modulation" in layers_a.working_context
+    assert "## Relevant Persona Examples" in layers_a.working_context
+    assert "[User: hi]" in layers_a.working_context
+    # Baseline examples already cached in system_prompt are not duplicated in working_context.
+    assert "[User: ping]" not in layers_a.working_context
 
 
 class _FakeToolRegistry:

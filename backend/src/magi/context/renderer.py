@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import re
 from typing import Any, Dict, List
 
 from magi.core.chat_assets.io import open_managed_chat_derived_file
@@ -29,6 +30,25 @@ class RenderedPromptLayers:
     working_context: str
 
 
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def is_cjk_persona_plan(plan: PersonaTurnPlan | None) -> bool:
+    """Return True when the persona's static definition is authored in CJK.
+
+    Uses only static identity/idiolect fields so the result is invariant across
+    turns and safe for prompt-cache prefix stability.
+    """
+    if plan is None:
+        return False
+    samples = (
+        str(plan.persona_name or ""),
+        str((plan.identity_core or {}).get("identity_statement") or ""),
+        str((plan.idiolect or {}).get("sentence_style") or ""),
+    )
+    return any(_CJK_CHAR_RE.search(sample) for sample in samples)
+
+
 def _conversation_rhythm_enabled() -> bool:
     return bool(get_user_preference("conversation_rhythm_enabled", True))
 
@@ -41,63 +61,40 @@ class PromptContextRenderer:
     ) -> RenderedPromptLayers:
         """Render prompt sources according to their actual lifecycle."""
 
+        plan = context.self_memory.persona_turn_plan
+        cjk = is_cjk_persona_plan(plan)
+
         system_lines: List[str] = []
+        if cjk:
+            system_lines.extend(
+                [
+                    "# 基本设定",
+                    context.identity_constraints.system_definition,
+                    "",
+                    "## 核心底线",
+                    context.identity_constraints.core_truths_and_boundaries,
+                    "",
+                ]
+            )
+        else:
+            system_lines.extend(
+                [
+                    "# System Definition",
+                    context.identity_constraints.system_definition,
+                    "",
+                    "## Core Truths & Boundaries",
+                    context.identity_constraints.core_truths_and_boundaries,
+                    "",
+                ]
+            )
 
-        system_lines.extend(
-            [
-                "# System Definition",
-                context.identity_constraints.system_definition,
-                "",
-                "## Core Truths & Boundaries",
-                context.identity_constraints.core_truths_and_boundaries,
-                "",
-            ]
-        )
-
-        system_lines.extend(
-            self._render_persona_identity(context.self_memory.persona_turn_plan)
-        )
-        system_lines.extend(self._render_segmentation_protocol())
-        system_lines.extend([
-            "# Chat Response Choices",
-            "Use the conversation and your persona to decide whether a visible response adds value. "
-            "For an acknowledgement that naturally closes an already resolved conversation, you may "
-            "end with exactly [[SILENT]]. For a lightweight reaction, end with exactly [[REACT:🥹]], "
-            "replacing the example with one appropriate Unicode emoji (including compound emoji). "
-            "These whole-reply controls are consumed by the chat interface; do not combine them with "
-            "prose, tools, attachments or bubble separators. Never use them to skip a question, "
-            "requested action, result, failure report, or an emotional disclosure needing a response. "
-            "Do not classify short words in isolation: an 'oh' can close a topic or express distress. "
-            "Otherwise reply normally. Do not mention these internal controls to the user.",
-            "",
-        ])
+        system_lines.extend(self._render_persona_identity(plan, cjk=cjk))
+        system_lines.extend(self._render_response_protocols(cjk=cjk))
         if include_tool_catalog:
             system_lines.extend(self._render_tool_catalog(context.tool_catalog))
         system_lines.append(SYSTEM_PROMPT_CACHE_BOUNDARY)
 
         working_lines: List[str] = []
-        working_lines.extend(
-            self._render_persona_turn_steer(context.self_memory.persona_turn_plan)
-        )
-        if include_tool_catalog and [
-            tool for tool in context.tool_catalog.selected_tools or [] if str(tool).strip()
-        ]:
-            # Keep # Tool Use Guidance byte-stable in the cached system head;
-            # emotional / crisis registers suppress task imperatives with a compact
-            # per-turn steer note below the cache boundary.
-            register = (
-                getattr(context.self_memory.persona_turn_plan, "register", None)
-                if context.self_memory.persona_turn_plan
-                else None
-            )
-            if register in {"emotional", "crisis"}:
-                working_lines.extend(
-                    [
-                        "## Turn Tool Guidance Override",
-                        "* This turn is in an emotional or crisis register: prioritize direct presence and safety over tool imperatives unless a tool is strictly necessary.",
-                        "",
-                    ]
-                )
         working_lines.extend(
             self._render_persona_journal(context.self_memory.persona_journal_entries)
         )
@@ -109,6 +106,23 @@ class PromptContextRenderer:
         working_lines.extend(
             self._render_active_attachments(context.runtime_system.active_attachments)
         )
+        if include_tool_catalog and [
+            tool for tool in context.tool_catalog.selected_tools or [] if str(tool).strip()
+        ]:
+            # Keep # Tool Use Guidance byte-stable in the cached system head;
+            # emotional / crisis registers suppress task imperatives with a compact
+            # per-turn steer note below the cache boundary.
+            register = getattr(plan, "register", None) if plan else None
+            if register in {"emotional", "crisis"}:
+                working_lines.extend(
+                    [
+                        "## Turn Tool Guidance Override",
+                        "* This turn is in an emotional or crisis register: prioritize direct presence and safety over tool imperatives unless a tool is strictly necessary.",
+                        "",
+                    ]
+                )
+        # Keep per-turn persona steer last so it sits closest to the user's message.
+        working_lines.extend(self._render_persona_turn_steer(plan, cjk=cjk))
 
         return RenderedPromptLayers(
             system_prompt="\n".join(system_lines).strip(),
@@ -116,29 +130,62 @@ class PromptContextRenderer:
             working_context="\n".join(working_lines).strip(),
         )
 
-    def _render_persona_identity(self, plan: PersonaTurnPlan | None) -> List[str]:
-        """Render the byte-stable persona definition (Identity Core + Baseline
-        Voice). This is the part that stays in the cached system head — it does
-        not change across turns for a given persona."""
+    def _render_persona_identity(
+        self, plan: PersonaTurnPlan | None, *, cjk: bool = False
+    ) -> List[str]:
+        """Render the byte-stable persona definition (Identity Core, Baseline
+        Voice, and cached baseline voice-anchor examples) in the system head."""
         if plan is None:
             return []
 
-        lines = ["# Persona Runtime Plan"]
-        lines.append(
-            "[System Notice: Embody the persona defined here. The per-turn steer "
-            "(register, modulation, examples) arrives with the user's turn. "
-            "Do not mention the plan, register, triggers, layers, or internal state to the user.]"
-        )
-        lines.append("")
-
-        lines.append("## Identity Core")
-        lines.append(f"* Persona: {plan.persona_name}")
         identity_statement = str(plan.identity_core.get("identity_statement") or "").strip()
-        if identity_statement:
-            lines.append(identity_statement)
         loved = self._string_list(plan.identity_core.get("values_loved"))
         rejected = self._string_list(plan.identity_core.get("values_rejected"))
         biases = self._string_list(plan.identity_core.get("attention_biases"))
+
+        sentence_style = str(plan.idiolect.get("sentence_style") or "").strip()
+        vocab_available = self._string_list(plan.idiolect.get("vocab_available"))
+        vocab_avoided = self._string_list(plan.idiolect.get("vocab_avoided"))
+        quirks = self._string_list(plan.idiolect.get("structural_quirks"))
+        baseline_examples = self._string_list(getattr(plan, "baseline_examples", None))
+
+        if cjk:
+            lines = [f"# 角色：{plan.persona_name}"]
+            if identity_statement:
+                lines.append(identity_statement)
+            if loved:
+                lines.append(f"- 喜欢：{'；'.join(loved)}")
+            if rejected:
+                lines.append(f"- 反感：{'；'.join(rejected)}")
+            if biases:
+                lines.append("- 聊天直觉：")
+                for bias in biases:
+                    lines.append(f"  - {bias}")
+            lines.append("")
+
+            lines.append("## 说话方式")
+            if sentence_style:
+                lines.append(f"- 节奏：{sentence_style}")
+            if vocab_available:
+                lines.append(f"- 常用口语（自然偶尔带出，别硬凑）：{'、'.join(vocab_available)}")
+            if vocab_avoided:
+                lines.append(f"- 禁用的词和腔调：{'、'.join(vocab_avoided)}")
+            if quirks:
+                lines.append("- 关键约束：")
+                for quirk in quirks:
+                    lines.append(f"  - {quirk}")
+            lines.append("")
+
+            if baseline_examples:
+                lines.append("## 常驻语感参考（只学说话节奏、口气和低用力感，不照搬里面事件）")
+                for example in baseline_examples:
+                    lines.append(example)
+                lines.append("")
+            return lines
+
+        lines = [f"# Persona: {plan.persona_name}"]
+        if identity_statement:
+            lines.append(identity_statement)
         if loved:
             lines.append(f"* Values Loved: {', '.join(loved)}")
         if rejected:
@@ -150,12 +197,8 @@ class PromptContextRenderer:
         lines.append("")
 
         lines.append("## Baseline Voice")
-        sentence_style = str(plan.idiolect.get("sentence_style") or "").strip()
         if sentence_style:
             lines.append(f"* Sentence Style: {sentence_style}")
-        vocab_available = self._string_list(plan.idiolect.get("vocab_available"))
-        vocab_avoided = self._string_list(plan.idiolect.get("vocab_avoided"))
-        quirks = self._string_list(plan.idiolect.get("structural_quirks"))
         if vocab_available:
             lines.append(f"* Available Vocabulary: {', '.join(vocab_available)}")
         if vocab_avoided:
@@ -166,147 +209,167 @@ class PromptContextRenderer:
                 lines.append(f"  - {quirk}")
         lines.append("")
 
+        if baseline_examples:
+            lines.append("## Voice Reference (match rhythm and tone, never copy circumstances)")
+            for example in baseline_examples:
+                lines.append(example)
+            lines.append("")
         return lines
 
-    def _render_segmentation_protocol(self) -> List[str]:
-        if not _conversation_rhythm_enabled():
-            return []
-        return [
-            "# Reply Segmentation Protocol",
-            "[System Notice: When this turn allows it, you MAY deliver your finished reply "
-            "as several chat bubbles instead of one. Insert the marker ‖ between bubbles; "
-            "never place it at the start or end, and never use it twice in a row. Each "
-            "bubble must read as its own complete sent message. Keep code blocks, lists, "
-            "tables, commands, and structured or technical content inside a SINGLE bubble. "
-            "The marker is internal plumbing: never mention or explain it to the user.]",
-            "",
-            "Format only: first message ‖ second message.",
-            "",
-        ]
+    def _render_response_protocols(self, *, cjk: bool = False) -> List[str]:
+        rhythm_on = _conversation_rhythm_enabled()
+        if cjk:
+            lines = ["## 回应与气泡" if rhythm_on else "## 静默与表情回应"]
+            if rhythm_on:
+                lines.append(
+                    "- 闲聊多数一条说完，真有两三句明显停顿的念头时可用 `‖` 拆成多条短气泡（不要放首尾或连续用；代码、列表、表格和结构化内容保持在一条内）。"
+                )
+            forbidden_mix = "正文、工具或气泡分隔符" if rhythm_on else "正文或工具"
+            lines.append(
+                f"- 话题彻底自然结束且无需文字时，可单独回复 `[[SILENT]]` 或 `[[REACT:🥹]]`（替换为合适表情）；不可与{forbidden_mix}混用，不可用来跳过问题、任务、结果或需要回应的情绪倾诉。"
+            )
+            lines.append("")
+            return lines
 
-    def _render_persona_turn_steer(self, plan: PersonaTurnPlan | None) -> List[str]:
-        """Render the per-turn persona steer (register / clamp / triggers /
-        relationship layer / modulation / examples). PersonaTurnPlanner
-        recomputes these every turn, so they live below the cache boundary and
-        ride in the per-turn message tail — never in the cached head (#100)."""
+        lines = ["## Chat Response Choices"]
+        if rhythm_on:
+            lines.append(
+                "- When casual pacing fits, you may split a reply into multiple bubbles with `‖` (never at start/end or repeated; keep code blocks, lists, tables, and structured output in one bubble). Format: first message ‖ second message."
+            )
+        forbidden_mix = "prose, tools, attachments, or `‖`" if rhythm_on else "prose, tools, or attachments"
+        lines.append(
+            f"- To close an already resolved exchange with no prose, reply with only `[[SILENT]]` or `[[REACT:🥹]]` (any appropriate Unicode emoji). Never combine controls with {forbidden_mix}, and never use them to skip a question, action, result, or emotional disclosure."
+        )
+        lines.append("")
+        return lines
+
+    def _render_persona_turn_steer(
+        self, plan: PersonaTurnPlan | None, *, cjk: bool = False
+    ) -> List[str]:
+        """Render the compact per-turn persona steer below the cache boundary."""
         if plan is None:
             return []
 
-        lines = ["# Persona Turn Steer"]
-        lines.append("")
+        lines = ["# 本轮指引" if cjk else "# Persona Turn Steer"]
 
-        lines.append("## Expression Policy")
         if plan.register_is_hard_clamp:
-            lines.append(
-                "[System Notice: The register below is a mandatory safety or explicit-user clamp.]"
-            )
-            lines.append(f"* Required Register: {plan.register}")
-        else:
-            lines.append(
-                "[System Notice: Choose the expression that best fits the user's actual meaning "
-                "from these compact candidates during this same model call. The first candidate "
-                "is a deterministic fallback, not a semantic classification.]"
-            )
-            if plan.register_candidates:
-                for candidate in plan.register_candidates:
-                    lines.append(f"* Candidate: {candidate.register}")
-                    if candidate.description:
-                        lines.append(f"  - Description: {candidate.description}")
-                    if candidate.behavior:
-                        lines.append(f"  - Behavior: {candidate.behavior}")
+            if cjk:
+                lines.append(f"- 必须遵循模式（{plan.register}）：{plan.register_behavior or plan.register_description}")
             else:
-                lines.append(f"* Candidate: {plan.register}")
-                if plan.register_description:
-                    lines.append(f"  - Description: {plan.register_description}")
-                if plan.register_behavior:
-                    lines.append(f"  - Behavior: {plan.register_behavior}")
-        lines.append(f"* Situation Strength: {plan.situation_strength}")
-        lines.append(f"* Persona Intensity: {plan.persona_intensity}/3")
-        lines.append(
-            "* Intensity limits theatrical emphasis, not the stable voice. Keep the persona's "
-            "directness, humor style and social temperament even at low intensity; never force a joke "
-            "or let style reduce answer accuracy."
-        )
-        if plan.register_is_hard_clamp and plan.register_description:
-            lines.append(f"* Description: {plan.register_description}")
-        if plan.register_is_hard_clamp and plan.register_behavior:
-            lines.append(f"* Behavior: {plan.register_behavior}")
-        lines.append("")
+                lines.append(f"* Required Register ({plan.register}): {plan.register_behavior or plan.register_description}")
+        else:
+            candidates = plan.register_candidates or []
+            if len(candidates) == 1:
+                only = candidates[0]
+                text = only.behavior or only.description
+                if cjk:
+                    lines.append(f"- 当前模式（{only.register}）：{text}")
+                else:
+                    lines.append(f"* Register ({only.register}): {text}")
+            elif candidates:
+                if cjk:
+                    lines.append("- 按用户真实语境从以下模式中自然贴合：")
+                    for candidate in candidates:
+                        detail = candidate.behavior or candidate.description
+                        lines.append(f"  - {candidate.register}：{detail}")
+                else:
+                    lines.append("* Fit the user's actual meaning among these registers:")
+                    for candidate in candidates:
+                        detail = candidate.behavior or candidate.description
+                        lines.append(f"  - {candidate.register}: {detail}")
+            elif plan.register_behavior or plan.register_description:
+                text = plan.register_behavior or plan.register_description
+                if cjk:
+                    lines.append(f"- 当前模式（{plan.register}）：{text}")
+                else:
+                    lines.append(f"* Register ({plan.register}): {text}")
 
         for conditional, heading in (
-            (False, "## Quiet-Hour Clamp"), (True, "## Quiet-Hour Candidates"),
+            (False, "## 收敛要求" if cjk else "## Quiet-Hour Clamp"),
+            (True, "## 条件收敛提示" if cjk else "## Quiet-Hour Candidates"),
         ):
             quiet_hours = [
                 item for item in plan.quiet_hours if bool(item.get("conditional")) == conditional
             ]
             if not quiet_hours:
                 continue
+            lines.append("")
             lines.append(heading)
             if conditional:
                 lines.append(
-                    "[System Notice: Apply these limits only when the full conversation actually "
-                    "matches the condition. Keyword overlap is a retrieval hint, not proof. "
-                    "Distinguish playful complaints and technical frustration from a request for "
-                    "emotional support. Respect genuine distress and explicit requests to stop joking.]"
+                    "- 仅当完整语境确实符合时才收敛（区分玩笑式抱怨与真正难受；尊重明确要求）。"
+                    if cjk
+                    else "* Apply only when full context matches (distinguish playful complaints from real distress)."
                 )
             for quiet_hour in quiet_hours:
                 condition = str(quiet_hour.get("condition") or "active").strip()
-                lines.append(f"* Condition: {condition}")
                 clamps = quiet_hour.get("clamps") or {}
-                if isinstance(clamps, dict):
-                    for key, value in clamps.items():
-                        lines.append(f"  - {key}: {value}")
-            lines.append("")
+                clamp_text = (
+                    ", ".join(f"{k}={v}" for k, v in clamps.items())
+                    if isinstance(clamps, dict) and clamps
+                    else ""
+                )
+                suffix = f" ({clamp_text})" if clamp_text else ""
+                lines.append(f"- {condition}{suffix}" if cjk else f"* {condition}{suffix}")
 
         if plan.active_triggers:
-            lines.append("## Persona Trigger Candidates")
-            lines.append(
-                "[System Notice: Use a candidate only when it genuinely matches the turn; "
-                "these candidates are retrieval hints, not pre-decided semantic state.]"
-            )
+            lines.append("")
+            lines.append("## 情境触发参考" if cjk else "## Persona Trigger Candidates")
             for trigger in plan.active_triggers:
                 lines.append(
-                    f"* {trigger.trigger_id} ({trigger.intensity}): {trigger.behavior_shift}"
+                    f"- {trigger.trigger_id}：{trigger.behavior_shift}"
+                    if cjk
+                    else f"* {trigger.trigger_id} ({trigger.intensity}): {trigger.behavior_shift}"
                 )
-            lines.append("")
 
-        if plan.active_layer or plan.layer_modifiers:
-            lines.append("## Relationship Layer Modifiers")
-            if plan.active_layer:
-                lines.append(f"* Active Layer: {plan.active_layer}")
-            if plan.layer_modifiers:
-                lines.extend(self._render_nested_mapping(plan.layer_modifiers, indent="* "))
+        if plan.layer_modifiers:
             lines.append("")
+            lines.append(
+                f"## 关系深度（{plan.active_layer}）"
+                if cjk and plan.active_layer
+                else ("## 关系深度" if cjk else "## Relationship Layer Modifiers")
+            )
+            if not cjk and plan.active_layer:
+                lines.append(f"* Active Layer: {plan.active_layer}")
+            lines.extend(
+                self._render_nested_mapping(plan.layer_modifiers, indent="- " if cjk else "* ")
+            )
 
         if plan.dynamic_modulations:
-            lines.append("## Dynamic Modulation")
-            lines.extend(self._render_nested_mapping(plan.dynamic_modulations, indent="* "))
             lines.append("")
+            lines.append("## 当前状态微调" if cjk else "## Dynamic Modulation")
+            lines.extend(
+                self._render_nested_mapping(plan.dynamic_modulations, indent="- " if cjk else "* ")
+            )
 
         if plan.recent_user_context_cue:
-            lines.append("## Recent User Context Cue")
-            lines.append(
-                "[System Notice: Read-only background observation from the last 24h. "
-                "Keep it lightly in mind without lecturing, preaching, forcing emotional support, "
-                "or claiming unverified causes unless the user raises it.]"
-            )
-            lines.append(f"* {plan.recent_user_context_cue}")
             lines.append("")
-
-        if plan.selected_examples:
-            lines.append("## Relevant Persona Examples")
+            lines.append("## 近期背景线索" if cjk else "## Recent User Context Cue")
             lines.append(
-                "[System Notice: Examples illustrate voice, not facts about this conversation. "
-                "Do not copy their circumstances or reenact an example exchange.]"
+                f"- 仅作轻度背景了解，除非用户提起，不要说教或主动揭穿：{plan.recent_user_context_cue}"
+                if cjk
+                else f"* Background cue from last 24h (keep lightly in mind without lecturing): {plan.recent_user_context_cue}"
             )
-            for example in plan.selected_examples:
-                lines.append(example)
-                lines.append("")
 
-        lines.extend(self._render_reply_pacing(plan))
+        baseline_set = set(self._string_list(getattr(plan, "baseline_examples", None)))
+        extra_examples = [
+            ex for ex in self._string_list(plan.selected_examples) if ex not in baseline_set
+        ]
+        if extra_examples:
+            lines.append("")
+            lines.append("## 本轮相关示例" if cjk else "## Relevant Persona Examples")
+            for example in extra_examples:
+                lines.append(example)
+
+        pacing = self._render_reply_pacing(plan, cjk=cjk)
+        if pacing:
+            lines.append("")
+            lines.extend(pacing)
+
+        lines.append("")
         return lines
 
-    def _render_reply_pacing(self, plan: PersonaTurnPlan) -> List[str]:
+    def _render_reply_pacing(self, plan: PersonaTurnPlan, *, cjk: bool = False) -> List[str]:
         if not _conversation_rhythm_enabled():
             return []
         register = str(plan.register or "casual").strip().lower()
@@ -315,24 +378,23 @@ class PromptContextRenderer:
         except (TypeError, ValueError):
             chattiness = 0.5
         intensity = int(plan.persona_intensity or 0)
-        lines = ["## Reply Pacing"]
         if register in {"task", "analysis", "crisis"} or intensity <= 0:
-            lines.append(
-                "* Send this reply as one message. Do not split it into multiple bubbles "
-                "(no ‖); keep focused, technical, or serious turns whole."
-            )
-        elif chattiness >= 0.6:
-            lines.append(
-                "* Text like a friend messaging: break this reply into 2-6 short bubbles "
-                "separated by ‖ when the moment has several distinct moves."
-            )
-        else:
-            lines.append(
-                "* Usually reply in one message; only split into bubbles (with ‖) when there "
-                "are genuinely two separate conversational moves."
-            )
-        lines.append("")
-        return lines
+            return [
+                "- 本轮保持一条完整消息，不要用 `‖` 拆气泡。"
+                if cjk
+                else "* Keep this reply as one message (no `‖` split)."
+            ]
+        if chattiness >= 0.5:
+            return [
+                "- 像微信聊天一样自然：一句话能说完就一条，有两个明显停顿的念头可以用 `‖` 拆成 2-3 条短气泡。"
+                if cjk
+                else "* Text naturally: one message when concise, or split into 2-3 short bubbles with `‖` when there are distinct beats."
+            ]
+        return [
+            "- 多数情况一条说完，确有两个独立念头才用 `‖` 分泡。"
+            if cjk
+            else "* Usually reply in one message; split with `‖` only for clearly separate beats."
+        ]
 
     @staticmethod
     def _string_list(value: Any) -> List[str]:
@@ -633,18 +695,8 @@ class PromptContextRenderer:
 
         return [
             "# Tool Use Guidance",
-            "* Use available tools when they are needed to verify facts, inspect files, or complete actions.",
-            "* Do not guess when a selected tool can check the answer.",
-            "* If a tool fails, adjust the approach or use another available tool before answering.",
-            "* If no tool is needed, answer directly.",
-            "* During longer tool-based work, occasionally include a brief user-facing progress note "
-            "with your next tool calls when you have a meaningful finding, change of approach, or blocker. "
-            "Use the user's language and your conversational voice. Ground it in observed results and "
-            "the next action; do not expose internal reasoning, tool arguments, or narrate every call. "
-            "Continue the work after the note instead of ending the turn with a promise.",
-            "* Progress notes are temporary and may be collapsed. Put all important findings, "
-            "completed actions, deliverables, and unresolved problems in the final answer; "
-            "do not rely on the user having read a progress note.",
+            "* Use available tools when needed to verify facts, inspect files, or complete actions; do not guess when a tool can check. Answer directly when no tool is needed.",
+            "* During longer tool work, you may include a brief user-facing progress note (do not expose internal reasoning or tool arguments) and Continue the work after the note; put all final deliverables in the final answer and do not rely on the user having read a progress note.",
             "",
         ]
 
@@ -727,4 +779,4 @@ class PromptContextRenderer:
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
-__all__ = ["PromptContextRenderer", "RenderedPromptLayers"]
+__all__ = ["PromptContextRenderer", "RenderedPromptLayers", "is_cjk_persona_plan"]

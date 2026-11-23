@@ -65,7 +65,7 @@ class TestPersonaTurnPlanRendering:
         layers = PromptContextRenderer().render_prompt_layers(ctx)
 
         for fact in [
-            "# Persona Runtime Plan",
+            "# Persona: Seven",
             "Distrusts empty systems.",
             "Fast and direct.",
             "hidden assumptions",
@@ -73,7 +73,7 @@ class TestPersonaTurnPlanRendering:
             assert fact in layers.system_prompt
             assert fact not in layers.working_context
         for fact in [
-            "Candidate: analysis",
+            "Register (analysis)",
             "domain_hotzone",
             "Increase technical judgment.",
             "focused_work",

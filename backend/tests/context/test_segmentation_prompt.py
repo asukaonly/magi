@@ -70,12 +70,12 @@ def test_segmentation_protocol_is_above_cache_boundary_and_stable(monkeypatch) -
         _context(register="task", chattiness=0.1, persona_name="Other")
     ).system_prompt
 
-    assert "# Reply Segmentation Protocol" in chat_prompt
+    assert "## Chat Response Choices" in chat_prompt
     assert "‖" in chat_prompt
-    assert chat_prompt.index("# Reply Segmentation Protocol") < chat_prompt.index(SYSTEM_PROMPT_CACHE_BOUNDARY)
+    assert chat_prompt.index("## Chat Response Choices") < chat_prompt.index(SYSTEM_PROMPT_CACHE_BOUNDARY)
 
     def protocol_section(prompt: str) -> str:
-        start = prompt.index("# Reply Segmentation Protocol")
+        start = prompt.index("## Chat Response Choices")
         end = prompt.index(SYSTEM_PROMPT_CACHE_BOUNDARY)
         return prompt[start:end]
 
@@ -89,21 +89,18 @@ def test_reply_pacing_is_in_working_context_and_persona_aware(monkeypatch) -> No
         _context(register="chat", chattiness=0.85)
     )
     chatty_prompt = chatty_layers.working_context
-    assert "## Reply Pacing" in chatty_prompt
-    assert "## Reply Pacing" not in chatty_layers.system_prompt
-    assert "2-6 short bubbles" in chatty_prompt
+    assert "2-3 short bubbles" in chatty_prompt
+    assert "2-3 short bubbles" not in chatty_layers.system_prompt
 
     serious_prompt = renderer.render_prompt_layers(
         _context(register="crisis", chattiness=0.9, persona_intensity=0)
     ).working_context
-    serious_pacing = serious_prompt[serious_prompt.index("## Reply Pacing"):]
-    assert "one message" in serious_pacing
+    assert "one message (no `‖` split)" in serious_prompt
 
     reserved_prompt = renderer.render_prompt_layers(
         _context(register="chat", chattiness=0.3)
     ).working_context
-    reserved_pacing = reserved_prompt[reserved_prompt.index("## Reply Pacing"):]
-    assert "only split" in reserved_pacing
+    assert "only for clearly separate beats" in reserved_prompt
 
 
 def test_segmentation_blocks_absent_when_rhythm_disabled(monkeypatch) -> None:
@@ -112,5 +109,6 @@ def test_segmentation_blocks_absent_when_rhythm_disabled(monkeypatch) -> None:
         _context(register="chat", chattiness=0.9)
     )
 
-    assert "# Reply Segmentation Protocol" not in layers.system_prompt
-    assert "## Reply Pacing" not in layers.working_context
+    assert "‖" not in layers.system_prompt
+    assert "‖" not in layers.working_context
+    assert "2-3 short bubbles" not in layers.working_context
