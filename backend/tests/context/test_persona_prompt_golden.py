@@ -189,7 +189,7 @@ async def test_seven_prompt_keeps_ordinary_chat_low_intensity() -> None:
     assert "## 常驻语感参考" in layers.system_prompt
     assert "# 本轮指引" in layers.working_context
     assert "- 当前模式（chat）：" in layers.working_context
-    assert "默认 1-3 句" in layers.working_context
+    assert "1-2 句居多" in layers.working_context
     assert "Situation Strength" not in prompt
     assert "Persona Intensity" not in prompt
     assert "你喜欢吃什么" not in prompt
@@ -381,24 +381,28 @@ async def test_seven_prompt_revealed_layer_renders_relationship_modifiers() -> N
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "message,reply",
+    "message,reply,in_working_context",
     [
-        ("哦", "七号: 嗯。"),
-        ("晚安", "七号: 晚安。"),
-        ("我回来了", "七号: 回来了啊。"),
-        ("我今天面试过了！", "七号: 过了啊。那今天可以理直气壮地歇了。"),
-        ("谢谢你，刚才帮大忙了。", "七号: 行，没白折腾。"),
-        ("你刚才那句让我有点不舒服。", "刚才损过头了，对不起"),
-        ("我宣布这个 bug 是量子态。", "一开调试就坍缩是吧"),
-        ("今天没什么事，就是想找你待会儿。", "七号: ……行。没事也能聊。"),
-        ("我只是想吐槽，没让你修。", "七号: 哦。那你骂，我先不动。"),
+        ("外卖点了个微辣，辣得我灵魂出窍", "哪家这么阴间 ‖ 你现在嘴还活着没", False),
+        ("先忙去了，回头聊", "七号: 行，去吧", False),
+        ("你周末一般去哪玩啊", "不就住你电脑里", False),
+        ("你刚才那句让我有点不舒服。", "刚才损过头了，对不起", True),
+        ("你记错了，我没说过这件事。", "是我记错了，那句撤回", True),
+        ("我只是想吐槽，没让你修。", "七号: 行，那你骂，我先不动", True),
     ],
 )
-async def test_seven_prompt_selects_ordinary_and_repair_examples(message, reply) -> None:
+async def test_seven_prompt_selects_ordinary_and_repair_examples(
+    message, reply, in_working_context
+) -> None:
     layers = await _render_seven_layers(user_message=message)
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
     assert reply in prompt
-    assert "一个按钮干活" not in layers.working_context
+    if in_working_context:
+        assert reply in layers.working_context
+    else:
+        assert reply in layers.system_prompt
+        assert reply not in layers.working_context
+    assert "哪家这么阴间" not in layers.working_context
     assert "今天这电量" not in prompt
     assert "Bad:" not in prompt
     assert "只学说话节奏、口气和低用力感，不照搬里面事件" in layers.system_prompt

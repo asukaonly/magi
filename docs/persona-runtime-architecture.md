@@ -278,7 +278,8 @@ Minimum shape:
     "meme_density": "none",
     "sarcasm_ceiling": 1
   },
-  "selected_examples": ["task_baseline_1", "analysis_domain_1"]
+  "baseline_examples": ["chat_anchor_1", "chat_anchor_2"],
+  "selected_examples": ["analysis_domain_1"]
 }
 ```
 
@@ -312,26 +313,41 @@ reply prompt only receives the active trigger subset selected for this turn.
 
 ## Prompt Rendering Contract
 
-The rendered system prompt should be shaped from a plan, not from raw persona config.
+The rendered prompt layers should be shaped from a plan, not from raw persona config, and split across the cache boundary by lifecycle:
 
-Recommended persona prompt sections:
+1. **Cached system head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`, byte-stable across turns)** — aligned with the persona's static language (CJK headings/boundaries for CJK personas, English for non-CJK personas):
 
 ```text
-# Persona Identity Core
-# Baseline Voice
-# Current Conversation Register
-# Quiet-Hour Clamp
-# Active Persona Triggers
-# Relationship Layer Modifiers
-# Dynamic Modulation
-# Relevant Examples
+# 基本设定 / # System Definition
+## 核心底线 / ## Core Truths & Boundaries
+# 角色：{name} / # Persona: {name}
+## 说话方式 / ## Baseline Voice
+## 常驻语感参考 / ## Voice Reference      (up to 7 static chat-register voice anchors)
+## 回应与气泡 / ## Chat Response Choices
+# Tool Use Guidance
 ```
 
-Memory, user profile, runtime system data, attachments, and tool catalog remain Context Layer sections outside the persona behavior plan.
+2. **Per-turn `working_context` (below the cache boundary)** — memory, journal, recent life brief, user understanding, attachments, and then the compact per-turn persona steer placed **last** so it sits closest to the user's message:
+
+```text
+# 本轮指引 / # Persona Turn Steer
+  - current register (or hard-clamped register / bounded candidate list)
+## 收敛要求 / ## Quiet-Hour Clamp                 (when present)
+## 条件收敛提示 / ## Quiet-Hour Candidates         (when present)
+## 情境触发参考 / ## Persona Trigger Candidates    (when present)
+## 关系深度 / ## Relationship Layer Modifiers      (only when non-empty)
+## 当前状态微调 / ## Dynamic Modulation            (when present)
+## 近期背景线索 / ## Recent User Context Cue       (when present)
+## 本轮相关示例 / ## Relevant Persona Examples     (0-2 extra matches, deduplicated against baseline)
+  - reply pacing hint (when conversation rhythm is enabled)
+```
+
+Memory, user profile, runtime system data, attachments, and tool guidance remain Context Layer sections outside the persona behavior plan.
 
 Do not render:
 
 - the full trigger library into the final response prompt
+- internal runtime labels (`Situation Strength`, `Persona Intensity: X/3`, deterministic fallback notices) or empty `surface` layer placeholders
 - raw mood/energy/stress numbers without behavior mappings
 - legacy `Contextual Behavior Protocol` blocks that ask the model to detect transitions itself
 - persona-layer tone overrides that replace baseline identity wholesale
@@ -439,13 +455,13 @@ Quick mode should ask only for the fields a normal user can reason about directl
 
 The top-level `description` should be treated as selector and card summary text, not as a second identity field. Runtime identity comes from `identity_core.identity_statement`; UI copy and labels should make that distinction obvious so users do not duplicate the same content in both fields. Register examples should be edited as block-based few-shot templates, with one short user turn and one AI turn per block separated by blank lines, instead of flattening examples into loose single lines. Quiet-hour `clamps` should prefer enumerated known runtime keys rather than unconstrained free-text keys, and deep persona layers should expose structured unlock conditions such as trust threshold, interaction count, and milestone requirement instead of a raw JSON-like blob.
 
-Each runtime example uses `[User: ...]`, a newline, and the actual good reply. Example selection compares only the user cue with the current message, never the assistant reply or a negative demonstration. It selects at most two examples using conservative lexical similarity (exact normalized matches or token Dice similarity of at least 0.5); ties retain declaration order. Empty, malformed, and unrelated examples are omitted, even when fewer than two examples exist. There is no first-example fallback or extra model call. Paraphrases with little shared wording may receive no example; persona behavior and idiolect still apply.
+Each runtime example uses `[User: ...]`, a newline, and the actual good reply. Up to seven valid everyday examples from the `chat`/`casual` register are extracted as static `baseline_examples` and cached above `SYSTEM_PROMPT_CACHE_BOUNDARY` so the persona's spoken rhythm stays anchored even on unseen topics without invalidating prompt cache. Per-turn `selected_examples` still compares only the user cue with the current message (never the assistant reply or a negative demonstration), selecting at most two examples via conservative lexical similarity (exact normalized matches or token Dice similarity of at least 0.5; ties retain declaration order) and deduplicating any example already cached in `baseline_examples`. Empty, malformed, and unrelated examples are omitted from `working_context`, with no extra model call.
 
 Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and simulated mood never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
 
-The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one format-only example. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing the first chat examples. The ordinary turn selector still includes zero to two relevant examples and omits unrelated ones.
+The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples. Ordinary turns cache the persona's baseline chat voice anchors in the system head and append zero to two extra non-baseline cue matches in `working_context`.
 
-Seven is technically reliable, self-respecting, quick with dry humor, and slow to approach people or express closeness. Her everyday voice stays sharp without a mandatory closing joke. Practical problem-solving may precede recognition of an implicit emotional need, but explicit needs must be respected rather than deliberately missed. Familiarity reduces defensiveness and permits quiet company, uncertainty, and memory-grounded shared jokes; it does not automatically make her sweeter or more proactive. Her low ordinary chattiness does not limit detailed technical answers, and reserved initiation must not suppress explicit reminders or assigned work. Identity, relationships, and memories retain their existing owners and identifiers.
+Seven is technically reliable, self-respecting, quick with plain-spoken dry humor, and slow to approach people or express closeness. Her everyday voice sounds like casual WeChat texting—direct and opinionated in everyday Chinese without stand-up aphorisms, premise parroting, unsolicited advice, or forced closing jokes. Practical problem-solving may precede recognition of an implicit emotional need, but explicit needs must be respected rather than deliberately missed. Familiarity reduces defensiveness and permits quiet company, uncertainty, and memory-grounded shared jokes; it does not automatically make her sweeter or more proactive. Her concise ordinary chat style does not limit detailed technical answers, and reserved initiation must not suppress explicit reminders or assigned work. Identity, relationships, and memories retain their existing owners and identifiers.
 
 Bundled personas preserve distinct everyday responses: Echo and Nova stay measured, Sichen and Halberd remain evidence-led critics, Sumen and Ember make room for ordinary company, and Jinx keeps a more outwardly playful voice. Familiarity changes openness and shared references, not honesty or competence. Preset examples must not supply unobserved facts, force another question after a boundary, or simulate failures for character texture. Missing recall leaves a past conversation unconfirmed; it must not become invented amnesia, off-screen experiences, or certainty that the conversation never happened. The preset design notes must follow these same constraints.
 
