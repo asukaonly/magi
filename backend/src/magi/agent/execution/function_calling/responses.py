@@ -18,33 +18,15 @@ class FunctionCallingResponseMixin:
     _PARENT_CONTEXT_MAX_CHARS: int
     _current_messages: list[dict[str, Any]]
 
-    def _build_execution_guidance(self) -> str:
+    def _build_tool_recovery_guidance(self) -> str:
+        """Build concise tool-recovery rules injected on demand after a tool failure."""
         return (
-            "Execution-phase expression rule:\n"
-            "- Once tool execution begins, keep subsequent decisions and synthesis focused, "
-            "concrete, and evidence-led. Personality may shape phrasing but must not weaken "
-            "task progress, validation, or factual precision."
-            "\n\nTool recovery rules:\n"
-            "- When a tool fails, inspect the tool error before deciding the next step.\n"
-            "- A read-only tool that times out or is temporarily rate-limited may be retried "
-            "with the same arguments within the remaining retry budget. Do not repeat a failed "
-            "write or unknown-effect call unchanged; its effect may already have happened.\n"
-            "- If a call fails because parameters or path selection are wrong, choose a narrower or corrected tool strategy.\n"
-            "- If a file scan is blocked because it would leave the workspace and the user did not provide an explicit path, do not broaden the local scan; ask the user for a path or use web-search first.\n"
-            "- If grep is blocked or too broad, switch to scoped glob plus file_read before trying again.\n"
-            "- If a tool result has retryable=false, terminal=true, or error code PROVIDER_CHALLENGE, NO_PROVIDERS_CONFIGURED, or PROVIDER_NOT_CONFIGURED, do not call that same tool again in the current turn.\n"
-            "- Prefer an alternative tool or narrower scope over repeating the failed call unchanged."
-            "\n\nTool discovery rules:\n"
-            "- Call find-relevant-tools only when the current tool set is missing a needed "
-            "capability for the next grounded step.\n"
-            "- Query for one focused capability gap at a time; include the domain/action/object "
-            "and concrete facts already known, such as time, place, source, path, entity, "
-            "or output format.\n"
-            "- Do not pass the whole user request, vague phrases, or broad capability-browsing "
-            "prompts as the query.\n"
-            "- Always pass current_tools with the tools already available in this turn.\n"
-            "- After a successful find-relevant-tools call, use newly recommended tools only "
-            "if they directly close that gap."
+            "Tool recovery rules:\n"
+            "- Inspect the tool error before deciding the next step; keep decisions concrete and evidence-led.\n"
+            "- A read-only tool that times out or is rate-limited may be retried once; do not repeat a failed write, "
+            "retryable=false, terminal=true, PROVIDER_CHALLENGE, NO_PROVIDERS_CONFIGURED, or PROVIDER_NOT_CONFIGURED call unchanged.\n"
+            "- Narrow parameters/scope or switch to an alternative tool (e.g. scoped glob + file_read if grep is too broad); "
+            "if a local scan is blocked outside the workspace without an explicit path, ask the user or use web-search."
         ).strip()
 
     def _build_final_response_guidance(

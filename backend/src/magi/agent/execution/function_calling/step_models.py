@@ -39,6 +39,7 @@ class FunctionCallingStepState:
     latest_context_usage: dict[str, Any] | None = None
     tool_evidence: list[ToolExecutionEvidence] = field(default_factory=list)
     repair_iterations: int = 0
+    tool_recovery_guidance_emitted: bool = False
     journal: AgentRunJournal | None = None
     run_id: str = ""
     reasoning_policy: ReasoningPolicy | None = None

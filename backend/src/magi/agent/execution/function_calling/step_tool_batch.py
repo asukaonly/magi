@@ -100,6 +100,30 @@ class FunctionCallingToolBatchExecutor:
             iteration_started_at_ms=iteration_started_at_ms,
         )
 
+    async def _emit_tool_recovery_guidance_if_needed(
+        self,
+        *,
+        state: FunctionCallingStepState,
+        iteration: int,
+    ) -> None:
+        if state.tool_recovery_guidance_emitted:
+            return
+        builder = getattr(self._driver, "_build_tool_recovery_guidance", None)
+        if not callable(builder):
+            return
+        guidance = build_working_context_message(builder())
+        if guidance is None:
+            return
+        state.tool_recovery_guidance_emitted = True
+        self._driver._append_message(state.messages, guidance)
+        if state.model_context_port is not None:
+            await state.model_context_port.commit(
+                messages=state.messages,
+                turn_id=state.model_context_turn_id,
+                run_id=state.run_id,
+                step_index=iteration,
+            )
+
     async def _finish_tool_batch(
         self,
         *,
@@ -116,6 +140,12 @@ class FunctionCallingToolBatchExecutor:
                 ctx=ctx,
                 iteration=iteration,
                 iteration_started_at_ms=iteration_started_at_ms,
+            )
+
+        if any(not result.success for result in tool_results):
+            await self._emit_tool_recovery_guidance_if_needed(
+                state=state,
+                iteration=iteration,
             )
 
         return await self._complete_successful_tool_batch(
@@ -593,6 +623,10 @@ class FunctionCallingToolBatchExecutor:
             iteration=iteration,
         )
         if replan_allowed:
+            await self._emit_tool_recovery_guidance_if_needed(
+                state=state,
+                iteration=iteration,
+            )
             return await self._continue_after_all_tools_failed(
                 ctx=ctx,
                 iteration=iteration,

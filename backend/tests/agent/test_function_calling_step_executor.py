@@ -246,11 +246,12 @@ def test_build_step_state_does_not_duplicate_latest_user_message_from_history() 
         conversation_history=[{"role": "user", "content": "Inspect the repository."}],
     )
 
-    assert str(step_state.messages[0]["content"]).startswith("<working_context>")
-    assert step_state.messages[-1] == {
-        "role": "user",
-        "content": "Inspect the repository.",
-    }
+    assert step_state.messages == [
+        {
+            "role": "user",
+            "content": "Inspect the repository.",
+        }
+    ]
     assert sum(
         message.get("content") == "Inspect the repository."
         for message in step_state.messages
@@ -281,7 +282,7 @@ def test_build_step_state_materializes_typed_context_before_current_user() -> No
     working_context = step_state.messages[-2]
     assert str(working_context["content"]).startswith("<working_context>\n")
     assert "retrieved memory for this run" in str(working_context["content"])
-    assert "Tool recovery rules:" in str(working_context["content"])
+    assert "Tool recovery rules:" not in str(working_context["content"])
     assert str(working_context["content"]).endswith("\n</working_context>")
     assert step_state.messages[-1] == {"role": "user", "content": "current"}
 
@@ -797,18 +798,97 @@ async def test_step_executor_executes_one_llm_decision_and_one_tool_batch(monkey
     assert step_state.iteration == 1
     assert [message["role"] for message in step_state.messages] == [
         "user",
-        "user",
         "assistant",
         "tool",
     ]
     assert "Runtime expression policy" not in str(step_state.messages)
-    assert "Execution-phase expression rule" not in step_state.effective_system_prompt
-    assert "Execution-phase expression rule" in str(step_state.messages[0]["content"])
+    assert "Tool recovery rules:" not in step_state.effective_system_prompt
+    assert "Tool recovery rules:" not in str(step_state.messages)
     assert context_commits == [
-        ["user", "user"],
-        ["user", "user", "assistant"],
-        ["user", "user", "assistant", "tool"],
+        ["user"],
+        ["user", "assistant"],
+        ["user", "assistant", "tool"],
     ]
+
+
+@pytest.mark.asyncio
+async def test_step_executor_injects_tool_recovery_guidance_once_on_tool_failure(
+    monkeypatch,
+) -> None:
+    orchestrator = _build_orchestrator()
+    step_state = orchestrator.build_step_state(
+        turn=UserTurnInput(text="Search docs.", attachments=[], user_id=None, session_id=None),
+        system_prompt="system prompt",
+        selected_tools=["memory_query"],
+        conversation_history=[],
+    )
+
+    async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
+        _ = kwargs
+        return {
+            "content": "",
+            "tool_calls": [
+                ToolCall(
+                    id="call_fail_1",
+                    name="memory_query",
+                    arguments={"query": "docs"},
+                )
+            ],
+            "assistant_message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call_fail_1",
+                        "type": "function",
+                        "function": {
+                            "name": "memory_query",
+                            "arguments": '{"query": "docs"}',
+                        },
+                    }
+                ],
+            },
+        }
+
+    async def _fake_execute_tool_call(**kwargs):  # type: ignore[no-untyped-def]
+        tool_call = kwargs["tool_call"]
+        return ToolCallResult(
+            tool_call_id=tool_call.id,
+            tool_name=tool_call.name,
+            success=False,
+            error="Temporary timeout",
+            error_code="TIMEOUT",
+            execution_time=0.01,
+        )
+
+    async def _noop_async(*args, **kwargs):  # type: ignore[no-untyped-def]
+        _ = (args, kwargs)
+        return None
+
+    monkeypatch.setattr(orchestrator, "_call_llm_with_tools", _fake_call_llm_with_tools)
+    monkeypatch.setattr(orchestrator, "_execute_tool_call", _fake_execute_tool_call)
+    monkeypatch.setattr(orchestrator, "_start_iteration_trace", _noop_async)
+    monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
+    monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
+    monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
+    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
+    monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
+
+    outcome = await orchestrator.step_executor.execute_step(
+        state=step_state,
+        user_message="Search docs.",
+        user_id="u-chat",
+        session_id="s-chat",
+        turn_id="turn-1",
+        execution_preset="chat",
+        execution_agent_id="chat:s-chat",
+        run_id="run-1",
+    )
+
+    assert outcome.status == "continue"
+    assert step_state.tool_recovery_guidance_emitted is True
+    assert is_working_context_message(step_state.messages[-1])
+    assert "Tool recovery rules:" in str(step_state.messages[-1]["content"])
 
 
 @pytest.mark.asyncio

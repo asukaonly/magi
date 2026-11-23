@@ -263,15 +263,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 "Stable system prompt must not contain text after the cache boundary"
             )
         effective_system_prompt = system_prompt
-        execution_guidance = self._build_execution_guidance()
-        working_context_text = "\n\n".join(
-            part
-            for part in (
-                str(working_context or "").strip(),
-                str(execution_guidance or "").strip(),
-            )
-            if part
-        )
+        working_context_text = str(working_context or "").strip()
         messages = append_latest_user_message(
             conversation_history,
             turn,

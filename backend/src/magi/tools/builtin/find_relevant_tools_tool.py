@@ -63,8 +63,10 @@ class FindRelevantToolsTool(Tool):
         self.schema = ToolSchema(
             name="find-relevant-tools",
             description=(
-                "Find additional tools or skills that are relevant to the current unmet subtask. "
-                "Use this when the current tool set cannot complete the next grounded step, not for broad capability browsing."
+                "Find additional tools or skills when the current tool set lacks a needed capability "
+                "for the next grounded step. Query one focused capability gap at a time (domain/action/object "
+                "plus known concrete facts) rather than broad capability browsing, pass current_tools, and "
+                "use newly recommended tools only when they directly close that gap."
             ),
             category="system",
             version="1.0.0",

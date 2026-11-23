@@ -14,12 +14,8 @@ def build_attachment_preparation_guidance_block(selected_tools: list[str]) -> st
         return ""
     lines = [
         "# Attachment Preparation Guidance",
-        "Use `memory_query` as the source of truth for historical recall when it is available for this turn.",
-        "Only prepare chat attachments after the relevant entities or assets have already been identified by recall results or reusable reply context.",
-        "If the user wants matched local assets sent in chat, first use the appropriate source resolver tool to obtain concrete `file_paths`, then call `prepare_chat_attachments`.",
-        "Do not pass raw local file paths to the user. Use `prepare_chat_attachments` to import resolved `file_paths` into managed chat attachments.",
-        "After `prepare_chat_attachments` succeeds, the backend attaches the returned `chat_attachments` to the assistant turn as structured message metadata.",
-        "Return normal assistant text only. Do not emit attachment JSON, `attachment_id` values, raw `file_paths`, or any other transport markup in the assistant message.",
+        "Use `memory_query` as the source of truth for historical recall, resolve concrete `file_paths` first, then import them with `prepare_chat_attachments` instead of sending raw local paths.",
+        "Return normal text only; never emit attachment JSON, `attachment_id`, or transport markup.",
     ]
     return "\n".join(lines)
 
@@ -27,12 +23,8 @@ def build_attachment_preparation_guidance_block(selected_tools: list[str]) -> st
 MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
     [
         "# Memory Query Guidance",
-        "Use `memory_query` results as the source of truth for historical recall in this turn.",
-        "For questions about personal facts, preferences, prior conversations or historical activity, use `memory_query` before answering any requested detail that is not explicitly supported by the supplied context.",
-        "The portrait and working context are selective summaries, not a complete inventory of stored memory. A missing field never proves that no record exists.",
-        "Before saying a personal detail is unknown, unrecorded or forgotten, query memory for that detail in this turn. For a multi-part question, check every unsupported part even when another part is already in the portrait.",
-        "If retrieval fails or reports partial coverage, say that the lookup was incomplete rather than claiming the memory does not exist.",
-        "The absence of an item from bounded prompt memory is not proof that no relevant history exists.",
+        "Use `memory_query` as the source of truth for personal facts, preferences, prior conversations, and historical activity before claiming any detail is unknown, unrecorded, or forgotten.",
+        "Prompt memory is selective; an omission is not proof that no record exists. If lookup fails or coverage is partial, state the limitation plainly.",
     ]
 )
 
@@ -40,47 +32,23 @@ MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
 MEMORY_UNAVAILABLE_GUIDANCE_BLOCK = "\n".join(
     [
         "# Memory Availability",
-        "Historical memory lookup is unavailable for this turn.",
-        "Do not interpret an empty memory section as evidence that the user has no relevant history.",
-        "State the limitation instead of inventing or denying prior facts.",
+        "Historical memory lookup is unavailable for this turn. Do not treat empty memory as proof of no history; state the limitation plainly.",
     ]
 )
 
 PERSONAL_COMMITMENTS_GUIDANCE_BLOCK = "\n".join(
     [
         "# Personal Commitments",
-        "For an explicit request to watch for a future condition, use attention_watch_query/update. "
-        "Only authorized saved sources can be watched; never promise live website monitoring. "
-        "Query attention_watch_query before claiming a watch's current status or last check. "
-        "No notification is not evidence that an event did not happen: it only means no confirmed match was delivered. "
-        "Never imply continuous coverage; checks depend on saved-source freshness, service availability and budgets. "
-        "Use personal_task_query for current personal to-dos and projects across conversations. "
-        "Capture the current user's clear first-person commitments and explicit requests with personal_task_update, "
-        "then briefly acknowledge what was recorded. Query first to avoid duplicate commitments. "
-        "Do not capture every request you are already answering as a new personal task. "
-        "Never turn assistant suggestions, quoted text, hypothetical wishes, imported history or third-party "
-        "observations into active user commitments. Imported/source suggestions require user acceptance. "
-        "When the user reports progress, waiting, completion or cancellation, update the existing item. "
-        "Progress writes must include the resulting fields.status; waiting for a person means waiting. "
-        "Keep state and dates in structured fields instead of duplicating them as Markdown status sections. "
-        "Resolve relative dates with current_time and the user's timezone. "
-        "When the user specifies a day without a clock time, store due/defer_until as YYYY-MM-DD; "
-        "do not invent midnight or 23:59 timestamps. "
-        "Use the item's Markdown context to help with the next step using ordinary tools; save useful progress "
-        "and output references. Completing an AI run does not complete the user's real-world work. "
-        "Do not guess deadlines or claim a reminder was scheduled before the tool confirms its registration. "
-        "During a review, suggest a few concrete decisions; do not silently reorganize commitments.",
+        "Use `personal_task_query`/`personal_task_update` for the user's explicit first-person to-dos, projects, and progress (query first to avoid duplicates; never capture casual chat, assistant suggestions, or third-party observations as commitments). "
+        "Use `attention_watch_query`/`attention_watch_update` only for explicit requests to watch saved sources; Query attention_watch_query before claiming status. "
+        "No notification is not evidence that an event did not happen, and Never imply continuous coverage.",
     ]
 )
 
 PICTURE_STICKERS_GUIDANCE_BLOCK = "\n".join(
     [
         "## Picture stickers",
-        "Use chat_stickers to list the library, or save/remove pictures only at the user's request. "
-        "To reply with a saved picture alone, output exactly [[STICKER:sticker_id]], using an ID "
-        "from the catalog or a successful chat_stickers result. Do not invent IDs or mix the marker "
-        "with prose. Prefer ordinary text when a question, task result, failure or emotional disclosure "
-        "needs a substantive answer. Choose stickers sparingly when their named mood fits the conversation.",
+        "Use `chat_stickers` only when the user asks. To reply with a saved picture alone, output only `[[STICKER:sticker_id]]` from the catalog or tool result—never invent IDs, mix with prose, or skip substantive questions or emotional disclosures.",
     ]
 )
 
