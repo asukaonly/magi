@@ -351,7 +351,6 @@ def test_build_step_state_replaces_dynamic_layers_without_reviving_launch_contex
 
 def test_build_step_state_removes_stale_dynamic_layers_when_replacements_are_absent() -> None:
     orchestrator = _build_orchestrator()
-    orchestrator._build_execution_guidance = lambda: ""
     current = {"role": "user", "content": "current"}
     set_runtime_message_provenance(current, origin_turn_id="turn-current")
     old_working = build_working_context_message("old recall")

@@ -99,6 +99,7 @@ async def test_execute_with_tools_injects_run_inputs_before_next_llm_call(
             text="Write a sorting example.", attachments=[], user_id=None, session_id=None
         ),
         system_prompt="system prompt",
+        working_context="run working context",
         selected_tools=[],
         user_id="u",
         max_iterations=5,
@@ -135,8 +136,6 @@ async def test_normal_completion_sends_only_user_content_without_checkpoint(
 
     orchestrator = _build_orchestrator()
     _patch_trace_and_event_helpers(monkeypatch, orchestrator)
-    guidance = orchestrator._build_execution_guidance()
-    assert "Tool discovery rules:" in guidance
     inbox = RunInputInbox()
     if with_empty_inputs:
         await inbox.push(RunInputMessage(content="   "))
@@ -167,9 +166,7 @@ async def test_normal_completion_sends_only_user_content_without_checkpoint(
     assert outcome.content == "done"
     assert outcome.snapshot is None
     assert len(captured) == 1
-    assert is_working_context_message(captured[0][0])
-    assert guidance in captured[0][0]["content"]
-    assert captured[0][1:] == [{"role": "user", "content": "hi"}]
+    assert captured[0] == [{"role": "user", "content": "hi"}]
     assert await inbox.drain() == []
 
 
@@ -280,6 +277,7 @@ async def test_execute_with_tools_detach_before_first_llm_call(monkeypatch) -> N
         orchestrator,
         turn=UserTurnInput(text="hi", attachments=[], user_id=None, session_id=None),
         system_prompt="sys",
+        working_context="run working context",
         selected_tools=[],
         user_id="u",
         max_iterations=5,
