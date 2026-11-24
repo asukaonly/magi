@@ -72,7 +72,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^3.6.0",
     "framer-motion": "^12.23.22",
-    "i18next": "^25.8.11",
+    "i18next": "^26.7.2",
     "lucide-react": "^0.542.0",
     "react": "^18.2.0",
     "react-day-picker": "^8.10.2",
