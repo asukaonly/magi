@@ -507,3 +507,100 @@ async def test_migration_preserves_unrecognized_builtin_and_custom_personas(tmp_
     await repo.upsert_builtin('{"name":"New default"}', locale="en", seed_slug="example")
     assert (await repo.get("builtin")).name == "Edited"
     assert (await repo.get("custom")).name == "Edited"
+
+
+@pytest.mark.asyncio
+async def test_v5_migration_repairs_missed_shipped_presets_without_touching_edits(
+    tmp_path, monkeypatch
+):
+    import sqlite3
+
+    from magi.core.initialization_state import InitializationStateStore
+    from magi.db.runner import run_upgrade_database
+    from magi.personality import persona_seed
+
+    path = tmp_path / "personas.db"
+    run_upgrade_database("persona_registry", path, revision="v4")
+
+    # Use an actual shipped preset from df00b0500 that v4 mistakenly flagged.
+    echo_path = Path(__file__).resolve().parents[2] / "personalities" / "zh" / "echo_ai_assistant.json"
+    echo_raw = echo_path.read_text(encoding="utf-8")
+    echo_data = json.loads(echo_raw)
+    edited_config = '{"name":"司辰（自改）","avatar":"sichen.svg","description":"custom","meta":{"group":"general","order":4}}'
+
+    with sqlite3.connect(path) as db:
+        db.executemany(
+            """INSERT INTO personas
+               (persona_id, locale, seed_slug, slug, name, config_json, avatar_path,
+                group_name, sort_order, description, is_builtin, seed_user_modified, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, 2)""",
+            [
+                (
+                    "untouched",
+                    "zh",
+                    "echo_ai_assistant",
+                    "echo_ai_assistant",
+                    echo_data["name"],
+                    echo_raw,
+                    echo_data["avatar"],
+                    echo_data["meta"]["group"],
+                    echo_data["meta"]["order"],
+                    echo_data["description"],
+                ),
+                (
+                    "edited",
+                    "zh",
+                    "sichen",
+                    "sichen",
+                    "司辰（自改）",
+                    edited_config,
+                    "sichen.svg",
+                    "general",
+                    4,
+                    "custom",
+                ),
+            ],
+        )
+
+    run_upgrade_database("persona_registry", path)
+
+    with sqlite3.connect(path) as db:
+        flags = dict(
+            db.execute("SELECT persona_id, seed_user_modified FROM personas").fetchall()
+        )
+    assert flags == {"untouched": 0, "edited": 1}
+
+    # Simulate an existing bootstrap_state completed at revision "1" with the
+    # current bundle fingerprint; bumping BUILTIN_PERSONA_SEED_REVISION to "2"
+    # must still force a re-sync so repaired builtins receive the new bundle.
+    seed_root = tmp_path / "seeds" / "zh"
+    seed_root.mkdir(parents=True)
+    (seed_root / "echo_ai_assistant.json").write_text(
+        '{"name":"Echo-01","avatar":"echo.svg","description":"updated-echo","meta":{"group":"general","order":1}}',
+        encoding="utf-8",
+    )
+    (seed_root / "sichen.json").write_text(
+        '{"name":"司辰","avatar":"sichen.svg","description":"updated-sichen","meta":{"group":"general","order":4}}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(persona_seed, "_seed_dir", lambda locale: tmp_path / "seeds" / locale)
+
+    state = InitializationStateStore(tmp_path / "bootstrap.db")
+    await state.initialize()
+    fp = persona_seed.seed_bundle_fingerprint("zh")
+
+    async def _noop():
+        return []
+
+    await state.run_step(
+        step_id="builtin_personas:zh",
+        revision="1",
+        fingerprint=fp,
+        operation=_noop,
+    )
+
+    repo = PersonaRepository(str(path))
+    ran, _ = await persona_seed.sync_builtin_personas(repo, "zh", state)
+    assert ran is True
+    assert (await repo.get("untouched")).config.description == "updated-echo"
+    assert (await repo.get("edited")).config.description == "custom"
