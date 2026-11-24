@@ -8,6 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
+from .growth_norms import MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
 
 _PROFILE_FAMILIES = {
@@ -18,13 +19,10 @@ _PROFILE_FAMILIES = {
     "state_profile",
 }
 
-_LATIN_STOPWORDS = frozenset(
-    {
-        "the", "and", "for", "with", "that", "this", "from", "have", "will",
-        "your", "you", "user", "always", "never", "prefer", "prefers", "want",
-        "wants", "like", "likes", "please", "keep", "avoid", "more", "less",
-        "when", "about", "into", "just", "very", "really",
-    }
+_AMBIGUOUS_NORM = re.compile(
+    r"[?？“”‘’「」『』\"]|(?:假如|假设|比如|举例|不是让你|他说|她说|他们说|这次先|仅限这次)"
+    r"|\b(?:what if|suppose|for example|just this once|(?:he|she|they) (?:said|says)|didn.t mean)\b",
+    re.IGNORECASE,
 )
 
 
@@ -247,36 +245,16 @@ def _has_meaningful_evidence(compact_evidence: str) -> bool:
     return len(alnum_chars) >= 4
 
 
-def _grounding_tokens(text: str) -> set[str]:
-    normalized = str(text or "").casefold()
-    tokens: set[str] = set()
-    for word in re.findall(r"[a-z0-9_]{3,}", normalized):
-        if word in _LATIN_STOPWORDS:
-            continue
-        tokens.add(word)
-        if len(word) >= 4:
-            tokens.add(word[:4])
-    for chunk in re.findall(r"[\u4e00-\u9fff]{2,}", normalized):
-        tokens.add(chunk)
-        for idx in range(len(chunk) - 1):
-            tokens.add(chunk[idx : idx + 2])
-    return tokens
-
-
 def _is_norm_grounded(*, norm_text: str, evidence_text: str, user_message: str) -> bool:
-    """Ensure a shared norm stays anchored in the user's grounded evidence."""
-    if not _is_grounded_in_user_message(evidence_text, user_message):
-        return False
-    candidate = str(norm_text or "").strip()
-    if not candidate:
-        return True
-    compact_candidate = _compact_for_match(candidate)
-    compact_evidence = _compact_for_match(evidence_text)
-    if compact_candidate in compact_evidence or compact_evidence in compact_candidate:
-        return True
-    candidate_tokens = _grounding_tokens(candidate)
-    evidence_tokens = _grounding_tokens(evidence_text)
-    return bool(candidate_tokens and evidence_tokens and (candidate_tokens & evidence_tokens))
+    """Only admit a complete, unambiguous utterance that fits the durable norm."""
+    message = user_message.strip()
+    return (
+        0 < len(message) <= MAX_NORM_CONTENT_CHARS
+        and _has_meaningful_evidence(_compact_for_match(message))
+        and evidence_text.strip() == message
+        and (not norm_text or norm_text.strip() == message)
+        and not _AMBIGUOUS_NORM.search(message)
+    )
 
 
 def _compact_for_match(value: str) -> str:

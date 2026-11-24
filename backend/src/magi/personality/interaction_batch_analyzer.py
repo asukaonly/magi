@@ -60,7 +60,9 @@ Memory observations are optional explicit durable evidence from the user's own w
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,
   evidence_text, confidence
   Emit shared_norm only for durable interpersonal norms, boundaries, or memorable shared moments
-  grounded in the user's own words.
+  explicitly expressed by the user. Copy the complete user message verbatim into both
+  norm_text and evidence_text. Skip mixed topics, quotes, hypotheticals, corrections,
+  ambiguous or one-off requests, or messages over 160 characters. Preserve all conditions.
 Do not infer durable preferences from one-off wording. Emit at most three observations total.
 
 Attention is not a transcript summary or a task list. It is the minimum state needed to

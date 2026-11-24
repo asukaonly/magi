@@ -267,8 +267,8 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
                             "arguments": {
                                 "signal_type": "shared_norm",
                                 "category": "style",
-                                "norm_text": "聊技术时先说结论再展开",
-                                "evidence_text": "以后聊技术先说结论再展开",
+                                "norm_text": turn.user_message,
+                                "evidence_text": turn.user_message,
                                 "confidence": 0.9,
                             },
                         },
@@ -327,7 +327,7 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
     assert applied is True
     norms = await memory.list_relationship_norms("u1")
     assert len(norms) == 1
-    assert norms[0]["content"] == "聊技术时先说结论再展开"
+    assert norms[0]["content"] == turn.user_message
     assert norms[0]["category"] == "style"
 
     milestones = await memory.get_milestones()
@@ -498,7 +498,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
     await memory.init()
 
-    secret_quote = "我私下其实很害怕周末一个人去城南那家旧医院复诊"
+    secret_quote = "以后别拿我周末一个人去城南那家旧医院复诊开玩笑"
     kept_quote = "以后技术讨论先给结论再展开细节"
 
     assert await apply_interaction_observations(
@@ -508,7 +508,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
                 arguments={
                     "signal_type": "shared_norm",
                     "category": "boundary",
-                    "norm_text": "周末去旧医院复诊这件事别拿来开玩笑",
+                    "norm_text": secret_quote,
                     "evidence_text": secret_quote,
                     "confidence": 0.9,
                 },
@@ -531,7 +531,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
                 arguments={
                     "signal_type": "shared_norm",
                     "category": "style",
-                    "norm_text": "技术讨论先给结论再展开",
+                    "norm_text": kept_quote,
                     "evidence_text": kept_quote,
                     "confidence": 0.9,
                 },
@@ -564,7 +564,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     )
 
     remaining = await memory.list_relationship_norms("u1")
-    assert [item["content"] for item in remaining] == ["技术讨论先给结论再展开"]
+    assert [item["content"] for item in remaining] == [kept_quote]
     assert_sqlite_fragment_absent(paths.growth_db_path, secret_quote)
 
     # Forgetting the entire remaining chat session clears norms linked to that session
@@ -697,3 +697,17 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
     assert active.ttl_turns == 2
 
 
+
+
+@pytest.mark.parametrize(("message", "evidence", "candidate"), [
+    ("以后不要用英文回复", "以后不要用英文回复", "以后用英文回复"),
+    ("不是让你以后都用英文回复，我是让你把引用保留原文。", "以后都用英文回复", "以后都用英文回复"),
+    ("工作邮件用英文，平时用中文。", "工作邮件用英文，平时用中文。", "平时用英文，工作邮件用中文。"),
+    ("只在我问到时给建议。", "只在我问到时给建议。", "每次都给建议。"),
+    ("She said: always reply in English.", "She said: always reply in English.", ""),
+    ("What if I said please reply in English?", "What if I said please reply in English?", ""),
+])
+def test_uncertain_or_rewritten_shared_norms_are_skipped(message, evidence, candidate):
+    from magi.personality.interaction_observation_router import _is_norm_grounded
+
+    assert not _is_norm_grounded(norm_text=candidate, evidence_text=evidence, user_message=message)
