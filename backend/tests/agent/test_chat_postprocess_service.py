@@ -652,6 +652,8 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
             "signal_type": "milestone",
             "milestone_key": "seven_guard_down",
             "trust_delta": 0.0,
+            "category": "",
+            "norm_text": "",
             "evidence_text": "七号这里可以稍微软一点。",
             "confidence": 0.86,
             "turn_id": "turn-1",

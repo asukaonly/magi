@@ -1063,6 +1063,7 @@ class PostTurnUnderstandingService:
                 user_message=request.user_message,
                 analysis=analysis,
                 milestone_conditions=milestone_conditions,
+                session_id=request.session_id,
             )
         )
 

@@ -11,6 +11,7 @@ from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
 from .models import SatisfactionLevel
 from .emotional_state import EngagementLevel, InteractionOutcome
+from .session_state import SessionStateShift, parse_session_state_shift
 
 _ENGAGEMENT_MAP = {
     "none": EngagementLevel.NONE,
@@ -61,6 +62,7 @@ class InteractionAnalysis:
     trigger_type: Optional[str] = None
     milestone_keys: List[str] = field(default_factory=list)
     memory_observations: List[InteractionObservation] = field(default_factory=list)
+    session_state_shift: Optional[SessionStateShift] = None
 
     @property
     def outcome_str(self) -> str:
@@ -109,6 +111,7 @@ def _with_memory_observations(
         trigger_type=analysis.trigger_type,
         milestone_keys=list(analysis.milestone_keys),
         memory_observations=list(observations),
+        session_state_shift=analysis.session_state_shift,
     )
 
 
@@ -173,6 +176,8 @@ def parse_analysis(
             key for key in raw_milestones if isinstance(key, str) and key
         ]
 
+    session_state_shift = parse_session_state_shift(data.get("session_state_shift"))
+
     return InteractionAnalysis(
         sentiment=sentiment,
         engagement=engagement,
@@ -181,6 +186,7 @@ def parse_analysis(
         satisfaction=satisfaction,
         trigger_type=trigger_type,
         milestone_keys=milestone_keys,
+        session_state_shift=session_state_shift,
     )
 
 

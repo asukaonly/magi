@@ -46,13 +46,21 @@ Each turn analysis row contains:
 turn_id, sentiment (-1..1), engagement (none|low|medium|high|very_high),
 complexity (0..1), outcome (success|partial|failure),
 satisfaction (very_low|low|neutral|high|very_high),
-optional trigger_type, milestone_keys, and memory_observations.
+optional trigger_type, milestone_keys, session_state_shift, and memory_observations.
+
+session_state_shift is optional (omit or null for ordinary neutral chat). Emit
+{"state_tag": "engaged"|"playful"|"gentle"|"guarded"|"focused", "reason": "<one brief sentence>", "ttl_turns": 1..3}
+only when a clear conversational momentum shift should linger for the next 1-3 turns
+(e.g. excited banter, comforting vulnerability, friction/boundary-setting, deep focus).
 
 Memory observations are optional explicit durable evidence from the user's own words:
 - profile_signal arguments: trait_family, trait_name, trait_value, evidence_text, confidence
 - task_preference arguments: task_category, preference, polarity, evidence_text, confidence
-- persona_relationship_signal arguments: signal_type, optional milestone_key or trust_delta,
+- persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
+  optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,
   evidence_text, confidence
+  Emit shared_norm only for durable interpersonal norms, boundaries, or memorable shared moments
+  grounded in the user's own words.
 Do not infer durable preferences from one-off wording. Emit at most three observations total.
 
 Attention is not a transcript summary or a task list. It is the minimum state needed to

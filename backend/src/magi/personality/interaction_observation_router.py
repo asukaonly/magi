@@ -189,6 +189,8 @@ async def _apply_persona_relationship_signal(
             signal_type=_text(args.get("signal_type")) or "boundary",
             milestone_key=_text(args.get("milestone_key")),
             trust_delta=_clamp_float(args.get("trust_delta"), default=0.0, low=-0.2, high=0.2),
+            category=_text(args.get("category")),
+            norm_text=_text(args.get("norm_text")),
             evidence_text=evidence_text,
             confidence=confidence,
             turn_id=_text(turn_id),

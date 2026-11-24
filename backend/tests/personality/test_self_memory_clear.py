@@ -15,6 +15,7 @@ from magi.personality.growth_memory import GrowthMemoryEngine
 from magi.personality.loader import PersonalityConfig
 from magi.personality.models import EmotionalState
 from magi.personality.self_memory import SelfMemory
+from magi.personality.session_state import SessionStateEngine
 
 
 BEHAVIOR_SCHEMA = """
@@ -25,6 +26,15 @@ CREATE TABLE behavior_profiles (task_category TEXT PRIMARY KEY);
 
 EMOTIONAL_SCHEMA = """
 CREATE TABLE persona_outcome_receipts (outcome_id TEXT PRIMARY KEY);
+CREATE TABLE session_micro_states (
+    persona_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    state_tag TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    ttl_turns INTEGER NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (persona_id, session_id)
+);
 CREATE TABLE emotional_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -42,6 +52,7 @@ CREATE TABLE persona_reflection_runs (run_key TEXT PRIMARY KEY);
 CREATE TABLE persona_outcome_receipts (outcome_id TEXT PRIMARY KEY);
 CREATE TABLE milestones (id TEXT PRIMARY KEY);
 CREATE TABLE relationships (user_id TEXT PRIMARY KEY);
+CREATE TABLE relationship_norms (norm_id TEXT PRIMARY KEY);
 CREATE TABLE personality_evolution (id INTEGER PRIMARY KEY AUTOINCREMENT);
 CREATE TABLE growth_statistics (key TEXT PRIMARY KEY);
 """
@@ -97,6 +108,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         );
         INSERT INTO emotional_events (persona_id) VALUES ('{private_markers["emotion"]}');
         INSERT INTO emotional_events (persona_id) VALUES ('b');
+        INSERT INTO session_micro_states VALUES ('a', 'sess-1', 'engaged', '{private_markers["emotion"]}-carryover', 2, 1.0);
         """,
     )
     await _prepare_database(
@@ -107,12 +119,14 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         INSERT INTO persona_reflections VALUES ('{private_markers["growth"]}-thought');
         INSERT INTO persona_reflection_runs VALUES ('reflection-run');
         INSERT INTO relationships VALUES ('user-a');
+        INSERT INTO relationship_norms VALUES ('{private_markers["growth"]}-norm');
         INSERT INTO personality_evolution DEFAULT VALUES;
         INSERT INTO growth_statistics VALUES ('total_interactions');
         """,
     )
 
     emotion = EmotionalStateEngine(str(emotional_path), persona_id="a")
+    session_state = SessionStateEngine(str(emotional_path), persona_id="a")
     growth = GrowthMemoryEngine(str(growth_path), persona_id="a")
     emotion._current_state = EmotionalState(current_mood="happy")
     emotion._event_history.append(object())  # type: ignore[arg-type]
@@ -132,14 +146,14 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         personality_config=config,
     )
     self_memory._emotion_engine = emotion
+    self_memory._session_state_engine = session_state
     self_memory._growth_engine = growth
 
     deleted = await self_memory.clear_learned_state()
 
-    assert deleted == 14
+    assert deleted == 16
     assert self_memory._personality_config is config
-    assert emotion._current_state is not None
-    assert emotion._current_state.current_mood == "neutral"
+    assert emotion._current_state is None
     assert emotion._event_history == []
     assert growth._relationship_cache == {}
     assert growth._milestone_cache is None
@@ -148,7 +162,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
             behavior_path,
             ("task_interactions", "category_statistics", "behavior_profiles"),
         ),
-        (emotional_path, ("emotional_state", "emotional_events")),
+        (emotional_path, ("session_micro_states", "emotional_state", "emotional_events")),
         (
             growth_path,
             (
@@ -156,6 +170,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
                 "persona_reflection_runs",
                 "milestones",
                 "relationships",
+                "relationship_norms",
                 "personality_evolution",
                 "growth_statistics",
             ),

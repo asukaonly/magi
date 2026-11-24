@@ -18,6 +18,9 @@ def encode_interaction_analysis(analysis: BatchInteractionAnalysis, *, snapshot:
                  "complexity": value.complexity, "outcome": value.outcome_str,
                  "satisfaction": value.satisfaction.value, "trigger_type": value.trigger_type,
                  "milestone_keys": value.milestone_keys,
+                 "session_state_shift": (
+                     asdict(value.session_state_shift) if value.session_state_shift is not None else None
+                 ),
                  "memory_observations": [asdict(item) for item in value.memory_observations]}
                 for key, value in analysis.turn_analyses.items()
             ],

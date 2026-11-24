@@ -14,6 +14,7 @@ from .growth_models import (
     MilestoneType,
     RelationshipProfile,
 )
+from .growth_norms import GrowthNormsMixin, RelationshipNorm  # noqa: F401
 from .growth_relationships import GrowthRelationshipMixin
 from .growth_outcomes import GrowthOutcomePersistenceMixin
 
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 
-class GrowthMemoryEngine(GrowthOutcomePersistenceMixin, GrowthRelationshipMixin):
+class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, GrowthRelationshipMixin):
     """Persona-scoped milestone log, relationship profiles, and evolution tracking."""
 
     def __init__(self, db_path: str = str(get_magi_home() / "data/memory/growth_memory.db"), *, persona_id: str = ""):
@@ -47,6 +48,7 @@ class GrowthMemoryEngine(GrowthOutcomePersistenceMixin, GrowthRelationshipMixin)
             for table_name in (
                 "milestones",
                 "relationships",
+                "relationship_norms",
                 "personality_evolution",
                 "growth_statistics",
                 "persona_outcome_receipts",

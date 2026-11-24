@@ -207,7 +207,8 @@ async def test_state_transition_flag_gates_emotional_turn_updates(monkeypatch) -
     memory.enable_evolution = True
     growth = SimpleNamespace(apply_turn_outcome=AsyncMock(return_value=True))
     emotion = SimpleNamespace(apply_turn_outcome=AsyncMock(return_value=True))
-    memory._outcome_engines = lambda _persona_id: (growth, emotion)
+    session_state = SimpleNamespace(apply_turn_outcome=AsyncMock(return_value=True))
+    memory._outcome_engines = lambda _persona_id: (growth, emotion, session_state)
     analysis = SimpleNamespace(
         outcome_str="success",
         sentiment=0.5,
