@@ -396,8 +396,7 @@ def test_custom_serious_clamp_and_tool_tasks_suppress_playful_carryover() -> Non
         tools=["file_read"],
         session_state=focused,
     )
-    assert tool_focused_plan.session_carryover is not None
-    assert tool_focused_plan.session_carryover["state_tag"] == "focused"
+    assert tool_focused_plan.session_carryover is None
 
 
 def test_cryptography_discussion_does_not_trigger_crisis_clamp() -> None:
@@ -460,3 +459,28 @@ def test_short_custom_conditions_match_exact_and_substring_turns() -> None:
     )
     assert all(s.when != "rain" for s in en_non_match.active_shifts)
 
+
+
+@pytest.mark.parametrize(("message", "incident"), [
+    ("Explain Java memory leaks", False),
+    ("解释一下数据泄露和内存泄露的区别", False),
+    ("What is a data leak?", False),
+    ("我刚把凭据发到公开群了", True),
+    ("My password was stolen. What should I do?", True),
+    ("We just discovered a data breach", True),
+    ("What if my password was stolen?", False),
+])
+def test_reported_incidents_are_distinct_from_discussion(message, incident):
+    plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(), user_message=message, scenario="chat", task_category="chat",
+    )
+    assert (plan.register == "crisis" and plan.register_is_hard_clamp) is incident
+
+
+@pytest.mark.parametrize("tag", ["playful", "guarded", "gentle", "focused", "engaged"])
+def test_focused_work_never_inherits_previous_topic(tag):
+    plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(), user_message="Count the rows", scenario="task", task_category="task",
+        tools=["file_read"], session_state={"state_tag": tag, "reason": "old topic", "ttl_turns": 2},
+    )
+    assert plan.session_carryover is None

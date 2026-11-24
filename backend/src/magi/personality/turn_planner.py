@@ -10,26 +10,30 @@ from typing import Any
 from .loader import PersonalityConfig, Register, SituationalShift
 from .session_state import SESSION_STATE_TAGS
 
-_CRISIS_TERMS = (
-    "crisis",
-    "urgent",
-    "emergency",
-    "leak",
-    "hacked",
-    "stolen",
-    "leaked password",
-    "stolen password",
-    "password leak",
-    "password stolen",
-    "紧急",
-    "泄露",
-    "被盗",
-    "入侵",
-    "密码泄露",
-    "密码被盗",
-    "密码丢了",
-    "账号被盗",
+# A reported incident can clamp a turn. Topic words alone are soft context.
+_INCIDENT_REPORT = re.compile(
+    r"(?:^|[.!?。！？，,]\s*)(?:紧急|救命|emergency|urgent)(?:[!！,，:：]|$)"
+    r"|(?:我的?|我们(?:的)?|刚刚?|已经|发现)[^。！？\n]{0,24}"
+    r"(?:被盗|被黑|被入侵|泄[露漏]|(?:密码|密钥|凭据|令牌)[^。！？\n]{0,8}(?:发到|贴到|公开|发错))"
+    r"|(?:账号|账户|密码|凭据|密钥|数据)(?:被盗了|泄[露漏]了)"
+    r"|\b(?:my|our|we|I)\b[^.!?\n]{0,45}\b(?:hacked|stolen|leaked|compromised|data breach|data leak)\b"
+    r"|\b(?:we are|we're|I'm|I am|this is|there is) (?:in |an? )?(?:immediate danger|emergency|crisis)\b",
+    re.IGNORECASE,
 )
+_INCIDENT_DISCUSSION = re.compile(
+    r"^(?:假如|假设|如果|解释|什么是|举例|\s*(?:what if|what is|explain|suppose|imagine)\b)",
+    re.IGNORECASE,
+)
+
+
+def _reports_incident(message: str) -> bool:
+    clauses = re.split(r"[。！？.!?；;\n]+", message)
+    return any(
+        _INCIDENT_REPORT.search(clause.strip()) and not _INCIDENT_DISCUSSION.match(clause.strip())
+        for clause in clauses
+    )
+
+
 _EMOTIONAL_TERMS = (
     "sad",
     "tired",
@@ -551,7 +555,7 @@ class PersonaTurnPlanner:
         user_message: str,
         fallback_register: str,
     ) -> tuple[list[str], bool]:
-        if self._contains_any(user_message, _CRISIS_TERMS):
+        if _reports_incident(user_message):
             return [fallback_register], True
         if _SERIOUS_REQUEST.search(user_message):
             return [fallback_register], True
@@ -593,7 +597,7 @@ class PersonaTurnPlanner:
         task_category: str,
         tools: list[str],
     ) -> str:
-        if self._contains_any(user_message, _CRISIS_TERMS):
+        if _reports_incident(user_message):
             return self._first_available(config, ("crisis", "task", "analysis", "chat", "casual"))
         normalized_scenario = str(scenario or "").lower()
         normalized_task_category = str(task_category or "").lower()
@@ -669,9 +673,7 @@ class PersonaTurnPlanner:
         when = str(item.when or "").strip()
         if not when:
             return ""
-        if self._contains_any(when, _SHIFT_CRISIS_HINTS) and self._contains_any(
-            user_message, _CRISIS_TERMS
-        ):
+        if self._contains_any(when, _SHIFT_CRISIS_HINTS) and _reports_incident(user_message):
             return "crisis signal in user turn"
         if self._contains_any(when, _SHIFT_PLAY_HINTS) and self._contains_any(
             user_message, _PLAY_TERMS
@@ -808,7 +810,7 @@ class PersonaTurnPlanner:
         if register_is_hard_clamp or has_custom_serious_clamp or register_name == "crisis":
             return None
         tag = str(carryover.get("state_tag") or "").strip().lower()
-        if tag == "playful" and (tools or register_name in {"task", "analysis", "emotional"}):
+        if tools or register_name in {"task", "analysis"} or (tag == "playful" and register_name == "emotional"):
             return None
         return carryover
 

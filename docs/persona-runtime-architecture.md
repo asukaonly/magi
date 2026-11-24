@@ -211,9 +211,10 @@ tools inside the unified run.
 
 Hard clamps should be sparse, deterministic, and generic:
 
-- urgent safety or privacy risk forces `crisis` and suppresses session carryover
+- a reported safety or privacy incident (including a compromised account) forces `crisis` and suppresses session carryover
 - direct imperative clauses such as "be serious" or "别开玩笑" activate `serious_clamp_active` and suppress session carryover; isolated words such as "认真" or "serious" do not
-- focused task/tool work and matched `serious_clamp: true` shifts constrain performance without erasing identity
+- conceptual security questions and resource leaks alone do not force a crisis register
+- focused task/tool work suppresses all old carryover reasons. Focused work and matched `serious_clamp: true` shifts constrain performance without erasing identity
 
 Everything persona-specific should come from config, not code.
 
