@@ -427,6 +427,32 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
                 fallback="Persona not found",
             ),
         )
+    async with _ACTIVE_PERSONA_SWITCH_LOCK:
+        active_id = await repo.get_active_id()
+        if active_id == record.persona_id:
+            from ...personality.active_persona import set_current_personality
+            from magi.core.runtime_bindings import get_optional_agent_runtime
+            from ...agent.runtime import TaskAgentType
+
+            set_current_personality(record.slug, config=record.config)
+            runtime = get_optional_agent_runtime()
+            if runtime is not None:
+                try:
+                    manager = runtime.get_task_agent_manager()
+                    chat_agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
+                    memory = getattr(chat_agent, "memory", None)
+                    if memory is not None:
+                        await memory.reload_personality(
+                            record.slug,
+                            personality_config=record.config,
+                            persona_id=record.persona_id,
+                        )
+                except Exception as exc:
+                    logger.warning(
+                        "Updated active persona %s in registry but failed to refresh live memory: %s",
+                        record.persona_id,
+                        exc,
+                    )
     return PersonaDetailResponse(
         data=PersonaDetailModel(
             persona_id=record.persona_id,

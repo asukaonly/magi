@@ -164,7 +164,21 @@ class SessionStateEngine:
                 if await cursor.fetchone() is not None:
                     return False
 
-            if shift is not None and shift.state_tag in SESSION_STATE_TAGS and shift.reason.strip():
+            async with db.execute(
+                """
+                SELECT ttl_turns, updated_at
+                FROM session_micro_states
+                WHERE persona_id = ? AND session_id = ?
+                """,
+                (self.persona_id, sid),
+            ) as cursor:
+                existing_row = await cursor.fetchone()
+            existing_updated_at = float(existing_row[1]) if existing_row is not None else None
+
+            if existing_updated_at is not None and current_ts < existing_updated_at:
+                # Out-of-order recovery for an older turn must not overwrite or decay newer state.
+                pass
+            elif shift is not None and shift.state_tag in SESSION_STATE_TAGS and shift.reason.strip():
                 ttl = max(1, min(MAX_SESSION_STATE_TTL_TURNS, int(shift.ttl_turns)))
                 await db.execute(
                     """
@@ -186,33 +200,23 @@ class SessionStateEngine:
                         current_ts,
                     ),
                 )
-            else:
-                async with db.execute(
-                    """
-                    SELECT ttl_turns, updated_at
-                    FROM session_micro_states
-                    WHERE persona_id = ? AND session_id = ?
-                    """,
-                    (self.persona_id, sid),
-                ) as cursor:
-                    row = await cursor.fetchone()
-                if row is not None:
-                    remaining = int(row[0]) - 1
-                    updated_at = float(row[1])
-                    if remaining <= 0 or (current_ts - updated_at) > SESSION_STATE_IDLE_EXPIRY_SECONDS:
-                        await db.execute(
-                            "DELETE FROM session_micro_states WHERE persona_id = ? AND session_id = ?",
-                            (self.persona_id, sid),
-                        )
-                    else:
-                        await db.execute(
-                            """
-                            UPDATE session_micro_states
-                            SET ttl_turns = ?, updated_at = ?
-                            WHERE persona_id = ? AND session_id = ?
-                            """,
-                            (remaining, current_ts, self.persona_id, sid),
-                        )
+            elif existing_row is not None:
+                remaining = int(existing_row[0]) - 1
+                updated_at = float(existing_row[1])
+                if remaining <= 0 or (current_ts - updated_at) > SESSION_STATE_IDLE_EXPIRY_SECONDS:
+                    await db.execute(
+                        "DELETE FROM session_micro_states WHERE persona_id = ? AND session_id = ?",
+                        (self.persona_id, sid),
+                    )
+                else:
+                    await db.execute(
+                        """
+                        UPDATE session_micro_states
+                        SET ttl_turns = ?, updated_at = ?
+                        WHERE persona_id = ? AND session_id = ?
+                        """,
+                        (remaining, max(updated_at, current_ts), self.persona_id, sid),
+                    )
 
             await db.execute(
                 "INSERT INTO persona_outcome_receipts VALUES (?, ?, 'session_state', ?, ?)",

@@ -653,3 +653,92 @@ def test_persona_relationship_and_norm_deletion_routes_are_public_and_functional
     after_resp = client.get(f"/api/personas/{persona_id}/relationship")
     assert after_resp.status_code == 200
     assert after_resp.json()["data"]["norms"] == []
+
+
+def test_updating_active_persona_refreshes_live_memory_immediately_via_public_router(
+    tmp_path,
+    monkeypatch,
+    ensure_db_schema,
+) -> None:
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.personality import active_persona
+    from magi.personality.self_memory import SelfMemory
+    from magi.utils.runtime import RuntimePaths
+
+    paths = RuntimePaths(base_dir=tmp_path)
+    ensure_db_schema("emotional", paths.emotional_db_path)
+    ensure_db_schema("growth_memory", paths.growth_db_path)
+    monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
+
+    repo = PersonaRepository(str(paths.persona_registry_db_path))
+    asyncio.run(repo.init())
+    active_id = asyncio.run(repo.create(_SAMPLE_CONFIG, locale="en", slug="active_persona"))
+    other_id = asyncio.run(repo.create(_SAMPLE_CONFIG, locale="en", slug="inactive_persona"))
+    asyncio.run(repo.set_active(active_id))
+    active_record = asyncio.run(repo.get(active_id))
+    other_record = asyncio.run(repo.get(other_id))
+
+    live_memory = SelfMemory(
+        active_record.slug,
+        persona_id=active_id,
+        personality_config=active_record.config,
+    )
+    asyncio.run(live_memory.init())
+    initial_milestones = asyncio.run(live_memory.get_milestones())
+
+    class _FakeManager:
+        async def ensure_agent(self, task_agent_type, agent_id):
+            _ = (task_agent_type, agent_id)
+            return SimpleNamespace(memory=live_memory)
+
+    class _FakeRuntime:
+        def get_task_agent_manager(self):
+            return _FakeManager()
+
+    monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
+    monkeypatch.setattr(
+        "magi.core.runtime_bindings.get_optional_agent_runtime",
+        lambda: _FakeRuntime(),
+    )
+
+    public_router = _build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"])
+    app = FastAPI()
+    app.include_router(public_router, prefix="/api/personas")
+    client = TestClient(app)
+
+    updated_payload = json.loads(_SAMPLE_CONFIG)
+    updated_payload["identity_core"]["identity_statement"] = "Updated live identity statement."
+    resp = client.put(
+        f"/api/personas/{active_id}",
+        json={
+            "config_json": json.dumps(updated_payload, ensure_ascii=False),
+            "expected_updated_at": active_record.updated_at,
+        },
+    )
+    assert resp.status_code == 200
+    assert (
+        asyncio.run(live_memory.get_core_personality()).identity_core.identity_statement
+        == "Updated live identity statement."
+    )
+    cached = active_persona.get_current_personality_config()
+    assert cached is not None
+    assert cached.identity_core.identity_statement == "Updated live identity statement."
+    # Editing the already-active persona must not append a fake switch milestone
+    assert len(asyncio.run(live_memory.get_milestones())) == len(initial_milestones)
+
+    # Updating an inactive persona must not overwrite active live memory
+    inactive_payload = json.loads(_SAMPLE_CONFIG)
+    inactive_payload["identity_core"]["identity_statement"] = "Inactive persona change."
+    other_resp = client.put(
+        f"/api/personas/{other_id}",
+        json={
+            "config_json": json.dumps(inactive_payload, ensure_ascii=False),
+            "expected_updated_at": other_record.updated_at,
+        },
+    )
+    assert other_resp.status_code == 200
+    assert (
+        asyncio.run(live_memory.get_core_personality()).identity_core.identity_statement
+        == "Updated live identity statement."
+    )
+

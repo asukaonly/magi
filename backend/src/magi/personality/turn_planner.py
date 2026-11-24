@@ -16,12 +16,18 @@ _CRISIS_TERMS = (
     "leak",
     "hacked",
     "stolen",
-    "password",
+    "leaked password",
+    "stolen password",
+    "password leak",
+    "password stolen",
     "紧急",
     "泄露",
     "被盗",
     "入侵",
-    "密码",
+    "密码泄露",
+    "密码被盗",
+    "密码丢了",
+    "账号被盗",
 )
 _EMOTIONAL_TERMS = (
     "sad",
@@ -242,6 +248,7 @@ class _TurnPlanState:
     register: Register
     situation_strength: str
     quiet_hours: list[dict[str, Any]]
+    has_custom_serious_clamp: bool
     persona_intensity: int
     active_shifts: list[ActiveSituationalShift]
     closeness_stage: str
@@ -447,6 +454,7 @@ class PersonaTurnPlanner:
             register=register,
             situation_strength=situation_strength,
             quiet_hours=quiet_hours,
+            has_custom_serious_clamp=bool(shift_clamps),
             persona_intensity=persona_intensity,
             active_shifts=active_shifts,
             closeness_stage=closeness_stage,
@@ -465,7 +473,13 @@ class PersonaTurnPlanner:
             user_message=turn.user_message,
             fallback_register=state.register_name,
         )
-        effective_carryover = None if register_is_hard_clamp else state.session_carryover
+        effective_carryover = self._resolve_effective_carryover(
+            carryover=state.session_carryover,
+            register_name=state.register_name,
+            register_is_hard_clamp=register_is_hard_clamp,
+            has_custom_serious_clamp=state.has_custom_serious_clamp,
+            tools=turn.tools,
+        )
         return PersonaTurnPlan(
             persona_name=turn.config.name,
             identity_core=asdict(turn.config.identity_core),
@@ -775,6 +789,24 @@ class PersonaTurnPlanner:
         }
 
     @staticmethod
+    def _resolve_effective_carryover(
+        *,
+        carryover: dict[str, Any] | None,
+        register_name: str,
+        register_is_hard_clamp: bool,
+        has_custom_serious_clamp: bool,
+        tools: list[str],
+    ) -> dict[str, Any] | None:
+        if carryover is None:
+            return None
+        if register_is_hard_clamp or has_custom_serious_clamp or register_name == "crisis":
+            return None
+        tag = str(carryover.get("state_tag") or "").strip().lower()
+        if tag == "playful" and (tools or register_name in {"task", "analysis", "emotional"}):
+            return None
+        return carryover
+
+    @staticmethod
     def _normalize_shared_norms(
         shared_norms: list[dict[str, Any]] | None,
         *,
@@ -818,11 +850,38 @@ class PersonaTurnPlanner:
 
     @staticmethod
     def _condition_overlap(user_message: str, condition: str) -> bool:
+        compact_condition = _compact_condition_text(condition)
+        compact_message = _compact_condition_text(user_message)
+        if not compact_condition or not compact_message:
+            return False
+        if _matches_direct_condition(user_message, compact_message, compact_condition):
+            return True
         message_terms = set(_tokenize_for_overlap(user_message))
         condition_terms = set(_tokenize_for_overlap(condition))
         if not message_terms or not condition_terms:
             return False
+        if len(condition_terms) == 1:
+            return bool(message_terms & condition_terms)
         return len(message_terms & condition_terms) >= 2
+
+
+def _compact_condition_text(text: str) -> str:
+    return re.sub(r"[\s，。！？!?,.、;；:：\"'“”‘’()（）\[\]【】]+", "", str(text or "").casefold())
+
+
+def _matches_direct_condition(
+    raw_message: str,
+    compact_message: str,
+    compact_condition: str,
+) -> bool:
+    if re.fullmatch(r"[a-z0-9_]+", compact_condition):
+        if len(compact_condition) < 3:
+            return False
+        return bool(re.search(rf"\b{re.escape(compact_condition)}\b", str(raw_message or "").casefold()))
+    cjk_chars = re.findall(r"[\u4e00-\u9fff]", compact_condition)
+    if len(cjk_chars) >= 2 or len(compact_condition) >= 3:
+        return compact_condition in compact_message
+    return False
 
 
 def _tokenize_for_overlap(text: str) -> list[str]:

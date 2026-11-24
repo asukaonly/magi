@@ -1070,6 +1070,7 @@ class PostTurnUnderstandingService:
                 analysis=analysis,
                 milestone_conditions=milestone_conditions,
                 session_id=request.session_id,
+                accepted_at=request.accepted_at,
             )
         )
 

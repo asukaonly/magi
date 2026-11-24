@@ -139,8 +139,13 @@ class SelfMemory:
                         relationship_cache.clear()
                     self._growth_engine._milestone_cache = None
 
+        is_persona_switch = (
+            (persona_id is not None and self.persona_id != old_persona_id)
+            or (persona_id is None and self.personality_name != old_personality_name)
+        )
         if (
             record_switch_milestone
+            and is_persona_switch
             and self.enable_evolution
             and self._growth_engine
             and self._personality_config

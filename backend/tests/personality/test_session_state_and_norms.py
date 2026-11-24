@@ -557,3 +557,69 @@ async def test_ungrounded_or_fabricated_shared_norms_are_rejected(stores) -> Non
     assert applied_unrelated is False
     assert await memory.list_relationship_norms("u1") == []
 
+
+@pytest.mark.asyncio
+async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_order_turns(
+    stores,
+) -> None:
+    from dataclasses import replace
+    from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS
+
+    memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
+    await memory.init()
+
+    old_turn_ts = time.time() - SESSION_STATE_IDLE_EXPIRY_SECONDS - 600.0
+    stale_analysis = replace(
+        DEFAULT_ANALYSIS,
+        session_state_shift=SessionStateShift(
+            state_tag="playful",
+            reason="一小时前开的玩笑",
+            ttl_turns=3,
+        ),
+    )
+    await memory.process_turn_outcome(
+        user_id="u1",
+        user_message="哈哈",
+        analysis=stale_analysis,
+        outcome_id="out-backlog-old",
+        persona_id="seven-id",
+        session_id="sess-backlog",
+        accepted_at=old_turn_ts,
+    )
+    # Because updated_at is anchored to old_turn_ts, reading at wall clock expires immediately
+    assert await memory.get_session_state("sess-backlog") is None
+
+    # Newer turn sets state, then an out-of-order older turn arrives and must not overwrite or decay it
+    recent_ts = time.time() - 10.0
+    newer_analysis = replace(
+        DEFAULT_ANALYSIS,
+        session_state_shift=SessionStateShift(
+            state_tag="focused",
+            reason="正在查线上 bug",
+            ttl_turns=2,
+        ),
+    )
+    await memory.process_turn_outcome(
+        user_id="u1",
+        user_message="看日志",
+        analysis=newer_analysis,
+        outcome_id="out-newer",
+        persona_id="seven-id",
+        session_id="sess-order",
+        accepted_at=recent_ts,
+    )
+    await memory.process_turn_outcome(
+        user_id="u1",
+        user_message="更早的闲聊",
+        analysis=stale_analysis,
+        outcome_id="out-older-late",
+        persona_id="seven-id",
+        session_id="sess-order",
+        accepted_at=recent_ts - 120.0,
+    )
+    active = await memory.get_session_state("sess-order")
+    assert active is not None
+    assert active.state_tag == "focused"
+    assert active.ttl_turns == 2
+
+

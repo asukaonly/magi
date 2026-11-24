@@ -340,3 +340,123 @@ def test_serious_task_is_not_redirected_by_emotional_keywords() -> None:
     assert plan.register_is_hard_clamp
     assert plan.active_shifts == []
     assert any(item["condition"] == "focused_work" for item in plan.quiet_hours)
+
+
+def test_custom_serious_clamp_and_tool_tasks_suppress_playful_carryover() -> None:
+    config = _make_config()
+    config.situational_shifts.append(
+        SituationalShift(
+            when="面试结束时",
+            shift="先听完，别打趣。",
+            serious_clamp=True,
+        )
+    )
+    playful = SessionMicroState(
+        persona_id="seven",
+        session_id="sess-1",
+        state_tag="playful",
+        reason="刚才互相开玩笑",
+        ttl_turns=2,
+        updated_at=100.0,
+    )
+    focused = SessionMicroState(
+        persona_id="seven",
+        session_id="sess-1",
+        state_tag="focused",
+        reason="正在一起核对数据",
+        ttl_turns=2,
+        updated_at=100.0,
+    )
+
+    interview_plan = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="面试结束",
+        scenario="chat",
+        task_category="chat",
+        session_state=playful,
+    )
+    assert any("先听完，别打趣" in str(item.get("shift") or "") for item in interview_plan.quiet_hours)
+    assert interview_plan.session_carryover is None
+
+    tool_playful_plan = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="帮我核对这个 CSV 的列数",
+        scenario="chat",
+        task_category="chat",
+        tools=["file_read"],
+        session_state=playful,
+    )
+    assert tool_playful_plan.session_carryover is None
+
+    tool_focused_plan = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="帮我核对这个 CSV 的列数",
+        scenario="chat",
+        task_category="chat",
+        tools=["file_read"],
+        session_state=focused,
+    )
+    assert tool_focused_plan.session_carryover is not None
+    assert tool_focused_plan.session_carryover["state_tag"] == "focused"
+
+
+def test_cryptography_discussion_does_not_trigger_crisis_clamp() -> None:
+    zh_plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(),
+        user_message="聊聊密码学的历史",
+        scenario="chat",
+        task_category="chat",
+    )
+    en_plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(),
+        user_message="How does password hashing work in modern auth?",
+        scenario="chat",
+        task_category="chat",
+    )
+    assert zh_plan.register != "crisis"
+    assert not zh_plan.register_is_hard_clamp
+    assert en_plan.register != "crisis"
+    assert not en_plan.register_is_hard_clamp
+
+
+def test_short_custom_conditions_match_exact_and_substring_turns() -> None:
+    config = _make_config()
+    config.situational_shifts.extend(
+        [
+            SituationalShift(when="下雨", shift="语气温和一点，顺口提一句天气。"),
+            SituationalShift(when="rain", shift="Keep tone quiet and cozy."),
+        ]
+    )
+
+    exact_zh = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="下雨",
+        scenario="chat",
+        task_category="chat",
+    )
+    assert any(s.when == "下雨" for s in exact_zh.active_shifts)
+
+    sentence_zh = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="外面突然下雨了",
+        scenario="chat",
+        task_category="chat",
+    )
+    assert any(s.when == "下雨" for s in sentence_zh.active_shifts)
+
+    en_match = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="It started to rain outside.",
+        scenario="chat",
+        task_category="chat",
+    )
+    assert any(s.when == "rain" for s in en_match.active_shifts)
+
+    en_non_match = PersonaTurnPlanner().build_plan(
+        config=config,
+        user_message="Let's train the model tonight.",
+        scenario="chat",
+        task_category="chat",
+    )
+    assert all(s.when != "rain" for s in en_non_match.active_shifts)
+
