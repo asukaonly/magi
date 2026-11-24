@@ -343,7 +343,7 @@ It focuses on:
 - confirmed fictional and public references default to public-source verification. The user may disable network research except when requesting faithful presence, may supply up to four public reference URLs, and can review or correct the canonical name, work, and version when public evidence changes or leaves the identity ambiguous. Original and private-person personas never send reference material to web tools.
 - the research decision is based on requested fidelity, identity confidence, prior coverage, source volatility, explicit user preference, and supplied URLs. With research enabled, natural presence always performs representative behavioral research even when the model's existing profile looks complete; traits-only may skip behavioral research when confidence is sufficient, and faithful presence always requires full research. It must not branch on hand-maintained categories such as celebrity, streamer, actor, or animation character.
 - trial chat must disclose whether the draft used verified public sources, only model prior knowledge, unavailable research, or insufficient evidence. Source titles and destinations remain inspectable, and refreshing research regenerates the same stable onboarding persona instead of creating a duplicate.
-- persona selection defaults to the lightweight trial chat and offers an optional read-only detail view sourced from the same preset or generated persona config; switching views must preserve the trial transcript, and revealing deep relationship layers still requires explicit spoiler confirmation. After five user turns, trial chat shows non-blocking guidance toward the next step while keeping the composer available
+- persona selection defaults to the lightweight trial chat and offers an optional read-only detail view sourced from the same preset or generated persona config; switching views must preserve the trial transcript, and revealing closeness growth still requires explicit spoiler confirmation. After five user turns, trial chat shows non-blocking guidance toward the next step while keeping the composer available
 - generated reference metadata remains visible and editable during trial chat; changing the reference regenerates the same onboarding draft and keeps its stable persona identity rather than creating a duplicate
 - trial chat keeps persona adjustment separate from ordinary messages; applying an adjustment creates a new draft revision, preserves the previous answer for comparison, and re-answers the latest user turn without sending both answer variants back as conversation history
 - the selected persona must be present in the registry and successfully activated before onboarding can leave the persona step; a failure keeps the user on that step with a retry path instead of silently selecting a default
@@ -1102,34 +1102,35 @@ Design expectations:
 - chat response generation should also resolve prompt identity from the stored turn `persona_id`, so switching the active persona after enqueue does not change the persona used for that pending reply
 - persona deletion is soft deletion. Ordinary persona lists hide deleted records, while historical chat rendering may use `include_deleted` registry lookups so old messages can still resolve their persona identity.
 - personality content should remain language-aware
-- persona behavior should be planned per turn by the Personality Layer before prompt rendering; final response prompts should receive only the selected register, quiet-hour clamps, active triggers, relationship modifiers, and dynamic-state modulations for that turn
-- onboarding persona preview should reuse normal first-turn persona prompt assembly and reply rhythm for both presets and unsaved generated personas; it should omit tools and durable writes, while unavailable history, memory, and relationship inputs remain naturally empty
+- persona behavior is planned per turn by the Personality Layer before prompt rendering; final response prompts receive a byte-stable cached persona head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`) plus only the per-turn register, matched situational shifts (and serious clamps), closeness guidance, learned shared norms, and eligible session tone carryover in `working_context`
+- onboarding persona preview reuses normal first-turn persona prompt assembly and reply rhythm for both presets and unsaved generated personas; it omits tools and durable writes, while unavailable history, memory, relationship, and carryover inputs remain naturally empty
 - ordinary low-performance persona expression should be valid most of the time; personality should usually appear through attention bias, judgment, and conversational stance rather than constant catchphrases
 - after the user confirms a fictional or public reference, generation first prepares a structured, explicitly unverified profile from model knowledge, then applies the shared research policy. Natural presence must attempt representative behavioral research rather than treating a complete-looking model prior as verified. When research is needed, discovery and page fetching run through the normal governed web-tool path, web content is treated as untrusted evidence, and only distilled claims with valid source IDs enter generation prompts.
 - referenced generation passes only the relevant profile slice into each generation stage, gives verified source-backed claims precedence over model prior knowledge, keeps user-confirmed constraints authoritative, and leaves uncertain biography, relationships, expertise, and private details unknown. Natural and traits modes may continue with an honest unverified or degraded status when research is unavailable; faithful mode must fail clearly rather than silently downgrade when identity or evidence coverage is insufficient.
 - the generated reference dossier, source metadata, identity status, evidence coverage, contradictions, and unknowns are stored with the stable persona registry ID. Onboarding persistence is versioned so drafts serialized under an older generation contract are discarded rather than guessed into the new schema.
 - final generation quality checks must run again after integration; known assistant-role framing or configuration-language leakage should receive one focused repair and must not be returned as a successful result if it remains
-- state-transition behavior should be replaced by signature triggers and quiet-hour clamps; analysis, worker, and tool-result rendering should use task or analysis registers instead of inheriting casual-chat performance
+- analysis, worker, and tool-result rendering use task or analysis registers instead of inheriting casual-chat performance
 - first-run persona setup should stay simpler than the full editor
 
-The custom personality editor should progressively expose:
+The custom personality editor exposes a streamlined, plain-language form:
 
-- identity, values, attention biases, and baseline voice
-- registers for task, casual, analysis, emotional, and crisis turns
-- signature triggers that make the persona more visible only under relevant conditions
-- quiet hours that intentionally reduce persona intensity
-- relationship-depth layers that modify trigger thresholds, memory behavior, and expression bounds rather than replacing the whole tone
-- dynamic-state rules that map mood, energy, and stress into concrete behavior changes
-- few-shot examples by register, including ordinary baseline examples
+- basic profile (name, card summary description, avatar)
+- identity core (identity statement, likes, dislikes, attention biases) and baseline voice (`idiolect`)
+- registers for `chat`, `analysis`, `task`, `emotional`, and `crisis` turns with block-based few-shot examples
+- `situational_shifts` (`when`, `shift`, `serious_clamp` toggle) combining scenario shifts and serious-moment style restraint
+- spoiler-gated `closeness_growth` (`familiar`, `close`, optional `turning_point`) without numeric thresholds or modifier tables
+- appearance prompt (image-generation only)
 
-### Thinking and interaction
+On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and up to 5 learned shared norms (`style`, `boundary`, `shared_moment`) that the user can remove individually at any time.
 
-Personality settings expose **Reflect in the background** and **Share thoughts
-proactively**, both off by default. Enabling reflection explains that already
-memory-eligible conversations and sources are sent to the configured background
-model and consume usage. The advanced limit is 1–12 reflection attempts per day,
-default 2; source management and model usage link to their existing surfaces.
-Changing notification permission does not enable either feature.
+### Persona runtime settings & thinking
+
+Personality settings organize runtime switches into two clear groups:
+
+1. **Thinking and interaction** — **Reflect in the background** and **Share thoughts proactively**, both off by default. Enabling reflection explains that already memory-eligible conversations and sources are sent to the configured background model and consume usage. The advanced limit is 1–12 reflection attempts per day, default 2; source management and model usage link to their existing surfaces. Changing notification permission does not enable either feature.
+2. **Relationship growth & session tone** — two independent switches piggybacking on the existing post-turn batch understanding pass (no extra ordinary-turn model call):
+   - **Relationship memory & closeness** (`state_memory_enabled`): tracks interaction counts, active days, closeness progression (`initial` → `familiar` → `close`), and learned shared norms.
+   - **Session tone carryover** (`state_transition_enabled`): briefly carries over a shifted intra-session conversational tone (`engaged`, `playful`, `gentle`, `guarded`, `focused`) for 1–3 turns (30-minute idle expiry, automatically suppressed in serious or crisis turns). Can be enabled or disabled independently of `state_memory_enabled`.
 
 Recent thoughts opens Thinking settings through the settings dialog navigation;
 the model-usage shortcut selects the statistics section in the same dialog.

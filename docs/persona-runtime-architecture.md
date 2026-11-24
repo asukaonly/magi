@@ -4,9 +4,9 @@
 
 This document is the durable architecture source of truth for Magi's persona runtime redesign.
 
-It defines how persona config, relationship depth, dynamic state, conversation register, and per-turn trigger activation become one concrete prompt plan for a model call.
+It defines how persona config, long-term closeness, learned shared norms, session tone carryover, conversation register, and per-turn situational shifts become one concrete prompt plan for a model call.
 
-The redesign intentionally removes the old tag-style personality model where every reply receives the same strong style filter. No compatibility path is required for the legacy persona prompt schema; implementation work should migrate presets, editor surfaces, prompt assembly, and tests to the model described here.
+The redesign intentionally removes the old tag-style personality model where every reply receives the same strong style filter, as well as the over-fragmented trigger/quiet-hour/layer-modifier/numeric-mood machinery. No compatibility path is required for retired persona schemas; implementation migrates presets, databases, editor surfaces, prompt assembly, and tests directly to the lean model described here.
 
 Read this with:
 
@@ -24,10 +24,11 @@ The core rule is:
 
 ```text
 Persona = stable identity + recognizable idiolect + register selection
-        + active signature triggers + relationship modifiers + state modulation
+        + situational shifts (with serious clamps) + closeness growth + shared norms
+        + brief session tone carryover
 ```
 
-The runtime produces a bounded `PersonaTurnPlan` rather than a full menu of persona states. Hard requirements are enforced before rendering; retrieved expression and quiet-hour candidates remain conditional until the reply model interprets the actual conversation in the same call.
+The runtime produces a bounded `PersonaTurnPlan` rather than a full menu of persona states. Hard requirements (crisis, focused task work, explicit seriousness, and serious-clamp situational shifts) are enforced before rendering; non-clamped situational shifts remain conditional cues until the reply model interprets the actual conversation in the same call.
 
 ## Ownership
 
@@ -36,19 +37,18 @@ Persona runtime belongs to L9, the Personality Layer.
 The Personality Layer owns:
 
 - persona schema and preset loading
-- active persona state and relationship depth
-- per-persona dynamic state
-- signature trigger definitions and runtime activation
-- relationship layer evaluation
+- active persona closeness progression (`initial` → `familiar` → `close`) and user-visible shared norms (`relationship_norms` in `growth_memory.db`)
+- per-`(persona_id, session_id)` ephemeral session micro-state carryover (`session_micro_states` in `emotional_state.db`)
+- situational shift definitions (`when`, `shift`, `serious_clamp`) and runtime matching
 - `PersonaTurnPlanner`, which converts persona config plus runtime signals into a per-turn behavior plan
 
-The Context Layer owns prompt-context assembly and rendering. It consumes the plan from L9; it does not classify register, activate triggers, or reinterpret relationship state.
+The Context Layer owns prompt-context assembly and rendering. It consumes the plan from L9; it does not classify register, match situational shifts, or reinterpret closeness or carryover state.
 
 The Agent Runtime owns execution coordination. It provides typed admission,
-resolved capabilities, execution preset, conversation history, and the current
-user message; it does not know persona-specific trigger semantics.
+resolved capabilities, execution preset, conversation history, `session_id`, and the current
+user message; it does not know persona-specific shift semantics.
 
-Post-processing owns future-state updates after a response is emitted. It updates relationship, milestones, and dynamic state; it does not decide what persona state the already emitted response should have used. Satisfaction remains a shared analysis signal, but it is not collected into a separate behavior-profile store. Prompt behavior uses the persona turn plan and governed L4 task preferences; it does not consume inferred task-interaction statistics.
+Post-processing owns future-state updates after a response is emitted. Piggybacking on the existing post-turn batch LLM understanding call (zero extra ordinary-turn LLM calls), it updates relationship counters/milestones, upserts high-confidence shared norms (capped at 5 per `(persona_id, user_id)`), and optionally records a 1–3 turn session micro-state (`engaged` | `playful` | `gentle` | `guarded` | `focused`, 30-minute idle expiry); it does not decide what persona state the already emitted response should have used. Satisfaction remains a shared analysis signal, but it is not collected into a separate behavior-profile store. Prompt behavior uses the persona turn plan and governed L4 task preferences; it does not consume inferred task-interaction statistics.
 The post-turn observer should stay on this post-processing path: it may submit
 profile, task-preference, and persona-relationship candidates through narrow
 tool calls, but those candidates must be validated by host code and routed to
@@ -62,7 +62,7 @@ flowchart TD
     D --> K["Capability resolution"]
     K --> A["ContextAssemblyService"]
     C["Active persona config"] --> P
-    S["Relationship + dynamic state"] --> P
+    S["Closeness + shared norms + session carryover"] --> P
     U --> P["PersonaTurnPlanner (L9)"]
     K --> P
     P --> T["PersonaTurnPlan"]
@@ -71,7 +71,7 @@ flowchart TD
     A --> X["PromptContextRenderer"]
     X --> L["LLM call"]
     L --> O["Assistant response"]
-    O --> Q["Post-process future state updates"]
+    O --> Q["Post-process batch understanding"]
     Q --> S
 ```
 
@@ -79,7 +79,7 @@ The important boundary is that `PersonaTurnPlanner` is the only component that
 interprets persona behavior configuration for a turn. It is a local planning
 step inside context assembly, not an execution router and not an extra LLM call.
 
-## Four Axes And Two Modulators
+## Core Persona Axes And Runtime Modulators
 
 ### 1. Identity Core
 
@@ -114,140 +114,56 @@ Vocabulary lists are ammunition, not quotas. A config may say a persona can use 
 
 Register is the communication mode for the current turn.
 
-Magi should support at least these registers:
+Magi supports five core registers:
 
 | Register | Trigger source | Behavior |
 |---|---|---|
 | `task` | Clear user task, tool execution, code/debug work | Solve first; persona stays low intensity. |
-| `casual` | Open-ended chat, light opinion, small talk | Shorter, more conversational, more room for personality. |
+| `chat` | Open-ended chat, light opinion, small talk | Shorter, more conversational, more room for personality. |
 | `analysis` | Architecture, comparison, planning, synthesis | Structured reasoning; clear point of view; personality stays controlled. |
 | `emotional` | User vulnerability, fatigue, frustration, or support needs | Lower sarcasm; increase steadiness and care. |
 | `crisis` | Safety, privacy, security, urgent risk | No performance; short, concrete instructions. |
 
 The planner retrieves a compact register candidate set before rendering. Except for a hard requirement, the reply model chooses among those candidates from the user's actual meaning; the lexical fallback is not a semantic verdict.
 
-### 4. Signature Triggers
+### 4. Situational Shifts (Unified Triggers & Serious Clamps)
 
-Signature triggers are the high-signal persona reactions that should activate only when the situation provides a relevant cue.
-
-Each trigger must be written as a behavior signature:
+Situational shifts unify scenario reactions and restraint rules into a single human-readable list (`situational_shifts`):
 
 ```json
 {
-  "trigger_id": "domain_hotzone",
-  "activates_when": "The user discusses technical architecture, product mechanisms, marketing systems, or internet culture.",
-  "behavior_shift": "Increase analysis depth and direct judgment; allow light sarcasm when it clarifies bad abstractions.",
-  "intensity_levels": {
-    "low": "Only stronger judgment is visible.",
-    "mid": "Some critique and personality texture are allowed.",
-    "high": "The persona is visibly energized, but usefulness still wins."
-  },
-  "exit_behavior": "Return to baseline when the topic becomes ordinary task work."
+  "when": "User hits a production incident, urgent deadline, or explicit crisis",
+  "shift": "Drop banter and theatricality immediately; give direct, verifiable steps first.",
+  "serious_clamp": true
 }
 ```
 
-Typical trigger families include:
+- When `serious_clamp: false`, a matched shift acts as a conditional tone/focus cue (for example, opening up on a favorite topic, pushing back on hollow buzzwords, or slowing down for late-night conversation).
+- When `serious_clamp: true`, a matched shift constrains banter, sarcasm, and performance so clarity or steady support takes priority.
+- The planner inspects all configured shifts locally and passes only the matched subset into the turn plan; the full list is never dumped into the prompt.
 
-- `value_topic`: user asks for a stance, judgment, or evaluation
-- `domain_hotzone`: persona-specific interest area
-- `absurdity`: user offers playful or strange material
-- `hostility`: user violates a persona boundary or uses coercive framing
-- `emotional_resonance`: user emotion should be mirrored or stabilized
-- `intimacy`: user shows trust, vulnerability, or protective behavior
-- `crisis`: urgent risk demands a temporary no-performance mode
+### Modulator A: Closeness Growth & Shared Norms
 
-All configured trigger definitions may be shown to the classifier/planner so it can score them. The final reply prompt should receive only the active triggers for the current turn.
+Long-term relationship depth uses two complementary layers controlled by `state_memory_enabled`:
 
-### Modulator A: Persona Layers
+1. **Author-defined `closeness_growth`** (natural language, no numeric thresholds or modifier tables in persona JSON):
+   - `familiar`: subtle shifts once the persona and user have interacted regularly
+   - `close`: subtle shifts after sustained high-trust interaction
+   - `turning_point` (optional): describes the kind of genuine moment that can accelerate progression via the `"closeness_turning_point"` milestone
+   - The system automatically computes the active stage (`initial` → `familiar` → `close`) in `resolve_closeness_stage()` from persisted `trust_level`, `total_interactions`, active days, and optional turning-point milestone.
+2. **Dynamic `relationship_norms`** (`growth_memory.db`, capped at 5 active items per `(persona_id, user_id)`):
+   - Categories: `style` (communication preferences), `boundary` (topics/jokes to avoid), and `shared_moment` (recurring references or running context).
+   - Extracted opportunistically during post-turn batch understanding with explicit confidence thresholds and deduplication; users can inspect and delete any learned norm via `GET /api/personas/{persona_id}/relationship` and `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}` or directly from the Persona page.
 
-Persona layers are relationship-depth modifiers, not alternate persona skins.
+### Modulator B: Session Micro-State Carryover
 
-The default layer set is:
+Instead of persistent numeric mood/energy/stress dashboards (`EmotionalStateEngine`, now retired), Magi uses lightweight **session micro-state carryover** controlled independently by `state_transition_enabled`:
 
-| Layer | Meaning |
-|---|---|
-| `surface` | Default relationship. Low performance, clear identity, normal distance. |
-| `crack` | Familiarity has increased. The persona can reference shared context and occasionally lower defenses. |
-| `revealed` | High trust. The persona can show protective bias, more direct care, and rare vulnerability. |
-
-Layers should not use `persona_override` to replace tone wholesale. They should use modifiers:
-
-```json
-{
-  "layer_id": "crack",
-  "unlock_condition": {
-    "trust_level_gte": 0.45,
-    "interaction_count_gte": 30
-  },
-  "modifiers": {
-    "trigger_threshold_shifts": {
-      "intimacy": -0.15,
-      "hostility": 0.10
-    },
-    "register_unlocks": ["emotional_brief"],
-    "memory_behavior": "May reference prior conversations lightly without over-explaining.",
-    "voice_unlocks": ["occasional sincere long sentence"],
-    "sarcasm_bounds": "Less likely to mock the user directly; more likely to target external systems."
-  }
-}
-```
-
-Supported layer modifier keys are intentionally narrow so UI, schema validation, and runtime planning stay aligned:
-
-| Key | Value Shape | Purpose |
-|---|---|---|
-| `behavior_shifts` | `string[]` | Concrete behaviors that appear at this relationship depth. |
-| `memory_behavior` | `string` | Short rule for how prior shared context may surface. |
-| `protective_bias` | `string` | Short note describing how protective stance changes. |
-| `voice_unlocks` | `string[]` | New voice traits or phrasings unlocked at this depth. |
-| `humor_delta` | `number` | Relative humor increase or decrease, usually small. |
-| `directness_delta` | `number` | Relative directness increase or decrease, usually small. |
-| `register_unlocks` | `string[]` | Optional register IDs that become available at this layer. |
-| `trigger_threshold_shifts` | `Record<string, number>` | Per-trigger numeric adjustments such as `intimacy: -0.15`. |
-| `sarcasm_bounds` | `string` | Short rule constraining where sarcasm may land. |
-
-Layer evaluation can remain deterministic: trust threshold, interaction count, milestone requirements, and optional decay or breach rules.
-
-### Modulator B: Dynamic State
-
-Dynamic state must modulate behavior; raw numbers should not be rendered as a dashboard.
-
-The storage model may keep values such as mood, energy, and stress, but the prompt plan should expose mapped effects:
-
-| State signal | Example modulation |
-|---|---|
-| low energy | shorter reply, higher trigger threshold, fewer jokes |
-| high energy | normal reply length, lower play trigger threshold, more receptive to banter |
-| high stress | sharper judgment, less patience, but quiet-hour clamps still win |
-| positive mood | warmer cadence, more joke receptivity, not forced joke density |
-
-Dynamic state is always subordinate to user need, register, and quiet-hour clamps.
-
-## Quiet Hours
-
-Quiet hours define when personality should intentionally recede.
-
-They are not just another trigger. They are clamps applied after register selection and before rendering.
-
-Common quiet hours:
-
-- user is debugging, coding, or doing focused task work
-- user asks a simple factual question
-- user is emotionally low or asks for serious support
-- user explicitly says to be serious or stop joking
-- safety, privacy, finance, health, or security risk is present
-- several consecutive turns have already used high-intensity persona texture
-
-A quiet-hour clamp can set:
-
-```text
-persona_intensity <= 1
-meme_density = none
-sarcasm_target = bad system or situation only
-answer_utility = highest priority
-```
-
-This is one of the main mechanisms that prevents persona from becoming social noise.
+- Persisted in `session_micro_states` (`emotional_state.db`), strictly scoped to `(persona_id, session_id)` so emotional momentum never bleeds across unrelated sessions or personas.
+- Bounded to five natural states: `engaged`, `playful`, `gentle`, `guarded`, `focused`.
+- Each entry carries a 1-sentence reason, a short TTL (`1–3` turns, decremented each turn), and a `30`-minute idle expiry.
+- Emitted opportunistically inside the existing post-turn batch LLM analyzer (`session_micro_state`) with zero extra LLM calls; stays `null` on ordinary turns.
+- Always subordinate to immediate turn needs: automatically suppressed whenever `crisis`, focused work, explicit seriousness, or a `serious_clamp` situational shift is active.
 
 ## PersonaTurnPlan Contract
 
@@ -258,26 +174,21 @@ Minimum shape:
 ```json
 {
   "register": "analysis",
-  "situation_strength": "strong",
-  "quiet_hours": ["structured_reasoning"],
-  "persona_intensity": 1,
-  "active_triggers": [
+  "hard_register": false,
+  "serious_clamp_active": false,
+  "active_shifts": [
     {
-      "trigger_id": "domain_hotzone",
-      "intensity": "mid",
-      "behavior_shift": "Increase analysis depth and direct judgment; keep humor sparse.",
-      "reason": "User is discussing persona-system architecture."
+      "when": "User discusses architecture or trade-offs",
+      "shift": "Give sharper judgment and cut filler while keeping humor light.",
+      "serious_clamp": false
     }
   ],
-  "active_layer": "crack",
-  "layer_modifiers": {
-    "memory_behavior": "May reference prior conversation context lightly."
-  },
-  "dynamic_modulations": {
-    "reply_length": "normal",
-    "meme_density": "none",
-    "sarcasm_ceiling": 1
-  },
+  "closeness_stage": "familiar",
+  "closeness_guidance": "More relaxed shorthand and plain honesty; less guardedness.",
+  "shared_norms": [
+    "[style] Skip pleasantries when debugging together"
+  ],
+  "session_carryover": "engaged (Just had a lively back-and-forth on architecture)",
   "baseline_examples": ["chat_anchor_1", "chat_anchor_2"],
   "selected_examples": ["analysis_domain_1"]
 }
@@ -285,11 +196,11 @@ Minimum shape:
 
 The plan should be traceable for debugging, but its internal reasons should not be exposed to the user unless a developer/debug surface explicitly asks for them.
 
-## Register And Trigger Classification
+## Register And Situational Shift Classification
 
 Persona classification is owned by `PersonaTurnPlanner`. It derives the current
-register, active triggers, relationship layer, and dynamic modulation from typed
-turn/runtime signals and persona configuration. It is not part of a shared
+register, matched situational shifts, closeness stage guidance, shared norms,
+and eligible session carryover from typed turn/runtime signals and persona configuration. It is not part of a shared
 semantic pre-router and must not emit execution profiles, tool selections,
 graph shapes, or reasoning depth.
 
@@ -300,20 +211,20 @@ tools inside the unified run.
 
 Hard clamps should be sparse, deterministic, and generic:
 
-- urgent safety or privacy risk forces `crisis`
-- direct imperative clauses such as "be serious" or "别开玩笑" activate a quiet-hour clamp; isolated words such as "认真" or "serious" do not
-- surface constraints may lower expressiveness without changing identity
+- urgent safety or privacy risk forces `crisis` and suppresses session carryover
+- direct imperative clauses such as "be serious" or "别开玩笑" activate `serious_clamp_active` and suppress session carryover; isolated words such as "认真" or "serious" do not
+- focused task/tool work and matched `serious_clamp: true` shifts constrain performance without erasing identity
 
 Everything persona-specific should come from config, not code.
 
-Emotion-keyword matches and configured quiet-hour condition overlap are retrieval hints. Their quiet-hour records carry `conditional: true`, do not lower the planner's intensity, and render as conditional candidates rather than mandatory clamps. The reply model applies them only when the full context matches, distinguishing playful complaints from genuine distress. Explicit seriousness does not force an emotional-support turn into technical analysis. Focused work and crisis clamps remain mandatory. This uses the existing reply call, not an additional classifier.
+Non-clamped situational shifts and soft emotional cues are retrieval hints rendered as conditional candidates. The reply model applies them only when the full context matches, distinguishing playful complaints from genuine distress. Explicit seriousness does not force an emotional-support turn into technical analysis. Focused work and crisis clamps remain mandatory. This uses the existing reply call, not an additional classifier.
 
-The planner may inspect all configured trigger activation conditions. The final
-reply prompt only receives the active trigger subset selected for this turn.
+The planner inspects all configured `situational_shifts`. The final
+reply prompt receives only the matched subset for this turn.
 
 ## Prompt Rendering Contract
 
-The rendered prompt layers should be shaped from a plan, not from raw persona config, and split across the cache boundary by lifecycle:
+The rendered prompt layers are shaped from a plan, not from raw persona config, and split across `SYSTEM_PROMPT_CACHE_BOUNDARY` by lifecycle so prompt caching stays hot across turns:
 
 1. **Cached system head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`, byte-stable across turns)** — aligned with the persona's static language (CJK headings/boundaries for CJK personas, English for non-CJK personas):
 
@@ -327,18 +238,18 @@ The rendered prompt layers should be shaped from a plan, not from raw persona co
 # Tool Use Guidance
 ```
 
-2. **Per-turn `working_context` (below the cache boundary)** — memory, journal, recent life brief, user understanding, attachments, and then the compact per-turn persona steer placed **last** so it sits closest to the user's message:
+2. **Per-turn `working_context` (below `SYSTEM_PROMPT_CACHE_BOUNDARY`)** — memory, journal, recent life brief, user understanding, attachments, and then the compact per-turn persona steer placed **last** so it sits closest to the user's message:
 
 ```text
 # 本轮指引 / # Persona Turn Steer
   - current register (or hard-clamped register / bounded candidate list)
-## 收敛要求 / ## Quiet-Hour Clamp                 (when present)
-## 条件收敛提示 / ## Quiet-Hour Candidates         (when present)
-## 情境触发参考 / ## Persona Trigger Candidates    (when present)
-## 关系深度 / ## Relationship Layer Modifiers      (only when non-empty)
-## 当前状态微调 / ## Dynamic Modulation            (when present)
-## 近期背景线索 / ## Recent User Context Cue       (when present)
-## 本轮相关示例 / ## Relevant Persona Examples     (0-2 extra matches, deduplicated against baseline)
+  - serious clamp notice                         (when serious_clamp_active is true)
+## 情境微调 / ## Situational Shifts              (only matched shifts for this turn)
+## 熟络程度 / ## Closeness Guidance              (only when familiar/close guidance is present)
+## 共同默契 / ## Shared Norms                    (up to 5 user-visible learned norms)
+## 会话余温 / ## Session Tone Carryover          (1 line when active and not clamped)
+## 近期背景线索 / ## Recent User Context Cue     (when present)
+## 本轮相关示例 / ## Relevant Persona Examples   (0-2 extra matches, deduplicated against baseline)
   - reply pacing hint (when conversation rhythm is enabled)
 ```
 
@@ -346,29 +257,28 @@ Memory, user profile, runtime system data, attachments, and tool guidance remain
 
 Do not render:
 
-- the full trigger library into the final response prompt
-- internal runtime labels (`Situation Strength`, `Persona Intensity: X/3`, deterministic fallback notices) or empty `surface` layer placeholders
-- raw mood/energy/stress numbers without behavior mappings
+- the full situational shift library into the final response prompt
+- internal runtime labels (`Situation Strength`, `Persona Intensity: X/3`, deterministic fallback notices) or empty `initial`/`surface` placeholders
+- raw mood/energy/stress numbers or synthetic state dashboards
 - legacy `Contextual Behavior Protocol` blocks that ask the model to detect transitions itself
-- persona-layer tone overrides that replace baseline identity wholesale
+- tone overrides that replace baseline identity wholesale
 
 ## Post-Processing Contract
 
-After the response is emitted, post-processing may update future state:
+After the response is emitted, post-processing updates future state inside the shared post-turn batch understanding pass:
 
-- relationship trust and interaction counts
+- relationship trust, interaction counts, and active-day progression (`state_memory_enabled`)
+- turning-point milestone detection (`closeness_turning_point`) and dynamic `relationship_norms` upsert (`state_memory_enabled`)
+- optional session micro-state carryover (`session_micro_states`, 1–3 turn TTL, 30-min idle expiry, scoped to `(persona_id, session_id)`) (`state_transition_enabled`)
 - satisfaction and engagement signals
-- dynamic state values
-- milestone completion
-- optional trigger carryover or cooldown state
+
+`state_memory_enabled` and `state_transition_enabled` operate independently: disabling long-term relationship memory does not disable brief intra-session tone carryover, and enabling tone carryover does not force long-term relationship tracking on.
 
 Post-processing must not be the primary mechanism for choosing the persona mode of the response that already happened.
 
-If trigger carryover is implemented, it should be scoped to user/session/persona where appropriate. Avoid a global active trigger that can bleed across unrelated sessions.
-
 ## Target Persona Schema
 
-The target persona config should include:
+The unified persona config schema is:
 
 ```json
 {
@@ -386,7 +296,8 @@ The target persona config should include:
     "sentence_style": "",
     "vocab_available": [],
     "vocab_avoided": [],
-    "structural_quirks": []
+    "structural_quirks": [],
+    "chattiness": 0.5
   },
   "registers": {
     "chat": {},
@@ -395,17 +306,18 @@ The target persona config should include:
     "emotional": {},
     "crisis": {}
   },
-  "quiet_hours": [],
-  "signature_triggers": [],
-  "persona_layers": [
+  "situational_shifts": [
     {
-      "layer_id": "surface",
-      "unlock_condition": null,
-      "modifiers": {}
+      "when": "",
+      "shift": "",
+      "serious_clamp": false
     }
   ],
-  "dynamic_state_rules": {},
-  "milestone_conditions": {},
+  "closeness_growth": {
+    "familiar": "",
+    "close": "",
+    "turning_point": ""
+  },
   "interim_lines": {},
   "bootstrap": null
 }
@@ -413,51 +325,39 @@ The target persona config should include:
 
 Required fields for a minimal custom persona:
 
-1. one-sentence identity
+1. name and one-sentence identity statement
 2. loved/rejected values
-3. baseline idiolect
-4. default/chat register behavior
+3. baseline sentence style
+4. default `chat` register behavior
 
 Recommended fields for stable behavior:
 
 - attention biases
 - task, analysis, emotional, and crisis registers
-- two or three signature triggers
-- two or more quiet hours
-- examples embedded in each register, including ordinary baseline examples
-- boundaries for what the persona should not joke about
-
-Advanced fields:
-
-- relationship layers and milestones
-- dynamic state modulation rules
-- trigger intensity levels
-- decay and breach rules
-- trigger carryover duration and cooldown
+- situational shifts including at least one `serious_clamp: true` entry
+- optional `closeness_growth` (`familiar`, `close`, optional `turning_point`)
+- concise, natural examples embedded in each register, especially everyday `chat` voice anchors
+- first-meeting `bootstrap` guidance
 
 ## Frontend Configuration Model
 
-The personality editor should expose the schema in user-language groups, not internal runtime names first.
+The personality editor exposes the unified schema in plain user-language sections without internal key-value modifier tables or numeric thresholds:
 
-Recommended groups:
+- `Basic Profile`: name, card summary description, and avatar
+- `Personality Core`: identity statement, likes, dislikes, attention biases
+- `Voice`: sentence style, available vocabulary, avoided vocabulary, structural quirks
+- `Conversation Modes`: chat, analysis, task, emotional, and crisis registers with block-based `[User: ...]` few-shot examples
+- `Situational Shifts`: list of `{ when, shift, serious_clamp }` cards with an explicit toggle for serious-moment style clamping
+- `Closeness Growth`: spoiler-gated collapsible section (requiring explicit confirmation before reveal) with three plain-language fields (`familiar`, `close`, optional `turning_point`)
+- `Appearance Prompt`: English portrait prompt for image generation only
 
-- `Who they are`: basic profile, identity, values, attention biases
-- `How they normally speak`: idiolect and baseline register
-- `How they switch context`: chat, task, analysis, emotional, crisis registers
-- `When they light up`: signature triggers
-- `When they get quiet`: quiet hours
-- `Relationship depth`: persona layers and milestones
-- `Advanced state`: dynamic state rules
-- `Examples`: few-shot examples by register
-- `First meeting`: bootstrap opening and onboarding extraction targets
+On the Persona detail page, saved personas also render a **Relationship & Shared Norms** card (`PersonaRelationshipCard`) alongside **Recent thoughts**, showing the current system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction count and active days, optional turning-point badge, and the active learned shared norms (`style`, `boundary`, `shared_moment`) with one-click deletion.
 
-Quick mode should ask only for the fields a normal user can reason about directly: basic profile, stable identity, values, sentence style, and everyday response behavior. It must not expose trigger libraries, quiet-hour clamps, deep persona layers, or other runtime structure as first-screen work. Expert mode can expose full trigger, layer, register, and dynamic-state controls, but advanced sections should use progressive disclosure instead of opening every internal structure at once. Deep persona layers are intentionally a discovery/play surface in the product UI; opening them should require explicit confirmation because the content may spoil relationship-depth mechanics. The `surface` layer is a required fixed baseline and should remain in the config, but it is not a user-editable or removable deep layer in the editor.
+The top-level `description` is selector and card summary text, not a second identity field. Runtime identity comes from `identity_core.identity_statement`. Register examples are edited as block-based few-shot templates, with one short user turn and one AI turn per block separated by blank lines.
 
-The top-level `description` should be treated as selector and card summary text, not as a second identity field. Runtime identity comes from `identity_core.identity_statement`; UI copy and labels should make that distinction obvious so users do not duplicate the same content in both fields. Register examples should be edited as block-based few-shot templates, with one short user turn and one AI turn per block separated by blank lines, instead of flattening examples into loose single lines. Quiet-hour `clamps` should prefer enumerated known runtime keys rather than unconstrained free-text keys, and deep persona layers should expose structured unlock conditions such as trust threshold, interaction count, and milestone requirement instead of a raw JSON-like blob.
+Each runtime example uses `[User: ...]`, a newline, and the actual good reply. Up to seven valid everyday examples from the `chat`/`casual` register are extracted as static `baseline_examples` and cached above `SYSTEM_PROMPT_CACHE_BOUNDARY` so the persona's spoken rhythm stays anchored even on unseen topics without invalidating prompt cache. Per-turn `selected_examples` compares only the user cue with the current message (never the assistant reply or a negative demonstration), selecting at most two examples via conservative lexical similarity (exact normalized matches or token Dice similarity of at least 0.5; ties retain declaration order) and deduplicating any example already cached in `baseline_examples`. Empty, malformed, and unrelated examples are omitted from `working_context`, with no extra model call.
 
-Each runtime example uses `[User: ...]`, a newline, and the actual good reply. Up to seven valid everyday examples from the `chat`/`casual` register are extracted as static `baseline_examples` and cached above `SYSTEM_PROMPT_CACHE_BOUNDARY` so the persona's spoken rhythm stays anchored even on unseen topics without invalidating prompt cache. Per-turn `selected_examples` still compares only the user cue with the current message (never the assistant reply or a negative demonstration), selecting at most two examples via conservative lexical similarity (exact normalized matches or token Dice similarity of at least 0.5; ties retain declaration order) and deduplicating any example already cached in `baseline_examples`. Empty, malformed, and unrelated examples are omitted from `working_context`, with no extra model call.
-
-Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and simulated mood never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
+Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and session carryover never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
 
 The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples. Ordinary turns cache the persona's baseline chat voice anchors in the system head and append zero to two extra non-baseline cue matches in `working_context`.
 
@@ -465,7 +365,7 @@ Seven is technically reliable, self-respecting, quick with plain-spoken dry humo
 
 Bundled personas preserve distinct everyday responses: Echo and Nova stay measured, Sichen and Halberd remain evidence-led critics, Sumen and Ember make room for ordinary company, and Jinx keeps a more outwardly playful voice. Familiarity changes openness and shared references, not honesty or competence. Preset examples must not supply unobserved facts, force another question after a boundary, or simulate failures for character texture. Missing recall leaves a past conversation unconfirmed; it must not become invented amnesia, off-screen experiences, or certainty that the conversation never happened. The preset design notes must follow these same constraints.
 
-The editor and save flow should share one validation contract. Minimum readiness requires name, identity statement, loved/rejected values, baseline idiolect, and chat behavior. Expert readiness additionally checks signature trigger count and shape, quiet-hour count and clamps, all core registers, valid user/reply format for supplied examples, unique trigger IDs, layer shape, surface layer presence, and first-meeting bootstrap content. Empty example arrays are valid at both readiness levels. The normalizer preserves supplied examples without padding them; runtime still selects at most two relevant examples. Minimum validation copy should read as save guidance, not as a startup error.
+The editor and save flow share one validation contract. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them; runtime still selects at most two relevant examples. Minimum validation copy reads as save guidance, not as a startup error.
 
 Builtin personas are source-controlled presets. Startup synchronizes changed bundles for the preferred UI language and every already installed builtin locale through the initialization-state fingerprint; explicit seed installation can also synchronize them. This keeps existing personas' bundled asset references current even when their language differs from the UI. Custom personas do not cause additional language bundles to be installed. Registry listing is read-only: a connected desktop refreshing its list must not rewrite another editor's configuration. Unchanged seed rows retain their version. Custom personas remain registry-owned and are not overwritten by seed synchronization.
 
@@ -475,7 +375,7 @@ New user-facing copy must use i18n keys and keep Simplified Chinese and English 
 
 ## AI Persona Generation
 
-The generator should produce the target schema through a staged pipeline rather than one oversized prompt. A short base-spine pass should establish the stable identity first; focused module passes should then generate registers, trigger/quiet-hour rules, deep persona layers, examples/bootstrap, and appearance prompt details. Module passes may run in parallel, but LLM concurrency must be capped so one personality generation cannot exhaust the configured provider.
+The generator produces the unified schema through a streamlined staged pipeline rather than one oversized prompt. A short `base` pass establishes the stable identity first; focused module passes then generate `registers`, unified `dynamics` (`situational_shifts` + `closeness_growth`), `bootstrap`, and `appearance`, followed by `integrate` validation. Module passes may run in parallel with capped LLM concurrency so one generation cannot exhaust the configured provider.
 
 The application-service implementation lives under
 `api/services/personality_generation/`. Its dependency direction is
@@ -486,24 +386,22 @@ generation API stable for routers and callers; lower-level modules must not
 import the pipeline or job layer back into normalization, quality checks, or
 contracts.
 
-Each generation stage should share one compact directive set for cross-cutting rules: JSON-only output, ordinary baseline behavior, target-language handling, no legacy fields, no unsupported physical-human claims, fixed `surface`, and utility-first behavior for focus/safety/crisis contexts. Stage-specific prompts should then add a narrow output contract and quality checks for that module instead of repeating one large full-schema prompt. This keeps the model focused while preventing stage prompts from drifting away from the same persona-design principles.
+Each generation stage shares one compact directive set for cross-cutting rules: JSON-only output, ordinary spoken rhythm (avoiding AI-flavored aphorisms, premise parroting, and forced closing advice), target-language handling, no legacy fields, no unsupported physical-human claims, and utility-first behavior for focus/safety/crisis contexts. Stage-specific prompts add a narrow output contract and quality checks for that module instead of repeating one large full-schema prompt. This keeps the model focused while preventing stage prompts from drifting away from the same persona-design principles.
 
-Persona generation should follow the product language instead of exposing a separate language mode. Product UI should send a concrete target language derived from the active interface language. Backend generation defaults must also be concrete, and any legacy ambiguous language value should be normalized before prompts reach the LLM. The model should see `Target Language: Chinese`, `Target Language: English`, or another explicit language, so generated descriptions, identity prose, registers, triggers, and bootstrap copy stay aligned with the user's language. `appearance_prompt` remains English.
+Persona generation follows the product language instead of exposing a separate language mode. Product UI sends a concrete target language derived from the active interface language. Backend generation defaults must also be concrete, and any legacy ambiguous language value is normalized before prompts reach the LLM. The model sees `Target Language: Chinese`, `Target Language: English`, or another explicit language, so generated descriptions, identity prose, registers, situational shifts, closeness growth, and bootstrap copy stay aligned with the user's language. `appearance_prompt` remains English.
 
-It must stop generating a fixed set of four dramatic state-transition protocols as the core persona mechanism. Instead, it should generate:
+Generation produces:
 
-- identity core
-- values and attention biases
-- idiolect
-- registers
-- quiet hours
-- three to six signature triggers
-- optional, distinct examples where they clarify behavior; no minimum count or placeholder replies
-- the fixed `surface` layer, plus deeper relationship layers only when the user's input or confirmed reference supports them
+- identity core (identity statement, loved/rejected values, attention biases)
+- idiolect (sentence style, available/avoided vocab, structural quirks, chattiness)
+- five registers (`chat`, `analysis`, `task`, `emotional`, `crisis`) with natural, spoken-rhythm examples where helpful
+- `situational_shifts` (3–5 concrete shifts, including at least one `serious_clamp: true` shift for urgent/crisis/serious-work moments)
+- `closeness_growth` (`familiar`, `close`, optional `turning_point`) when the user's input or confirmed reference supports natural closeness progression
+- `bootstrap` first-meeting copy and `appearance_prompt`
 
-Generation prompts should explicitly say that ordinary, low-performance replies are valid and desirable for most turns.
+Generation prompts explicitly state that ordinary, low-performance replies are valid and desirable for most turns.
 
-Before onboarding starts the full staged pipeline, it uses a short structured LLM call to resolve generation intent. This resolver classifies the input as original, one resolved reference, multiple ambiguous reference candidates, or unknown. It does not generate persona content or verify canon. Any detected fictional, public-person, or private-person reference is editable. Ambiguous references must be confirmed by the user, and the confirmed name, work, version, fidelity level, expression level, research preference, supplied reference URLs, and explicit constraints become authoritative input to every generation stage. Semantic routing belongs to this structured resolver; code should only validate schema and impossible combinations rather than maintain name dictionaries or phrase rules.
+Before onboarding starts the full staged pipeline, it uses a short structured LLM call to resolve generation intent. This resolver classifies the input as original, one resolved reference, multiple ambiguous reference candidates, or unknown. It does not generate persona content or verify canon. Any detected fictional, public-person, or private-person reference is editable. Ambiguous references must be confirmed by the user, and the confirmed name, work, version, fidelity level, expression level, research preference, supplied reference URLs, and explicit constraints become authoritative input to every generation stage. Semantic routing belongs to this structured resolver; code only validates schema and impossible combinations rather than maintaining name dictionaries or phrase rules.
 
 Reference fidelity and expression intensity are independent and use one contract for fictional and public references. `traits` creates a new identity from broad behavioral tendencies, `natural` keeps a recognizable public or fictional presence with ordinary low-performance chat, and `faithful` permits more verified texture only under relevant triggers. `low`, `balanced`, and `high_contextual` expression control how often that texture becomes visible. A public-person reference must never claim to be the real person or infer private history. Private-person references are restricted to `traits`, use only details supplied by the user, and always disable web research.
 
@@ -513,26 +411,26 @@ Network research uses the shared tool invocation boundary for discovery and safe
 
 The resulting dossier is part of the generation result and is persisted by stable `persona_id` alongside the persona registry record. It contains the canonical reference fingerprint, grounding and identity status, source metadata, evidence, coverage, volatility, contradictions, and unknowns. Runtime persona planning consumes only the generated persona configuration; the dossier remains provenance for review and regeneration rather than being appended to every chat prompt.
 
-Generation may receive an existing draft config. In that case, it should preserve explicit user-authored fields unless the user asks to replace them, then fill missing target-schema fields. Post-generation normalization may complete required runtime surfaces such as core registers, quiet hours, signature triggers, the fixed `surface` layer, examples, and bootstrap defaults so generated personas are immediately editable and runnable. It must not invent non-surface relationship layers for sparse input. The generator must not let the model customize `surface`; supported relationship-depth behavior belongs in non-surface layers such as `crack` and `revealed`.
+Generation may receive an existing draft config. In that case, it preserves explicit user-authored fields unless the user asks to replace them, then fills missing target-schema fields. Post-generation normalization completes required runtime surfaces such as core registers, at least one serious-clamp situational shift, and bootstrap defaults so generated personas are immediately editable and runnable. It does not invent artificial closeness growth for sparse input.
 
-The UI should show staged generation feedback while the request is running through a lightweight generation job protocol. Onboarding first calls `POST /api/personality/generation-intents/resolve`, then starts confirmed generation with `POST /api/personality/generation-jobs` and polls `GET /api/personality/generation-jobs/{job_id}` until the job reaches `completed` or `failed`. This is intentionally long polling rather than WebSocket because persona generation is a short-lived settings/onboarding workflow and does not need a persistent realtime channel. Generation requests carry stable draft and request IDs; replaying the same request ID returns the existing job rather than launching duplicate model work. Only an explicit server-side `failed` state is terminal: a timeout, lost start response, or polling error retains the request ID and any known job ID so reload or retry resumes the same generation.
+The UI shows staged generation feedback while the request is running through a lightweight generation job protocol. Onboarding first calls `POST /api/personality/generation-intents/resolve`, then starts confirmed generation with `POST /api/personality/generation-jobs` and polls `GET /api/personality/generation-jobs/{job_id}` until the job reaches `completed` or `failed`. This is intentionally long polling rather than WebSocket because persona generation is a short-lived settings/onboarding workflow and does not need a persistent realtime channel. Generation requests carry stable draft and request IDs; replaying the same request ID returns the existing job rather than launching duplicate model work. Only an explicit server-side `failed` state is terminal: a timeout, lost start response, or polling error retains the request ID and any known job ID so reload or retry resumes the same generation.
 
-Onboarding persona adjustment uses a separate `POST /api/personality/adjust` request rather than treating chat text as an implicit config mutation. The adjustment service returns a scoped patch and host code filters allowed top-level fields before merging it into the current valid draft. Voice and expression requests cannot rename the persona or replace its identity. The client increments the draft revision, keeps the previous preview answer as a superseded comparison, and re-runs the latest user turn with the new config. Only the accepted answer variant is included in later preview history.
+Onboarding persona adjustment uses a separate `POST /api/personality/adjust` request rather than treating chat text as an implicit config mutation. The adjustment service returns a scoped patch (`idiolect`, `registers`, `situational_shifts`, `closeness_growth`, etc.) and host code filters allowed top-level fields before merging it into the current valid draft. Voice and expression requests cannot rename the persona or replace its identity. The client increments the draft revision, keeps the previous preview answer as a superseded comparison, and re-runs the latest user turn with the new config. Only the accepted answer variant is included in later preview history.
 
-Post-generation cleanup should correct deterministic quality issues before validation: remove accidental spaces between CJK characters, localize bootstrap fallbacks to the target language, clamp `trust_level_gte` unlock gates to the runtime's 0.0-1.0 trust scale, and fill broad dynamic-state rules when a module omits them. These cleanups are backstops, not a substitute for stage prompts; prompts should still ask for persona-specific triggers, target-language bootstrap copy, low-intensity ordinary baselines, and relationship-depth layers that use the correct trust scale.
+Post-generation cleanup corrects deterministic quality issues before validation: remove accidental spaces between CJK characters, localize bootstrap fallbacks to the target language, ensure at least one serious-clamp situational shift exists, and strip any legacy keys. These cleanups are backstops, not a substitute for stage prompts; prompts ask for persona-specific shifts, target-language bootstrap copy, natural low-intensity ordinary baselines, and authentic closeness progression.
 
 Assistant-role framing and configuration-language leakage are final acceptance failures unless the user explicitly requested an assistant role. The integration stage receives any pre-integration findings, then the same deterministic checks run again after integration. A remaining finding receives one focused correction pass and one final recheck; if it still remains, generation fails rather than returning a known-bad persona as successful.
 
-Bootstrap first-meeting prompts are separate from normal registers. They should guide a short first-contact opening without requiring the persona to conceal being AI or to claim physical-human experiences outside the persona config. When the user starts the first real chat from onboarding by answering an ordinary-life question, that submitted turn consumes the same one-shot first-contact state; the chat page must not inject a second opening afterward. Opening initialization reports completion only after the chat write succeeds and its message identity is recorded in the first-contact milestone. An unavailable persistence binding returns HTTP 503; other write failures remain errors, leaving initialization retryable.
+Bootstrap first-meeting prompts are separate from normal registers. They guide a short first-contact opening without requiring the persona to conceal being AI or to claim physical-human experiences outside the persona config. When the user starts the first real chat from onboarding by answering an ordinary-life question, that submitted turn consumes the same one-shot first-contact state; the chat page must not inject a second opening afterward. Opening initialization reports completion only after the chat write succeeds and its message identity is recorded in the first-contact milestone. An unavailable persistence binding returns HTTP 503; other write failures remain errors, leaving initialization retryable.
 
-Onboarding persona preview must use the same first-turn prompt assembly,
+Onboarding persona preview uses the same first-turn prompt assembly,
 `PersonaTurnPlanner`, universal chat voice rules, and conversation-rhythm
 validation as normal chat. It must not maintain a separate, reduced persona
 prompt. Preset personas and unsaved generated personas both provide their full
-config to this path, so registers, examples, quiet hours, triggers, and dynamic
-rules are interpreted by the same planner. The preview is an ephemeral session
+config to this path, so registers, examples, and situational shifts
+are interpreted by the same planner. The preview is an ephemeral session
 with no tool catalog or durable chat, memory, relationship, milestone, or
-emotional-state store; those inputs therefore remain naturally empty, as they do
+session-carryover store; those inputs therefore remain naturally empty, as they do
 for a new conversation without prior context. The preview response carries each
 validated segment together with the same computed inter-bubble delay as normal
 chat. The onboarding client applies those delays locally because the desktop
@@ -546,98 +444,40 @@ persona contract and must not be reintroduced:
 
 - `state_transition_protocol` as a prompt-injected transition library
 - `scenario_prompts.db` as a separate source for scenario behavior
-- `persona_layers.persona_override` as a tone replacement mechanism
-- raw `Dynamic State` prompt rendering
+- `signature_triggers`, `quiet_hours`, `persona_layers`, `dynamic_state_rules`, and `milestone_conditions` in persona JSON
+- `EmotionalStateEngine` / synthetic numeric mood-energy-stress tracking and raw `Dynamic State` rendering
+- `deep_persona_enabled` as a separate toggle from `state_memory_enabled`
 - identity prompts that require false physical-human claims
 - personality generation that forces four dramatic transition protocols
 
 The current surfaces are:
 
-- `PersonaTurnPlanner` under `personality/`
+- `PersonaTurnPlanner` and `resolve_closeness_stage` under `personality/`
+- `SessionStateEngine` (`session_micro_states` in `emotional_state.db`) and `GrowthNormsMixin` (`relationship_norms` in `growth_memory.db`)
 - `PersonaTurnPlan` as the L9-to-L11 contract
-- `registers`, `quiet_hours`, `signature_triggers`, and layer `modifiers` in persona config
-- plan-based prompt rendering in `context/`
-- post-process state updates that affect future turns only
+- `registers`, `situational_shifts`, and `closeness_growth` in persona config
+- cache-stable plan-based prompt rendering across `SYSTEM_PROMPT_CACHE_BOUNDARY` in `context/`
+- post-process batch understanding updates that affect future turns only
 
-## Implementation Priority
+## Database Migrations
 
-### P0. Architecture And Schema Contract
-
-- Keep this document as the source of truth.
-- Define the final Python dataclasses or Pydantic models for the target persona schema.
-- Define the `PersonaTurnPlan` contract and trace/debug shape.
-
-### P1. Backend Schema And Presets
-
-- Rewrite `personality/loader.py` around the new schema.
-- Update Python API schemas and frontend TypeScript types.
-- Rewrite builtin persona JSON presets, starting with Seven.
-- Remove legacy fields instead of preserving compatibility paths.
-
-### P2. PersonaTurnPlanner MVP
-
-- Add the planner under the Personality Layer.
-- Implement register selection, quiet-hour clamp, active trigger selection, relationship layer merge, and dynamic-state modulation.
-- Keep all persona-specific decisions inside this planner.
-
-### P3. Prompt Assembly Integration
-
-- Add `PersonaTurnPlan` to context assembly inputs.
-- Replace raw persona block rendering with plan-based rendering.
-- Remove legacy state-transition and scenario-prompt rendering.
-
-### P4. Chat Runtime Integration
-
-- Have the unified agent run pass typed task/runtime signals into persona
-  planning without exposing execution routing fields.
-- Select `task` or `analysis` from current turn evidence and active work state,
-  not from a retired handler or graph identity.
-- Keep persona classification advisory to prompt behavior; it must not authorize
-  tools or alter completion policy.
-
-### P5. Post-Processing Update
-
-- Retain relationship, satisfaction, emotion, and milestone updates.
-- Remove post-response STP trigger selection as the main behavior-switch mechanism.
-- Scope any trigger carryover state to avoid cross-session bleed.
-- Keep observer-based memory updates as future-state candidates: user-profile
-  candidates go through L2 assertion governance, task-handling preferences go
-  through L4 procedural memory, and persona relationship signals stay in
-  persona-scoped growth memory.
-
-### P6. Frontend Editor
-
-- Replace the old personality form with grouped schema editing.
-- Keep quick mode small and expert mode complete.
-- Add validation for required fields, trigger shape, layers, quiet hours, and examples.
-
-### P7. AI Generation And Initialization
-
-- Rewrite AI persona generation for the new schema.
-- Update onboarding and preset previews.
-- Keep bootstrap first-meeting behavior separate from normal registers.
-
-### P8. Tests And Golden Samples
-
-- Add schema parser tests.
-- Add turn planner tests for register, quiet hours, triggers, layers, and dynamic state.
-- Add prompt snapshot tests that verify only active triggers render.
-- Add frontend editor tests for create/save flows.
-- Add golden conversation samples for Seven covering ordinary facts, technical analysis, work venting, emotional support, playful absurdity, and revealed-layer protective behavior.
+- `persona_registry` `v6`: migrates persisted `config_json` rows from legacy `signature_triggers`/`quiet_hours`/`persona_layers`/`dynamic_state_rules`/`milestone_conditions` into unified `situational_shifts` and `closeness_growth`, and removes retired keys. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "3"`.
+- `emotional` `v3`: replaces legacy synthetic mood/energy/stress storage with `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `expires_at`.
+- `growth_memory` `v4`: adds `relationship_norms` keyed by `(persona_id, user_id)` with `category`, `content`, `evidence_text`, `confidence`, and timestamps.
 
 ## Golden Behavior Checks
 
-Seven should behave like this after migration:
+Seven should behave like this:
 
 - ordinary factual question: normal answer, only faint idiolect
 - technical architecture discussion: clear analysis, direct judgment, sparse humor
 - work venting: casual solidarity and light sarcasm aimed at the bad system
-- user low mood: emotional register, quiet-hour clamp, no random attack humor
-- playful absurdity: active absurdity trigger, higher personality intensity
-- trusted relationship: more memory continuity and protective bias, not a new persona
-- crisis: minimal, calm, operational guidance with no performance
+- user low mood: emotional register, serious clamp, no random attack humor, session carryover suppressed
+- playful absurdity: matched situational shift, higher personality texture, optional brief `playful` carryover
+- familiar/close relationship: natural closeness guidance and user-editable shared norms, not a new persona
+- crisis: minimal, calm, operational guidance with no performance and session carryover suppressed
 
-These checks should be maintained as prompt fixtures or tests during the implementation.
+These checks are maintained as prompt fixtures and automated tests.
 
 ## Background reflection and recent thoughts
 
