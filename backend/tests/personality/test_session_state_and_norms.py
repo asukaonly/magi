@@ -145,6 +145,18 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
     assert len(norms_after_dup) == 5
     assert [item.content for item in norms_after_dup] == [f"默契规则 {idx}" for idx in (5, 3, 1, 4, 6)]
 
+    # A late independent confirmation returns the same projection readers will see.
+    late = await growth.upsert_norm(
+        user_id="u1", category="style", content="默契规则 4", evidence_text="早先的证据",
+        confidence=0.75, source_turn_id="earlier", now=base_ts + 5,
+    )
+    assert late == (await growth.list_norms("u1"))[3]
+    assert late.evidence_text == dup.evidence_text
+    evicted = await growth.upsert_norm(
+        user_id="u1", category="style", content="更早的默契", now=base_ts - 10,
+    )
+    assert evicted is None
+
     # Invalid category is rejected
     assert (
         await growth.upsert_norm(

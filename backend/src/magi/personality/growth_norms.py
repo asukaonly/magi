@@ -198,6 +198,7 @@ class GrowthNormsMixin:
             entries.sort(key=lambda item: item["at"])
             latest = entries[-1]
             created_at = entries[0]["at"]
+            projected_confidence = max(item["score"] for item in entries)
             await db.execute(
                 """INSERT INTO relationship_norms
                    (norm_id, persona_id, user_id, category, content, evidence_text, confidence,
@@ -207,7 +208,7 @@ class GrowthNormsMixin:
                    confidence=excluded.confidence, evidence_entries_json=excluded.evidence_entries_json,
                    created_at=excluded.created_at, updated_at=excluded.updated_at""",
                 (target_id, host.persona_id, uid, latest["category"], latest["content"], latest["quote"],
-                 max(item["score"] for item in entries), json.dumps(entries, ensure_ascii=False),
+                 projected_confidence, json.dumps(entries, ensure_ascii=False),
                  created_at, latest["at"]),
             )
 
@@ -237,16 +238,18 @@ class GrowthNormsMixin:
 
             await db.commit()
 
+        if target_id not in ordered_ids[:MAX_NORMS_PER_PAIR]:
+            return None
         return RelationshipNorm(
             norm_id=target_id,
             persona_id=host.persona_id,
             user_id=uid,
-            category=cat,
-            content=text,
-            evidence_text=evidence,
-            confidence=score,
+            category=latest["category"],
+            content=latest["content"],
+            evidence_text=latest["quote"],
+            confidence=projected_confidence,
             created_at=created_at,
-            updated_at=current_ts,
+            updated_at=latest["at"],
         )
 
     async def delete_norm(self, user_id: str, norm_id: str) -> bool:
@@ -268,7 +271,7 @@ class GrowthNormsMixin:
             return int(cursor.rowcount or 0) > 0
 
     async def forget_norm_sources(self, references: Iterable[str]) -> int:
-        """Delete norms referencing any forgotten event, turn, or chat session."""
+        """Withdraw confirmations that reference a forgotten event, turn, or chat session."""
         return await forget_relationship_norms_for_sources(
             self._norms_host._expanded_db_path,
             references,
