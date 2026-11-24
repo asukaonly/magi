@@ -33,6 +33,7 @@ from magi.memory.source_event_governance import (
     chat_session_source_reference,
     latest_post_turn_forget_cutoff,
 )
+from magi.personality.session_state import SessionStateOutcome
 from magi.personality.feature_flags import get_personality_feature_flags
 from magi.personality.interaction_batch_analyzer import (
     BatchInteractionAnalysis,
@@ -699,6 +700,14 @@ class PostTurnUnderstandingService:
 
         if not personality_enabled:
             return True
+        session_batch = tuple(
+            SessionStateOutcome(
+                item.outcome_id, item.user_id, item.session_id, item.accepted_at,
+                analysis.turn_analyses[item.outcome_id].session_state_shift,
+                item.source_turn_id, item.source_message_ids,
+            )
+            for item in outcomes if item.apply_personality
+        )
         for outcome in outcomes:
             if (
                 not outcome.apply_personality
@@ -726,7 +735,8 @@ class PostTurnUnderstandingService:
             personality_effect = f"personality:{outcome.outcome_id}"
             if personality_effect not in lease.settled:
                 await self._outbox.ensure_post_turn_lease(lease)
-                await self._process_personality_turn_outcome(request, turn_analysis, milestone_conditions)
+                await self._process_personality_turn_outcome(request, turn_analysis, milestone_conditions, session_batch)
+                session_batch = ()
                 await self._outbox.settle_post_turn_effect(lease, personality_effect)
             if (
                 turn_analysis.memory_observations
@@ -1058,6 +1068,7 @@ class PostTurnUnderstandingService:
         request: _InteractionRequest,
         analysis: Any,
         milestone_conditions: dict[str, str] | None,
+        session_batch: tuple[SessionStateOutcome, ...],
     ) -> bool:
         if self._self_memory is None:
             return False
@@ -1071,6 +1082,8 @@ class PostTurnUnderstandingService:
                 milestone_conditions=milestone_conditions,
                 session_id=request.session_id,
                 accepted_at=request.accepted_at,
+                source_turn_id=request.source_turn_id, source_event_ids=request.source_message_ids,
+                session_batch=session_batch,
             )
         )
 

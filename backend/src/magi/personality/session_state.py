@@ -6,14 +6,19 @@ conversational momentum scoped to ``(persona_id, session_id)``.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import aiosqlite
+
 from magi_plugin_sdk.runtime_paths import get_magi_home
 
+from ..memory.source_event_governance import chat_session_source_reference
+from .source_evidence import persona_source_refs
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 
 logger = logging.getLogger(__name__)
@@ -43,6 +48,36 @@ class SessionMicroState:
     reason: str
     ttl_turns: int
     updated_at: float
+
+
+@dataclass(frozen=True, slots=True)
+class SessionStateOutcome:
+    outcome_id: str
+    user_id: str
+    session_id: str
+    accepted_at: float
+    shift: SessionStateShift | None
+    source_turn_id: str = ""
+    source_event_ids: tuple[str, ...] = ()
+
+
+async def forget_session_state_sources(db_path: Path, references: tuple[str, ...]) -> None:
+    if not db_path.is_file() or not references:
+        return
+    refs = json.dumps(references)
+    async with sqlite_connection_async(db_path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            "DELETE FROM session_micro_states WHERE session_ref IN (SELECT value FROM json_each(?))",
+            (refs,),
+        )
+        await db.execute(
+            """UPDATE session_micro_states SET state_tag='', reason='', ttl_turns=0, reason_refs_json='[]'
+               WHERE EXISTS (SELECT 1 FROM json_each(reason_refs_json)
+                             WHERE value IN (SELECT value FROM json_each(?)))""", (refs,),
+        )
+        await db.commit()
+    await secure_compact_sqlite(db_path)
 
 
 def parse_session_state_shift(raw: Any) -> SessionStateShift | None:
@@ -101,7 +136,7 @@ class SessionStateEngine:
         async with sqlite_connection_async(self._expanded_db_path) as db:
             async with db.execute(
                 """
-                SELECT state_tag, reason, ttl_turns, updated_at
+                SELECT state_tag, reason, ttl_turns, updated_at, last_outcome_id
                 FROM session_micro_states
                 WHERE persona_id = ? AND session_id = ?
                 """,
@@ -116,14 +151,16 @@ class SessionStateEngine:
                 int(row[2]),
                 float(row[3]),
             )
+            if ttl_turns <= 0:
+                return None
             if (
-                ttl_turns <= 0
-                or state_tag not in SESSION_STATE_TAGS
+                state_tag not in SESSION_STATE_TAGS
                 or (current_ts - updated_at) > SESSION_STATE_IDLE_EXPIRY_SECONDS
             ):
                 await db.execute(
-                    "DELETE FROM session_micro_states WHERE persona_id = ? AND session_id = ?",
-                    (self.persona_id, sid),
+                    """UPDATE session_micro_states SET state_tag='', reason='', ttl_turns=0, reason_refs_json='[]'
+                       WHERE persona_id=? AND session_id=? AND updated_at=? AND last_outcome_id=?""",
+                    (self.persona_id, sid, updated_at, row[4]),
                 )
                 await db.commit()
                 return None
@@ -144,85 +181,66 @@ class SessionStateEngine:
         session_id: str,
         shift: SessionStateShift | None,
         now: float | None = None,
+        source_turn_id: str = "",
+        source_event_ids: tuple[str, ...] = (),
     ) -> bool:
-        """Atomically apply or decay a session micro-state with outcome idempotency."""
-        if not outcome_id.strip() or not user_id.strip():
-            raise ValueError("Session state outcome and user identities are required")
-        sid = str(session_id or "").strip()
-        if not sid:
+        turn = SessionStateOutcome(outcome_id, user_id, session_id, time.time() if now is None else now,
+                                   shift, source_turn_id, source_event_ids)
+        return await self.apply_batch((turn,))
+
+    async def apply_batch(self, turns: tuple[SessionStateOutcome, ...]) -> bool:
+        """Publish the final state and effect receipts of an accepted batch atomically."""
+        if not turns:
             return False
-        current_ts = time.time() if now is None else float(now)
+        updated = False
         async with sqlite_connection_async(self._expanded_db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            async with db.execute(
-                """
-                SELECT 1 FROM persona_outcome_receipts
-                WHERE persona_id = ? AND outcome_id = ? AND effect_kind = 'session_state'
-                """,
-                (self.persona_id, outcome_id),
-            ) as cursor:
-                if await cursor.fetchone() is not None:
-                    return False
-
-            async with db.execute(
-                """
-                SELECT ttl_turns, updated_at
-                FROM session_micro_states
-                WHERE persona_id = ? AND session_id = ?
-                """,
-                (self.persona_id, sid),
-            ) as cursor:
-                existing_row = await cursor.fetchone()
-            existing_updated_at = float(existing_row[1]) if existing_row is not None else None
-
-            if existing_updated_at is not None and current_ts < existing_updated_at:
-                # Out-of-order recovery for an older turn must not overwrite or decay newer state.
-                pass
-            elif shift is not None and shift.state_tag in SESSION_STATE_TAGS and shift.reason.strip():
-                ttl = max(1, min(MAX_SESSION_STATE_TTL_TURNS, int(shift.ttl_turns)))
-                await db.execute(
-                    """
-                    INSERT INTO session_micro_states
-                        (persona_id, session_id, state_tag, reason, ttl_turns, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(persona_id, session_id) DO UPDATE SET
-                        state_tag = excluded.state_tag,
-                        reason = excluded.reason,
-                        ttl_turns = excluded.ttl_turns,
-                        updated_at = excluded.updated_at
-                    """,
-                    (
-                        self.persona_id,
-                        sid,
-                        shift.state_tag,
-                        shift.reason.strip()[:MAX_SESSION_STATE_REASON_CHARS],
-                        ttl,
-                        current_ts,
-                    ),
-                )
-            elif existing_row is not None:
-                remaining = int(existing_row[0]) - 1
-                updated_at = float(existing_row[1])
-                if remaining <= 0 or (current_ts - updated_at) > SESSION_STATE_IDLE_EXPIRY_SECONDS:
-                    await db.execute(
-                        "DELETE FROM session_micro_states WHERE persona_id = ? AND session_id = ?",
-                        (self.persona_id, sid),
-                    )
-                else:
-                    await db.execute(
-                        """
-                        UPDATE session_micro_states
-                        SET ttl_turns = ?, updated_at = ?
-                        WHERE persona_id = ? AND session_id = ?
-                        """,
-                        (remaining, max(updated_at, current_ts), self.persona_id, sid),
-                    )
-
-            await db.execute(
-                "INSERT INTO persona_outcome_receipts VALUES (?, ?, 'session_state', ?, ?)",
-                (self.persona_id, outcome_id, user_id, current_ts),
-            )
+            for turn in sorted(turns, key=lambda item: (item.accepted_at, item.outcome_id)):
+                updated = await self._apply(db, turn) or updated
             await db.commit()
+        return updated
+
+    async def _apply(self, db: aiosqlite.Connection, turn: SessionStateOutcome) -> bool:
+        if not turn.outcome_id.strip() or not turn.user_id.strip():
+            raise ValueError("Session state outcome and user identities are required")
+        if not turn.session_id.strip():
+            return False
+        receipt = await db.execute(
+            """INSERT INTO persona_outcome_receipts VALUES (?, ?, 'session_state', ?, ?)
+               ON CONFLICT(persona_id, outcome_id, effect_kind) DO NOTHING""",
+            (self.persona_id, turn.outcome_id, turn.user_id, turn.accepted_at),
+        )
+        if not receipt.rowcount:
+            return False
+        rows = await db.execute_fetchall(
+            """SELECT state_tag, reason, ttl_turns, updated_at, last_outcome_id, reason_refs_json
+               FROM session_micro_states WHERE persona_id=? AND session_id=?""",
+            (self.persona_id, turn.session_id),
+        )
+        previous = rows[0] if rows else None
+        if previous and (turn.accepted_at, turn.outcome_id) <= (previous["updated_at"], previous["last_outcome_id"]):
+            return False
+        tag, reason, ttl, refs = "", "", 0, "[]"
+        shift = turn.shift
+        if shift and shift.state_tag in SESSION_STATE_TAGS and shift.reason.strip():
+            tag = shift.state_tag
+            reason = shift.reason.strip()[:MAX_SESSION_STATE_REASON_CHARS]
+            ttl = max(1, min(MAX_SESSION_STATE_TTL_TURNS, shift.ttl_turns))
+            refs = json.dumps(persona_source_refs(turn.user_id, turn.session_id,
+                              turn.source_turn_id or turn.outcome_id, turn.source_event_ids))
+        elif previous and previous["ttl_turns"] > 1 and turn.accepted_at - previous["updated_at"] <= SESSION_STATE_IDLE_EXPIRY_SECONDS:
+            tag, reason, ttl, refs = previous["state_tag"], previous["reason"], previous["ttl_turns"] - 1, previous["reason_refs_json"]
+        await db.execute(
+            """INSERT INTO session_micro_states
+               (persona_id, session_id, state_tag, reason, ttl_turns, updated_at, last_outcome_id, session_ref, reason_refs_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(persona_id, session_id) DO UPDATE SET state_tag=excluded.state_tag,
+                 reason=excluded.reason, ttl_turns=excluded.ttl_turns, updated_at=excluded.updated_at,
+                 last_outcome_id=excluded.last_outcome_id, session_ref=excluded.session_ref,
+                 reason_refs_json=excluded.reason_refs_json""",
+            (self.persona_id, turn.session_id, tag, reason, ttl, turn.accepted_at, turn.outcome_id,
+             chat_session_source_reference(user_id=turn.user_id, session_id=turn.session_id), refs),
+        )
         return True
 
     async def clear_session_state(self, session_id: str) -> None:
@@ -232,7 +250,8 @@ class SessionStateEngine:
             return
         async with sqlite_connection_async(self._expanded_db_path) as db:
             await db.execute(
-                "DELETE FROM session_micro_states WHERE persona_id = ? AND session_id = ?",
+                """UPDATE session_micro_states SET reason='', state_tag='', ttl_turns=0, reason_refs_json='[]'
+                   WHERE persona_id=? AND session_id=?""",
                 (self.persona_id, sid),
             )
             await db.commit()

@@ -555,7 +555,20 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
         BatchInteractionAnalysis,
     )
 
-    memory_db = tmp_path / "memory.db"
+    from dataclasses import replace
+    from _shared.db_schema import apply_chain_schema
+    from _shared.sqlite_privacy import assert_sqlite_fragment_absent
+    from magi.context.assembler import PromptContextAssembler
+    from magi.context.renderer import PromptContextRenderer
+    from magi.personality.loader import PersonalityConfig
+    from magi.personality.self_memory import SelfMemory
+    from magi.personality.session_state import SessionStateShift
+    from magi.utils.runtime import get_runtime_paths
+
+    paths = get_runtime_paths()
+    apply_chain_schema("emotional", paths.emotional_db_path)
+    apply_chain_schema("growth_memory", paths.growth_db_path)
+    memory_db = paths.memory_db_path
     await apply_memory_shared_schema(str(memory_db))
     memory = build_memory_store(
         persist_dir=str(tmp_path / "memory"),
@@ -633,7 +646,28 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
         )
         assert preference_id is not None
 
+        persona = SelfMemory("seven", persona_id="seven", personality_config=PersonalityConfig(name="Seven"))
+        await persona.init()
+        marker = "private persona marker"
+        await persona.process_turn_outcome(
+            user_id="user:u1", user_message=marker, outcome_id="accepted-outcome", persona_id="seven",
+            source_turn_id="turn-private-source", session_id="session-1",
+            analysis=replace(DEFAULT_ANALYSIS, session_state_shift=SessionStateShift("gentle", marker, 2)),
+        )
+
+        async def working_context():
+            ctx = await PromptContextAssembler().assemble(
+                agent_id="chat", agent_type="chat", scenario="chat", task_category="chat",
+                user_id="user:u1", session_id="session-1", self_memory=persona,
+                persona_name="seven", user_message="Hello",
+            )
+            return PromptContextRenderer().render_prompt_layers(ctx).working_context
+
+        assert marker in await working_context()
         assert await memory.forget_source_event("evt-chat-public") is True
+        assert marker not in await working_context()
+        assert_sqlite_fragment_absent(paths.emotional_db_path, marker)
+        assert_sqlite_fragment_absent(paths.growth_db_path, marker)
 
         assertion = await memory.l2.get_tom_assertion(assertion_id=assertion_id)
         assert assertion is not None and assertion["status"] == "archived"

@@ -727,3 +727,43 @@ async def test_forgetting_withdraws_only_the_matching_confirmation(stores):
     assert_sqlite_fragment_absent(stores.growth_db_path, "evidence two")
     assert await growth.forget_norm_sources(["turn-0"]) == 1
     assert await growth.list_norms("u") == []
+
+
+@pytest.mark.asyncio
+async def test_empty_watermark_and_batches_do_not_resurrect_old_shifts(stores):
+    from magi.personality.session_state import SessionStateOutcome
+    engine = SessionStateEngine(str(stores.emotional_db_path), persona_id="p")
+    shift = SessionStateShift("playful", "a joke", 1)
+
+    def turn(id_, at, value):
+        return SessionStateOutcome(id_, "u", "s", at, value, id_)
+
+    await engine.apply_batch((turn("b", 100, None),))
+    await engine.apply_batch((turn("a", 100, shift),))
+    assert await engine.get_session_state("s", now=100) is None
+    batch = (turn("early", 101, shift), turn("later", 102, None), turn("end", 103, None))
+    await engine.apply_batch(tuple(reversed(batch)))
+    assert await engine.get_session_state("s", now=103) is None
+    await engine.apply_batch((turn("late-retry", 101.5, shift),))
+    assert await engine.get_session_state("s", now=104) is None
+    await engine.apply_batch((turn("now", 105, shift),))
+    assert (await engine.get_session_state("s", now=105)).reason == "a joke"
+    assert await engine.get_session_state("s", now=2000) is None
+    assert not await engine.apply_batch(batch)
+
+
+@pytest.mark.asyncio
+async def test_forget_carryover_uses_origin_not_last_decay(stores):
+    from _shared.sqlite_privacy import assert_sqlite_fragment_absent
+    from magi.personality.session_state import forget_session_state_sources
+    engine = SessionStateEngine(str(stores.emotional_db_path), persona_id="p")
+    await engine.apply_turn_outcome(outcome_id="first", user_id="u", session_id="s",
+                                   shift=SessionStateShift("gentle", "private origin marker", 3),
+                                   source_turn_id="turn-1", source_event_ids=("evt-1",), now=100)
+    await engine.apply_turn_outcome(outcome_id="second", user_id="u", session_id="s",
+                                   shift=None, source_turn_id="turn-2", now=101)
+    await forget_session_state_sources(stores.emotional_db_path, ("turn-2",))
+    assert (await engine.get_session_state("s", now=102)).reason == "private origin marker"
+    await forget_session_state_sources(stores.emotional_db_path, ("evt-1",))
+    assert await engine.get_session_state("s", now=103) is None
+    assert_sqlite_fragment_absent(stores.emotional_db_path, "private origin marker")

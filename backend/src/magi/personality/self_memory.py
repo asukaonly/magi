@@ -7,7 +7,7 @@ from .loader import PersonalityConfig
 from .historical_behavior import clear_historical_behavior_data
 from .growth_memory import GrowthMemoryEngine, InteractionType, MilestoneType
 from .interaction_analyzer import InteractionAnalysis
-from .session_state import SessionMicroState, SessionStateEngine
+from .session_state import SessionMicroState, SessionStateEngine, SessionStateOutcome
 from ..utils.runtime import get_runtime_paths
 
 logger = logging.getLogger(__name__)
@@ -384,6 +384,9 @@ class SelfMemory:
         persona_id: str | None = None,
         session_id: str = "",
         accepted_at: float | None = None,
+        source_turn_id: str = "",
+        source_event_ids: tuple[str, ...] = (),
+        session_batch: tuple[SessionStateOutcome, ...] | None = None,
     ) -> bool:
         """Consolidate all per-turn personality updates behind the facade.
 
@@ -408,7 +411,7 @@ class SelfMemory:
             growth_updated = await growth.apply_turn_outcome(
                 outcome_id=outcome_id, user_id=user_id,
                 outcome=analysis.outcome_str, sentiment=analysis.sentiment,
-                notes=f"Message: {user_message[:100]}...",
+                notes="",
                 milestones=milestones_to_record,
                 now=accepted_at,
             )
@@ -416,11 +419,13 @@ class SelfMemory:
                 self._invalidate_active_growth_caches(owner=owner, user_id=user_id)
             updated = growth_updated
         if session_state is not None and session_id and features.state_transition_enabled:
+            if session_batch is not None:
+                return await session_state.apply_batch(session_batch) or updated
             updated = await session_state.apply_turn_outcome(
                 outcome_id=outcome_id,
                 user_id=user_id,
                 session_id=session_id,
                 shift=getattr(analysis, "session_state_shift", None),
-                now=accepted_at,
+                now=accepted_at, source_turn_id=source_turn_id, source_event_ids=source_event_ids,
             ) or updated
         return updated

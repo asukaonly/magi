@@ -161,7 +161,8 @@ Instead of persistent numeric mood/energy/stress dashboards (`EmotionalStateEngi
 
 - Persisted in `session_micro_states` (`emotional_state.db`), strictly scoped to `(persona_id, session_id)` so emotional momentum never bleeds across unrelated sessions or personas.
 - Bounded to five natural states: `engaged`, `playful`, `gentle`, `guarded`, `focused`.
-- Each entry carries a 1-sentence reason, a short TTL (`1–3` turns, decremented each turn), and a `30`-minute idle expiry.
+- Each active entry carries source references for the shift that produced its reason, a short TTL (`1–3` turns, decremented each turn), and a `30`-minute idle expiry.
+- Outcomes in one batch publish atomically in acceptance order. An empty state retains its ordering watermark and no reason text. Source forgetting withdraws the originating reason; forgetting a session removes its state.
 - Emitted opportunistically inside the existing post-turn batch LLM analyzer (`session_micro_state`) with zero extra LLM calls; stays `null` on ordinary turns.
 - Always subordinate to immediate turn needs: automatically suppressed whenever `crisis`, focused work, explicit seriousness, or a `serious_clamp` situational shift is active.
 

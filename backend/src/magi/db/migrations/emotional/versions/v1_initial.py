@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS session_micro_states (
     reason     TEXT NOT NULL,
     ttl_turns  INTEGER NOT NULL,
     updated_at REAL NOT NULL,
+    last_outcome_id TEXT NOT NULL DEFAULT '',
+    session_ref TEXT NOT NULL DEFAULT '',
+    reason_refs_json TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (persona_id, session_id)
 );
 
