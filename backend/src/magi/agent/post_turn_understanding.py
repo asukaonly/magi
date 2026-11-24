@@ -114,6 +114,8 @@ class _InteractionRequest:
     session_id: str
     source_turn_id: str
     persona_id: str | None
+    source_message_ids: tuple[str, ...] = ()
+    accepted_at: float | None = None
 
 
 class PostTurnUnderstandingService:
@@ -717,6 +719,8 @@ class PostTurnUnderstandingService:
                 session_id=outcome.session_id,
                 source_turn_id=outcome.source_turn_id,
                 persona_id=outcome.persona_id,
+                source_message_ids=outcome.source_message_ids,
+                accepted_at=outcome.accepted_at,
             )
             turn_analysis = analysis.turn_analyses[outcome.outcome_id]
             personality_effect = f"personality:{outcome.outcome_id}"
@@ -1087,6 +1091,7 @@ class PostTurnUnderstandingService:
                 persona_id=request.persona_id,
                 session_id=request.session_id,
                 turn_id=request.source_turn_id,
+                source_event_ids=request.source_message_ids,
                 before_effect=lambda: self._outbox.ensure_post_turn_lease(lease),
             )
         )

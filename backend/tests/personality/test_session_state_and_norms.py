@@ -259,7 +259,7 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
     milestones = await memory.get_milestones()
     assert any(item["title"] == "closeness_turning_point" for item in milestones)
 
-    # Switching persona updates session_state_engine persona_id too
+    # Switching persona replaces engines rather than leaking state across personas
     await memory.reload_personality(
         "echo",
         personality_config=PersonalityConfig(name="Echo-01"),
@@ -267,3 +267,293 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
     )
     assert await memory.get_session_state("sess-1") is None
     assert await memory.list_relationship_norms("u1") == []
+
+
+@pytest.mark.asyncio
+async def test_persona_switch_mid_write_does_not_reassign_in_flight_outcome(
+    stores,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import sqlite3
+
+    from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS
+    from magi.personality.session_state import SessionStateEngine as RealSessionStateEngine
+    from dataclasses import replace
+
+    memory = SelfMemory("persona-a", persona_id="persona-a", personality_config=PersonalityConfig(name="A"))
+    await memory.init()
+
+    entered = asyncio.Event()
+    proceed = asyncio.Event()
+    original_apply = RealSessionStateEngine.apply_turn_outcome
+
+    async def paused_apply(self, **kwargs):
+        entered.set()
+        await proceed.wait()
+        return await original_apply(self, **kwargs)
+
+    monkeypatch.setattr(RealSessionStateEngine, "apply_turn_outcome", paused_apply)
+
+    analysis = replace(
+        DEFAULT_ANALYSIS,
+        session_state_shift=SessionStateShift(
+            state_tag="playful",
+            reason="和 A 刚开完玩笑",
+            ttl_turns=2,
+        ),
+    )
+
+    write_task = asyncio.create_task(
+        memory.process_turn_outcome(
+            user_id="u1",
+            user_message="哈哈笑死",
+            analysis=analysis,
+            outcome_id="outcome-race-1",
+            persona_id="persona-a",
+            session_id="sess-race",
+        )
+    )
+    await entered.wait()
+
+    # Switch active persona to B while A's write is paused waiting on SQLite
+    await memory.reload_personality(
+        "persona-b",
+        personality_config=PersonalityConfig(name="B"),
+        persona_id="persona-b",
+    )
+    proceed.set()
+    assert await write_task is True
+
+    with sqlite3.connect(stores.emotional_db_path) as db:
+        state_owners = db.execute("SELECT persona_id, state_tag FROM session_micro_states").fetchall()
+        receipt_owners = db.execute("SELECT persona_id, outcome_id FROM persona_outcome_receipts").fetchall()
+    assert state_owners == [("persona-a", "playful")]
+    assert receipt_owners == [("persona-a", "outcome-race-1")]
+    assert await memory.get_session_state("sess-race") is None
+
+
+@pytest.mark.asyncio
+async def test_disabling_state_memory_blocks_relationship_norms_while_keeping_carryover(
+    stores,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+    from magi.personality.feature_flags import PersonalityFeatureFlags
+    from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS
+
+    monkeypatch.setattr(
+        "magi.personality.feature_flags.get_personality_feature_flags",
+        lambda: PersonalityFeatureFlags(state_memory_enabled=False, state_transition_enabled=True),
+    )
+
+    memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
+    await memory.init()
+
+    analysis = replace(
+        DEFAULT_ANALYSIS,
+        session_state_shift=SessionStateShift(
+            state_tag="focused",
+            reason="专注排错中",
+            ttl_turns=2,
+        ),
+    )
+    assert await memory.process_turn_outcome(
+        user_id="u1",
+        user_message="以后聊技术先说结论再展开",
+        analysis=analysis,
+        outcome_id="out-switch-1",
+        persona_id="seven-id",
+        session_id="sess-switch",
+    ) is True
+
+    observations = [
+        InteractionObservation(
+            kind="persona_relationship_signal",
+            arguments={
+                "signal_type": "shared_norm",
+                "category": "style",
+                "norm_text": "聊技术先说结论再展开",
+                "evidence_text": "以后聊技术先说结论再展开",
+                "confidence": 0.92,
+            },
+        ),
+        InteractionObservation(
+            kind="persona_relationship_signal",
+            arguments={
+                "signal_type": "turning_point",
+                "evidence_text": "以后聊技术先说结论再展开",
+                "confidence": 0.92,
+            },
+        ),
+    ]
+    applied = await apply_interaction_observations(
+        observations=observations,
+        outcome_id="out-switch-1",
+        user_id="u1",
+        user_message="以后聊技术先说结论再展开",
+        unified_memory=None,
+        self_memory=memory,
+        persona_id="seven-id",
+        session_id="sess-switch",
+        turn_id="turn-switch-1",
+    )
+    assert applied is False
+    assert await memory.get_session_state("sess-switch") is not None
+    assert await memory.get_relationship("u1") is None
+    assert await memory.list_relationship_norms("u1") == []
+    assert not any(m["title"] == "closeness_turning_point" for m in await memory.get_milestones())
+
+
+@pytest.mark.asyncio
+async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evidence(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    ensure_db_schema,
+) -> None:
+    from _shared.sqlite_privacy import assert_sqlite_fragment_absent
+    from magi.memory.forgetting.cleanup import ForgetLayerCleanup
+    from magi.memory.source_event_governance import chat_session_source_reference
+
+    paths = RuntimePaths(base_dir=tmp_path)
+    ensure_db_schema("emotional", paths.emotional_db_path)
+    ensure_db_schema("growth_memory", paths.growth_db_path)
+    ensure_db_schema("memory_shared", paths.memory_db_path)
+    monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
+
+    memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
+    await memory.init()
+
+    secret_quote = "我私下其实很害怕周末一个人去城南那家旧医院复诊"
+    kept_quote = "以后技术讨论先给结论再展开细节"
+
+    assert await apply_interaction_observations(
+        observations=[
+            InteractionObservation(
+                kind="persona_relationship_signal",
+                arguments={
+                    "signal_type": "shared_norm",
+                    "category": "boundary",
+                    "norm_text": "周末去旧医院复诊这件事别拿来开玩笑",
+                    "evidence_text": secret_quote,
+                    "confidence": 0.9,
+                },
+            )
+        ],
+        outcome_id="out-forget-1",
+        user_id="u1",
+        user_message=secret_quote,
+        unified_memory=None,
+        self_memory=memory,
+        persona_id="seven-id",
+        session_id="sess-forget",
+        turn_id="turn-forget-1",
+        source_event_ids=("evt-forget-1",),
+    ) is True
+    assert await apply_interaction_observations(
+        observations=[
+            InteractionObservation(
+                kind="persona_relationship_signal",
+                arguments={
+                    "signal_type": "shared_norm",
+                    "category": "style",
+                    "norm_text": "技术讨论先给结论再展开",
+                    "evidence_text": kept_quote,
+                    "confidence": 0.9,
+                },
+            )
+        ],
+        outcome_id="out-keep-1",
+        user_id="u1",
+        user_message=kept_quote,
+        unified_memory=None,
+        self_memory=memory,
+        persona_id="seven-id",
+        session_id="sess-keep",
+        turn_id="turn-keep-1",
+        source_event_ids=("evt-keep-1",),
+    ) is True
+
+    class _FakeCleanupHost:
+        memory_db_path = str(paths.memory_db_path)
+        l0 = None
+        l2 = None
+        l2_entity_catalog = None
+        l3 = None
+        l4 = None
+        external_derivation_cleanup = None
+
+    cleanup = ForgetLayerCleanup(_FakeCleanupHost())
+    await cleanup.cleanup_references(
+        ["evt-forget-1", "turn-forget-1"],
+        reason="user_delete_event",
+    )
+
+    remaining = await memory.list_relationship_norms("u1")
+    assert [item["content"] for item in remaining] == ["技术讨论先给结论再展开"]
+    assert_sqlite_fragment_absent(paths.growth_db_path, secret_quote)
+
+    # Forgetting the entire remaining chat session clears norms linked to that session
+    await cleanup.cleanup_references(
+        [chat_session_source_reference(user_id="u1", session_id="sess-keep")],
+        reason="user_delete_session",
+    )
+    assert await memory.list_relationship_norms("u1") == []
+
+
+@pytest.mark.asyncio
+async def test_ungrounded_or_fabricated_shared_norms_are_rejected(stores) -> None:
+    memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
+    await memory.init()
+
+    # Case 1: Model expands a 1-char reply ("好") into a fabricated directive
+    applied_expanded = await apply_interaction_observations(
+        observations=[
+            InteractionObservation(
+                kind="persona_relationship_signal",
+                arguments={
+                    "signal_type": "shared_norm",
+                    "category": "style",
+                    "norm_text": "以后都用英文回复",
+                    "evidence_text": "好，以后都用英文",
+                    "confidence": 0.95,
+                },
+            )
+        ],
+        outcome_id="out-fab-1",
+        user_id="u1",
+        user_message="好",
+        unified_memory=None,
+        self_memory=memory,
+        persona_id="seven-id",
+        session_id="sess-1",
+        turn_id="turn-fab-1",
+    )
+    assert applied_expanded is False
+
+    # Case 2: Model quotes an authentic substring but invents an unrelated norm_text
+    applied_unrelated = await apply_interaction_observations(
+        observations=[
+            InteractionObservation(
+                kind="persona_relationship_signal",
+                arguments={
+                    "signal_type": "shared_norm",
+                    "category": "style",
+                    "norm_text": "以后都用英文回复",
+                    "evidence_text": "今天加班好累啊",
+                    "confidence": 0.95,
+                },
+            )
+        ],
+        outcome_id="out-fab-2",
+        user_id="u1",
+        user_message="今天加班好累啊，晚点再聊",
+        unified_memory=None,
+        self_memory=memory,
+        persona_id="seven-id",
+        session_id="sess-1",
+        turn_id="turn-fab-2",
+    )
+    assert applied_unrelated is False
+    assert await memory.list_relationship_norms("u1") == []
+

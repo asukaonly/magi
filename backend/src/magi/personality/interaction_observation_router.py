@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import time
 import json
+import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
@@ -17,6 +18,15 @@ _PROFILE_FAMILIES = {
     "state_profile",
 }
 
+_LATIN_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "have", "will",
+        "your", "you", "user", "always", "never", "prefer", "prefers", "want",
+        "wants", "like", "likes", "please", "keep", "avoid", "more", "less",
+        "when", "about", "into", "just", "very", "really",
+    }
+)
+
 
 async def apply_interaction_observations(
     *,
@@ -29,12 +39,16 @@ async def apply_interaction_observations(
     persona_id: str | None = None,
     session_id: str | None = None,
     turn_id: str | None = None,
+    source_event_ids: Iterable[str] = (),
     before_effect: Callable[[], Awaitable[None]] | None = None,
 ) -> bool:
     """Apply validated observer candidates to the stores that own them."""
     normalized_user_id = str(user_id or "").strip()
     if not normalized_user_id:
         return False
+    normalized_source_event_ids = tuple(
+        item for item in (str(val or "").strip() for val in source_event_ids) if item
+    )
 
     updated = False
     for index, observation in enumerate(list(observations or [])[:3]):
@@ -58,6 +72,7 @@ async def apply_interaction_observations(
                 observation=observation, self_memory=self_memory,
                 user_message=user_message, user_id=normalized_user_id,
                 persona_id=persona_id, session_id=session_id, turn_id=turn_id,
+                source_event_ids=normalized_source_event_ids,
                 outcome_id=outcome_id, effect_id=str(index),
             ) or updated
     return updated
@@ -170,6 +185,7 @@ async def _apply_persona_relationship_signal(
     persona_id: str | None,
     session_id: str | None,
     turn_id: str | None,
+    source_event_ids: tuple[str, ...],
     outcome_id: str,
     effect_id: str,
 ) -> bool:
@@ -182,31 +198,85 @@ async def _apply_persona_relationship_signal(
     evidence_text = _text(args.get("evidence_text"))
     if not _is_grounded_in_user_message(evidence_text, user_message):
         return False
-    return bool(
-        await self_memory.record_observer_relationship_signal(
-            user_id=user_id,
-            persona_id=persona_id,
-            signal_type=_text(args.get("signal_type")) or "boundary",
-            milestone_key=_text(args.get("milestone_key")),
-            trust_delta=_clamp_float(args.get("trust_delta"), default=0.0, low=-0.2, high=0.2),
-            category=_text(args.get("category")),
-            norm_text=_text(args.get("norm_text")),
-            evidence_text=evidence_text,
-            confidence=confidence,
-            turn_id=_text(turn_id),
-            session_id=_text(session_id),
-            outcome_id=outcome_id,
-            effect_id=effect_id,
-        )
-    )
+    signal_type = _text(args.get("signal_type")) or "boundary"
+    norm_text = _text(args.get("norm_text"))
+    if signal_type.casefold() == "shared_norm" and not _is_norm_grounded(
+        norm_text=norm_text,
+        evidence_text=evidence_text,
+        user_message=user_message,
+    ):
+        return False
+
+    kwargs: dict[str, Any] = {
+        "user_id": user_id,
+        "persona_id": persona_id,
+        "signal_type": signal_type,
+        "milestone_key": _text(args.get("milestone_key")),
+        "trust_delta": _clamp_float(args.get("trust_delta"), default=0.0, low=-0.2, high=0.2),
+        "category": _text(args.get("category")),
+        "norm_text": norm_text,
+        "evidence_text": evidence_text,
+        "confidence": confidence,
+        "turn_id": _text(turn_id),
+        "session_id": _text(session_id),
+        "outcome_id": outcome_id,
+        "effect_id": effect_id,
+    }
+    if source_event_ids:
+        kwargs["source_event_ids"] = source_event_ids
+    return bool(await self_memory.record_observer_relationship_signal(**kwargs))
 
 
 def _is_grounded_in_user_message(evidence_text: str, user_message: str) -> bool:
+    """Require evidence_text to be a substantive substring of the user's own message."""
     evidence = _compact_for_match(evidence_text)
     message = _compact_for_match(user_message)
     if not evidence or not message:
         return False
-    return evidence in message or message in evidence
+    if not _has_meaningful_evidence(evidence):
+        return False
+    return evidence in message
+
+
+def _has_meaningful_evidence(compact_evidence: str) -> bool:
+    """Reject trivial one-character or punctuation-only acknowledgements."""
+    cjk_chars = re.findall(r"[\u4e00-\u9fff]", compact_evidence)
+    if len(cjk_chars) >= 2:
+        return True
+    alnum_chars = re.findall(r"[a-z0-9]", compact_evidence)
+    return len(alnum_chars) >= 4
+
+
+def _grounding_tokens(text: str) -> set[str]:
+    normalized = str(text or "").casefold()
+    tokens: set[str] = set()
+    for word in re.findall(r"[a-z0-9_]{3,}", normalized):
+        if word in _LATIN_STOPWORDS:
+            continue
+        tokens.add(word)
+        if len(word) >= 4:
+            tokens.add(word[:4])
+    for chunk in re.findall(r"[\u4e00-\u9fff]{2,}", normalized):
+        tokens.add(chunk)
+        for idx in range(len(chunk) - 1):
+            tokens.add(chunk[idx : idx + 2])
+    return tokens
+
+
+def _is_norm_grounded(*, norm_text: str, evidence_text: str, user_message: str) -> bool:
+    """Ensure a shared norm stays anchored in the user's grounded evidence."""
+    if not _is_grounded_in_user_message(evidence_text, user_message):
+        return False
+    candidate = str(norm_text or "").strip()
+    if not candidate:
+        return True
+    compact_candidate = _compact_for_match(candidate)
+    compact_evidence = _compact_for_match(evidence_text)
+    if compact_candidate in compact_evidence or compact_evidence in compact_candidate:
+        return True
+    candidate_tokens = _grounding_tokens(candidate)
+    evidence_tokens = _grounding_tokens(evidence_text)
+    return bool(candidate_tokens and evidence_tokens and (candidate_tokens & evidence_tokens))
 
 
 def _compact_for_match(value: str) -> str:

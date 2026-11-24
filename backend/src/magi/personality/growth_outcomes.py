@@ -97,11 +97,12 @@ class GrowthOutcomePersistenceMixin:
     async def apply_turn_outcome(
         self, *, outcome_id: str, user_id: str, outcome: str,
         sentiment: float, notes: str, milestones: Mapping[str, str],
+        now: float | None = None,
     ) -> bool:
         """Commit relationship, statistics, milestones and receipt together."""
         if not outcome_id.strip() or not user_id.strip():
             raise ValueError("Growth outcome and user identities are required")
-        now = time.time()
+        current_ts = time.time() if now is None else float(now)
         async with sqlite_connection_async(self._expanded_db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             if await self._has_outcome_receipt(db, outcome_id, "interaction"):
@@ -110,25 +111,25 @@ class GrowthOutcomePersistenceMixin:
                 return False
             profile = await _read_relationship(db, self.persona_id, user_id)
             if profile is None:
-                profile = RelationshipProfile(user_id, 0, now, now, 0, {}, 0, 0.5, [])
+                profile = RelationshipProfile(user_id, 0, current_ts, current_ts, 0, {}, 0, 0.5, [])
             profile.total_interactions += 1
-            profile.last_interaction = now
+            profile.last_interaction = max(profile.last_interaction, current_ts)
             profile.interaction_types["chat"] = profile.interaction_types.get("chat", 0) + 1
             profile.sentiment_score = 0.8 * profile.sentiment_score + 0.2 * sentiment
             if outcome == "success":
                 profile.trust_level = min(1.0, profile.trust_level + 0.02)
             elif outcome == "failure":
                 profile.trust_level = max(0.0, profile.trust_level - 0.01)
-            profile.depth = relationship_depth(profile, now)
+            profile.depth = relationship_depth(profile, current_ts)
             if notes:
-                profile.notes = (profile.notes + [f"[{datetime.fromtimestamp(now):%Y-%m-%d}] {notes}"])[-20:]
-            await _save_relationship(db, self.persona_id, profile, now)
-            await _increment_counter(db, "total_interactions", now)
-            await self._record_relationship_milestones(db, profile, now)
+                profile.notes = (profile.notes + [f"[{datetime.fromtimestamp(current_ts):%Y-%m-%d}] {notes}"])[-20:]
+            await _save_relationship(db, self.persona_id, profile, current_ts)
+            await _increment_counter(db, "total_interactions", current_ts)
+            await self._record_relationship_milestones(db, profile, current_ts)
             for key, description in milestones.items():
                 await _milestone(db, persona_id=self.persona_id, kind=MilestoneType.SPECIAL,
-                                 title=key, description=f"Persona milestone: {description}", metadata={}, now=now)
-            await self._record_outcome_receipt(db, outcome_id, "interaction", user_id, now)
+                                 title=key, description=f"Persona milestone: {description}", metadata={}, now=current_ts)
+            await self._record_outcome_receipt(db, outcome_id, "interaction", user_id, current_ts)
             await db.commit()
         self._relationship_cache.pop(user_id, None)
         self._milestone_cache = None

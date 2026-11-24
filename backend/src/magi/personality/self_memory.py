@@ -92,8 +92,9 @@ class SelfMemory:
         personality_config: Optional[PersonalityConfig] = None,
         *,
         persona_id: Optional[str] = None,
+        record_switch_milestone: bool = True,
     ):
-        """Switch the active persona identity and optionally swap in a preloaded config."""
+        """Switch or refresh the active persona identity and optionally swap in a preloaded config."""
         old_personality_name = self.personality_name
         old_personality_config = self._personality_config
         old_persona_id = self.persona_id
@@ -118,15 +119,32 @@ class SelfMemory:
 
         if persona_id is not None and self.persona_id != old_persona_id:
             if self._session_state_engine is not None:
-                self._session_state_engine.persona_id = self.persona_id
+                if isinstance(self._session_state_engine, SessionStateEngine):
+                    self._session_state_engine = SessionStateEngine(
+                        self._session_state_engine.db_path,
+                        persona_id=self.persona_id,
+                    )
+                else:
+                    self._session_state_engine.persona_id = self.persona_id
             if self._growth_engine is not None:
-                self._growth_engine.persona_id = self.persona_id
-                relationship_cache = getattr(self._growth_engine, "_relationship_cache", None)
-                if isinstance(relationship_cache, dict):
-                    relationship_cache.clear()
-                self._growth_engine._milestone_cache = None
+                if isinstance(self._growth_engine, GrowthMemoryEngine):
+                    self._growth_engine = GrowthMemoryEngine(
+                        self._growth_engine.db_path,
+                        persona_id=self.persona_id,
+                    )
+                else:
+                    self._growth_engine.persona_id = self.persona_id
+                    relationship_cache = getattr(self._growth_engine, "_relationship_cache", None)
+                    if isinstance(relationship_cache, dict):
+                        relationship_cache.clear()
+                    self._growth_engine._milestone_cache = None
 
-        if self.enable_evolution and self._growth_engine and self._personality_config:
+        if (
+            record_switch_milestone
+            and self.enable_evolution
+            and self._growth_engine
+            and self._personality_config
+        ):
             from .growth_memory import MilestoneType
             try:
                 await self._growth_engine.record_milestone(
@@ -250,26 +268,31 @@ class SelfMemory:
         confidence: float = 0.0,
         turn_id: str = "",
         session_id: str = "",
+        source_event_ids: tuple[str, ...] | list[str] = (),
         outcome_id: str,
         effect_id: str,
     ) -> bool:
         """Apply a validated persona-scoped relationship signal."""
-        _ = turn_id, session_id
         if not self.enable_evolution or self._growth_engine is None:
+            return False
+        from .feature_flags import get_personality_feature_flags
+
+        if not get_personality_feature_flags().state_memory_enabled:
             return False
         if confidence < 0.65:
             return False
 
-        growth, _ = self._outcome_engines(persona_id)
+        owner = self.persona_id if persona_id is None else str(persona_id)
+        growth, _ = self._outcome_engines(owner)
         assert growth is not None
         signal = str(signal_type or "").strip().casefold()
+        applied = False
         if signal == "trust_delta" and trust_delta:
-            return await growth.apply_relationship_signal(
+            applied = await growth.apply_relationship_signal(
                 outcome_id=outcome_id, effect_kind=effect_id,
                 user_id=user_id, trust_delta=float(trust_delta),
             )
-
-        if signal == "shared_norm":
+        elif signal == "shared_norm":
             norm_category = str(category or "").strip().lower() or "style"
             content = str(norm_text or evidence_text or "").strip()
             if not content:
@@ -282,20 +305,21 @@ class SelfMemory:
                 confidence=confidence,
                 outcome_id=outcome_id,
                 effect_kind=f"observer:{effect_id}",
+                source_turn_id=turn_id,
+                source_session_id=session_id,
+                source_event_ids=source_event_ids,
             )
-            return saved is not None
-
-        if signal == "turning_point":
+            applied = saved is not None
+        elif signal == "turning_point":
             description = str(evidence_text or "Relational turning point reached").strip()
-            return await growth.apply_relationship_signal(
+            applied = await growth.apply_relationship_signal(
                 outcome_id=outcome_id,
                 effect_kind=effect_id,
                 user_id=user_id,
                 milestone_key="closeness_turning_point",
                 description=description,
             )
-
-        if signal == "milestone" and milestone_key:
+        elif signal == "milestone" and milestone_key:
             config = self._personality_config
             if persona_id is not None and persona_id != self.persona_id:
                 from .persona_repository import PersonaRepository
@@ -308,28 +332,40 @@ class SelfMemory:
             turning_point = str(getattr(closeness_growth, "turning_point", "") or "").strip()
             if milestone_key == "closeness_turning_point" and turning_point:
                 description = str(turning_point or evidence_text or milestone_key)
-                return await growth.apply_relationship_signal(
+                applied = await growth.apply_relationship_signal(
                     outcome_id=outcome_id, effect_kind=effect_id, user_id=user_id,
                     milestone_key=milestone_key, description=description,
                 )
 
-        return False
+        if applied:
+            self._invalidate_active_growth_caches(owner=owner, user_id=user_id)
+        return applied
+
+    def _invalidate_active_growth_caches(self, *, owner: str, user_id: str) -> None:
+        if self._growth_engine is None or owner != self.persona_id:
+            return
+        relationship_cache = getattr(self._growth_engine, "_relationship_cache", None)
+        if isinstance(relationship_cache, dict):
+            relationship_cache.pop(user_id, None)
+        self._growth_engine._milestone_cache = None
 
     def _outcome_engines(
         self, persona_id: str | None,
     ) -> tuple[GrowthMemoryEngine | None, SessionStateEngine | None]:
-        """Resolve the persona captured at acceptance without changing the active persona."""
+        """Return persona-pinned engines so concurrent persona switches never hijack writes."""
         owner = self.persona_id if persona_id is None else str(persona_id)
-        if owner == self.persona_id:
-            return self._growth_engine, self._session_state_engine
-        growth = (
-            GrowthMemoryEngine(self._growth_engine.db_path, persona_id=owner)
-            if self._growth_engine is not None else None
-        )
-        session_state = (
-            SessionStateEngine(self._session_state_engine.db_path, persona_id=owner)
-            if self._session_state_engine is not None else None
-        )
+        if self._growth_engine is None:
+            growth = None
+        elif isinstance(self._growth_engine, GrowthMemoryEngine):
+            growth = GrowthMemoryEngine(self._growth_engine.db_path, persona_id=owner)
+        else:
+            growth = self._growth_engine
+        if self._session_state_engine is None:
+            session_state = None
+        elif isinstance(self._session_state_engine, SessionStateEngine):
+            session_state = SessionStateEngine(self._session_state_engine.db_path, persona_id=owner)
+        else:
+            session_state = self._session_state_engine
         return growth, session_state
 
     async def process_turn_outcome(
@@ -342,6 +378,7 @@ class SelfMemory:
         outcome_id: str,
         persona_id: str | None = None,
         session_id: str = "",
+        accepted_at: float | None = None,
     ) -> bool:
         """Consolidate all per-turn personality updates behind the facade.
 
@@ -355,24 +392,30 @@ class SelfMemory:
         features = get_personality_feature_flags()
         if not features.state_memory_enabled and not features.state_transition_enabled:
             return False
-        growth, session_state = self._outcome_engines(persona_id)
+        owner = self.persona_id if persona_id is None else str(persona_id)
+        growth, session_state = self._outcome_engines(owner)
         updated = False
         if growth is not None and features.state_memory_enabled:
             milestones_to_record = {
                 key: (milestone_conditions or {}).get(key, key)
                 for key in analysis.milestone_keys
             }
-            updated = await growth.apply_turn_outcome(
+            growth_updated = await growth.apply_turn_outcome(
                 outcome_id=outcome_id, user_id=user_id,
                 outcome=analysis.outcome_str, sentiment=analysis.sentiment,
                 notes=f"Message: {user_message[:100]}...",
                 milestones=milestones_to_record,
+                now=accepted_at,
             )
+            if growth_updated:
+                self._invalidate_active_growth_caches(owner=owner, user_id=user_id)
+            updated = growth_updated
         if session_state is not None and session_id and features.state_transition_enabled:
             updated = await session_state.apply_turn_outcome(
                 outcome_id=outcome_id,
                 user_id=user_id,
                 session_id=session_id,
                 shift=getattr(analysis, "session_state_shift", None),
+                now=accepted_at,
             ) or updated
         return updated

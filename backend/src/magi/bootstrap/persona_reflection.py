@@ -2,6 +2,7 @@
 
 from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..memory.reflection_evidence import ReflectionEvidenceReader
+from ..personality.growth_norms import forget_relationship_norms_for_sources
 from ..personality.persona_journal_service import PersonaJournalService, bind_persona_journal_service
 from ..personality.persona_repository import PersonaRepository
 from ..personality.reflection_store import ReflectionStore
@@ -14,6 +15,7 @@ from .lifecycle import LifecycleModule
 async def forget_proactive_derivatives(context: RuntimeBootstrapContext, event_ids: list[str]) -> None:
     paths = require_initialized(context.core.runtime_paths, "runtime paths")
     await ReflectionStore(str(paths.growth_db_path)).forget_events(event_ids)
+    await forget_relationship_norms_for_sources(paths.growth_db_path, event_ids)
     await PersonalTaskStore(str(paths.personal_tasks_db_path)).forget_watch_events(event_ids)
 
 

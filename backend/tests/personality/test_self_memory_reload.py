@@ -107,6 +107,46 @@ async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches(
 
 
 @pytest.mark.asyncio
+async def test_reload_personality_replaces_real_engines_without_mutating_old_owners(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    ensure_db_schema,
+) -> None:
+    from magi.utils.runtime import RuntimePaths
+
+    paths = RuntimePaths(base_dir=tmp_path)
+    ensure_db_schema("emotional", paths.emotional_db_path)
+    ensure_db_schema("growth_memory", paths.growth_db_path)
+    monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
+
+    memory = SelfMemory(
+        "previous_persona",
+        enable_evolution=True,
+        persona_id="persona-old",
+        personality_config=_config("Previous"),
+    )
+    await memory.init()
+    old_session_engine = memory._session_state_engine
+    old_growth_engine = memory._growth_engine
+    assert old_session_engine is not None
+    assert old_growth_engine is not None
+
+    await memory.reload_personality(
+        "target_persona",
+        personality_config=_config("Target"),
+        persona_id="persona-new",
+    )
+
+    assert memory.persona_id == "persona-new"
+    assert memory._session_state_engine is not old_session_engine
+    assert memory._growth_engine is not old_growth_engine
+    assert old_session_engine.persona_id == "persona-old"
+    assert old_growth_engine.persona_id == "persona-old"
+    assert memory._session_state_engine is not None and memory._session_state_engine.persona_id == "persona-new"
+    assert memory._growth_engine is not None and memory._growth_engine.persona_id == "persona-new"
+
+
+@pytest.mark.asyncio
 async def test_reload_personality_restores_persona_id_when_loading_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -42,6 +42,7 @@ class ForgetLayerCleanup:
         cleanup_external = getattr(host, "external_derivation_cleanup", None)
         if cleanup_external is not None:
             await cleanup_external(list(normalized))
+        await _forget_growth_relationship_norms(host.memory_db_path, normalized)
 
         if host.l2 is not None:
             await host.l2.forget_source_events(
@@ -123,6 +124,7 @@ class ForgetLayerCleanup:
             cleanup_external = getattr(self._host, "external_derivation_cleanup", None)
             if cleanup_external is not None:
                 await cleanup_external(list(event_ids))
+            await _forget_growth_relationship_norms(self._host.memory_db_path, event_ids)
             if self._host.l3 is not None:
                 removed["l3_summaries"] += int(
                     await self._host.l3.forget_source_events(list(event_ids))
@@ -136,6 +138,18 @@ class ForgetLayerCleanup:
                     )
                 )
             after_event_id = event_ids[-1]
+
+
+async def _forget_growth_relationship_norms(
+    memory_db_path: Path | str,
+    references: tuple[str, ...] | list[str],
+) -> None:
+    growth_db_path = Path(memory_db_path).expanduser().parent / "growth_memory.db"
+    if not growth_db_path.is_file():
+        return
+    from ...personality.growth_norms import forget_relationship_norms_for_sources
+
+    await forget_relationship_norms_for_sources(growth_db_path, references)
 
 
 async def _forget_operation_archives(
