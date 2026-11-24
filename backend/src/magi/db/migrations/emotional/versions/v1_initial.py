@@ -1,4 +1,4 @@
-"""Magi v1 release baseline schema."""
+"""Magi session micro-state baseline schema."""
 
 from __future__ import annotations
 
@@ -10,41 +10,37 @@ branch_labels = None
 depends_on = None
 
 SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS emotional_state (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at REAL NOT NULL
+CREATE TABLE IF NOT EXISTS session_micro_states (
+    persona_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    state_tag  TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    ttl_turns  INTEGER NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (persona_id, session_id)
 );
 
-CREATE TABLE IF NOT EXISTS emotional_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp REAL NOT NULL,
-    event_type TEXT NOT NULL,
-    previous_mood TEXT NOT NULL,
-    new_mood TEXT NOT NULL,
-    mood_delta REAL NOT NULL,
-    energy_delta REAL NOT NULL,
-    stress_delta REAL NOT NULL,
-    cause TEXT NOT NULL,
-    persona_id TEXT NOT NULL DEFAULT ''
+CREATE INDEX IF NOT EXISTS idx_session_micro_states_updated
+    ON session_micro_states(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS persona_outcome_receipts (
+    persona_id  TEXT NOT NULL,
+    outcome_id  TEXT NOT NULL,
+    effect_kind TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    created_at  REAL NOT NULL,
+    PRIMARY KEY (persona_id, outcome_id, effect_kind)
 );
-
-CREATE INDEX IF NOT EXISTS idx_emotional_events_timestamp
-    ON emotional_events(timestamp DESC);
-
-CREATE INDEX IF NOT EXISTS idx_emotional_events_persona
-    ON emotional_events(persona_id, timestamp DESC);
 """
 
 DROP_SQL = """
-DROP INDEX IF EXISTS idx_emotional_events_persona;
+DROP TABLE IF EXISTS persona_outcome_receipts;
 
-DROP INDEX IF EXISTS idx_emotional_events_timestamp;
+DROP INDEX IF EXISTS idx_session_micro_states_updated;
 
-DROP TABLE IF EXISTS emotional_events;
-
-DROP TABLE IF EXISTS emotional_state;
+DROP TABLE IF EXISTS session_micro_states;
 """
+
 
 def upgrade() -> None:
     op.get_bind().connection.executescript(SCHEMA_SQL)

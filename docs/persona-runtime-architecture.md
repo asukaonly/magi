@@ -459,11 +459,11 @@ The current surfaces are:
 - cache-stable plan-based prompt rendering across `SYSTEM_PROMPT_CACHE_BOUNDARY` in `context/`
 - post-process batch understanding updates that affect future turns only
 
-## Database Migrations
+## Database Schemas
 
-- `persona_registry` `v6`: migrates persisted `config_json` rows from legacy `signature_triggers`/`quiet_hours`/`persona_layers`/`dynamic_state_rules`/`milestone_conditions` into unified `situational_shifts` and `closeness_growth`, and removes retired keys. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "4"`.
-- `emotional` `v3`: replaces legacy synthetic mood/energy/stress storage with `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `expires_at`.
-- `growth_memory` `v4`: adds `relationship_norms` keyed by `(persona_id, user_id)` with `category`, `content`, `evidence_text`, `confidence`, and timestamps.
+- `persona_registry` (`v1`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "4"`.
+- `emotional` (`v1`): stores `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `updated_at`, plus `persona_outcome_receipts`.
+- `growth_memory` (`v1`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
 
 ## Golden Behavior Checks
 

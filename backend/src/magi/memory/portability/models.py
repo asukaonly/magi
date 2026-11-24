@@ -58,7 +58,7 @@ VAULT_OPTIONAL_DATABASES: tuple[tuple[str, str, str, str, str], ...] = (
         "databases/emotional_state.db",
         "emotional",
         "emotional_states",
-        "emotional_state",
+        "session_micro_states",
     ),
     (
         "personal_tasks",

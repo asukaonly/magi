@@ -150,8 +150,8 @@ def _seed_full_vault(paths: RuntimePaths) -> dict[str, bytes]:
     with sqlite3.connect(paths.emotional_db_path) as conn:
         conn.execute(
             """
-            INSERT INTO emotional_state(key, value, updated_at)
-            VALUES ('current_mood', '{"mood":"warm","energy":0.75}', 1700000100)
+            INSERT INTO session_micro_states(persona_id, session_id, state_tag, reason, ttl_turns, updated_at)
+            VALUES ('persona-custom-1', 'sess-vault-1', 'engaged', 'Discussing Kyoto trip', 2, 1700000100)
             """
         )
         conn.commit()
@@ -270,8 +270,8 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
         ).fetchone() == ("First Kyoto chat",)
     with sqlite3.connect(dst_paths.emotional_db_path) as conn:
         assert conn.execute(
-            "SELECT value FROM emotional_state WHERE key = 'current_mood'"
-        ).fetchone() == ('{"mood":"warm","energy":0.75}',)
+            "SELECT state_tag, reason FROM session_micro_states WHERE persona_id = 'persona-custom-1'"
+        ).fetchone() == ("engaged", "Discussing Kyoto trip")
     with sqlite3.connect(dst_paths.personal_tasks_db_path) as conn:
         assert conn.execute(
             "SELECT title, status FROM personal_items WHERE id = 'task-kyoto-1'"

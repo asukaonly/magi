@@ -239,8 +239,6 @@ class SessionStateEngine:
         async with sqlite_connection_async(self._expanded_db_path) as db:
             for table_name in (
                 "session_micro_states",
-                "emotional_state",
-                "emotional_events",
                 "persona_outcome_receipts",
             ):
                 cursor = await db.execute(f"DELETE FROM {table_name}")

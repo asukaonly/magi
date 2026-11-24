@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from .growth_models import (
-    InteractionType,  # noqa: F401 - compatibility re-export
+    InteractionType,
     Milestone,
     MilestoneType,
     RelationshipProfile,
@@ -49,7 +49,6 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
                 "milestones",
                 "relationships",
                 "relationship_norms",
-                "personality_evolution",
                 "growth_statistics",
                 "persona_outcome_receipts",
                 "persona_reflections",
@@ -183,47 +182,6 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
                 self._milestone_cache = milestones
 
             return milestones
-
-    # ===== personalityevolution =====
-
-    async def check_personality_evolution(
-        self,
-        aspect: str,
-        previous_value: Any,
-        new_value: Any,
-        confidence: float,
-        reason: str
-    ) -> bool:
-        """Record a personality-aspect change if confidence is high and the value actually changed."""
-        if confidence < 0.8:
-            return False
-
-        if previous_value == new_value:
-            return False
-
-        async with sqlite_connection_async(self._expanded_db_path) as db:
-            await db.execute(
-                """INSERT INTO personality_evolution
-                   (timestamp, aspect, previous_value, new_value, confidence, reason)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (time.time(), aspect, str(previous_value), str(new_value), confidence, reason)
-            )
-            await db.commit()
-
-        logger.info(
-            f"Personality evolution recorded: {aspect} from {previous_value} to {new_value} "
-            f"(confidence: {confidence:.2f})"
-        )
-
-        # recordmilestone
-        await self.record_milestone(
-            milestone_type=MilestoneType.PERSONALITY_CHANGE,
-            title=f"Personality Shift: {aspect}",
-            description=f"{aspect} changed from {previous_value} to {new_value}",
-            metadata={"confidence": confidence, "reason": reason}
-        )
-
-        return True
 
     # ===== statisticsinfo =====
 

@@ -55,23 +55,12 @@ class RelationshipProfile:
     sentiment_score: float
     trust_level: float
     notes: List[str] = field(default_factory=list)
-
-
-@dataclass
-class PersonalityEvolution:
-    """Personality evolution record."""
-    timestamp: float
-    aspect: str
-    previous_value: Any
-    new_value: Any
-    confidence: float
-    reason: str
+    active_dates: List[str] = field(default_factory=list)
 
 
 __all__ = [
     "InteractionType",
     "Milestone",
     "MilestoneType",
-    "PersonalityEvolution",
     "RelationshipProfile",
 ]

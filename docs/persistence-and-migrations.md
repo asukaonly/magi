@@ -1705,8 +1705,8 @@ Its content-free sequence survives connection clears so pagination never reuses
 identities after `VACUUM` or a clear/reimport. Cursor order describes source revision
 admission order, not the time of the underlying health activity.
 
-Growth-memory revision `v3_persona_reflections` adds persona/user-scoped thoughts
-and reflection attempt receipts. No journal text is promoted to evidence-backed
-thoughts during migration. Full learned-growth clear removes both tables alongside
-milestones. Source and correction eligibility is rechecked by the memory owner at
-read and write boundaries; user-dismissed topics remain suppressed across new runs.
+The `growth_memory` baseline schema includes persona/user-scoped thoughts
+(`persona_reflections`) and reflection attempt receipts (`persona_reflection_runs`).
+Full learned-growth clear removes both tables alongside milestones and norms.
+Source and correction eligibility is rechecked by the memory owner at read and
+write boundaries; user-dismissed topics remain suppressed across new runs.

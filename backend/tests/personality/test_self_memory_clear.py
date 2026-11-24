@@ -33,15 +33,6 @@ CREATE TABLE session_micro_states (
     updated_at REAL NOT NULL,
     PRIMARY KEY (persona_id, session_id)
 );
-CREATE TABLE emotional_state (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE emotional_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    persona_id TEXT
-);
 """
 
 GROWTH_SCHEMA = """
@@ -51,7 +42,6 @@ CREATE TABLE persona_outcome_receipts (outcome_id TEXT PRIMARY KEY);
 CREATE TABLE milestones (id TEXT PRIMARY KEY);
 CREATE TABLE relationships (user_id TEXT PRIMARY KEY);
 CREATE TABLE relationship_norms (norm_id TEXT PRIMARY KEY);
-CREATE TABLE personality_evolution (id INTEGER PRIMARY KEY AUTOINCREMENT);
 CREATE TABLE growth_statistics (key TEXT PRIMARY KEY);
 """
 
@@ -98,14 +88,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         emotional_path,
         EMOTIONAL_SCHEMA,
         f"""
-        INSERT INTO emotional_state VALUES (
-            'current:a', '{json.dumps({"mood": "neutral"})}', 1.0
-        );
-        INSERT INTO emotional_state VALUES (
-            'current:b', '{json.dumps({"mood": "neutral"})}', 1.0
-        );
-        INSERT INTO emotional_events (persona_id) VALUES ('{private_markers["emotion"]}');
-        INSERT INTO emotional_events (persona_id) VALUES ('b');
         INSERT INTO session_micro_states VALUES ('a', 'sess-1', 'engaged', '{private_markers["emotion"]}-carryover', 2, 1.0);
         """,
     )
@@ -118,7 +100,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         INSERT INTO persona_reflection_runs VALUES ('reflection-run');
         INSERT INTO relationships VALUES ('user-a');
         INSERT INTO relationship_norms VALUES ('{private_markers["growth"]}-norm');
-        INSERT INTO personality_evolution DEFAULT VALUES;
         INSERT INTO growth_statistics VALUES ('total_interactions');
         """,
     )
@@ -145,7 +126,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
 
     deleted = await self_memory.clear_learned_state()
 
-    assert deleted == 16
+    assert deleted == 11
     assert self_memory._personality_config is config
     assert growth._relationship_cache == {}
     assert growth._milestone_cache is None
@@ -154,7 +135,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
             behavior_path,
             ("task_interactions", "category_statistics", "behavior_profiles"),
         ),
-        (emotional_path, ("session_micro_states", "emotional_state", "emotional_events")),
+        (emotional_path, ("session_micro_states",)),
         (
             growth_path,
             (
@@ -163,7 +144,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
                 "milestones",
                 "relationships",
                 "relationship_norms",
-                "personality_evolution",
                 "growth_statistics",
             ),
         ),
