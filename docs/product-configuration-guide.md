@@ -2701,8 +2701,10 @@ waits for native inference to drain and discards its late output.
 
 `agent.memory.vector_storage.backend` defaults to `sqlite_vec`. An optional
 `sqlite_path` stores all five indexes in a separate SQLite file. `chroma` selects
-an external Chroma HTTP service and requires the backend's `storage-chroma` extra.
+an external Chroma service through its v2 HTTP API. The client is included in Magi.
 `chroma.host`, `port`, `ssl`, `tenant`, and `database` identify that service.
+HTTPS verifies the server certificate. For a private certificate authority, set
+`SSL_CERT_FILE` in the Magi server environment to a PEM trust bundle that includes it.
 `chroma.headers_env` names an environment variable containing a JSON string map of
 authentication headers; credential values are never saved in Magi configuration.
 Timeout and reconciliation intervals are bounded server settings.

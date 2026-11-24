@@ -1646,10 +1646,10 @@ installs its locked drivers into its own dependency directory and runs in a
 supervised SDK-only worker. Host package discovery, trust, credential and lifecycle
 rules apply to it. No external database driver is needed for a default local start.
 
-The separate `storage-chroma` extra still belongs to the existing vector adapter.
-The frozen worker's `--check-storage-runtime` verifies Chroma components when that
-extra is installed. MySQL validation belongs to plugin dependency installation and
-real plugin contract tests rather than the host freeze check.
+The vector adapter connects to external Chroma servers through the v2 HTTP API
+using HTTPX. The frozen worker's `--check-storage-runtime chroma` constructs and
+closes the packaged HTTP client offline. MySQL validation belongs to plugin
+dependency installation and real plugin contract tests.
 
 
 ### Plugin source journal

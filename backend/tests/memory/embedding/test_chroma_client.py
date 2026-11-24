@@ -1,0 +1,110 @@
+from functools import partial
+
+import httpx
+import pytest
+
+from magi.config.memory_models import ChromaVectorSettings
+from magi.memory.embedding.chroma_client import ChromaVectorClient
+
+
+@pytest.fixture
+async def chroma(monkeypatch):
+    clients = []
+    factory = httpx.AsyncClient
+
+    def connect(handler, **settings):
+        monkeypatch.setattr(
+            httpx, "AsyncClient", partial(factory, transport=httpx.MockTransport(handler))
+        )
+        client = ChromaVectorClient(ChromaVectorSettings(**settings))
+        clients.append(client)
+        return client
+
+    yield connect
+    for client in clients:
+        await client.close()
+
+
+@pytest.mark.parametrize(
+    "host", ["https://example.test/proxy", "https://example.test/proxy/api/v2/"]
+)
+async def test_missing_collection_checks_the_configured_database(chroma, monkeypatch, host):
+    paths = []
+    monkeypatch.setenv("MAGI_TEST_HEADERS", '{"Authorization": "Bearer example"}')
+
+    def reply(request):
+        assert request.headers["authorization"] == "Bearer example"
+        assert request.url.host == "example.test" and request.url.port is None
+        paths.append(request.url.raw_path.decode())
+        if len(paths) == 1:
+            return httpx.Response(404, json={"error": "NotFoundError"})
+        return httpx.Response(200, json={"name": "db space", "tenant": "acme"})
+
+    client = chroma(
+        reply, host=host, tenant="acme", database="db space", headers_env="MAGI_TEST_HEADERS"
+    )
+    assert await client.search("missing", [1.0], 10, None) == []
+    expected = "/proxy/api/v2/tenants/acme/databases/db%20space"
+    assert paths == [f"{expected}/collections/missing", expected]
+
+
+@pytest.mark.parametrize(
+    "status, detail",
+    [(401, {"error": "Unauthorized"}), (503, {}), (404, {"detail": "Not Found"}), (404, None)],
+)
+async def test_service_errors_propagate_during_collection_cleanup(chroma, status, detail):
+    def reply(request):
+        assert request.method == "DELETE"
+        return httpx.Response(status, json=detail) if detail else httpx.Response(status)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await chroma(reply).reconcile("collection", None)
+
+
+async def test_missing_database_propagates_during_collection_lookup(chroma):
+    client = chroma(lambda _: httpx.Response(404, json={"error": "NotFoundError"}))
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await client.vectors("collection", ["a"])
+    assert error.value.request.url.path.endswith("/databases/default_database")
+
+
+async def test_connection_failure_propagates(chroma):
+    def offline(request):
+        raise httpx.ConnectError("Unreachable", request=request)
+
+    with pytest.raises(httpx.ConnectError):
+        await chroma(offline).search("collection", [1.0], 1, None)
+
+
+@pytest.mark.parametrize("headers", [None, "[]", '{"Authorization": 12}'])
+async def test_invalid_credentials_fail_before_sending_a_request(chroma, monkeypatch, headers):
+    def unexpected(request):
+        pytest.fail("A request was sent without valid Chroma credentials")
+
+    key = "MAGI_TEST_CHROMA_AUTH"
+    if headers is None:
+        monkeypatch.delenv(key, raising=False)
+    else:
+        monkeypatch.setenv(key, headers)
+    with pytest.raises(ValueError, match="Chroma authentication"):
+        await chroma(unexpected, headers_env=key).search("collection", [1.0], 1, None)
+
+
+@pytest.mark.parametrize("distances", [[[-1.0]], [[]], []])
+async def test_invalid_query_results_are_rejected(chroma, distances):
+    def reply(request):
+        if request.url.path.endswith("/count"):
+            return httpx.Response(200, json=1)
+        if request.url.path.endswith("/query"):
+            return httpx.Response(
+                200,
+                json={
+                    "ids": [["record"]],
+                    "distances": distances,
+                    "metadatas": [[{"entity_id": "entity"}]],
+                },
+            )
+        return httpx.Response(200, json={"id": "10a20594-1671-4cb6-88bb-55732fb74e7d"})
+
+    with pytest.raises(ValueError):
+        await chroma(reply).search("collection", [1.0], 1, None)

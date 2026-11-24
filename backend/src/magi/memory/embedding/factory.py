@@ -28,14 +28,14 @@ class ChromaVectorIndexFactory:
                 sort_keys=True,
             ).encode()
         ).hexdigest()
-        client = ChromaVectorClient(options)
+        self._client = ChromaVectorClient(options)
         repository = SqliteVectorProjectionRepository(journal_db_path)
         self._indexes = {
             layer: RemoteVectorIndex(
                 namespace=layer,
                 backend_identity=f"chroma:{identity}",
                 repository=repository,
-                client=client,
+                client=self._client,
                 retry_interval=settings.reconcile_interval_seconds,
                 request_timeout=settings.request_timeout_seconds,
                 automatic_recovery=False,
@@ -59,6 +59,7 @@ class ChromaVectorIndexFactory:
     async def close(self) -> None:
         for index in self._indexes.values():
             await index.close()
+        await self._client.close()
 
 
 def build_vector_index_factory(

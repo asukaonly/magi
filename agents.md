@@ -168,7 +168,7 @@ magi-plugins/                     # github.com/asukaonly/magi-plugins
 - Python 3.10+
 - FastAPI + Pydantic v2 + Uvicorn
 - Structlog
-- aiosqlite / redis / chromadb / networkx
+- aiosqlite / redis / external Chroma via HTTPX / networkx
 - OpenAI + Anthropic SDKs
 - Socket.IO + aiohttp
 - PyInstaller --onedir (desktop sidecar packaging)

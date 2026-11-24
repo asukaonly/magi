@@ -1,5 +1,5 @@
 ./sdk
-./backend[storage-chroma]
+./backend
 pyinstaller
 pip
 setuptools>=83

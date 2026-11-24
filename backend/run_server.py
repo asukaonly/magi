@@ -18,9 +18,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 
 def main() -> None:
     if sys.argv[1:2] == ["--check-storage-runtime"]:
-        from magi.utils.storage_runtime import validate_storage_runtime
+        import asyncio
+        from magi.config.memory_models import ChromaVectorSettings
+        from magi.memory.embedding.chroma_client import ChromaVectorClient
 
-        validate_storage_runtime(sys.argv[2:])
+        for backend in sys.argv[2:]:
+            if backend != "chroma":
+                raise ValueError("Unknown storage runtime")
+            asyncio.run(ChromaVectorClient(ChromaVectorSettings()).close())
         return
     if sys.argv[1:] == ["--check-inference-runtime"]:
         from magi.utils.inference_runtime import validate_inference_runtime

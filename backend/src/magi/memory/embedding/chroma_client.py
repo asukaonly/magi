@@ -1,87 +1,160 @@
-"""Chroma HTTP adapter; provider objects never cross the vector storage port."""
+"""Access the external Chroma v2 HTTP API for Magi's vector indexes."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import math
 import os
-from typing import Any
+from typing import Annotated, Any
+from urllib.parse import quote
+from uuid import UUID
+
+import httpx
+from pydantic import BaseModel, Field, FiniteFloat
 
 from ...config.memory_models import ChromaVectorSettings
 from .projection import VectorProjectionOperation
 from .remote_index import CurrentVectorRecords, RemoteVectorHit
 
 
+class _RecordIds(BaseModel, strict=True):
+    ids: list[str]
+
+
+class _Vectors(_RecordIds):
+    embeddings: list[list[FiniteFloat]]
+
+
+class _HitMetadata(BaseModel):
+    entity_id: str
+
+
+class _QueryResult(BaseModel, strict=True):
+    # Each search submits a single query vector.
+    ids: tuple[list[str]]
+    distances: tuple[list[Annotated[FiniteFloat, Field(ge=0)]]]
+    metadatas: tuple[list[_HitMetadata]]
+
+
+def _api_url(settings: ChromaVectorSettings) -> str:
+    if "://" in settings.host:
+        url = httpx.URL(settings.host)
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.host
+            or url.userinfo
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError("Invalid Chroma HTTP endpoint")
+        if settings.ssl:
+            url = url.copy_with(scheme="https")
+    else:
+        url = httpx.URL(
+            scheme="https" if settings.ssl else "http", host=settings.host, port=settings.port
+        )
+    base = str(url).rstrip("/")
+    return base if base.endswith("/api/v2") else f"{base}/api/v2"
+
+
+def _segment(value: str) -> str:
+    if value in {"", ".", ".."}:
+        raise ValueError("Invalid Chroma path segment")
+    return quote(value, safe="")
+
+
 class ChromaVectorClient:
     def __init__(self, settings: ChromaVectorSettings) -> None:
-        self._settings = settings
-        self._client: Any = None
-        self._lock = asyncio.Lock()
+        self._headers_env = settings.headers_env
+        self._database = (
+            f"tenants/{_segment(settings.tenant)}/databases/{_segment(settings.database)}"
+        )
+        self._collections = f"{self._database}/collections"
+        # RemoteVectorIndex bounds the whole operation, including multi-request reconciliation.
+        self._http = httpx.AsyncClient(base_url=_api_url(settings), timeout=None)
 
-    async def _connect(self) -> Any:
-        async with self._lock:
-            if self._client is None:
-                try:
-                    import chromadb
-                except ImportError as error:
-                    raise RuntimeError(
-                        "Chroma vector storage requires the storage-chroma dependency extra"
-                    ) from error
-                headers: dict[str, str] | None = None
-                if self._settings.headers_env:
-                    raw = os.environ.get(self._settings.headers_env)
-                    if not raw:
-                        raise ValueError("Chroma authentication environment variable is missing")
-                    parsed = json.loads(raw)
-                    if not isinstance(parsed, dict) or not all(
-                        isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()
-                    ):
-                        raise ValueError("Chroma authentication headers must be a string mapping")
-                    headers = parsed
-                self._client = await chromadb.AsyncHttpClient(
-                    host=self._settings.host,
-                    port=self._settings.port,
-                    ssl=self._settings.ssl,
-                    tenant=self._settings.tenant,
-                    database=self._settings.database,
-                    headers=headers,
-                    settings=chromadb.Settings(anonymized_telemetry=False),
-                )
-            return self._client
+    async def close(self) -> None:
+        await self._http.aclose()
 
-    async def _collection(self, name: str) -> Any:
-        client = await self._connect()
-        from chromadb.errors import NotFoundError
+    def _headers(self) -> dict[str, str] | None:
+        if not self._headers_env:
+            return None
+        raw = os.environ.get(self._headers_env)
+        if not raw:
+            raise ValueError("Chroma authentication environment variable is missing")
+        headers = json.loads(raw)
+        if not isinstance(headers, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in headers.items()
+        ):
+            raise ValueError("Chroma authentication headers must be a string mapping")
+        return headers
 
+    async def _request(
+        self, method: str, path: str, *, body: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        response = await self._http.request(method, path, json=body, headers=self._headers())
+        return response.raise_for_status()
+
+    async def _named_collection(self, method: str, name: str) -> httpx.Response | None:
         try:
-            return await client.get_collection(name, embedding_function=None)
-        except NotFoundError:
+            return await self._request(method, f"{self._collections}/{_segment(name)}")
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 404:
+                raise
+            try:
+                detail = error.response.json()
+            except ValueError:
+                detail = None
+            if not isinstance(detail, dict) or detail.get("error") != "NotFoundError":
+                raise
+            # Chroma uses the same error code for a missing collection and a missing database.
+            await self._request("GET", self._database)
             return None
 
+    def _records_path(self, collection: httpx.Response) -> str:
+        return f"{self._collections}/{UUID(collection.json()['id'])}"
+
     async def apply(self, operation: VectorProjectionOperation) -> None:
-        client = await self._connect()
+        name = operation.collection_id
         if operation.kind == "clear":
-            await self.reconcile(operation.collection_id, None)
+            await self.reconcile(name, None)
         elif operation.kind == "delete":
-            collection = await self._collection(operation.collection_id)
-            if collection is not None:
-                await collection.delete(ids=[operation.record_id])
+            target = await self._named_collection("GET", name)
+            if target is not None:
+                await self._request(
+                    "POST",
+                    f"{self._records_path(target)}/delete",
+                    body={"ids": [operation.record_id]},
+                )
         elif operation.kind == "upsert":
             payload = operation.payload
             if payload is None or operation.record_id is None:
                 raise ValueError("Vector upsert intent is incomplete")
-            collection = await client.get_or_create_collection(
-                operation.collection_id,
-                embedding_function=None,
-                configuration={"hnsw": {"space": "l2"}},
+            target = await self._request(
+                "POST",
+                self._collections,
+                body={
+                    "name": name,
+                    "get_or_create": True,
+                    "configuration": {
+                        "hnsw": {"space": "l2"},
+                        # Magi supplies the vectors and stores no embedding model in Chroma.
+                        "embedding_function": {"type": "legacy"},
+                    },
+                },
             )
             metadata = {"entity_id": payload["entity_id"]}
             partition = payload["metadata"].get("partition_value")
             if partition is not None:
                 metadata["partition"] = partition
-            await collection.upsert(
-                ids=[operation.record_id], embeddings=[payload["vector"]], metadatas=[metadata]
+            await self._request(
+                "POST",
+                f"{self._records_path(target)}/upsert",
+                body={
+                    "ids": [operation.record_id],
+                    "embeddings": [payload["vector"]],
+                    "metadatas": [metadata],
+                },
             )
         else:
             raise ValueError("Unknown vector projection operation")
@@ -89,66 +162,66 @@ class ChromaVectorClient:
     async def search(
         self, collection: str, vector: list[float], limit: int, partition: str | None
     ) -> list[RemoteVectorHit]:
-        target = await self._collection(collection)
+        target = await self._named_collection("GET", collection)
         if target is None:
             return []
-        count = await target.count()
+        path = self._records_path(target)
+        count = (await self._request("GET", f"{path}/count")).json()
+        if type(count) is not int or count < 0:
+            raise ValueError("Chroma returned an invalid record count")
         if not count:
             return []
-        result = await target.query(
-            query_embeddings=[vector],
-            n_results=min(limit, count),
-            where={"partition": partition} if partition is not None else None,
-            include=["distances", "metadatas"],
-        )
-        hits = []
-        for record_id, distance, metadata in zip(
-            result["ids"][0], result["distances"][0], result["metadatas"][0], strict=True
-        ):
-            if (
-                not isinstance(metadata, dict)
-                or not isinstance(metadata.get("entity_id"), str)
-                or not math.isfinite(distance)
-                or distance < 0
-            ):
-                raise ValueError("Chroma returned an invalid vector search result")
-            hits.append(RemoteVectorHit(record_id, metadata["entity_id"], math.sqrt(distance)))
-        return hits
+        body: dict[str, Any] = {
+            "query_embeddings": [vector],
+            "n_results": min(limit, count),
+            "include": ["distances", "metadatas"],
+        }
+        if partition is not None:
+            body["where"] = {"partition": partition}
+        response = await self._request("POST", f"{path}/query", body=body)
+        result = _QueryResult.model_validate_json(response.content)
+        return [
+            RemoteVectorHit(record_id, metadata.entity_id, math.sqrt(distance))
+            for record_id, distance, metadata in zip(
+                result.ids[0], result.distances[0], result.metadatas[0], strict=True
+            )
+        ]
 
     async def vectors(self, collection: str, record_ids: list[str]) -> dict[str, list[float]]:
-        target = await self._collection(collection)
-        if target is None or not record_ids:
+        if not record_ids:
             return {}
-        result = await target.get(ids=record_ids, include=["embeddings"])
-        vectors = {}
-        for record_id, vector in zip(result["ids"], result["embeddings"], strict=True):
-            values = [float(value) for value in vector]
-            if not all(math.isfinite(value) for value in values):
-                raise ValueError("Chroma returned a non-finite vector")
-            vectors[record_id] = values
-        return vectors
+        target = await self._named_collection("GET", collection)
+        if target is None:
+            return {}
+        response = await self._request(
+            "POST",
+            f"{self._records_path(target)}/get",
+            body={
+                "ids": record_ids,
+                "include": ["embeddings"],
+            },
+        )
+        result = _Vectors.model_validate_json(response.content)
+        return dict(zip(result.ids, result.embeddings, strict=True))
 
     async def reconcile(self, collection: str, current_ids: CurrentVectorRecords | None) -> None:
-        client = await self._connect()
-        from chromadb.errors import NotFoundError
-
         if current_ids is None:
-            try:
-                await client.delete_collection(collection)
-            except NotFoundError:
-                pass
+            await self._named_collection("DELETE", collection)
             return
-        target = await self._collection(collection)
+        target = await self._named_collection("GET", collection)
         if target is None:
             return
+        path = self._records_path(target)
         offset = 0
         while True:
-            result = await target.get(limit=250, offset=offset, include=[])
-            ids = result["ids"]
+            response = await self._request(
+                "POST", f"{path}/get", body={"limit": 250, "offset": offset, "include": []}
+            )
+            ids = _RecordIds.model_validate_json(response.content).ids
             current = await current_ids(ids)
             stale = [record_id for record_id in ids if record_id not in current]
             if stale:
-                await target.delete(ids=stale)
+                await self._request("POST", f"{path}/delete", body={"ids": stale})
             offset += len(ids) - len(stale)
             if len(ids) < 250:
                 return

@@ -214,16 +214,23 @@ async def test_source_visibility_owns_orphan_pruning(setup_index):
     assert set(await index.get_vectors(entity_ids=["a", "b", "c"])) == {"b"}
 
 
-@pytest.mark.asyncio
-@pytest.mark.skipif(
-    not os.environ.get("MAGI_TEST_CHROMA_PORT"),
-    reason="Requires a dedicated Chroma HTTP test server",
-)
-async def test_real_chroma_http_distance_partition_update_restart_and_clear(setup_index):
-    create, _, repository = setup_index
+@pytest.fixture
+async def real_chroma_client():
+    if not os.environ.get("MAGI_TEST_CHROMA_PORT"):
+        pytest.skip("Requires a dedicated Chroma HTTP test server")
     client = ChromaVectorClient(
         ChromaVectorSettings(host="127.0.0.1", port=int(os.environ["MAGI_TEST_CHROMA_PORT"]))
     )
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_real_chroma_http_distance_partition_update_restart_and_clear(real_chroma_client, setup_index):
+    create, _, repository = setup_index
+    client = real_chroma_client
     index = create(client)
     await index.upsert(entity_id="a", embedding=embedding(1), metadata={"partition_value": "first"})
     await index.upsert(

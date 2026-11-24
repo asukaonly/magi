@@ -12,7 +12,6 @@ import sys
 from pathlib import Path
 
 from .inference_runtime import validate_inference_runtime
-from .storage_runtime import installed_storage_backends, validate_storage_runtime
 
 SIDE_EFFECT_HIDDEN_IMPORTS = (
     # dependency_injector C extensions import this module dynamically at runtime.
@@ -187,8 +186,6 @@ def build_pyinstaller_command(
 ) -> list[str]:
     """Return the PyInstaller command used for desktop sidecar builds."""
     validate_inference_runtime()
-    storage_backends = installed_storage_backends()
-    validate_storage_runtime(storage_backends)
     command = [
         sys.executable,
         "-m",
@@ -220,8 +217,6 @@ def build_pyinstaller_command(
             command.extend(["--collect-submodules", package])
         for package in ("mlx-audio", "mlx", "transformers", "huggingface-hub", "sentencepiece", "soundfile"):
             command.extend(["--copy-metadata", package])
-    if "chroma" in storage_backends:
-        command.extend(["--hidden-import", "chromadb", "--exclude-module", "chromadb.test"])
     for package_name in COLLECT_SUBMODULE_PACKAGES:
         command.extend(["--collect-submodules", package_name])
     for package_name in COLLECT_BINARY_PACKAGES:
