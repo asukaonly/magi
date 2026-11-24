@@ -171,3 +171,22 @@ it('ignores a failed detail read from a previous selection', async () => {
   expect(result.current.loadError).toBe(false);
   expect(result.current.detailReady).toBe(true);
 });
+
+it('retries the same draft and revision after live refresh fails', async () => {
+  const { result } = renderHook(usePersonality);
+  await waitFor(() => expect(result.current.config.name).toBe('a'));
+  act(() => result.current.patch(draft => { draft.name = 'My edit'; }));
+
+  mocks.update.mockRejectedValueOnce({ status: 503 });
+  await act(() => result.current.save());
+  expect(result.current.config.name).toBe('My edit');
+  expect(result.current.conflict).toBe(false);
+
+  mocks.update.mockResolvedValueOnce(snapshot('a', 2, 'My edit'));
+  await act(() => result.current.save());
+  expect(mocks.update.mock.calls[1]).toEqual(mocks.update.mock.calls[0]);
+  expect(mocks.update).toHaveBeenCalledWith('a', expect.objectContaining({
+    expected_updated_at: 1, name: 'My edit',
+  }));
+  expect(result.current.config.name).toBe('My edit');
+});
