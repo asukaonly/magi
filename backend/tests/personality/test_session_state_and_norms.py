@@ -704,6 +704,8 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
     ("不是让你以后都用英文回复，我是让你把引用保留原文。", "以后都用英文回复", "以后都用英文回复"),
     ("工作邮件用英文，平时用中文。", "工作邮件用英文，平时用中文。", "平时用英文，工作邮件用中文。"),
     ("只在我问到时给建议。", "只在我问到时给建议。", "每次都给建议。"),
+    ("今天加班好累啊", "今天加班好累啊", "今天加班好累啊"),
+    ("Okay", "Okay", "Okay"),
     ("She said: always reply in English.", "She said: always reply in English.", ""),
     ("What if I said please reply in English?", "What if I said please reply in English?", ""),
 ])
@@ -767,3 +769,12 @@ async def test_forget_carryover_uses_origin_not_last_decay(stores):
     await forget_session_state_sources(stores.emotional_db_path, ("evt-1",))
     assert await engine.get_session_state("s", now=103) is None
     assert_sqlite_fragment_absent(stores.emotional_db_path, "private origin marker")
+
+
+@pytest.mark.parametrize("statement", [
+    "以后不要用英文回复", "工作邮件用英文，平时用中文。", "只在我问到时给建议。",
+    "From now on, don’t give advice unless I ask.", "Let’s call this our running joke.",
+])
+def test_complete_durable_norm_preserves_qualifiers(statement):
+    from magi.personality.interaction_observation_router import _is_norm_grounded
+    assert _is_norm_grounded(norm_text=statement, evidence_text=statement, user_message=statement)

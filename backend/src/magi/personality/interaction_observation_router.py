@@ -19,9 +19,19 @@ _PROFILE_FAMILIES = {
     "state_profile",
 }
 
+# After the observer nominates a norm, require a durable request or an explicit
+# shared convention in the source itself. Unrecognized wording can be skipped.
+_DURABLE_NORM_CUE = re.compile(
+    r"以后|今后|平时|每次|通常|只在|除非|我(?:更?喜欢|不喜欢|偏好|习惯|不希望)|"
+    r"别再|不要再|别拿|不要拿|我们(?:约定|的暗号|的梗)|就叫它|"
+    r"\b(?:always|never|usually|whenever|only when|unless|from now on|in future|"
+    r"i (?:prefer|like|dislike)|our (?:rule|running joke|code word)|let['’]s call)\b",
+    re.IGNORECASE,
+)
 _AMBIGUOUS_NORM = re.compile(
-    r"[?？“”‘’「」『』\"]|(?:假如|假设|比如|举例|不是让你|他说|她说|他们说|这次先|仅限这次)"
-    r"|\b(?:what if|suppose|for example|just this once|(?:he|she|they) (?:said|says)|didn.t mean)\b",
+    r"[?？“”「」『』\"]|(?<!\w)['‘]|['’](?!\w)|"
+    r"(?:假如|假设|比如|举例|不是让你|(?:他|她|别人|朋友|同事)说|就这一次|仅限这次)|"
+    r"\b(?:what if|suppose|for example|just this once|(?:he|she|they) (?:said|says)|didn['’]t mean)\b",
     re.IGNORECASE,
 )
 
@@ -253,6 +263,7 @@ def _is_norm_grounded(*, norm_text: str, evidence_text: str, user_message: str) 
         and _has_meaningful_evidence(_compact_for_match(message))
         and evidence_text.strip() == message
         and (not norm_text or norm_text.strip() == message)
+        and bool(_DURABLE_NORM_CUE.search(message))
         and not _AMBIGUOUS_NORM.search(message)
     )
 
