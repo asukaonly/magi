@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from ...core.async_cleanup import finish_cleanup
 from ...core.logger import get_logger
 from ...identity.defaults import CANONICAL_LOCAL_USER, canonicalize_user_id
 from ...personality.growth_memory import GrowthMemoryEngine
@@ -398,6 +399,62 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
     )
 
 
+async def _update_persona_snapshot(
+    repo: PersonaRepository, persona_id: str, payload: PersonaUpdateRequest,
+) -> tuple[PersonaRecord, ReferenceDossier | None]:
+    from ...agent.runtime import TaskAgentType
+    from ...core.runtime_bindings import get_optional_agent_runtime
+    from ...personality.active_persona import set_current_personality
+
+    async with _ACTIVE_PERSONA_SWITCH_LOCK:
+        active = await repo.get_active_id() == persona_id
+        memory = None
+        refresh_started = False
+
+        async def refresh(record: PersonaRecord) -> None:
+            nonlocal refresh_started
+            refresh_started = True
+            await memory.reload_personality(
+                record.slug, personality_config=record.config, persona_id=record.persona_id,
+            )
+
+        async def restore_committed() -> None:
+            committed = await repo.get(persona_id)
+            await refresh(committed)
+            set_current_personality(committed.slug, config=committed.config)
+
+        try:
+            if active:
+                if (await repo.get(persona_id)).updated_at != payload.expected_updated_at:
+                    raise PersonaConflictError("Persona changed; reload its current snapshot")
+                runtime = get_optional_agent_runtime()
+                if runtime is not None:
+                    manager = runtime.get_task_agent_manager()
+                    agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
+                    memory = getattr(agent, "memory", None)
+                    if memory is None:
+                        raise RuntimeError("Chat agent memory is unavailable")
+
+            snapshot = await repo.update(
+                persona_id, name=payload.name, config_json=payload.config_json,
+                slug=payload.slug, avatar_path=payload.avatar_path, sort_order=payload.sort_order,
+                reference_dossier=payload.reference_dossier, expected_updated_at=payload.expected_updated_at,
+                before_commit=refresh if memory is not None else None,
+            )
+            if active:
+                set_current_personality(snapshot[0].slug, config=snapshot[0].config)
+            return snapshot
+        except (PersonaConflictError, KeyError):
+            if not refresh_started:
+                raise
+            await finish_cleanup(restore_committed())
+            raise RuntimeError("Failed to refresh the active persona")
+        except (Exception, asyncio.CancelledError):
+            if refresh_started:
+                await finish_cleanup(restore_committed())
+            raise
+
+
 @personas_router.put("/{persona_id}", response_model=PersonaDetailResponse)
 async def update_persona(request: Request, persona_id: str, payload: PersonaUpdateRequest):
     """Update mutable fields of an existing persona."""
@@ -406,16 +463,7 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
     repo = _get_repo()
     await repo.init()
     try:
-        record, reference_dossier = await repo.update(
-            persona_id,
-            name=payload.name,
-            config_json=payload.config_json,
-            slug=payload.slug,
-            avatar_path=payload.avatar_path,
-            sort_order=payload.sort_order,
-            reference_dossier=payload.reference_dossier,
-            expected_updated_at=payload.expected_updated_at,
-        )
+        record, reference_dossier = await _update_persona_snapshot(repo, persona_id, payload)
     except PersonaConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError:
@@ -427,32 +475,12 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
                 fallback="Persona not found",
             ),
         )
-    async with _ACTIVE_PERSONA_SWITCH_LOCK:
-        active_id = await repo.get_active_id()
-        if active_id == record.persona_id:
-            from ...personality.active_persona import set_current_personality
-            from magi.core.runtime_bindings import get_optional_agent_runtime
-            from ...agent.runtime import TaskAgentType
-
-            set_current_personality(record.slug, config=record.config)
-            runtime = get_optional_agent_runtime()
-            if runtime is not None:
-                try:
-                    manager = runtime.get_task_agent_manager()
-                    chat_agent = await manager.ensure_agent(TaskAgentType.CHAT, "default")
-                    memory = getattr(chat_agent, "memory", None)
-                    if memory is not None:
-                        await memory.reload_personality(
-                            record.slug,
-                            personality_config=record.config,
-                            persona_id=record.persona_id,
-                        )
-                except Exception as exc:
-                    logger.warning(
-                        "Updated active persona %s in registry but failed to refresh live memory: %s",
-                        record.persona_id,
-                        exc,
-                    )
+    except Exception as exc:
+        logger.exception("Could not save persona %s", persona_id)
+        raise HTTPException(status_code=503, detail=core_i18n.t(
+            "personality.personas.errors.save_failed", language=_request_language(request),
+            fallback="Failed to save persona. Your draft can be retried.",
+        )) from exc
     return PersonaDetailResponse(
         data=PersonaDetailModel(
             persona_id=record.persona_id,

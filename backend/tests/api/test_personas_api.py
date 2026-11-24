@@ -742,3 +742,55 @@ def test_updating_active_persona_refreshes_live_memory_immediately_via_public_ro
         == "Updated live identity statement."
     )
 
+
+
+@pytest.mark.asyncio
+async def test_failed_or_cancelled_edit_rolls_back_and_can_retry(tmp_path, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    repo = PersonaRepository(str(tmp_path / "persona.db"))
+    await repo.init()
+    persona_id = await repo.create(_SAMPLE_CONFIG, locale="en", slug="original")
+    await repo.set_active(persona_id)
+    original = await repo.get(persona_id)
+    started = asyncio.Event()
+    monkeypatch.setattr(personas_module, "_ACTIVE_PERSONA_SWITCH_LOCK", asyncio.Lock())
+    mode = "fail"
+    live = original.slug
+
+    class Memory:
+        async def reload_personality(self, slug, **kwargs):
+            nonlocal live
+            live = slug
+            if slug == "edited" and mode == "fail":
+                raise RuntimeError("Refresh failed")
+            if slug == "edited" and mode == "pause":
+                started.set()
+                await asyncio.Future()
+
+    async def agent(*args):
+        return SimpleNamespace(memory=Memory())
+
+    monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
+    monkeypatch.setattr("magi.core.runtime_bindings.get_optional_agent_runtime", lambda:
+                        SimpleNamespace(get_task_agent_manager=lambda: SimpleNamespace(ensure_agent=agent)))
+    app = FastAPI()
+    app.include_router(_build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"]), prefix="/api/personas")
+    path = f"/api/personas/{persona_id}"
+    payload = {"slug": "edited", "expected_updated_at": original.updated_at}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.put(path, json=payload)).status_code == 503
+        assert live == original.slug and await repo.get(persona_id) == original
+        mode = "pause"
+        editing = asyncio.create_task(client.put(path, json=payload))
+        await asyncio.wait_for(started.wait(), 2)
+        assert (await client.get(path)).json()["data"]["slug"] == original.slug
+        editing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await editing
+        assert live == original.slug and await repo.get(persona_id) == original
+        mode = "success"
+        responses = await asyncio.gather(client.put(path, json=payload), client.put(path, json=payload))
+        assert sorted(response.status_code for response in responses) == [200, 409]
+        assert live == (await repo.get(persona_id)).slug == "edited"

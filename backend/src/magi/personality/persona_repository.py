@@ -11,6 +11,7 @@ import math
 import re
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Optional
 
@@ -402,6 +403,7 @@ class PersonaRepository:
         sort_order: int | None = None,
         reference_dossier: ReferenceDossier | None = None,
         expected_updated_at: float | None = None,
+        before_commit: Callable[[PersonaRecord], Awaitable[None]] | None = None,
     ) -> tuple[PersonaRecord, ReferenceDossier | None]:
         """Conditionally update a persona and return its committed snapshot."""
         # When config_json changes, sync denormalized columns from it.
@@ -464,6 +466,8 @@ class PersonaRepository:
                 if reference_dossier is not None:
                     await self._upsert_reference_dossier(db, persona_id, reference_dossier.model_dump_json())
             snapshot = await self._read_snapshot(db, persona_id)
+            if before_commit is not None:
+                await before_commit(snapshot[0])
             await db.commit()
             return snapshot
 

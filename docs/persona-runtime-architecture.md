@@ -460,6 +460,8 @@ The current surfaces are:
 - cache-stable plan-based prompt rendering across `SYSTEM_PROMPT_CACHE_BOUNDARY` in `context/`
 - post-process batch understanding updates that affect future turns only
 
+Active persona edits serialize with activation. An edit commits its registry revision only after the running chat memory accepts it. A failed refresh preserves the prior edit revision so the same draft can be retried.
+
 ## Database Schemas
 
 - `persona_registry` (`v1`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "4"`.
