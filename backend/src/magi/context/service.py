@@ -7,7 +7,6 @@ import inspect
 from typing import Any, Callable
 
 from ..core.logger import get_logger
-from ..personality.models import EmotionalState
 from .assembler import PromptContextAssembler, PromptContextRenderer
 from .contracts import PromptPackage
 from .policy import ContextPolicy
@@ -34,8 +33,9 @@ class _PromptPersonaMemory:
     async def get_core_personality(self) -> Any:
         return self._config
 
-    async def get_emotional_state(self) -> EmotionalState:
-        return EmotionalState()
+    async def get_session_state(self, session_id: str) -> Any:
+        _ = session_id
+        return None
 
     async def get_relationship(self, user_id: str) -> dict[str, Any]:
         _ = user_id
@@ -43,6 +43,10 @@ class _PromptPersonaMemory:
 
     async def get_milestones(self, limit: int = 200) -> list[dict[str, Any]]:
         _ = limit
+        return []
+
+    async def list_relationship_norms(self, user_id: str, limit: int = 5) -> list[dict[str, Any]]:
+        _ = (user_id, limit)
         return []
 
 
@@ -150,6 +154,7 @@ class ContextAssemblyService:
             scenario=scenario,
             task_category=task_category,
             user_id=user_id,
+            session_id=session_id,
             self_memory=prompt_memory,
             tool_result={"tools": list(tools or [])},
             persona_action_tools=list(persona_action_tools or []),

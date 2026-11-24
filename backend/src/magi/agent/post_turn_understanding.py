@@ -534,7 +534,7 @@ class PostTurnUnderstandingService:
 
         features = get_personality_feature_flags()
         personality_enabled = bool(
-            features.state_memory_enabled or features.deep_persona_enabled
+            features.state_memory_enabled or features.state_transition_enabled
         )
         l0_store = getattr(self._unified_memory, "l0", None)
         if l0_store is None and not personality_enabled:
@@ -1032,7 +1032,7 @@ class PostTurnUnderstandingService:
         *,
         persona_id: str | None = None,
     ) -> dict[str, str] | None:
-        if self._self_memory is None or not features.deep_persona_enabled:
+        if self._self_memory is None or not features.state_memory_enabled:
             return None
         try:
             if persona_id is not None and persona_id != getattr(self._self_memory, "persona_id", None):

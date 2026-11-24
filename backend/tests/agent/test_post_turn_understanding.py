@@ -266,7 +266,6 @@ def _install_open_loop_analyzer(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
 
@@ -296,7 +295,6 @@ async def test_unique_outcome_identity_allows_same_source_turn_twice(
         lambda: SimpleNamespace(
             state_memory_enabled=False,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     l0 = _AttentionStore()
@@ -507,7 +505,6 @@ async def test_forgotten_turn_blocks_personality_when_l0_is_disabled(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     personality = _PersonalityMemory()
@@ -569,7 +566,6 @@ async def test_forget_request_after_commit_blocks_delayed_enqueue_with_l0_disabl
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     personality = _PersonalityMemory()
@@ -716,7 +712,6 @@ async def test_forget_during_analysis_blocks_every_projection(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     service = PostTurnUnderstandingService(
@@ -941,7 +936,6 @@ async def test_partial_revoke_reanalyzes_only_surviving_outcomes(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     personality = _PersonalityMemory()
@@ -1025,7 +1019,6 @@ async def test_analysis_concurrency_is_globally_bounded_and_locks_reclaim(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     service = PostTurnUnderstandingService(
@@ -1119,7 +1112,6 @@ async def test_l0_revision_conflict_retries_before_personality_projection(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     l0 = _AttentionStore()
@@ -1195,7 +1187,6 @@ async def test_clear_all_memory_drops_queued_old_epoch_before_analysis(
         lambda: SimpleNamespace(
             state_memory_enabled=False,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     memory = await _real_l0_memory(
@@ -1275,7 +1266,6 @@ async def test_clear_all_memory_blocks_in_flight_analysis_from_writing_back(
         lambda: SimpleNamespace(
             state_memory_enabled=False,
             state_transition_enabled=False,
-            deep_persona_enabled=False,
         ),
     )
     memory = await _real_l0_memory(

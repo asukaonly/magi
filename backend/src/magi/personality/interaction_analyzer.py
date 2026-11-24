@@ -9,8 +9,7 @@ from typing import Any, Dict, List, Optional
 from ..config.models import LLMScenario
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
-from .models import SatisfactionLevel
-from .emotional_state import EngagementLevel, InteractionOutcome
+from .models import EngagementLevel, InteractionOutcome, SatisfactionLevel
 from .session_state import SessionStateShift, parse_session_state_shift
 
 _ENGAGEMENT_MAP = {

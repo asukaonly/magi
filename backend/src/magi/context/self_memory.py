@@ -31,6 +31,7 @@ class PromptSelfMemoryMixin:
         *,
         self_memory,
         user_id: str,
+        session_id: str | None = None,
         user_message: str,
         task_category: str,
         scenario: str,
@@ -90,6 +91,7 @@ class PromptSelfMemoryMixin:
             persona_turn_plan = await self._build_persona_turn_plan(
                 self_memory=self_memory,
                 user_id=user_id,
+                session_id=session_id,
                 user_message=user_message,
                 task_category=task_category,
                 scenario=scenario,
@@ -111,6 +113,7 @@ class PromptSelfMemoryMixin:
         *,
         self_memory,
         user_id: str,
+        session_id: str | None = None,
         user_message: str,
         task_category: str,
         scenario: str,
@@ -118,20 +121,31 @@ class PromptSelfMemoryMixin:
         recent_user_context_cue: str | None = None,
     ) -> PersonaTurnPlan:
         config = PersonalityConfig()
-        emotional_state = None
+        session_state = None
         relationship: Dict[str, Any] = {}
         milestones: List[Dict[str, Any]] = []
+        shared_norms: List[Dict[str, Any]] = []
         features = get_personality_feature_flags()
 
         if self_memory is not None:
             if hasattr(self_memory, "get_core_personality"):
                 config = await self_memory.get_core_personality() or config
-            if features.state_transition_enabled and hasattr(self_memory, "get_emotional_state"):
-                emotional_state = await self_memory.get_emotional_state()
+            if (
+                features.state_transition_enabled
+                and session_id
+                and hasattr(self_memory, "get_session_state")
+            ):
+                session_state = await self_memory.get_session_state(session_id)
             if features.state_memory_enabled and user_id and hasattr(self_memory, "get_relationship"):
                 relationship = await self_memory.get_relationship(user_id) or {}
-            if features.deep_persona_enabled and hasattr(self_memory, "get_milestones"):
+            if features.state_memory_enabled and hasattr(self_memory, "get_milestones"):
                 milestones = await self_memory.get_milestones(limit=200) or []
+            if (
+                features.state_memory_enabled
+                and user_id
+                and hasattr(self_memory, "list_relationship_norms")
+            ):
+                shared_norms = await self_memory.list_relationship_norms(user_id, limit=5) or []
 
         plan = PersonaTurnPlanner().build_plan(
             config=config,
@@ -140,8 +154,9 @@ class PromptSelfMemoryMixin:
             task_category=task_category,
             tools=selected_tools,
             relationship=relationship,
-            emotional_state=emotional_state,
+            session_state=session_state,
             milestones=milestones,
+            shared_norms=shared_norms,
             recent_user_context_cue=recent_user_context_cue,
         )
 

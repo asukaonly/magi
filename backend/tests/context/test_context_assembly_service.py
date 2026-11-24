@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
 from magi.personality.loader import PersonalityConfig
-from magi.personality.models import EmotionalState
 from magi.utils.runtime import RuntimePaths
 
 
@@ -19,10 +18,9 @@ class _FakeMemory:
     async def get_core_personality(self):
         return PersonalityConfig()
 
-    async def get_emotional_state(self):
-        return EmotionalState(
-            current_mood="focused", mood_intensity=0.8, energy_level=0.7, stress_level=0.2
-        )
+    async def get_session_state(self, session_id: str):
+        _ = session_id
+        return None
 
     async def get_relationship(self, user_id: str):
         _ = user_id
@@ -30,6 +28,10 @@ class _FakeMemory:
 
     async def get_milestones(self, limit: int = 200):
         _ = limit
+        return []
+
+    async def list_relationship_norms(self, user_id: str, limit: int = 5):
+        _ = (user_id, limit)
         return []
 
 

@@ -1,14 +1,10 @@
-"""SelfMemory facade for persona-scoped emotion, relationships, and milestones."""
+"""SelfMemory facade for persona-scoped session carryover, relationships, norms, and milestones."""
 import logging
 from typing import Dict, Optional, List
 from dataclasses import asdict
 
-from .models import (
-    EmotionalState,
-)
 from .loader import PersonalityConfig
 from .historical_behavior import clear_historical_behavior_data
-from .emotional_state import EmotionalStateEngine, InteractionOutcome, EngagementLevel
 from .growth_memory import GrowthMemoryEngine, InteractionType, MilestoneType
 from .interaction_analyzer import InteractionAnalysis
 from .session_state import SessionMicroState, SessionStateEngine
@@ -20,7 +16,7 @@ logger = logging.getLogger(__name__)
 # ===== Unified Management Class =====
 
 class SelfMemory:
-    """Persona-scoped emotional state, relationships, and growth milestones."""
+    """Persona-scoped session carryover, relationships, shared norms, and milestones."""
 
     def __init__(
         self,
@@ -39,7 +35,6 @@ class SelfMemory:
         self.enable_evolution = enable_evolution
 
         self._historical_behavior_db_path = str(runtime_paths.behavior_db_path)
-        self._emotion_engine: Optional[EmotionalStateEngine] = None
         self._session_state_engine: Optional[SessionStateEngine] = None
         self._growth_engine: Optional[GrowthMemoryEngine] = None
 
@@ -47,8 +42,7 @@ class SelfMemory:
         self._personality_config: Optional[PersonalityConfig] = personality_config
 
     async def init(self):
-        """initializeallcomponent"""
-        # loadPersonality configuration
+        """Initialize personality config and learned persona stores."""
         await self._load_personality()
 
         if self.enable_evolution:
@@ -56,11 +50,9 @@ class SelfMemory:
             emotion_db = str(runtime_paths.emotional_db_path)
             growth_db = str(runtime_paths.growth_db_path)
 
-            self._emotion_engine = EmotionalStateEngine(emotion_db, persona_id=self.persona_id)
             self._session_state_engine = SessionStateEngine(emotion_db, persona_id=self.persona_id)
             self._growth_engine = GrowthMemoryEngine(growth_db, persona_id=self.persona_id)
 
-            await self._emotion_engine.init()
             await self._session_state_engine.init()
             await self._growth_engine.init()
 
@@ -125,12 +117,6 @@ class SelfMemory:
             raise
 
         if persona_id is not None and self.persona_id != old_persona_id:
-            if self._emotion_engine is not None:
-                self._emotion_engine.persona_id = self.persona_id
-                self._emotion_engine._current_state = None
-                event_history = getattr(self._emotion_engine, "_event_history", None)
-                if isinstance(event_history, list):
-                    event_history.clear()
             if self._session_state_engine is not None:
                 self._session_state_engine.persona_id = self.persona_id
             if self._growth_engine is not None:
@@ -162,22 +148,17 @@ class SelfMemory:
         return self._personality_config or PersonalityConfig()
 
     async def clear_learned_state(self) -> int:
-        """Clear historical behavior, emotion, session state, and growth while preserving persona config."""
+        """Clear historical behavior, session state, and growth while preserving persona config."""
         if not self.enable_evolution:
             return 0
 
         deleted = await clear_historical_behavior_data(self._historical_behavior_db_path)
         for engine in (
-            self._session_state_engine or self._emotion_engine,
+            self._session_state_engine,
             self._growth_engine,
         ):
             if engine is not None:
                 deleted += int(await engine.clear_all())
-        if self._emotion_engine is not None:
-            self._emotion_engine._current_state = None
-            event_history = getattr(self._emotion_engine, "_event_history", None)
-            if isinstance(event_history, list):
-                event_history.clear()
         return deleted
 
     async def get_session_state(self, session_id: str) -> Optional[SessionMicroState]:
@@ -204,28 +185,6 @@ class SelfMemory:
         if not self.enable_evolution or self._growth_engine is None:
             return False
         return await self._growth_engine.delete_norm(user_id, norm_id)
-
-
-    async def get_emotional_state(self) -> EmotionalState:
-        """Get current emotional state"""
-        if not self.enable_evolution or self._emotion_engine is None:
-            return EmotionalState()
-
-        return await self._emotion_engine.get_current_state()
-
-    async def update_after_interaction(
-        self,
-        outcome: InteractionOutcome,
-        user_engagement: EngagementLevel = EngagementLevel.MEDIUM,
-        complexity: float = 0.5,
-    ):
-        """Update emotional state after interaction"""
-        if self.enable_evolution and self._emotion_engine:
-            await self._emotion_engine.update_after_interaction(
-                outcome=outcome,
-                user_engagement=user_engagement,
-                complexity=complexity,
-            )
 
     async def record_interaction(
         self,
@@ -301,7 +260,7 @@ class SelfMemory:
         if confidence < 0.65:
             return False
 
-        growth, _, _ = self._outcome_engines(persona_id)
+        growth, _ = self._outcome_engines(persona_id)
         assert growth is not None
         signal = str(signal_type or "").strip().casefold()
         if signal == "trust_delta" and trust_delta:
@@ -357,24 +316,20 @@ class SelfMemory:
 
     def _outcome_engines(
         self, persona_id: str | None,
-    ) -> tuple[GrowthMemoryEngine | None, EmotionalStateEngine | None, SessionStateEngine | None]:
+    ) -> tuple[GrowthMemoryEngine | None, SessionStateEngine | None]:
         """Resolve the persona captured at acceptance without changing the active persona."""
         owner = self.persona_id if persona_id is None else str(persona_id)
         if owner == self.persona_id:
-            return self._growth_engine, self._emotion_engine, self._session_state_engine
+            return self._growth_engine, self._session_state_engine
         growth = (
             GrowthMemoryEngine(self._growth_engine.db_path, persona_id=owner)
             if self._growth_engine is not None else None
-        )
-        emotion = (
-            EmotionalStateEngine(self._emotion_engine.db_path, persona_id=owner)
-            if self._emotion_engine is not None else None
         )
         session_state = (
             SessionStateEngine(self._session_state_engine.db_path, persona_id=owner)
             if self._session_state_engine is not None else None
         )
-        return growth, emotion, session_state
+        return growth, session_state
 
     async def process_turn_outcome(
         self,
@@ -399,26 +354,19 @@ class SelfMemory:
         features = get_personality_feature_flags()
         if not features.state_memory_enabled and not features.state_transition_enabled:
             return False
-        growth, emotion, session_state = self._outcome_engines(persona_id)
+        growth, session_state = self._outcome_engines(persona_id)
         updated = False
         if growth is not None and features.state_memory_enabled:
-            milestones_to_record = (
-                {key: (milestone_conditions or {}).get(key, key) for key in analysis.milestone_keys}
-                if features.deep_persona_enabled
-                else {}
-            )
+            milestones_to_record = {
+                key: (milestone_conditions or {}).get(key, key)
+                for key in analysis.milestone_keys
+            }
             updated = await growth.apply_turn_outcome(
                 outcome_id=outcome_id, user_id=user_id,
                 outcome=analysis.outcome_str, sentiment=analysis.sentiment,
                 notes=f"Message: {user_message[:100]}...",
                 milestones=milestones_to_record,
             )
-        if emotion is not None and features.state_transition_enabled:
-            updated = await emotion.apply_turn_outcome(
-                outcome_id=outcome_id, user_id=user_id,
-                outcome=analysis.outcome, user_engagement=analysis.engagement,
-                complexity=analysis.complexity,
-            ) or updated
         if session_state is not None and session_id and features.state_transition_enabled:
             updated = await session_state.apply_turn_outcome(
                 outcome_id=outcome_id,

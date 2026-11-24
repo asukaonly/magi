@@ -9,11 +9,10 @@ from ..config import get_config
 
 @dataclass(frozen=True, slots=True)
 class PersonalityFeatureFlags:
-    """Normalized runtime switches for personality memory-derived features."""
+    """Normalized runtime switches for personality memory and carryover features."""
 
     state_memory_enabled: bool
     state_transition_enabled: bool
-    deep_persona_enabled: bool
 
 
 def get_personality_feature_flags() -> PersonalityFeatureFlags:
@@ -25,14 +24,8 @@ def get_personality_feature_flags() -> PersonalityFeatureFlags:
         getattr(settings, "enable_state_memory", getattr(settings, "enable_evolution", True))
     )
     state_transition_enabled = bool(getattr(settings, "enable_state_transition", True))
-    deep_persona_enabled = bool(getattr(settings, "enable_deep_persona", True))
-
-    if not state_memory_enabled:
-        state_transition_enabled = False
-        deep_persona_enabled = False
 
     return PersonalityFeatureFlags(
         state_memory_enabled=state_memory_enabled,
         state_transition_enabled=state_transition_enabled,
-        deep_persona_enabled=deep_persona_enabled,
     )

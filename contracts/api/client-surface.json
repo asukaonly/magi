@@ -1393,6 +1393,16 @@
     },
     {
       "method": "GET",
+      "path": "/api/personas/{persona_id}/relationship",
+      "surface": "management"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/personas/{persona_id}/relationship/norms/{norm_id}",
+      "surface": "management"
+    },
+    {
+      "method": "GET",
       "path": "/api/plugins",
       "surface": "management"
     },

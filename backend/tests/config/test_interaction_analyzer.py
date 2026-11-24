@@ -9,7 +9,7 @@ import pytest
 
 from magi.config.models import LLMScenario
 from magi.personality.models import SatisfactionLevel
-from magi.personality.emotional_state import EngagementLevel, InteractionOutcome
+from magi.personality.models import EngagementLevel, InteractionOutcome
 from magi.personality.interaction_analyzer import (
     DEFAULT_ANALYSIS,
     InteractionAnalysis,

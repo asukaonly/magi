@@ -296,6 +296,8 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/seed-previews": {"GET"},
         "/seed": {"POST"},
         "/{persona_id}": {"GET", "PUT", "DELETE"},
+        "/{persona_id}/relationship": {"GET"},
+        "/{persona_id}/relationship/norms/{norm_id}": {"DELETE"},
     },
     "background_tasks": {
         "": {"GET"},

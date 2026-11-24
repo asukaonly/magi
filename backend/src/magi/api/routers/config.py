@@ -162,9 +162,6 @@ def _build_system_config(mask_secrets: bool = True) -> SystemConfigModel:
             state_transition_enabled=bool(
                 getattr(runtime_config.agent.personality, "enable_state_transition", True)
             ),
-            deep_persona_enabled=bool(
-                getattr(runtime_config.agent.personality, "enable_deep_persona", True)
-            ),
         ).normalized(),
         skills=list(runtime_config.tools.skills),
         timeline=TimelineConfigModel(

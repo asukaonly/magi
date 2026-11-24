@@ -2974,11 +2974,6 @@
             "title": "Background Reflection Enabled",
             "type": "boolean"
           },
-          "deep_persona_enabled": {
-            "default": true,
-            "title": "Deep Persona Enabled",
-            "type": "boolean"
-          },
           "proactive_sharing_enabled": {
             "default": false,
             "title": "Proactive Sharing Enabled",
@@ -3005,7 +3000,6 @@
         "required": [
           "state_memory_enabled",
           "state_transition_enabled",
-          "deep_persona_enabled",
           "background_reflection_enabled",
           "proactive_sharing_enabled",
           "reflection_daily_limit"

@@ -361,18 +361,14 @@ class PersonalitySettings(BaseModel):
     enable_evolution: bool = Field(default=True)
     enable_state_memory: bool = Field(default=True)
     enable_state_transition: bool = Field(default=True)
-    enable_deep_persona: bool = Field(default=True)
     enable_background_reflection: bool = Field(default=False)
     enable_proactive_sharing: bool = Field(default=False)
     reflection_daily_limit: int = Field(default=2, ge=1, le=12)
 
     @model_validator(mode="after")
     def normalize_runtime_feature_dependencies(self) -> "PersonalitySettings":
-        """Keep persona sub-features disabled when state memory is off."""
+        """Keep legacy evolution flag aligned with state memory."""
         self.enable_evolution = bool(self.enable_state_memory)
-        if not self.enable_state_memory:
-            self.enable_state_transition = False
-            self.enable_deep_persona = False
         return self
 
 

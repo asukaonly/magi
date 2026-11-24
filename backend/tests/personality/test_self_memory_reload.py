@@ -75,10 +75,8 @@ async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches(
         personality_config=previous_config,
     )
 
-    class _FakeEmotionEngine:
+    class _FakeSessionStateEngine:
         persona_id = "persona-old"
-        _current_state = object()
-        _event_history = ["stale-event"]
 
     class _FakeGrowthEngine:
         persona_id = "persona-old"
@@ -89,9 +87,9 @@ async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches(
         async def record_milestone(self, **kwargs) -> None:
             self.recorded.append((self.persona_id, str(kwargs.get("title", ""))))
 
-    emotion = _FakeEmotionEngine()
+    session_state = _FakeSessionStateEngine()
     growth = _FakeGrowthEngine()
-    memory._emotion_engine = emotion
+    memory._session_state_engine = session_state
     memory._growth_engine = growth
 
     await memory.reload_personality(
@@ -101,9 +99,7 @@ async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches(
     )
 
     assert memory.persona_id == "persona-new"
-    assert emotion.persona_id == "persona-new"
-    assert emotion._current_state is None
-    assert emotion._event_history == []
+    assert session_state.persona_id == "persona-new"
     assert growth.persona_id == "persona-new"
     assert growth._relationship_cache == {}
     assert growth._milestone_cache is None

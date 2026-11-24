@@ -693,7 +693,6 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
             lambda: SimpleNamespace(
                 state_memory_enabled=True,
                 state_transition_enabled=False,
-                deep_persona_enabled=False,
             ),
         )
 

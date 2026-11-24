@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any
 
 from .loader import PersonalityConfig, Register, SignatureTrigger
+from .session_state import SESSION_STATE_TAGS
 
 _CRISIS_TERMS = (
     "crisis",
@@ -46,6 +47,13 @@ _EMOTIONAL_TERMS = (
     "熬夜",
     "没睡",
     "睡不够",
+    "气死",
+    "烦死",
+    "委屈",
+    "亏麻",
+    "心累",
+    "难过",
+    "emo",
 )
 _DOMAIN_TERMS = (
     "architecture",
@@ -133,7 +141,8 @@ class PersonaTurnPlan:
     active_triggers: list[ActivePersonaTrigger] = field(default_factory=list)
     active_layer: str | None = None
     layer_modifiers: dict[str, Any] = field(default_factory=dict)
-    dynamic_modulations: dict[str, Any] = field(default_factory=dict)
+    session_carryover: dict[str, Any] | None = None
+    shared_norms: list[dict[str, str]] = field(default_factory=list)
     baseline_examples: list[str] = field(default_factory=list)
     selected_examples: list[str] = field(default_factory=list)
     recent_user_context_cue: str | None = None
@@ -158,7 +167,53 @@ class _TurnPlanState:
     active_triggers: list[ActivePersonaTrigger]
     active_layer: str | None
     layer_modifiers: dict[str, Any]
-    dynamic_modulations: dict[str, Any]
+    session_carryover: dict[str, Any] | None
+    shared_norms: list[dict[str, str]]
+
+
+def resolve_closeness_stage(
+    relationship: dict[str, Any] | None,
+    milestones: list[dict[str, Any]] | None = None,
+    *,
+    has_turning_point: bool = False,
+) -> tuple[str, int, bool]:
+    """Resolve system-managed closeness stage ('initial' | 'familiar' | 'close').
+
+    Returns ``(stage, active_days, turning_point_reached)``.
+    """
+    rel = relationship or {}
+    trust = float(rel.get("trust_level", 0.0) or 0.0)
+    interactions = int(
+        rel.get("interaction_count", rel.get("total_interactions", 0)) or 0
+    )
+    if "active_days" in rel and rel.get("active_days") is not None:
+        active_days = max(0, int(rel.get("active_days") or 0))
+    elif interactions > 0:
+        first_ts = float(rel.get("first_interaction", 0.0) or 0.0)
+        last_ts = float(rel.get("last_interaction", 0.0) or 0.0)
+        if first_ts > 0 and last_ts >= first_ts:
+            active_days = max(1, int((last_ts - first_ts) // 86400) + 1)
+        else:
+            active_days = 1
+    else:
+        active_days = 0
+
+    milestone_keys = {
+        str(item.get("key") or item.get("title") or item.get("id") or "").strip()
+        for item in (milestones or [])
+        if isinstance(item, dict)
+    }
+    turning_point_reached = "closeness_turning_point" in milestone_keys
+
+    if (
+        trust >= 0.75
+        and interactions >= 50
+        and (not has_turning_point or turning_point_reached)
+    ):
+        return "close", active_days, turning_point_reached
+    if trust >= 0.45 and interactions >= 20 and (active_days >= 2 or interactions >= 30):
+        return "familiar", active_days, turning_point_reached
+    return "initial", active_days, turning_point_reached
 
 
 def _normalized_tools(tools: list[str] | None) -> list[str]:
@@ -284,8 +339,9 @@ class PersonaTurnPlanner:
         task_category: str,
         tools: list[str] | None = None,
         relationship: dict[str, Any] | None = None,
-        emotional_state: Any | None = None,
+        session_state: Any | None = None,
         milestones: list[dict[str, Any]] | None = None,
+        shared_norms: list[dict[str, Any]] | None = None,
         recent_user_context_cue: str | None = None,
     ) -> PersonaTurnPlan:
         """Build a per-turn persona behavior plan."""
@@ -308,7 +364,8 @@ class PersonaTurnPlanner:
             register_name=register_name,
             scenario=scenario,
             task_category=task_category,
-            emotional_state=emotional_state,
+            session_state=session_state,
+            shared_norms=shared_norms,
         )
         plan = self._assemble_turn_plan(turn, state)
         normalized_cue = str(recent_user_context_cue or "").strip() or None
@@ -330,7 +387,8 @@ class PersonaTurnPlanner:
             active_triggers=state.active_triggers,
             active_layer=state.active_layer,
             layer_modifiers=state.layer_modifiers,
-            dynamic_modulations=state.dynamic_modulations,
+            session_carryover=state.session_carryover,
+            shared_norms=state.shared_norms,
             user_message=turn.user_message,
         )
 
@@ -341,13 +399,20 @@ class PersonaTurnPlanner:
         register_name: str,
         scenario: str,
         task_category: str,
-        emotional_state: Any | None,
+        session_state: Any | None,
+        shared_norms: list[dict[str, Any]] | None,
     ) -> _TurnPlanState:
         register = turn.config.registers.get(register_name) or Register()
-        active_layer, layer_modifiers, dynamic_modulations = self._select_expression_state(
-            turn,
-            emotional_state=emotional_state,
+        active_layer, layer_modifiers = self._select_layer(
+            config=turn.config,
+            relationship=turn.relationship,
+            milestones=turn.milestones,
         )
+        session_carryover = self._normalize_session_carryover(
+            session_state=session_state,
+            register=register_name,
+        )
+        normalized_norms = self._normalize_shared_norms(shared_norms)
         active_triggers = self._select_turn_triggers(
             turn=turn,
             register=register_name,
@@ -374,25 +439,9 @@ class PersonaTurnPlanner:
             active_triggers=active_triggers,
             active_layer=active_layer,
             layer_modifiers=layer_modifiers,
-            dynamic_modulations=dynamic_modulations,
+            session_carryover=session_carryover,
+            shared_norms=normalized_norms,
         )
-
-    def _select_expression_state(
-        self,
-        turn: _TurnPlanningContext,
-        *,
-        emotional_state: Any | None,
-    ) -> tuple[str | None, dict[str, Any], dict[str, Any]]:
-        active_layer, layer_modifiers = self._select_layer(
-            config=turn.config,
-            relationship=turn.relationship,
-            milestones=turn.milestones,
-        )
-        dynamic_modulations = self._dynamic_modulations(
-            config=turn.config,
-            emotional_state=emotional_state,
-        )
-        return active_layer, layer_modifiers, dynamic_modulations
 
     def _select_turn_strengths(
         self,
@@ -477,7 +526,8 @@ class PersonaTurnPlanner:
         active_triggers: list[ActivePersonaTrigger],
         active_layer: str | None,
         layer_modifiers: dict[str, Any],
-        dynamic_modulations: dict[str, Any],
+        session_carryover: dict[str, Any] | None,
+        shared_norms: list[dict[str, str]],
         user_message: str,
     ) -> PersonaTurnPlan:
         register_names, register_is_hard_clamp = self._select_register_candidates(
@@ -485,6 +535,7 @@ class PersonaTurnPlanner:
             user_message=user_message,
             fallback_register=register_name,
         )
+        effective_carryover = None if register_is_hard_clamp else session_carryover
         return PersonaTurnPlan(
             persona_name=config.name,
             identity_core=asdict(config.identity_core),
@@ -512,7 +563,8 @@ class PersonaTurnPlanner:
             active_triggers=active_triggers,
             active_layer=active_layer,
             layer_modifiers=layer_modifiers,
-            dynamic_modulations=dynamic_modulations,
+            session_carryover=effective_carryover,
+            shared_norms=shared_norms,
             baseline_examples=self._extract_baseline_examples(config),
             selected_examples=self._select_examples(register=register, user_message=user_message),
         )
@@ -875,51 +927,61 @@ class PersonaTurnPlanner:
         return (best_layer.layer_id or None, dict(best_layer.modifiers))
 
     @staticmethod
-    def _dynamic_modulations(
+    def _normalize_session_carryover(
         *,
-        config: PersonalityConfig,
-        emotional_state: Any | None,
-    ) -> dict[str, Any]:
-        """Map current emotional state to active dynamic_state_rules entries.
-
-        Recognised keys (all optional in the persona JSON):
-        - ``low_energy``    fires when energy < 0.35
-        - ``high_stress``   fires when stress > 0.70
-        - ``positive_mood`` fires when mood is one of {positive, happy, good, excited}
-        - ``flow_state``    fires when focus_state == "flow"
-                            (computed as energy > 0.8 + stress < 0.3)
-        - ``distracted_state`` fires when focus_state == "distracted"
-                            (computed as stress > 0.8 — note this is a stricter
-                            threshold than high_stress so both can co-fire)
-        """
-        if emotional_state is None:
-            return {}
+        session_state: Any | None,
+        register: str,
+    ) -> dict[str, Any] | None:
+        if session_state is None or register == "crisis":
+            return None
         state = (
-            asdict(emotional_state)
-            if is_dataclass(emotional_state)
-            else dict(emotional_state or {})
+            asdict(session_state)
+            if is_dataclass(session_state)
+            else dict(session_state)
+            if isinstance(session_state, dict)
+            else {}
         )
-        energy = float(state.get("energy_level", 0.7) or 0.7)
-        stress = float(state.get("stress_level", 0.2) or 0.2)
-        mood = str(state.get("current_mood") or state.get("mood") or "neutral").lower()
-        focus = str(state.get("focus_state") or "normal").lower()
-        active_rules: dict[str, str] = {}
-        if energy < 0.35 and "low_energy" in config.dynamic_state_rules:
-            active_rules["low_energy"] = config.dynamic_state_rules["low_energy"]
-        if stress > 0.70 and "high_stress" in config.dynamic_state_rules:
-            active_rules["high_stress"] = config.dynamic_state_rules["high_stress"]
-        if (
-            mood in {"positive", "happy", "good", "excited"}
-            and "positive_mood" in config.dynamic_state_rules
-        ):
-            active_rules["positive_mood"] = config.dynamic_state_rules["positive_mood"]
-        if focus == "flow" and "flow_state" in config.dynamic_state_rules:
-            active_rules["flow_state"] = config.dynamic_state_rules["flow_state"]
-        if focus == "distracted" and "distracted_state" in config.dynamic_state_rules:
-            active_rules["distracted_state"] = config.dynamic_state_rules["distracted_state"]
-        if not active_rules:
-            return {}
-        return {"active_rules": active_rules}
+        tag = str(state.get("state_tag") or "").strip().lower()
+        reason = " ".join(str(state.get("reason") or "").split()).strip()
+        try:
+            ttl = int(state.get("ttl_turns", 0))
+        except (TypeError, ValueError):
+            ttl = 0
+        if tag not in SESSION_STATE_TAGS or not reason or ttl <= 0:
+            return None
+        return {
+            "state_tag": tag,
+            "reason": reason,
+            "ttl_turns": ttl,
+        }
+
+    @staticmethod
+    def _normalize_shared_norms(
+        shared_norms: list[dict[str, Any]] | None,
+        *,
+        limit: int = 5,
+    ) -> list[dict[str, str]]:
+        if not shared_norms or limit <= 0:
+            return []
+        normalized: list[dict[str, str]] = []
+        for item in shared_norms:
+            raw = (
+                asdict(item)
+                if is_dataclass(item)
+                else item
+                if isinstance(item, dict)
+                else None
+            )
+            if not raw:
+                continue
+            content = " ".join(str(raw.get("content") or "").split()).strip()
+            if not content:
+                continue
+            category = str(raw.get("category") or "style").strip().lower() or "style"
+            normalized.append({"category": category, "content": content})
+            if len(normalized) >= limit:
+                break
+        return normalized
 
     @staticmethod
     def _first_available(config: PersonalityConfig, candidates: tuple[str, ...]) -> str:
@@ -963,4 +1025,5 @@ __all__ = [
     "PersonaRegisterCandidate",
     "PersonaTurnPlan",
     "PersonaTurnPlanner",
+    "resolve_closeness_stage",
 ]

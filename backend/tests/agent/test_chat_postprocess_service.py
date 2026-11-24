@@ -58,7 +58,7 @@ from magi.personality.interaction_analyzer import (
 )
 from magi.personality.interaction_batch_analyzer import BatchInteractionAnalysis
 from magi.personality.models import SatisfactionLevel
-from magi.personality.emotional_state import EngagementLevel, InteractionOutcome
+from magi.personality.models import EngagementLevel, InteractionOutcome
 from magi.runtime_trace.store import RuntimeTraceStore
 from magi.utils.runtime import RuntimePaths
 
@@ -519,7 +519,7 @@ async def test_memory_update_rules_respect_chat_scope(
         postprocess_module,
         "get_personality_feature_flags",
         lambda: SimpleNamespace(
-            state_memory_enabled=True, state_transition_enabled=True, deep_persona_enabled=False
+            state_memory_enabled=True, state_transition_enabled=True
         ),
     )
     monkeypatch.setattr(postprocess_module, "analyze_interaction_batch", _fake_analyze_interaction)
@@ -584,7 +584,6 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=True,
-            deep_persona_enabled=True,
         ),
     )
     monkeypatch.setattr(
@@ -698,7 +697,6 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=True,
-            deep_persona_enabled=True,
         ),
     )
     monkeypatch.setattr(
@@ -788,7 +786,6 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=True,
-            deep_persona_enabled=True,
         ),
     )
     monkeypatch.setattr(
@@ -934,7 +931,6 @@ async def test_attention_revision_conflict_reanalyzes_fixed_scheduler_batch(
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=True,
-            deep_persona_enabled=False,
         ),
     )
     monkeypatch.setattr(postprocess_module, "analyze_interaction_batch", _fake_analyze)

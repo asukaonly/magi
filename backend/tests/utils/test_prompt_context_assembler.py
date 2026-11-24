@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from magi.personality.models import EmotionalState, TaskBehaviorProfile
+from magi.personality.models import TaskBehaviorProfile
 from magi.personality.loader import PersonalityConfig
 from magi.context.assembler import PromptContextAssembler, PromptContextRenderer
 from magi.context.user_profile_service import UserProfileService
@@ -14,8 +14,9 @@ class _FakeSelfMemory:
     async def get_core_personality(self):
         return PersonalityConfig()
 
-    async def get_emotional_state(self):
-        return EmotionalState(current_mood="focused", mood_intensity=0.8, energy_level=0.75, stress_level=0.2)
+    async def get_session_state(self, session_id: str):
+        _ = session_id
+        return None
 
     async def get_behavior_profile(self, task_category: str):
         return TaskBehaviorProfile(task_category=task_category)
@@ -26,6 +27,10 @@ class _FakeSelfMemory:
 
     async def get_milestones(self, limit: int = 200):
         _ = limit
+        return []
+
+    async def list_relationship_norms(self, user_id: str, limit: int = 5):
+        _ = (user_id, limit)
         return []
 
 

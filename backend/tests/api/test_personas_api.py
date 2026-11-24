@@ -595,3 +595,61 @@ def test_listing_personas_does_not_rewrite_builtin_configuration(tmp_path, monke
     for _ in range(2):
         assert client.get("/api/personas/").status_code == 200
     assert asyncio.run(repo.get(persona_id)) == snapshot
+
+
+def test_persona_relationship_and_norm_deletion_routes_are_public_and_functional(
+    tmp_path,
+    monkeypatch,
+    ensure_db_schema,
+) -> None:
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.personality.growth_memory import GrowthMemoryEngine, InteractionType
+    from magi.utils.runtime import RuntimePaths
+
+    public = _build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"])
+    public_paths = {route.path for route in public.routes}
+    assert "/{persona_id}/relationship" in public_paths
+    assert "/{persona_id}/relationship/norms/{norm_id}" in public_paths
+
+    paths = RuntimePaths(base_dir=tmp_path)
+    ensure_db_schema("growth_memory", paths.growth_db_path)
+    monkeypatch.setattr(personas_module, "get_runtime_paths", lambda: paths)
+
+    repo = PersonaRepository(str(paths.persona_registry_db_path))
+    asyncio.run(repo.init())
+    persona_id = asyncio.run(repo.create(_SAMPLE_CONFIG, locale="zh", slug="rel_persona"))
+    client = _build_client(repo, monkeypatch)
+
+    assert client.get("/api/personas/missing-id/relationship").status_code == 404
+
+    growth = GrowthMemoryEngine(str(paths.growth_db_path), persona_id=persona_id)
+    asyncio.run(growth.init())
+    asyncio.run(growth.record_interaction("local_user", InteractionType.CHAT, outcome="positive", sentiment=0.4))
+    norm = asyncio.run(
+        growth.upsert_norm(
+            user_id="local_user",
+            category="style",
+            content="吐槽时先顺着听，别急着给方案",
+            evidence_text="我只是想吐槽，没让你修",
+            confidence=0.9,
+        )
+    )
+    assert norm is not None
+
+    resp = client.get(f"/api/personas/{persona_id}/relationship")
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    assert body["persona_id"] == persona_id
+    assert body["stage"] == "initial"
+    assert body["total_interactions"] == 1
+    assert len(body["norms"]) == 1
+    assert body["norms"][0]["norm_id"] == norm.norm_id
+    assert body["norms"][0]["content"] == "吐槽时先顺着听，别急着给方案"
+
+    del_resp = client.delete(f"/api/personas/{persona_id}/relationship/norms/{norm.norm_id}")
+    assert del_resp.status_code == 200
+    assert del_resp.json() == {"success": True, "deleted": True}
+
+    after_resp = client.get(f"/api/personas/{persona_id}/relationship")
+    assert after_resp.status_code == 200
+    assert after_resp.json()["data"]["norms"] == []

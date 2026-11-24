@@ -1,9 +1,31 @@
 """Personality layer data models."""
 
-import time
-from typing import List
-from enum import Enum
+from __future__ import annotations
+
 from dataclasses import dataclass, field
+from enum import Enum
+from typing import List
+
+
+class InteractionOutcome(Enum):
+    """Interaction result classification from post-turn analysis."""
+
+    SUCCESS = "success"
+    PARTIAL_SUCCESS = "partial"
+    FAILURE = "failure"
+    REJECTED = "rejected"
+    ERROR = "error"
+    TIMEOUT = "timeout"
+
+
+class EngagementLevel(Enum):
+    """User engagement level from post-turn analysis."""
+
+    NONE = "none"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    VERY_HIGH = "very_high"
 
 
 class SatisfactionLevel(Enum):
@@ -17,7 +39,8 @@ class SatisfactionLevel(Enum):
 
 
 class AmbiguityTolerance(Enum):
-    """Ambiguity tolerance"""
+    """Ambiguity tolerance."""
+
     IMPATIENT = "impatient"
     CAUTIOUS = "cautious"
     ADAPTIVE = "adaptive"
@@ -26,6 +49,7 @@ class AmbiguityTolerance(Enum):
 @dataclass
 class TaskBehaviorProfile:
     """Static task behavior defaults, without stored-interaction inference."""
+
     task_category: str
     information_density: str = "medium"
     ambiguity_tolerance: AmbiguityTolerance = AmbiguityTolerance.ADAPTIVE
@@ -33,15 +57,3 @@ class TaskBehaviorProfile:
     response_avoids: List[str] = field(default_factory=list)
     error_tolerance: float = 0.5
     proactivity: str = "reactive"
-
-
-@dataclass
-class EmotionalState:
-    """Emotional state layer"""
-    current_mood: str = "neutral"
-    mood_intensity: float = 0.5
-    energy_level: float = 0.7
-    stress_level: float = 0.2
-    focus_state: str = "normal"
-    social_state: str = "neutral"
-    updated_at: float = field(default_factory=time.time)

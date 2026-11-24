@@ -17,7 +17,7 @@ from magi.agent.task_agents.handlers import (
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.config.models import LLMScenario
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
-from magi.personality.models import EmotionalState, TaskBehaviorProfile
+from magi.personality.models import TaskBehaviorProfile
 from magi.personality.loader import PersonalityConfig
 
 pytestmark = pytest.mark.usefixtures("bound_chat_reader")
@@ -39,8 +39,9 @@ class _FakeSelfMemory:
     async def get_core_personality(self):
         return PersonalityConfig()
 
-    async def get_emotional_state(self):
-        return EmotionalState(current_mood="neutral")
+    async def get_session_state(self, session_id: str):
+        _ = session_id
+        return None
 
     async def get_behavior_profile(self, task_category: str):
         return TaskBehaviorProfile(task_category=task_category)

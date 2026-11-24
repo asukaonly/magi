@@ -42,7 +42,8 @@ def _assembly_context(selected_tools: list[str]) -> PromptAssemblyContext:
                 idiolect={"sentence_style": "terse"},
                 register="task",
                 register_behavior="Be direct.",
-                dynamic_modulations={"low_energy": "shorter replies"},
+                session_carryover={"state_tag": "focused", "reason": "刚一起定位完根因", "ttl_turns": 2},
+                shared_norms=[{"category": "style", "content": "Give conclusions first."}],
                 selected_examples=["[User: hi]\nSeven: yo"],
             ),
         ),
@@ -205,7 +206,14 @@ def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
     ctx_b.self_memory.persona_turn_plan.baseline_examples = ["[User: ping]\nSeven: pong"]
     ctx_b.self_memory.persona_turn_plan.register = "chat"
     ctx_b.self_memory.persona_turn_plan.register_behavior = "Keep it light."
-    ctx_b.self_memory.persona_turn_plan.dynamic_modulations = {"positive_mood": "looser"}
+    ctx_b.self_memory.persona_turn_plan.session_carryover = {
+        "state_tag": "playful",
+        "reason": "Just joked about a weird menu",
+        "ttl_turns": 2,
+    }
+    ctx_b.self_memory.persona_turn_plan.shared_norms = [
+        {"category": "boundary", "content": "Do not call me boss."}
+    ]
     ctx_b.self_memory.persona_turn_plan.selected_examples = ["[User: bye]\nSeven: later"]
 
     layers_a = PromptContextRenderer().render_prompt_layers(ctx_a)
@@ -217,10 +225,13 @@ def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
     assert "## Voice Reference" in layers_a.system_prompt
     assert "[User: ping]" in layers_a.system_prompt
     assert "# Persona Turn Steer" not in layers_a.system_prompt
-    assert "## Dynamic Modulation" not in layers_a.system_prompt
+    assert "Recent Carryover" not in layers_a.system_prompt
+    assert "## Shared Norms" not in layers_a.system_prompt
     assert "## Relevant Persona Examples" not in layers_a.system_prompt
     assert "# Persona Turn Steer" in layers_a.working_context
-    assert "## Dynamic Modulation" in layers_a.working_context
+    assert "* Recent Carryover (focused):" in layers_a.working_context
+    assert "## Shared Norms" in layers_a.working_context
+    assert "Give conclusions first." in layers_a.working_context
     assert "## Relevant Persona Examples" in layers_a.working_context
     assert "[User: hi]" in layers_a.working_context
     # Baseline examples already cached in system_prompt are not duplicated in working_context.

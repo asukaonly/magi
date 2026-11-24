@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 
 from magi.personality.loader import PersonalityConfig, QuietHour
-from magi.personality.models import EmotionalState
-from magi.personality.turn_planner import PersonaTurnPlanner
+from magi.personality.session_state import SessionMicroState
+from magi.personality.turn_planner import PersonaTurnPlanner, resolve_closeness_stage
 
 
 def _load_seven_config() -> PersonalityConfig:
@@ -99,23 +99,87 @@ def test_planner_suppresses_nonessential_triggers_during_tool_execution() -> Non
     assert any(item["condition"] == "focused_work" for item in plan.quiet_hours)
 
 
-def test_planner_selects_relationship_layer_and_dynamic_modulation() -> None:
+def test_planner_selects_relationship_layer_carryover_and_shared_norms() -> None:
     plan = PersonaTurnPlanner().build_plan(
         config=_make_config(),
         user_message="随便聊聊",
         scenario="chat",
         task_category="chat",
         relationship={"trust_level": 0.6, "interaction_count": 5},
-        emotional_state=EmotionalState(current_mood="positive", energy_level=0.2, stress_level=0.8),
+        session_state=SessionMicroState(
+            persona_id="seven",
+            session_id="sess-1",
+            state_tag="playful",
+            reason="刚一起吐槽完离谱外卖",
+            ttl_turns=2,
+            updated_at=100.0,
+        ),
+        shared_norms=[
+            {"category": "style", "content": "晚上吐槽时别急着给建议"},
+            {"category": "boundary", "content": "不要喊老板"},
+        ],
     )
 
     assert plan.active_layer == "crack"
     assert plan.layer_modifiers["memory_behavior"] == "May reference prior context lightly."
-    assert plan.dynamic_modulations["active_rules"] == {
-        "low_energy": "Be shorter.",
-        "high_stress": "Match urgency.",
-        "positive_mood": "Allow a little more play.",
+    assert plan.session_carryover == {
+        "state_tag": "playful",
+        "reason": "刚一起吐槽完离谱外卖",
+        "ttl_turns": 2,
     }
+    assert plan.shared_norms == [
+        {"category": "style", "content": "晚上吐槽时别急着给建议"},
+        {"category": "boundary", "content": "不要喊老板"},
+    ]
+
+
+def test_planner_suppresses_session_carryover_on_crisis_and_serious_clamp() -> None:
+    carryover = SessionMicroState(
+        persona_id="seven",
+        session_id="sess-1",
+        state_tag="playful",
+        reason="刚互相开完玩笑",
+        ttl_turns=2,
+        updated_at=100.0,
+    )
+    crisis_plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(),
+        user_message="紧急，我的密码泄露了，账号可能被盗",
+        scenario="chat",
+        task_category="chat",
+        session_state=carryover,
+    )
+    serious_plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(),
+        user_message="别开玩笑，认真回答。",
+        scenario="chat",
+        task_category="chat",
+        session_state=carryover,
+    )
+    assert crisis_plan.session_carryover is None
+    assert serious_plan.session_carryover is None
+
+
+def test_resolve_closeness_stage_thresholds() -> None:
+    assert resolve_closeness_stage({}) == ("initial", 0, False)
+    assert resolve_closeness_stage(
+        {"trust_level": 0.5, "total_interactions": 20, "first_interaction": 1.0, "last_interaction": 1.0 + 90_000}
+    ) == ("familiar", 2, False)
+    assert resolve_closeness_stage(
+        {"trust_level": 0.8, "total_interactions": 55, "active_days": 5},
+        milestones=[],
+        has_turning_point=True,
+    ) == ("familiar", 5, False)
+    assert resolve_closeness_stage(
+        {"trust_level": 0.8, "total_interactions": 55, "active_days": 5},
+        milestones=[{"title": "closeness_turning_point"}],
+        has_turning_point=True,
+    ) == ("close", 5, True)
+    assert resolve_closeness_stage(
+        {"trust_level": 0.8, "total_interactions": 55, "active_days": 5},
+        milestones=[],
+        has_turning_point=False,
+    ) == ("close", 5, False)
 
 
 def test_planner_forces_crisis_register_and_zero_intensity() -> None:

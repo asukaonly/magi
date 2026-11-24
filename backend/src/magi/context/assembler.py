@@ -70,6 +70,7 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         scenario: str,
         task_category: str,
         user_id: str,
+        session_id: str | None = None,
         self_memory=None,
         tool_result: Optional[Dict[str, Any]] = None,
         persona_action_tools: Optional[List[str]] = None,
@@ -83,6 +84,7 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         self_mem = await self._build_self_memory_context(
             self_memory=self_memory,
             user_id=user_id,
+            session_id=session_id,
             user_message=user_message,
             task_category=task_category,
             scenario=scenario,

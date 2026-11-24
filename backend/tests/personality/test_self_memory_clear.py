@@ -10,10 +10,8 @@ import aiosqlite
 import pytest
 
 from _shared.sqlite_privacy import assert_sqlite_fragment_absent
-from magi.personality.emotional_state import EmotionalStateEngine
 from magi.personality.growth_memory import GrowthMemoryEngine
 from magi.personality.loader import PersonalityConfig
-from magi.personality.models import EmotionalState
 from magi.personality.self_memory import SelfMemory
 from magi.personality.session_state import SessionStateEngine
 
@@ -101,10 +99,10 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         EMOTIONAL_SCHEMA,
         f"""
         INSERT INTO emotional_state VALUES (
-            'current:a', '{json.dumps(EmotionalState().__dict__)}', 1.0
+            'current:a', '{json.dumps({"mood": "neutral"})}', 1.0
         );
         INSERT INTO emotional_state VALUES (
-            'current:b', '{json.dumps(EmotionalState().__dict__)}', 1.0
+            'current:b', '{json.dumps({"mood": "neutral"})}', 1.0
         );
         INSERT INTO emotional_events (persona_id) VALUES ('{private_markers["emotion"]}');
         INSERT INTO emotional_events (persona_id) VALUES ('b');
@@ -125,11 +123,8 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         """,
     )
 
-    emotion = EmotionalStateEngine(str(emotional_path), persona_id="a")
     session_state = SessionStateEngine(str(emotional_path), persona_id="a")
     growth = GrowthMemoryEngine(str(growth_path), persona_id="a")
-    emotion._current_state = EmotionalState(current_mood="happy")
-    emotion._event_history.append(object())  # type: ignore[arg-type]
     growth._relationship_cache["user-a"] = object()  # type: ignore[assignment]
     growth._milestone_cache = [object()]  # type: ignore[list-item]
 
@@ -145,7 +140,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         personality_name="kept-persona",
         personality_config=config,
     )
-    self_memory._emotion_engine = emotion
     self_memory._session_state_engine = session_state
     self_memory._growth_engine = growth
 
@@ -153,8 +147,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
 
     assert deleted == 16
     assert self_memory._personality_config is config
-    assert emotion._current_state is None
-    assert emotion._event_history == []
     assert growth._relationship_cache == {}
     assert growth._milestone_cache is None
     for path, tables in (

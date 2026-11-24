@@ -9,7 +9,7 @@ import pytest
 from magi.context.assembler import PromptContextAssembler, PromptContextRenderer
 from magi.context.scenarios import Scenario
 from magi.personality.loader import PersonalityConfig
-from magi.personality.models import EmotionalState
+from magi.personality.session_state import SessionMicroState
 
 
 def _load_persona_config(language: str, filename: str) -> PersonalityConfig:
@@ -28,18 +28,21 @@ class _PresetMemory:
         *,
         relationship: dict[str, Any] | None = None,
         milestones: list[dict[str, Any]] | None = None,
-        emotional_state: EmotionalState | None = None,
+        session_state: SessionMicroState | None = None,
+        shared_norms: list[dict[str, Any]] | None = None,
     ) -> None:
         self._config = config
         self._relationship = relationship or {}
         self._milestones = milestones or []
-        self._emotional_state = emotional_state or EmotionalState()
+        self._session_state = session_state
+        self._shared_norms = shared_norms or []
 
     async def get_core_personality(self) -> PersonalityConfig:
         return self._config
 
-    async def get_emotional_state(self) -> EmotionalState:
-        return self._emotional_state
+    async def get_session_state(self, session_id: str) -> SessionMicroState | None:
+        _ = session_id
+        return self._session_state
 
     async def get_relationship(self, user_id: str) -> dict[str, Any]:
         _ = user_id
@@ -48,6 +51,10 @@ class _PresetMemory:
     async def get_milestones(self, limit: int = 200) -> list[dict[str, Any]]:
         _ = limit
         return self._milestones
+
+    async def list_relationship_norms(self, user_id: str, limit: int = 5) -> list[dict[str, Any]]:
+        _ = (user_id, limit)
+        return self._shared_norms
 
 
 class _SevenMemory:
@@ -58,17 +65,20 @@ class _SevenMemory:
         *,
         relationship: dict[str, Any] | None = None,
         milestones: list[dict[str, Any]] | None = None,
-        emotional_state: EmotionalState | None = None,
+        session_state: SessionMicroState | None = None,
+        shared_norms: list[dict[str, Any]] | None = None,
     ) -> None:
         self._relationship = relationship or {}
         self._milestones = milestones or []
-        self._emotional_state = emotional_state or EmotionalState()
+        self._session_state = session_state
+        self._shared_norms = shared_norms or []
 
     async def get_core_personality(self) -> PersonalityConfig:
         return _load_seven_config()
 
-    async def get_emotional_state(self) -> EmotionalState:
-        return self._emotional_state
+    async def get_session_state(self, session_id: str) -> SessionMicroState | None:
+        _ = session_id
+        return self._session_state
 
     async def get_relationship(self, user_id: str) -> dict[str, Any]:
         _ = user_id
@@ -77,6 +87,10 @@ class _SevenMemory:
     async def get_milestones(self, limit: int = 200) -> list[dict[str, Any]]:
         _ = limit
         return self._milestones
+
+    async def list_relationship_norms(self, user_id: str, limit: int = 5) -> list[dict[str, Any]]:
+        _ = (user_id, limit)
+        return self._shared_norms
 
 
 async def _render_seven_layers(
@@ -457,3 +471,42 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
         assert "## Relevant Persona Examples" not in layers.working_context
     assert "记得我们所有的对话" not in prompt
     assert "I remember every conversation" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_seven_prompt_renders_carryover_and_shared_norms_below_cache_boundary() -> None:
+    context = await PromptContextAssembler().assemble(
+        agent_id="chat-agent",
+        agent_type="chat",
+        scenario=Scenario.CHAT,
+        task_category="chat",
+        user_id="local_user",
+        session_id="sess-carry",
+        self_memory=_SevenMemory(
+            session_state=SessionMicroState(
+                persona_id="seven",
+                session_id="sess-carry",
+                state_tag="playful",
+                reason="刚一起吐槽完离谱外卖",
+                ttl_turns=2,
+                updated_at=100.0,
+            ),
+            shared_norms=[
+                {"category": "style", "content": "晚上吐槽时先顺着听，别急着给方案"},
+                {"category": "boundary", "content": "不要喊老板"},
+            ],
+        ),
+        tool_result={"tools": []},
+        persona_action_tools=[],
+        retrieved_memory_payload={},
+        persona_name="seven_hacker",
+        user_message="今天晚饭吃什么比较省事？",
+    )
+    layers = PromptContextRenderer().render_prompt_layers(context)
+
+    assert "当前余温" not in layers.system_prompt
+    assert "你们的相处默契" not in layers.system_prompt
+    assert "- 当前余温（轻松打趣）：刚一起吐槽完离谱外卖" in layers.working_context
+    assert "## 你们的相处默契" in layers.working_context
+    assert "- 晚上吐槽时先顺着听，别急着给方案" in layers.working_context
+    assert "- 不要喊老板" in layers.working_context

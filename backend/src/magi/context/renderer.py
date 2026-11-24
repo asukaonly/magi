@@ -32,6 +32,21 @@ class RenderedPromptLayers:
 
 _CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
 
+_CARRYOVER_TAG_LABELS_ZH: dict[str, str] = {
+    "engaged": "聊兴正浓",
+    "playful": "轻松打趣",
+    "gentle": "温和放轻",
+    "guarded": "留着边界",
+    "focused": "专注推进",
+}
+_CARRYOVER_TAG_LABELS_EN: dict[str, str] = {
+    "engaged": "engaged",
+    "playful": "playful",
+    "gentle": "gentle",
+    "guarded": "guarded",
+    "focused": "focused",
+}
+
 
 def is_cjk_persona_plan(plan: PersonaTurnPlan | None) -> bool:
     """Return True when the persona's static definition is authored in CJK.
@@ -335,12 +350,33 @@ class PromptContextRenderer:
                 self._render_nested_mapping(plan.layer_modifiers, indent="- " if cjk else "* ")
             )
 
-        if plan.dynamic_modulations:
-            lines.append("")
-            lines.append("## 当前状态微调" if cjk else "## Dynamic Modulation")
-            lines.extend(
-                self._render_nested_mapping(plan.dynamic_modulations, indent="- " if cjk else "* ")
-            )
+        if plan.session_carryover:
+            state_tag = str(plan.session_carryover.get("state_tag") or "").strip().lower()
+            reason = str(plan.session_carryover.get("reason") or "").strip()
+            if state_tag and reason:
+                lines.append("")
+                if cjk:
+                    label = _CARRYOVER_TAG_LABELS_ZH.get(state_tag, state_tag)
+                    lines.append(
+                        f"- 当前余温（{label}）：{reason}（除非用户切换话题，可自然延续这股状态）"
+                    )
+                else:
+                    label = _CARRYOVER_TAG_LABELS_EN.get(state_tag, state_tag)
+                    lines.append(
+                        f"* Recent Carryover ({label}): {reason} (carry lightly unless the topic shifts)"
+                    )
+
+        if plan.shared_norms:
+            norm_lines = [
+                str(item.get("content") or "").strip()
+                for item in plan.shared_norms[:5]
+                if isinstance(item, dict) and str(item.get("content") or "").strip()
+            ]
+            if norm_lines:
+                lines.append("")
+                lines.append("## 你们的相处默契" if cjk else "## Shared Norms")
+                for item in norm_lines:
+                    lines.append(f"- {item}" if cjk else f"* {item}")
 
         if plan.recent_user_context_cue:
             lines.append("")

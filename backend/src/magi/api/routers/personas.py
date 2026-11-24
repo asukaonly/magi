@@ -15,10 +15,13 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ...core.logger import get_logger
+from ...identity.defaults import CANONICAL_LOCAL_USER, canonicalize_user_id
+from ...personality.growth_memory import GrowthMemoryEngine
 from ...personality.persona_repository import PersonaConflictError, PersonaRecord, PersonaRepository
 from ...personality.reference_research.models import ReferenceDossier
 from ... import i18n as core_i18n
 from ...personality.persona_seed import list_seed_previews, seed_builtin_personas
+from ...personality.turn_planner import resolve_closeness_stage
 from ...utils.runtime import get_runtime_paths
 
 logger = get_logger(__name__)
@@ -105,6 +108,35 @@ class SeedPreviewResponse(BaseModel):
 class SeedResponse(BaseModel):
     success: bool = True
     created_ids: list[str] = Field(default_factory=list)
+
+
+class RelationshipNormModel(BaseModel):
+    norm_id: str
+    category: str
+    content: str
+    evidence_text: str = ""
+    confidence: float = 0.0
+    created_at: float = 0.0
+    updated_at: float = 0.0
+
+
+class PersonaRelationshipSummaryModel(BaseModel):
+    persona_id: str
+    stage: str = "initial"
+    total_interactions: int = 0
+    active_days: int = 0
+    turning_point_reached: bool = False
+    norms: list[RelationshipNormModel] = Field(default_factory=list)
+
+
+class PersonaRelationshipResponse(BaseModel):
+    success: bool = True
+    data: PersonaRelationshipSummaryModel
+
+
+class DeleteNormResponse(BaseModel):
+    success: bool = True
+    deleted: bool = False
 
 
 # ---- helpers ----
@@ -448,3 +480,96 @@ async def delete_persona(
             ),
         )
     return {"success": True}
+
+
+@personas_router.get("/{persona_id}/relationship", response_model=PersonaRelationshipResponse)
+async def get_persona_relationship(
+    request: Request,
+    persona_id: str,
+    user_id: str = Query(default=str(CANONICAL_LOCAL_USER)),
+):
+    """Return closeness stage, interaction stats, and dynamic shared norms for a persona."""
+    repo = _get_repo()
+    await repo.init()
+    try:
+        record = await repo.get(persona_id)
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail=core_i18n.t(
+                "personality.personas.errors.not_found",
+                language=_request_language(request),
+                fallback="Persona not found",
+            ),
+        )
+
+    uid = str(canonicalize_user_id(user_id))
+    growth_db_path = get_runtime_paths().growth_db_path
+    if not growth_db_path.exists():
+        return PersonaRelationshipResponse(
+            data=PersonaRelationshipSummaryModel(persona_id=record.persona_id),
+        )
+
+    growth = GrowthMemoryEngine(str(growth_db_path), persona_id=record.persona_id)
+    relationship = await growth.get_relationship(uid)
+    milestones = await growth.get_milestones(limit=200)
+    norms = await growth.list_norms(uid, limit=5)
+
+    rel_dict = asdict(relationship) if relationship is not None else {}
+    milestone_dicts = [asdict(m) for m in milestones]
+    closeness_growth = getattr(record.config, "closeness_growth", None)
+    has_turning_point = bool(
+        (getattr(closeness_growth, "turning_point", "") or "").strip()
+        or getattr(record.config, "milestone_conditions", None)
+    )
+    stage, active_days, turning_point_reached = resolve_closeness_stage(
+        rel_dict,
+        milestone_dicts,
+        has_turning_point=has_turning_point,
+    )
+    total_interactions = int(rel_dict.get("total_interactions", 0) or 0)
+    return PersonaRelationshipResponse(
+        data=PersonaRelationshipSummaryModel(
+            persona_id=record.persona_id,
+            stage=stage,
+            total_interactions=total_interactions,
+            active_days=active_days,
+            turning_point_reached=turning_point_reached,
+            norms=[RelationshipNormModel(**asdict(item)) for item in norms],
+        ),
+    )
+
+
+@personas_router.delete(
+    "/{persona_id}/relationship/norms/{norm_id}",
+    response_model=DeleteNormResponse,
+)
+async def delete_persona_relationship_norm(
+    request: Request,
+    persona_id: str,
+    norm_id: str,
+    user_id: str = Query(default=str(CANONICAL_LOCAL_USER)),
+):
+    """Delete one user-visible dynamic relationship norm for a persona."""
+    repo = _get_repo()
+    await repo.init()
+    try:
+        record = await repo.get(persona_id)
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail=core_i18n.t(
+                "personality.personas.errors.not_found",
+                language=_request_language(request),
+                fallback="Persona not found",
+            ),
+        )
+
+    uid = str(canonicalize_user_id(user_id))
+    growth_db_path = get_runtime_paths().growth_db_path
+    if not growth_db_path.exists():
+        return DeleteNormResponse(success=True, deleted=False)
+
+    growth = GrowthMemoryEngine(str(growth_db_path), persona_id=record.persona_id)
+    deleted = await growth.delete_norm(uid, norm_id)
+    return DeleteNormResponse(success=True, deleted=deleted)
