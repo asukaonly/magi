@@ -370,7 +370,10 @@ class PromptContextRenderer:
         if plan.session_carryover:
             state_tag = str(plan.session_carryover.get("state_tag") or "").strip().lower()
             reason = str(plan.session_carryover.get("reason") or "").strip()
-            if state_tag and reason:
+            if state_tag == "focused" and not reason:
+                lines.append("")
+                lines.append("- 延续专注的语气，围绕当前任务回复。" if cjk else "* Stay focused on the current task.")
+            elif state_tag and reason:
                 lines.append("")
                 if cjk:
                     label = _CARRYOVER_TAG_LABELS_ZH.get(state_tag, state_tag)

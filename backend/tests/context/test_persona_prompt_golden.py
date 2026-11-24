@@ -505,3 +505,18 @@ async def test_seven_prompt_renders_carryover_and_shared_norms_below_cache_bound
     assert "## 你们的相处默契" in layers.working_context
     assert "- 晚上吐槽时先顺着听，别急着给方案" in layers.working_context
     assert "- 不要喊老板" in layers.working_context
+
+
+@pytest.mark.asyncio
+async def test_focused_tool_work_keeps_tone_without_the_previous_topic() -> None:
+    state = SessionMicroState("seven", "session-1", "focused", "昨天一起核对的账目", 2, 100.0)
+    context = await PromptContextAssembler().assemble(
+        agent_id="chat-agent", agent_type="chat", scenario=Scenario.TASK, task_category="task",
+        user_id="local_user", session_id=state.session_id, self_memory=_SevenMemory(session_state=state),
+        tool_result={"tools": ["file_read"]}, persona_action_tools=["file_read"],
+        retrieved_memory_payload={}, persona_name="seven_hacker", user_message="看一下今天的报错日志",
+    )
+    layers = PromptContextRenderer().render_prompt_layers(context)
+    assert "延续专注的语气" in layers.working_context
+    assert state.reason not in layers.working_context
+    assert state.reason not in layers.system_prompt

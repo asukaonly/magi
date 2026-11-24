@@ -818,7 +818,11 @@ class PersonaTurnPlanner:
         if register_is_hard_clamp or has_custom_serious_clamp or register_name == "crisis":
             return None
         tag = str(carryover.get("state_tag") or "").strip().lower()
-        if tools or register_name in {"task", "analysis"} or (tag == "playful" and register_name == "emotional"):
+        if tools or register_name in {"task", "analysis"}:
+            if tag == "focused":
+                return {"state_tag": tag, "ttl_turns": carryover["ttl_turns"]}
+            return None
+        if tag == "playful" and register_name == "emotional":
             return None
         return carryover
 

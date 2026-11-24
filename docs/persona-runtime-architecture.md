@@ -165,7 +165,7 @@ Instead of persistent numeric mood/energy/stress dashboards (`EmotionalStateEngi
 - Each active entry carries source references for the shift that produced its reason, a short TTL (`1–3` turns, decremented each turn), and a `30`-minute idle expiry.
 - Outcomes in one batch publish atomically in acceptance order. An empty state retains its ordering watermark and no reason text. Source forgetting withdraws the originating reason; forgetting a session removes its state.
 - Emitted opportunistically inside the existing post-turn batch LLM analyzer (`session_micro_state`) with zero extra LLM calls; stays `null` on ordinary turns.
-- Always subordinate to immediate turn needs: automatically suppressed whenever `crisis`, focused work, explicit seriousness, or a `serious_clamp` situational shift is active.
+- Crisis, explicit seriousness, and a `serious_clamp` situational shift suppress all carryover. Tool use and task or analysis registers may retain only a focused tone, without its previous topic or reason.
 
 ## PersonaTurnPlan Contract
 
@@ -216,7 +216,7 @@ Hard clamps should be sparse, deterministic, and generic:
 - a reported safety or privacy incident (including a compromised account) forces `crisis` and suppresses session carryover
 - direct imperative clauses such as "be serious" or "别开玩笑" activate `serious_clamp_active` and suppress session carryover; isolated words such as "认真" or "serious" do not
 - conceptual security questions and resource leaks alone do not force a crisis register
-- focused task/tool work suppresses all old carryover reasons. Focused work and matched `serious_clamp: true` shifts constrain performance without erasing identity
+- focused task/tool work may keep the focused tone. The prior topic stays out of the working prompt
 
 Everything persona-specific should come from config, not code.
 

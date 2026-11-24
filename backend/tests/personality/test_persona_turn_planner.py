@@ -396,7 +396,7 @@ def test_custom_serious_clamp_and_tool_tasks_suppress_playful_carryover() -> Non
         tools=["file_read"],
         session_state=focused,
     )
-    assert tool_focused_plan.session_carryover is None
+    assert tool_focused_plan.session_carryover == {"state_tag": "focused", "ttl_turns": 2}
 
 
 def test_cryptography_discussion_does_not_trigger_crisis_clamp() -> None:
@@ -488,4 +488,5 @@ def test_focused_work_never_inherits_previous_topic(tag):
         config=_make_config(), user_message="Count the rows", scenario="task", task_category="task",
         tools=["file_read"], session_state={"state_tag": tag, "reason": "old topic", "ttl_turns": 2},
     )
-    assert plan.session_carryover is None
+    expected = {"state_tag": "focused", "ttl_turns": 2} if tag == "focused" else None
+    assert plan.session_carryover == expected
