@@ -121,6 +121,10 @@ async def withdraw_milestone_sources(db: aiosqlite.Connection, forgotten: set[st
             await db.execute("UPDATE milestones SET source_groups_json=? WHERE id=?", (json.dumps(groups), milestone_id))
         else:
             await db.execute("DELETE FROM milestones WHERE id=?", (milestone_id,))
+            await db.execute(
+                """UPDATE growth_statistics SET value=CAST(MAX(0, CAST(value AS INTEGER) - 1) AS TEXT),
+                   updated_at=? WHERE key='total_milestones'""", (time.time(),),
+            )
 
 
 async def _increment_counter(db: aiosqlite.Connection, key: str, now: float) -> None:

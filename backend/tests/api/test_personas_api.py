@@ -847,3 +847,4 @@ async def test_relationship_turning_points_follow_the_user_and_surviving_evidenc
         assert await reached("alice") and await reached("bob")
         await forget_persona_growth_sources(paths.growth_db_path, ("a2",))
         assert not await reached("alice") and await reached("bob")
+        assert (await growth._get_all_stats())["total_milestones"] == 1
