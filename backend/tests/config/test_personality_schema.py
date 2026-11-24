@@ -20,13 +20,18 @@ def test_json_loader_reads_personality_file(tmp_path):
         "idiolect": {
             "sentence_style": "Calm",
         },
-        "signature_triggers": [
+        "situational_shifts": [
             {
-                "trigger_id": "danger",
-                "activates_when": "User in danger",
-                "behavior_shift": "Immediate care mode",
+                "when": "User in danger",
+                "shift": "Immediate care mode",
+                "serious_clamp": True,
             }
         ],
+        "closeness_growth": {
+            "familiar": "More relaxed.",
+            "close": "Direct and loyal.",
+            "turning_point": "",
+        },
     }
     validated = PersonalityConfigModel.model_validate(payload)
     (tmp_path / "kai.json").write_text(validated.model_dump_json(), encoding="utf-8")
@@ -34,7 +39,9 @@ def test_json_loader_reads_personality_file(tmp_path):
     loader = PersonalityLoader(str(tmp_path))
     config = loader.load("kai")
     assert config.name == "Kai"
-    assert config.signature_triggers[0].behavior_shift == "Immediate care mode"
+    assert config.situational_shifts[0].shift == "Immediate care mode"
+    assert config.situational_shifts[0].serious_clamp is True
+    assert config.closeness_growth.familiar == "More relaxed."
     assert loader.list_available() == ["kai"]
 
     assert config.to_dict() == validated.model_dump()

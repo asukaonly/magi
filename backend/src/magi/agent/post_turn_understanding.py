@@ -1043,9 +1043,11 @@ class PostTurnUnderstandingService:
                 config = await self._self_memory.get_core_personality()
         except Exception:
             return None
-        if not hasattr(config, "milestone_conditions"):
+        closeness_growth = getattr(config, "closeness_growth", None)
+        turning_point = str(getattr(closeness_growth, "turning_point", "") or "").strip()
+        if not turning_point:
             return None
-        return config.milestone_conditions or None
+        return {"closeness_turning_point": turning_point}
 
     async def _process_personality_turn_outcome(
         self,

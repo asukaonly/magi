@@ -207,7 +207,7 @@ async def test_seven_prompt_keeps_ordinary_chat_low_intensity() -> None:
     assert "Situation Strength" not in prompt
     assert "Persona Intensity" not in prompt
     assert "你喜欢吃什么" not in prompt
-    assert "## 情境触发参考" not in layers.working_context
+    assert "## 情境变化参考" not in layers.working_context
     assert "所有阴阳怪气消失" not in prompt
     assert "遇到技术、代码或需要深度拆解的问题就讲透讲全" in layers.system_prompt
     assert "在任何关系阶段都要诚实认错" in layers.system_prompt
@@ -314,44 +314,40 @@ async def test_preset_prompt_includes_style_policy_without_stock_tails(
 
 
 @pytest.mark.parametrize(
-    "case_active_label,case_expected_phrase,case_inactive_label_a,case_inactive_label_b,case_user_message",
+    "case_expected_phrase,case_inactive_phrase_a,case_inactive_phrase_b,case_user_message",
     [
         pytest.param(
-            "- absurdity：",
             "可以认大哥",
-            "- crisis：",
-            "- hostility：",
+            "止损步骤",
+            "逻辑漏洞",
             "我整了个特别离谱的活，你听完别笑",
-            id="seven_prompt_renders_only_active_absurdity_trigger",
+            id="seven_prompt_renders_only_active_absurdity_shift",
         ),
         pytest.param(
-            "- hostility：",
             "逻辑漏洞",
-            "- absurdity：",
-            "- crisis：",
+            "可以认大哥",
+            "止损步骤",
             "别又拿宏大叙事和道德说教压我，这套太空了",
-            id="seven_prompt_renders_only_active_hostility_trigger",
+            id="seven_prompt_renders_only_active_hostility_shift",
         ),
     ],
 )
 @pytest.mark.asyncio
-async def test_persona_prompt_includes_only_the_activated_trigger(
-    case_active_label,
+async def test_persona_prompt_includes_only_the_activated_shift(
     case_expected_phrase,
-    case_inactive_label_a,
-    case_inactive_label_b,
+    case_inactive_phrase_a,
+    case_inactive_phrase_b,
     case_user_message,
 ) -> None:
     layers = await _render_seven_layers(user_message=case_user_message)
-    assert "## 情境触发参考" in layers.working_context
-    assert case_active_label in layers.working_context
+    assert "## 情境变化参考" in layers.working_context
     assert case_expected_phrase in layers.working_context
-    assert case_inactive_label_a not in layers.working_context
-    assert case_inactive_label_b not in layers.working_context
+    assert case_inactive_phrase_a not in layers.working_context
+    assert case_inactive_phrase_b not in layers.working_context
 
 
 @pytest.mark.asyncio
-async def test_seven_prompt_suppresses_play_trigger_during_tool_execution() -> None:
+async def test_seven_prompt_suppresses_play_shift_during_tool_execution() -> None:
     layers = await _render_seven_layers(
         user_message="这个错误处理写得很离谱，直接帮我改代码",
         scenario=Scenario.TASK,
@@ -361,7 +357,7 @@ async def test_seven_prompt_suppresses_play_trigger_during_tool_execution() -> N
 
     assert "- task：" in layers.working_context
     assert "- focused_work" in layers.working_context
-    assert "## 情境触发参考" not in layers.working_context
+    assert "## 情境变化参考" not in layers.working_context
 
 
 @pytest.mark.asyncio
@@ -372,23 +368,22 @@ async def test_seven_prompt_crisis_register_suppresses_performance() -> None:
     assert "- crisis (" in layers.working_context
     assert "persona_intensity_max=0" in layers.working_context
     assert "sarcasm=none" in layers.working_context
-    assert "- crisis：" in layers.working_context
+    assert "止损步骤" in layers.working_context
     assert "本轮保持一条完整消息" in layers.working_context
 
 
 @pytest.mark.asyncio
-async def test_seven_prompt_revealed_layer_renders_relationship_modifiers() -> None:
+async def test_seven_prompt_close_stage_renders_closeness_guidance() -> None:
     layers = await _render_seven_layers(
         user_message="随便聊聊",
-        relationship={"trust_level": 0.8, "total_interactions": 80},
-        milestones=[{"key": "seven_guard_down"}],
+        relationship={"trust_level": 0.8, "total_interactions": 80, "active_days": 5},
+        milestones=[{"key": "closeness_turning_point"}],
     )
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
 
-    assert "## 关系深度（revealed）" in layers.working_context
+    assert "## 关系阶段（交心）" in layers.working_context
     assert "护短" in layers.working_context
-    assert "实际记忆依据" in layers.working_context
-    assert "先听" in layers.working_context
+    assert "不会变成热情甜妹" in layers.working_context
     assert "打字然后删掉" not in prompt
     assert "一连串更离谱" not in prompt
 
@@ -444,8 +439,8 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
         filename=preset.name,
         persona_name=preset.stem,
         user_message="几点了？" if is_zh else "What time is it?",
-        relationship={"trust_level": 1.0, "total_interactions": 100} if familiar else {},
-        milestones=[{"key": key} for key in config.milestone_conditions] if familiar else [],
+        relationship={"trust_level": 1.0, "total_interactions": 100, "active_days": 5} if familiar else {},
+        milestones=[{"key": "closeness_turning_point"}] if familiar else [],
     )
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
 
@@ -455,9 +450,9 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
         assert "不为了演性格故意答错" in layers.system_prompt
         assert "不编造现实与记忆" in layers.system_prompt
         if familiar:
-            assert "## 关系深度（revealed）" in layers.working_context
+            assert "## 关系阶段（交心）" in layers.working_context
         else:
-            assert "## 关系深度" not in layers.working_context
+            assert "## 关系阶段" not in layers.working_context
         assert "## 本轮相关示例" not in layers.working_context
     else:
         assert f"# Persona: {config.name}" in layers.system_prompt
@@ -465,9 +460,9 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
         assert "Never deliberately make errors" in layers.system_prompt
         assert "without inventing real-world activities, capabilities, or shared history" in layers.system_prompt
         if familiar:
-            assert "* Active Layer: revealed" in layers.working_context
+            assert "## Relationship Stage (Close)" in layers.working_context
         else:
-            assert "## Relationship Layer Modifiers" not in layers.working_context
+            assert "## Relationship Stage" not in layers.working_context
         assert "## Relevant Persona Examples" not in layers.working_context
     assert "记得我们所有的对话" not in prompt
     assert "I remember every conversation" not in prompt

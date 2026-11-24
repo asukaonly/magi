@@ -51,10 +51,8 @@ FIELD_LABEL_I18N_KEYS: Dict[str, str] = {
     "idiolect.vocab_avoided": "personality.config.fields.idiolect_vocab_avoided",
     "idiolect.structural_quirks": "personality.config.fields.idiolect_structural_quirks",
     "registers": "personality.config.fields.registers",
-    "quiet_hours": "personality.config.fields.quiet_hours",
-    "signature_triggers": "personality.config.fields.signature_triggers",
-    "persona_layers": "personality.config.fields.persona_layers",
-    "dynamic_state_rules": "personality.config.fields.dynamic_state_rules",
+    "situational_shifts": "personality.config.fields.situational_shifts",
+    "closeness_growth": "personality.config.fields.closeness_growth",
     "appearance_prompt": "personality.config.fields.appearance_prompt",
 }
 

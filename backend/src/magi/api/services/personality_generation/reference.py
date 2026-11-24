@@ -52,8 +52,7 @@ REFERENCE_PROFILE_STAGE_DIMENSIONS = {
         "interaction_patterns",
         "contrast_contexts",
     ),
-    "rules": ("signature_markers", "contrast_contexts"),
-    "layers": ("interaction_patterns", "contrast_contexts"),
+    "dynamics": ("signature_markers", "interaction_patterns", "contrast_contexts"),
     "bootstrap": (
         "ordinary_baseline",
         "speech_rhythm",

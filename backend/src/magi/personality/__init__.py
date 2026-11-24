@@ -2,7 +2,7 @@
 
 from .growth_memory import GrowthMemoryEngine, InteractionType, MilestoneType
 from .growth_norms import RelationshipNorm
-from .loader import PersonalityConfig
+from .loader import ClosenessGrowth, PersonalityConfig, SituationalShift
 from .models import (
     AmbiguityTolerance,
     EngagementLevel,
@@ -13,15 +13,17 @@ from .models import (
 from .self_memory import SelfMemory
 from .session_state import SessionMicroState, SessionStateEngine, SessionStateShift
 from .turn_planner import (
-    ActivePersonaTrigger,
+    ActiveSituationalShift,
     PersonaRegisterCandidate,
     PersonaTurnPlan,
     PersonaTurnPlanner,
+    resolve_closeness_stage,
 )
 
 __all__ = [
+    "ActiveSituationalShift",
     "AmbiguityTolerance",
-    "ActivePersonaTrigger",
+    "ClosenessGrowth",
     "EngagementLevel",
     "GrowthMemoryEngine",
     "InteractionOutcome",
@@ -37,5 +39,7 @@ __all__ = [
     "SessionMicroState",
     "SessionStateEngine",
     "SessionStateShift",
+    "SituationalShift",
     "TaskBehaviorProfile",
+    "resolve_closeness_stage",
 ]

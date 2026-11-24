@@ -27,12 +27,11 @@ Do not return markdown, explanation, unchanged fields, or generation-only metada
 Rules:
 1. Preserve identity, reference source, work, version, established facts, and unrelated behavior unless the requested scope explicitly permits them.
 2. Never add biography, trauma, expertise, relationships, private facts, dependency, exclusivity, romance, or loyalty that the user did not request.
-3. A request for shorter, less theatrical, less repetitive, warmer, calmer, or more direct speech should change voice/examples/triggers, not identity.
-4. Runtime examples must use [User: concrete user input] followed by a newline and an actual good assistant reply. The user cue is used for runtime example selection. Do not output abstract descriptions as examples.
+3. A request for shorter, less theatrical, less repetitive, warmer, calmer, or more direct speech should change voice/examples/situational_shifts, not identity.
+4. Runtime examples must use [User: concrete user input] followed by a newline and an actual good assistant reply. The user cue is used for runtime example selection. Do not output abstract descriptions or Good:/Bad: labels.
 5. Keep task, analysis, emotional, crisis, safety, and privacy behavior useful before expressive.
 6. Respect the confirmed generation intent and its explicit constraints.
 7. Arrays in returned fields replace existing arrays. Return the complete corrected array whenever changing one.
-8. The fixed surface persona layer must remain {"layer_id":"surface","unlock_condition":null,"modifiers":{}}.
 
 # Output Contract
 Return a JSON patch using only schema fields allowed by the requested scope.
@@ -46,17 +45,14 @@ Return a JSON patch using only schema fields allowed by the requested scope.
 _ALLOWED_ROOTS_BY_SCOPE = {
     "voice": frozenset({"idiolect", "registers", "bootstrap"}),
     "expression": frozenset(
-        {"idiolect", "registers", "quiet_hours", "signature_triggers", "bootstrap"}
+        {"idiolect", "registers", "situational_shifts", "bootstrap"}
     ),
     "behavior": frozenset(
         {
             "identity_core",
             "registers",
-            "quiet_hours",
-            "signature_triggers",
-            "persona_layers",
-            "dynamic_state_rules",
-            "milestone_conditions",
+            "situational_shifts",
+            "closeness_growth",
             "bootstrap",
         }
     ),
@@ -64,11 +60,8 @@ _ALLOWED_ROOTS_BY_SCOPE = {
         {
             "idiolect",
             "registers",
-            "quiet_hours",
-            "signature_triggers",
-            "persona_layers",
-            "dynamic_state_rules",
-            "milestone_conditions",
+            "situational_shifts",
+            "closeness_growth",
             "bootstrap",
         }
     ),

@@ -157,9 +157,9 @@ async def test_ai_generate_personality_uses_core_scenario(monkeypatch) -> None:
 
     assert result.name == "Astra"
     assert set(result.registers) == {"chat", "analysis", "task", "emotional", "crisis"}
-    assert len(result.quiet_hours) >= 2
-    assert len(result.signature_triggers) >= 3
-    assert result.persona_layers[0].layer_id == "surface"
+    assert len(result.situational_shifts) >= 2
+    assert any(item.serious_clamp for item in result.situational_shifts)
+    assert result.closeness_growth.familiar == ""
     assert result.bootstrap is not None
     assert "_meta_design" not in result.model_dump()
     assert len(resolver.requested) >= 3
@@ -553,8 +553,8 @@ async def test_ai_generate_personality_passes_current_draft_to_prompt(
     assert "# Design Anchors" in prompts
     assert "failure_mode_to_avoid" in prompts
     assert "Generic assistant politeness" in prompts
-    assert "fixed baseline" in system_prompts
-    assert "Do not customize, rename, unlock, or put modifiers into surface" in system_prompts
+    assert "situational_shifts" in system_prompts
+    assert "closeness_growth" in system_prompts
     assert f"Target Language: {expected_language}" in prompts
     assert "core_theme: Calm steadiness with a practical edge." in prompts
     assert "key_constraint: Keep most replies ordinary" in prompts
@@ -568,8 +568,7 @@ async def test_ai_generate_personality_limits_parallel_llm_calls(monkeypatch) ->
     monkeypatch.setattr(
         personality_config, "resolve_adapter_for_scenario", lambda *a, **kw: adapter
     )
-    # Five module stages contend for two slots; the old six-slot case never
-    # reached its limit and passed even when admission was removed entirely.
+    # Four parallel module stages contend for two semaphore slots.
     monkeypatch.setattr(
         generation_model_stages, "_PERSONALITY_GENERATION_LLM_SEMAPHORE", asyncio.Semaphore(2)
     )
@@ -580,7 +579,7 @@ async def test_ai_generate_personality_limits_parallel_llm_calls(monkeypatch) ->
         timeout=5,
     )
     assert result.name == "Astra"
-    assert len(adapter.calls) >= 7
+    assert len(adapter.calls) >= 6
     assert adapter.max_active_calls == 2
     assert adapter.active_calls == 0
 
@@ -706,19 +705,17 @@ def test_normalize_generated_personality_payload_completes_sparse_payload() -> N
         {
             "name": "Sparse",
             "registers": {"chat": {"behavior": "Stay ordinary."}},
-            "signature_triggers": [
-                {"trigger_id": "focus", "activates_when": "Work", "behavior_shift": "Quieter"}
+            "situational_shifts": [
+                {"when": "Work", "shift": "Quieter", "serious_clamp": False}
             ],
         }
     )
 
     assert set(payload["registers"]) == {"chat", "analysis", "task", "emotional", "crisis"}
-    assert len(payload["quiet_hours"]) == 2
-    assert len(payload["signature_triggers"]) == 3
-    assert payload["persona_layers"][0]["layer_id"] == "surface"
-    assert [item["layer_id"] for item in payload["persona_layers"]] == ["surface"]
+    assert len(payload["situational_shifts"]) == 2
+    assert any(item["serious_clamp"] is True for item in payload["situational_shifts"])
+    assert payload["closeness_growth"] == {"familiar": "", "close": "", "turning_point": ""}
     assert payload["bootstrap"]["opening_line"]
-    assert set(payload["dynamic_state_rules"]) == {"low_energy", "high_stress", "positive_mood"}
     assert all(not item["examples"] for item in payload["registers"].values())
 
     assert payload["idiolect"]["chattiness"] == 0.5
@@ -745,10 +742,11 @@ def test_normalize_generated_personality_payload_cleans_generation_quality_issue
             "description": "强 烈但普通的存在",
             "identity_core": {"identity_statement": "她并不 是为了表演而存在。"},
             "idiolect": {"sentence_style": "说话直 接。"},
-            "persona_layers": [
-                {"layer_id": "crack", "unlock_condition": {"trust_level_gte": 2, "interaction_count_gte": "15"}, "modifiers": {}},
-                {"layer_id": "revealed", "unlock_condition": {"trust_level_gte": 4}, "modifiers": {}},
-            ],
+            "closeness_growth": {
+                "familiar": "熟 了之后更直接。",
+                "close": "  愿意坦白在意。 ",
+                "turning_point": "",
+            },
             "bootstrap": {"opening_line": "Hi, I'm 明日香. What should I call you?"},
         },
         target_language="Chinese",
@@ -758,9 +756,8 @@ def test_normalize_generated_personality_payload_cleans_generation_quality_issue
     assert payload["identity_core"]["identity_statement"] == "她并不是为了表演而存在。"
     assert payload["idiolect"]["sentence_style"] == "说话直接。"
     assert payload["bootstrap"]["opening_line"].startswith("我是明日香")
-    assert payload["persona_layers"][1]["unlock_condition"]["trust_level_gte"] == 0.2
-    assert payload["persona_layers"][1]["unlock_condition"]["interaction_count_gte"] == 15
-    assert payload["persona_layers"][2]["unlock_condition"]["trust_level_gte"] == 0.4
+    assert payload["closeness_growth"]["familiar"] == "熟了之后更直接。"
+    assert payload["closeness_growth"]["close"] == "愿意坦白在意。"
 
 
 @pytest.mark.parametrize(
@@ -844,16 +841,15 @@ def test_normalize_generated_personality_payload_uses_chinese_fallback_copy() ->
     payload = normalize_generated_personality_payload({"name": "明日香"}, target_language="Chinese")
 
     cjk = re.compile(r"[\u3400-\u9fff]")
-    assert all(cjk.search(item["condition"]) for item in payload["quiet_hours"])
-    assert all(cjk.search(value) for value in payload["dynamic_state_rules"].values())
+    assert len(payload["situational_shifts"]) == 2
+    for shift in payload["situational_shifts"]:
+        assert cjk.search(shift["when"])
+        assert cjk.search(shift["shift"])
     for register in payload["registers"].values():
         assert cjk.search(register["description"])
         assert cjk.search(register["behavior"])
         for example in register["examples"]:
             assert cjk.search(example)
-    for trigger in payload["signature_triggers"]:
-        assert cjk.search(trigger["activates_when"])
-        assert cjk.search(trigger["exit_behavior"])
 
 
 def test_generation_quality_findings_flags_assistantized_identity() -> None:
@@ -984,13 +980,14 @@ def test_reference_profile_slices_match_generation_stage_needs() -> None:
     }
 
     base_block = generation_reference._reference_profile_block(profile, "base")
-    rules_block = generation_reference._reference_profile_block(profile, "rules")
+    dynamics_block = generation_reference._reference_profile_block(profile, "dynamics")
 
     assert "ordinary_baseline observation" in base_block
     assert "judgment_patterns observation" in base_block
     assert "signature_markers observation" not in base_block
-    assert "signature_markers observation" in rules_block
-    assert "ordinary_baseline observation" not in rules_block
+    assert "signature_markers observation" in dynamics_block
+    assert "interaction_patterns observation" in dynamics_block
+    assert "ordinary_baseline observation" not in dynamics_block
     assert "not verified evidence" in base_block
 
 
@@ -1186,8 +1183,7 @@ def test_personality_generation_stage_prompts_share_directives() -> None:
     stage_prompts = [
         generation_prompts.BASE_SPINE_SYSTEM_PROMPT,
         generation_prompts.REGISTER_SYSTEM_PROMPT,
-        generation_prompts.RULES_SYSTEM_PROMPT,
-        generation_prompts.LAYERS_SYSTEM_PROMPT,
+        generation_prompts.DYNAMICS_SYSTEM_PROMPT,
         generation_prompts.BOOTSTRAP_SYSTEM_PROMPT,
         generation_prompts.APPEARANCE_SYSTEM_PROMPT,
         generation_prompts.INTEGRATION_SYSTEM_PROMPT,
@@ -1417,20 +1413,32 @@ async def test_personality_generation_job_records_pipeline_failure(monkeypatch) 
     assert snapshot["error_code"] == "FAKE_IP_COMPATIBILITY_REQUIRED"
 
 
-def test_normalize_generated_personality_payload_keeps_surface_fixed() -> None:
+def test_normalize_generated_personality_payload_dedupes_shifts_and_normalizes_closeness() -> None:
     from magi.api.routers.personality_config import normalize_generated_personality_payload
 
     payload = normalize_generated_personality_payload({
         "name": "Layered",
-        "persona_layers": [
-            {"layer_id": "surface", "unlock_condition": {"trust": 0.2}, "modifiers": {"secret": "too much"}},
-            {"layer_id": "crack", "unlock_condition": {"trust_level_gte": 0.4}, "modifiers": {"warmth": "slightly higher"}},
-            {"layer_id": "surface", "unlock_condition": None, "modifiers": {"duplicate": "ignored"}},
+        "situational_shifts": [
+            {"when": "User is in crisis", "shift": "Be brief and operational.", "serious_clamp": True},
+            {"when": "  user is in crisis ", "shift": "Duplicate ignored.", "serious_clamp": True},
+            {"when": "User brings up architecture", "shift": "Dig into trade-offs.", "serious_clamp": False},
         ],
+        "closeness_growth": {
+            "familiar": "  More relaxed banter. ",
+            "close": "",
+            "turning_point": None,
+        },
     })
 
-    assert payload["persona_layers"][0] == {"layer_id": "surface", "unlock_condition": None, "modifiers": {}}
-    assert [item["layer_id"] for item in payload["persona_layers"]] == ["surface", "crack"]
+    assert payload["situational_shifts"] == [
+        {"when": "User is in crisis", "shift": "Be brief and operational.", "serious_clamp": True},
+        {"when": "User brings up architecture", "shift": "Dig into trade-offs.", "serious_clamp": False},
+    ]
+    assert payload["closeness_growth"] == {
+        "familiar": "More relaxed banter.",
+        "close": "",
+        "turning_point": "",
+    }
 
 
 def test_persona_generation_intent_rejects_private_reference_faithful_fidelity() -> None:
@@ -1681,71 +1689,26 @@ def test_persona_intent_route_is_reachable_through_public_router() -> None:
     assert methods_by_path["/adjust"] == {"POST"}
 
 
-def test_personality_config_model_rejects_unknown_layer_modifier_keys() -> None:
-    from magi.api.routers.personality_config_schemas import PersonalityConfigModel
-
-    with pytest.raises(ValidationError):
-        PersonalityConfigModel(
-            persona_layers=[
-                {
-                    "layer_id": "crack",
-                    "unlock_condition": {"trust_level_gte": 0.4},
-                    "modifiers": {"persona_override": "do not allow"},
-                }
-            ]
-        )
-
-
-def test_personality_config_model_coerces_supported_layer_modifier_shapes() -> None:
+def test_personality_config_model_validates_situational_shifts_and_closeness() -> None:
     from magi.api.routers.personality_config_schemas import PersonalityConfigModel
 
     model = PersonalityConfigModel(
-        persona_layers=[
+        situational_shifts=[
             {
-                "layer_id": "crack",
-                "unlock_condition": {"trust_level_gte": 0.4},
-                "modifiers": {
-                    "memory_behavior": "  May reference prior context lightly.  ",
-                    "voice_unlocks": "rare direct sincerity\nquiet admission",
-                    "humor_delta": "0.25",
-                    "trigger_threshold_shifts": {"intimacy": "-0.15", "hostility": "bad"},
-                },
+                "when": "User asks for focused debugging",
+                "shift": "Drop jokes and fix first.",
+                "serious_clamp": True,
             }
-        ]
+        ],
+        closeness_growth={
+            "familiar": "Less guarded in casual chat.",
+            "close": "Direct and quietly protective.",
+            "turning_point": "Resolved an honest disagreement.",
+        },
     )
 
-    assert model.persona_layers[0].modifiers.model_dump() == {
-        "memory_behavior": "May reference prior context lightly.",
-        "voice_unlocks": ["rare direct sincerity", "quiet admission"],
-        "humor_delta": 0.25,
-        "trigger_threshold_shifts": {"intimacy": -0.15},
-    }
-
-
-def test_normalize_generated_personality_payload_prunes_unknown_layer_modifiers() -> None:
-    from magi.api.routers.personality_config import normalize_generated_personality_payload
-
-    payload = normalize_generated_personality_payload(
-        {
-            "name": "Layered",
-            "persona_layers": [
-                {
-                    "layer_id": "crack",
-                    "unlock_condition": {"trust_level_gte": 0.4},
-                    "modifiers": {
-                        "voice_unlocks": "rare direct sincerity\nquiet admission",
-                        "directness_delta": "+0.2",
-                        "persona_override": "legacy",
-                    },
-                }
-            ],
-        }
-    )
-
-    assert payload["persona_layers"][1]["modifiers"] == {
-        "voice_unlocks": ["rare direct sincerity", "quiet admission"],
-        "directness_delta": 0.2,
-    }
+    assert model.situational_shifts[0].serious_clamp is True
+    assert model.closeness_growth.turning_point == "Resolved an honest disagreement."
 
 
 def test_normalize_clamps_chattiness() -> None:

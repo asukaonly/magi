@@ -9,10 +9,9 @@ from ..personality_generation_prompts import (
     APPEARANCE_SYSTEM_PROMPT,
     BASE_SPINE_SYSTEM_PROMPT,
     BOOTSTRAP_SYSTEM_PROMPT,
+    DYNAMICS_SYSTEM_PROMPT,
     INTEGRATION_SYSTEM_PROMPT,
-    LAYERS_SYSTEM_PROMPT,
     REGISTER_SYSTEM_PROMPT,
-    RULES_SYSTEM_PROMPT,
 )
 from .constants import META_DESIGN_KEY
 from .contracts import _GenerationRunContext
@@ -100,35 +99,16 @@ async def _run_module_personality_stages(
             stage_status,
             combined,
             allowed_keys=(
-                "quiet_hours",
-                "signature_triggers",
-                "dynamic_state_rules",
-                "milestone_conditions",
+                "situational_shifts",
+                "closeness_growth",
             ),
-            stage_id="rules",
-            system_prompt=RULES_SYSTEM_PROMPT,
-            max_tokens=1500,
-            temperature=0.7,
+            stage_id="dynamics",
+            system_prompt=DYNAMICS_SYSTEM_PROMPT,
+            max_tokens=1400,
+            temperature=0.65,
             task_prompt=(
-                "Design the persona's trigger signatures, quiet-hour clamps, "
-                "and state convergence rules using _meta_design as the source "
-                "of persona-specific trigger ideas."
-            ),
-            reference_profile=reference_profile,
-        ),
-        _module_stage_task(
-            context,
-            stage_status,
-            combined,
-            allowed_keys=("persona_layers",),
-            stage_id="layers",
-            system_prompt=LAYERS_SYSTEM_PROMPT,
-            max_tokens=1300,
-            temperature=0.7,
-            task_prompt=(
-                "Design only the fixed surface baseline and non-surface deep "
-                "persona layers as concrete diffs from the same _meta_design "
-                "core theme."
+                "Design concise situational shifts (including seriousness clamps) "
+                "and optional closeness_growth grounded in _meta_design.core_theme."
             ),
             reference_profile=reference_profile,
         ),

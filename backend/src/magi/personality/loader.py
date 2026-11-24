@@ -69,46 +69,31 @@ class Register:
 
 
 @dataclass
-class SignatureTrigger:
-    """A recurring pattern that activates a non-default response mode."""
+class SituationalShift:
+    """One situational behavior shift or seriousness clamp."""
 
-    trigger_id: str = ""
-    activates_when: str = ""
-    """Natural-language condition that activates this trigger."""
+    when: str = ""
+    """Natural-language condition describing when this shift applies."""
 
-    behavior_shift: str = ""
-    """What changes in the response when active."""
+    shift: str = ""
+    """How the persona responds or converges when this condition matches."""
 
-    intensity_levels: Dict[str, str] = field(default_factory=dict)
-    """Optional graduated response map, e.g. {"mild": "...", "peak": "..."}."""
-
-    exit_behavior: str = ""
-    """How the persona returns to baseline when the condition ends."""
-
+    serious_clamp: bool = False
+    """True when this condition requires lowering playfulness / clamping persona intensity."""
 
 
 @dataclass
-class QuietHour:
-    """A clamp applied after register selection but before rendering."""
+class ClosenessGrowth:
+    """Optional relationship-depth expression guidance (system-managed stages)."""
 
-    condition: str = ""
-    """Natural-language description of when this clamp applies."""
+    familiar: str = ""
+    """How the persona relaxes once familiar with the user."""
 
-    clamps: Dict[str, Any] = field(default_factory=dict)
-    """Constraints to apply, e.g. {"intensity": "low", "no_sarcasm": true}."""
+    close: str = ""
+    """How the persona opens up when truly close (requires turning_point if defined)."""
 
-
-@dataclass
-class PersonaLayer:
-    """A depth layer that applies modifier diffs once unlock conditions are met."""
-
-    layer_id: str = ""
-
-    unlock_condition: Optional[Dict[str, Any]] = None
-    """Unlock gates: trust_level_gte, interaction_count_gte, milestone_required."""
-
-    modifiers: Dict[str, Any] = field(default_factory=dict)
-    """Diff-based adjustments applied on top of surface behavior, not replacements."""
+    turning_point: str = ""
+    """Optional relational turning point condition evaluated in post-turn understanding."""
 
 
 @dataclass
@@ -143,19 +128,13 @@ class PersonalityConfig:
     idiolect: Idiolect = field(default_factory=Idiolect)
 
     registers: Dict[str, Register] = field(default_factory=dict)
-    """Keyed by register name: "chat", "analysis", "task", "warmth", "play", ..."""
+    """Keyed by register name: "chat", "analysis", "task", "emotional", "crisis"."""
 
-    quiet_hours: List[QuietHour] = field(default_factory=list)
+    situational_shifts: List[SituationalShift] = field(default_factory=list)
+    """Context-triggered shifts and seriousness clamps."""
 
-    signature_triggers: List[SignatureTrigger] = field(default_factory=list)
-
-    persona_layers: List[PersonaLayer] = field(default_factory=list)
-
-    dynamic_state_rules: Dict[str, str] = field(default_factory=dict)
-    """Maps state condition keys to text modulation instructions."""
-
-    milestone_conditions: Dict[str, str] = field(default_factory=dict)
-    """Maps milestone IDs to their human-readable unlock descriptions."""
+    closeness_growth: ClosenessGrowth = field(default_factory=ClosenessGrowth)
+    """Optional guidance for familiar and close relationship stages."""
 
     interim_lines: Dict[str, List[str]] = field(default_factory=dict)
     """Interim placeholder lines while orchestration or explore tasks run."""
@@ -175,11 +154,8 @@ class PersonalityConfig:
             identity_core=_parse_identity_core(ic_raw),
             idiolect=_parse_idiolect(il_raw),
             registers=_parse_registers(data.get("registers") or {}),
-            quiet_hours=_parse_quiet_hours(data.get("quiet_hours") or []),
-            signature_triggers=_parse_signature_triggers(data.get("signature_triggers") or []),
-            persona_layers=_parse_persona_layers(data.get("persona_layers") or []),
-            dynamic_state_rules=dict(data.get("dynamic_state_rules") or {}),
-            milestone_conditions=dict(data.get("milestone_conditions") or {}),
+            situational_shifts=_parse_situational_shifts(data.get("situational_shifts") or []),
+            closeness_growth=_parse_closeness_growth(data.get("closeness_growth")),
             interim_lines=_parse_interim_lines(data.get("interim_lines") or {}),
             bootstrap=_parse_bootstrap(data.get("bootstrap")),
         )
@@ -220,51 +196,29 @@ def _parse_registers(raw: Dict[str, Any]) -> Dict[str, Register]:
     return registers
 
 
-def _parse_quiet_hours(raw: List[Any]) -> List[QuietHour]:
-    quiet_hours: List[QuietHour] = []
-    for qh in raw:
-        if not isinstance(qh, dict):
+def _parse_situational_shifts(raw: List[Any]) -> List[SituationalShift]:
+    shifts: List[SituationalShift] = []
+    for item in raw:
+        if not isinstance(item, dict):
             continue
-        quiet_hours.append(
-            QuietHour(
-                condition=str(qh.get("condition", "")),
-                clamps=dict(qh.get("clamps", {})),
+        shifts.append(
+            SituationalShift(
+                when=str(item.get("when", "")),
+                shift=str(item.get("shift", "")),
+                serious_clamp=bool(item.get("serious_clamp", False)),
             )
         )
-    return quiet_hours
+    return shifts
 
 
-def _parse_signature_triggers(raw: List[Any]) -> List[SignatureTrigger]:
-    signature_triggers: List[SignatureTrigger] = []
-    for st in raw:
-        if not isinstance(st, dict):
-            continue
-        signature_triggers.append(
-            SignatureTrigger(
-                trigger_id=str(st.get("trigger_id", "")),
-                activates_when=str(st.get("activates_when", "")),
-                behavior_shift=str(st.get("behavior_shift", "")),
-                intensity_levels=dict(st.get("intensity_levels", {})),
-                exit_behavior=str(st.get("exit_behavior", "")),
-            )
-        )
-    return signature_triggers
-
-
-def _parse_persona_layers(raw: List[Any]) -> List[PersonaLayer]:
-    persona_layers: List[PersonaLayer] = []
-    for layer in raw:
-        if not isinstance(layer, dict):
-            continue
-        unlock_condition = layer.get("unlock_condition")
-        persona_layers.append(
-            PersonaLayer(
-                layer_id=str(layer.get("layer_id", "")),
-                unlock_condition=unlock_condition if isinstance(unlock_condition, dict) else None,
-                modifiers=dict(layer.get("modifiers", {})),
-            )
-        )
-    return persona_layers
+def _parse_closeness_growth(raw: Any) -> ClosenessGrowth:
+    if not isinstance(raw, dict):
+        return ClosenessGrowth()
+    return ClosenessGrowth(
+        familiar=str(raw.get("familiar", "")),
+        close=str(raw.get("close", "")),
+        turning_point=str(raw.get("turning_point", "")),
+    )
 
 
 def _parse_bootstrap(raw: Any) -> Optional[BootstrapConfig]:
@@ -377,9 +331,8 @@ __all__ = [
     "IdentityCore",
     "Idiolect",
     "Register",
-    "SignatureTrigger",
-    "QuietHour",
-    "PersonaLayer",
+    "SituationalShift",
+    "ClosenessGrowth",
     "BootstrapConfig",
     "PersonalityConfig",
     "PersonalityLoader",

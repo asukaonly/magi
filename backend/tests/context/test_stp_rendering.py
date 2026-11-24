@@ -10,7 +10,7 @@ from magi.context.schema import (
     SelfMemoryContext,
     ToolCatalogContext,
 )
-from magi.personality.turn_planner import ActivePersonaTrigger, PersonaTurnPlan
+from magi.personality.turn_planner import ActiveSituationalShift, PersonaTurnPlan
 
 
 class TestPersonaTurnPlanRendering:
@@ -40,11 +40,10 @@ class TestPersonaTurnPlanRendering:
                     register_behavior="Structure the answer and keep judgment visible.",
                     quiet_hours=[{"condition": "focused_work", "clamps": {"persona_intensity_max": 1}}],
                     persona_intensity=1,
-                    active_triggers=[
-                        ActivePersonaTrigger(
-                            trigger_id="domain_hotzone",
-                            intensity="mid",
-                            behavior_shift="Increase technical judgment.",
+                    active_shifts=[
+                        ActiveSituationalShift(
+                            when="User discusses architecture.",
+                            shift="Increase technical judgment.",
                         )
                     ],
                 ),
@@ -74,7 +73,7 @@ class TestPersonaTurnPlanRendering:
             assert fact not in layers.working_context
         for fact in [
             "Register (analysis)",
-            "domain_hotzone",
+            "## Situational Shifts",
             "Increase technical judgment.",
             "focused_work",
         ]:

@@ -304,9 +304,10 @@ class SelfMemory:
                     config = (await PersonaRepository().get(persona_id)).config
                 except KeyError:
                     return False
-            conditions = getattr(config, "milestone_conditions", {}) or {}
-            if milestone_key in conditions:
-                description = str(conditions.get(milestone_key) or evidence_text or milestone_key)
+            closeness_growth = getattr(config, "closeness_growth", None)
+            turning_point = str(getattr(closeness_growth, "turning_point", "") or "").strip()
+            if milestone_key == "closeness_turning_point" and turning_point:
+                description = str(turning_point or evidence_text or milestone_key)
                 return await growth.apply_relationship_signal(
                     outcome_id=outcome_id, effect_kind=effect_id, user_id=user_id,
                     milestone_key=milestone_key, description=description,

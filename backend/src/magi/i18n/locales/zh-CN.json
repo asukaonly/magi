@@ -354,10 +354,8 @@
         "idiolect_vocab_avoided": "避免词汇",
         "idiolect_structural_quirks": "结构习惯",
         "registers": "语域",
-        "quiet_hours": "静默时段",
-        "signature_triggers": "标志性触发器",
-        "persona_layers": "人格层",
-        "dynamic_state_rules": "动态状态规则",
+        "situational_shifts": "情境变化",
+        "closeness_growth": "关系熟络",
         "appearance_prompt": "外观提示词"
       }
     }

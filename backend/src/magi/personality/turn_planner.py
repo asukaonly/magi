@@ -6,7 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any
 
-from .loader import PersonalityConfig, Register, SignatureTrigger
+from .loader import PersonalityConfig, Register, SituationalShift
 from .session_state import SESSION_STATE_TAGS
 
 _CRISIS_TERMS = (
@@ -93,6 +93,85 @@ _VALUE_TERMS = (
     "该不该",
     "值不值",
 )
+_SHIFT_CRISIS_HINTS = (
+    "crisis",
+    "danger",
+    "urgent",
+    "emergency",
+    "leak",
+    "self-harm",
+    "suicid",
+    "security",
+    "privacy",
+    "危机",
+    "泄露",
+    "自残",
+    "自杀",
+    "安全",
+    "隐私",
+    "紧急",
+    "风险",
+)
+_SHIFT_PLAY_HINTS = (
+    "absurd",
+    "joke",
+    "meme",
+    "whimsy",
+    "nonsens",
+    "surreal",
+    "chaotic",
+    "off the rails",
+    "离谱",
+    "笑话",
+    "荒诞",
+    "搞怪",
+    "整活",
+    "无厘头",
+)
+_SHIFT_EMOTIONAL_HINTS = (
+    "emotion",
+    "vulnerab",
+    "distress",
+    "fatigue",
+    "exhaust",
+    "sad",
+    "anxious",
+    "情绪",
+    "脆弱",
+    "痛苦",
+    "低谷",
+    "疲惫",
+    "难受",
+    "依赖",
+)
+_SHIFT_DOMAIN_HINTS = (
+    "architecture",
+    "code",
+    "technical",
+    "system",
+    "model",
+    "debug",
+    "技术",
+    "代码",
+    "架构",
+    "系统",
+    "模型",
+    "排错",
+)
+_SHIFT_VALUE_HINTS = (
+    "argument",
+    "scrutiny",
+    "critic",
+    "judgment",
+    "evidence",
+    "论点",
+    "论证",
+    "审视",
+    "评判",
+    "说教",
+    "权威",
+    "宏大叙事",
+)
 _SERIOUS_REQUEST = re.compile(
     r"(?:^|[。！？!?，,;；\n])\s*(?:(?:请|麻烦|先|这次|现在)\s*)?"
     r"(?:别开玩笑了?|不要开玩笑了?|别闹了?|认真(?:点|回答|说)|严肃(?:点|回答)|说正经的)"
@@ -104,12 +183,12 @@ _SERIOUS_REQUEST = re.compile(
 
 
 @dataclass(slots=True)
-class ActivePersonaTrigger:
-    """One signature trigger selected for the current turn."""
+class ActiveSituationalShift:
+    """One situational shift activated for the current turn."""
 
-    trigger_id: str
-    intensity: str
-    behavior_shift: str
+    when: str
+    shift: str
+    serious_clamp: bool = False
     reason: str = ""
 
 
@@ -138,9 +217,9 @@ class PersonaTurnPlan:
     situation_strength: str = "ordinary"
     quiet_hours: list[dict[str, Any]] = field(default_factory=list)
     persona_intensity: int = 1
-    active_triggers: list[ActivePersonaTrigger] = field(default_factory=list)
-    active_layer: str | None = None
-    layer_modifiers: dict[str, Any] = field(default_factory=dict)
+    active_shifts: list[ActiveSituationalShift] = field(default_factory=list)
+    closeness_stage: str = "initial"
+    closeness_guidance: str = ""
     session_carryover: dict[str, Any] | None = None
     shared_norms: list[dict[str, str]] = field(default_factory=list)
     baseline_examples: list[str] = field(default_factory=list)
@@ -164,9 +243,9 @@ class _TurnPlanState:
     situation_strength: str
     quiet_hours: list[dict[str, Any]]
     persona_intensity: int
-    active_triggers: list[ActivePersonaTrigger]
-    active_layer: str | None
-    layer_modifiers: dict[str, Any]
+    active_shifts: list[ActiveSituationalShift]
+    closeness_stage: str
+    closeness_guidance: str
     session_carryover: dict[str, Any] | None
     shared_norms: list[dict[str, str]]
 
@@ -220,50 +299,22 @@ def _normalized_tools(tools: list[str] | None) -> list[str]:
     return [str(tool) for tool in (tools or []) if str(tool).strip()]
 
 
-def _turn_planning_context(
+def _quiet_hour_record(
+    condition: str,
+    clamps: dict[str, Any],
     *,
-    config: PersonalityConfig | None,
-    user_message: str,
-    tools: list[str] | None,
-    relationship: dict[str, Any] | None,
-    milestones: list[dict[str, Any]] | None,
-) -> _TurnPlanningContext:
-    return _TurnPlanningContext(
-        config=config or PersonalityConfig(),
-        user_message=str(user_message or ""),
-        tools=_normalized_tools(tools),
-        relationship=relationship or {},
-        milestones=milestones or [],
-    )
-
-
-def _signature_triggers_by_id(config: PersonalityConfig) -> dict[str, SignatureTrigger]:
-    return {
-        str(trigger.trigger_id or "").strip(): trigger
-        for trigger in config.signature_triggers
-        if str(trigger.trigger_id or "").strip()
+    conditional: bool = False,
+    shift: str = "",
+) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "condition": condition,
+        "clamps": dict(clamps),
     }
-
-
-def _active_trigger(
-    trigger_id: str,
-    trigger: SignatureTrigger,
-    *,
-    reason: str,
-) -> ActivePersonaTrigger:
-    return ActivePersonaTrigger(
-        trigger_id=trigger_id,
-        intensity=_trigger_intensity(trigger.intensity_levels),
-        behavior_shift=trigger.behavior_shift,
-        reason=reason,
-    )
-
-
-def _trigger_intensity(levels: dict[str, str]) -> str:
-    for preferred in ("mid", "medium", "low", "mild", "high", "peak"):
-        if preferred in levels:
-            return preferred
-    return "mid"
+    if conditional:
+        record["conditional"] = True
+    if shift:
+        record["shift"] = shift
+    return record
 
 
 def _built_in_quiet_hours(*, register: str, tools: list[str]) -> list[dict[str, Any]]:
@@ -305,28 +356,6 @@ def _built_in_quiet_hours(*, register: str, tools: list[str]) -> list[dict[str, 
     return quiet_hours
 
 
-def _quiet_hours_from_hints(
-    config: PersonalityConfig,
-    hinted_conditions: list[Any],
-) -> list[dict[str, Any]]:
-    normalized_hints = {str(h).strip() for h in hinted_conditions if str(h).strip()}
-    return [
-        _quiet_hour_record(quiet_hour.condition, quiet_hour.clamps)
-        for quiet_hour in config.quiet_hours
-        if quiet_hour.condition in normalized_hints
-    ]
-
-
-def _quiet_hour_record(
-    condition: str, clamps: dict[str, Any], *, conditional: bool = False,
-) -> dict[str, Any]:
-    return {
-        "condition": condition,
-        "clamps": dict(clamps),
-        **({"conditional": True} if conditional else {}),
-    }
-
-
 class PersonaTurnPlanner:
     """Build a compact persona plan from config and runtime signals."""
 
@@ -345,12 +374,12 @@ class PersonaTurnPlanner:
         recent_user_context_cue: str | None = None,
     ) -> PersonaTurnPlan:
         """Build a per-turn persona behavior plan."""
-        turn = _turn_planning_context(
-            config=config,
-            user_message=user_message,
-            tools=tools,
-            relationship=relationship,
-            milestones=milestones,
+        turn = _TurnPlanningContext(
+            config=config or PersonalityConfig(),
+            user_message=str(user_message or ""),
+            tools=_normalized_tools(tools),
+            relationship=relationship or {},
+            milestones=milestones or [],
         )
         register_name = self._select_register(
             config=turn.config,
@@ -362,48 +391,23 @@ class PersonaTurnPlanner:
         state = self._select_turn_plan_state(
             turn=turn,
             register_name=register_name,
-            scenario=scenario,
-            task_category=task_category,
             session_state=session_state,
             shared_norms=shared_norms,
         )
-        plan = self._assemble_turn_plan(turn, state)
-        normalized_cue = str(recent_user_context_cue or "").strip() or None
-        plan.recent_user_context_cue = normalized_cue
+        plan = self._build_turn_plan(turn, state)
+        plan.recent_user_context_cue = str(recent_user_context_cue or "").strip() or None
         return plan
-
-    def _assemble_turn_plan(
-        self,
-        turn: _TurnPlanningContext,
-        state: _TurnPlanState,
-    ) -> PersonaTurnPlan:
-        return self._build_turn_plan(
-            config=turn.config,
-            register_name=state.register_name,
-            register=state.register,
-            situation_strength=state.situation_strength,
-            quiet_hours=state.quiet_hours,
-            persona_intensity=state.persona_intensity,
-            active_triggers=state.active_triggers,
-            active_layer=state.active_layer,
-            layer_modifiers=state.layer_modifiers,
-            session_carryover=state.session_carryover,
-            shared_norms=state.shared_norms,
-            user_message=turn.user_message,
-        )
 
     def _select_turn_plan_state(
         self,
         *,
         turn: _TurnPlanningContext,
         register_name: str,
-        scenario: str,
-        task_category: str,
         session_state: Any | None,
         shared_norms: list[dict[str, Any]] | None,
     ) -> _TurnPlanState:
         register = turn.config.registers.get(register_name) or Register()
-        active_layer, layer_modifiers = self._select_layer(
+        closeness_stage, closeness_guidance = self._select_closeness(
             config=turn.config,
             relationship=turn.relationship,
             milestones=turn.milestones,
@@ -413,22 +417,30 @@ class PersonaTurnPlanner:
             register=register_name,
         )
         normalized_norms = self._normalize_shared_norms(shared_norms)
-        active_triggers = self._select_turn_triggers(
-            turn=turn,
+        active_shifts, shift_clamps = self._select_situational_shifts(
+            config=turn.config,
+            user_message=turn.user_message,
             register=register_name,
-            scenario=scenario,
-            task_category=task_category,
+            tools=turn.tools,
         )
-        quiet_hours = self._select_turn_quiet_hours(
-            turn=turn,
+        quiet_hours = _built_in_quiet_hours(register=register_name, tools=turn.tools)
+        if _SERIOUS_REQUEST.search(turn.user_message):
+            quiet_hours.append(
+                _quiet_hour_record(
+                    "user_requested_seriousness",
+                    {"persona_intensity_max": 1, "jokes": "none"},
+                )
+            )
+        quiet_hours.extend(shift_clamps)
+        persona_intensity = self._persona_intensity(
             register=register_name,
-            scenario=scenario,
-            task_category=task_category,
-        )
-        persona_intensity, situation_strength = self._select_turn_strengths(
-            register=register_name,
-            active_triggers=active_triggers,
+            active_shifts=active_shifts,
             quiet_hours=quiet_hours,
+        )
+        situation_strength = (
+            "crisis"
+            if register_name == "crisis"
+            else ("strong" if active_shifts else "ordinary")
         )
         return _TurnPlanState(
             register_name=register_name,
@@ -436,118 +448,36 @@ class PersonaTurnPlanner:
             situation_strength=situation_strength,
             quiet_hours=quiet_hours,
             persona_intensity=persona_intensity,
-            active_triggers=active_triggers,
-            active_layer=active_layer,
-            layer_modifiers=layer_modifiers,
+            active_shifts=active_shifts,
+            closeness_stage=closeness_stage,
+            closeness_guidance=closeness_guidance,
             session_carryover=session_carryover,
             shared_norms=normalized_norms,
         )
 
-    def _select_turn_strengths(
-        self,
-        *,
-        register: str,
-        active_triggers: list[ActivePersonaTrigger],
-        quiet_hours: list[dict[str, Any]],
-    ) -> tuple[int, str]:
-        persona_intensity = self._persona_intensity(
-            register=register,
-            active_triggers=active_triggers,
-            quiet_hours=quiet_hours,
-        )
-        situation_strength = self._resolve_situation_strength(
-            register=register,
-            active_triggers=active_triggers,
-        )
-        return persona_intensity, situation_strength
-
-    def _select_turn_triggers(
-        self,
-        *,
-        turn: _TurnPlanningContext,
-        register: str,
-        scenario: str,
-        task_category: str,
-    ) -> list[ActivePersonaTrigger]:
-        return self._select_active_triggers_for_turn(
-            config=turn.config,
-            user_message=turn.user_message,
-            register=register,
-            scenario=scenario,
-            task_category=task_category,
-            tools=turn.tools,
-        )
-
-    def _select_turn_quiet_hours(
-        self,
-        *,
-        turn: _TurnPlanningContext,
-        register: str,
-        scenario: str,
-        task_category: str,
-    ) -> list[dict[str, Any]]:
-        return self._select_quiet_hours(
-            config=turn.config,
-            user_message=turn.user_message,
-            register=register,
-            scenario=scenario,
-            task_category=task_category,
-            tools=turn.tools,
-        )
-
-    def _select_active_triggers_for_turn(
-        self,
-        *,
-        config: PersonalityConfig,
-        user_message: str,
-        register: str,
-        scenario: str,
-        task_category: str,
-        tools: list[str],
-    ) -> list[ActivePersonaTrigger]:
-        return self._select_triggers(
-            config=config,
-            user_message=user_message,
-            register=register,
-            scenario=scenario,
-            task_category=task_category,
-            tools=tools,
-        )
-
     def _build_turn_plan(
         self,
-        *,
-        config: PersonalityConfig,
-        register_name: str,
-        register: Register,
-        situation_strength: str,
-        quiet_hours: list[dict[str, Any]],
-        persona_intensity: int,
-        active_triggers: list[ActivePersonaTrigger],
-        active_layer: str | None,
-        layer_modifiers: dict[str, Any],
-        session_carryover: dict[str, Any] | None,
-        shared_norms: list[dict[str, str]],
-        user_message: str,
+        turn: _TurnPlanningContext,
+        state: _TurnPlanState,
     ) -> PersonaTurnPlan:
         register_names, register_is_hard_clamp = self._select_register_candidates(
-            config=config,
-            user_message=user_message,
-            fallback_register=register_name,
+            config=turn.config,
+            user_message=turn.user_message,
+            fallback_register=state.register_name,
         )
-        effective_carryover = None if register_is_hard_clamp else session_carryover
+        effective_carryover = None if register_is_hard_clamp else state.session_carryover
         return PersonaTurnPlan(
-            persona_name=config.name,
-            identity_core=asdict(config.identity_core),
-            idiolect=asdict(config.idiolect),
-            register=register_name,
-            register_description=register.description,
-            register_behavior=register.behavior,
+            persona_name=turn.config.name,
+            identity_core=asdict(turn.config.identity_core),
+            idiolect=asdict(turn.config.idiolect),
+            register=state.register_name,
+            register_description=state.register.description,
+            register_behavior=state.register.behavior,
             register_candidates=[
                 PersonaRegisterCandidate(
                     register=name,
-                    description=(config.registers.get(name) or Register()).description,
-                    behavior=(config.registers.get(name) or Register()).behavior,
+                    description=(turn.config.registers.get(name) or Register()).description,
+                    behavior=(turn.config.registers.get(name) or Register()).behavior,
                     reason=(
                         "required safety or explicit seriousness clamp"
                         if register_is_hard_clamp
@@ -557,16 +487,19 @@ class PersonaTurnPlanner:
                 for name in register_names
             ],
             register_is_hard_clamp=register_is_hard_clamp,
-            situation_strength=situation_strength,
-            quiet_hours=quiet_hours,
-            persona_intensity=persona_intensity,
-            active_triggers=active_triggers,
-            active_layer=active_layer,
-            layer_modifiers=layer_modifiers,
+            situation_strength=state.situation_strength,
+            quiet_hours=state.quiet_hours,
+            persona_intensity=state.persona_intensity,
+            active_shifts=state.active_shifts,
+            closeness_stage=state.closeness_stage,
+            closeness_guidance=state.closeness_guidance,
             session_carryover=effective_carryover,
-            shared_norms=shared_norms,
-            baseline_examples=self._extract_baseline_examples(config),
-            selected_examples=self._select_examples(register=register, user_message=user_message),
+            shared_norms=state.shared_norms,
+            baseline_examples=self._extract_baseline_examples(turn.config),
+            selected_examples=self._select_examples(
+                register=state.register,
+                user_message=turn.user_message,
+            ),
         )
 
     @staticmethod
@@ -575,12 +508,7 @@ class PersonaTurnPlanner:
         *,
         limit: int = 7,
     ) -> list[str]:
-        """Return stable voice-anchor examples from the persona's everyday chat register.
-
-        These examples are independent of the current user turn so they can live
-        above the system prompt cache boundary and keep the persona's voice
-        anchored even on unseen topics.
-        """
+        """Return stable voice-anchor examples from the persona's everyday chat register."""
         if limit <= 0:
             return []
         chat_register = config.registers.get("chat") or config.registers.get("casual")
@@ -603,8 +531,6 @@ class PersonaTurnPlanner:
         user_message: str,
         fallback_register: str,
     ) -> tuple[list[str], bool]:
-        """Retrieve a bounded candidate set without pre-classifying the turn."""
-
         if self._contains_any(user_message, _CRISIS_TERMS):
             return [fallback_register], True
         if _SERIOUS_REQUEST.search(user_message):
@@ -638,16 +564,6 @@ class PersonaTurnPlanner:
             selected.append(next(iter(config.registers), candidates[0]))
         return selected
 
-    @staticmethod
-    def _resolve_situation_strength(
-        *,
-        register: str,
-        active_triggers: list["ActivePersonaTrigger"],
-    ) -> str:
-        if register == "crisis":
-            return "crisis"
-        return "strong" if active_triggers else "ordinary"
-
     def _select_register(
         self,
         *,
@@ -677,56 +593,91 @@ class PersonaTurnPlanner:
             return self._first_available(config, ("analysis", "task", "chat", "casual"))
         return self._first_available(config, ("casual", "chat", "task", "analysis"))
 
-    def _select_triggers(
+    def _select_situational_shifts(
         self,
         *,
         config: PersonalityConfig,
         user_message: str,
         register: str,
-        scenario: str,
-        task_category: str,
         tools: list[str],
-    ) -> list[ActivePersonaTrigger]:
-        return self._select_keyword_triggers(
-            config=config,
-            user_message=user_message,
-            register=register,
-            scenario=scenario,
-            task_category=task_category,
-            tools=tools,
-        )
-
-    def _select_keyword_triggers(
-        self,
-        *,
-        config: PersonalityConfig,
-        user_message: str,
-        register: str,
-        scenario: str,
-        task_category: str,
-        tools: list[str],
-    ) -> list[ActivePersonaTrigger]:
-        selected = []
-        for trigger in config.signature_triggers:
-            trigger_id = str(trigger.trigger_id or "").strip()
-            if not trigger_id:
+    ) -> tuple[list[ActiveSituationalShift], list[dict[str, Any]]]:
+        active_shifts: list[ActiveSituationalShift] = []
+        shift_clamps: list[dict[str, Any]] = []
+        for item in config.situational_shifts:
+            when = str(item.when or "").strip()
+            shift_text = str(item.shift or "").strip()
+            if not when and not shift_text:
                 continue
-            if self._should_suppress_trigger_for_execution(trigger_id=trigger_id, tools=tools):
-                continue
-            reason = self._trigger_reason(
-                trigger_id=trigger_id,
-                activates_when=trigger.activates_when,
+            reason = self._shift_match_reason(
+                item=item,
                 user_message=user_message,
                 register=register,
-                scenario=scenario,
-                task_category=task_category,
             )
             if not reason:
                 continue
-            selected.append(_active_trigger(trigger_id, trigger, reason=reason))
-            if len(selected) >= 2:
-                break
-        return selected
+            if item.serious_clamp:
+                is_hard_crisis = register == "crisis" and self._contains_any(when, _SHIFT_CRISIS_HINTS)
+                shift_clamps.append(
+                    _quiet_hour_record(
+                        when or "serious_clamp",
+                        {"persona_intensity_max": 0 if is_hard_crisis else 1},
+                        conditional=not is_hard_crisis,
+                        shift=shift_text,
+                    )
+                )
+                continue
+            if tools and not self._shift_allowed_during_tools(when):
+                continue
+            if len(active_shifts) < 2:
+                active_shifts.append(
+                    ActiveSituationalShift(
+                        when=when,
+                        shift=shift_text,
+                        serious_clamp=False,
+                        reason=reason,
+                    )
+                )
+        return active_shifts, shift_clamps
+
+    def _shift_match_reason(
+        self,
+        *,
+        item: SituationalShift,
+        user_message: str,
+        register: str,
+    ) -> str:
+        when = str(item.when or "").strip()
+        if not when:
+            return ""
+        if self._contains_any(when, _SHIFT_CRISIS_HINTS) and self._contains_any(
+            user_message, _CRISIS_TERMS
+        ):
+            return "crisis signal in user turn"
+        if self._contains_any(when, _SHIFT_PLAY_HINTS) and self._contains_any(
+            user_message, _PLAY_TERMS
+        ):
+            return "playful or absurdity signal in user turn"
+        if self._contains_any(when, _SHIFT_EMOTIONAL_HINTS) and self._contains_any(
+            user_message, _EMOTIONAL_TERMS
+        ):
+            return "user emotional state is salient"
+        if self._contains_any(when, _SHIFT_DOMAIN_HINTS) and (
+            register in {"analysis", "task"} or self._contains_any(user_message, _DOMAIN_TERMS)
+        ):
+            return "domain or technical analysis signal"
+        if self._contains_any(when, _SHIFT_VALUE_HINTS) and self._contains_any(
+            user_message, _VALUE_TERMS
+        ):
+            return "user asks for judgment or stance"
+        if self._condition_overlap(user_message, when):
+            return "persona shift condition overlaps the user turn"
+        return ""
+
+    @classmethod
+    def _shift_allowed_during_tools(cls, when: str) -> bool:
+        return cls._contains_any(when, _SHIFT_CRISIS_HINTS) or cls._contains_any(
+            when, _SHIFT_EMOTIONAL_HINTS
+        )
 
     @staticmethod
     def _select_examples(*, register: Register, user_message: str, limit: int = 2) -> list[str]:
@@ -749,110 +700,21 @@ class PersonaTurnPlanner:
                 if not overlap:
                     continue
                 score = 2 * overlap / (len(message_terms) + len(cue_terms))
-            # shortcut: lexical similarity omits some paraphrases; add semantic ranking only if needed.
             if score >= 0.5:
                 scored.append((-score, index, example))
         scored.sort()
         return [example for _, _, example in scored[:limit]]
 
     @staticmethod
-    def _should_suppress_trigger_for_execution(*, trigger_id: str, tools: list[str]) -> bool:
-        if not tools:
-            return False
-        normalized_id = trigger_id.lower()
-        always_allowed = {
-            "crisis",
-            "emotional",
-            "emotional_resonance",
-            "boundary_violation",
-            "safety",
-        }
-        return normalized_id not in always_allowed
-
-    def _trigger_reason(
-        self,
-        *,
-        trigger_id: str,
-        activates_when: str,
-        user_message: str,
-        register: str,
-        scenario: str,
-        task_category: str,
-    ) -> str:
-        normalized_id = trigger_id.lower()
-        if normalized_id == "crisis" and self._contains_any(user_message, _CRISIS_TERMS):
-            return "crisis signal in user turn"
-        if normalized_id in {"absurdity", "play"} and self._contains_any(user_message, _PLAY_TERMS):
-            return "playful or absurdity signal in user turn"
-        if normalized_id in {"domain_hotzone", "technical_interest"} and (
-            register in {"analysis", "task"} or self._contains_any(user_message, _DOMAIN_TERMS)
-        ):
-            return "domain or technical analysis signal"
-        if normalized_id in {"value_topic", "judgment"} and self._contains_any(
-            user_message, _VALUE_TERMS
-        ):
-            return "user asks for judgment or stance"
-        if normalized_id in {"emotional_resonance", "emotional"} and self._contains_any(
-            user_message, _EMOTIONAL_TERMS
-        ):
-            return "user emotional state is salient"
-        if self._condition_overlap(user_message, activates_when):
-            return "persona trigger condition overlaps the user turn"
-        _ = (scenario, task_category)
-        return ""
-
-    @staticmethod
-    def _trigger_intensity(levels: dict[str, str]) -> str:
-        return _trigger_intensity(levels)
-
-    def _select_quiet_hours(
-        self,
-        *,
-        config: PersonalityConfig,
-        user_message: str,
-        register: str,
-        scenario: str,
-        task_category: str,
-        tools: list[str],
-    ) -> list[dict[str, Any]]:
-        quiet_hours = _built_in_quiet_hours(register=register, tools=tools)
-        quiet_hours.extend(self._fallback_quiet_hours(config, user_message))
-        _ = (scenario, task_category)
-        return quiet_hours
-
-    def _fallback_quiet_hours(
-        self,
-        config: PersonalityConfig,
-        user_message: str,
-    ) -> list[dict[str, Any]]:
-        quiet_hours = []
-        if _SERIOUS_REQUEST.search(user_message):
-            quiet_hours.append(
-                {
-                    "condition": "user_requested_seriousness",
-                    "clamps": {
-                        "persona_intensity_max": 1,
-                        "jokes": "none",
-                    },
-                }
-            )
-        for quiet_hour in config.quiet_hours:
-            if self._condition_overlap(user_message, quiet_hour.condition):
-                quiet_hours.append(
-                    _quiet_hour_record(quiet_hour.condition, quiet_hour.clamps, conditional=True)
-                )
-        return quiet_hours
-
-    @staticmethod
     def _persona_intensity(
         *,
         register: str,
-        active_triggers: list[ActivePersonaTrigger],
+        active_shifts: list[ActiveSituationalShift],
         quiet_hours: list[dict[str, Any]],
     ) -> int:
         if register == "crisis":
             return 0
-        intensity = 2 if active_triggers else 1
+        intensity = 2 if active_shifts else 1
         for quiet_hour in quiet_hours:
             if quiet_hour.get("conditional"):
                 continue
@@ -863,68 +725,25 @@ class PersonaTurnPlanner:
         return max(0, min(3, intensity))
 
     @staticmethod
-    def _select_layer(
+    def _select_closeness(
         *,
         config: PersonalityConfig,
         relationship: dict[str, Any],
         milestones: list[dict[str, Any]],
-    ) -> tuple[str | None, dict[str, Any]]:
-        """Pick the deepest persona layer whose unlock conditions are all
-        currently satisfied.
-
-        Strictly re-evaluated every turn from the current relationship +
-        milestone snapshot, so a trust drop or a milestone breach naturally
-        regresses to a shallower layer instead of latching onto a
-        previously-unlocked one. The previous implementation iterated layers
-        in JSON declaration order and kept the last match, which made the
-        result depend on author-order (e.g. an AI-generated config that
-        emitted ``[revealed, crack, surface]`` would always pick ``surface``
-        even at high trust). Depth score makes the choice order-independent:
-        the strictest matching unlock gate wins.
-        """
-        trust = float(relationship.get("trust_level", 0.0) or 0.0)
-        interaction_count = int(
-            relationship.get("interaction_count", relationship.get("total_interactions", 0)) or 0
+    ) -> tuple[str, str]:
+        growth = config.closeness_growth
+        has_turning_point = bool((growth.turning_point or "").strip())
+        stage, _, _ = resolve_closeness_stage(
+            relationship,
+            milestones,
+            has_turning_point=has_turning_point,
         )
-        milestone_keys = {
-            str(item.get("key") or item.get("title") or item.get("id") or "").strip()
-            for item in milestones
-            if isinstance(item, dict)
-        }
-
-        best_score = -1.0
-        best_layer = None
-        for index, layer in enumerate(config.persona_layers):
-            condition = layer.unlock_condition or {}
-            trust_required = condition.get("trust_level_gte")
-            if trust_required is not None and trust < float(trust_required):
-                continue
-            interaction_required = condition.get("interaction_count_gte")
-            if interaction_required is not None and interaction_count < int(interaction_required):
-                continue
-            milestone_required = str(condition.get("milestone_required") or "").strip()
-            if milestone_required and milestone_required not in milestone_keys:
-                continue
-            # All gates pass. Score this layer by how exclusive its unlock is.
-            # Trust threshold dominates because it is the canonical depth
-            # signal in the persona runtime architecture; interaction count
-            # and milestone presence act as secondary tie-breakers. A layer
-            # with no unlock_condition (e.g. surface) scores 0 and acts as
-            # the safety baseline. JSON order is used only to break exact
-            # ties (later declaration wins, matching the legacy default).
-            depth_score = float(trust_required or 0.0)
-            depth_score += float(interaction_required or 0) / 1000.0
-            if milestone_required:
-                depth_score += 0.01
-            # Tie-breaker: later JSON index wins on exact equality.
-            depth_score += index * 1e-9
-            if depth_score > best_score:
-                best_score = depth_score
-                best_layer = layer
-
-        if best_layer is None:
-            return None, {}
-        return (best_layer.layer_id or None, dict(best_layer.modifiers))
+        if stage == "close":
+            guidance = (growth.close or growth.familiar or "").strip()
+            return stage, guidance
+        if stage == "familiar":
+            return stage, (growth.familiar or "").strip()
+        return "initial", ""
 
     @staticmethod
     def _normalize_session_carryover(
@@ -1021,7 +840,7 @@ def _tokenize_for_overlap(text: str) -> list[str]:
 
 
 __all__ = [
-    "ActivePersonaTrigger",
+    "ActiveSituationalShift",
     "PersonaRegisterCandidate",
     "PersonaTurnPlan",
     "PersonaTurnPlanner",

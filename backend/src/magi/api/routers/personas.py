@@ -520,7 +520,6 @@ async def get_persona_relationship(
     closeness_growth = getattr(record.config, "closeness_growth", None)
     has_turning_point = bool(
         (getattr(closeness_growth, "turning_point", "") or "").strip()
-        or getattr(record.config, "milestone_conditions", None)
     )
     stage, active_days, turning_point_reached = resolve_closeness_stage(
         rel_dict,

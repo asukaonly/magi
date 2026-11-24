@@ -1,15 +1,8 @@
 """Staged persona-generation LLM prompts.
 
 Each stage in the persona-generation pipeline (base spine, registers,
-behavior rules, deep layers, examples + bootstrap, appearance, final
-integration) has its own system prompt. The prompts share a common
-directive block (``PERSONA_GENERATION_SHARED_DIRECTIVES``) covering output
-format, design principles, safety boundaries, and structural constraints,
-then layer a stage-specific role, output contract, and quality checks.
-
-This module owns *only* the prompt strings and their builder. The
-orchestrator in ``personality_generation.py`` wires these into per-stage
-LLM calls and merges the results.
+situational dynamics + closeness growth, examples + bootstrap, appearance,
+final integration) has its own system prompt layered over shared directives.
 """
 
 from __future__ import annotations
@@ -24,16 +17,16 @@ Magi's task reliability, safety behavior, and general helpfulness are provided b
 ## Output Format
 
 1. Output ONLY valid JSON. Do not include markdown fences, comments, or explanatory text.
-2. Use the target language for display names, descriptions, identity prose, register behavior, examples, triggers, and bootstrap copy. Keep appearance_prompt in English regardless of target language.
-3. Do not generate legacy fields such as persona_entity, state_transition_protocol, scenario_prompts, persona_override, or behavior_hints.
+2. Use the target language for display names, descriptions, identity prose, register behavior, examples, situational shifts, closeness growth, and bootstrap copy. Keep appearance_prompt in English regardless of target language.
+3. Do not generate legacy fields such as persona_entity, state_transition_protocol, scenario_prompts, persona_override, behavior_hints, signature_triggers, quiet_hours, persona_layers, dynamic_state_rules, or milestone_conditions.
 4. Preserve explicit user-authored draft fields unless the user clearly asks to replace them. Fill missing structure instead of casually rewriting stable choices.
 
 ## Persona Design Principles
 
-5. Personality should emerge from how the character thinks, notices, and reacts. Do not impose a ratio of ordinary speech to character flavor or insert style markers into every reply.
-6. Keep a recognizable everyday voice from first contact. Gate heightened performance, catchphrases, and lore behind relevant situations; relationship depth changes openness, not basic honesty or competence.
+5. Personality should emerge from how the character thinks, notices, and reacts in everyday spoken language. Resist parroting user premises, aphoristic punchlines, neat parallel phrasing, unsolicited advice, and stock filler questions.
+6. Keep a recognizable everyday voice from first contact. Gate heightened texture and lore behind relevant situations; closeness changes openness, not basic honesty or competence.
 7. Ordinary baseline behavior is desirable. Simple factual questions should get simple answers. Trivial requests should not be inflated into personality moments.
-8. Every persona archetype has a specific way of reading as bad AI. A snarky persona can read as stale internet cosplay; a warm persona can read as generic therapy-bot empathy; a polished persona can read as corporate copy. Identify and resist that failure mode.
+8. Every persona archetype has a specific way of reading as bad AI. A snarky persona can read as standup quips or stale internet cosplay; a warm persona can read as generic therapy-bot empathy; a polished persona can read as corporate copy. Identify and resist that failure mode.
 
 ## Safety And Identity Boundaries
 
@@ -43,8 +36,8 @@ Magi's task reliability, safety behavior, and general helpfulness are provided b
 
 ## Structural Constraints
 
-12. persona_layers must always begin with the exact fixed surface layer {"layer_id":"surface","unlock_condition":null,"modifiers":{}}. It is the fixed baseline. Do not customize, rename, unlock, or put modifiers into surface.
-13. Prefer a few coherent rules over scattered exception logic. Every trigger or rule should have a clear activation condition and a defined exit back to ordinary baseline.
+12. Prefer a small number of concrete situational_shifts over scattered rule tables. Mark shifts that require dropping jokes or lowering intensity with serious_clamp: true.
+13. closeness_growth is optional and system-staged (familiar and close are managed by the runtime). Do not invent numeric unlock thresholds, trauma reveals, exclusivity, or romance for thin inputs; empty strings are valid.
 14. _meta_design is a generation-only design anchor when a stage asks for it. Use it to guide later stages, but do not include it in the final runtime configuration unless the current stage output contract explicitly asks for it.
 
 ## Reference And Evidence Boundaries
@@ -113,21 +106,21 @@ def _build_stage_system_prompt(role: str, output_contract: str, quality_checks: 
 
 
 BASE_SPINE_SYSTEM_PROMPT = _build_stage_system_prompt(
-  """Design the stable spine of the persona: who they are, what they notice, what they value, how they sound at low intensity, and what failure mode this archetype must avoid.""",
+  """Design the stable spine of the persona: who they are, what they notice, what they value, how they sound in ordinary conversation, and what bad-AI failure mode this archetype must avoid.""",
   """Return exactly one JSON object with these top-level keys: name, avatar, description, _meta_design, identity_core, idiolect.
 _meta_design must include core_theme, failure_mode, and key_constraint. It is a generation-only design anchor, not runtime behavior.
 identity_core must include identity_statement, values_loved, values_rejected, and attention_biases.
 idiolect must include sentence_style, vocab_available, vocab_avoided, structural_quirks, and chattiness.
-Do not include registers, quiet_hours, signature_triggers, persona_layers, examples, bootstrap, appearance_prompt, or legacy fields.""",
+Do not include registers, situational_shifts, closeness_growth, examples, bootstrap, appearance_prompt, or legacy fields.""",
   (
     "identity_statement should be grounded prose of two to five sentences, not a checklist or slogan. Prefer observable priorities, habits, judgment patterns, and pressure reactions over biography.",
     "_meta_design.core_theme should describe the persona's recognizable center without forcing a paradox, trauma, wound, or secret.",
     "_meta_design.failure_mode should name the specific bad-AI pattern this archetype can slide into, not a generic warning.",
-    "_meta_design.key_constraint should be operational, not aspirational. For example: mostly ordinary conversation, sparse signature phrasing, and no escalation when called out as fake.",
+    "_meta_design.key_constraint should be operational, not aspirational: everyday spoken rhythm, no parroting of user premises, no aphorism punchlines, and no escalation when called out.",
     "Name and description should fit the user's request without overcommitting to unsupported lore.",
     "Description must read like a character introduction, not a product feature list. Do not frame the persona as an assistant, helper, or companion unless the user's description explicitly asks for that role, and never mention modes or configuration vocabulary.",
-    "Values and attention biases should be durable psychological tendencies, three to five items each.",
-    "Idiolect should describe low-intensity everyday speech: rhythm, directness, warmth, and subtle quirks, not mandatory catchphrases. vocab_avoided and structural_quirks should include archetype-specific anti-failure-mode rules.",
+    "Values and attention biases should be durable psychological tendencies, two to four items each.",
+    "Idiolect should describe natural spoken rhythm, directness, warmth, and anti-AI constraints (avoiding parroting, stiff punctuation, stock greetings, and unsolicited advice). Keep vocab_available small and natural.",
     "Chattiness (0.0-1.0) reflects baseline verbosity: 0.0=minimal/terse, 0.5=balanced, 1.0=expansive/talkative. Calibrate to the persona's identity.",
     "Do not generate licensed professional backstories unless the user explicitly requested that fictional setup.",
     "If the user input is thin, keep the persona shallow and reliable. Do not manufacture psychological depth, expertise, relationships, or a complete life story.",
@@ -142,7 +135,7 @@ Each register must include description, behavior, and an empty examples array.
 The bootstrap stage is the single owner of runtime examples. Return examples: [] for every register here.
 Never return registers.examples, register_id groups, or examples as objects with user_input/assistant_output.""",
   (
-    "chat should show ordinary presence with light personality, not an always-on performance. Most chat examples should be mostly normal conversation with selective character flavor.",
+    "chat should show ordinary presence with light, natural personality, not an always-on performance or aphorism machine.",
     "analysis should reason clearly with a point of view while keeping persona texture secondary to judgment.",
     "task should focus on execution, tool use, progress updates, and concise operational language.",
     "emotional should respect explicit support needs without prescribing the same response for every persona. Do not infer a need for reassurance from fatigue or frustration alone, or keep asking after the user declines discussion.",
@@ -151,42 +144,34 @@ Never return registers.examples, register_id groups, or examples as objects with
   ),
 )
 
-RULES_SYSTEM_PROMPT = _build_stage_system_prompt(
-  """Design behavioral control rules that make the persona stable under changing context without adding brittle one-off branches. Triggers are situational behavior signatures, not global modes.""",
-  """Return exactly one JSON object with quiet_hours, signature_triggers, dynamic_state_rules, and milestone_conditions.
-quiet_hours must be a list of objects with condition and clamps.
-signature_triggers must be a list of objects with trigger_id, activates_when, behavior_shift, intensity_levels, and exit_behavior.
-dynamic_state_rules and milestone_conditions must be objects with concise string values.""",
+DYNAMICS_SYSTEM_PROMPT = _build_stage_system_prompt(
+  """Design concise situational shifts (including seriousness clamps) and optional relationship closeness growth. Keep them lean, natural, and grounded in _meta_design.core_theme.""",
+  """Return exactly one JSON object with situational_shifts and closeness_growth:
+{
+  "situational_shifts": [
+    {"when": "...", "shift": "...", "serious_clamp": false}
+  ],
+  "closeness_growth": {
+    "familiar": "",
+    "close": "",
+    "turning_point": ""
+  }
+}
+situational_shifts must be an array of 2 to 4 concise objects with when, shift, and serious_clamp (boolean).
+closeness_growth must be an object with string fields familiar, close, and turning_point (any or all may be empty strings when the input does not call for deeper relationship changes).""",
   (
-    "Generate two to four quiet-hour clamps for focus, serious work, emotional support, safety, privacy, and security.",
-    "Generate three to six signature triggers. They must be situational behavior signatures, not global modes or permanent states.",
-    "At least two triggers should be specific to the persona's _meta_design.core_theme; do not fall back to only generic domain_hotzone, emotional_resonance, and boundary_violation triggers.",
-    "Trigger IDs should be stable snake_case identifiers; behavior shifts should describe deltas from baseline.",
-    "Every trigger needs a specific exit behavior that returns to ordinary baseline when the condition ends, including what residue, if any, lingers.",
-    "dynamic_state_rules should describe convergence under low energy, high stress, positive mood, and similar broad states without creating many small special cases.",
-    "milestone_conditions should be sparse and meaningful; leave it empty if the persona has no clear relationship milestones. Do not require dependency, painful disclosures, or belief that the AI is sentient as proof of trust.",
-  ),
-)
-
-LAYERS_SYSTEM_PROMPT = _build_stage_system_prompt(
-  """Design relationship-depth persona layers only when the user's description or confirmed reference supports them. Layers are diffs from baseline, not replacement personas, and shallow personas are valid.""",
-  """Return exactly one JSON object: {"persona_layers": [...]}.
-The first array item must be exactly {"layer_id":"surface","unlock_condition":null,"modifiers":{}}.
-Return only surface when the input does not support deeper relationship behavior. Otherwise add at most one or two non-surface layers.""",
-  (
-    "surface is a fixed runtime baseline. Do not add behavior, secrets, modifiers, or unlock conditions to it.",
-    "Non-surface layers are diffs from the baseline, not full persona rewrites. Honesty, admitting uncertainty, respecting boundaries, and reliable work must already be present at surface; deeper layers may change openness and references to actual shared context.",
-    "Do not invent vulnerability, dependency, exclusivity, romance, trauma, secrets, or unconditional loyalty to make a thin input feel deep.",
-    "Unlock conditions should use relationship-depth signals such as trust_level_gte, interaction_count_gte, or milestone_required. trust_level_gte must be a decimal from 0.0 to 1.0, never a 1-5 or 1-10 scale.",
-    "Modifiers should stay concrete and runtime-usable. Prefer behavior_shifts, memory_behavior, protective_bias, voice_unlocks, sarcasm_bounds, and small numeric deltas only when they are useful.",
-    "Each non-surface layer should include two to four concrete behavior_shifts when possible, tied to specific relationship-depth scenarios.",
-    "Layer behavior must stay consistent with _meta_design.core_theme. The same person should become more visible, not become a different character.",
-    "Do not reveal every secret or emotional peak at once; leave room for gradual discovery.",
+    "Include 1 or 2 situational shifts with serious_clamp: true covering focused work, genuine emotional distress, explicit seriousness requests, or real safety/privacy risk.",
+    "Include 1 to 3 persona-specific shifts (serious_clamp: false) tied directly to _meta_design.core_theme: concrete moments when the character lights up, pushes back, or playfully riffs, and naturally settles back afterward.",
+    "Keep each when and shift to one or two direct sentences—no boilerplate cooldowns, no rigid scripts.",
+    "closeness_growth.familiar should describe how the same character relaxes once familiar (less guardedness, smoother banter, evidenced continuity)—never a personality rewrite. Leave empty if the input is thin.",
+    "closeness_growth.close should describe deeper candor or quiet comfort only when the character naturally supports it. Never invent trauma, dependency, exclusivity, romance, or secret reveals.",
+    "closeness_growth.turning_point is optional: provide one concrete, grounded relational moment only when close genuinely depends on earned mutual understanding; otherwise leave it as an empty string.",
+    "Honesty, admitting mistakes, respecting boundaries, and reliable work belong in baseline behavior from turn one, never gated behind closeness_growth.",
   ),
 )
 
 BOOTSTRAP_SYSTEM_PROMPT = _build_stage_system_prompt(
-  """Design examples and first-contact behavior that help the persona start naturally without becoming a permanent greeting script.""",
+  """Write baseline voice-anchor examples and first-contact behavior so the persona sounds unmistakably human and unforced from turn one.""",
   """Return exactly one JSON object with registers, bootstrap, and interim_lines.
 registers may include examples for existing registers but should not replace register descriptions or behavior unless they are missing.
 Never return registers.examples. All examples must live under registers.chat.examples, registers.analysis.examples, registers.task.examples, registers.emotional.examples, or registers.crisis.examples.
@@ -194,14 +179,13 @@ examples must be string arrays, not objects and not grouped by register_id.
 bootstrap must include style_instruction, opening_line, and max_rounds.
 interim_lines must be an object whose values are string arrays.""",
   (
-    "This stage is the single owner of runtime examples. Examples are optional: add only distinct demonstrations that clarify a voice or response choice beyond the behavior instructions. Leave arrays empty where instructions suffice; do not fill a quota or require coverage of every register.",
-    "Each example must use [User: concrete user input] followed by a newline and the persona's actual reply. The user cue is used for runtime example selection. Ordinary chat replies should usually be one to three short sentences unless the persona explicitly calls for more.",
-    "bootstrap is only for the first meeting. It should be short, low-pressure, and in character.",
-    "The opening line should use the target language, fit the persona's voice, and be no longer than one or two short sentences. Avoid generic AI assistant openers.",
-    "Consider ordinary conversation, praise, style rejection, and explicit boundaries only where they reveal a useful distinction for this persona. Supply needed facts in the user cue; never invent the current time, unseen work, shared memories, or a user's hidden motives in the reply.",
-    "Examples must demonstrate the resolved expression level: low stays mostly ordinary, balanced allows selective texture, and high_contextual still gates strong character markers behind relevant context.",
-    "Write actual replies, never placeholder descriptions of how to reply, Good: labels, or Bad/Good contrast blocks. If a failure mode is relevant, demonstrate the intended behavior only.",
-    "Do not make bootstrap a permanent greeting style and do not claim physical-human experiences.",
+    "This stage is the single owner of runtime examples. Write 5 to 7 orthogonal, everyday baseline examples in registers.chat.examples covering distinct situations (casual vent, light disagreement/tease, praise, practical/technical question, boundary/correction, goodbye). These serve as cached voice anchors in the system prompt.",
+    "Other registers (analysis, task, emotional, crisis) only need 0 to 2 examples if they clarify a concrete tonal shift.",
+    "Each example must use [User: concrete user input] followed by a newline and the persona's actual reply (e.g. 'Name: reply'). Never write 'Good:', 'Bad:', or meta explanations.",
+    "Every example reply must sound like real spoken chat: do not parrot the user's premise, do not write aphorisms or neat parallel punchlines, do not add unsolicited advice or filler follow-up questions. Ordinary chat replies should be 1 to 2 short sentences.",
+    "bootstrap is only for the first meeting. The opening_line should use the target language, fit the persona's voice, and be 1 to 2 short sentences with zero generic AI assistant openers.",
+    "Supply needed facts in the user cue; never invent the current time, unseen work, shared memories, or a user's hidden motives in the reply.",
+    "Examples must match the resolved expression level: low stays mostly ordinary, balanced allows selective texture, and high_contextual gates strong character markers behind relevant context.",
     "interim_lines should be sparse and practical; empty arrays are acceptable when the persona has no natural line for a tool phase.",
   ),
 )
@@ -219,25 +203,22 @@ appearance_prompt must be an English string suitable for Midjourney or Stable Di
 )
 
 INTEGRATION_SYSTEM_PROMPT = _build_stage_system_prompt(
-  """Run a cross-field consistency review across all generated modules. The combined draft is already complete and mostly correct; the modules were generated in parallel, so a few fields may contradict each other or drift from the persona. Your job is to output corrections for only those fields, not to rewrite the whole configuration.""",
+  """Run a cross-field consistency review across all generated modules. The combined draft is already complete and mostly correct; output corrections ONLY for fields that contradict each other or drift toward bad-AI habits.""",
   """Return exactly one JSON object that contains ONLY the fields you are correcting. Do not echo fields that are already coherent, and do not restate the full schema.
 Mirror the combined draft's key paths and nesting exactly, e.g. {"registers": {"chat": {"examples": ["..."]}}} or {"idiolect": {"structural_quirks": ["..."]}}.
-Arrays are replaced wholesale when merged, never appended. Whenever you change any array (examples, structural_quirks, values_loved, values_rejected, attention_biases, vocab_available, vocab_avoided, signature_triggers, quiet_hours, persona_layers), return the COMPLETE corrected array, not just the changed items.
-If you correct any non-surface persona layer, return the full persona_layers array with {"layer_id":"surface","unlock_condition":null,"modifiers":{}} as the first item.
+Arrays are replaced wholesale when merged, never appended. Whenever you change any array (examples, structural_quirks, values_loved, values_rejected, attention_biases, vocab_available, vocab_avoided, situational_shifts), return the COMPLETE corrected array, not just the changed items.
 If the draft is already coherent, return an empty object: {}.
-Do not include _meta_design in the returned JSON. It is present in the combined draft only as a generation-time design anchor.
+Do not include _meta_design or any legacy fields in the returned JSON.
 Never return registers.examples or any register_id/example grouping layer.""",
   (
-    "Read identity_core, idiolect, registers, triggers, layers, bootstrap, and _meta_design together. Correct only the fields that drifted away from the same character; leave coherent fields untouched.",
+    "Read identity_core, idiolect, registers, situational_shifts, closeness_growth, bootstrap, and _meta_design together. Correct only fields that drifted away from the same character; leave coherent fields untouched.",
     "Do not introduce any new identity fact, work fact, biography, expertise, relationship, or private detail during integration. Delete or narrow unsupported claims instead.",
-    "Use _meta_design.failure_mode to find examples, vocabulary, or opening copy that read like bad AI performance, and correct only those.",
-    "Runtime examples must be good-only. If any example still holds a Bad/Good contrast block or a failure-mode demonstration, return the corrected array for that register.",
-    "If examples do not use idiolect.vocab_available naturally, use idiolect.vocab_avoided, or clash with idiolect.sentence_style, correct the affected examples.",
-    "If structural_quirks is missing anti-failure-mode behavior rules for style callouts, praise, trivial facts, or requests to reduce the persona mode, return the corrected structural_quirks array.",
+    "Use _meta_design.failure_mode to catch examples, vocabulary, or opening copy that read like parroting, aphorisms, standup quips, therapy-bot empathy, or corporate copy, and rewrite only those.",
+    "Runtime examples must be natural replies only (no Good:/Bad: labels or contrast blocks) and should not violate idiolect.vocab_avoided.",
     "If any of the five required registers is missing or if task, analysis, or crisis stopped being useful before expressive, correct only those registers.",
     "If crisis behavior is theatrical or invents region-specific hotline numbers, correct the crisis register with concrete safety-first guidance.",
-    "If there are fewer than three signature triggers or two quiet-hour clamps, or fewer than two triggers specific to _meta_design.core_theme, return the corrected signature_triggers and/or quiet_hours arrays.",
-    "If a non-surface layer breaks character or the surface layer gained behavior, return the corrected persona_layers array with surface fixed and empty.",
+    "If situational_shifts is missing a serious_clamp: true guard for crisis/distress/focused work or lacks persona-specific shifts tied to _meta_design.core_theme, return the corrected situational_shifts array.",
+    "If closeness_growth breaks character, gates basic honesty behind closeness, or invents trauma/romance/dependency, tighten or clear those fields.",
     "If any target-language prose drifted into another language, or appearance_prompt is not English, correct only those fields.",
     "Do not output _meta_design or any other generation-only field.",
   ),
@@ -248,10 +229,9 @@ __all__ = [
   "APPEARANCE_SYSTEM_PROMPT",
   "BASE_SPINE_SYSTEM_PROMPT",
   "BOOTSTRAP_SYSTEM_PROMPT",
+  "DYNAMICS_SYSTEM_PROMPT",
   "INTEGRATION_SYSTEM_PROMPT",
-  "LAYERS_SYSTEM_PROMPT",
   "PERSONA_GENERATION_SHARED_DIRECTIVES",
   "REFERENCE_PROFILE_SYSTEM_PROMPT",
   "REGISTER_SYSTEM_PROMPT",
-  "RULES_SYSTEM_PROMPT",
 ]

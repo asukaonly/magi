@@ -354,10 +354,8 @@
         "idiolect_vocab_avoided": "Avoided Vocabulary",
         "idiolect_structural_quirks": "Structural Quirks",
         "registers": "Registers",
-        "quiet_hours": "Quiet Hours",
-        "signature_triggers": "Signature Triggers",
-        "persona_layers": "Persona Layers",
-        "dynamic_state_rules": "Dynamic State Rules",
+        "situational_shifts": "Situational Shifts",
+        "closeness_growth": "Closeness Growth",
         "appearance_prompt": "Appearance Prompt"
       }
     }

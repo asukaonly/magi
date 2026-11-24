@@ -48,6 +48,16 @@ _CARRYOVER_TAG_LABELS_EN: dict[str, str] = {
 }
 
 
+_CLOSENESS_STAGE_LABELS_ZH: dict[str, str] = {
+    "familiar": "熟络",
+    "close": "交心",
+}
+_CLOSENESS_STAGE_LABELS_EN: dict[str, str] = {
+    "familiar": "Familiar",
+    "close": "Close",
+}
+
+
 def is_cjk_persona_plan(plan: PersonaTurnPlan | None) -> bool:
     """Return True when the persona's static definition is authored in CJK.
 
@@ -318,37 +328,44 @@ class PromptContextRenderer:
                 )
             for quiet_hour in quiet_hours:
                 condition = str(quiet_hour.get("condition") or "active").strip()
+                shift_text = str(quiet_hour.get("shift") or "").strip()
                 clamps = quiet_hour.get("clamps") or {}
-                clamp_text = (
-                    ", ".join(f"{k}={v}" for k, v in clamps.items())
-                    if isinstance(clamps, dict) and clamps
-                    else ""
-                )
-                suffix = f" ({clamp_text})" if clamp_text else ""
-                lines.append(f"- {condition}{suffix}" if cjk else f"* {condition}{suffix}")
+                if shift_text:
+                    lines.append(
+                        f"- {condition}：{shift_text}"
+                        if cjk
+                        else f"* {condition}: {shift_text}"
+                    )
+                else:
+                    clamp_text = (
+                        ", ".join(f"{k}={v}" for k, v in clamps.items())
+                        if isinstance(clamps, dict) and clamps
+                        else ""
+                    )
+                    suffix = f" ({clamp_text})" if clamp_text else ""
+                    lines.append(f"- {condition}{suffix}" if cjk else f"* {condition}{suffix}")
 
-        if plan.active_triggers:
+        if plan.active_shifts:
             lines.append("")
-            lines.append("## 情境触发参考" if cjk else "## Persona Trigger Candidates")
-            for trigger in plan.active_triggers:
-                lines.append(
-                    f"- {trigger.trigger_id}：{trigger.behavior_shift}"
-                    if cjk
-                    else f"* {trigger.trigger_id} ({trigger.intensity}): {trigger.behavior_shift}"
-                )
+            lines.append("## 情境变化参考" if cjk else "## Situational Shifts")
+            for shift in plan.active_shifts:
+                detail = str(shift.shift or shift.when or "").strip()
+                if detail:
+                    lines.append(f"- {detail}" if cjk else f"* {detail}")
 
-        if plan.layer_modifiers:
+        if plan.closeness_guidance:
             lines.append("")
+            stage_label = (
+                _CLOSENESS_STAGE_LABELS_ZH.get(plan.closeness_stage, plan.closeness_stage)
+                if cjk
+                else _CLOSENESS_STAGE_LABELS_EN.get(plan.closeness_stage, plan.closeness_stage)
+            )
             lines.append(
-                f"## 关系深度（{plan.active_layer}）"
-                if cjk and plan.active_layer
-                else ("## 关系深度" if cjk else "## Relationship Layer Modifiers")
+                f"## 关系阶段（{stage_label}）"
+                if cjk
+                else f"## Relationship Stage ({stage_label})"
             )
-            if not cjk and plan.active_layer:
-                lines.append(f"* Active Layer: {plan.active_layer}")
-            lines.extend(
-                self._render_nested_mapping(plan.layer_modifiers, indent="- " if cjk else "* ")
-            )
+            lines.append(f"- {plan.closeness_guidance}" if cjk else f"* {plan.closeness_guidance}")
 
         if plan.session_carryover:
             state_tag = str(plan.session_carryover.get("state_tag") or "").strip().lower()

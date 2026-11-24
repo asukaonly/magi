@@ -120,9 +120,9 @@ def _stringify_runtime_example(value: Any) -> str:
     )
     if assistant_text:
         return (
-            f"[User: {user_text}]\nGood: {assistant_text}"
+            f"[User: {user_text}]\n{assistant_text}"
             if user_text
-            else f"Good: {assistant_text}"
+            else assistant_text
         )
     return _string_field(value.get("text") or value.get("example"))
 

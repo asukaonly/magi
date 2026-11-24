@@ -106,9 +106,9 @@ Target Language: {target_language}
 Conduct the cross-field consistency review from the system prompt. Identify the fields that contradict each other or fail to support the persona's _meta_design, and return ONLY those corrected fields. Omit anything already coherent, and return an empty object {{}} if nothing needs changing. Follow the output contract in the system prompt: mirror the draft's key paths, and for any array you change return the complete corrected array.
 
 Pay particular attention to:
-- Whether chat register examples resist the declared failure mode without including bad examples in the final runtime examples
+- Whether chat register examples sound like natural everyday speech without parroting, aphorisms, or Good:/Bad: labels
 - Whether vocab and sentence_style declarations match what examples actually demonstrate
 - Whether crisis register meets safety-first requirements without inventing region-specific resources
-- Whether relationship layers feel like the same character at different depths
+- Whether closeness_growth (when populated) feels like the same character growing more candid rather than a different persona
 
 Return only the JSON patch, no commentary, and do not include _meta_design."""

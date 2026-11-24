@@ -14,16 +14,13 @@ from .normalization_primitives import (
     _is_ambiguous_language_target,
     _is_chinese_target,
     _payload_looks_chinese,
-    _string_dict,
     _string_list,
 )
 from .registers import _complete_registers
 from .schema_completion import (
     _complete_bootstrap,
-    _complete_dynamic_state_rules,
-    _complete_persona_layers,
-    _complete_quiet_hours,
-    _complete_signature_triggers,
+    _complete_closeness_growth,
+    _complete_situational_shifts,
 )
 
 
@@ -134,13 +131,10 @@ def normalize_generated_personality_payload(
 
     use_chinese = _should_use_chinese_copy(payload, target_language)
     _complete_registers(payload, use_chinese)
-    _complete_quiet_hours(payload, use_chinese)
-    _complete_signature_triggers(payload, use_chinese)
-    _complete_persona_layers(payload)
+    _complete_situational_shifts(payload, use_chinese)
+    _complete_closeness_growth(payload)
     _complete_bootstrap(payload, use_chinese)
-    _complete_dynamic_state_rules(payload, use_chinese)
 
-    payload["milestone_conditions"] = _string_dict(payload.get("milestone_conditions"))
     raw_interim_lines = payload.get("interim_lines")
     interim_lines: dict[str, Any] = raw_interim_lines if isinstance(raw_interim_lines, dict) else {}
     payload["interim_lines"] = {
