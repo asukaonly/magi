@@ -6109,6 +6109,7 @@
       "turningPointReached": "Turning point reached",
       "deleteNorm": "Remove norm: {{content}}",
       "deleteFailed": "Could not remove norm. Please retry.",
+      "viewEvidence": "View source",
       "stages": {
         "initial": "Initial",
         "familiar": "Familiar",

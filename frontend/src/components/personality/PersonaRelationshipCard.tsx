@@ -100,6 +100,16 @@ export function PersonaRelationshipCard({ personaId }: PersonaRelationshipCardPr
                     </span>
                     <span className="text-sm leading-6 text-foreground">{norm.content}</span>
                   </div>
+                  {norm.evidence_text.trim() ? (
+                    <details className="text-xs text-muted-foreground">
+                      <summary className="cursor-pointer select-none hover:text-foreground">
+                        {t('personality.relationship.viewEvidence')}
+                      </summary>
+                      <p className="mt-1 rounded bg-background/60 px-2 py-1 leading-5 text-muted-foreground">
+                        “{norm.evidence_text}”
+                      </p>
+                    </details>
+                  ) : null}
                 </div>
                 <button
                   type="button"

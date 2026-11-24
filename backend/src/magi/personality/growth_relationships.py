@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from ..core.sqlite import sqlite_connection_async
 from .growth_models import InteractionType, MilestoneType, RelationshipProfile
-from .growth_outcomes import relationship_depth
+from .growth_outcomes import _decode_active_dates, _record_active_date, relationship_depth
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +70,7 @@ class GrowthRelationshipMixin:
 
         profile.total_interactions += 1
         profile.last_interaction = now_ts
+        profile.active_dates = _record_active_date(profile.active_dates, now_ts)
 
         type_key = interaction_type.value
         profile.interaction_types[type_key] = profile.interaction_types.get(type_key, 0) + 1
@@ -108,7 +109,7 @@ class GrowthRelationshipMixin:
             cursor = await db.execute(
                 """SELECT user_id, depth, first_interaction, last_interaction,
                           total_interactions, interaction_types, sentiment_score,
-                          trust_level, notes
+                          trust_level, notes, active_dates
                    FROM relationships WHERE user_id = ? AND persona_id = ?""",
                 (user_id, host.persona_id)
             )
@@ -125,6 +126,7 @@ class GrowthRelationshipMixin:
                     sentiment_score=row[6],
                     trust_level=row[7],
                     notes=json.loads(row[8]),
+                    active_dates=_decode_active_dates(row[9]),
                 )
                 host._relationship_cache[user_id] = profile
                 return profile
@@ -199,8 +201,8 @@ class GrowthRelationshipMixin:
                 """INSERT OR REPLACE INTO relationships
                    (user_id, depth, first_interaction, last_interaction,
                     total_interactions, interaction_types, sentiment_score,
-                    trust_level, notes, updated_at, persona_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    trust_level, notes, updated_at, persona_id, active_dates)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     profile.user_id,
                     profile.depth,
@@ -213,6 +215,7 @@ class GrowthRelationshipMixin:
                     json.dumps(profile.notes),
                     time.time(),
                     host.persona_id,
+                    json.dumps(profile.active_dates),
                 )
             )
             await db.commit()
@@ -225,7 +228,7 @@ class GrowthRelationshipMixin:
             cursor = await db.execute(
                 """SELECT user_id, depth, first_interaction, last_interaction,
                           total_interactions, interaction_types, sentiment_score,
-                          trust_level, notes
+                          trust_level, notes, active_dates
                    FROM relationships
                    WHERE persona_id = ?
                    ORDER BY depth DESC""",
@@ -235,6 +238,7 @@ class GrowthRelationshipMixin:
 
             relationships = []
             for row in rows:
+                active_dates = _decode_active_dates(row[9])
                 relationships.append({
                     "user_id": row[0],
                     "depth": row[1],
@@ -245,6 +249,8 @@ class GrowthRelationshipMixin:
                     "sentiment_score": row[6],
                     "trust_level": row[7],
                     "notes": json.loads(row[8]),
+                    "active_dates": active_dates,
+                    "active_days": len(active_dates),
                 })
 
             return relationships

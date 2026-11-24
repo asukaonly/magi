@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field, is_dataclass
+from datetime import datetime
 from typing import Any
 
 from .loader import PersonalityConfig, Register, SituationalShift
@@ -272,13 +273,18 @@ def resolve_closeness_stage(
     interactions = int(
         rel.get("interaction_count", rel.get("total_interactions", 0)) or 0
     )
-    if "active_days" in rel and rel.get("active_days") is not None:
+    raw_active_dates = rel.get("active_dates")
+    if isinstance(raw_active_dates, (list, tuple, set)) and raw_active_dates:
+        active_days = len({str(item).strip() for item in raw_active_dates if str(item).strip()})
+    elif "active_days" in rel and rel.get("active_days") is not None:
         active_days = max(0, int(rel.get("active_days") or 0))
     elif interactions > 0:
         first_ts = float(rel.get("first_interaction", 0.0) or 0.0)
         last_ts = float(rel.get("last_interaction", 0.0) or 0.0)
         if first_ts > 0 and last_ts >= first_ts:
-            active_days = max(1, int((last_ts - first_ts) // 86400) + 1)
+            first_day = datetime.fromtimestamp(first_ts).strftime("%Y-%m-%d")
+            last_day = datetime.fromtimestamp(last_ts).strftime("%Y-%m-%d")
+            active_days = 1 if first_day == last_day else min(interactions, 2)
         else:
             active_days = 1
     else:

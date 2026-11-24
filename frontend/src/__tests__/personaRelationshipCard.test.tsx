@@ -56,7 +56,7 @@ describe('PersonaRelationshipCard', () => {
           norm_id: 'norm-1',
           category: 'style',
           content: 'Skip pleasantries when debugging together',
-          evidence_text: '',
+          evidence_text: 'Please skip pleasantries when we debug',
           confidence: 0.9,
           created_at: 100,
           updated_at: 100,
@@ -92,6 +92,8 @@ describe('PersonaRelationshipCard', () => {
     expect(screen.getByText('stats:42:16')).toBeInTheDocument();
     expect(screen.getByText('personality.relationship.categories.style')).toBeInTheDocument();
     expect(screen.getByText('Skip pleasantries when debugging together')).toBeInTheDocument();
+    expect(screen.getByText('personality.relationship.viewEvidence')).toBeInTheDocument();
+    expect(screen.getByText('“Please skip pleasantries when we debug”')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'delete:Skip pleasantries when debugging together' }));
 

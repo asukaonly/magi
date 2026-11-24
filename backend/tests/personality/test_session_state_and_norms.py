@@ -129,8 +129,8 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
 
     norms = await growth.list_norms("u1")
     assert len(norms) == 5
-    # Newest 5 retained (indices 6..2)
-    assert [item.content for item in norms] == [f"默契规则 {idx}" for idx in (6, 5, 4, 3, 2)]
+    # Boundaries (1, 3, 5) are protected ahead of newer style items (6, 4)
+    assert [item.content for item in norms] == [f"默契规则 {idx}" for idx in (5, 3, 1, 6, 4)]
 
     # Duplicate content updates existing row rather than adding a duplicate
     dup = await growth.upsert_norm(
@@ -143,7 +143,7 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
     assert dup is not None
     norms_after_dup = await growth.list_norms("u1")
     assert len(norms_after_dup) == 5
-    assert norms_after_dup[0].content == "默契规则 4"
+    assert [item.content for item in norms_after_dup] == [f"默契规则 {idx}" for idx in (5, 3, 1, 4, 6)]
 
     # Invalid category is rejected
     assert (
@@ -160,6 +160,80 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
     assert await growth.delete_norm("u1", norms_after_dup[0].norm_id) is True
     assert await growth.delete_norm("u1", "nonexistent") is False
     assert len(await growth.list_norms("u1")) == 4
+
+
+@pytest.mark.asyncio
+async def test_boundary_norms_survive_overflow_of_new_shared_moments_and_active_days_count_unique_dates(
+    stores,
+) -> None:
+    from dataclasses import asdict
+    from magi.personality.turn_planner import resolve_closeness_stage
+
+    growth = GrowthMemoryEngine(str(stores.growth_db_path), persona_id="p1")
+    await growth.init()
+
+    base_ts = 1_800_000_000.0
+    saved_boundary = await growth.upsert_norm(
+        user_id="u1",
+        category="boundary",
+        content="别拿熬夜开玩笑",
+        evidence_text="别拿我熬夜开玩笑",
+        confidence=0.85,
+        now=base_ts,
+    )
+    assert saved_boundary is not None
+
+    for idx in range(6):
+        await growth.upsert_norm(
+            user_id="u1",
+            category="shared_moment",
+            content=f"共同梗 {idx}",
+            evidence_text=f"共同梗原话 {idx}",
+            confidence=0.95,
+            now=base_ts + (idx + 1) * 60,
+        )
+
+    retained = await growth.list_norms("u1")
+    assert len(retained) == 5
+    assert retained[0].category == "boundary"
+    assert retained[0].content == "别拿熬夜开玩笑"
+
+    # Chatting on day 1 and day 30 counts as 2 active days, not 30
+    day1 = 1_767_225_600.0  # 2026-01-01T00:00:00Z
+    day30 = day1 + 29 * 86400.0
+    await growth.apply_turn_outcome(
+        outcome_id="day1-1",
+        user_id="u1",
+        outcome="success",
+        sentiment=0.5,
+        notes="",
+        milestones={},
+        now=day1,
+    )
+    await growth.apply_turn_outcome(
+        outcome_id="day1-2",
+        user_id="u1",
+        outcome="success",
+        sentiment=0.5,
+        notes="",
+        milestones={},
+        now=day1 + 3600.0,
+    )
+    await growth.apply_turn_outcome(
+        outcome_id="day30-1",
+        user_id="u1",
+        outcome="success",
+        sentiment=0.5,
+        notes="",
+        milestones={},
+        now=day30,
+    )
+    profile = await growth.get_relationship("u1")
+    assert profile is not None
+    assert len(profile.active_dates) == 2
+    stage, active_days, _ = resolve_closeness_stage(asdict(profile))
+    assert stage == "initial"
+    assert active_days == 2
 
 
 @pytest.mark.asyncio

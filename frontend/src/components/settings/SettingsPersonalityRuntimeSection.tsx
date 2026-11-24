@@ -18,9 +18,19 @@ export function SettingsPersonalityRuntimeSection({
 }: SettingsPersonalityRuntimeSectionProps) {
   const { t } = useTranslation('app');
 
+  const stateMemoryEnabled = draftConfig.personalitySettings.state_memory_enabled;
+  const backgroundReflectionChecked =
+    stateMemoryEnabled && draftConfig.personalitySettings.background_reflection_enabled;
+  const proactiveSharingChecked =
+    stateMemoryEnabled && draftConfig.personalitySettings.proactive_sharing_enabled;
+
   const handleStateMemoryToggle = (checked: boolean) => {
     patchDraftConfig((draft) => {
       draft.personalitySettings.state_memory_enabled = checked;
+      if (!checked) {
+        draft.personalitySettings.background_reflection_enabled = false;
+        draft.personalitySettings.proactive_sharing_enabled = false;
+      }
     });
   };
 
@@ -40,7 +50,7 @@ export function SettingsPersonalityRuntimeSection({
           </div>
           <Switch
             aria-label={t('personality.thoughts.enable')}
-            checked={draftConfig.personalitySettings.background_reflection_enabled}
+            checked={backgroundReflectionChecked}
             onCheckedChange={(checked) =>
               patchDraftConfig((draft) => {
                 draft.personalitySettings.background_reflection_enabled = checked;
@@ -56,10 +66,11 @@ export function SettingsPersonalityRuntimeSection({
           </div>
           <Switch
             aria-label={t('personality.thoughts.share')}
-            checked={draftConfig.personalitySettings.proactive_sharing_enabled}
+            checked={proactiveSharingChecked}
             onCheckedChange={(checked) =>
               patchDraftConfig((draft) => {
                 draft.personalitySettings.proactive_sharing_enabled = checked;
+                if (checked) draft.personalitySettings.state_memory_enabled = true;
               })
             }
           />

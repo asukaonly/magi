@@ -27,10 +27,27 @@ def relationship_depth(profile: RelationshipProfile, now: float) -> float:
     return min(1.0, max(0.0, value))
 
 
+def _decode_active_dates(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return sorted({str(item).strip() for item in parsed if str(item).strip()})
+
+
+def _record_active_date(active_dates: list[str], timestamp: float) -> list[str]:
+    day = datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d")
+    return sorted({*(str(item).strip() for item in active_dates if str(item).strip()), day})
+
+
 async def _read_relationship(db: aiosqlite.Connection, persona_id: str, user_id: str) -> RelationshipProfile | None:
     async with db.execute(
         "SELECT user_id, depth, first_interaction, last_interaction, total_interactions, "
-        "interaction_types, sentiment_score, trust_level, notes "
+        "interaction_types, sentiment_score, trust_level, notes, active_dates "
         "FROM relationships WHERE persona_id = ? AND user_id = ?",
         (persona_id, user_id),
     ) as cursor:
@@ -42,6 +59,7 @@ async def _read_relationship(db: aiosqlite.Connection, persona_id: str, user_id:
         last_interaction=float(row[3]), total_interactions=int(row[4]),
         interaction_types=json.loads(row[5]), sentiment_score=float(row[6]),
         trust_level=float(row[7]), notes=json.loads(row[8]),
+        active_dates=_decode_active_dates(row[9]),
     )
 
 
@@ -49,16 +67,17 @@ async def _save_relationship(db: aiosqlite.Connection, persona_id: str, profile:
     await db.execute(
         """INSERT INTO relationships (
             user_id, depth, first_interaction, last_interaction, total_interactions,
-            interaction_types, sentiment_score, trust_level, notes, updated_at, persona_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            interaction_types, sentiment_score, trust_level, notes, updated_at, persona_id, active_dates
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(persona_id, user_id) DO UPDATE SET
             depth=excluded.depth, first_interaction=excluded.first_interaction,
             last_interaction=excluded.last_interaction, total_interactions=excluded.total_interactions,
             interaction_types=excluded.interaction_types, sentiment_score=excluded.sentiment_score,
-            trust_level=excluded.trust_level, notes=excluded.notes, updated_at=excluded.updated_at""",
+            trust_level=excluded.trust_level, notes=excluded.notes, updated_at=excluded.updated_at,
+            active_dates=excluded.active_dates""",
         (profile.user_id, profile.depth, profile.first_interaction, profile.last_interaction,
          profile.total_interactions, json.dumps(profile.interaction_types), profile.sentiment_score,
-         profile.trust_level, json.dumps(profile.notes), now, persona_id),
+         profile.trust_level, json.dumps(profile.notes), now, persona_id, json.dumps(profile.active_dates)),
     )
 
 
@@ -113,7 +132,9 @@ class GrowthOutcomePersistenceMixin:
             if profile is None:
                 profile = RelationshipProfile(user_id, 0, current_ts, current_ts, 0, {}, 0, 0.5, [])
             profile.total_interactions += 1
+            profile.first_interaction = min(profile.first_interaction, current_ts)
             profile.last_interaction = max(profile.last_interaction, current_ts)
+            profile.active_dates = _record_active_date(profile.active_dates, current_ts)
             profile.interaction_types["chat"] = profile.interaction_types.get("chat", 0) + 1
             profile.sentiment_score = 0.8 * profile.sentiment_score + 0.2 * sentiment
             if outcome == "success":

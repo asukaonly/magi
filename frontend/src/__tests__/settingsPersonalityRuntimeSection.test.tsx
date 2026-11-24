@@ -70,4 +70,55 @@ describe('SettingsPersonalityRuntimeSection', () => {
     expect(carryoverSwitch).toBeChecked();
     expect(memorySwitch).not.toBeChecked();
   });
+
+  it('keeps background reflection and proactive sharing aligned with relationship memory dependency', async () => {
+    const user = userEvent.setup();
+    render(
+      <RuntimeSettingsHarness
+        initial={{
+          state_memory_enabled: true,
+          state_transition_enabled: true,
+          background_reflection_enabled: true,
+          proactive_sharing_enabled: true,
+        }}
+      />,
+    );
+
+    const memorySwitch = screen.getByRole('switch', { name: 'settings.personalitySettings.stateMemoryLabel' });
+    const carryoverSwitch = screen.getByRole('switch', { name: 'settings.personalitySettings.stateTransitionLabel' });
+    const reflectionSwitch = screen.getByRole('switch', { name: 'personality.thoughts.enable' });
+    const sharingSwitch = screen.getByRole('switch', { name: 'personality.thoughts.share' });
+
+    expect(reflectionSwitch).toBeChecked();
+    expect(sharingSwitch).toBeChecked();
+
+    // Disabling state_memory_enabled must also turn off dependent reflection and sharing switches,
+    // while leaving session carryover untouched.
+    await user.click(memorySwitch);
+    expect(memorySwitch).not.toBeChecked();
+    expect(reflectionSwitch).not.toBeChecked();
+    expect(sharingSwitch).not.toBeChecked();
+    expect(carryoverSwitch).toBeChecked();
+
+    // Enabling proactive sharing re-enables its state_memory_enabled prerequisite.
+    await user.click(sharingSwitch);
+    expect(sharingSwitch).toBeChecked();
+    expect(memorySwitch).toBeChecked();
+  });
+
+  it('displays reflection and sharing as off when loaded config has relationship memory disabled', () => {
+    render(
+      <RuntimeSettingsHarness
+        initial={{
+          state_memory_enabled: false,
+          state_transition_enabled: true,
+          background_reflection_enabled: true,
+          proactive_sharing_enabled: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('switch', { name: 'personality.thoughts.enable' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'personality.thoughts.share' })).not.toBeChecked();
+  });
 });

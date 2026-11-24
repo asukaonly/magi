@@ -131,7 +131,10 @@ class GrowthNormsMixin:
                        evidence_text, confidence, created_at, updated_at
                 FROM relationship_norms
                 WHERE persona_id = ? AND user_id = ?
-                ORDER BY updated_at DESC, confidence DESC
+                ORDER BY
+                    CASE WHEN category = 'boundary' THEN 0 ELSE 1 END ASC,
+                    updated_at DESC,
+                    confidence DESC
                 LIMIT ?
                 """,
                 (host.persona_id, uid, int(limit)),
@@ -281,13 +284,17 @@ class GrowthNormsMixin:
                 ),
             )
 
-            # Enforce bounded cap per (persona_id, user_id): keep newest/highest-confidence 5.
+            # Enforce bounded cap per (persona_id, user_id): protect explicit boundaries first,
+            # then keep newest/highest-confidence items up to MAX_NORMS_PER_PAIR.
             async with db.execute(
                 """
                 SELECT norm_id
                 FROM relationship_norms
                 WHERE persona_id = ? AND user_id = ?
-                ORDER BY updated_at DESC, confidence DESC
+                ORDER BY
+                    CASE WHEN category = 'boundary' THEN 0 ELSE 1 END ASC,
+                    updated_at DESC,
+                    confidence DESC
                 """,
                 (host.persona_id, uid),
             ) as cursor:

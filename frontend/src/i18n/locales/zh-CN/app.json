@@ -6107,6 +6107,7 @@
       "turningPointReached": "已跨过关键转折",
       "deleteNorm": "移除默契：{{content}}",
       "deleteFailed": "移除失败，请重试",
+      "viewEvidence": "查看依据",
       "stages": {
         "initial": "初识",
         "familiar": "熟络",
