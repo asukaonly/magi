@@ -107,7 +107,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
     session_state = SessionStateEngine(str(emotional_path), persona_id="a")
     growth = GrowthMemoryEngine(str(growth_path), persona_id="a")
     growth._relationship_cache["user-a"] = object()  # type: ignore[assignment]
-    growth._milestone_cache = [object()]  # type: ignore[list-item]
 
     config = PersonalityConfig(name="kept-persona")
     monkeypatch.setattr(
@@ -129,7 +128,6 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
     assert deleted == 11
     assert self_memory._personality_config is config
     assert growth._relationship_cache == {}
-    assert growth._milestone_cache is None
     for path, tables in (
         (
             behavior_path,

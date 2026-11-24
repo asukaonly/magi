@@ -26,7 +26,7 @@ class _FakeMemory:
         _ = user_id
         return {"sentiment_score": 0.2, "trust_level": 0.6}
 
-    async def get_milestones(self, limit: int = 200):
+    async def get_milestones(self, limit: int = 200, *, user_id: str | None = None):
         _ = limit
         return []
 

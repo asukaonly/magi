@@ -144,11 +144,11 @@ async def _forget_persona_sources(
     memory_db_path: Path | str,
     references: tuple[str, ...] | list[str],
 ) -> None:
-    from ...personality.growth_norms import forget_relationship_norms_for_sources
+    from ...personality.growth_memory import forget_persona_growth_sources
     from ...personality.session_state import forget_session_state_sources
 
     root = Path(memory_db_path).expanduser().parent
-    await forget_relationship_norms_for_sources(root / "growth_memory.db", references)
+    await forget_persona_growth_sources(root / "growth_memory.db", tuple(references))
     await forget_session_state_sources(root / "emotional_state.db", tuple(references))
 
 

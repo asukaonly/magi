@@ -4,22 +4,35 @@ import hashlib
 import json
 import time
 import logging
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, List
 from pathlib import Path
 
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from .growth_models import (
-    InteractionType,
+    InteractionType as InteractionType,
     Milestone,
     MilestoneType,
     RelationshipProfile,
 )
-from .growth_norms import GrowthNormsMixin, RelationshipNorm  # noqa: F401
+from .growth_norms import GrowthNormsMixin, withdraw_norm_sources, RelationshipNorm  # noqa: F401
 from .growth_relationships import GrowthRelationshipMixin
-from .growth_outcomes import GrowthOutcomePersistenceMixin
+from .growth_outcomes import GrowthOutcomePersistenceMixin, withdraw_milestone_sources
 
 logger = logging.getLogger(__name__)
 
+
+
+async def forget_persona_growth_sources(path: Path, references: tuple[str, ...]) -> None:
+    """Withdraw all growth effects governed by the same durable forget operation."""
+    if not path.is_file() or not references:
+        return
+    forgotten = set(references)
+    async with sqlite_connection_async(path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await withdraw_norm_sources(db, forgotten)
+        await withdraw_milestone_sources(db, forgotten)
+        await db.commit()
+    await secure_compact_sqlite(path)
 
 
 class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, GrowthRelationshipMixin):
@@ -29,7 +42,6 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
         self.db_path = db_path
         self.persona_id = persona_id
         self._relationship_cache: Dict[str, RelationshipProfile] = {}
-        self._milestone_cache: Optional[List[Milestone]] = None
 
     @property
     def _expanded_db_path(self) -> str:
@@ -61,7 +73,6 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
         await secure_compact_sqlite(self._expanded_db_path)
 
         self._relationship_cache.clear()
-        self._milestone_cache = None
         logger.info("Cleared all learned growth state")
         return deleted
 
@@ -96,8 +107,8 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
             insert_clause = "INSERT OR IGNORE" if normalized_idempotency_key else "INSERT"
             cursor = await db.execute(
                 f"""{insert_clause} INTO milestones
-                   (id, Type, title, description, timestamp, metadata, persona_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                   (id, Type, title, description, timestamp, metadata, persona_id, user_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     milestone_id,
                     milestone_type.value,
@@ -105,7 +116,7 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
                     description,
                     milestone.timestamp,
                     json.dumps(metadata or {}),
-                    self.persona_id,
+                    self.persona_id, str((metadata or {}).get("user_id") or ""),
                 )
             )
             await db.commit()
@@ -131,7 +142,6 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
                     metadata=json.loads(existing[5]) if existing[5] else {},
                 )
 
-        self._milestone_cache = None
 
         # Update statistics
         await self._increment_stat("total_milestones")
@@ -143,28 +153,24 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
     async def get_milestones(
         self,
         milestone_type: MilestoneType = None,
-        limit: int = 100
+        limit: int = 100, *, user_id: str | None = None,
     ) -> List[Milestone]:
-        """Return recent milestones, optionally filtered by ``milestone_type``."""
-        if self._milestone_cache is not None and milestone_type is None and len(self._milestone_cache) >= limit:
-            return self._milestone_cache[:limit]
-
+        """Read owner-scoped milestones before applying the display limit."""
+        clauses = ["persona_id=?"]
+        params: list[Any] = [self.persona_id]
+        order = "timestamp DESC"
+        if user_id is not None:
+            clauses.append("user_id=?")
+            params.append(user_id)
+            order = "(title='closeness_turning_point') DESC, timestamp DESC"
+        if milestone_type:
+            clauses.append("type=?")
+            params.append(milestone_type.value)
         async with sqlite_connection_async(self._expanded_db_path) as db:
-            if milestone_type:
-                cursor = await db.execute(
-                    """SELECT id, Type, title, description, timestamp, metadata
-                       FROM milestones WHERE type = ? AND persona_id = ?
-                       ORDER BY timestamp DESC LIMIT ?""",
-                    (milestone_type.value, self.persona_id, limit)
-                )
-            else:
-                cursor = await db.execute(
-                    """SELECT id, Type, title, description, timestamp, metadata
-                       FROM milestones WHERE persona_id = ?
-                       ORDER BY timestamp DESC LIMIT ?""",
-                    (self.persona_id, limit)
-                )
-
+            cursor = await db.execute(
+                f"""SELECT id, type, title, description, timestamp, metadata FROM milestones
+                    WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?""", (*params, limit),
+            )
             rows = await cursor.fetchall()
 
             milestones = []
@@ -177,9 +183,6 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
                     timestamp=row[4],
                     metadata=json.loads(row[5]) if row[5] else {},
                 ))
-
-            if milestone_type is None:
-                self._milestone_cache = milestones
 
             return milestones
 

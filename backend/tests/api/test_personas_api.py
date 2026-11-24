@@ -794,3 +794,43 @@ async def test_failed_or_cancelled_edit_rolls_back_and_can_retry(tmp_path, monke
         responses = await asyncio.gather(client.put(path, json=payload), client.put(path, json=payload))
         assert sorted(response.status_code for response in responses) == [200, 409]
         assert live == (await repo.get(persona_id)).slug == "edited"
+
+
+@pytest.mark.asyncio
+async def test_relationship_turning_points_follow_the_user_and_surviving_evidence(
+    tmp_path, ensure_db_schema, monkeypatch,
+):
+    from httpx import ASGITransport, AsyncClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.personality.growth_memory import GrowthMemoryEngine, forget_persona_growth_sources
+    from magi.utils.runtime import get_runtime_paths
+
+    paths = get_runtime_paths()
+    ensure_db_schema("growth_memory", paths.growth_db_path)
+    repo = PersonaRepository(str(paths.persona_registry_db_path))
+    await repo.init()
+    pid = await repo.create(_SAMPLE_CONFIG, locale="en")
+    monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
+    app = FastAPI()
+    app.include_router(_build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"]), prefix="/api/personas")
+    growth = GrowthMemoryEngine(str(paths.growth_db_path), persona_id=pid)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async def reached(user):
+            response = await client.get(f"/api/personas/{pid}/relationship", params={"user_id": user})
+            assert response.status_code == 200
+            return response.json()["data"]["turning_point_reached"]
+
+        async def confirm(user, turn):
+            await growth.apply_relationship_signal(
+                outcome_id=turn, effect_kind="turning-point", user_id=user, milestone_key="closeness_turning_point",
+                description="Relational turning point reached", source_refs=(turn,),
+            )
+
+        await confirm("alice", "a1")
+        assert await reached("alice") and not await reached("bob")
+        await confirm("bob", "b1")
+        await confirm("alice", "a2")
+        await forget_persona_growth_sources(paths.growth_db_path, ("a1",))
+        assert await reached("alice") and await reached("bob")
+        await forget_persona_growth_sources(paths.growth_db_path, ("a2",))
+        assert not await reached("alice") and await reached("bob")

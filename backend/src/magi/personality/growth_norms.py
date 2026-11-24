@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+import aiosqlite
+
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from ..memory.source_event_governance import normalize_source_event_ids
 from .source_evidence import persona_source_refs
@@ -65,29 +67,34 @@ async def forget_relationship_norms_for_sources(
         return 0
     async with sqlite_connection_async(db_path) as db:
         await db.execute("BEGIN IMMEDIATE")
-        rows = await db.execute_fetchall(
-            """SELECT norm_id, evidence_entries_json FROM relationship_norms
-               WHERE EXISTS (
-                   SELECT 1 FROM json_each(evidence_entries_json) entry,
-                                 json_each(entry.value, '$.refs') ref
-                   WHERE ref.value IN (SELECT value FROM json_each(?))
-               )""", (json.dumps(sorted(forgotten)),),
-        )
-        for norm_id, raw in rows:
-            remaining = [item for item in json.loads(raw) if forgotten.isdisjoint(item["refs"])]
-            if remaining:
-                latest = remaining[-1]
-                await db.execute(
-                    """UPDATE relationship_norms SET content=?, evidence_text=?, category=?,
-                       confidence=?, created_at=?, updated_at=?, evidence_entries_json=? WHERE norm_id=?""",
-                    (latest["content"], latest["quote"], latest["category"], max(e["score"] for e in remaining),
-                     remaining[0]["at"], latest["at"], json.dumps(remaining, ensure_ascii=False), norm_id),
-                )
-            else:
-                await db.execute("DELETE FROM relationship_norms WHERE norm_id=?", (norm_id,))
+        changed = await withdraw_norm_sources(db, forgotten)
         await db.commit()
     # A retry after a crash between commit and compaction must also scrub old pages.
     await secure_compact_sqlite(db_path)
+    return changed
+
+
+async def withdraw_norm_sources(db: aiosqlite.Connection, forgotten: set[str]) -> int:
+    rows = await db.execute_fetchall(
+        """SELECT norm_id, evidence_entries_json FROM relationship_norms
+           WHERE EXISTS (
+               SELECT 1 FROM json_each(evidence_entries_json) entry,
+                             json_each(entry.value, '$.refs') ref
+               WHERE ref.value IN (SELECT value FROM json_each(?))
+           )""", (json.dumps(sorted(forgotten)),),
+    )
+    for norm_id, raw in rows:
+        remaining = [item for item in json.loads(raw) if forgotten.isdisjoint(item["refs"])]
+        if remaining:
+            latest = remaining[-1]
+            await db.execute(
+                """UPDATE relationship_norms SET content=?, evidence_text=?, category=?,
+                   confidence=?, created_at=?, updated_at=?, evidence_entries_json=? WHERE norm_id=?""",
+                (latest["content"], latest["quote"], latest["category"], max(e["score"] for e in remaining),
+                 remaining[0]["at"], latest["at"], json.dumps(remaining, ensure_ascii=False), norm_id),
+            )
+        else:
+            await db.execute("DELETE FROM relationship_norms WHERE norm_id=?", (norm_id,))
     return len(rows)
 
 

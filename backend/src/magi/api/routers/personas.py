@@ -566,7 +566,7 @@ async def get_persona_relationship(
 
     growth = GrowthMemoryEngine(str(growth_db_path), persona_id=record.persona_id)
     relationship = await growth.get_relationship(uid)
-    milestones = await growth.get_milestones(limit=200)
+    milestones = await growth.get_milestones(limit=200, user_id=uid)
     norms = await growth.list_norms(uid, limit=5)
 
     rel_dict = asdict(relationship) if relationship is not None else {}

@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS milestones (
     description TEXT NOT NULL,
     timestamp   REAL NOT NULL,
     metadata    TEXT NOT NULL,
-    persona_id  TEXT NOT NULL DEFAULT ''
+    persona_id   TEXT NOT NULL DEFAULT '',
+    user_id      TEXT NOT NULL DEFAULT '',
+    source_groups_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE IF NOT EXISTS relationships (
@@ -95,6 +97,9 @@ CREATE INDEX IF NOT EXISTS idx_milestones_timestamp
 
 CREATE INDEX IF NOT EXISTS idx_milestones_persona
     ON milestones(persona_id, timestamp DESC);
+
+CREATE INDEX IF NOT EXISTS idx_milestones_owner
+    ON milestones(persona_id, user_id, timestamp DESC);
 
 CREATE INDEX IF NOT EXISTS idx_relationships_updated
     ON relationships(updated_at DESC);

@@ -139,7 +139,7 @@ class PromptSelfMemoryMixin:
             if features.state_memory_enabled and user_id and hasattr(self_memory, "get_relationship"):
                 relationship = await self_memory.get_relationship(user_id) or {}
             if features.state_memory_enabled and hasattr(self_memory, "get_milestones"):
-                milestones = await self_memory.get_milestones(limit=200) or []
+                milestones = await self_memory.get_milestones(limit=200, user_id=user_id) or []
             if (
                 features.state_memory_enabled
                 and user_id

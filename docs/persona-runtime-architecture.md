@@ -150,6 +150,7 @@ Long-term relationship depth uses two complementary layers controlled by `state_
    - `familiar`: subtle shifts once the persona and user have interacted regularly
    - `close`: subtle shifts after sustained high-trust interaction
    - `turning_point` (optional): describes the kind of genuine moment that can accelerate progression via the `"closeness_turning_point"` milestone
+   - A relationship turning point belongs to one (persona, user) pair. It stores source identities and a non-quoted description. Forgetting its last supporting source revokes the turning point in both chat and the relationship card.
    - The system automatically computes the active stage (`initial` → `familiar` → `close`) in `resolve_closeness_stage()` from persisted `trust_level`, `total_interactions`, active days, and optional turning-point milestone.
 2. **Dynamic `relationship_norms`** (`growth_memory.db`, capped at 5 active items per `(persona_id, user_id)`):
    - Categories: `style` (communication preferences), `boundary` (topics/jokes to avoid), and `shared_moment` (recurring references or running context).

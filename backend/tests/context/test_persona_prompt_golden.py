@@ -48,7 +48,7 @@ class _PresetMemory:
         _ = user_id
         return self._relationship
 
-    async def get_milestones(self, limit: int = 200) -> list[dict[str, Any]]:
+    async def get_milestones(self, limit: int = 200, *, user_id: str | None = None) -> list[dict[str, Any]]:
         _ = limit
         return self._milestones
 
@@ -84,7 +84,7 @@ class _SevenMemory:
         _ = user_id
         return self._relationship
 
-    async def get_milestones(self, limit: int = 200) -> list[dict[str, Any]]:
+    async def get_milestones(self, limit: int = 200, *, user_id: str | None = None) -> list[dict[str, Any]]:
         _ = limit
         return self._milestones
 

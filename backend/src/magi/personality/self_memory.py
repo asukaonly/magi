@@ -7,6 +7,7 @@ from .loader import PersonalityConfig
 from .historical_behavior import clear_historical_behavior_data
 from .growth_memory import GrowthMemoryEngine, InteractionType, MilestoneType
 from .interaction_analyzer import InteractionAnalysis
+from .source_evidence import persona_source_refs
 from .session_state import SessionMicroState, SessionStateEngine, SessionStateOutcome
 from ..utils.runtime import get_runtime_paths
 
@@ -137,7 +138,6 @@ class SelfMemory:
                     relationship_cache = getattr(self._growth_engine, "_relationship_cache", None)
                     if isinstance(relationship_cache, dict):
                         relationship_cache.clear()
-                    self._growth_engine._milestone_cache = None
 
         is_persona_switch = (
             (persona_id is not None and self.persona_id != old_persona_id)
@@ -237,12 +237,14 @@ class SelfMemory:
             return asdict(profile)
         return None
 
-    async def get_milestones(self, milestone_type: MilestoneType | None = None, limit: int = 100) -> List[Dict]:
+    async def get_milestones(
+        self, milestone_type: MilestoneType | None = None, limit: int = 100, *, user_id: str | None = None,
+    ) -> List[Dict]:
         """Get milestones, optionally filtered by type."""
         if not self.enable_evolution or self._growth_engine is None:
             return []
 
-        milestones = await self._growth_engine.get_milestones(milestone_type, limit)
+        milestones = await self._growth_engine.get_milestones(milestone_type, limit, user_id=user_id)
         return [asdict(m) for m in milestones]
 
     async def record_persona_milestone(self, key: str, description: str) -> None:
@@ -316,13 +318,13 @@ class SelfMemory:
             )
             applied = saved is not None
         elif signal == "turning_point":
-            description = str(evidence_text or "Relational turning point reached").strip()
             applied = await growth.apply_relationship_signal(
                 outcome_id=outcome_id,
                 effect_kind=effect_id,
                 user_id=user_id,
                 milestone_key="closeness_turning_point",
-                description=description,
+                description="Relational turning point reached",
+                source_refs=persona_source_refs(user_id, session_id, turn_id or outcome_id, source_event_ids),
             )
         elif signal == "milestone" and milestone_key:
             config = self._personality_config
@@ -336,10 +338,10 @@ class SelfMemory:
             closeness_growth = getattr(config, "closeness_growth", None)
             turning_point = str(getattr(closeness_growth, "turning_point", "") or "").strip()
             if milestone_key == "closeness_turning_point" and turning_point:
-                description = str(turning_point or evidence_text or milestone_key)
                 applied = await growth.apply_relationship_signal(
                     outcome_id=outcome_id, effect_kind=effect_id, user_id=user_id,
-                    milestone_key=milestone_key, description=description,
+                    milestone_key=milestone_key, description=turning_point,
+                    source_refs=persona_source_refs(user_id, session_id, turn_id or outcome_id, source_event_ids),
                 )
 
         if applied:
@@ -352,7 +354,6 @@ class SelfMemory:
         relationship_cache = getattr(self._growth_engine, "_relationship_cache", None)
         if isinstance(relationship_cache, dict):
             relationship_cache.pop(user_id, None)
-        self._growth_engine._milestone_cache = None
 
     def _outcome_engines(
         self, persona_id: str | None,
@@ -413,6 +414,7 @@ class SelfMemory:
                 outcome=analysis.outcome_str, sentiment=analysis.sentiment,
                 notes="",
                 milestones=milestones_to_record,
+                source_refs=persona_source_refs(user_id, session_id, source_turn_id or outcome_id, source_event_ids),
                 now=accepted_at,
             )
             if growth_updated:

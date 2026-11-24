@@ -81,7 +81,6 @@ async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches(
     class _FakeGrowthEngine:
         persona_id = "persona-old"
         _relationship_cache = {"u1": object()}
-        _milestone_cache = [object()]
         recorded: list[tuple[str, str]] = []
 
         async def record_milestone(self, **kwargs) -> None:
@@ -102,7 +101,6 @@ async def test_reload_personality_syncs_persona_id_and_resets_sub_engine_caches(
     assert session_state.persona_id == "persona-new"
     assert growth.persona_id == "persona-new"
     assert growth._relationship_cache == {}
-    assert growth._milestone_cache is None
     assert growth.recorded == [("persona-new", "Personality switched to Target")]
 
 

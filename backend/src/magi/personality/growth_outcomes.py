@@ -81,20 +81,46 @@ async def _save_relationship(db: aiosqlite.Connection, persona_id: str, profile:
     )
 
 
-async def _milestone(db: aiosqlite.Connection, *, persona_id: str, kind: MilestoneType,
-                     title: str, description: str, metadata: dict, now: float) -> None:
-    identity = json.dumps([persona_id, kind.value, title], ensure_ascii=False)
+async def _milestone(db: aiosqlite.Connection, *, persona_id: str, user_id: str, kind: MilestoneType,
+                     title: str, description: str, metadata: dict, now: float,
+                     source_refs: tuple[str, ...] = ()) -> None:
+    identity = json.dumps([persona_id, user_id, kind.value, title], ensure_ascii=False)
     milestone_id = "milestone_once_" + hashlib.sha256(identity.encode()).hexdigest()[:32]
-    cursor = await db.execute(
-        """INSERT INTO milestones (id, type, title, description, timestamp, metadata, persona_id)
-        SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (
-            SELECT 1 FROM milestones WHERE persona_id = ? AND type = ? AND title = ?
-        ) ON CONFLICT(id) DO NOTHING""",
-        (milestone_id, kind.value, title, description, now, json.dumps(metadata), persona_id,
-         persona_id, kind.value, title),
+    group = sorted(set(source_refs))
+    rows = await db.execute_fetchall(
+        "SELECT id, source_groups_json FROM milestones WHERE persona_id=? AND user_id=? AND type=? AND title=?",
+        (persona_id, user_id, kind.value, title),
     )
-    if cursor.rowcount == 1:
-        await _increment_counter(db, "total_milestones", now)
+    if rows:
+        if group:
+            groups = json.loads(rows[0]["source_groups_json"])
+            if group not in groups:
+                groups.append(group)
+                await db.execute("UPDATE milestones SET source_groups_json=? WHERE id=?",
+                                 (json.dumps(groups), rows[0]["id"]))
+        return
+    await db.execute(
+        """INSERT INTO milestones (id, type, title, description, timestamp, metadata, persona_id,
+                                   user_id, source_groups_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (milestone_id, kind.value, title, description, now, json.dumps(metadata), persona_id,
+         user_id, json.dumps([group] if group else [])),
+    )
+    await _increment_counter(db, "total_milestones", now)
+
+
+async def withdraw_milestone_sources(db: aiosqlite.Connection, forgotten: set[str]) -> None:
+    """Withdraw source groups inside the growth-memory forgetting transaction."""
+    rows = await db.execute_fetchall(
+        """SELECT id, source_groups_json FROM milestones WHERE EXISTS (
+               SELECT 1 FROM json_each(source_groups_json) evidence, json_each(evidence.value) ref
+               WHERE ref.value IN (SELECT value FROM json_each(?)))""", (json.dumps(sorted(forgotten)),),
+    )
+    for milestone_id, raw in rows:
+        groups = [group for group in json.loads(raw) if forgotten.isdisjoint(group)]
+        if groups:
+            await db.execute("UPDATE milestones SET source_groups_json=? WHERE id=?", (json.dumps(groups), milestone_id))
+        else:
+            await db.execute("DELETE FROM milestones WHERE id=?", (milestone_id,))
 
 
 async def _increment_counter(db: aiosqlite.Connection, key: str, now: float) -> None:
@@ -111,12 +137,11 @@ class GrowthOutcomePersistenceMixin:
     persona_id: str
     _expanded_db_path: str
     _relationship_cache: dict[str, RelationshipProfile]
-    _milestone_cache: list | None
 
     async def apply_turn_outcome(
         self, *, outcome_id: str, user_id: str, outcome: str,
         sentiment: float, notes: str, milestones: Mapping[str, str],
-        now: float | None = None,
+        now: float | None = None, source_refs: tuple[str, ...] = (),
     ) -> bool:
         """Commit relationship, statistics, milestones and receipt together."""
         if not outcome_id.strip() or not user_id.strip():
@@ -126,7 +151,6 @@ class GrowthOutcomePersistenceMixin:
             await db.execute("BEGIN IMMEDIATE")
             if await self._has_outcome_receipt(db, outcome_id, "interaction"):
                 self._relationship_cache.pop(user_id, None)
-                self._milestone_cache = None
                 return False
             profile = await _read_relationship(db, self.persona_id, user_id)
             if profile is None:
@@ -148,17 +172,17 @@ class GrowthOutcomePersistenceMixin:
             await _increment_counter(db, "total_interactions", current_ts)
             await self._record_relationship_milestones(db, profile, current_ts)
             for key, description in milestones.items():
-                await _milestone(db, persona_id=self.persona_id, kind=MilestoneType.SPECIAL,
-                                 title=key, description=f"Persona milestone: {description}", metadata={}, now=current_ts)
+                await _milestone(db, persona_id=self.persona_id, user_id=user_id, kind=MilestoneType.SPECIAL,
+                                 title=key, description=f"Persona milestone: {description}", metadata={}, now=current_ts, source_refs=source_refs)
             await self._record_outcome_receipt(db, outcome_id, "interaction", user_id, current_ts)
             await db.commit()
         self._relationship_cache.pop(user_id, None)
-        self._milestone_cache = None
         return True
 
     async def apply_relationship_signal(
         self, *, outcome_id: str, effect_kind: str, user_id: str,
         trust_delta: float = 0, milestone_key: str = "", description: str = "",
+        source_refs: tuple[str, ...] = (),
     ) -> bool:
         """Commit one grounded observer signal and its receipt together."""
         if not outcome_id.strip() or not effect_kind.strip() or not user_id.strip():
@@ -169,7 +193,6 @@ class GrowthOutcomePersistenceMixin:
             await db.execute("BEGIN IMMEDIATE")
             if await self._has_outcome_receipt(db, outcome_id, effect):
                 self._relationship_cache.pop(user_id, None)
-                self._milestone_cache = None
                 return False
             if trust_delta:
                 profile = await _read_relationship(db, self.persona_id, user_id)
@@ -178,12 +201,11 @@ class GrowthOutcomePersistenceMixin:
                     profile.depth = relationship_depth(profile, now)
                     await _save_relationship(db, self.persona_id, profile, now)
             if milestone_key:
-                await _milestone(db, persona_id=self.persona_id, kind=MilestoneType.SPECIAL,
-                                 title=milestone_key, description=f"Persona milestone: {description}", metadata={}, now=now)
+                await _milestone(db, persona_id=self.persona_id, user_id=user_id, kind=MilestoneType.SPECIAL,
+                                 title=milestone_key, description=f"Persona milestone: {description}", metadata={}, now=now, source_refs=source_refs)
             await self._record_outcome_receipt(db, outcome_id, effect, user_id, now)
             await db.commit()
         self._relationship_cache.pop(user_id, None)
-        self._milestone_cache = None
         return True
 
     async def _has_outcome_receipt(self, db: aiosqlite.Connection, outcome_id: str, effect: str) -> bool:
@@ -213,5 +235,5 @@ class GrowthOutcomePersistenceMixin:
             entries.append((f"{count} Interactions: {user_id}", f"Reached {count} interactions with {user_id}",
                             {"user_id": user_id, "count": count}))
         for title, description, metadata in entries:
-            await _milestone(db, persona_id=self.persona_id, kind=MilestoneType.RELATIONSHIP,
+            await _milestone(db, persona_id=self.persona_id, user_id=user_id, kind=MilestoneType.RELATIONSHIP,
                              title=title, description=description, metadata=metadata, now=now)
