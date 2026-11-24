@@ -44,9 +44,7 @@ CREATE TABLE IF NOT EXISTS relationship_norms (
     content            TEXT NOT NULL,
     evidence_text      TEXT NOT NULL DEFAULT '',
     confidence         REAL NOT NULL DEFAULT 0.8,
-    source_turn_id     TEXT NOT NULL DEFAULT '',
-    source_session_ref TEXT NOT NULL DEFAULT '',
-    source_refs_json   TEXT NOT NULL DEFAULT '[]',
+    evidence_entries_json TEXT NOT NULL DEFAULT '[]',
     created_at         REAL NOT NULL,
     updated_at         REAL NOT NULL,
     CHECK (category IN ('style', 'boundary', 'shared_moment'))
@@ -107,9 +105,6 @@ CREATE INDEX IF NOT EXISTS idx_relationships_persona
 CREATE INDEX IF NOT EXISTS idx_relationship_norms_owner
     ON relationship_norms(persona_id, user_id, updated_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_relationship_norms_source_turn
-    ON relationship_norms(source_turn_id);
-
 CREATE INDEX IF NOT EXISTS idx_reflections_owner
     ON persona_reflections(user_id, persona_id, created_at DESC);
 
@@ -120,7 +115,6 @@ CREATE INDEX IF NOT EXISTS idx_reflection_runs_owner
 DROP_SQL = """
 DROP INDEX IF EXISTS idx_reflection_runs_owner;
 DROP INDEX IF EXISTS idx_reflections_owner;
-DROP INDEX IF EXISTS idx_relationship_norms_source_turn;
 DROP INDEX IF EXISTS idx_relationship_norms_owner;
 DROP INDEX IF EXISTS idx_relationships_persona;
 DROP INDEX IF EXISTS idx_relationships_updated;

@@ -711,3 +711,19 @@ def test_uncertain_or_rewritten_shared_norms_are_skipped(message, evidence, cand
     from magi.personality.interaction_observation_router import _is_norm_grounded
 
     assert not _is_norm_grounded(norm_text=candidate, evidence_text=evidence, user_message=message)
+
+
+@pytest.mark.asyncio
+async def test_forgetting_withdraws_only_the_matching_confirmation(stores):
+    from _shared.sqlite_privacy import assert_sqlite_fragment_absent
+    growth = GrowthMemoryEngine(str(stores.growth_db_path), persona_id="p")
+    for number, quote in enumerate(["evidence one", "evidence two"]):
+        await growth.upsert_norm(user_id="u", category="style", content="Answer briefly",
+                                 evidence_text=quote, confidence=0.8 + number / 10,
+                                 source_turn_id=f"turn-{number}", source_session_id=f"session-{number}")
+    assert await growth.forget_norm_sources(["turn-1"]) == 1
+    norm, = await growth.list_norms("u")
+    assert (norm.evidence_text, norm.content, norm.confidence) == ("evidence one", "Answer briefly", 0.8)
+    assert_sqlite_fragment_absent(stores.growth_db_path, "evidence two")
+    assert await growth.forget_norm_sources(["turn-0"]) == 1
+    assert await growth.list_norms("u") == []

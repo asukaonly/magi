@@ -38,7 +38,7 @@ def test_growth_baseline_schema_supports_multi_persona_relationships_and_norm_pr
             "idx_relationships_persona",
         }
         assert "active_dates" in _table_columns(db, "relationships")
-        assert {"source_turn_id", "source_session_ref", "source_refs_json"} <= _table_columns(
+        assert {"evidence_entries_json"} <= _table_columns(
             db, "relationship_norms"
         )
         db.execute(
