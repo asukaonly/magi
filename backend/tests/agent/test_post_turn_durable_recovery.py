@@ -31,6 +31,7 @@ from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS, InteractionO
 from magi.personality.interaction_batch_analyzer import BatchInteractionAnalysis
 from magi.personality.loader import PersonalityConfig
 from magi.personality.self_memory import SelfMemory
+from magi.personality.session_state import SessionStateShift
 
 
 async def _sql(path, statement, params=()):
@@ -112,7 +113,18 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
             }),
         ]
         return BatchInteractionAnalysis(
-            turn_analyses={turn.turn_id: replace(DEFAULT_ANALYSIS, memory_observations=observations) for turn in batch},
+            turn_analyses={
+                turn.turn_id: replace(
+                    DEFAULT_ANALYSIS,
+                    memory_observations=observations,
+                    session_state_shift=SessionStateShift(
+                        state_tag="focused",
+                        reason="User asked for brief answers.",
+                        ttl_turns=2,
+                    ),
+                )
+                for turn in batch
+            },
             attention_actions=tuple(AttentionUpdateAction(
                 action=AttentionActionType.ADD, kind=AttentionKind.CONSTRAINT,
                 summary="The user prefers concise responses.", source_turn_ids=(turn.turn_id,),
@@ -161,7 +173,8 @@ async def test_restart_without_live_admission_uses_original_persona_and_checkpoi
     await _drain(service)
     assert await service.get_status() == {"pending": 0, "claimed": 0, "failed": 0, "error_kinds": []}
     assert await _sql(runtime.paths.growth_db_path, "SELECT persona_id, total_interactions FROM relationships") == [("original", 1)]
-    assert await _sql(runtime.paths.emotional_db_path, "SELECT persona_id, COUNT(*) FROM emotional_events GROUP BY persona_id") == [("original", 1)]
+    assert await _sql(runtime.paths.emotional_db_path, "SELECT persona_id, state_tag, ttl_turns FROM session_micro_states") == [("original", "focused", 2)]
+    assert await _sql(runtime.paths.emotional_db_path, "SELECT persona_id, COUNT(*) FROM persona_outcome_receipts WHERE effect_kind='session_state' GROUP BY persona_id") == [("original", 1)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT outcome_id FROM l0_outcome_receipts") == [(outcome_id,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM l0_attention_items") == [(1,)]
     assert len(runtime.calls) == 1
@@ -195,7 +208,7 @@ async def test_bootstrap_surface_write_is_not_an_interaction_but_real_reply_reco
     assert runtime.calls == []
     for path, table in (
         (runtime.paths.growth_db_path, "relationships"),
-        (runtime.paths.emotional_db_path, "emotional_events"),
+        (runtime.paths.emotional_db_path, "session_micro_states"),
         (runtime.paths.memory_db_path, "l0_outcome_receipts"),
         (runtime.paths.memory_db_path, "post_turn_effect_receipts"),
     ):
@@ -283,7 +296,8 @@ async def test_crash_after_effect_before_ack_reuses_frozen_analysis_exactly_once
     assert (await restarted.get_status())["pending"] == 0
     assert len(runtime.calls) == 1
     assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]
-    assert await _sql(runtime.paths.emotional_db_path, "SELECT COUNT(*) FROM emotional_events") == [(1,)]
+    assert await _sql(runtime.paths.emotional_db_path, "SELECT persona_id, state_tag, ttl_turns FROM session_micro_states") == [("original", "focused", 2)]
+    assert await _sql(runtime.paths.emotional_db_path, "SELECT COUNT(*) FROM persona_outcome_receipts WHERE effect_kind='session_state'") == [(1,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM l0_attention_items") == [(1,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT total_attempts FROM procedural_skills WHERE skill_category='task_preference'") == [(1,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM post_turn_effect_receipts") == [(2,)]
