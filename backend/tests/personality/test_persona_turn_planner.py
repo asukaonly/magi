@@ -463,6 +463,11 @@ def test_short_custom_conditions_match_exact_and_substring_turns() -> None:
 
 @pytest.mark.parametrize(("message", "incident"), [
     ("Explain Java memory leaks", False),
+    ("我发现我的程序发生了内存泄露", False),
+    ("My Java application leaked memory", False),
+    ("My password was not leaked", False),
+    ("请问如果我的账号被盗该怎么办？", False),
+    ("I accidentally posted my production API key in a public chat", True),
     ("解释一下数据泄露和内存泄露的区别", False),
     ("What is a data leak?", False),
     ("我刚把凭据发到公开群了", True),
