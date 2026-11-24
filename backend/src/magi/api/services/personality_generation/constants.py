@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-
 REQUIRED_REGISTERS = ("chat", "analysis", "task", "emotional", "crisis")
 PERSONALITY_GENERATION_MAX_CONCURRENT_LLM_CALLS = 6
 PERSONALITY_GENERATION_JOB_TTL_SECONDS = 30 * 60
