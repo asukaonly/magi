@@ -414,14 +414,15 @@ async def _update_persona_snapshot(
         async def refresh(record: PersonaRecord) -> None:
             nonlocal refresh_started
             refresh_started = True
-            await memory.reload_personality(
-                record.slug, personality_config=record.config, persona_id=record.persona_id,
-            )
+            if memory is not None:
+                await memory.reload_personality(
+                    record.slug, personality_config=record.config, persona_id=record.persona_id,
+                )
+            set_current_personality(record.slug, config=record.config)
 
         async def restore_committed() -> None:
             committed = await repo.get(persona_id)
             await refresh(committed)
-            set_current_personality(committed.slug, config=committed.config)
 
         try:
             if active:
@@ -435,15 +436,12 @@ async def _update_persona_snapshot(
                     if memory is None:
                         raise RuntimeError("Chat agent memory is unavailable")
 
-            snapshot = await repo.update(
+            return await repo.update(
                 persona_id, name=payload.name, config_json=payload.config_json,
                 slug=payload.slug, avatar_path=payload.avatar_path, sort_order=payload.sort_order,
                 reference_dossier=payload.reference_dossier, expected_updated_at=payload.expected_updated_at,
-                before_commit=refresh if memory is not None else None,
+                before_commit=refresh if active else None,
             )
-            if active:
-                set_current_personality(snapshot[0].slug, config=snapshot[0].config)
-            return snapshot
         except (PersonaConflictError, KeyError):
             if not refresh_started:
                 raise

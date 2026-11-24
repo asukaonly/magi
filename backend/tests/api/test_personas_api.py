@@ -769,6 +769,16 @@ async def test_failed_or_cancelled_edit_rolls_back_and_can_retry(tmp_path, monke
                 started.set()
                 await asyncio.Future()
 
+    cached = original.slug
+
+    def set_cached(slug, *, config):
+        nonlocal cached
+        if slug == "edited" and mode == "cache-failure":
+            raise RuntimeError("Cache unavailable")
+        cached = slug
+
+    monkeypatch.setattr("magi.personality.active_persona.set_current_personality", set_cached)
+
     async def agent(*args):
         return SimpleNamespace(memory=Memory())
 
@@ -782,6 +792,9 @@ async def test_failed_or_cancelled_edit_rolls_back_and_can_retry(tmp_path, monke
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (await client.put(path, json=payload)).status_code == 503
         assert live == original.slug and await repo.get(persona_id) == original
+        mode = "cache-failure"
+        assert (await client.put(path, json=payload)).status_code == 503
+        assert cached == live == original.slug and await repo.get(persona_id) == original
         mode = "pause"
         editing = asyncio.create_task(client.put(path, json=payload))
         await asyncio.wait_for(started.wait(), 2)
