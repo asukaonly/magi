@@ -4,6 +4,7 @@
  * All persona CRUD, active-persona management, seed previews, and seeding
  * are routed through UUID-keyed persona registry.
  */
+import { z } from 'zod';
 import { api, unwrapGatewayPayload } from '../client';
 import type { LLMConfig } from './config';
 import { getRuntimeConfig } from '@/runtime/config';
@@ -33,49 +34,16 @@ export interface PersonaRegister {
   examples: string[];
 }
 
-export interface SignatureTrigger {
-  trigger_id: string;
-  activates_when: string;
-  behavior_shift: string;
-  intensity_levels: Record<string, string>;
-  exit_behavior: string;
+export interface SituationalShift {
+  when: string;
+  shift: string;
+  serious_clamp: boolean;
 }
 
-export interface QuietHour {
-  condition: string;
-  clamps: Record<string, unknown>;
-}
-
-export const LAYER_MODIFIER_KEYS = [
-  'behavior_shifts',
-  'memory_behavior',
-  'protective_bias',
-  'voice_unlocks',
-  'humor_delta',
-  'directness_delta',
-  'register_unlocks',
-  'trigger_threshold_shifts',
-  'sarcasm_bounds',
-] as const;
-
-export type LayerModifierKey = (typeof LAYER_MODIFIER_KEYS)[number];
-
-export interface LayerModifiers {
-  behavior_shifts?: string[];
-  memory_behavior?: string;
-  protective_bias?: string;
-  voice_unlocks?: string[];
-  humor_delta?: number;
-  directness_delta?: number;
-  register_unlocks?: string[];
-  trigger_threshold_shifts?: Record<string, number>;
-  sarcasm_bounds?: string;
-}
-
-export interface PersonaLayerItem {
-  layer_id: string;
-  unlock_condition: Record<string, unknown> | null;
-  modifiers: LayerModifiers;
+export interface ClosenessGrowth {
+  familiar: string;
+  close: string;
+  turning_point: string;
 }
 
 export interface BootstrapConfig {
@@ -93,14 +61,40 @@ export interface PersonalityConfig {
   identity_core: IdentityCore;
   idiolect: Idiolect;
   registers: Record<string, PersonaRegister>;
-  quiet_hours: QuietHour[];
-  signature_triggers: SignatureTrigger[];
-  persona_layers: PersonaLayerItem[];
-  dynamic_state_rules: Record<string, string>;
-  milestone_conditions: Record<string, string>;
+  situational_shifts: SituationalShift[];
+  closeness_growth: ClosenessGrowth;
   interim_lines: Record<string, string[]>;
   bootstrap: BootstrapConfig | null;
 }
+
+export const relationshipNormSchema = z.object({
+  norm_id: z.string(),
+  category: z.enum(['style', 'boundary', 'shared_moment']),
+  content: z.string(),
+  evidence_text: z.string(),
+  confidence: z.number(),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+
+export const personaRelationshipSummarySchema = z.object({
+  persona_id: z.string(),
+  stage: z.enum(['initial', 'familiar', 'close']),
+  total_interactions: z.number(),
+  active_days: z.number(),
+  turning_point_reached: z.boolean(),
+  norms: z.array(relationshipNormSchema),
+});
+
+const deleteNormResponseSchema = z.object({
+  success: z.boolean(),
+  deleted: z.boolean(),
+});
+
+export type RelationshipNormCategory = 'style' | 'boundary' | 'shared_moment';
+export type PersonaClosenessStage = 'initial' | 'familiar' | 'close';
+export type RelationshipNormItem = z.infer<typeof relationshipNormSchema>;
+export type PersonaRelationshipSummary = z.infer<typeof personaRelationshipSummarySchema>;
 
 export type PersonaReferenceKind =
   | 'fictional_reference'
@@ -259,8 +253,7 @@ export interface PersonaAdjustmentRequest {
 export const PERSONA_GENERATION_STAGE_IDS = [
   'base',
   'registers',
-  'rules',
-  'layers',
+  'dynamics',
   'bootstrap',
   'appearance',
   'integrate',
@@ -357,15 +350,11 @@ export const DEFAULT_IDIOLECT: Idiolect = {
   chattiness: 0.5,
 };
 
-export const DEFAULT_SIGNATURE_TRIGGERS: SignatureTrigger[] = [
-  {
-    trigger_id: '',
-    activates_when: '',
-    behavior_shift: '',
-    intensity_levels: {},
-    exit_behavior: '',
-  },
-];
+export const DEFAULT_CLOSENESS_GROWTH: ClosenessGrowth = {
+  familiar: '',
+  close: '',
+  turning_point: '',
+};
 
 export const DEFAULT_PERSONALITY_CONFIG: PersonalityConfig = {
   name: 'AI Assistant',
@@ -381,11 +370,8 @@ export const DEFAULT_PERSONALITY_CONFIG: PersonalityConfig = {
     emotional: { description: '', behavior: '', examples: [] },
     crisis: { description: '', behavior: '', examples: [] },
   },
-  quiet_hours: [],
-  signature_triggers: DEFAULT_SIGNATURE_TRIGGERS,
-  persona_layers: [{ layer_id: 'surface', unlock_condition: null, modifiers: {} }],
-  dynamic_state_rules: {},
-  milestone_conditions: {},
+  situational_shifts: [],
+  closeness_growth: DEFAULT_CLOSENESS_GROWTH,
   interim_lines: {},
   bootstrap: null,
 };
@@ -525,6 +511,26 @@ export const personasApi = {
   delete: (personaId: string, expectedUpdatedAt: number) => api.delete('/personas/' + personaId, {
     params: { expected_updated_at: expectedUpdatedAt },
   }),
+
+  /** Fetch closeness stage, interaction stats, and dynamic shared norms for a persona. */
+  getRelationship: async (personaId: string, signal?: AbortSignal): Promise<PersonaRelationshipSummary> => {
+    const payload = unwrapGatewayPayload(
+      await api.get<unknown>(`/personas/${encodeURIComponent(personaId)}/relationship`, { signal }),
+    );
+    const parsed = personaRelationshipSummarySchema.parse(payload);
+    if (parsed.persona_id !== personaId) {
+      throw new Error('Relationship persona mismatch');
+    }
+    return parsed;
+  },
+
+  /** Delete one learned relationship norm for a persona. */
+  deleteRelationshipNorm: async (personaId: string, normId: string): Promise<boolean> => {
+    const response = await api.delete<unknown>(
+      `/personas/${encodeURIComponent(personaId)}/relationship/norms/${encodeURIComponent(normId)}`,
+    );
+    return deleteNormResponseSchema.parse(response).deleted;
+  },
 
   /** Get the active persona ID. Returns persona_id at the top level. */
   getActive: async (): Promise<ActivePersonaResponse> =>

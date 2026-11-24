@@ -96,6 +96,24 @@ export interface components {
              */
             max_budget_usd: number;
         };
+        /** ClosenessGrowthModel */
+        ClosenessGrowthModel: {
+            /**
+             * Close
+             * @default
+             */
+            close: string;
+            /**
+             * Familiar
+             * @default
+             */
+            familiar: string;
+            /**
+             * Turning Point
+             * @default
+             */
+            turning_point: string;
+        };
         /** CodeAgentProbeResponse */
         CodeAgentProbeResponse: {
             results: components["schemas"]["CodeAgentProbeResults"];
@@ -977,9 +995,6 @@ export interface components {
              */
             max_tool_schemas: number | null;
         };
-        LayerModifiersModel: {
-            [key: string]: unknown;
-        };
         /** MemoryConfigModel */
         MemoryConfigModel: {
             /** Archive Path */
@@ -1241,22 +1256,6 @@ export interface components {
             /** Success */
             success: boolean;
         };
-        /** PersonaLayerModel */
-        PersonaLayerModel: {
-            /**
-             * Layer Id
-             * @default
-             */
-            layer_id: string;
-            modifiers: components["schemas"]["LayerModifiersModel"];
-            /**
-             * Unlock Condition
-             * @default null
-             */
-            unlock_condition: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** PersonalityConfigModel */
         PersonalityConfigModel: {
             /**
@@ -1271,40 +1270,29 @@ export interface components {
             avatar: string;
             /** @default null */
             bootstrap: components["schemas"]["BootstrapConfigModel"] | null;
+            closeness_growth: components["schemas"]["ClosenessGrowthModel"];
             /**
              * Description
              * @default
              */
             description: string;
-            /** Dynamic State Rules */
-            dynamic_state_rules: {
-                [key: string]: string;
-            };
             identity_core: components["schemas"]["IdentityCoreModel"];
             idiolect: components["schemas"]["IdiolectModel"];
             /** Interim Lines */
             interim_lines: {
                 [key: string]: string[];
             };
-            /** Milestone Conditions */
-            milestone_conditions: {
-                [key: string]: string;
-            };
             /**
              * Name
              * @default AI Assistant
              */
             name: string;
-            /** Persona Layers */
-            persona_layers: components["schemas"]["PersonaLayerModel"][];
-            /** Quiet Hours */
-            quiet_hours: components["schemas"]["QuietHourModel"][];
             /** Registers */
             registers: {
                 [key: string]: components["schemas"]["RegisterModel"];
             };
-            /** Signature Triggers */
-            signature_triggers: components["schemas"]["SignatureTriggerModel"][];
+            /** Situational Shifts */
+            situational_shifts: components["schemas"]["SituationalShiftModel"][];
         };
         /** PersonalitySettingsModel */
         PersonalitySettingsModel: {
@@ -1313,11 +1301,6 @@ export interface components {
              * @default false
              */
             background_reflection_enabled: boolean;
-            /**
-             * Deep Persona Enabled
-             * @default true
-             */
-            deep_persona_enabled: boolean;
             /**
              * Proactive Sharing Enabled
              * @default false
@@ -1397,18 +1380,6 @@ export interface components {
              */
             max_expansions: number;
         };
-        /** QuietHourModel */
-        QuietHourModel: {
-            /** Clamps */
-            clamps: {
-                [key: string]: unknown;
-            };
-            /**
-             * Condition
-             * @default
-             */
-            condition: string;
-        };
         /** RegisterModel */
         RegisterModel: {
             /**
@@ -1424,32 +1395,23 @@ export interface components {
             /** Examples */
             examples: string[];
         };
-        /** SignatureTriggerModel */
-        SignatureTriggerModel: {
+        /** SituationalShiftModel */
+        SituationalShiftModel: {
             /**
-             * Activates When
+             * Serious Clamp
+             * @default false
+             */
+            serious_clamp: boolean;
+            /**
+             * Shift
              * @default
              */
-            activates_when: string;
+            shift: string;
             /**
-             * Behavior Shift
+             * When
              * @default
              */
-            behavior_shift: string;
-            /**
-             * Exit Behavior
-             * @default
-             */
-            exit_behavior: string;
-            /** Intensity Levels */
-            intensity_levels: {
-                [key: string]: string;
-            };
-            /**
-             * Trigger Id
-             * @default
-             */
-            trigger_id: string;
+            when: string;
         };
         /** SpeechSettings */
         SpeechSettings: {

@@ -17,11 +17,12 @@ import {
   personasApi,
   DEFAULT_PERSONALITY_CONFIG,
   PERSONA_GENERATION_STAGE_IDS,
+  type ClosenessGrowth,
   type PersonalityConfig,
   type PersonaGenerationStage,
   type PersonaSummary,
   type PersonaDetail,
-  type SignatureTrigger,
+  type SituationalShift,
   type PersonaGenerationStageId,
 } from '@/api/modules/personas';
 import { handleError } from '@/utils/error-handler';
@@ -129,12 +130,16 @@ const getGenerationProgress = (stages: PersonaGenerationStage[], generating: boo
 // Helper Functions
 // ============================================================================
 
-const normalizeTrigger = (item: Partial<SignatureTrigger>): SignatureTrigger => ({
-  trigger_id: item.trigger_id || '',
-  activates_when: item.activates_when || '',
-  behavior_shift: item.behavior_shift || '',
-  intensity_levels: item.intensity_levels || {},
-  exit_behavior: item.exit_behavior || '',
+const normalizeSituationalShift = (item: Partial<SituationalShift> = {}): SituationalShift => ({
+  when: item.when || '',
+  shift: item.shift || '',
+  serious_clamp: Boolean(item.serious_clamp),
+});
+
+const normalizeClosenessGrowth = (item?: Partial<ClosenessGrowth>): ClosenessGrowth => ({
+  familiar: item?.familiar || '',
+  close: item?.close || '',
+  turning_point: item?.turning_point || '',
 });
 
 const mergeConfig = (incoming: Partial<PersonalityConfig>): PersonalityConfig => {
@@ -146,12 +151,10 @@ const mergeConfig = (incoming: Partial<PersonalityConfig>): PersonalityConfig =>
   next.identity_core = { ...next.identity_core, ...(incoming.identity_core || {}) };
   next.idiolect = { ...next.idiolect, ...(incoming.idiolect || {}) };
   next.registers = { ...next.registers, ...(incoming.registers || {}) };
-  next.quiet_hours = incoming.quiet_hours ?? next.quiet_hours;
-  const triggers = incoming.signature_triggers || next.signature_triggers;
-  next.signature_triggers = triggers.length > 0 ? triggers.map(normalizeTrigger) : [normalizeTrigger({})];
-  next.persona_layers = incoming.persona_layers ?? next.persona_layers;
-  next.dynamic_state_rules = incoming.dynamic_state_rules ?? next.dynamic_state_rules;
-  next.milestone_conditions = incoming.milestone_conditions ?? next.milestone_conditions;
+  next.situational_shifts = Array.isArray(incoming.situational_shifts)
+    ? incoming.situational_shifts.map(normalizeSituationalShift)
+    : next.situational_shifts;
+  next.closeness_growth = normalizeClosenessGrowth(incoming.closeness_growth);
   next.interim_lines = incoming.interim_lines ?? next.interim_lines;
   next.bootstrap = incoming.bootstrap ?? next.bootstrap;
   return next;
@@ -622,6 +625,7 @@ export {
   parseLines,
   toLines,
   getInitials,
-  normalizeTrigger,
+  normalizeSituationalShift,
+  normalizeClosenessGrowth,
   mergeConfig,
 };

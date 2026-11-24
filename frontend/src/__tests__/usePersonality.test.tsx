@@ -66,11 +66,8 @@ const buildConfig = (name: string) => ({
   identity_core: { identity_statement: '', values_loved: [], values_rejected: [], attention_biases: [] },
   idiolect: { sentence_style: '', vocab_available: [], vocab_avoided: [], structural_quirks: [] },
   registers: {},
-  quiet_hours: [],
-  signature_triggers: [],
-  persona_layers: [],
-  dynamic_state_rules: {},
-  milestone_conditions: {},
+  situational_shifts: [],
+  closeness_growth: { familiar: '', close: '', turning_point: '' },
   interim_lines: {},
   bootstrap: null,
 });

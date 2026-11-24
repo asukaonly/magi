@@ -10,7 +10,8 @@ export {
   parseLines,
   toLines,
   getInitials,
-  normalizeTrigger,
+  normalizeSituationalShift,
+  normalizeClosenessGrowth,
   mergeConfig,
 } from './usePersonality';
 

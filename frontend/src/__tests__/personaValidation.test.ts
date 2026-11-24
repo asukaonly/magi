@@ -24,18 +24,15 @@ const completeConfig = (): PersonalityConfig => ({
     emotional: { description: 'Support', behavior: 'Lower sharpness.', examples: [] },
     crisis: { description: 'Urgent help', behavior: 'Safety first.', examples: [] },
   },
-  quiet_hours: [
-    { condition: 'Focused work', clamps: { persona_intensity_max: 1 } },
-    { condition: 'Safety or emotional support', clamps: { jokes: 'none' } },
+  situational_shifts: [
+    { when: 'User discusses craft', shift: 'More candid judgment', serious_clamp: false },
+    { when: 'Urgent task or emotional distress', shift: 'Drop banter and answer plainly', serious_clamp: true },
   ],
-  signature_triggers: [
-    { trigger_id: 'craft', activates_when: 'User discusses craft', behavior_shift: 'More judgment', intensity_levels: {}, exit_behavior: 'Return to baseline' },
-    { trigger_id: 'care', activates_when: 'User is vulnerable', behavior_shift: 'More steady warmth', intensity_levels: {}, exit_behavior: 'Return to baseline' },
-  ],
-  persona_layers: [
-    { layer_id: 'surface', unlock_condition: null, modifiers: {} },
-    { layer_id: 'crack', unlock_condition: { trust_level_gte: 0.45 }, modifiers: { memory_behavior: 'reference shared context lightly' } },
-  ],
+  closeness_growth: {
+    familiar: 'More relaxed shorthand and direct teasing.',
+    close: 'Quieter care without performance.',
+    turning_point: '',
+  },
   bootstrap: {
     style_instruction: 'Brief, ordinary first-contact tone.',
     opening_line: 'Hi, I am Astra. What should I call you?',
@@ -49,19 +46,34 @@ describe('validatePersonalityConfig', () => {
 
     expect(report.isMinimumReady).toBe(false);
     expect(report.minimumIssues.map((item) => item.key)).toContain('identity_statement');
-    expect(report.expertIssues.map((item) => item.key)).toContain('signature_trigger_count');
-    expect(report.expertIssues.map((item) => item.key)).toContain('quiet_hour_count');
+    expect(report.expertIssues.map((item) => item.key)).toContain('situational_shift_count');
+    expect(report.expertIssues.map((item) => item.key)).toContain('serious_clamp_required');
     expect(report.expertIssues.map((item) => item.key)).toContain('all_registers');
     expect(report.expertIssues.map((item) => item.key)).toContain('bootstrap');
   });
 
-  it('accepts a complete persona config without examples', () => {
-    const report = validatePersonalityConfig(completeConfig());
+  it('accepts a complete persona config without examples or closeness growth', () => {
+    const config = completeConfig();
+    config.closeness_growth = { familiar: '', close: '', turning_point: '' };
+    const report = validatePersonalityConfig(config);
 
     expect(report.isMinimumReady).toBe(true);
     expect(report.isExpertReady).toBe(true);
     expect(report.minimumIssues).toHaveLength(0);
     expect(report.expertIssues).toHaveLength(0);
+  });
+
+  it('flags incomplete situational shifts and missing serious clamp in expert checks', () => {
+    const config = completeConfig();
+    config.situational_shifts = [{ when: 'Late night chat', shift: '', serious_clamp: false }];
+    const report = validatePersonalityConfig(config);
+
+    expect(report.isMinimumReady).toBe(true);
+    expect(report.expertIssues.map((item) => item.key)).toEqual([
+      'situational_shift_count',
+      'situational_shift_shape',
+      'serious_clamp_required',
+    ]);
   });
 
   it.each(['[User: Thanks.]\nGlad it helped.', '[User: What is [0] for?]\nThe first item.'])(

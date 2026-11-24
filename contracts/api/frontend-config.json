@@ -156,6 +156,32 @@
         "title": "ClaudeCodeSettings",
         "type": "object"
       },
+      "ClosenessGrowthModel": {
+        "properties": {
+          "close": {
+            "default": "",
+            "title": "Close",
+            "type": "string"
+          },
+          "familiar": {
+            "default": "",
+            "title": "Familiar",
+            "type": "string"
+          },
+          "turning_point": {
+            "default": "",
+            "title": "Turning Point",
+            "type": "string"
+          }
+        },
+        "required": [
+          "familiar",
+          "close",
+          "turning_point"
+        ],
+        "title": "ClosenessGrowthModel",
+        "type": "object"
+      },
       "CodeAgentProbeResponse": {
         "properties": {
           "results": {
@@ -2351,10 +2377,6 @@
         "title": "LLMSelectionLimitsSettings",
         "type": "object"
       },
-      "LayerModifiersModel": {
-        "additionalProperties": true,
-        "type": "object"
-      },
       "MemoryConfigModel": {
         "properties": {
           "archive_path": {
@@ -2824,38 +2846,6 @@
         "title": "OnboardingTemplateResponse",
         "type": "object"
       },
-      "PersonaLayerModel": {
-        "properties": {
-          "layer_id": {
-            "default": "",
-            "title": "Layer Id",
-            "type": "string"
-          },
-          "modifiers": {
-            "$ref": "#/components/schemas/LayerModifiersModel"
-          },
-          "unlock_condition": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Unlock Condition"
-          }
-        },
-        "required": [
-          "layer_id",
-          "unlock_condition",
-          "modifiers"
-        ],
-        "title": "PersonaLayerModel",
-        "type": "object"
-      },
       "PersonalityConfigModel": {
         "properties": {
           "appearance_prompt": {
@@ -2879,17 +2869,13 @@
             ],
             "default": null
           },
+          "closeness_growth": {
+            "$ref": "#/components/schemas/ClosenessGrowthModel"
+          },
           "description": {
             "default": "",
             "title": "Description",
             "type": "string"
-          },
-          "dynamic_state_rules": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Dynamic State Rules",
-            "type": "object"
           },
           "identity_core": {
             "$ref": "#/components/schemas/IdentityCoreModel"
@@ -2907,31 +2893,10 @@
             "title": "Interim Lines",
             "type": "object"
           },
-          "milestone_conditions": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Milestone Conditions",
-            "type": "object"
-          },
           "name": {
             "default": "AI Assistant",
             "title": "Name",
             "type": "string"
-          },
-          "persona_layers": {
-            "items": {
-              "$ref": "#/components/schemas/PersonaLayerModel"
-            },
-            "title": "Persona Layers",
-            "type": "array"
-          },
-          "quiet_hours": {
-            "items": {
-              "$ref": "#/components/schemas/QuietHourModel"
-            },
-            "title": "Quiet Hours",
-            "type": "array"
           },
           "registers": {
             "additionalProperties": {
@@ -2940,11 +2905,11 @@
             "title": "Registers",
             "type": "object"
           },
-          "signature_triggers": {
+          "situational_shifts": {
             "items": {
-              "$ref": "#/components/schemas/SignatureTriggerModel"
+              "$ref": "#/components/schemas/SituationalShiftModel"
             },
-            "title": "Signature Triggers",
+            "title": "Situational Shifts",
             "type": "array"
           }
         },
@@ -2956,11 +2921,8 @@
           "identity_core",
           "idiolect",
           "registers",
-          "quiet_hours",
-          "signature_triggers",
-          "persona_layers",
-          "dynamic_state_rules",
-          "milestone_conditions",
+          "situational_shifts",
+          "closeness_growth",
           "interim_lines",
           "bootstrap"
         ],
@@ -3146,26 +3108,6 @@
         "title": "QueryExpansionConfigModel",
         "type": "object"
       },
-      "QuietHourModel": {
-        "properties": {
-          "clamps": {
-            "additionalProperties": true,
-            "title": "Clamps",
-            "type": "object"
-          },
-          "condition": {
-            "default": "",
-            "title": "Condition",
-            "type": "string"
-          }
-        },
-        "required": [
-          "condition",
-          "clamps"
-        ],
-        "title": "QuietHourModel",
-        "type": "object"
-      },
       "RegisterModel": {
         "properties": {
           "behavior": {
@@ -3194,44 +3136,30 @@
         "title": "RegisterModel",
         "type": "object"
       },
-      "SignatureTriggerModel": {
+      "SituationalShiftModel": {
         "properties": {
-          "activates_when": {
+          "serious_clamp": {
+            "default": false,
+            "title": "Serious Clamp",
+            "type": "boolean"
+          },
+          "shift": {
             "default": "",
-            "title": "Activates When",
+            "title": "Shift",
             "type": "string"
           },
-          "behavior_shift": {
+          "when": {
             "default": "",
-            "title": "Behavior Shift",
-            "type": "string"
-          },
-          "exit_behavior": {
-            "default": "",
-            "title": "Exit Behavior",
-            "type": "string"
-          },
-          "intensity_levels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Intensity Levels",
-            "type": "object"
-          },
-          "trigger_id": {
-            "default": "",
-            "title": "Trigger Id",
+            "title": "When",
             "type": "string"
           }
         },
         "required": [
-          "trigger_id",
-          "activates_when",
-          "behavior_shift",
-          "intensity_levels",
-          "exit_behavior"
+          "when",
+          "shift",
+          "serious_clamp"
         ],
-        "title": "SignatureTriggerModel",
+        "title": "SituationalShiftModel",
         "type": "object"
       },
       "SpeechSettings": {

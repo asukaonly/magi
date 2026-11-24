@@ -7,6 +7,7 @@ import { usePersonality } from '@/hooks';
 import { personasApi } from '@/api/modules/personas';
 
 vi.mock('@/components/personality/PersonaThoughts', () => ({ PersonaThoughts: () => null }));
+vi.mock('@/components/personality/PersonaRelationshipCard', () => ({ PersonaRelationshipCard: () => null }));
 
 vi.mock('@/components/media/ProtectedImage', () => {
   const ProtectedImage = ({
@@ -48,12 +49,16 @@ vi.mock('@/hooks', () => ({
   parseLines: (value: string) => value.split('\n').filter(Boolean),
   toLines: (value: string[]) => value.join('\n'),
   getInitials: (value: string) => value.slice(0, 1),
-  normalizeTrigger: (value: Record<string, string>) => ({
-    trigger_id: '',
-    activates_when: '',
-    behavior_shift: '',
-    intensity_levels: {},
-    exit_behavior: '',
+  normalizeSituationalShift: (value: Record<string, unknown> = {}) => ({
+    when: '',
+    shift: '',
+    serious_clamp: false,
+    ...value,
+  }),
+  normalizeClosenessGrowth: (value: Record<string, unknown> = {}) => ({
+    familiar: '',
+    close: '',
+    turning_point: '',
     ...value,
   }),
 }));
@@ -66,11 +71,8 @@ const buildConfig = (name = '七号', description = '嘴硬有梗，熟悉后会
   identity_core: { identity_statement: '', values_loved: [], values_rejected: [], attention_biases: [] },
   idiolect: { sentence_style: '', vocab_available: [], vocab_avoided: [], structural_quirks: [] },
   registers: {},
-  quiet_hours: [],
-  signature_triggers: [],
-  persona_layers: [],
-  dynamic_state_rules: {},
-  milestone_conditions: {},
+  situational_shifts: [],
+  closeness_growth: { familiar: '', close: '', turning_point: '' },
   interim_lines: {},
   bootstrap: null,
 });
@@ -197,8 +199,8 @@ describe('PersonalityModern', () => {
         selectedInfo: undefined,
         config: buildConfig('', ''),
         generating: true,
-        generationProgress: 43,
-        generationStageKey: 'rules',
+        generationProgress: 50,
+        generationStageKey: 'dynamics',
       }) as any
     );
 
@@ -207,8 +209,8 @@ describe('PersonalityModern', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'personality.languages.auto' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'personality.generate' })).toBeDisabled();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '43');
-    expect(screen.getByText('personality.generationStages.rules')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+    expect(screen.getByText('personality.generationStages.dynamics')).toBeInTheDocument();
   });
 
   it('hides AI generation when editing an existing personality', () => {
@@ -219,7 +221,7 @@ describe('PersonalityModern', () => {
     expect(screen.queryAllByText('personality.generate')).toHaveLength(0);
   });
 
-  it('renders the personality detail editor as a unified form', () => {
+  it('renders the personality detail editor as a unified lean form', () => {
     vi.mocked(usePersonality).mockReturnValue(
       buildHookState({
         isNewMode: true,
@@ -235,44 +237,53 @@ describe('PersonalityModern', () => {
     expect(screen.queryByText('personality.validation.missing')).not.toBeInTheDocument();
     expect(screen.getByText('personality.sections.identityCore')).toBeInTheDocument();
     expect(screen.getByText('personality.sections.registers')).toBeInTheDocument();
-    expect(screen.getByText('personality.sections.signatureTriggers')).toBeInTheDocument();
-    expect(screen.getByText('personality.sections.quietHours')).toBeInTheDocument();
-    expect(screen.getByText('personality.sections.personaLayers')).toBeInTheDocument();
+    expect(screen.getByText('personality.sections.situationalShifts')).toBeInTheDocument();
+    expect(screen.getByText('personality.sections.closenessGrowth')).toBeInTheDocument();
     expect(screen.queryByText('personality.registers.crisis')).not.toBeInTheDocument();
   });
 
-  it('reveals register and deep layer sections from the unified editor', () => {
+  it('reveals registers, situational shifts, and spoiler-gated closeness growth in the editor', () => {
     vi.mocked(usePersonality).mockReturnValue(
       buildHookState({
         config: {
           ...buildConfig(),
-          persona_layers: [
-            { layer_id: 'surface', unlock_condition: null, modifiers: {} },
-            { layer_id: 'crack', unlock_condition: { trust_level_gte: 0.45 }, modifiers: { memory_behavior: 'light' } },
+          situational_shifts: [
+            { when: 'Production incident', shift: 'Drop banter immediately', serious_clamp: true },
           ],
+          closeness_growth: {
+            familiar: 'More relaxed shorthand.',
+            close: 'Quiet, grounded care.',
+            turning_point: 'User shares something genuinely vulnerable.',
+          },
         },
       }) as any
     );
 
     render(<PersonalityModern embedded />);
 
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
-    expect(screen.queryByText('personality.validation.missing')).not.toBeInTheDocument();
     expect(screen.getByText('personality.sections.registers')).toBeInTheDocument();
+    expect(screen.getByText('personality.sections.situationalShifts')).toBeInTheDocument();
+    expect(screen.getByText('personality.sections.closenessGrowth')).toBeInTheDocument();
     expect(screen.getByText('personality.sections.appearance')).toBeInTheDocument();
-    expect(screen.getByText('personality.sections.personaLayers')).toBeInTheDocument();
-    expect(screen.queryByDisplayValue('surface')).not.toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'personality.sections.registers' }));
     expect(screen.getByText('personality.registers.crisis')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'personality.sections.personaLayers' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'personality.sections.situationalShifts' }));
+    expect(screen.getByDisplayValue('Production incident')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'personality.fields.seriousClamp' })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'personality.sections.closenessGrowth' }));
     const confirmDialog = screen.getByRole('dialog');
     expect(confirmDialog.querySelector('.lucide-info')).toBeInTheDocument();
-    expect(screen.getByTestId('personality-layer-confirm-actions')).not.toHaveClass('border-t');
-    expect(screen.getByText('personality.actions.viewLayersConfirm')).toBeInTheDocument();
-    expect(screen.queryByDisplayValue('surface')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'personality.actions.viewLayersReveal' }));
-    expect(screen.queryByDisplayValue('surface')).not.toBeInTheDocument();
-    expect(screen.getByDisplayValue('crack')).toBeInTheDocument();
+    expect(screen.getByTestId('personality-closeness-confirm-actions')).not.toHaveClass('border-t');
+    expect(screen.getByText('personality.actions.viewClosenessConfirm')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('More relaxed shorthand.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'personality.actions.viewClosenessReveal' }));
+    expect(screen.getByDisplayValue('More relaxed shorthand.')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Quiet, grounded care.')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('User shares something genuinely vulnerable.')).toBeInTheDocument();
   });
 
   it('stacks identity core list fields and keeps help tips inside the editor', async () => {
@@ -333,43 +344,6 @@ describe('PersonalityModern', () => {
     expect(availableField).toHaveClass('bg-muted/20');
     expect(avoidedField).toHaveClass('flex', 'flex-col', 'gap-2');
     expect(quirksField).toHaveClass('flex', 'flex-col', 'gap-2');
-  });
-
-  it('shows layer modifier help immediately and constrains modifier keys to supported options', async () => {
-    vi.mocked(usePersonality).mockReturnValue(
-      buildHookState({
-        config: {
-          ...buildConfig(),
-          persona_layers: [
-            { layer_id: 'surface', unlock_condition: null, modifiers: {} },
-            { layer_id: 'crack', unlock_condition: { trust_level_gte: 0.45 }, modifiers: { memory_behavior: 'light' } },
-          ],
-        },
-      }) as any
-    );
-
-    render(<PersonalityModern embedded />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'personality.sections.personaLayers' }));
-    fireEvent.click(screen.getByRole('button', { name: 'personality.actions.viewLayersReveal' }));
-
-    expect(screen.getByDisplayValue('crack')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'personality.fields.overrideKeyPlaceholder' })).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'personality.fields.overrideKeyPlaceholder' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'memory_behavior' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'protective_bias' })).toBeInTheDocument();
-
-    const layerModifiersHelp = screen.getByRole('button', {
-      name: 'personality.fields.layerModifiers: personality.help.layerModifiers',
-    });
-
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    fireEvent.mouseEnter(layerModifiersHelp);
-    expect(screen.getByRole('tooltip')).toHaveTextContent('personality.help.layerModifiers');
-    fireEvent.mouseLeave(layerModifiersHelp);
-    await waitFor(() => {
-      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    });
   });
 
   it('uploads an avatar and patches the personality profile', async () => {

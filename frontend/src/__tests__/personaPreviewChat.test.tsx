@@ -217,14 +217,11 @@ describe('PersonaPreviewChat', () => {
         identity_statement: 'A precise assistant with a guarded honest streak.',
         values_loved: ['clarity'],
       },
-      persona_layers: [
-        { layer_id: 'surface', unlock_condition: null, modifiers: {} },
-        {
-          layer_id: 'crack',
-          unlock_condition: { interaction_count_gte: 20 },
-          modifiers: { behavior_shifts: ['Shares a more candid observation.'] },
-        },
-      ],
+      closeness_growth: {
+        familiar: 'Shares a more candid observation.',
+        close: 'Drops all formality when it matters.',
+        turning_point: '',
+      },
     };
     const presetSpy = vi.spyOn(personasApi, 'getPresetConfig').mockResolvedValue({
       success: true,
@@ -245,14 +242,14 @@ describe('PersonaPreviewChat', () => {
     expect(presetSpy).toHaveBeenCalledWith('nova', 'en');
     expect(screen.queryByPlaceholderText(/composerPlaceholder/i)).not.toBeInTheDocument();
 
-    const layersToggle = screen.getByRole('button', {
-      name: 'personality.sections.personaLayers',
+    const closenessToggle = screen.getByRole('button', {
+      name: 'personality.sections.closenessGrowth',
     });
-    expect(layersToggle).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(layersToggle);
-    expect(layersToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(closenessToggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(closenessToggle);
+    expect(closenessToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByText('Shares a more candid observation.')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByTestId('persona-profile-reveal-layers'));
+    await userEvent.click(screen.getByTestId('persona-profile-reveal-closeness'));
     expect(screen.getByText('Shares a more candid observation.')).toBeInTheDocument();
   });
 
@@ -572,11 +569,8 @@ describe('PersonaPreviewChat', () => {
         chattiness: 0.8,
       },
       registers: {},
-      quiet_hours: [],
-      signature_triggers: [],
-      persona_layers: [],
-      dynamic_state_rules: {},
-      milestone_conditions: {},
+      situational_shifts: [],
+      closeness_growth: { familiar: '', close: '', turning_point: '' },
       interim_lines: {},
       bootstrap: null,
     };
@@ -1540,7 +1534,7 @@ describe('PersonaPreviewChat', () => {
           stages: [
             { stage_id: 'base', status: 'completed' },
             { stage_id: 'registers', status: 'running' },
-            { stage_id: 'rules', status: 'pending' },
+            { stage_id: 'dynamics', status: 'pending' },
           ],
         });
         return new Promise((resolve) => { resolveGen = resolve; });

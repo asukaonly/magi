@@ -28,18 +28,6 @@ export function requireConfiguration(response: ApiResponse<SystemConfig>): Syste
   return response.data;
 }
 
-const layerModifiers = z.strictObject({
-  behavior_shifts: z.array(z.string()).optional(),
-  memory_behavior: z.string().optional(),
-  protective_bias: z.string().optional(),
-  voice_unlocks: z.array(z.string()).optional(),
-  humor_delta: z.number().optional(),
-  directness_delta: z.number().optional(),
-  register_unlocks: z.array(z.string()).optional(),
-  trigger_threshold_shifts: z.record(z.string(), z.number()).optional(),
-  sarcasm_bounds: z.string().optional(),
-});
-
 function connection(value: Wire['LLMProviderConnectionConfigModel']) {
   return { ...value, api_key: value.api_key ?? undefined, base_url: value.base_url ?? undefined };
 }
@@ -98,7 +86,7 @@ export function toSystemConfig(value: Wire['SystemConfigModel']): SystemConfig {
         local: { ...value.memory.embedding.local, model_source: z.enum(['managed', 'external']).parse(value.memory.embedding.local.model_source) },
       },
     },
-    personality: { ...value.personality, persona_layers: value.personality.persona_layers.map(layer => ({ ...layer, modifiers: layerModifiers.parse(layer.modifiers) })) },
+    personality: value.personality,
     timeline: { sources: {
       photo_library: source(value.timeline.sources.photo_library),
       ...Object.fromEntries(Object.entries(value.timeline.sources).filter((entry): entry is [string, Wire['TimelineSourceConfigModel']] => entry[1] !== null).map(([key, item]) => [key, source(item)])),

@@ -428,8 +428,12 @@
         "appearance_prompt": "",
         "avatar": "",
         "bootstrap": null,
+        "closeness_growth": {
+          "close": "",
+          "familiar": "",
+          "turning_point": ""
+        },
         "description": "",
-        "dynamic_state_rules": {},
         "identity_core": {
           "attention_biases": [],
           "identity_statement": "",
@@ -444,12 +448,9 @@
           "vocab_avoided": []
         },
         "interim_lines": {},
-        "milestone_conditions": {},
         "name": "AI Assistant",
-        "persona_layers": [],
-        "quiet_hours": [],
         "registers": {},
-        "signature_triggers": []
+        "situational_shifts": []
       },
       "personalitySettings": {
         "background_reflection_enabled": false,
@@ -918,8 +919,12 @@
           "appearance_prompt": "",
           "avatar": "",
           "bootstrap": null,
+          "closeness_growth": {
+            "close": "",
+            "familiar": "",
+            "turning_point": ""
+          },
           "description": "",
-          "dynamic_state_rules": {},
           "identity_core": {
             "attention_biases": [],
             "identity_statement": "",
@@ -934,12 +939,9 @@
             "vocab_avoided": []
           },
           "interim_lines": {},
-          "milestone_conditions": {},
           "name": "AI Assistant",
-          "persona_layers": [],
-          "quiet_hours": [],
           "registers": {},
-          "signature_triggers": []
+          "situational_shifts": []
         },
         "personalitySettings": {
           "background_reflection_enabled": false,

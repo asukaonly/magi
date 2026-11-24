@@ -1,4 +1,4 @@
-import type { PersonalityConfig, PersonaLayerItem, PersonaRegister, QuietHour, SignatureTrigger } from '@/api/modules/personas';
+import type { PersonalityConfig, PersonaRegister, SituationalShift } from '@/api/modules/personas';
 
 export type PersonaValidationScope = 'minimum' | 'expert';
 
@@ -22,25 +22,11 @@ const hasText = (value: unknown): boolean => typeof value === 'string' && value.
 const nonEmptyCount = (items: unknown[] | undefined): number =>
   Array.isArray(items) ? items.filter((item) => hasText(item)).length : 0;
 
-const isCompleteTrigger = (item: Partial<SignatureTrigger> | undefined): boolean =>
-  Boolean(item && hasText(item.trigger_id) && hasText(item.activates_when) && hasText(item.behavior_shift));
-
-const isCompleteQuietHour = (item: Partial<QuietHour> | undefined): boolean =>
-  Boolean(item && hasText(item.condition) && item.clamps && Object.keys(item.clamps).length > 0);
+const isCompleteSituationalShift = (item: Partial<SituationalShift> | undefined): boolean =>
+  Boolean(item && hasText(item.when) && hasText(item.shift));
 
 const isCompleteRegister = (item: Partial<PersonaRegister> | undefined): boolean =>
   Boolean(item && hasText(item.description) && hasText(item.behavior));
-
-const hasUsableLayer = (item: Partial<PersonaLayerItem> | undefined): boolean => {
-  if (!item || !hasText(item.layer_id)) return false;
-  if (item.layer_id === 'surface') return true;
-  return Boolean(item.unlock_condition && Object.keys(item.unlock_condition).length > 0 && item.modifiers && Object.keys(item.modifiers).length > 0);
-};
-
-const uniqueTriggerIds = (triggers: SignatureTrigger[]): boolean => {
-  const ids = triggers.map((item) => item.trigger_id.trim()).filter(Boolean);
-  return new Set(ids).size === ids.length;
-};
 
 const issue = (key: string, labelKey: string, scope: PersonaValidationScope): PersonaValidationIssue => ({
   key,
@@ -69,23 +55,16 @@ export const validatePersonalityConfig = (config: PersonalityConfig): PersonaVal
     minimumIssues.push(issue('chat_register', 'personality.registers.chat', 'minimum'));
   }
 
-  const completeTriggerCount = config.signature_triggers.filter(isCompleteTrigger).length;
-  if (completeTriggerCount < 2) {
-    expertIssues.push(issue('signature_trigger_count', 'personality.validationIssues.signatureTriggerCount', 'expert'));
+  const shifts = Array.isArray(config.situational_shifts) ? config.situational_shifts : [];
+  const completeShifts = shifts.filter(isCompleteSituationalShift);
+  if (completeShifts.length < 1) {
+    expertIssues.push(issue('situational_shift_count', 'personality.validationIssues.situationalShiftCount', 'expert'));
   }
-  if (config.signature_triggers.some((item) => !isCompleteTrigger(item))) {
-    expertIssues.push(issue('signature_trigger_shape', 'personality.validationIssues.signatureTriggerShape', 'expert'));
+  if (shifts.some((item) => !isCompleteSituationalShift(item))) {
+    expertIssues.push(issue('situational_shift_shape', 'personality.validationIssues.situationalShiftShape', 'expert'));
   }
-  if (!uniqueTriggerIds(config.signature_triggers)) {
-    expertIssues.push(issue('unique_trigger_ids', 'personality.validationIssues.uniqueTriggerIds', 'expert'));
-  }
-
-  const completeQuietHourCount = config.quiet_hours.filter(isCompleteQuietHour).length;
-  if (completeQuietHourCount < 2) {
-    expertIssues.push(issue('quiet_hour_count', 'personality.validationIssues.quietHourCount', 'expert'));
-  }
-  if (config.quiet_hours.some((item) => !isCompleteQuietHour(item))) {
-    expertIssues.push(issue('quiet_hour_shape', 'personality.validationIssues.quietHourShape', 'expert'));
+  if (!completeShifts.some((item) => Boolean(item.serious_clamp))) {
+    expertIssues.push(issue('serious_clamp_required', 'personality.validationIssues.seriousClampRequired', 'expert'));
   }
 
   const missingRegisters = REQUIRED_PERSONA_REGISTERS.filter((key) => !isCompleteRegister(config.registers[key]));
@@ -98,13 +77,6 @@ export const validatePersonalityConfig = (config: PersonalityConfig): PersonaVal
   );
   if (hasMalformedExample) {
     expertIssues.push(issue('examples_format', 'personality.validationIssues.examplesFormat', 'expert'));
-  }
-
-  if (!config.persona_layers.some((item) => item.layer_id === 'surface')) {
-    expertIssues.push(issue('surface_layer', 'personality.validationIssues.surfaceLayer', 'expert'));
-  }
-  if (config.persona_layers.some((item) => !hasUsableLayer(item))) {
-    expertIssues.push(issue('layer_shape', 'personality.validationIssues.layerShape', 'expert'));
   }
 
   if (!config.bootstrap || !hasText(config.bootstrap.style_instruction) || !hasText(config.bootstrap.opening_line)) {

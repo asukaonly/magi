@@ -37,8 +37,6 @@ export type {
 
 export { personasApi, DEFAULT_PERSONALITY_CONFIG } from './modules/personas';
 export type {
-  LayerModifierKey,
-  LayerModifiers,
   PersonaSummary,
   PersonaDetail,
   SeedPreview,
@@ -46,9 +44,12 @@ export type {
   IdentityCore,
   Idiolect,
   PersonaRegister,
-  SignatureTrigger,
-  QuietHour,
-  PersonaLayerItem,
+  SituationalShift,
+  ClosenessGrowth,
+  RelationshipNormCategory,
+  PersonaClosenessStage,
+  RelationshipNormItem,
+  PersonaRelationshipSummary,
   AIGenerateRequest,
 } from './modules/personas';
 

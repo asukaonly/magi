@@ -26,7 +26,8 @@ describe('production configuration contracts', () => {
     ['out of range', { ...examples.config, data: { ...examples.config.data, network: { ...examples.config.data.network, port: 70000 } } }],
     ['invalid enum', { ...examples.config, data: { ...examples.config.data, memory: { ...examples.config.data.memory, history_behavior: 'erase-everything' } } }],
     ['incomplete selections', { ...examples.config, data: { ...examples.config.data, llm: { ...examples.config.data.llm, selections: {} } } }],
-    ['invalid dynamic modifiers', { ...examples.config, data: { ...examples.config.data, personality: { ...examples.config.data.personality, persona_layers: [{ layer_id: 'test', unlock_condition: null, modifiers: { humor_delta: 'high' } }] } } }],
+    ['invalid situational shift clamp type', { ...examples.config, data: { ...examples.config.data, personality: { ...examples.config.data.personality, situational_shifts: [{ when: 'urgent outage', shift: 'stay direct', serious_clamp: 'yes' }] } } }],
+    ['invalid closeness growth field type', { ...examples.config, data: { ...examples.config.data, personality: { ...examples.config.data.personality, closeness_growth: { familiar: 123, close: '', turning_point: '' } } } }],
   ])('rejects %s without presenting it as empty configuration', (_name, value) => {
     expect(() => parseConfigResponse(value)).toThrow(ApiContractError);
   });

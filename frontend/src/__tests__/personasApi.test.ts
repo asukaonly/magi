@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api/client';
 import { personasApi, type PersonalityConfig } from '../api/modules/personas';
 
 vi.mock('@/runtime/config', async (importOriginal) => ({
@@ -25,11 +26,8 @@ function makeGeneratedConfig(): PersonalityConfig {
       structural_quirks: [],
     },
     registers: {},
-    quiet_hours: [],
-    signature_triggers: [],
-    persona_layers: [],
-    dynamic_state_rules: {},
-    milestone_conditions: {},
+    situational_shifts: [],
+    closeness_growth: { familiar: '', close: '', turning_point: '' },
     interim_lines: {},
     bootstrap: null,
   };
@@ -161,5 +159,78 @@ describe('personasApi avatar URLs', () => {
 
   it('resolves image filenames to the built-in static avatar directory', () => {
     expect(personasApi.getAvatarUrl('echo.png')).toBe('http://localhost/static/avatars/echo.png');
+  });
+});
+
+describe('personasApi relationship norms', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('validates and returns relationship summary payload', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      success: true,
+      message: 'ok',
+      data: {
+        persona_id: 'p-1',
+        stage: 'familiar',
+        total_interactions: 18,
+        active_days: 5,
+        turning_point_reached: false,
+        norms: [
+          {
+            norm_id: 'norm-1',
+            category: 'style',
+            content: 'Keep engineering answers brief and direct',
+            evidence_text: '',
+            confidence: 0.9,
+            created_at: 100,
+            updated_at: 100,
+          },
+        ],
+      },
+    });
+
+    const summary = await personasApi.getRelationship('p-1');
+    expect(summary.stage).toBe('familiar');
+    expect(summary.norms).toHaveLength(1);
+    expect(api.get).toHaveBeenCalledWith('/personas/p-1/relationship', { signal: undefined });
+  });
+
+  it('rejects malformed or mismatched relationship payloads', async () => {
+    vi.spyOn(api, 'get')
+      .mockResolvedValueOnce({
+        success: true,
+        message: 'ok',
+        data: {
+          persona_id: 'p-other',
+          stage: 'initial',
+          total_interactions: 0,
+          active_days: 0,
+          turning_point_reached: false,
+          norms: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        message: 'ok',
+        data: {
+          persona_id: 'p-1',
+          stage: 'unknown_stage',
+          total_interactions: 0,
+          active_days: 0,
+          turning_point_reached: false,
+          norms: [],
+        },
+      });
+
+    await expect(personasApi.getRelationship('p-1')).rejects.toThrow('Relationship persona mismatch');
+    await expect(personasApi.getRelationship('p-1')).rejects.toThrow();
+  });
+
+  it('deletes a learned relationship norm', async () => {
+    vi.spyOn(api, 'delete').mockResolvedValue({ success: true, message: '', deleted: true } as never);
+    await expect(personasApi.deleteRelationshipNorm('p-1', 'norm-1')).resolves.toBe(true);
+    expect(api.delete).toHaveBeenCalledWith('/personas/p-1/relationship/norms/norm-1');
   });
 });

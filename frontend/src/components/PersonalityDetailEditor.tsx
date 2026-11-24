@@ -14,14 +14,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import type {
-  LayerModifierKey,
-  LayerModifiers,
-  PersonaLayerItem,
+  ClosenessGrowth,
   PersonaRegister,
   PersonalityConfig,
-  QuietHour,
-  SignatureTrigger,
+  SituationalShift,
 } from '@/api/modules/personas';
 
 interface PersonalityDetailEditorProps {
@@ -33,44 +31,7 @@ interface PersonalityDetailEditorProps {
   avatarFilename?: string;
 }
 
-type MappingEntry = { key: string; value: string };
-type LayerModifierValue = string | number | string[] | Record<string, number> | undefined;
-type StructuredLayerModifierKey = Exclude<LayerModifierKey, 'behavior_shifts'>;
-type LayerModifierEntry = { key: StructuredLayerModifierKey | ''; value: LayerModifierValue };
-
 const REGISTER_KEYS = ['chat', 'analysis', 'task', 'emotional', 'crisis'] as const;
-const SURFACE_LAYER_ID = 'surface';
-const LAYER_MODIFIER_KEY_OPTIONS: readonly StructuredLayerModifierKey[] = [
-  'memory_behavior',
-  'protective_bias',
-  'voice_unlocks',
-  'humor_delta',
-  'directness_delta',
-  'register_unlocks',
-  'trigger_threshold_shifts',
-  'sarcasm_bounds',
-] as const;
-const CLAMP_KEY_OPTIONS = [
-  'persona_intensity_max',
-  'answer_utility',
-  'sarcasm',
-  'broadcast_voice',
-  'acknowledgement_density',
-  'poetic_texture',
-  'jokes',
-  'warmth',
-  'performative_style',
-] as const;
-const LAYER_MODIFIER_VALUE_PLACEHOLDERS: Record<(typeof LAYER_MODIFIER_KEY_OPTIONS)[number], string> = {
-  memory_behavior: 'May reference prior conversations lightly.',
-  protective_bias: 'stronger',
-  voice_unlocks: 'occasional sincere long sentence',
-  humor_delta: '-0.2 or +0.3',
-  directness_delta: '-0.1 or +0.2',
-  register_unlocks: 'emotional_brief, intimate_chat',
-  trigger_threshold_shifts: 'intimacy:-0.15, hostility:+0.10',
-  sarcasm_bounds: 'Less likely to mock the user directly.',
-};
 
 const toLines = (items: string[] = []): string => items.join('\n');
 
@@ -88,181 +49,16 @@ const parseBlocks = (value: string): string[] =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-const parseNumeric = (value: unknown): number | undefined => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-};
-
-const mappingToLines = (value: Record<string, unknown> = {}): string =>
-  Object.entries(value)
-    .map(([key, item]) => `${key}: ${String(item)}`)
-    .join('\n');
-
-const mappingToEntries = (value: Record<string, unknown> = {}): MappingEntry[] =>
-  Object.entries(value).map(([key, item]) => ({ key, value: String(item) }));
-
-const entriesToMapping = (entries: MappingEntry[]): Record<string, string> => {
-  const result: Record<string, string> = {};
-  for (const entry of entries) {
-    const key = entry.key.trim();
-    const value = entry.value.trim();
-    if (key && value) result[key] = value;
-  }
-  return result;
-};
-
-const linesToMapping = (value: string): Record<string, string> => {
-  const result: Record<string, string> = {};
-  for (const line of parseLines(value)) {
-    const separator = line.indexOf(':');
-    if (separator <= 0) continue;
-    const key = line.slice(0, separator).trim();
-    const item = line.slice(separator + 1).trim();
-    if (key) result[key] = item;
-  }
-  return result;
-};
-
-const linesToNumericMapping = (value: string): Record<string, number> => {
-  const result: Record<string, number> = {};
-  for (const [key, item] of Object.entries(linesToMapping(value))) {
-    const parsed = parseNumeric(item);
-    if (parsed !== undefined) result[key] = parsed;
-  }
-  return result;
-};
-
-const normalizeModifierLines = (value: unknown): string[] | undefined => {
-  if (Array.isArray(value)) {
-    const items = value.map((item) => String(item).trim()).filter(Boolean);
-    return items.length > 0 ? items : undefined;
-  }
-  if (typeof value === 'string') {
-    const items = parseLines(value);
-    return items.length > 0 ? items : undefined;
-  }
-  return undefined;
-};
-
-const normalizeModifierText = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed || undefined;
-};
-
-const normalizeThresholdShifts = (value: unknown): Record<string, number> | undefined => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const result: Record<string, number> = {};
-  for (const [rawKey, rawValue] of Object.entries(value as Record<string, unknown>)) {
-    const key = rawKey.trim();
-    const parsed = parseNumeric(rawValue);
-    if (key && parsed !== undefined) result[key] = parsed;
-  }
-  return Object.keys(result).length > 0 ? result : undefined;
-};
-
-const layerModifiersToEntries = (modifiers: LayerModifiers = {}): LayerModifierEntry[] => {
-  const entries: LayerModifierEntry[] = [];
-  for (const key of LAYER_MODIFIER_KEY_OPTIONS) {
-    const value = modifiers[key];
-    if (Array.isArray(value) && value.length === 0) continue;
-    if (typeof value === 'object' && value && !Array.isArray(value) && Object.keys(value).length === 0) continue;
-    if (value === undefined) continue;
-    entries.push({ key, value });
-  }
-  return entries;
-};
-
-const normalizeLayerModifierEntryValue = (
-  key: StructuredLayerModifierKey,
-  value: LayerModifierValue,
-): LayerModifiers[StructuredLayerModifierKey] | undefined => {
-  switch (key) {
-    case 'voice_unlocks':
-    case 'register_unlocks':
-      return normalizeModifierLines(value);
-    case 'humor_delta':
-    case 'directness_delta':
-      return parseNumeric(value);
-    case 'trigger_threshold_shifts':
-      return normalizeThresholdShifts(value);
-    case 'memory_behavior':
-    case 'protective_bias':
-    case 'sarcasm_bounds':
-      return normalizeModifierText(value);
-    default:
-      return undefined;
-  }
-};
-
-const assignLayerModifierValue = (
-  modifiers: LayerModifiers,
-  key: StructuredLayerModifierKey,
-  value: LayerModifiers[StructuredLayerModifierKey],
-): void => {
-  switch (key) {
-    case 'voice_unlocks':
-    case 'register_unlocks':
-      if (Array.isArray(value)) modifiers[key] = value;
-      break;
-    case 'humor_delta':
-    case 'directness_delta':
-      if (typeof value === 'number') modifiers[key] = value;
-      break;
-    case 'trigger_threshold_shifts':
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        modifiers.trigger_threshold_shifts = value;
-      }
-      break;
-    case 'memory_behavior':
-    case 'protective_bias':
-    case 'sarcasm_bounds':
-      if (typeof value === 'string') modifiers[key] = value;
-      break;
-  }
-};
-
-const entriesToLayerModifiers = (
-  entries: LayerModifierEntry[],
-  behaviorShifts?: string[],
-): LayerModifiers => {
-  const nextModifiers: LayerModifiers = {};
-  const seenKeys = new Set<StructuredLayerModifierKey>();
-  for (const entry of entries) {
-    if (!entry.key || seenKeys.has(entry.key)) continue;
-    const normalized = normalizeLayerModifierEntryValue(entry.key, entry.value);
-    if (normalized !== undefined) {
-      assignLayerModifierValue(nextModifiers, entry.key, normalized);
-      seenKeys.add(entry.key);
-    }
-  }
-  if (behaviorShifts && behaviorShifts.length > 0) {
-    nextModifiers.behavior_shifts = behaviorShifts;
-  }
-  return nextModifiers;
-};
-
-const normalizeTrigger = (item: Partial<SignatureTrigger> = {}): SignatureTrigger => ({
-  trigger_id: item.trigger_id || '',
-  activates_when: item.activates_when || '',
-  behavior_shift: item.behavior_shift || '',
-  intensity_levels: item.intensity_levels || {},
-  exit_behavior: item.exit_behavior || '',
+const normalizeSituationalShift = (item: Partial<SituationalShift> = {}): SituationalShift => ({
+  when: item.when || '',
+  shift: item.shift || '',
+  serious_clamp: Boolean(item.serious_clamp),
 });
 
-const normalizeQuietHour = (item: Partial<QuietHour> = {}): QuietHour => ({
-  condition: item.condition || '',
-  clamps: item.clamps || {},
-});
-
-const normalizeLayer = (item: Partial<PersonaLayerItem> = {}): PersonaLayerItem => ({
-  layer_id: item.layer_id || '',
-  unlock_condition: item.unlock_condition ?? null,
-  modifiers: item.modifiers || {},
+const normalizeClosenessGrowth = (item?: Partial<ClosenessGrowth>): ClosenessGrowth => ({
+  familiar: item?.familiar || '',
+  close: item?.close || '',
+  turning_point: item?.turning_point || '',
 });
 
 const normalizeRegister = (item?: Partial<PersonaRegister>): PersonaRegister => ({
@@ -270,28 +66,6 @@ const normalizeRegister = (item?: Partial<PersonaRegister>): PersonaRegister => 
   behavior: item?.behavior || '',
   examples: item?.examples || [],
 });
-
-const getLayerModifierValuePlaceholder = (key: string): string => {
-  if (key in LAYER_MODIFIER_VALUE_PLACEHOLDERS) {
-    return LAYER_MODIFIER_VALUE_PLACEHOLDERS[key as keyof typeof LAYER_MODIFIER_VALUE_PLACEHOLDERS];
-  }
-  return 'Value';
-};
-
-const getDefaultModifierValue = (key: StructuredLayerModifierKey): LayerModifierValue => {
-  switch (key) {
-    case 'voice_unlocks':
-    case 'register_unlocks':
-      return [];
-    case 'trigger_threshold_shifts':
-      return {};
-    case 'humor_delta':
-    case 'directness_delta':
-      return undefined;
-    default:
-      return '';
-  }
-};
 
 const Section: React.FC<{
   title: string;
@@ -393,237 +167,6 @@ const StackedTextareaField: React.FC<{
   </label>
 );
 
-const MappingRowsEditor: React.FC<{
-  entries: MappingEntry[];
-  onChange: (entries: MappingEntry[]) => void;
-  keyLabel: string;
-  valueLabel: string;
-  addLabel: string;
-  removeLabel: string;
-  keyOptions?: readonly string[];
-  allowCustomKey?: boolean;
-  getValuePlaceholder?: (key: string) => string;
-}> = ({
-  entries,
-  onChange,
-  keyLabel,
-  valueLabel,
-  addLabel,
-  removeLabel,
-  keyOptions,
-  allowCustomKey = true,
-  getValuePlaceholder,
-}) => {
-  const nextEntries = entries.length > 0 ? entries : [{ key: '', value: '' }];
-  return (
-    <div className="space-y-2">
-      {nextEntries.map((entry, index) => (
-        <div key={index} className="grid gap-2 md:grid-cols-[minmax(0,180px)_minmax(0,1fr)_auto]">
-          {keyOptions ? (
-            <select
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm outline-hidden transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-              aria-label={keyLabel}
-              value={entry.key}
-              onChange={(event) => {
-                const updated = [...nextEntries];
-                updated[index] = { ...entry, key: event.target.value };
-                onChange(updated);
-              }}
-            >
-              <option value="">{keyLabel}</option>
-              {keyOptions.map((option) => (
-                <option key={option} value={option}>{option}</option>
-              ))}
-            </select>
-          ) : (
-            <Input
-              aria-label={keyLabel}
-              placeholder={keyLabel}
-              value={entry.key}
-              onChange={(event) => {
-                const updated = [...nextEntries];
-                updated[index] = { ...entry, key: event.target.value };
-                onChange(updated);
-              }}
-            />
-          )}
-          <Input
-            aria-label={valueLabel}
-            placeholder={getValuePlaceholder?.(entry.key) || valueLabel}
-            value={entry.value}
-            onChange={(event) => {
-              const updated = [...nextEntries];
-              updated[index] = { ...entry, value: event.target.value };
-              onChange(updated);
-            }}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!allowCustomKey && nextEntries.length === 1}
-            onClick={() => {
-              const updated = [...nextEntries];
-              updated.splice(index, 1);
-              onChange(updated);
-            }}
-          >
-            <Trash2 className="h-4 w-4" />
-            {removeLabel}
-          </Button>
-        </div>
-      ))}
-      <Button type="button" variant="outline" size="sm" onClick={() => onChange([...nextEntries, { key: '', value: '' }])}>
-        <Plus className="h-4 w-4" />
-        {addLabel}
-      </Button>
-    </div>
-  );
-};
-
-const LayerModifiersEditor: React.FC<{
-  modifiers: LayerModifiers;
-  onChange: (modifiers: LayerModifiers) => void;
-  addLabel: string;
-  removeLabel: string;
-  keyLabel: string;
-}> = ({ modifiers, onChange, addLabel, removeLabel, keyLabel }) => {
-  const behaviorShifts = normalizeModifierLines(modifiers.behavior_shifts);
-  const entries = layerModifiersToEntries(modifiers);
-  const nextEntries = entries.length > 0 ? entries : [];
-  const usedKeys = new Set(nextEntries.map((entry) => entry.key).filter(Boolean));
-  const nextAvailableKey = LAYER_MODIFIER_KEY_OPTIONS.find((key) => !usedKeys.has(key));
-
-  const updateEntries = (updated: LayerModifierEntry[]) => {
-    onChange(entriesToLayerModifiers(updated, behaviorShifts));
-  };
-
-  return (
-    <div className="space-y-3">
-      {nextEntries.map((entry, index) => {
-        const availableOptions = LAYER_MODIFIER_KEY_OPTIONS.filter((option) => option === entry.key || !usedKeys.has(option));
-        return (
-          <div key={`${entry.key || 'empty'}-${index}`} className="rounded-md border border-border/60 p-3">
-            <div className="grid gap-3 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto] md:items-start">
-              <select
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm outline-hidden transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-                aria-label={keyLabel}
-                value={entry.key}
-                onChange={(event) => {
-                  const nextKey = event.target.value as StructuredLayerModifierKey;
-                  const updated = [...nextEntries];
-                  updated[index] = { key: nextKey, value: getDefaultModifierValue(nextKey) };
-                  updateEntries(updated);
-                }}
-              >
-                <option value="">{keyLabel}</option>
-                {availableOptions.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
-              <LayerModifierValueEditor
-                modifierKey={entry.key}
-                value={entry.value}
-                onChange={(nextValue) => {
-                  const updated = [...nextEntries];
-                  updated[index] = { ...entry, value: nextValue };
-                  updateEntries(updated);
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const updated = [...nextEntries];
-                  updated.splice(index, 1);
-                  updateEntries(updated);
-                }}
-              >
-                <Trash2 className="h-4 w-4" />
-                {removeLabel}
-              </Button>
-            </div>
-          </div>
-        );
-      })}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={!nextAvailableKey}
-        onClick={() => {
-          if (!nextAvailableKey) return;
-          updateEntries([...nextEntries, { key: nextAvailableKey, value: getDefaultModifierValue(nextAvailableKey) }]);
-        }}
-      >
-        <Plus className="h-4 w-4" />
-        {addLabel}
-      </Button>
-    </div>
-  );
-};
-
-const LayerModifierValueEditor: React.FC<{
-  modifierKey: StructuredLayerModifierKey | '';
-  value: LayerModifierValue;
-  onChange: (value: LayerModifierValue) => void;
-}> = ({ modifierKey, value, onChange }) => {
-  if (!modifierKey) {
-    return <Input aria-label="Modifier Value" placeholder="Select a modifier key first" value="" disabled />;
-  }
-
-  switch (modifierKey) {
-    case 'voice_unlocks':
-    case 'register_unlocks':
-      return (
-        <AutoResizeTextarea
-          aria-label={modifierKey}
-          className="w-full"
-          placeholder={getLayerModifierValuePlaceholder(modifierKey)}
-          value={toLines(normalizeModifierLines(value) || [])}
-          onChange={(event) => onChange(parseLines(event.target.value))}
-        />
-      );
-    case 'trigger_threshold_shifts':
-      return (
-        <AutoResizeTextarea
-          aria-label={modifierKey}
-          className="w-full"
-          placeholder={getLayerModifierValuePlaceholder(modifierKey)}
-          value={mappingToLines((normalizeThresholdShifts(value) || {}) as Record<string, unknown>)}
-          onChange={(event) => onChange(linesToNumericMapping(event.target.value))}
-        />
-      );
-    case 'humor_delta':
-    case 'directness_delta':
-      return (
-        <Input
-          aria-label={modifierKey}
-          type="number"
-          step="0.05"
-          placeholder={getLayerModifierValuePlaceholder(modifierKey)}
-          value={parseNumeric(value)?.toString() ?? ''}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      );
-    case 'memory_behavior':
-    case 'protective_bias':
-    case 'sarcasm_bounds':
-      return (
-        <AutoResizeTextarea
-          aria-label={modifierKey}
-          className="w-full"
-          placeholder={getLayerModifierValuePlaceholder(modifierKey)}
-          value={typeof value === 'string' ? value : ''}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      );
-    default:
-      return <Input aria-label={modifierKey} placeholder={getLayerModifierValuePlaceholder(modifierKey)} value="" disabled />;
-  }
-};
-
 const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   config,
   patch,
@@ -632,15 +175,12 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   uploadingAvatar = false,
   avatarFilename,
 }) => {
-  const [layersOpen, setLayersOpen] = React.useState(false);
-  const [layersUnlocked, setLayersUnlocked] = React.useState(false);
-  const [layerConfirmOpen, setLayerConfirmOpen] = React.useState(false);
-  const editableLayers = React.useMemo(
-    () => (config.persona_layers || [])
-      .map((item, index) => ({ item, index }))
-      .filter(({ item }) => item.layer_id !== SURFACE_LAYER_ID),
-    [config.persona_layers]
-  );
+  const [closenessOpen, setClosenessOpen] = React.useState(false);
+  const [closenessUnlocked, setClosenessUnlocked] = React.useState(false);
+  const [closenessConfirmOpen, setClosenessConfirmOpen] = React.useState(false);
+
+  const situationalShifts = config.situational_shifts || [];
+  const closenessGrowth = normalizeClosenessGrowth(config.closeness_growth);
 
   const updateRegister = (key: (typeof REGISTER_KEYS)[number], next: PersonaRegister) => {
     patch((draft) => {
@@ -693,7 +233,11 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   );
 
   const renderIdentityCore = (defaultOpen = true) => (
-    <Section title={t('personality.sections.identityCore')} description={t('personality.sectionDescriptions.identityCore')} defaultOpen={defaultOpen}>
+    <Section
+      title={t('personality.sections.identityCore')}
+      description={t('personality.sectionDescriptions.identityCore')}
+      defaultOpen={defaultOpen}
+    >
       <div className="grid gap-3">
         <label className="flex flex-col gap-1.5">
           <FieldLabel label={t('personality.fields.identityStatement')} help={t('personality.fieldHelp.identityStatement')} />
@@ -732,7 +276,11 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   );
 
   const renderIdiolect = (defaultOpen = true) => (
-    <Section title={t('personality.sections.idiolect')} description={t('personality.sectionDescriptions.idiolect')} defaultOpen={defaultOpen}>
+    <Section
+      title={t('personality.sections.idiolect')}
+      description={t('personality.sectionDescriptions.idiolect')}
+      defaultOpen={defaultOpen}
+    >
       <div className="grid gap-3">
         <label className="flex flex-col gap-1.5">
           <FieldLabel label={t('personality.fields.sentenceStyle')} help={t('personality.fieldHelp.sentenceStyle')} />
@@ -807,226 +355,188 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   };
 
   const renderRegisters = (keys: readonly (typeof REGISTER_KEYS)[number][], defaultOpen = true) => (
-    <Section title={t('personality.sections.registers')} description={t('personality.sectionDescriptions.registers')} defaultOpen={defaultOpen}>
+    <Section
+      title={t('personality.sections.registers')}
+      description={t('personality.sectionDescriptions.registers')}
+      defaultOpen={defaultOpen}
+    >
       <div className="space-y-3">{keys.map(renderRegisterEditor)}</div>
     </Section>
   );
 
-  const renderTriggers = (expert: boolean, defaultOpen = true) => (
-    <Section title={t('personality.sections.signatureTriggers')} description={t('personality.sectionDescriptions.signatureTriggers')} defaultOpen={defaultOpen}>
+  const renderSituationalShifts = (defaultOpen = false) => (
+    <Section
+      title={t('personality.sections.situationalShifts')}
+      description={t('personality.sectionDescriptions.situationalShifts')}
+      defaultOpen={defaultOpen}
+    >
       <div className="space-y-3">
-        {config.signature_triggers.map((item, index) => (
-          <div key={index} className="rounded-md border border-border/70 p-2">
-            <div className="mb-2 text-sm font-medium text-foreground">{t('personality.fields.triggerCard', { index: index + 1 })}</div>
-            <div className="grid gap-2">
+        {situationalShifts.map((item, index) => (
+          <div key={index} className="rounded-md border border-border/70 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="text-sm font-medium text-foreground">
+                {t('personality.fields.situationalShiftCard', { index: index + 1 })}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  patch((draft) => {
+                    draft.situational_shifts.splice(index, 1);
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+                {t('personality.actions.removeSituationalShift')}
+              </Button>
+            </div>
+            <div className="grid gap-3">
               <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.triggerId')} help={t('personality.fieldHelp.triggerId')} />
-                <Input value={item.trigger_id} placeholder={t('personality.fields.triggerId')} onChange={(event) => patch((draft) => { draft.signature_triggers[index] = normalizeTrigger({ ...item, trigger_id: event.target.value }); })} />
+                <FieldLabel label={t('personality.fields.shiftWhen')} help={t('personality.fieldHelp.shiftWhen')} />
+                <Input
+                  value={item.when}
+                  placeholder={t('personality.fields.shiftWhen')}
+                  onChange={(event) =>
+                    patch((draft) => {
+                      draft.situational_shifts[index] = normalizeSituationalShift({
+                        ...item,
+                        when: event.target.value,
+                      });
+                    })
+                  }
+                />
               </label>
               <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.activatesWhen')} help={t('personality.fieldHelp.activatesWhen')} />
-                <Input value={item.activates_when} placeholder={t('personality.fields.activatesWhen')} onChange={(event) => patch((draft) => { draft.signature_triggers[index] = normalizeTrigger({ ...item, activates_when: event.target.value }); })} />
+                <FieldLabel label={t('personality.fields.shiftBehavior')} help={t('personality.fieldHelp.shiftBehavior')} />
+                <AutoResizeTextarea
+                  value={item.shift}
+                  minHeight={72}
+                  placeholder={t('personality.fields.shiftBehavior')}
+                  onChange={(event) =>
+                    patch((draft) => {
+                      draft.situational_shifts[index] = normalizeSituationalShift({
+                        ...item,
+                        shift: event.target.value,
+                      });
+                    })
+                  }
+                />
               </label>
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.behaviorShift')} help={t('personality.fieldHelp.behaviorShift')} />
-                <AutoResizeTextarea value={item.behavior_shift} minHeight={76} placeholder={t('personality.fields.behaviorShift')} onChange={(event) => patch((draft) => { draft.signature_triggers[index] = normalizeTrigger({ ...item, behavior_shift: event.target.value }); })} />
-              </label>
-              {expert && (
-                <>
-                  <label className="flex flex-col gap-1.5">
-                    <FieldLabel label={t('personality.fields.intensityLevels')} help={t('personality.fieldHelp.intensityLevels')} />
-                    <AutoResizeTextarea value={mappingToLines(item.intensity_levels)} placeholder={t('personality.fields.intensityLevels')} onChange={(event) => patch((draft) => { draft.signature_triggers[index] = normalizeTrigger({ ...item, intensity_levels: linesToMapping(event.target.value) }); })} />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <FieldLabel label={t('personality.fields.exitBehavior')} help={t('personality.fieldHelp.exitBehavior')} />
-                    <Input value={item.exit_behavior} placeholder={t('personality.fields.exitBehavior')} onChange={(event) => patch((draft) => { draft.signature_triggers[index] = normalizeTrigger({ ...item, exit_behavior: event.target.value }); })} />
-                  </label>
-                </>
-              )}
-              <div className="flex justify-end">
-                <Button type="button" variant="outline" size="sm" disabled={config.signature_triggers.length === 1} onClick={() => patch((draft) => { if (draft.signature_triggers.length > 1) draft.signature_triggers.splice(index, 1); })}>
-                  <Trash2 className="h-4 w-4" />
-                  {t('personality.actions.removeTrigger')}
-                </Button>
+              <div className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-3 py-2">
+                <FieldLabel label={t('personality.fields.seriousClamp')} help={t('personality.fieldHelp.seriousClamp')} />
+                <Switch
+                  aria-label={t('personality.fields.seriousClamp')}
+                  checked={Boolean(item.serious_clamp)}
+                  onCheckedChange={(checked) =>
+                    patch((draft) => {
+                      draft.situational_shifts[index] = normalizeSituationalShift({
+                        ...item,
+                        serious_clamp: checked,
+                      });
+                    })
+                  }
+                />
               </div>
             </div>
           </div>
         ))}
-        <Button type="button" variant="outline" size="sm" onClick={() => patch((draft) => { draft.signature_triggers.push(normalizeTrigger()); })}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            patch((draft) => {
+              draft.situational_shifts.push(normalizeSituationalShift());
+            })
+          }
+        >
           <Plus className="h-4 w-4" />
-          {t('personality.actions.addTrigger')}
+          {t('personality.actions.addSituationalShift')}
         </Button>
       </div>
     </Section>
   );
 
-  const renderQuietHours = (defaultOpen = true) => (
-    <Section title={t('personality.sections.quietHours')} description={t('personality.sectionDescriptions.quietHours')} defaultOpen={defaultOpen}>
-      <div className="space-y-3">
-        {config.quiet_hours.map((item, index) => (
-          <div key={index} className="rounded-md border border-border/70 p-2">
-            <div className="mb-2 text-sm font-medium text-foreground">{t('personality.fields.quietHourCard', { index: index + 1 })}</div>
-            <div className="grid gap-2">
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.quietHourCondition')} help={t('personality.fieldHelp.quietHourCondition')} />
-                <Input value={item.condition} placeholder={t('personality.fields.quietHourCondition')} onChange={(event) => patch((draft) => { draft.quiet_hours[index] = normalizeQuietHour({ ...item, condition: event.target.value }); })} />
-              </label>
-              <div className="space-y-1.5">
-                <FieldLabel label={t('personality.fields.clamps')} help={t('personality.fieldHelp.clamps')} />
-                <MappingRowsEditor
-                  entries={mappingToEntries(item.clamps)}
-                  onChange={(entries) => patch((draft) => { draft.quiet_hours[index] = normalizeQuietHour({ ...item, clamps: entriesToMapping(entries) }); })}
-                  keyLabel={t('personality.fields.clampKey')}
-                  valueLabel={t('personality.fields.clampValue')}
-                  addLabel={t('personality.actions.addClamp')}
-                  removeLabel={t('personality.actions.removeClamp')}
-                  keyOptions={CLAMP_KEY_OPTIONS}
-                />
-              </div>
-              <div className="flex justify-end">
-                <Button type="button" variant="outline" size="sm" onClick={() => patch((draft) => { draft.quiet_hours.splice(index, 1); })}>
-                  <Trash2 className="h-4 w-4" />
-                  {t('personality.actions.removeQuietHour')}
-                </Button>
-              </div>
-            </div>
-          </div>
-        ))}
-        <Button type="button" variant="outline" size="sm" onClick={() => patch((draft) => { draft.quiet_hours.push(normalizeQuietHour()); })}>
-          <Plus className="h-4 w-4" />
-          {t('personality.actions.addQuietHour')}
-        </Button>
+  const handleClosenessOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setClosenessOpen(false);
+      return;
+    }
+    if (closenessUnlocked) {
+      setClosenessOpen(true);
+      return;
+    }
+    setClosenessConfirmOpen(true);
+  };
+
+  const renderClosenessGrowth = () => (
+    <Section
+      title={t('personality.sections.closenessGrowth')}
+      description={t('personality.sectionDescriptions.closenessGrowth')}
+      defaultOpen={false}
+      open={closenessOpen}
+      onOpenChange={handleClosenessOpenChange}
+    >
+      <div className="grid gap-3">
+        <StackedTextareaField
+          label={t('personality.fields.closenessFamiliar')}
+          help={t('personality.fieldHelp.closenessFamiliar')}
+          value={closenessGrowth.familiar}
+          onChange={(event) =>
+            patch((draft) => {
+              draft.closeness_growth = normalizeClosenessGrowth({
+                ...draft.closeness_growth,
+                familiar: event.target.value,
+              });
+            })
+          }
+        />
+        <StackedTextareaField
+          label={t('personality.fields.closenessClose')}
+          help={t('personality.fieldHelp.closenessClose')}
+          value={closenessGrowth.close}
+          onChange={(event) =>
+            patch((draft) => {
+              draft.closeness_growth = normalizeClosenessGrowth({
+                ...draft.closeness_growth,
+                close: event.target.value,
+              });
+            })
+          }
+        />
+        <StackedTextareaField
+          label={t('personality.fields.closenessTurningPoint')}
+          help={t('personality.fieldHelp.closenessTurningPoint')}
+          value={closenessGrowth.turning_point}
+          minHeight={64}
+          onChange={(event) =>
+            patch((draft) => {
+              draft.closeness_growth = normalizeClosenessGrowth({
+                ...draft.closeness_growth,
+                turning_point: event.target.value,
+              });
+            })
+          }
+        />
       </div>
     </Section>
   );
 
   const renderAppearance = () => (
-    <Section title={t('personality.sections.appearance')} description={t('personality.sectionDescriptions.appearance')} defaultOpen={false}>
+    <Section
+      title={t('personality.sections.appearance')}
+      description={t('personality.sectionDescriptions.appearance')}
+      defaultOpen={false}
+    >
       <label className="flex flex-col gap-1.5">
         <FieldLabel label={t('personality.fields.appearancePrompt')} help={t('personality.fieldHelp.appearancePrompt')} />
-        <AutoResizeTextarea value={config.appearance_prompt} className="w-full" onChange={(event) => patch((draft) => { draft.appearance_prompt = event.target.value; })} />
+        <AutoResizeTextarea
+          value={config.appearance_prompt}
+          className="w-full"
+          onChange={(event) => patch((draft) => { draft.appearance_prompt = event.target.value; })}
+        />
       </label>
-    </Section>
-  );
-
-  const handleLayersOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setLayersOpen(false);
-      return;
-    }
-    if (layersUnlocked) {
-      setLayersOpen(true);
-      return;
-    }
-    setLayerConfirmOpen(true);
-  };
-
-  const renderLayers = () => (
-    <Section
-      title={t('personality.sections.personaLayers')}
-      description={t('personality.sectionDescriptions.personaLayers')}
-      defaultOpen={false}
-      open={layersOpen}
-      onOpenChange={handleLayersOpenChange}
-    >
-      <div className="space-y-3">
-        {editableLayers.map(({ item, index }) => (
-          <div key={index} className="rounded-md border border-border/70 p-2">
-            <div className="mb-2 text-sm font-medium text-foreground">{t('personality.fields.layerCard', { index: index + 1 })}</div>
-            <div className="grid gap-2">
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.layerId')} help={t('personality.help.layerId')} />
-                <Input value={item.layer_id} placeholder={t('personality.fields.layerId')} onChange={(event) => patch((draft) => { draft.persona_layers[index] = normalizeLayer({ ...item, layer_id: event.target.value }); })} />
-              </label>
-              <div className="rounded-md border border-border/60 p-3">
-                <div className="mb-2">
-                  <FieldLabel label={t('personality.fields.unlockCondition')} help={t('personality.help.unlockCondition')} />
-                </div>
-                <div className="grid gap-2 md:grid-cols-3">
-                  <label className="flex flex-col gap-1.5">
-                    <FieldLabel label={t('personality.fields.trustLevelGte')} help={t('personality.help.trustLevelGte')} />
-                    <Input
-                      value={String(item.unlock_condition?.trust_level_gte ?? '')}
-                      placeholder={t('personality.fields.trustLevelGtePlaceholder')}
-                      onChange={(event) => patch((draft) => {
-                        const unlock = { ...(item.unlock_condition || {}) } as Record<string, unknown>;
-                        const value = event.target.value.trim();
-                        if (value) unlock.trust_level_gte = value;
-                        else delete unlock.trust_level_gte;
-                        draft.persona_layers[index] = normalizeLayer({ ...item, unlock_condition: Object.keys(unlock).length ? unlock : null });
-                      })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <FieldLabel label={t('personality.fields.interactionCountGte')} help={t('personality.help.interactionCountGte')} />
-                    <Input
-                      value={String(item.unlock_condition?.interaction_count_gte ?? '')}
-                      placeholder={t('personality.fields.interactionCountGtePlaceholder')}
-                      onChange={(event) => patch((draft) => {
-                        const unlock = { ...(item.unlock_condition || {}) } as Record<string, unknown>;
-                        const value = event.target.value.trim();
-                        if (value) unlock.interaction_count_gte = value;
-                        else delete unlock.interaction_count_gte;
-                        draft.persona_layers[index] = normalizeLayer({ ...item, unlock_condition: Object.keys(unlock).length ? unlock : null });
-                      })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <FieldLabel label={t('personality.fields.milestoneRequired')} help={t('personality.help.milestoneRequired')} />
-                    <Input
-                      value={String(item.unlock_condition?.milestone_required ?? '')}
-                      placeholder={t('personality.fields.milestoneRequiredPlaceholder')}
-                      onChange={(event) => patch((draft) => {
-                        const unlock = { ...(item.unlock_condition || {}) } as Record<string, unknown>;
-                        const value = event.target.value.trim();
-                        if (value) unlock.milestone_required = value;
-                        else delete unlock.milestone_required;
-                        draft.persona_layers[index] = normalizeLayer({ ...item, unlock_condition: Object.keys(unlock).length ? unlock : null });
-                      })}
-                    />
-                  </label>
-                </div>
-              </div>
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.behaviorHints')} help={t('personality.help.behaviorHints')} />
-                <AutoResizeTextarea
-                  value={toLines(Array.isArray(item.modifiers?.behavior_shifts) ? item.modifiers.behavior_shifts.map((entry) => String(entry)) : [])}
-                  placeholder={t('personality.fields.behaviorHints')}
-                  onChange={(event) => patch((draft) => {
-                    const modifiers = { ...(item.modifiers || {}) } as Record<string, unknown>;
-                    const behaviorShifts = parseLines(event.target.value);
-                    if (behaviorShifts.length > 0) modifiers.behavior_shifts = behaviorShifts;
-                    else delete modifiers.behavior_shifts;
-                    draft.persona_layers[index] = normalizeLayer({ ...item, modifiers });
-                  })}
-                />
-              </label>
-              <div className="space-y-1.5">
-                <FieldLabel label={t('personality.fields.layerModifiers')} help={t('personality.help.layerModifiers')} />
-                <LayerModifiersEditor
-                  modifiers={item.modifiers || {}}
-                  onChange={(modifiers) => patch((draft) => {
-                    draft.persona_layers[index] = normalizeLayer({ ...item, modifiers });
-                  })}
-                  addLabel={t('personality.actions.addModifier')}
-                  removeLabel={t('personality.actions.removeModifier')}
-                  keyLabel={t('personality.fields.overrideKeyPlaceholder')}
-                />
-              </div>
-              <div className="flex justify-end">
-                <Button type="button" variant="outline" size="sm" onClick={() => patch((draft) => { draft.persona_layers.splice(index, 1); })}>
-                  <Trash2 className="h-4 w-4" />
-                  {t('personality.actions.removeLayer')}
-                </Button>
-              </div>
-            </div>
-          </div>
-        ))}
-        <Button type="button" variant="outline" size="sm" onClick={() => patch((draft) => { draft.persona_layers.push(normalizeLayer({ layer_id: 'crack' })); })}>
-          <Plus className="h-4 w-4" />
-          {t('personality.actions.addLayer')}
-        </Button>
-      </div>
     </Section>
   );
 
@@ -1037,13 +547,12 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
         {renderIdentityCore(false)}
         {renderIdiolect(false)}
         {renderRegisters(REGISTER_KEYS, false)}
-        {renderTriggers(true, false)}
-        {renderQuietHours(false)}
+        {renderSituationalShifts(false)}
+        {renderClosenessGrowth()}
         {renderAppearance()}
-        {renderLayers()}
       </div>
 
-      <Dialog open={layerConfirmOpen} onOpenChange={setLayerConfirmOpen}>
+      <Dialog open={closenessConfirmOpen} onOpenChange={setClosenessConfirmOpen}>
         <DialogContent className="max-w-[420px] overflow-hidden rounded-xl border-border/45 bg-card/95 p-0 shadow-[0_24px_80px_hsl(var(--foreground)/0.14)]">
           <div className="flex items-start gap-3 px-5 pb-3 pt-5">
             <span
@@ -1054,22 +563,22 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
             </span>
             <div className="min-w-0 space-y-1.5 pr-8">
               <DialogTitle className="text-[15px] font-semibold leading-6 text-foreground">
-                {t('personality.actions.viewLayersTitle')}
+                {t('personality.actions.viewClosenessTitle')}
               </DialogTitle>
               <DialogDescription className="text-[13px] leading-5 text-muted-foreground">
-                {t('personality.actions.viewLayersConfirm')}
+                {t('personality.actions.viewClosenessConfirm')}
               </DialogDescription>
             </div>
           </div>
           <div
-            data-testid="personality-layer-confirm-actions"
+            data-testid="personality-closeness-confirm-actions"
             className="flex items-center justify-end gap-2 px-5 pb-5 pt-2"
           >
             <Button
               type="button"
               variant="outline"
               className="h-9 rounded-md px-4"
-              onClick={() => setLayerConfirmOpen(false)}
+              onClick={() => setClosenessConfirmOpen(false)}
             >
               {t('personality.cancel')}
             </Button>
@@ -1077,12 +586,12 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
               type="button"
               className="h-9 rounded-md px-4 shadow-[0_10px_24px_hsl(var(--primary)/0.16)]"
               onClick={() => {
-                setLayersUnlocked(true);
-                setLayersOpen(true);
-                setLayerConfirmOpen(false);
+                setClosenessUnlocked(true);
+                setClosenessOpen(true);
+                setClosenessConfirmOpen(false);
               }}
             >
-              {t('personality.actions.viewLayersReveal')}
+              {t('personality.actions.viewClosenessReveal')}
             </Button>
           </div>
         </DialogContent>

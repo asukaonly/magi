@@ -47,11 +47,8 @@ function generatedConfig(): PersonalityConfig {
       structural_quirks: [],
     },
     registers: {},
-    quiet_hours: [],
-    signature_triggers: [],
-    persona_layers: [],
-    dynamic_state_rules: {},
-    milestone_conditions: {},
+    situational_shifts: [],
+    closeness_growth: { familiar: "", close: "", turning_point: "" },
     interim_lines: {},
     bootstrap: null,
   };
