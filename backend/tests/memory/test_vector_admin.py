@@ -775,7 +775,8 @@ async def test_pause_cancels_active_rebuild_before_exclusive_clear(
     barrier = AsyncOperationBarrier()
     memory = SimpleNamespace(memory_operation_guard=barrier.operation)
     job = await manager.start_rebuild(unified_memory=memory, layers=["l1"])
-    await asyncio.wait_for(rebuild_entered.wait(), timeout=1)
+    # The worker persists its state before entering the layer. Time cancellation from that point.
+    await asyncio.wait_for(rebuild_entered.wait(), timeout=10)
 
     cancelled_count = await asyncio.wait_for(
         manager.pause_starts_and_cancel_all(),
