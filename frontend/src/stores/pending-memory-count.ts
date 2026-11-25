@@ -153,6 +153,7 @@ export const usePendingMemoryCountStore = create<PendingMemoryCountState>((set) 
   },
 
   syncFromPendingPage: (totals, failedSections) => {
+    refreshRequestId += 1;
     const nextTotals = { ...totals };
     const nextFailed = [...failedSections];
     set({

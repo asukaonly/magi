@@ -80,6 +80,17 @@ describe('usePendingMemoryCountStore', () => {
     expect(state.totalCount).toBeNull();
   });
 
+  it('preserves counts from a page action when an older refresh finishes', async () => {
+    let finish!: (value: { items: []; total: number }) => void;
+    vi.mocked(memoryApi.listPendingReviews).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const store = usePendingMemoryCountStore.getState();
+    const refresh = store.refresh();
+    store.syncFromPendingPage({ reviews: 0 }, []);
+    finish({ items: [], total: 3 });
+    await refresh;
+    expect(usePendingMemoryCountStore.getState()).toMatchObject({ totals: { reviews: 0 }, totalCount: 0, loading: false });
+  });
+
   it('updates total immediately when Pending page resolves an item', () => {
     usePendingMemoryCountStore.getState().syncFromPendingPage(
       { entities: 1, reviews: 2, assertions: 0, stories: 1, seeds: 0, conflicts: 0 },
