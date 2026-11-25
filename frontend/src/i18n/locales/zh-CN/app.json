@@ -3894,6 +3894,9 @@
         "forgetEventConfirmDescription": "将从记忆中移除该记录，并同时清理依赖此记录的记忆推断与派生摘要。",
         "forgetEventConfirmAction": "确认忘记",
         "forgetCancel": "取消",
+        "clearAllAccountsTitle": "清空「{{source}}」所有账号的记录？",
+        "clearPreviewLoading": "正在统计当前范围内的记录及归档…",
+        "clearPreviewFailed": "无法统计所选范围的记录，请重试。",
         "clearRecordsConfirmTitle": "清空「{{source}}」的全部已存记录？",
         "clearRecordsConfirmDescription": "将彻底移除「{{source}}」已存储的 {{count}} 条记录及相关记忆推断（含冷归档），但不会卸载插件本身。",
         "clearRecordsConfirmAction": "清空全部记录"

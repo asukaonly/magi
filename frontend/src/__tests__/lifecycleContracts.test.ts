@@ -62,6 +62,20 @@ describe('production data lifecycle serialization', () => {
     await expect(messagesApi.clearHistory('fixture-user', 'another-session')).rejects.toThrow();
   });
 
+  it('requires an explicit source scope and rejects receipts from another account', async () => {
+    const name = 'chrome_history';
+    const post = vi.spyOn(api, 'post').mockResolvedValue(examples.forgetSourcePreview);
+    await expect(memoryApi.previewForgetSource(name, 'conn-chrome')).resolves.toEqual(examples.forgetSourcePreview);
+    await expect(memoryApi.previewForgetSource(name, 'other')).rejects.toThrow();
+    post.mockResolvedValue({ ...examples.forgetSourcePreview, record_count: -1 });
+    await expect(memoryApi.previewForgetSource(name, 'conn-chrome')).rejects.toThrow();
+    post.mockResolvedValue(examples.forgetSource);
+    await expect(memoryApi.forgetSource(name, null)).rejects.toThrow();
+    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, all_connections: true });
+    await expect(memoryApi.forgetSource(name, 'conn-chrome')).resolves.toEqual(examples.forgetSource);
+    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, connection_id: 'conn-chrome' });
+  });
+
   it('rejects unconfirmed memory deletion and validates import removal status', async () => {
     vi.spyOn(api, 'delete').mockResolvedValue({ ...examples.deleteEvent, deleted: false } as never);
     await expect(memoryApi.deleteL1Event('fixture-event')).rejects.toThrow();

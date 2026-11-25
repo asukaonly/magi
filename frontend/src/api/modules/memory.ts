@@ -1,5 +1,5 @@
 import { validateAssertionDisplay, validateCorrectionCommandDisplay, validateCorrectionHistoryDisplay, validateMemorySearchDisplay, validateReviewDisplay } from '../memory-fact-contract';
-import { type LifecycleWire, parseDeletedEvent, parseForgottenEntity, parseForgottenEpisode, parseForgottenSource } from '../lifecycle-contract';
+import { type LifecycleWire, parseDeletedEvent, parseForgottenEntity, parseForgottenEpisode, parseForgottenSource, parseForgetSourcePreview } from '../lifecycle-contract';
 import { api, unwrapGatewayPayload } from '../client';
 import { z } from 'zod';
 import type { GatewayResponse } from '../client';
@@ -1086,6 +1086,10 @@ export interface MemoryMaintenanceTask {
   last_result: string | null;
 }
 
+function forgetSourceScope(sourceName: string, connectionId: string | null) {
+  return { source_name: sourceName, ...(connectionId === null ? { all_connections: true } : { connection_id: connectionId }) };
+}
+
 export const memoryApi = {
   async getMaintenanceTasks(): Promise<{ tasks: MemoryMaintenanceTask[] }> {
     return unwrapGatewayPayload(await api.get<{ tasks: MemoryMaintenanceTask[] }>('/memory/maintenance/tasks'));
@@ -1287,11 +1291,10 @@ export const memoryApi = {
       entity_id: entityId,
       delete_l1_events: deleteL1Events,
     })),
-  forgetSource: async (sourceName: string, connectionId?: string | null): Promise<ForgetSourceResponse> =>
-    parseForgottenSource(await api.post<unknown>('/memory/forget/source', {
-      source_name: sourceName,
-      connection_id: connectionId ?? null,
-    }), sourceName),
+  previewForgetSource: async (sourceName: string, connectionId: string | null) =>
+    parseForgetSourcePreview(await api.post<unknown>('/memory/forget/source/preview', forgetSourceScope(sourceName, connectionId)), sourceName, connectionId),
+  forgetSource: async (sourceName: string, connectionId: string | null): Promise<ForgetSourceResponse> =>
+    parseForgottenSource(await api.post<unknown>('/memory/forget/source', forgetSourceScope(sourceName, connectionId)), sourceName, connectionId),
   upsertL2ConflictRule: async (payload: L2GraphConflictRulePayload): Promise<L2GraphConflictRule> =>
     unwrapMemoryResponse(await api.put<L2GraphConflictRule>(`/memory/l2/conflict-rules/${payload.predicate}`, {
       opposite_predicates: payload.opposite_predicates,

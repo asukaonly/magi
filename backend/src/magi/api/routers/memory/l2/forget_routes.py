@@ -12,6 +12,7 @@ from ..schemas import (
     ForgetEntityResponse,
     ForgetEpisodeRequest,
     ForgetEpisodeResponse,
+    ForgetSourcePreview,
     ForgetSourceRequest,
     ForgetSourceResponse,
     ForgetTimeRangeRequest,
@@ -97,23 +98,27 @@ async def forget_episode(body: ForgetEpisodeRequest):
     return result
 
 
-@memory_router.post("/forget/source", response_model=ForgetSourceResponse)
-async def forget_source(body: ForgetSourceRequest):
-    """Cascade forget all stored active and archived records from one data source."""
+def _require_source_store():
     unified_memory = dependencies._resolve_unified_memory()
     if not unified_memory or unified_memory.l1 is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=memory_t("memory.errors.l1_store_uninitialized", "L1 store not initialized"),
         )
-    source_name = str(body.source_name or "").strip()
-    if not source_name:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=memory_t("memory.errors.source_name_required", "source_name must not be empty"),
-        )
-    connection_id = str(body.connection_id or "").strip() or None
-    return await unified_memory.forget_source_memory(
-        source_name=source_name,
-        connection_id=connection_id,
+    return unified_memory
+
+
+@memory_router.post("/forget/source/preview", response_model=ForgetSourcePreview)
+async def preview_forget_source(body: ForgetSourceRequest) -> ForgetSourcePreview:
+    store = _require_source_store()
+    count = await store.count_source_memory(source_name=body.source_name, connection_id=body.connection_id)
+    return ForgetSourcePreview(source_name=body.source_name, connection_id=body.connection_id, record_count=count)
+
+
+@memory_router.post("/forget/source", response_model=ForgetSourceResponse)
+async def forget_source(body: ForgetSourceRequest):
+    """Cascade forget active and archived records in the confirmed scope."""
+    return await _require_source_store().forget_source_memory(
+        source_name=body.source_name,
+        connection_id=body.connection_id,
     )

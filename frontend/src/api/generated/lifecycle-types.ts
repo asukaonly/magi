@@ -134,6 +134,15 @@ export interface components {
             /** L1 Events Deleted */
             l1_events_deleted: number;
         };
+        /** ForgetSourcePreview */
+        ForgetSourcePreview: {
+            /** Connection Id */
+            connection_id: string | null;
+            /** Record Count */
+            record_count: number;
+            /** Source Name */
+            source_name: string;
+        };
         /**
          * ForgetSourceResponse
          * @description Confirmed cascade deletion counts for all records from one source.

@@ -3896,6 +3896,9 @@
         "forgetEventConfirmDescription": "This will remove the record from memory and clean derived memory inferences that rely on it.",
         "forgetEventConfirmAction": "Forget record",
         "forgetCancel": "Cancel",
+        "clearAllAccountsTitle": "Clear records for all accounts of {{source}}?",
+        "clearPreviewLoading": "Counting active and archived records…",
+        "clearPreviewFailed": "Could not count the records in this selection.",
         "clearRecordsConfirmTitle": "Clear all stored records from {{source}}?",
         "clearRecordsConfirmDescription": "This will permanently remove {{count}} stored record(s) and derived memories from {{source}}. The plugin itself will remain installed.",
         "clearRecordsConfirmAction": "Clear all records"

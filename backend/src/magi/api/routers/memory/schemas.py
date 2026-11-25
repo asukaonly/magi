@@ -429,11 +429,25 @@ class ForgetEpisodeRequest(BaseModel):
 
 class ForgetSourceRequest(BaseModel):
     source_name: str = Field(..., min_length=1, max_length=200)
-    connection_id: Optional[str] = Field(
-        default=None,
-        max_length=200,
-        description="Optional plugin connection scope; omit to clear all records from this source",
-    )
+    connection_id: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    all_connections: bool = Field(default=False, strict=True)
+
+    @field_validator("source_name", "connection_id", mode="before")
+    @classmethod
+    def strip_identity(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def require_scope(self) -> "ForgetSourceRequest":
+        if (self.connection_id is not None) == self.all_connections:
+            raise ValueError("Specify one connection_id or explicitly select all_connections")
+        return self
+
+
+class ForgetSourcePreview(BaseModel):
+    source_name: str
+    connection_id: Optional[str]
+    record_count: int = Field(ge=0)
 
 
 class DeleteL1EventResponse(BaseModel):

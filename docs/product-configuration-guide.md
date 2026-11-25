@@ -1176,6 +1176,11 @@ deleted through their owning manual-entry workflow after checking the linked eve
 missing owner identities disable that action. Chat-source forgetting removes the
 memory projection and explicitly retains the original chat message.
 
+Bulk source forgetting requires a selected connection when multiple accounts are available.
+Confirmation names the account and previews the distinct active and archived records in
+that scope. History-only sources offer an explicit all-accounts confirmation. The API
+requires either a connection ID or an explicit all-connections selection.
+
 Recall separates current memory from Archived history. History supports keyword
 search and blank browsing, labels source text and summaries as historical, and
 shows original and archive times. Partial archive reads and incomplete semantic

@@ -5,7 +5,7 @@ import {
   validateHistoryImporterResponse, validateHistoryImportSourcePreviewResponse,
   validateMemoryPortabilityOperation, validateClearMemoryResponseModel,
   validateDeleteL1EventResponse, validateForgetEntityResponse, validateForgetEpisodeResponse,
-  validateForgetSourceResponse,
+  validateForgetSourceResponse, validateForgetSourcePreview,
 } from './generated/lifecycle-validators';
 
 export type LifecycleWire<Name extends keyof components['schemas']> = components['schemas'][Name];
@@ -87,7 +87,12 @@ export function parseForgottenEpisode(value: unknown, episodeId: string): Lifecy
   return value;
 }
 
-export function parseForgottenSource(value: unknown, sourceName: string): LifecycleWire<'ForgetSourceResponse'> {
-  if (!validateForgetSourceResponse(value) || value.source_name !== sourceName) throw new ApiContractError('Invalid source deletion result');
+export function parseForgetSourcePreview(value: unknown, sourceName: string, connectionId: string | null): LifecycleWire<'ForgetSourcePreview'> {
+  if (!validateForgetSourcePreview(value) || value.source_name !== sourceName || value.connection_id !== connectionId) throw new ApiContractError('Invalid source deletion preview');
+  return value;
+}
+
+export function parseForgottenSource(value: unknown, sourceName: string, connectionId: string | null): LifecycleWire<'ForgetSourceResponse'> {
+  if (!validateForgetSourceResponse(value) || value.source_name !== sourceName || value.connection_id !== connectionId) throw new ApiContractError('Invalid source deletion result');
   return value;
 }

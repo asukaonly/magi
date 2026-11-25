@@ -97,6 +97,11 @@
     "l1_events_deleted": 3,
     "source_name": "chrome_history"
   },
+  "forgetSourcePreview": {
+    "connection_id": "conn-chrome",
+    "record_count": 4,
+    "source_name": "chrome_history"
+  },
   "importAppend": {
     "added_source_count": 1,
     "duplicate_source_count": 0,

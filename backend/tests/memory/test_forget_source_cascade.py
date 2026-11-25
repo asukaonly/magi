@@ -210,6 +210,11 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
                     json.dumps({"metadata_json": {"source_connection_id": "conn-git"}}),
                 ),
             )
+            conn.execute(
+                "INSERT INTO archived_l1_events SELECT ?, archived_date, archived_at, event_timestamp, event_type, "
+                "source, session_id, user_id, ? FROM archived_l1_events WHERE event_id = ?",
+                ("evt-sibling", json.dumps({"metadata_json": {"source_connection_id": "other"}}), "evt-chrome-archived-1"),
+            )
             conn.commit()
         finally:
             conn.close()
@@ -225,6 +230,15 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
         ) as client:
+            path = "/api/memory/forget/source"
+            for invalid in ({}, {"connection_id": None}, {"connection_id": " "}, {"all_connections": True, "connection_id": "other"}):
+                for endpoint in (path, f"{path}/preview"):
+                    invalid_resp = await client.post(endpoint, json={"source_name": "chrome_history", **invalid})
+                    assert invalid_resp.status_code == 422
+            for scope, expected in (({"connection_id": "conn-chrome"}, 2), ({"all_connections": True}, 3)):
+                preview = await client.post(f"{path}/preview", json={"source_name": "chrome_history", **scope})
+                assert preview.status_code == 200
+                assert preview.json()["record_count"] == expected
             resp = await client.post(
                 "/api/memory/forget/source",
                 json={"source_name": "chrome_history", "connection_id": "conn-chrome"},
@@ -267,6 +281,6 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
             ]
         finally:
             conn.close()
-        assert remaining_archive_ids == ["evt-git-archived-1"]
+        assert remaining_archive_ids == ["evt-git-archived-1", "evt-sibling"]
     finally:
         await store.shutdown()

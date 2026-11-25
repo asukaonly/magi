@@ -12,6 +12,7 @@ import { MemoryPortraitPage, MemorySourceDetailPage } from '@/pages/memory-pages
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, opts?: Record<string, unknown>) => {
+      if (key.endsWith('.clearRecordsConfirmDescription')) return `${opts?.source}: ${opts?.count}`;
       const base = String(opts?.defaultValue ?? key);
       return base.replace(/\{\{(\w+)\}\}/g, (_m, name) =>
         name in (opts ?? {}) ? String(opts?.[name]) : `{{${name}}}`
@@ -31,6 +32,7 @@ vi.mock('@/api/modules/memory', () => ({
     getL1Events: vi.fn(),
     deleteL1Event: vi.fn(),
     forgetSource: vi.fn(),
+    previewForgetSource: vi.fn(),
     getCorrectionHistory: vi.fn(),
     revertCorrection: vi.fn(),
     applyCorrection: vi.fn(),
@@ -121,6 +123,9 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
       deleted: true,
       deletion_scope: 'source_event',
     });
+    vi.mocked(memoryApi.previewForgetSource).mockImplementation(async (source_name, connection_id) => ({
+      source_name, connection_id, record_count: 1,
+    }));
     vi.mocked(memoryApi.forgetSource).mockResolvedValue({
       source_name: 'chrome_history',
       connection_id: 'conn-chrome',
@@ -176,6 +181,30 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     await waitFor(() => {
       expect(memoryApi.forgetSource).toHaveBeenCalledWith('chrome_history', 'conn-chrome');
     });
+  });
+
+  it('requires an account before previewing or clearing a multi-account source', async () => {
+    const first = (await sourcesApi.getStatus()).sources[0];
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: [
+      first, { ...first, connection_id: 'other', connection_display_name: 'Work' },
+    ] });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/memory/sources/chrome_history']}>
+      <Routes><Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Visited awkward site');
+    const more = () => screen.getByLabelText('memory.sourcesPage.actions.more');
+    await user.click(more());
+    expect(screen.queryByText('memory.sourcesPage.actions.clearRecords')).toBeNull();
+    expect(memoryApi.previewForgetSource).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await user.selectOptions(screen.getByLabelText('plugins.connections.title'), 'other');
+    await user.click(more());
+    await user.click(await screen.findByText('memory.sourcesPage.actions.clearRecords'));
+    expect(memoryApi.previewForgetSource).toHaveBeenCalledWith('chrome_history', 'other');
+    expect(await screen.findByText(/Work: 1$/)).toBeInTheDocument();
+    await user.click(await screen.findByText('memory.sourcesPage.detail.clearRecordsConfirmAction'));
+    expect(memoryApi.forgetSource).toHaveBeenCalledWith('chrome_history', 'other');
   });
 
   it('exposes correction history drawer and revert directly on MemoryPortraitPage without expert mode', async () => {

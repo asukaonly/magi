@@ -274,6 +274,37 @@
         "title": "ForgetEpisodeResponse",
         "type": "object"
       },
+      "ForgetSourcePreview": {
+        "properties": {
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "record_count": {
+            "minimum": 0,
+            "title": "Record Count",
+            "type": "integer"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_name",
+          "connection_id",
+          "record_count"
+        ],
+        "title": "ForgetSourcePreview",
+        "type": "object"
+      },
       "ForgetSourceResponse": {
         "description": "Confirmed cascade deletion counts for all records from one source.",
         "properties": {
