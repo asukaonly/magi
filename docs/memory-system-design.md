@@ -166,13 +166,12 @@ Workspace overlays may also hold project instructions, rules, skills, and gitign
 
 Memory backup and readable export are separate product contracts:
 
-- A version-1 `.magibackup` is restorable. It contains consistent SQLite
-  snapshots for L1 and the shared L0-L4 store, configured memory archive
-  databases, and only content-addressed manual-entry assets that still have a
-  visible owner in memory. Every payload file has a size, purpose, and SHA-256
-  digest in a versioned manifest. Optional password protection encrypts and
-  authenticates the complete ZIP payload with AES-256-GCM using the single
-  version-1 Argon2id profile recorded by the outer envelope.
+- The current `.magibackup` restore format is version 2. Its local vault covers
+  persisted L0-L4 memory, archives, owned memory assets, chat and attachments,
+  personas and their growth and emotional state, personal tasks, and user avatars.
+  Every payload file has a size, purpose, and SHA-256 digest in the manifest.
+  Optional password protection uses Argon2id and AES-256-GCM.
+  [The vault manifest](../backend/src/magi/memory/portability/models.py) defines the exact scope.
 - A readable export is a non-restorable ZIP of versioned JSONL records, a
   manifest, field guidance, and referenced managed assets. It intentionally
   omits vector indexes, full-text indexes, worker leases, and background-job
@@ -223,27 +222,24 @@ database. A restorable backup preserves that persisted row and its governance
 state. The readable export applies these rules when writing JSONL, including
 for rows invalidated before the export was created.
 
-The restorable scope is persisted L0-L4, not every file under `~/.magi`.
-Persisted L0 sessions and attention items are included in backup and restored;
-in-flight execution state is not. Durable L0 forget cutoffs and tombstones remain
-governance state. Chat transcripts and attachments, runtime traces, product
-tasks, caches, local models, plugins, credentials, configuration, and persona
-state are outside the memory backup contract. The L1 projection may retain
-references to chat evidence, but a restored target that does not contain that
-chat truth must present the evidence as unavailable rather than fabricate or
-silently drop the memory record. History-import source content, speaker and
-message identifiers, and source-file lists are redacted from the snapshot; only
-opaque batch-to-event lineage remains so a restored import can still be removed
-as a batch without carrying the raw imported transcript.
+Full-vault backup and restore require the active local SQLite chat binding.
+The readable memory export also works with externally stored chat. Device
+credentials, configuration, plugins, model caches, in-flight execution and
+external source files stay outside the vault. Restored memory can retain a
+reference to an unavailable source. The snapshot redacts raw history-import
+content, speaker and message identifiers, and source-file lists while preserving
+opaque batch-to-event lineage for later batch deletion.
 
 Snapshot creation holds the unified memory maintenance boundary, drains memory
 writers, checkpoints persisted L0 for backup and for an explicitly requested L0
 readable export, and uses SQLite's online backup API for every database. WAL,
-shared-memory, and journal sidecars are never packaged. Excluded readable
-content is securely removed from the private snapshot before packaging. The
-readable exporter reserves a conservative JSONL expansion budget before writing
-and converts a write-time out-of-space failure into `insufficient_space`.
-Restore is replace-only; merge semantics are not part of version 1.
+shared-memory, and journal sidecars are never packaged. A recovery snapshot
+retains persisted lifecycle rows, including invalidated experience records.
+The readable exporter applies product visibility while writing JSONL, reserves
+space for expansion, and reports `insufficient_space` if the destination fills.
+Restoring replaces the vault contents in scope, including categories absent
+from the incoming backup. See [Persistence & Migrations](./persistence-and-migrations.md)
+for storage bindings and the recovery procedure.
 
 ---
 
