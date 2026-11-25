@@ -14,19 +14,38 @@ If you are not sure where a change belongs:
 
 ## Before you start
 
-Before changing architecture, product behavior, runtime boundaries, or plugin contracts, read the relevant root docs in `docs/`:
-
-- `docs/README.md`
-- `docs/project-overview.md`
-- `docs/product-configuration-guide.md`
-- `docs/task-agent-runtime-architecture.md`
-- `docs/plugin-extension-architecture.md`
-- `docs/plugin-development-guide.md`
-- `docs/memory-system-design.md`
-
-If your change affects behavior or ownership described there, update the corresponding doc in the same pull request.
+Use the [documentation index](docs/README.md) to find the guide for the behavior
+you are changing. Update that guide in the same pull request if behavior or
+ownership changes.
 
 ## Local setup
+
+### Backend development
+
+For Python changes, install the SDK and backend from this checkout. The backend
+CI uses Python 3.11 on Linux and the plugin worker CI uses Python 3.13. From
+the repository root on macOS or Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ./sdk -e './backend[dev]'
+cd backend
+python -m pytest -q tests/memory/l2/test_edge_vector_forgetting.py
+```
+
+On Windows use `py -3.13 -m venv .venv` and `.venv\Scripts\Activate.ps1` in
+PowerShell, then run the same pip and pytest commands. The example exercises
+source deletion and relationship correction against a temporary SQLite vector
+index. It runs offline after installation, without starting the desktop app
+or configuring a model. For other changes, select the matching file or
+directory under `backend/tests/`.
+
+Plugin authors can run host tests from this checkout. The paired-worker CI
+also tests a pinned `magi-plugins` revision on Linux, macOS and Windows.
+Its checkout and exact invocation are in [the CI workflow](.github/workflows/ci.yml).
+
+### Full desktop development
 
 Recommended prerequisites:
 
