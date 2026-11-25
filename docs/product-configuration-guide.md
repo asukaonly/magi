@@ -1285,13 +1285,12 @@ Settings exposes one **Data Management** section under Memory in both Quick and
 Expert mode. Backup, readable export, and restore are deliberately separate
 actions with different guarantees:
 
-- **Create backup** writes a versioned `.magibackup` containing persisted
-  L0-L4 memory, managed memory archives, durable correction and forgetting
-  governance, and visible manual-entry assets. It excludes chat transcripts and
-  attachments, imported source text and identity fields, logs, task and worker
-  queues, regenerable indexes and caches, configuration, credentials, models,
-  plugins, and persona state. Password encryption is the default; choosing an
-  unencrypted package requires a separate plaintext-risk confirmation.
+- **Create backup** writes a format-v2 `.magibackup` with persisted L0–L4,
+  archives, correction and forgetting records, and managed manual-entry assets.
+  It also includes locally stored chats and attachments, personas, growth and
+  emotional state, personal tasks, and user avatars when present. The package
+  excludes device credentials, configuration, downloaded models and original
+  plugin source data. Password protection is enabled by default.
 - **Export readable data** writes a versioned, documented JSONL ZIP for people
   and external tools. It may include persisted L0 only when explicitly selected,
   excludes indexes and runtime jobs, and is never accepted by the restore flow.
@@ -1300,14 +1299,21 @@ actions with different guarantees:
 - **Restore backup** first inspects an existing `.magibackup` and shows its
   creation time, Magi and format versions, encrypted state, scope, record counts,
   compatibility, and warnings. A password is requested only for an encrypted
-  package. Confirmation performs a full replacement, never a merge, and creates
-  an automatic restorable safety backup of the current memory first.
+  package. Confirmation replaces every category in the reviewed scope. An empty
+  or absent category in the backup clears its current contents on the center.
+  Magi first saves an unencrypted safety backup of the current data in the
+  center’s private backups directory.
 
-Version 1 deliberately does not use ZIP64. A single member and the aggregate
-uncompressed payload each have a conservative limit just below 2 GiB; packages
-that exceed the file-count or size limits are rejected with an explicit capacity
-error instead of producing a package that this version cannot inspect safely.
-A future larger-container contract requires a new format-version decision.
+Full backup and restore require the center's active chat store to be the
+bundled SQLite store. They stop if chat uses an external storage provider or
+its storage transfer is pending. Readable memory export remains available
+with external chat storage. All three operations use the selected L1 event store.
+
+The ZIP64 format supports up to 16 GiB per member and 64 GiB total
+uncompressed data, subject to free disk space and per-asset limits. The
+Settings uploader and desktop download each accept files up to 2 GiB. A larger
+backup remains in its destination directory on the center. Settings cannot
+restore it through the file picker.
 
 All three actions run as one mutually exclusive background operation with
 persisted progress. Leaving and returning to Settings, losing a start response,

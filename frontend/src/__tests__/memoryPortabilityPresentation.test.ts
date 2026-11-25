@@ -43,6 +43,11 @@ const STABLE_PORTABILITY_ERROR_CODES = `
 `.trim().split(/\s+/);
 
 describe('memory portability presentation', () => {
+  it('explains file-transfer limits and unsupported chat storage', () => {
+    expect(portabilityErrorMessage(translate, new Error('resource_too_large'))).toBe('settings.memory.dataManagement.errors.transferSizeLimit');
+    expect(operationErrorMessage(translate, 'vault_chat_storage_unsupported', null)).toBe('settings.memory.dataManagement.errors.externalChatStorage');
+  });
+
   it('maps every stable backend error code to bilingual semantic copy', () => {
     for (const code of STABLE_PORTABILITY_ERROR_CODES) {
       expect(operationErrorMessage(translate, code, 'Raw backend error')).not.toBe(

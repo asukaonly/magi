@@ -339,7 +339,14 @@ def _assert_new_state(scenario: _RestoreScenario) -> None:
 async def test_cutover_replaces_only_owned_sets_clears_sidecars_and_commits(
     tmp_path: Path,
 ) -> None:
+    from magi.db.runner import run_upgrade_database
+
     scenario = _create_scenario(tmp_path)
+    paths = scenario.runtime_paths
+    run_upgrade_database("chat", paths.chat_db_path)
+    chat_file = paths.chat_resources_dir / "old.png"
+    chat_file.parent.mkdir(parents=True, exist_ok=True)
+    chat_file.write_bytes(b"previous attachment")
     transaction = await prepare_memory_restore(
         candidate=scenario.candidate,
         runtime_paths=scenario.runtime_paths,
@@ -358,6 +365,9 @@ async def test_cutover_replaces_only_owned_sets_clears_sidecars_and_commits(
     (scenario.archive_target / "2026-01-01.db-journal").write_bytes(b"old-sidecar")
     transaction.cutover()
     _assert_new_state(scenario)
+    # The inspected package has no chat database or attachments.
+    assert not paths.chat_db_path.exists()
+    assert not chat_file.exists()
     assert not Path(f"{scenario.runtime_paths.l1_memory_db_path}-wal").exists()
     assert not Path(f"{scenario.runtime_paths.memory_db_path}-shm").exists()
     assert not (scenario.archive_target / "2026-01-01.db-journal").exists()

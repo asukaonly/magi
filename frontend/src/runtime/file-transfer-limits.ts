@@ -1,0 +1,1 @@
+export const MAX_PORTABILITY_TRANSFER_BYTES = 2 * 1024 ** 3;

@@ -98,6 +98,7 @@ async def create_memory_snapshot(
     unified_memory: Any | None,
     include_l0: bool,
     event_state_transfer: EventStateTransfer | None = None,
+    include_vault: bool = True,
 ) -> SnapshotBundle:
     """Create one private cross-database snapshot of the restorable memory scope."""
 
@@ -126,6 +127,7 @@ async def create_memory_snapshot(
                 runtime_paths,
                 Path(archive_dir).expanduser(),
                 event_snapshot_path,
+                include_vault,
             )
             return await asyncio.to_thread(
                 _create_memory_snapshot_sync,
@@ -134,6 +136,7 @@ async def create_memory_snapshot(
                 root,
                 include_l0,
                 event_snapshot_path,
+                include_vault,
             )
     except BaseException as exc:
         if root is not None:
@@ -208,12 +211,12 @@ def count_snapshot_records(
     archive_paths: list[Path],
     *,
     extra_db_paths: dict[str, Path] | None = None,
+    include_vault: bool = True,
     chat_attachment_count: int = 0,
     user_avatar_count: int = 0,
 ) -> dict[str, int]:
     """Return user-facing record counts without opening runtime stores."""
 
-    extra = extra_db_paths or {}
     counts = {
         "l0_sessions": _safe_count(memory_path, "l0_sessions"),
         "l0_attention_items": _safe_count(memory_path, "l0_attention_items"),
@@ -227,9 +230,11 @@ def count_snapshot_records(
         "l3_summaries": _safe_count(memory_path, "summaries"),
         "l4_procedures": _safe_count(memory_path, "procedural_skills", "deleted_at IS NULL"),
         "archives": len(archive_paths),
-        "chat_attachments": int(chat_attachment_count),
-        "user_avatars": int(user_avatar_count),
     }
+    if not include_vault:
+        return counts
+    extra = extra_db_paths or {}
+    counts.update(chat_attachments=int(chat_attachment_count), user_avatars=int(user_avatar_count))
     for purpose, _archive_path, _alembic_target, count_key, primary_table in VAULT_OPTIONAL_DATABASES:
         db_path = extra.get(purpose)
         counts[count_key] = _safe_count(db_path, primary_table) if db_path is not None else 0
@@ -285,8 +290,9 @@ def snapshot_file_record_count(path: Path, purpose: str) -> int:
 
 def _require_snapshot_free_space(
     runtime_paths: RuntimePaths, archive_dir: Path, event_snapshot_path: Path | None = None,
+    include_vault: bool = True,
 ) -> None:
-    required_bytes = _snapshot_required_bytes(runtime_paths, archive_dir, event_snapshot_path)
+    required_bytes = _snapshot_required_bytes(runtime_paths, archive_dir, event_snapshot_path, include_vault)
     try:
         free_bytes = shutil.disk_usage(runtime_paths.memory_portability_dir).free
     except OSError as exc:
@@ -308,11 +314,13 @@ def _require_snapshot_free_space(
 
 def _snapshot_required_bytes(
     runtime_paths: RuntimePaths, archive_dir: Path, event_snapshot_path: Path | None = None,
+    include_vault: bool = True,
 ) -> int:
     l1_bytes = _database_snapshot_bytes(event_snapshot_path or runtime_paths.l1_memory_db_path)
     memory_bytes = _database_snapshot_bytes(runtime_paths.memory_db_path)
     optional_db_bytes = 0
-    for purpose, *_rest in VAULT_OPTIONAL_DATABASES:
+    optional_databases = VAULT_OPTIONAL_DATABASES if include_vault else ()
+    for purpose, *_rest in optional_databases:
         db_path = vault_optional_db_path(runtime_paths, purpose)
         if db_path.exists():
             optional_db_bytes += _database_snapshot_bytes(db_path)
@@ -324,16 +332,7 @@ def _snapshot_required_bytes(
         runtime_paths.manual_entry_assets_dir,
     )
     asset_bytes = sum(source.stat().st_size for source, _relative_path in referenced_assets)
-    chat_attachments = _collect_vault_tree_files(
-        runtime_paths.chat_resources_dir,
-        max_depth=6,
-        max_file_bytes=_MAX_CHAT_ATTACHMENT_BYTES,
-    )
-    user_avatars = _collect_vault_tree_files(
-        vault_user_avatar_dir(runtime_paths),
-        max_depth=1,
-        max_file_bytes=_MAX_USER_AVATAR_BYTES,
-    )
+    chat_attachments, user_avatars = _vault_asset_files(runtime_paths, include_vault)
     vault_file_bytes = sum(src.stat().st_size for src, _rel in (*chat_attachments, *user_avatars))
     return (
         l1_bytes
@@ -379,6 +378,7 @@ def _create_memory_snapshot_sync(
     root: Path,
     include_l0: bool,
     event_snapshot_path: Path | None = None,
+    include_vault: bool = True,
 ) -> SnapshotBundle:
     database_dir = root / "databases"
     archive_output_dir = root / "archives"
@@ -406,7 +406,8 @@ def _create_memory_snapshot_sync(
         "memory_shared": database_revision(memory_output),
     }
     extra_db_outputs: dict[str, Path] = {}
-    for purpose, archive_path, alembic_target, _count_key, _primary_table in VAULT_OPTIONAL_DATABASES:
+    optional_databases = VAULT_OPTIONAL_DATABASES if include_vault else ()
+    for purpose, archive_path, alembic_target, _count_key, _primary_table in optional_databases:
         live_path = vault_optional_db_path(runtime_paths, purpose)
         if not live_path.exists():
             continue
@@ -458,11 +459,7 @@ def _create_memory_snapshot_sync(
         )
 
     chat_attachment_output_dir = root / "assets" / "chat"
-    chat_attachments = _collect_vault_tree_files(
-        runtime_paths.chat_resources_dir,
-        max_depth=6,
-        max_file_bytes=_MAX_CHAT_ATTACHMENT_BYTES,
-    )
+    chat_attachments, user_avatars = _vault_asset_files(runtime_paths, include_vault)
     for source, relative_path in chat_attachments:
         destination = chat_attachment_output_dir / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -476,11 +473,6 @@ def _create_memory_snapshot_sync(
         )
 
     user_avatar_output_dir = root / "assets" / "user_avatars"
-    user_avatars = _collect_vault_tree_files(
-        vault_user_avatar_dir(runtime_paths),
-        max_depth=1,
-        max_file_bytes=_MAX_USER_AVATAR_BYTES,
-    )
     for source, relative_path in user_avatars:
         destination = user_avatar_output_dir / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -498,6 +490,7 @@ def _create_memory_snapshot_sync(
         memory_output,
         archived_outputs,
         extra_db_paths=extra_db_outputs,
+        include_vault=include_vault,
         chat_attachment_count=len(chat_attachments),
         user_avatar_count=len(user_avatars),
     )
@@ -954,6 +947,24 @@ def referenced_manual_asset_archive_paths(memory_db_path: Path) -> set[str]:
 
 def _table_has_column(connection: sqlite3.Connection, table: str, column: str) -> bool:
     return any(str(row[1]) == column for row in connection.execute(f'PRAGMA table_info("{table}")'))
+
+
+def _vault_asset_files(
+    runtime_paths: RuntimePaths, include_vault: bool,
+) -> tuple[list[tuple[Path, PurePosixPath]], list[tuple[Path, PurePosixPath]]]:
+    if not include_vault:
+        return [], []
+    chat_attachments = _collect_vault_tree_files(
+        runtime_paths.chat_resources_dir,
+        max_depth=6,
+        max_file_bytes=_MAX_CHAT_ATTACHMENT_BYTES,
+    )
+    user_avatars = _collect_vault_tree_files(
+        vault_user_avatar_dir(runtime_paths),
+        max_depth=1,
+        max_file_bytes=_MAX_USER_AVATAR_BYTES,
+    )
+    return chat_attachments, user_avatars
 
 
 def _collect_vault_tree_files(

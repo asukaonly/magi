@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { getRuntimeConfig, getRuntimeGeneration } from '@/runtime/config';
+import { MAX_PORTABILITY_TRANSFER_BYTES } from '@/runtime/file-transfer-limits';
 import { Button } from '@/components/ui/button';
 
-export function MemoryOutputDownload({ operationId }: { operationId: string }) {
+export function MemoryOutputDownload({ operationId, size }: { operationId: string; size: number | null }) {
   const { t } = useTranslation('app');
   const [phase, setPhase] = useState<'ready' | 'saving' | 'failed' | 'saved'>('ready');
   const generation = useRef(0);
@@ -23,6 +24,9 @@ export function MemoryOutputDownload({ operationId }: { operationId: string }) {
       if (current()) setPhase('failed');
     }
   };
+  if (size !== null && size > MAX_PORTABILITY_TRANSFER_BYTES) {
+    return <p role="status" className="mt-3 text-xs text-muted-foreground">{t('settings.memory.dataManagement.operation.transferUnavailable')}</p>;
+  }
   return <div className="mt-3 space-y-2">
     <Button type="button" size="sm" variant="outline" disabled={phase === 'saving'} onClick={() => { void save(); }}>
       {t(phase === 'saving' ? 'centerFiles.downloading' : 'centerFiles.download')}

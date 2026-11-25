@@ -68,6 +68,7 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
   encryption_state_invalid: 'unsupportedFormat',
   memory_portability_unsupported_schema: 'unsupportedSchema',
   unsupported_schema: 'unsupportedSchema',
+  vault_chat_storage_unsupported: 'externalChatStorage',
   archive_schema_invalid: 'unsupportedSchema',
   database_schema_invalid: 'unsupportedSchema',
   schema_revision_mismatch: 'unsupportedSchema',
@@ -256,6 +257,9 @@ export function isTransientPortabilityError(error: unknown): boolean {
 }
 
 export function portabilityErrorMessage(t: TFunction<'app'>, error: unknown): string {
+  if (error instanceof Error && error.message === 'resource_too_large') {
+    return t('settings.memory.dataManagement.errors.transferSizeLimit');
+  }
   const clientError = normalizePortabilityError(error);
   const semanticKey = ERROR_KEY_BY_CODE[clientError.code.toLowerCase()];
   if (semanticKey) {

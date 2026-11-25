@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from ...bootstrap.portable_event_storage import open_portable_event_storage, require_vault_chat_storage
 from ...config import get_config
 from ...config.embedding_coordination import get_embedding_config_update_lock
 from ...core.logger import get_logger
@@ -263,7 +264,7 @@ class MemoryPortabilityService:
                 phase="snapshotting",
                 progress_percent=10,
             )
-            snapshot = await self._create_consistent_snapshot(include_l0=include_l0)
+            snapshot = await self._create_consistent_snapshot(include_l0=include_l0, include_vault=False)
             self.operations.update(
                 operation_id,
                 phase="exporting",
@@ -304,6 +305,7 @@ class MemoryPortabilityService:
                 phase="validating",
                 progress_percent=5,
             )
+            await require_vault_chat_storage(self.runtime_paths)
             archive_target = await self._capture_archive_target()
             try:
                 inspection = await asyncio.to_thread(
@@ -349,6 +351,7 @@ class MemoryPortabilityService:
         try:
             old_memory = self._optional_unified_memory()
             self._require_current_archive_target(metadata, old_memory)
+            await require_vault_chat_storage(self.runtime_paths)
             try:
                 await rebuild_manager.pause_starts_and_cancel_all()
             except Exception as exc:
@@ -651,14 +654,14 @@ class MemoryPortabilityService:
             ) from exc
         return path
 
-    async def _create_consistent_snapshot(self, *, include_l0: bool) -> Any:
+    async def _create_consistent_snapshot(self, *, include_l0: bool, include_vault: bool = True) -> Any:
         """Snapshot the live archive target while configuration writes are blocked."""
-
-        from ...bootstrap.portable_event_storage import open_portable_event_storage
 
         async with get_embedding_config_update_lock():
             unified_memory = self._optional_unified_memory()
             archive_target = self._archive_directory_for_live_runtime(unified_memory)
+            if include_vault:
+                await require_vault_chat_storage(self.runtime_paths)
             async with open_portable_event_storage(self.runtime_paths) as events:
                 return await create_memory_snapshot(
                     runtime_paths=self.runtime_paths,
@@ -666,6 +669,7 @@ class MemoryPortabilityService:
                     unified_memory=unified_memory,
                     include_l0=include_l0,
                     event_state_transfer=events.transfer,
+                    include_vault=include_vault,
                 )
 
     async def _capture_archive_target(self) -> Path:

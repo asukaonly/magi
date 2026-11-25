@@ -2117,8 +2117,8 @@
         }
       },
       "dataManagement": {
-        "title": "备份、导出或恢复记忆",
-        "description": "备份、导出或恢复当前中心的记忆。完成的备份和导出也可以保存到这台设备。这些操作不会改动待保存配置。",
+        "title": "个人数据备份与恢复",
+        "description": "在当前中心备份或恢复个人数据，也可以单独导出可读的记忆副本。",
         "common": {
           "cancel": "取消",
           "close": "关闭",
@@ -2129,16 +2129,16 @@
         },
         "backup": {
           "title": "可恢复备份",
-          "description": "创建可恢复的 .magibackup 文件，包含各层记忆、归档和受管理的记忆素材；不包含聊天记录与附件。",
+          "description": "备份记忆和归档、本地聊天与附件、人格、成长与情绪状态、个人任务和头像。设置、凭据及插件原始资料需另行保存。",
           "action": "创建备份",
-          "dialogTitle": "创建记忆备份",
-          "dialogDescription": "选择中心电脑上的保存目录和保护方式。完成后可以下载到这台设备。",
+          "dialogTitle": "创建个人数据备份",
+          "dialogDescription": "选择中心电脑上的保存目录和保护方式。设置页最多可传输 2 GiB 的备份文件。",
           "passwordProtection": "使用密码保护",
           "passwordProtectionDescription": "默认开启。备份会先加密，再写入所选目录。",
           "password": "密码",
           "confirmPassword": "确认密码",
           "passwordRecoveryWarning": "Magi 无法找回这个密码。移动备份前，请先把密码妥善保管。",
-          "plaintextConfirmation": "我明白此备份将不加密保存，任何能访问该文件的人都可能看到其中的个人记忆数据。",
+          "plaintextConfirmation": "我了解这个文件将以明文保存。能够打开它的人也能读取我的聊天记录、附件和其他个人数据。",
           "start": "开始备份",
           "starting": "正在启动…",
           "errors": {
@@ -2166,12 +2166,12 @@
         },
         "restore": {
           "title": "从备份恢复",
-          "description": "先检查 .magibackup 文件，再替换当前记忆。最终切换前，Magi 会先创建安全备份。",
+          "description": "选择不超过 2 GiB 的 .magibackup 文件。Magi 会先检查内容，并在替换当前中心的数据前创建安全备份。",
           "action": "选择备份",
           "choosingFile": "正在选择或上传…",
           "fileFilter": "Magi 记忆备份",
-          "dialogTitle": "检查记忆恢复",
-          "dialogDescription": "Magi 会先验证备份。只有在你检查内容并确认后，当前记忆才会被替换。",
+          "dialogTitle": "检查将要恢复的个人数据",
+          "dialogDescription": "请核对下方的范围和数量。恢复前，Magi 会将当前数据的未加密安全备份存入中心的私有目录。",
           "selectedFile": "已选备份",
           "inspecting": "正在检查并验证备份…",
           "passwordRequiredTitle": "这个备份已加密",
@@ -2185,13 +2185,13 @@
           "magiVersion": "创建时的 Magi 版本",
           "formatVersion": "备份格式版本",
           "fingerprint": "文件指纹",
-          "scopeTitle": "可恢复的数据",
-          "scopeLabel": "可恢复的记忆范围",
+          "scopeTitle": "将被替换的数据范围",
+          "scopeLabel": "恢复会替换的数据范围",
           "recordCountsTitle": "找到的记录",
           "reviewWarnings": "恢复前请注意",
           "unsupportedDescription": "此备份与当前 Magi 版本不兼容，无法恢复。",
-          "replaceConfirmation": "我明白此操作会替换当前记忆；在备份创建后删除的内容可能会重新出现。",
-          "confirmReplace": "替换当前记忆",
+          "replaceConfirmation": "我了解当前的记忆、聊天与附件、人格与成长状态、任务和头像都会被替换。备份中缺少的项目会从当前中心移除。",
+          "confirmReplace": "替换并恢复个人数据",
           "starting": "正在准备恢复…",
           "compatibility": {
             "compatible": "兼容",
@@ -2200,7 +2200,7 @@
           },
           "errors": {
             "passwordRequired": "请输入备份密码。",
-            "replaceConfirmationRequired": "请确认你已了解当前记忆将被替换。"
+            "replaceConfirmationRequired": "请先确认你了解本次恢复会替换哪些个人数据。"
           }
         },
         "operation": {
@@ -2258,7 +2258,8 @@
             "failed": "重建失败",
             "notRequired": "无需重建",
             "unknown": "状态不可用"
-          }
+          },
+          "transferUnavailable": "文件已保存在上方的中心目录。此文件超过设置页的 2 GiB 下载上限。"
         },
         "recordCounts": {
           "l0": "当前关注",
@@ -2300,7 +2301,7 @@
           "userAvatars": "自定义头像"
         },
         "warnings": {
-          "restore_replaces_current_memory": "恢复会替换当前记忆快照。",
+          "restore_replaces_current_memory": "恢复将替换以上范围内的数据，包括备份中数量为零的类别。",
           "deleted_memories_may_return": "在此备份创建后删除的记忆可能会重新出现。",
           "l0_runtime_attention_not_restored": "当前运行时关注不会从备份中恢复。",
           "chat_records_and_attachments_not_included": "此备份不包含聊天记录与附件。",
@@ -2343,7 +2344,9 @@
           "restoreOutcomeUnknown": "Magi 无法确认恢复后的记忆是否已启用。请立即重启 Magi；在启动恢复确认启用结果或完成回滚前，不要继续修改记忆。",
           "restoreFailed": "Magi 未能启用恢复后的记忆；回滚成功时，之前的记忆仍会保留。",
           "rollbackFailed": "恢复和自动回滚都失败了，请保留安全备份并重启 Magi。",
-          "generic": "记忆数据操作无法继续。请重试；如果问题持续，请重启 Magi。"
+          "generic": "记忆数据操作无法继续。请重试；如果问题持续，请重启 Magi。",
+          "externalChatStorage": "完整备份和恢复需要当前中心使用本地 SQLite 聊天存储。使用外置聊天存储时，可单独导出记忆。",
+          "transferSizeLimit": "设置页最多可传输 2 GiB。请选择较小的备份文件。"
         }
       },
       "fields": {

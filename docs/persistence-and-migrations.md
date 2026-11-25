@@ -218,9 +218,8 @@ replays from recreating it. Project deletion requires an explicit cascade. Full
 user-content clear seals admission and uses the same store cleanup; original
 chat and source records retain their own deletion scope. Reminder registrations
 are derived in the existing scheduler and reconciled after commits and restart.
-Memory-only portability archives retain their L0–L4 scope and do not include
-this separate product database. Backing up the complete private service data
-root must include the app-owned database alongside chat and runtime stores.
+The format-v2 personal backup includes this database and its tasks when present.
+Readable memory exports only cover the memory layers and their managed assets.
 
 Migration `personal_tasks/v2_attention_watches` adds explicit watch definitions,
 capture cursors, prepared results, content-free mutation receipts, and rolling
@@ -324,15 +323,17 @@ pre-restore safety backups are durable `.magibackup` files under
 memory reads. User-requested backup and readable-export destinations may be
 outside the runtime root.
 
-Only `data/memory/l1_events.db`, `data/memory/memory.db`, configured date archive
-databases, and referenced files under `data/media/manual_entries/` participate
-in a memory restore. A cutover must never rename or replace the complete
-`data/memory/` directory because that directory also contains personality-owned
-databases and automatic safety backups. Staged L1 and shared-memory databases
-must pass manifest integrity, SQLite `quick_check`, and their own Alembic
-revision validation, then upgrade to the installed heads before cutover. An
-unknown revision is a future/incompatible backup and must be rejected rather
-than guessed through a compatibility path.
+A format-v2 restore replaces selected L1 event storage, shared memory,
+configured date archives and managed manual-entry assets. It also replaces the
+local chat, persona registry, growth, emotional-state and personal-task SQLite
+databases, managed chat attachments and uploaded avatars. An optional database
+or asset tree absent from the package clears the corresponding target.
+Full vault operations verify the active local SQLite chat binding before reading
+or replacing chat. An external L1 owner uses its repository transfer contract.
+Cutover operates on individual owned databases and trees so the automatic safety
+backup under `data/memory/backups/` survives. Staged databases must pass
+manifest integrity, SQLite checks, and Alembic revision and schema validation
+before promotion.
 
 A restore uses a singleton, owner-only, content-free journal at
 `runtime/memory-portability/memory-restore.pending.json`. The journal records

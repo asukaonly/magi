@@ -129,7 +129,7 @@ export function MemoryOperationProgress({
               <p className="mt-1 break-all text-sm leading-6 text-foreground wrap-anywhere">
                 {operation.output_path}
               </p>
-              {(operation.kind === 'backup' || operation.kind === 'export') && <MemoryOutputDownload operationId={operation.operation_id} />}
+              {(operation.kind === 'backup' || operation.kind === 'export') && <MemoryOutputDownload operationId={operation.operation_id} size={operation.file_size_bytes} />}
             </div>
           ) : null}
           {fileSize ? (

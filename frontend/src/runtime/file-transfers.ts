@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { api } from '@/api/client';
 import { assertRuntimeGeneration, getRuntimeConfig, getRuntimeGeneration, subscribeRuntimeReset } from './config';
+import { MAX_PORTABILITY_TRANSFER_BYTES } from './file-transfer-limits';
 
 const CHUNK_BYTES = 1024 * 1024;
 const uploadSchema = z.object({
   resource_id: z.string().uuid(), name: z.string().min(1), purpose: z.enum(['history', 'restore']),
   source_name: z.string().min(1), last_modified_ms: z.number().int().nonnegative(),
-  size: z.number().int().nonnegative().max(2 * 1024 ** 3), received: z.number().int().nonnegative(), expires_at: z.number(),
+  size: z.number().int().nonnegative().max(MAX_PORTABILITY_TRANSFER_BYTES), received: z.number().int().nonnegative(), expires_at: z.number(),
 });
 export type UploadedResource = Pick<z.infer<typeof uploadSchema>, 'resource_id' | 'name' | 'size'>;
 
@@ -50,7 +51,7 @@ async function transferRequest<T>(operation: () => Promise<T>, assertOwner: () =
 
 export async function uploadFile(file: File, purpose: 'history' | 'restore', owner = getRuntimeGeneration()): Promise<UploadedResource> {
   assertRuntimeGeneration(owner);
-  if (file.size > (purpose === 'history' ? 256 * 1024 ** 2 : 2 * 1024 ** 3)) throw new Error('resource_too_large');
+  if (file.size > (purpose === 'history' ? 256 * 1024 ** 2 : MAX_PORTABILITY_TRANSFER_BYTES)) throw new Error('resource_too_large');
   const metadata = { name: file.name, size: file.size, purpose, source_name: file.webkitRelativePath || file.name, last_modified_ms: file.lastModified };
   const runtime = getRuntimeConfig();
   if (!runtime.serverId || !runtime.profileId || !runtime.dataEpoch) throw new Error('Upload requires an established connection');

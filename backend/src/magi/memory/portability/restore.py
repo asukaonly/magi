@@ -14,7 +14,7 @@ import threading
 from typing import Literal
 
 from ...utils.runtime import RuntimePaths
-from ...bootstrap.portable_event_storage import PortableEventStorage, open_portable_event_storage
+from ...bootstrap.portable_event_storage import PortableEventStorage, open_portable_event_storage, require_vault_chat_storage
 from ..embedding.projection_restore import carry_forward_vector_cleanup
 from ..l1.storage_snapshot import EventStateTransfer, EventStorageSnapshot
 from .backup import build_memory_backup
@@ -503,6 +503,7 @@ async def prepare_memory_restore(
     This function never initializes or shuts down runtime services itself.
     """
 
+    await require_vault_chat_storage(runtime_paths)
     async with open_portable_event_storage(runtime_paths) as events:
         return await _prepare_memory_restore(
             candidate=candidate, runtime_paths=runtime_paths,

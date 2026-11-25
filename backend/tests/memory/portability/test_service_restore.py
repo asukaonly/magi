@@ -156,6 +156,41 @@ async def _wait_for_operation(
 
 
 @pytest.mark.asyncio
+async def test_external_chat_rejects_vault_operations_and_keeps_memory_export_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from magi.memory.portability.storage import discard_snapshot
+    from ._helpers import migrate_memory_databases
+
+    paths = RuntimePaths(tmp_path / "center")
+    paths.config_dir.mkdir(parents=True, exist_ok=True)
+    external_id = "conn_" + "a" * 32
+    (paths.config_dir / "agent.yaml").write_text(
+        f"structured_storage:\n  chat:\n    connection_id: {external_id}\n    provider_id: mysql\n"
+    )
+    migrate_memory_databases(paths)
+    paths.chat_db_path.parent.mkdir(parents=True, exist_ok=True)
+    paths.chat_db_path.write_bytes(b"stale local file no longer owns chat")
+    archive = tmp_path / "archives"
+    archive.mkdir()
+    service = MemoryPortabilityService(runtime_paths=paths)
+    monkeypatch.setattr(service, "_archive_directory", lambda: archive)
+    monkeypatch.setattr(service, "_optional_unified_memory", lambda: None)
+    backup = await service.start_backup(destination_directory=tmp_path, encryption="none", password=None)
+    assert (await _wait_for_operation(service, backup.operation_id)).error_code == "vault_chat_storage_unsupported"
+    inspect = await service.start_inspection(source_path=tmp_path / "unopened.magibackup", password=None)
+    assert (await _wait_for_operation(service, inspect.operation_id)).error_code == "vault_chat_storage_unsupported"
+    snapshot = await service._create_consistent_snapshot(include_l0=False, include_vault=False)
+    try:
+        assert "chat_messages" not in snapshot.counts
+        assert "chat" not in {item.purpose for item in snapshot.files}
+    finally:
+        discard_snapshot(snapshot)
+    assert not list(tmp_path.glob("*.magibackup"))
+    assert paths.chat_db_path.read_bytes() == b"stale local file no longer owns chat"
+
+
+@pytest.mark.asyncio
 async def test_restore_inspection_is_pollable_without_persisting_password(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -273,6 +308,27 @@ def _wire_restore(
     monkeypatch.setattr(backend_module, "shutdown_agent_runtime", shutdown_runtime)
     monkeypatch.setattr(backend_module, "initialize_agent_runtime", initialize_runtime)
     return service, operations, events
+
+
+@pytest.mark.asyncio
+async def test_restore_rechecks_chat_owner_before_stopping_runtime(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from magi.bootstrap.storage_selection import binding_file
+    from magi.db.storage_bindings import StorageTarget
+
+    service, operations, events = _wire_restore(monkeypatch, tmp_path)
+    binding_path = binding_file(service.runtime_paths, "chat")
+    binding = binding_path.read_or_create()
+    binding.active = StorageTarget(
+        kind="mysql", identity="external_chat", plugin_id="storage-mysql",
+        connection_id="conn_" + "a" * 32,
+    )
+    binding_path.write(binding)
+    await service._run_restore(operation_id="restore-op", candidate_id="candidate-id")
+    assert operations.failed and operations.failed["code"] == "vault_chat_storage_unsupported"
+    assert "runtime.shutdown" not in events
+    assert "prepare" not in events
 
 
 @pytest.mark.asyncio

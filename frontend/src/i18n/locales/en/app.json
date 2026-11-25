@@ -2118,8 +2118,8 @@
         }
       },
       "dataManagement": {
-        "title": "Back up, export, or restore memory",
-        "description": "Back up, export, or restore memory on the active center. Completed backups and exports can also be saved to this device. These actions do not change unsaved configuration.",
+        "title": "Personal data backup and restore",
+        "description": "Back up or restore personal data on this center, or export a readable copy of memory.",
         "common": {
           "cancel": "Cancel",
           "close": "Close",
@@ -2130,16 +2130,16 @@
         },
         "backup": {
           "title": "Portable backup",
-          "description": "Create a restorable .magibackup file containing memory layers, archives, and managed memory assets. Chat records and attachments are not included.",
+          "description": "Back up memory, archives, local chats and attachments, personas, growth and emotional state, personal tasks, and avatars. Save settings, credentials, and original plugin source data separately.",
           "action": "Create backup",
-          "dialogTitle": "Create a memory backup",
-          "dialogDescription": "Choose a directory on the center and how to protect the backup. You can download it to this device when complete.",
+          "dialogTitle": "Create a personal data backup",
+          "dialogDescription": "Choose a directory on the center computer and a protection method. Settings can transfer backup files up to 2 GiB.",
           "passwordProtection": "Protect with a password",
           "passwordProtectionDescription": "Enabled by default. The backup is encrypted before it is written to the selected directory.",
           "password": "Password",
           "confirmPassword": "Confirm password",
           "passwordRecoveryWarning": "Magi cannot recover this password. Keep it somewhere safe before moving the backup.",
-          "plaintextConfirmation": "I understand this backup will be stored without encryption and may expose personal memory data to anyone who can access the file.",
+          "plaintextConfirmation": "I understand that anyone with access to this unencrypted file can read my conversations, attachments, and other personal data.",
           "start": "Start backup",
           "starting": "Starting…",
           "errors": {
@@ -2167,12 +2167,12 @@
         },
         "restore": {
           "title": "Restore from backup",
-          "description": "Inspect a .magibackup file before replacing current memory. Magi creates a safety backup before the final switch.",
+          "description": "Choose a .magibackup file up to 2 GiB. Magi inspects the backup and creates a safety copy before replacing data on this center.",
           "action": "Choose backup",
           "choosingFile": "Selecting or uploading…",
           "fileFilter": "Magi memory backup",
-          "dialogTitle": "Review memory restore",
-          "dialogDescription": "The backup is validated first. Nothing is replaced until you review the contents and confirm.",
+          "dialogTitle": "Review personal data restore",
+          "dialogDescription": "Review the scope and record counts below. Before replacing this data, Magi saves an unencrypted safety backup in a private directory on the center.",
           "selectedFile": "Selected backup",
           "inspecting": "Inspecting and validating the backup…",
           "passwordRequiredTitle": "This backup is encrypted",
@@ -2186,13 +2186,13 @@
           "magiVersion": "Created by Magi",
           "formatVersion": "Backup format",
           "fingerprint": "File fingerprint",
-          "scopeTitle": "Restorable data",
-          "scopeLabel": "Restorable memory scope",
+          "scopeTitle": "Data that will be replaced",
+          "scopeLabel": "Data categories affected by restore",
           "recordCountsTitle": "Records found",
           "reviewWarnings": "Before you restore",
           "unsupportedDescription": "This backup is not compatible with this version of Magi and cannot be restored.",
-          "replaceConfirmation": "I understand this will replace current memory. Content deleted after this backup was created may return.",
-          "confirmReplace": "Replace current memory",
+          "replaceConfirmation": "I understand that my current memory, chats and attachments, personas and growth, tasks, and avatars will be replaced. Items missing from this backup will be removed from this center.",
+          "confirmReplace": "Replace and restore personal data",
           "starting": "Preparing restore…",
           "compatibility": {
             "compatible": "Compatible",
@@ -2201,7 +2201,7 @@
           },
           "errors": {
             "passwordRequired": "Enter the backup password.",
-            "replaceConfirmationRequired": "Confirm that you understand current memory will be replaced."
+            "replaceConfirmationRequired": "Confirm that you understand which personal data this restore will replace."
           }
         },
         "operation": {
@@ -2259,7 +2259,8 @@
             "failed": "rebuild failed",
             "notRequired": "no rebuild needed",
             "unknown": "status unavailable"
-          }
+          },
+          "transferUnavailable": "The file is saved in the center directory above. It exceeds the 2 GiB download limit in Settings."
         },
         "recordCounts": {
           "l0": "Current attention",
@@ -2301,7 +2302,7 @@
           "userAvatars": "Custom avatars"
         },
         "warnings": {
-          "restore_replaces_current_memory": "Restoring replaces the current memory snapshot.",
+          "restore_replaces_current_memory": "Restore replaces the categories above, including any with zero records in the backup.",
           "deleted_memories_may_return": "Memory deleted after this backup was created may return.",
           "l0_runtime_attention_not_restored": "Current runtime attention is not restored from a backup.",
           "chat_records_and_attachments_not_included": "Chat records and attachments are not included in this backup.",
@@ -2344,7 +2345,9 @@
           "restoreOutcomeUnknown": "Magi could not confirm whether the restored memory was activated. Restart Magi now, and do not change memory until startup recovery confirms activation or rolls back the restore.",
           "restoreFailed": "Magi could not activate the restored memory. Your previous memory was kept when rollback succeeded.",
           "rollbackFailed": "The restore and automatic rollback both failed. Keep the safety backup and restart Magi.",
-          "generic": "The memory data operation could not continue. Try again, or restart Magi if the problem persists."
+          "generic": "The memory data operation could not continue. Try again, or restart Magi if the problem persists.",
+          "externalChatStorage": "Full backup and restore require local SQLite chat storage on this center. With external chat storage, you can still export readable memory.",
+          "transferSizeLimit": "Settings can transfer files up to 2 GiB. Choose a smaller backup."
         }
       },
       "fields": {
