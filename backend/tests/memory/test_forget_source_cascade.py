@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -15,8 +14,9 @@ from _shared.memory_stores import build_memory_store
 from magi.api.routers.memory import dependencies as memory_deps
 from magi.api.routers.memory.router import memory_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
-from magi.memory.embedding.ports import VectorIndex
+from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
+from magi.memory.unified_store import MemoryStoreTuning
 
 
 def test_forget_source_route_is_exposed_on_public_router():
@@ -49,6 +49,7 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
         enable_l2=True,
         enable_l3=True,
         enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l2_vectors=False),
         archive_dir_path=str(archive_dir),
     )
     await store.initialize()
@@ -105,9 +106,9 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
         await store.l1.store(chrome_evt)
         await store.l1.store(git_evt)
 
-        # 2. Seed derived L2 edges + mock edge vector index purge tracking
-        fake_edge_index = AsyncMock(spec=VectorIndex)
-        store.l2.set_edge_vector_index(fake_edge_index)
+        # Existing vectors must be removable even with no embedding model configured.
+        assert store.l2_entity_catalog.embedding_service is None
+        edge_index = store.vector_indexes.create("l2_edges")
         chrome_triple_id = await store.l2.upsert_knowledge_edge(
             subject_id="user:self",
             subject_type="user",
@@ -131,6 +132,20 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
             source_type="git_activity",
         )
         assert chrome_triple_id and git_triple_id
+        edge_ids = [chrome_triple_id, git_triple_id]
+        embedding = EmbeddingResult(model_name="test", dimension=2, vector=[0.5, 1.0])
+        for triple_id in edge_ids:
+            await edge_index.upsert(entity_id=triple_id, embedding=embedding)
+        assert set(await edge_index.get_vectors(entity_ids=edge_ids)) == set(edge_ids)
+        entity_ids = ["org:shopping", "org:git"]
+        entity_index = store.vector_indexes.create("l2_entities")
+        for entity_id, event_id in zip(entity_ids, ["evt-chrome-1", "evt-git-1"]):
+            await store.l2_entity_catalog.upsert_entity(
+                entity_id=entity_id, canonical_name=entity_id, entity_type="org",
+                source_event_ids=[event_id],
+            )
+            await entity_index.upsert(entity_id=entity_id, embedding=embedding)
+        assert set(await entity_index.get_vectors(entity_ids=entity_ids)) == set(entity_ids)
 
         # 3. Seed derived L3 summaries (one backed by chrome, one backed by git)
         from magi.memory.l3.models import L3Candidate
@@ -263,13 +278,8 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
         git_edges = await store.l2.get_relationships(object_id="repo:magi", status_filters=["active"])
         assert chrome_edges == []
         assert len(git_edges) == 1
-        assert fake_edge_index.delete_entity.await_count >= 1
-        purged_ids = [
-            call.args[0] if call.args else call.kwargs.get("entity_id")
-            for call in fake_edge_index.delete_entity.await_args_list
-        ]
-        assert chrome_triple_id in purged_ids
-        assert git_triple_id not in purged_ids
+        assert await edge_index.get_vectors(entity_ids=edge_ids) == {git_triple_id: embedding.vector}
+        assert await entity_index.get_vectors(entity_ids=entity_ids) == {"org:git": embedding.vector}
 
         # 8. Verify Chrome L3 summary is cleared while Git L3 summary stays intact
         l3_rows = await store.l3.list_summaries(limit=20)

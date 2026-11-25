@@ -79,17 +79,14 @@ class L2EntityCatalog(
         vector_enabled: bool = True,
     ) -> None:
         self.db_path = str(Path(db_path).expanduser())
-        self._vector_indexes = vector_index_factory or SqliteVectorIndexFactory(
+        indexes = vector_index_factory or SqliteVectorIndexFactory(
             l1_db_path=self.db_path, memory_db_path=self.db_path,
         )
         self._embedding_service = embedding_service
         self._memory_config_getter = memory_config_getter
         self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
-        self._vector_index: VectorIndex | None = (
-            self._vector_indexes.create("l2_entities")
-            if embedding_service is not None or vector_enabled
-            else None
-        )
+        self._vector_index = indexes.create("l2_entities")
+        self._edge_vector_index = indexes.create("l2_edges")
         self._initialized = False
 
     @property
@@ -98,12 +95,8 @@ class L2EntityCatalog(
         return self._embedding_service
 
     @property
-    def edge_vector_index(self) -> VectorIndex | None:
-        """Return a vector index for L2 edge embeddings, or None."""
-        if self._embedding_service is None:
-            return None
-        if not hasattr(self, "_edge_vector_index"):
-            self._edge_vector_index = self._vector_indexes.create("l2_edges")
+    def edge_vector_index(self) -> VectorIndex:
+        """Expose persisted edge vectors for deletion even when embedding is disabled."""
         return self._edge_vector_index
 
     async def initialize(self) -> None:
@@ -114,11 +107,8 @@ class L2EntityCatalog(
         self._initialized = True
 
     async def close(self) -> None:
-        if self._vector_index is not None:
-            await self._vector_index.close()
-        edge_vector_index = getattr(self, "_edge_vector_index", None)
-        if edge_vector_index is not None:
-            await edge_vector_index.close()
+        await self._vector_index.close()
+        await self._edge_vector_index.close()
         self._initialized = False
 
     async def upsert_entity(
@@ -660,23 +650,13 @@ class L2EntityCatalog(
                 DELETE FROM entity_catalog;
                 """)
             await db.commit()
-        vector_indexes = self._all_vector_indexes_for_clear()
+        vector_indexes = (self._vector_index, self._edge_vector_index)
         for vector_index in vector_indexes:
             await vector_index.clear()
         if self._embedding_service is None:
             for vector_index in vector_indexes:
                 await vector_index.close()
         return count
-
-    def _all_vector_indexes_for_clear(self) -> list[VectorIndex]:
-        """Return both L2 indexes even when vectors are disabled at runtime."""
-        if self._vector_index is None:
-            self._vector_index = self._vector_indexes.create("l2_entities")
-        edge_index = getattr(self, "_edge_vector_index", None)
-        if edge_index is None:
-            edge_index = self._vector_indexes.create("l2_edges")
-            self._edge_vector_index = edge_index
-        return [self._vector_index, edge_index]
 
 
 async def _active_source_event_ids(

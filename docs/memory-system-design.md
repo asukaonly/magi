@@ -2250,8 +2250,9 @@ facets. If a canonical name loses its source, the entity keeps an independently
 assigned name or uses surviving evidence. Vector cleanup and view refresh
 follow the commit. Forgetting and relationship corrections mark retired graph
 edges as pending until the vector index confirms deletion, so maintenance can
-resume after an interruption. Cleanup shares the embedding publisher's lock
-and checks the current edge state before removing a vector.
+resume after an interruption. Forgetting removes existing entity and relationship
+vectors even with L2 embedding turned off. Relationship cleanup shares the
+embedding publisher's lock and checks the current edge state before deletion.
 
 Forget governance is stored independently from the mutable assertion or
 relationship row. Claim barriers, forgotten evidence identities, and correction

@@ -460,7 +460,7 @@ async def test_catalog_clear_closes_cleanup_only_indexes_without_embedding_model
     await seeded.close()
 
     catalog = L2EntityCatalog(db_path=db_path, vector_enabled=False)
-    assert catalog._vector_index is None
+    assert catalog._vector_index._db is None
 
     await catalog.clear()
 
@@ -1021,7 +1021,7 @@ async def test_unified_clear_removes_stale_vectors_when_active_layers_disable_ve
         ),
     )
     assert unified.l2_entity_catalog is not None
-    assert unified.l2_entity_catalog._vector_index is None
+    assert unified.l2_entity_catalog._vector_index._db is None
     assert unified.l3 is not None and unified.l3._vector_index is None
     assert unified.l4 is not None and unified.l4._vector_index is None
 

@@ -8,13 +8,15 @@ from collections.abc import Iterable
 from typing import Any, Protocol, cast
 
 from .....core.sqlite import sqlite_connection_async
+from ....embedding.ports import VectorIndex
 from ....source_event_governance import normalize_source_event_ids
 from ...graph.edge_vector_cleanup import clean_invalidated_edge_vectors
 
 
 class _EntitySourceEventGovernanceHost(Protocol):
     db_path: str
-    _vector_index: Any
+    _vector_index: VectorIndex
+    edge_vector_index: VectorIndex
 
     async def initialize(self) -> None: ...
 
@@ -38,12 +40,6 @@ class L2EntitySourceEventGovernanceMixin:
         normalized_entity_id = str(entity_id or "").strip()
         if not normalized_entity_id:
             raise ValueError("entity_id must not be empty")
-        if host._vector_index is None:
-            return await self._delete_entity_catalog_rows(
-                host,
-                entity_id=normalized_entity_id,
-                operation_id=operation_id,
-            )
         async with host._entity_vector_write_lock():
             await host._vector_index.delete_entity(entity_id=normalized_entity_id)
             return await self._delete_entity_catalog_rows(
@@ -161,9 +157,8 @@ class L2EntitySourceEventGovernanceMixin:
         host = cast(_EntitySourceEventGovernanceHost, self)
         await host.initialize()
         entity_ids = await self._source_event_entity_ids(event_ids)
-        if host._vector_index is not None:
-            for entity_id in entity_ids:
-                await host._vector_index.delete_entity(entity_id=entity_id)
+        for entity_id in entity_ids:
+            await host._vector_index.delete_entity(entity_id=entity_id)
         return entity_ids
 
     async def finish_source_event_forgetting(
@@ -187,27 +182,23 @@ class L2EntitySourceEventGovernanceMixin:
                 (float(updated_after),),
             ) as cursor:
                 entity_ids.update(str(row[0]) for row in await cursor.fetchall())
-        edge_vector_index = getattr(host, "edge_vector_index", None)
-        if edge_vector_index is not None:
-            async with sqlite_connection_async(host.db_path) as db:
-                async with db.execute(
-                    """
-                    SELECT triple_id
-                    FROM knowledge_graph
-                    WHERE updated_at >= ?
-                      AND (status != 'active' OR COALESCE(embedding_status, '') != 'ready')
-                    """,
-                    (float(updated_after),),
-                ) as cursor:
-                    stale_edge_ids = [str(row[0]) for row in await cursor.fetchall() if row[0]]
-            await clean_invalidated_edge_vectors(
-                host.db_path, edge_vector_index, stale_edge_ids, raise_on_error=True,
-            )
+            async with db.execute(
+                """
+                SELECT triple_id
+                FROM knowledge_graph
+                WHERE updated_at >= ?
+                  AND (status != 'active' OR COALESCE(embedding_status, '') != 'ready')
+                """,
+                (float(updated_after),),
+            ) as cursor:
+                stale_edge_ids = [str(row[0]) for row in await cursor.fetchall()]
+        await clean_invalidated_edge_vectors(
+            host.db_path, host.edge_vector_index, stale_edge_ids, raise_on_error=True,
+        )
         if not entity_ids:
             return 0
-        if host._vector_index is not None:
-            for entity_id in sorted(entity_ids):
-                await host._vector_index.delete_entity(entity_id=entity_id)
+        for entity_id in sorted(entity_ids):
+            await host._vector_index.delete_entity(entity_id=entity_id)
         rebuilt = 0
         for entity_id in sorted(entity_ids):
             rebuilt += int(await host._maybe_embed_entity(entity_id))
