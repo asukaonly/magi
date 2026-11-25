@@ -6,6 +6,7 @@ from _shared.memory_stores import build_memory_store
 
 import asyncio
 from dataclasses import replace
+from datetime import datetime
 import json
 from pathlib import Path
 import sqlite3
@@ -25,10 +26,14 @@ from magi.chat.surface_writes import ChatSurfaceWriteService
 from magi.memory.post_turn_contracts import PostTurnLeaseLost
 from magi.core.sqlite import sqlite_connection_async
 from magi.core.persistence_errors import PersistenceConflictError
+from magi.llm import background_budget
+from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse
+from magi.llm.usage_store import LLMUsageStore
 from magi.memory.l0.attention import AttentionActionType, AttentionKind, AttentionUpdateAction
 from magi.memory.unified_store import MemoryStoreTuning
 from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS, InteractionObservation
 from magi.personality.interaction_batch_analyzer import BatchInteractionAnalysis
+from magi.personality import interaction_batch_analyzer
 from magi.personality.loader import PersonalityConfig
 from magi.personality.self_memory import SelfMemory
 from magi.personality.session_state import SessionStateShift
@@ -151,6 +156,70 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
 async def _drain(service):
     assert await service.recover_ready_once() > 0
     assert await service.scheduler.wait_idle(timeout_seconds=5)
+
+
+@pytest.mark.asyncio
+async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(runtime, monkeypatch):
+    now = datetime(2026, 4, 1, 12).timestamp()
+    clock = SimpleNamespace(time=lambda: now)
+    monkeypatch.setattr("magi_plugin_sdk.storage_chat.post_turn_outbox.time", clock)
+    monkeypatch.setattr(background_budget, "time", clock)
+    monkeypatch.setattr(
+        "magi.agent.post_turn_understanding.analyze_interaction_batch",
+        interaction_batch_analyzer.analyze_interaction_batch,
+    )
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    outcome_id = await _accept(store)
+    service = runtime.service(store)
+    monkeypatch.setattr(interaction_batch_analyzer, "_resolve_analysis_bridge", lambda: None)
+    for _ in range(4):
+        await _drain(service)
+        now += 301
+
+    usage = LLMUsageStore(runtime.paths.llm_usage_db_path)
+    kind = "memory:shared_post_turn_understanding"
+    foreground_usage = [("chat:response", 100), ("memory:hybrid_retrieval_intent", 50)]
+    for request_kind, tokens in [(kind, 35), *foreground_usage]:
+        await usage.record_call({
+            "request_id": request_kind, "request_kind": request_kind, "created_at": now,
+            "usage_available": True, "total_tokens": tokens,
+        })
+    guard = background_budget.BackgroundLLMBudgetGuard(usage_store=usage)
+    monkeypatch.setattr(guard, "_configured_budget", lambda: 35)
+    monkeypatch.setattr(background_budget, "_budget_guard", guard)
+    decision = await guard.check(kind)
+    assert not decision.allowed and decision.used_tokens == 35
+
+    invoke = AsyncMock(return_value=ProviderResponse(content="ok"))
+    bridge = LLMProviderBridge(SimpleNamespace(
+        is_plugin_provider=True, model_name="test", invoke_response=invoke,
+    ))
+    monkeypatch.setattr(interaction_batch_analyzer, "_resolve_analysis_bridge", lambda: bridge)
+    for foreground, _ in foreground_usage:
+        assert await bridge.chat("sys", [], event_context={"request_kind": foreground}) == "ok"
+    assert invoke.await_count == 2
+    invoke.reset_mock()
+
+    await _drain(service)
+    invoke.assert_not_awaited()
+    assert await _sql(
+        store.db_path, "SELECT state, attempt_count, next_attempt_at_ms, analysis_json FROM chat_post_turn_batches",
+    ) == [("pending", 4, int(decision.reset_at * 1000), None)]
+    assert await _sql(store.db_path, "SELECT outcome_id FROM chat_post_turn_outcomes") == [(outcome_id,)]
+    assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == []
+    await service.shutdown(flush=False)
+    restarted = runtime.service()
+    now = decision.reset_at - 0.001
+    assert await restarted.recover_ready_once() == 0
+    now = decision.reset_at
+    invoke.return_value = ProviderResponse(content=json.dumps({
+        "turns": [{"turn_id": outcome_id, "outcome": "success"}],
+    }))
+    await _drain(restarted)
+    invoke.assert_awaited_once()
+    assert invoke.await_args.kwargs["event_context"]["request_kind"] == kind
+    assert await _sql(store.db_path, "SELECT outcome_id FROM chat_post_turn_outcomes") == []
+    assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]
 
 
 @pytest.mark.asyncio

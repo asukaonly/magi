@@ -192,7 +192,7 @@ def test_batch_prompt_has_a_fixed_total_turn_budget() -> None:
 
 
 @pytest.mark.asyncio
-async def test_analyze_batch_degrades_to_noop_when_no_llm_is_available(
+async def test_missing_model_leaves_analysis_unavailable(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(subject, "_resolve_analysis_bridge", lambda: None)
@@ -202,6 +202,15 @@ async def test_analyze_batch_degrades_to_noop_when_no_llm_is_available(
         current_attention=[],
     )
 
-    assert parsed is not None
-    assert set(parsed.turn_analyses) == {"turn-1", "turn-2"}
-    assert parsed.attention_actions == ()
+    assert parsed is None
+
+
+@pytest.mark.parametrize("turns", [
+    [], [{"turn_id": "turn-1"}], [{"turn_id": "turn-1", "outcome": "unknown", "engagement": None}],
+    [{"turn_id": "other", "outcome": "success"}],
+])
+def test_empty_or_unrelated_batch_results_remain_unavailable(turns) -> None:
+    assert subject.parse_interaction_batch(
+        json.dumps({"turns": turns, "attention_actions": []}),
+        batch=(_turn("turn-1"),), current_attention=[],
+    ) is None

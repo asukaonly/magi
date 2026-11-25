@@ -26,6 +26,7 @@ BACKGROUND_REQUEST_KIND_PREFIXES: tuple[str, ...] = (
     "memory:topic_",
     "memory:episodic_",
     "memory:l4_",
+    "memory:shared_post_turn_understanding",
     "personality:journal_",
     "personality:reflection_",
     "timeline:diary_",

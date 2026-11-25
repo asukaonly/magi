@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import time
 from typing import Any
 
 from magi.core.logger import get_logger
+from magi.llm.background_budget import BackgroundBudgetExceededError
 from magi.memory.l0.attention import AttentionActionType, AttentionUpdateAction
 from magi.memory.l0.attention_update_scheduler import (
     AttentionBatch,
@@ -113,10 +115,7 @@ async def analyze_interaction_batch(
         return None
     bridge = _resolve_analysis_bridge()
     if bridge is None:
-        return BatchInteractionAnalysis(
-            turn_analyses={turn.turn_id: DEFAULT_ANALYSIS for turn in batch},
-            attention_actions=(),
-        )
+        return None
 
     prompt = _build_batch_prompt(
         batch,
@@ -144,6 +143,8 @@ async def analyze_interaction_batch(
             current_attention=current_attention,
             stp_rules=stp_rules,
         )
+    except BackgroundBudgetExceededError:
+        raise
     except Exception:
         logger.warning(
             "Shared post-turn understanding failed",
@@ -211,10 +212,15 @@ def parse_interaction_batch(
                 )
             )
             total_observations += 1
-        analyses[turn_id] = _with_memory_observations(analysis, observations)
-
-    for turn_id in allowed_turn_ids:
-        analyses.setdefault(turn_id, DEFAULT_ANALYSIS)
+        if (
+            row.get("engagement") == analysis.engagement.value
+            or row.get("outcome") == analysis.outcome_str
+            or row.get("satisfaction") == analysis.satisfaction.value
+            or any(type(value) in (float, int) and math.isfinite(value)
+                   for value in (row.get("sentiment"), row.get("complexity")))
+            or observations or analysis.trigger_type or analysis.milestone_keys or analysis.session_state_shift
+        ):
+            analyses[turn_id] = _with_memory_observations(analysis, observations)
 
     existing_ids = {
         str(item.get("item_id") or "").strip()
@@ -241,6 +247,11 @@ def parse_interaction_batch(
             if not action.source_turn_ids:
                 continue
             actions.append(action)
+
+    if not analyses and not actions:
+        return None
+    for turn_id in allowed_turn_ids:
+        analyses.setdefault(turn_id, DEFAULT_ANALYSIS)
 
     return BatchInteractionAnalysis(
         turn_analyses=analyses,

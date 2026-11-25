@@ -279,6 +279,12 @@ After the response is emitted, post-processing updates future state inside the s
 - optional session micro-state carryover (`session_micro_states`, 1–3 turn TTL, 30-min idle expiry, scoped to `(persona_id, session_id)`) (`state_transition_enabled`)
 - satisfaction and engagement signals
 
+The shared model call counts toward the daily background memory token budget. When
+that budget is exhausted, the chat outbox keeps the accepted turns and completed
+effects until the next local midnight, including across a restart. The deferral
+preserves the batch's retry allowance. A missing model or empty analysis follows
+the ordinary failed-attempt policy.
+
 `state_memory_enabled` and `state_transition_enabled` operate independently: disabling long-term relationship memory does not disable brief intra-session tone carryover, and enabling tone carryover does not force long-term relationship tracking on.
 
 Post-processing must not be the primary mechanism for choosing the persona mode of the response that already happened.

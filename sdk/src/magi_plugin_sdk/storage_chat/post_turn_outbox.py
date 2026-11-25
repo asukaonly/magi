@@ -250,12 +250,17 @@ class ChatPostTurnOutboxMixin:
                              (json.dumps(analysis, ensure_ascii=False), lease.batch_id))
             await db.commit()
 
-    async def finish_post_turn_batch(self, lease: PostTurnBatchLease, *, error: str | None = None) -> bool:
+    async def finish_post_turn_batch(
+        self, lease: PostTurnBatchLease, *, error: str | None = None, defer_until_ms: int | None = None
+    ) -> bool:
+        """Complete, retry after failure, or defer a lease without consuming an attempt."""
+        if defer_until_ms is not None and error is None:
+            raise ValueError("Deferring a post-turn batch requires a reason")
         now = int(time.time() * 1000)
         async with self.database.session() as db:
             await db.begin_write()
             owned = await db.execute_fetchall(
-                statement("""SELECT 1 FROM chat_post_turn_batches WHERE batch_id=? AND state='claimed'
+                statement("""SELECT attempt_count FROM chat_post_turn_batches WHERE batch_id=? AND state='claimed'
                     AND lease_token=? AND lease_expires_at_ms > ? AND {part0}""", part0=_LIVE_BATCH_PREDICATE),
                 (lease.batch_id, lease.token, now),
             )
@@ -266,12 +271,16 @@ class ChatPostTurnOutboxMixin:
                                  (json.dumps(lease.outcome_ids),))
                 await db.execute("DELETE FROM chat_post_turn_batches WHERE batch_id=?", (lease.batch_id,))
             else:
+                attempts = int(owned[0][0])
+                if defer_until_ms is not None:
+                    attempts -= 1
+                    next_attempt = max(now, defer_until_ms)
+                else:
+                    next_attempt = now + min(300_000, 30_000 * 2 ** min(attempts - 1, 9))
                 await db.execute(
-                    """UPDATE chat_post_turn_batches SET state=?, next_attempt_at_ms=?, lease_token=NULL,
+                    """UPDATE chat_post_turn_batches SET state=?, attempt_count=?, next_attempt_at_ms=?, lease_token=NULL,
                     lease_expires_at_ms=NULL, last_error=?, updated_at_ms=? WHERE batch_id=?""",
-                    ("failed" if lease.attempt_count >= 5 else "pending",
-                     now + min(300_000, 30_000 * 2 ** min(lease.attempt_count - 1, 9)),
-                     error[:250], now, lease.batch_id),
+                    ("failed" if attempts >= 5 else "pending", attempts, next_attempt, error[:250], now, lease.batch_id),
                 )
             await db.commit()
             return True

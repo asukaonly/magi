@@ -380,7 +380,7 @@ class ChatMemoryHandoffRepository(Protocol):
     ) -> None: ...
 
     async def finish_post_turn_batch(
-        self, lease: PostTurnBatchLease, *, error: str | None = None
+        self, lease: PostTurnBatchLease, *, error: str | None = None, defer_until_ms: int | None = None
     ) -> bool: ...
 
     async def cancel_post_turn_outcomes(

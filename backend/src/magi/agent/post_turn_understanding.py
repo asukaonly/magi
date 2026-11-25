@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from magi.config import get_config
+from magi.llm.background_budget import BackgroundBudgetExceededError
 from magi.memory.post_turn_contracts import PostTurnBatchLease, PostTurnLeaseLost, PostTurnOutbox
 from magi.core.logger import get_logger
 from magi.core.sqlite import sqlite_connection_async
@@ -493,6 +494,13 @@ class PostTurnUnderstandingService:
             settled = await self._outbox.finish_post_turn_batch(lease, error=None if succeeded else "AnalysisUnavailableOrRevisionConflict")
             return bool(succeeded and settled)
         except PostTurnLeaseLost:
+            return False
+        except BackgroundBudgetExceededError as exc:
+            await self._outbox.finish_post_turn_batch(
+                lease,
+                error=type(exc).__name__,
+                defer_until_ms=math.ceil(exc.decision.reset_at * 1000),
+            )
             return False
         except asyncio.CancelledError:
             processing.cancel()
