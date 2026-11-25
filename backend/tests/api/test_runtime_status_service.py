@@ -12,7 +12,7 @@ def _ready_binding(name):
     if name == "runtime_orchestrator":
         return SimpleNamespace(snapshot=lambda: {
             key: {"state": "ready"} for key in (
-                "runtime_llm", "runtime_memory", "runtime_exports", "runtime_command_processor",
+                "runtime_llm", "runtime_memory", "runtime_memory_exports", "runtime_exports", "runtime_command_processor",
             )
         })
     return object()
@@ -110,6 +110,17 @@ async def test_get_runtime_system_status_reports_ready_when_runtime_and_bindings
     assert status["runtime_status"] == "ready"
     assert status["startup_state"] == "ready"
     assert status["deferred_reason"] is None
+
+
+async def test_storage_waits_for_memory_to_be_published(monkeypatch):
+    owner = SimpleNamespace(snapshot=lambda: {
+        "runtime_memory": {"state": "ready"}, "runtime_memory_exports": {"state": "pending"},
+    })
+    monkeypatch.setattr(service, "_resolve_binding", lambda name: owner if name == "runtime_orchestrator" else object())
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: _FakeRuntimeCommandQueue())
+    status = await service.get_runtime_system_status(SimpleNamespace())
+    assert status["service_ready"]
+    assert not status["storage_ready"]
 
 
 @pytest.mark.parametrize("unavailable", ["adapter", "runtime_command_processor", "runtime_optional"])

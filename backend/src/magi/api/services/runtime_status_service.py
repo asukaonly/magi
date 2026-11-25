@@ -44,7 +44,7 @@ async def get_runtime_system_status(app: Any) -> dict[str, Any]:
         and capabilities.get("runtime_command_processor", {}).get("state") == "ready"
     )
     runtime_ready = worker_ready and infrastructure_ready and llm_ready and agent_runtime_ready
-    storage_ready = capabilities.get("runtime_memory", {}).get("state") == "ready"
+    storage_ready = capabilities.get("runtime_memory_exports", {}).get("state") == "ready"
 
     startup_state = startup_snapshot.startup_state
     deferred_reason = startup_snapshot.reason

@@ -451,7 +451,7 @@ activation from which onboarding page happens to be visible.
 Readiness has three distinct meanings:
 
 - `service_ready`: management transport and its basic persistence are available;
-- `storage_ready`: the Python unified memory store is initialized;
+- `storage_ready` becomes true when the initialized memory store is available to API consumers through `runtime_memory_exports`. Clients can then request session deletion, including retraction of its derived memories.
 - `runtime_ready`: the model adapter, Agent exports and runtime command processor
   are ready. An unrelated optional capability failure degrades health without
   disabling an otherwise usable Agent.

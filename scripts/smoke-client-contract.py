@@ -66,7 +66,7 @@ def main() -> None:
                     assert status == 200
                     return session["data"]["access_token"]
 
-                def frame(token: str, scope="product", after=None):
+                def frame(token: str, scope="product", after=None, resource=None):
                     connection = http.client.HTTPConnection(authority, timeout=10)
                     try:
                         headers = {"x-magi-session-token": token, "Accept": "text/event-stream"}
@@ -75,11 +75,18 @@ def main() -> None:
                         connection.request("GET", f"/api/events?scope={scope}", headers=headers)
                         response = connection.getresponse()
                         assert response.status == 200
-                        while line := response.readline(128 * 1024).decode().strip():
+                        deadline = time.monotonic() + 20
+                        while time.monotonic() < deadline:
+                            raw = response.readline(128 * 1024)
+                            if not raw:
+                                break
+                            line = raw.decode().strip()
                             if line.startswith("data:"):
                                 data = json.loads(line[5:])
                                 assert data["contract_version"] == 1
                                 assert data["event_id"] == f'{data["epoch"]}:{data["sequence"]}'
+                                if resource and (data["event_type"] != "state.changed" or data["data"].get("resource") != resource):
+                                    continue
                                 return data
                         raise AssertionError("Missing product event")
                     finally:
@@ -106,9 +113,18 @@ def main() -> None:
                 assert snapshot["acceptance"] == "absent" and snapshot["can_resubmit"] is True
                 body = {"kind": "turn", "session_id": session_id, "turn_id": "unsubmitted"}
                 assert call("POST", "/api/messages/confirmation", second, body)[1]["status"] == "absent"
-                changed = frame(second, after=initial["event_id"])
-                assert changed["event_type"] == "state.changed" and changed["data"]["resource"] == "messages"
+                changed = frame(second, after=initial["event_id"], resource="messages")
                 assert frame(first, scope="diagnostics", after=changed["event_id"])["event_type"] == "resync_required"
+                # Session deletion also retracts derived memory, which starts after pairing is available.
+                deadline = time.monotonic() + 120
+                while True:
+                    status, readiness = call("GET", "/api/ready", first)
+                    assert status == 200
+                    if readiness["data"]["storage_ready"]:
+                        break
+                    if time.monotonic() >= deadline or process.poll() is not None:
+                        raise RuntimeError("Memory storage did not become ready for session deletion")
+                    time.sleep(0.25)
                 assert call("DELETE", f"/api/messages/session/{session_id}", first)[0] == 200
                 assert call("POST", "/api/messages/confirmation", second, body)[1]["status"] == "concluded"
                 print("Independent HTTP client contract passed: pairing, schemas, shared state, idempotency, events, retirement")
