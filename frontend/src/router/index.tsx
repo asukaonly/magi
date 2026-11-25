@@ -23,10 +23,10 @@ const MemoryOverviewPage = React.lazy(() =>
   import('../pages/memory-pages').then((m) => ({ default: m.MemoryOverviewPage }))
 );
 const MemorySourcesPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemorySourcesPage }))
+  import('../pages/memory-pages/MemorySourcesPage')
 );
 const MemorySourceDetailPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemorySourceDetailPage }))
+  import('../pages/memory-pages/MemorySourceDetailPage')
 );
 const MemoryStoryPage = React.lazy(() =>
   import('../pages/memory-pages').then((m) => ({ default: m.MemoryStoryPage }))

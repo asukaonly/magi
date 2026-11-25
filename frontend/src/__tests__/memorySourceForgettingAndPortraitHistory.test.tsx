@@ -7,7 +7,8 @@ import { memoryApi } from '@/api/modules/memory';
 import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { profileApi } from '@/api/modules/profile';
 import { sourcesApi } from '@/api/modules/sources';
-import { MemoryPortraitPage, MemorySourceDetailPage } from '@/pages/memory-pages';
+import MemorySourceDetailPage from '@/pages/memory-pages/MemorySourceDetailPage';
+import { MemoryPortraitPage } from '@/pages/memory-pages';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({

@@ -9,7 +9,8 @@ import { memoryApi } from '@/api/modules/memory';
 import { pluginsApi } from '@/api/modules/plugins';
 import { sourcesApi } from '@/api/modules/sources';
 import { APP_EVENTS } from '@/constants/events';
-import { MemorySourceDetailPage, MemorySourcesPage } from '@/pages/memory-pages';
+import MemorySourceDetailPage from '@/pages/memory-pages/MemorySourceDetailPage';
+import MemorySourcesPage from '@/pages/memory-pages/MemorySourcesPage';
 import { useChatShellStore } from '@/stores';
 import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
 
