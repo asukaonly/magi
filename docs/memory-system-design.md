@@ -2354,6 +2354,14 @@ Entity forgetting also waits for the current L2 projection batch to finish and
 holds that boundary through selection and cleanup; queued unrelated jobs resume
 afterward under the narrower candidate rules.
 
+The [L2 source-forget operation](../backend/src/magi/memory/l2/governance/source_event_forgetting.py)
+owns the transaction across graph, assertion, entity, and experience updates.
+[Entity evidence reconciliation](../backend/src/magi/memory/l2/entities/source_event_forgetting.py)
+uses that same connection to remove unsupported mentions, names, aliases, and
+facets. If a canonical name loses its source, the entity keeps an independently
+assigned name or uses surviving evidence. Vector cleanup and view refresh
+follow the commit.
+
 Forget governance is stored independently from the mutable assertion or
 relationship row. Claim barriers, forgotten evidence identities, and correction
 lineage barriers therefore survive archival, maintenance purges, source replay,

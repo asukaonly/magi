@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import math
 from typing import Iterable, SupportsFloat, SupportsInt, cast
 
 from ..ontology import coerce_unknown_entity_type
@@ -117,3 +119,29 @@ def accumulate_confidence(old: float, new: float) -> float:
     """Combine old and new confidence using noisy-OR, clamped to the configured cap."""
     combined = 1.0 - (1.0 - max(0.0, old)) * (1.0 - max(0.0, new))
     return min(combined, confidence_accumulation_cap())
+
+
+def decode_stored_ids(value: object) -> list[str]:
+    """Decode an ordered collection of unique identifiers from a stored JSON array."""
+    try:
+        decoded = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if not isinstance(decoded, list):
+        return []
+    return list(dict.fromkeys(str(item).strip() for item in decoded if str(item).strip()))
+
+
+def confidence_after_evidence_removal(
+    confidence: float,
+    *,
+    retained_count: int,
+    original_count: int,
+) -> float:
+    """Reduce accumulated confidence in proportion to the remaining support."""
+    if retained_count >= original_count:
+        return confidence
+    bounded = min(max(confidence, 0.0), 1.0)
+    if retained_count <= 0:
+        return 0.0
+    return 1.0 - math.pow(1.0 - bounded, retained_count / original_count)
