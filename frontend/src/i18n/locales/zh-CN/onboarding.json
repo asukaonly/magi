@@ -650,11 +650,25 @@
         "missing_executable": "未找到所需程序",
         "app_not_installed": "未检测到应用",
         "check_error": "暂时无法检查是否可用",
-        "no_descriptor": "需在设置中配置",
+        "no_descriptor": "需在「记忆 → 来源」中配置",
         "review_in_settings": "请在插件市场中查看并安装",
-        "setup_in_settings": "可稍后在设置中添加"
+        "setup_in_settings": "可稍后在「记忆 → 来源」中添加"
       }
     }
+  },
+  "completionPreview": {
+    "title": "已为你读到的第一批记录",
+    "summarySourcesWithCount": "已接入 {{sources}} 个来源，同步到 {{count}} 条记录。",
+    "summarySourcesSyncing": "已接入 {{sources}} 个来源，首批记录正在后台同步中。",
+    "summarySourcesZero": "已接入 {{sources}} 个来源，暂未读到近期记录，后台会持续更新。",
+    "summaryHistory": "已准备好 {{count}} 条历史记录。",
+    "summaryMixed": "已接入 {{sources}} 个来源并准备历史记录，共 {{count}} 条。",
+    "loading": "正在查看刚同步的记录…",
+    "loadFailed": "暂时无法读取刚同步的记录，不影响继续进入 Magi。",
+    "emptySyncing": "首批记录还在后台整理中，可以点刷新查看，或直接进入 Magi 开始聊天。",
+    "refresh": "刷新",
+    "removeItem": "忘掉这条",
+    "removeFailed": "移除这条记录失败，请稍后重试。"
   },
   "emptyState": {
     "heading": "让 magi 看看你的活动",
@@ -663,13 +677,16 @@
     "installing": "安装中…",
     "checking": "正在连接插件市场，检查可用来源…",
     "loadErrorTitle": "暂时没能检查可用来源",
-    "loadError": "可以重试，也可以直接跳过，之后再连接。",
+    "loadError": "可以重试，也可以先换一种方式开始，之后在「记忆 → 来源」随时连接。",
     "marketplaceUnavailableTitle": "暂时连接不上插件市场",
-    "marketplaceUnavailable": "当前只能显示本机已有来源，不影响继续；进入 Magi 后可以再试。",
+    "marketplaceUnavailable": "当前网络无法获取插件列表。可以重试，也可以先回答一个问题或导入本地记录。",
+    "marketplaceUnavailableRemote": "当前连接的远端中心暂时无法访问插件市场。可以重试，或先回答一个问题、导入已有记录。",
     "marketplaceUnavailableWithLocal": "暂时连接不上插件市场，下面只显示本机已有来源。",
+    "switchToQuestion": "先回答一个问题",
+    "switchToHistory": "导入已有记录",
     "retry": "重试",
     "noAvailable": "暂时没有适合现在连接的来源",
-    "noAvailableHint": "可以直接跳过；进入 Magi 后仍能从设置里添加来源。",
+    "noAvailableHint": "可以直接跳过；进入 Magi 后仍能从「记忆 → 来源」添加来源。",
     "browseAll": "浏览全部插件 →",
     "recommended": "推荐",
     "connectSource": "连接…",

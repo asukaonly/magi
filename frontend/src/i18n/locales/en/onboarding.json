@@ -650,11 +650,25 @@
         "missing_executable": "Required program not found",
         "app_not_installed": "App not detected",
         "check_error": "Could not check availability",
-        "no_descriptor": "Requires setup in Settings",
+        "no_descriptor": "Requires setup in Memory → Sources",
         "review_in_settings": "Review and install in the marketplace",
-        "setup_in_settings": "Add later in Settings"
+        "setup_in_settings": "Add later in Memory → Sources"
       }
     }
+  },
+  "completionPreview": {
+    "title": "First records Magi can see",
+    "summarySourcesWithCount": "Connected {{sources}} source(s) and synced {{count}} record(s).",
+    "summarySourcesSyncing": "Connected {{sources}} source(s); initial records are syncing in the background.",
+    "summarySourcesZero": "Connected {{sources}} source(s); no recent records yet, background sync will keep checking.",
+    "summaryHistory": "Prepared {{count}} history record(s).",
+    "summaryMixed": "Connected {{sources}} source(s) and prepared history ({{count}} records total).",
+    "loading": "Checking newly synced records…",
+    "loadFailed": "Could not load synced records right now. You can still enter Magi.",
+    "emptySyncing": "Initial records are still syncing in the background. Refresh to check, or enter Magi now.",
+    "refresh": "Refresh",
+    "removeItem": "Forget",
+    "removeFailed": "Could not remove this record. Please try again later."
   },
   "emptyState": {
     "heading": "Let me see your activity",
@@ -663,13 +677,16 @@
     "installing": "Installing…",
     "checking": "Connecting to the plugin marketplace and checking available sources…",
     "loadErrorTitle": "Couldn’t check available sources",
-    "loadError": "You can retry or skip this step and connect a source later.",
+    "loadError": "You can retry, switch to another way to start, or add sources later in Memory → Sources.",
     "marketplaceUnavailableTitle": "Can’t connect to the plugin marketplace right now",
-    "marketplaceUnavailable": "Only sources already on this device can be shown. You can continue and try again after entering Magi.",
+    "marketplaceUnavailable": "The plugin catalog is unreachable on this network. Retry, or start by answering a question or importing local records.",
+    "marketplaceUnavailableRemote": "The connected remote center cannot reach the plugin marketplace right now. Retry, or start by answering a question or importing records.",
     "marketplaceUnavailableWithLocal": "Can’t connect to the plugin marketplace right now. Only sources already on this device are shown below.",
+    "switchToQuestion": "Answer a quick question",
+    "switchToHistory": "Import existing records",
     "retry": "Retry",
     "noAvailable": "No source is a good fit to connect right now",
-    "noAvailableHint": "You can skip this step and add sources from Settings later.",
+    "noAvailableHint": "You can skip this step and add sources anytime from Memory → Sources.",
     "browseAll": "Browse all plugins →",
     "recommended": "Recommended",
     "connectSource": "Connect…",

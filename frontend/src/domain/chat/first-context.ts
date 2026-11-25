@@ -33,6 +33,20 @@ export const FIRST_CONTEXT_LIFE_QUESTION_IDS = [
 
 export const MAX_FIRST_CONTEXT_ANSWERS = 3;
 const CONTINUATION_STORAGE_PREFIX = "magi.first-context-continuation";
+const SOURCE_HANDOFF_STORAGE_KEY = "magi.first-chat-source-handoff";
+
+export interface FirstChatHandoffSource {
+  pluginId: string;
+  sourceName: string | null;
+  syncedCount: number | null;
+}
+
+export interface FirstChatSourceHandoff {
+  kind: "sources" | "history" | "mixed";
+  sources: FirstChatHandoffSource[];
+  historyPreparedCount: number;
+  createdAt: number;
+}
 
 export type FirstContextContinuationSelection =
   | {
@@ -220,14 +234,116 @@ export function clearFirstContextContinuationSelections(): boolean {
     for (const key of keys) {
       centerLocalStorage().removeItem(key);
     }
+    const handoffCleared = clearFirstChatSourceHandoff();
     for (let index = 0; index < centerLocalStorage().length; index += 1) {
       if (centerLocalStorage().key(index)?.startsWith(`${CONTINUATION_STORAGE_PREFIX}:`)) {
         return false;
       }
     }
-    return true;
+    return handoffCleared;
   } catch {
     return false;
+  }
+}
+
+function normalizeHandoffSource(raw: unknown): FirstChatHandoffSource | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const candidate = raw as Record<string, unknown>;
+  const pluginId = typeof candidate.pluginId === "string" ? candidate.pluginId.trim() : "";
+  if (!pluginId) {
+    return null;
+  }
+  const sourceName =
+    typeof candidate.sourceName === "string" && candidate.sourceName.trim()
+      ? candidate.sourceName.trim()
+      : null;
+  const syncedCount =
+    typeof candidate.syncedCount === "number" && Number.isFinite(candidate.syncedCount)
+      ? Math.max(0, Math.floor(candidate.syncedCount))
+      : null;
+  return { pluginId, sourceName, syncedCount };
+}
+
+export function clearFirstChatSourceHandoff(): boolean {
+  if (typeof window === "undefined") {
+    return true;
+  }
+  try {
+    centerLocalStorage().removeItem(SOURCE_HANDOFF_STORAGE_KEY);
+    return centerLocalStorage().getItem(SOURCE_HANDOFF_STORAGE_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
+export function loadFirstChatSourceHandoff(): FirstChatSourceHandoff | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = centerLocalStorage().getItem(SOURCE_HANDOFF_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    if (record.version !== 1) {
+      return null;
+    }
+    const kind = record.kind;
+    if (kind !== "sources" && kind !== "history" && kind !== "mixed") {
+      return null;
+    }
+    const sources = Array.isArray(record.sources)
+      ? record.sources
+          .map(normalizeHandoffSource)
+          .filter((item): item is FirstChatHandoffSource => item !== null)
+      : [];
+    const historyPreparedCount =
+      typeof record.historyPreparedCount === "number" &&
+      Number.isFinite(record.historyPreparedCount)
+        ? Math.max(0, Math.floor(record.historyPreparedCount))
+        : 0;
+    const createdAt =
+      typeof record.createdAt === "number" && Number.isFinite(record.createdAt)
+        ? record.createdAt
+        : Date.now();
+    if (sources.length === 0 && historyPreparedCount === 0) {
+      return null;
+    }
+    return {
+      kind,
+      sources,
+      historyPreparedCount,
+      createdAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveFirstChatSourceHandoff(
+  handoff: FirstChatSourceHandoff | null,
+): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    if (!handoff || (handoff.sources.length === 0 && handoff.historyPreparedCount <= 0)) {
+      centerLocalStorage().removeItem(SOURCE_HANDOFF_STORAGE_KEY);
+      return;
+    }
+    centerLocalStorage().setItem(
+      SOURCE_HANDOFF_STORAGE_KEY,
+      JSON.stringify({ version: 1, ...handoff }),
+    );
+  } catch {
+    // Storage failures should not block onboarding completion or chat.
   }
 }
 

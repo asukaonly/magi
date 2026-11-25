@@ -403,6 +403,11 @@ export function FirstContextStep({
     </div>
   );
 
+  const hideDeadBrowseAll =
+    installableCatalogMode === "installed_only" &&
+    (installableItems?.length ?? 0) === 0 &&
+    connectedPluginIds.length === 0;
+
   const renderActivityRoute = () => (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="first-context-activity-route">
       {catalogOpen ? <AppSourceCatalog
@@ -422,11 +427,15 @@ export function FirstContextStep({
           installableError={installableError}
           onRetryInstallable={onRetryInstallable}
           onConnectDone={onConnectDone}
+          onSwitchToQuestion={() => onRouteChange("question")}
+          onSwitchToHistory={() => onRouteChange("history")}
         />
-        <Button variant="ghost" className="-ml-3 mt-5 gap-2 text-muted-foreground hover:text-foreground" onClick={() => setCatalogOpen(true)}>
-          {t("firstContext.catalog.browse")}
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
+        {!hideDeadBrowseAll ? (
+          <Button variant="ghost" className="-ml-3 mt-5 gap-2 text-muted-foreground hover:text-foreground" onClick={() => setCatalogOpen(true)}>
+            {t("firstContext.catalog.browse")}
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        ) : null}
       </OnboardingScrollPane>}
     </div>
   );

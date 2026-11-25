@@ -1,17 +1,24 @@
 import React from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { FirstChatHandoffSource } from '@/domain/chat/first-context';
 import { ONBOARDING_DESCRIPTION_CLASS, ONBOARDING_TITLE_CLASS } from './onboardingStyles';
+import { OnboardingTracePreview } from './OnboardingTracePreview';
 
 interface CompletionScreenProps {
   connectedSourceCount?: number;
+  connectedSources?: FirstChatHandoffSource[];
+  historyPreparedCount?: number;
 }
 
 export const CompletionScreen: React.FC<CompletionScreenProps> = ({
   connectedSourceCount = 0,
+  connectedSources = [],
+  historyPreparedCount = 0,
 }) => {
   const { t } = useTranslation('onboarding');
-  const hasConnectedSources = connectedSourceCount > 0;
+  const hasConnectedSources =
+    connectedSourceCount > 0 || connectedSources.length > 0 || historyPreparedCount > 0;
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -26,6 +33,10 @@ export const CompletionScreen: React.FC<CompletionScreenProps> = ({
               : t('messages.completedNoteNoSources')}
           </p>
         </div>
+        <OnboardingTracePreview
+          connectedSources={connectedSources}
+          historyPreparedCount={historyPreparedCount}
+        />
       </div>
     </div>
   );

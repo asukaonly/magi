@@ -85,6 +85,9 @@ export function sanitizeStoredOnboardingProgress(
       firstContextCountsByPluginId: stripOnboardingCredentialFields(
         parsed.firstContextCountsByPluginId,
       ),
+      firstContextSourceNamesByPluginId: stripOnboardingCredentialFields(
+        parsed.firstContextSourceNamesByPluginId,
+      ),
       firstContextProgress: stripOnboardingCredentialFields(
         parsed.firstContextProgress,
       ),
@@ -135,6 +138,7 @@ export function clearOnboardingContentState(
     snapshot.personaCreationDraft = null;
     snapshot.personaPreviewRoute = "picker";
     snapshot.firstContextCountsByPluginId = {};
+    snapshot.firstContextSourceNamesByPluginId = {};
     snapshot.firstContextProgress = {
       ...firstContext,
       draft: "",

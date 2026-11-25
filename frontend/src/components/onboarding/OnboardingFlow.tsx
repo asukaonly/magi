@@ -18,6 +18,10 @@ import {
   STORAGE_KEYS,
 } from "@/constants/app";
 import { useConversationStore } from "@/stores/conversation-store";
+import {
+  saveFirstChatSourceHandoff,
+  type FirstChatHandoffSource,
+} from "@/domain/chat/first-context";
 import { syncOnboardingCompleted } from "@/runtime/desktop";
 import { configApi } from "../../api/modules/config";
 import type {
@@ -134,6 +138,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     personaPreviewRoute,
     firstContextPluginIds,
     firstContextCountsByPluginId,
+    firstContextSourceNamesByPluginId,
     firstContextProgress,
   } = onboardingProgress;
   const [saving, setSaving] = useState(false);
@@ -336,6 +341,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     nextFirstContextProgress?: FirstContextProgress,
     nextPersonaCreationDraft?: PersonaCreationDraft | null,
     nextPersonaPreviewRoute?: PersonaPreviewRoute,
+    nextFirstContextSourceNamesByPluginId?: Record<string, string>,
   ) => {
     const saved = onboardingProgressRef.current;
     saveOnboardingProgress({
@@ -355,6 +361,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       firstContextCountsByPluginId:
         nextFirstContextCountsByPluginId ??
         saved.firstContextCountsByPluginId,
+      firstContextSourceNamesByPluginId:
+        nextFirstContextSourceNamesByPluginId ??
+        saved.firstContextSourceNamesByPluginId,
       firstContextProgress:
         nextFirstContextProgress ?? saved.firstContextProgress,
     });
@@ -480,6 +489,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       ...saved.firstContextCountsByPluginId,
       [pluginId]: count,
     };
+    const normalizedSourceName =
+      typeof info?.sourceName === "string" && info.sourceName.trim()
+        ? info.sourceName.trim()
+        : null;
+    const nextSourceNames = normalizedSourceName
+      ? {
+          ...saved.firstContextSourceNamesByPluginId,
+          [pluginId]: normalizedSourceName,
+        }
+      : saved.firstContextSourceNamesByPluginId;
     saveProgress(
       values,
       saved.seedSlug,
@@ -487,6 +506,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       FIRST_CONTEXT_STEP,
       nextPluginIds,
       nextCounts,
+      undefined,
+      undefined,
+      undefined,
+      nextSourceNames,
     );
   };
 
@@ -557,6 +580,31 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         normalizedSessionId,
       );
       useConversationStore.getState().setCurrentSessionId(normalizedSessionId);
+    }
+    const savedProgress = onboardingProgressRef.current;
+    const handoffSources: FirstChatHandoffSource[] = savedProgress.firstContextPluginIds.map(
+      (pluginId) => ({
+        pluginId,
+        sourceName: savedProgress.firstContextSourceNamesByPluginId[pluginId] ?? null,
+        syncedCount: savedProgress.firstContextCountsByPluginId[pluginId] ?? null,
+      }),
+    );
+    const historyPreparedCount = savedProgress.firstContextProgress.historyPreparedCount;
+    if (
+      !savedProgress.firstContextProgress.submitted &&
+      (handoffSources.length > 0 || historyPreparedCount > 0)
+    ) {
+      saveFirstChatSourceHandoff({
+        kind:
+          handoffSources.length > 0 && historyPreparedCount > 0
+            ? "mixed"
+            : handoffSources.length > 0
+              ? "sources"
+              : "history",
+        sources: handoffSources,
+        historyPreparedCount,
+        createdAt: Date.now(),
+      });
     }
     clearOnboardingProgress();
     if (language) {
@@ -943,8 +991,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
 
     if (current === COMPLETE_STEP) {
+      const connectedSources: FirstChatHandoffSource[] = firstContextPluginIds.map(
+        (pluginId) => ({
+          pluginId,
+          sourceName: firstContextSourceNamesByPluginId[pluginId] ?? null,
+          syncedCount: firstContextCountsByPluginId[pluginId] ?? null,
+        }),
+      );
       return (
-        <CompletionScreen connectedSourceCount={firstContextPluginIds.length} />
+        <CompletionScreen
+          connectedSourceCount={firstContextPluginIds.length}
+          connectedSources={connectedSources}
+          historyPreparedCount={firstContextProgress.historyPreparedCount}
+        />
       );
     }
 

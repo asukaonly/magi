@@ -66,6 +66,7 @@ export interface OnboardingProgressState {
   personaPreviewRoute: PersonaPreviewRoute;
   firstContextPluginIds: string[];
   firstContextCountsByPluginId: Record<string, number | null>;
+  firstContextSourceNamesByPluginId: Record<string, string>;
   firstContextProgress: FirstContextProgress;
 }
 
@@ -78,6 +79,7 @@ export interface SaveOnboardingProgress {
   personaPreviewRoute?: PersonaPreviewRoute;
   firstContextPluginIds?: string[];
   firstContextCountsByPluginId?: Record<string, number | null>;
+  firstContextSourceNamesByPluginId?: Record<string, string>;
   firstContextProgress?: FirstContextProgress;
 }
 
@@ -124,6 +126,9 @@ export function serializeOnboardingProgress(
     firstContextCountsByPluginId: stripOnboardingCredentialFields(
       state.firstContextCountsByPluginId,
     ) as Record<string, number | null>,
+    firstContextSourceNamesByPluginId: stripOnboardingCredentialFields(
+      state.firstContextSourceNamesByPluginId,
+    ) as Record<string, string>,
     firstContextProgress: stripOnboardingCredentialFields(
       state.firstContextProgress,
     ) as FirstContextProgress,
@@ -212,6 +217,21 @@ function normalizeCounts(
   return counts;
 }
 
+function normalizeSourceNames(
+  raw: unknown,
+): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const names: Record<string, string> = {};
+  for (const [pluginId, sourceName] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof sourceName === "string" && sourceName.trim()) {
+      names[pluginId] = sourceName.trim();
+    }
+  }
+  return names;
+}
+
 function createInitialProgress(
   initialConfig: SystemConfig,
 ): OnboardingProgressState {
@@ -225,6 +245,7 @@ function createInitialProgress(
     personaPreviewRoute: "picker",
     firstContextPluginIds: [],
     firstContextCountsByPluginId: {},
+    firstContextSourceNamesByPluginId: {},
     firstContextProgress: DEFAULT_FIRST_CONTEXT_PROGRESS,
   };
 }
@@ -291,6 +312,9 @@ export function restoreOnboardingProgress(
         : [],
       firstContextCountsByPluginId: normalizeCounts(
         parsed.firstContextCountsByPluginId,
+      ),
+      firstContextSourceNamesByPluginId: normalizeSourceNames(
+        parsed.firstContextSourceNamesByPluginId,
       ),
       firstContextProgress: normalizeFirstContextProgress(
         parsed.firstContextProgress,

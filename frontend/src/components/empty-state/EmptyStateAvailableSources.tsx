@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useInstallableSources } from "../../hooks/useInstallableSources";
+import { getRuntimeConfig } from "@/runtime/config";
 import {
   usePluginInstallPanelStore,
   type PluginInstallDoneInfo,
@@ -78,6 +79,9 @@ export interface EmptyStateAvailableSourcesProps {
   onConnectDone?: (pluginId: string, info?: PluginInstallDoneInfo) => void;
   /** Opens the full catalog while preserving the owning surface's journey. */
   onBrowseAll?: () => void;
+  /** Recovery pivots shown during onboarding when marketplace sources cannot load. */
+  onSwitchToQuestion?: () => void;
+  onSwitchToHistory?: () => void;
   /**
    * Lets embedded first-run surfaces request a lighter connect flow without
    * changing Settings or normal plugin-entry behavior.
@@ -109,9 +113,12 @@ export function EmptyStateAvailableSources({
   onConnectStart,
   onConnectDone,
   onBrowseAll,
+  onSwitchToQuestion,
+  onSwitchToHistory,
   panelContext = "default",
 }: EmptyStateAvailableSourcesProps): JSX.Element | null {
   const { t, i18n } = useTranslation(i18nNamespace);
+  const isRemoteCenter = getRuntimeConfig().mode === "remote";
   const keyed = (key: string) =>
     i18nKeyPrefix ? `${i18nKeyPrefix}.${key}` : key;
 
@@ -244,23 +251,49 @@ export function EmptyStateAvailableSources({
 
   if (firstContext && error && visible.length === 0 && !hasConnectedSources) {
     return (
-      <div className="flex items-center justify-between gap-4 rounded-xl border border-border/50 bg-muted/20 px-4 py-4">
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm font-medium text-foreground">
-            {t(keyed("emptyState.loadErrorTitle"))}
-          </p>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t(keyed("emptyState.loadError"))}
-          </p>
+      <div className="space-y-3 rounded-xl border border-border/50 bg-muted/20 px-4 py-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium text-foreground">
+              {t(keyed("emptyState.loadErrorTitle"))}
+            </p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t(keyed(isRemoteCenter ? "emptyState.marketplaceUnavailableRemote" : "emptyState.loadError"))}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="empty-state-retry"
+            onClick={retryInstallable}
+            className="shrink-0 rounded-md border border-primary/30 bg-background px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+          >
+            {t(keyed("emptyState.retry"))}
+          </button>
         </div>
-        <button
-          type="button"
-          data-testid="empty-state-retry"
-          onClick={retryInstallable}
-          className="shrink-0 rounded-md border border-primary/30 bg-background px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
-        >
-          {t(keyed("emptyState.retry"))}
-        </button>
+        {onSwitchToQuestion || onSwitchToHistory ? (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {onSwitchToQuestion ? (
+              <button
+                type="button"
+                data-testid="empty-state-switch-question"
+                onClick={onSwitchToQuestion}
+                className="rounded-md border border-border/70 bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+              >
+                {t(keyed("emptyState.switchToQuestion"))}
+              </button>
+            ) : null}
+            {onSwitchToHistory ? (
+              <button
+                type="button"
+                data-testid="empty-state-switch-history"
+                onClick={onSwitchToHistory}
+                className="rounded-md border border-border/70 bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+              >
+                {t(keyed("emptyState.switchToHistory"))}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -304,24 +337,50 @@ export function EmptyStateAvailableSources({
         return (
           <div
             data-testid="marketplace-unavailable"
-            className="flex items-start justify-between gap-4 py-2"
+            className="space-y-3 rounded-xl border border-border/50 bg-muted/20 px-4 py-4"
           >
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium text-foreground">
-                {t(keyed("emptyState.marketplaceUnavailableTitle"))}
-              </p>
-              <p className="text-xs leading-5 text-muted-foreground">
-                {t(keyed("emptyState.marketplaceUnavailable"))}
-              </p>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  {t(keyed("emptyState.marketplaceUnavailableTitle"))}
+                </p>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {t(keyed(isRemoteCenter ? "emptyState.marketplaceUnavailableRemote" : "emptyState.marketplaceUnavailable"))}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="empty-state-retry"
+                onClick={retryInstallable}
+                className="shrink-0 rounded-md border border-primary/30 bg-background px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+              >
+                {t(keyed("emptyState.retry"))}
+              </button>
             </div>
-            <button
-              type="button"
-              data-testid="empty-state-retry"
-              onClick={retryInstallable}
-              className="shrink-0 text-xs font-medium text-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
-            >
-              {t(keyed("emptyState.retry"))}
-            </button>
+            {onSwitchToQuestion || onSwitchToHistory ? (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {onSwitchToQuestion ? (
+                  <button
+                    type="button"
+                    data-testid="empty-state-switch-question"
+                    onClick={onSwitchToQuestion}
+                    className="rounded-md border border-border/70 bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                  >
+                    {t(keyed("emptyState.switchToQuestion"))}
+                  </button>
+                ) : null}
+                {onSwitchToHistory ? (
+                  <button
+                    type="button"
+                    data-testid="empty-state-switch-history"
+                    onClick={onSwitchToHistory}
+                    className="rounded-md border border-border/70 bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                  >
+                    {t(keyed("emptyState.switchToHistory"))}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         );
       }
