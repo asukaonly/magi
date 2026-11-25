@@ -1,199 +1,5 @@
 # Memory System Design
 
-### Runtime ingestion ownership
-
-`UnifiedMemoryStore.ingest_event()` is the single event-ingestion entry point.
-Layer switches belong to the store configuration; `MemoryIntegrationConfig`
-only selects message-bus subscriptions. Integration statistics report processing
-counters and subscription count without duplicating layer configuration.
-The worker always binds the message bus before starting memory subscriptions.
-Pending full-clear recovery holds ingestion and projection workers until recovery
-completes; there is no separate API-only memory lifecycle.
-
-### Reading retained history
-
-Memory Recall exposes retained L1 source text and L3 historical summaries through
-`GET /api/memory/archives/search` with typed query parameters. The read method
-does not publish a mutation notification or trigger a refresh of its own results.
-This explicit read-only surface returns original
-identifiers, source, time and evidence references with `archived=true`. It never
-rehydrates active memory or injects archived text into current facts. Search streams
-rows in bounded batches and returns paginated substring matches (limit up to 100,
-offset up to 10,000). Current source/session/business tombstones, projection blocks,
-claim forgetting, correction evidence, fail-closed rules and forgotten time ranges
-filter every result. The memory-operation guard and epoch fence discard in-flight
-results when clear or forget starts. Archive errors return partial status and
-aggregated issues without filesystem paths; unavailable governance returns no
-content and HTTP 503. UI distinguishes historical source text and historical
-summaries from current conclusions.
-Evidence views resolve missing active L1 sources with bounded exact `event_ids`
-filters on the same endpoint. Exact matches retain all live governance checks,
-return only L1 originals, and display as read-only historical records with their
-source, occurrence time and archive time. A failed active read does not trigger
-this fallback; incomplete archive reads remain explicitly retryable.
-
-### Bounded retention progress
-
-Scheduled L1 and L3 retention scan at most 10,000 candidates per pass. Each layer
-persists an indexed keyset cursor ordered by event timestamp and ID or summary
-period end and ID, retaining one fixed cutoff throughout a scan. Completed scans
-wrap to revisit evidence after protection changes. Progress advances only after a
-successful page, survives restarts, and resets on full-memory clear. Existing L3
-coverage and live-evidence protections still gate deletion; L1 protection is
-rechecked under the write lock immediately before deletion. These operational
-cursors are excluded from portable snapshots so restored memories start a fresh scan.
-
-### Governed record detail reads
-
-Assertion and relationship list routes accept exact `assertion_id` and `triple_id`
-filters for evidence and correction detail reads. The ID condition applies to both
-items and totals alongside existing visibility, search, type and status filters.
-`include_inactive` exposes retained history without bypassing forget governance.
-Evidence references and `updated_at` remain the stored record's values for
-subsequent version-checked operations.
-
-### Complete knowledge browsing
-
-Knowledge browsing applies query, entity type and fact-status filters in storage
-before pagination and uses identical predicates for items and totals. Assertions,
-relationships and entities load independent pages of 50 with explicit pending,
-failure and retry states. Entity catalog entries have no assertion lifecycle status;
-their pane applies query and type only. Historical inactive rows remain visible on
-demand, while forget-governed records remain excluded. Relation names are hydrated
-per page, and catalog aliases are read only for the selected entity page.
-
-### Semantic assertion lookup
-
-The existing intent decision selects an optional `assertion_query` from registered
-canonical assertion predicates. An `any` value scope requests a known slot without
-requiring the question to contain its unknown answer, including translated profile
-questions; it does not prove that the chosen slot answers the question. Governed current
-views, temporal scope, explicit correction and forgetting filter candidates before
-slot matching. The intent call receives the public slot catalog, not stored fact
-values. For both `any` and `constrained` slots, the configured model judges a compact shortlist
-of governed trait values and targets against the original question, including
-category inference such as music to jazz. Existing local relevance ranks candidates
-across all pages before a 64-candidate cap; stable identities break ties without a
-recent-record cutoff. At most two batches of 32 share the configured intent timeout,
-capped at 10 seconds. Raw source evidence and identifiers are not sent in this step.
-The host accepts only validated candidate indices and rechecks current governance
-after the model returns. Unavailable models, errors or timeouts fall back only to
-strict local answer-value matches against the original question, never unchecked
-slot membership or a matching trait label. Unknown answers require successful
-semantic confirmation, so a mistaken name slot cannot answer a residence query.
-Omitted candidates, unavailable judgments and changed governance mark answer-facing
-coverage as partial; an empty incomplete result cannot claim that no memory exists.
-
-### Current relationship withdrawal
-
-Route contract v12 extends the reversible exclusion path to catalog-declared
-current-state relationships: LIVES_IN, WORKS_AT, MEMBER_OF, OWNS, WORKS_WITH,
-USES, FOLLOWS and PROFICIENT_IN. Only asserted direct self-reports with a
-resolved compatible target, explicit-fact semantics and trusted unbounded
-occurrence time close an earlier current edge for the same predicate and target.
-Closure retains evidence and immutable history without inventing an opposite fact.
-Reaffirmation starts a new period without erasing the gap. Replay, source forgetting
-and explicit correction reuse the fenced exclusion ledger and correction authority.
-Historical activity, topology, third-party, conditional and unresolved denials remain
-deferred. Contradictory positive and negative statements at the same occurrence
-cannot authorize a positive edge. Older denials cannot override newer affirmation;
-arbitrary out-of-order graph history reconstruction is outside this path.
-
-If entity resolution replaces an extractor-proposed reference, a Claim may bind
-its host-grounded source surface to the independently resolved mention from the
-same supporting or antecedent evidence. Binding requires a unique resolved
-identity and matching entity type; unresolved or ambiguous mentions stay deferred.
-The immutable extracted reference remains unchanged. This does not infer identity
-from ID spelling or use a catalog name alone to authorize a withdrawal.
-Extraction interprets the temporal scope of the proposition, not the number of
-state transitions: a current relationship ending once is not a single-occasion
-claim. Explicit present-time wording uses the typed observation anchor. The host
-still rejects `one_off`, bounded past/future windows and unsupported time meaning;
-it does not override model time fields using phrase matching.
-
-### Idempotent personality outcomes
-
-Accepted post-turn personality updates carry stable outcome and persona identities.
-Growth commits interaction counts, trust, statistics, milestones and an effect receipt
-in one transaction; emotion commits its state, event and receipt in one transaction.
-Each database can be safely retried after another destination succeeds, including
-after restart. Observer relationship signals use an outcome-scoped effect identity.
-Relationships are keyed by persona and user, and retained work targets its original
-persona. Receipts contain identifiers only and are removed with learned state during
-full clear. Durable admission and checkpoint delivery are owned by the chat post-turn
-handoff, separately from these per-destination transaction guarantees.
-
-### Durable conversation understanding
-
-Only completed user interactions and eligible background deliveries create
-post-turn intent; bootstrap openings remain chat truth without personality or
-understanding admission. The chat database records the intent atomically with
-visible assistant acceptance. It owns frozen batch membership, model analysis, fenced leases and
-per-destination acknowledgements. Recovery reads at most two existing batches
-and twenty new outcomes at a time; batches contain at most twenty outcomes.
-Source text is resolved from still-visible chat records instead of copied into
-another transcript. Source mutation, deletion and clear revoke the retained work.
-L0 attention and L2/L4 observation writes commit their outcome receipts alongside
-their effects, complementing the personality transaction receipts. Retries reuse
-frozen personality analysis; a stale attention base can refresh only its L0 patch.
-Transient failures retry with bounded backoff, becoming failed after five attempts.
-Content-free processing status separates pending, claimed and failed conversation
-outcomes from L2 extraction. Explicit bounded recovery preserves completed effects.
-
-### Durable extraction retry policy
-
-Provider connection failures, timeouts, rate limits and server errors retain typed
-retryability and use the durable projection queue's bounded exponential backoff
-(default five attempts). Restarting the runtime preserves pending retry deadlines.
-Authentication, invalid parameters, invalid output and missing-model configuration
-remain terminal until repaired and explicitly replayed. Persisted diagnostics
-contain the error kind, HTTP status and exception class without provider payloads.
-L2 call failures also retain a diagnostic request ID. Provider response details
-are logged once at the shared LLM bridge, subject to the diagnostics content
-setting; L2 extraction logs link the request to its batch and preserve retry decisions
-without duplicating the provider traceback.
-Terminal extraction failures keep background status non-idle in both the native
-gateway and Python API, even when no job is currently running. The bounded
-`POST /api/memory/l2/retry-failed` recovery action resets at most 100
-eligible failed jobs atomically; pending and active jobs are not duplicated. Source
-tombstones and projection blocks remain effective, and full-memory clear shares
-the operation guard. An optional `event_ids` selection contains 1–100 exact,
-nonempty string identifiers; duplicates are removed, empty or null selections
-are rejected, and omitted selections retain the default bounded recovery.
-Content rejections remain terminal during automatic processing, but explicit
-recovery retries each affected event as a separate request: a batch rejection
-does not establish that every member is invalid. The queue atomically persists
-`max_events = 1` and `min_ready_events = 1` before clearing the failure diagnostic.
-Final batch construction honors that single-event limit ahead of session,
-source-owner and catch-up grouping, including after restart or transient retries.
-The selection never resets pending, running or completed work. `remaining_count`
-always counts all still-eligible failed jobs, including those outside the selection.
-User-facing feedback distinguishes queued recovery from a
-completed understanding update and leaves a failed request retryable.
-
-### Portrait availability states
-
-Chat portrait loading, background computation, request failure and confirmed empty
-memory are separate states. A failed refresh keeps any prior snapshot visible with
-an error and an immediate retry action. Snapshots are owned by the session, user
-and persona tuple; switching that tuple hides the old portrait before the next
-request completes. Missing prompt fields never authorize a claim that memory does
-not exist; chat queries each unsupported requested personal detail before answering.
-
-### Manual entry ownership and recovery
-
-Manual entries are authored by the canonical local user. Their immutable L1
-projection carries that identity before the durable cognition handoff; downstream
-extraction must never guess the author from first-person wording. Startup recovery
-checks both linked-event visibility and canonical ownership in bounded pages. An
-active projection with invalid ownership is replaced through the ordinary governed
-replacement workflow, invalidating the old derivations and retaining retry safety.
-Deleted or forget-blocked entries remain deleted. Saving source text does not imply
-that extraction has produced a portrait fact or a pending review.
-The first-use portrait includes the manual entry action. Save feedback distinguishes
-accepted source text from pending cognition. Retrying an unchanged draft reuses its
-entry identity, so a lost response cannot create a duplicate source entry.
-
 ## Purpose
 
 This document is the long-term source-of-truth for Magi's memory system. It answers two categories of questions:
@@ -211,6 +17,17 @@ Related root documents:
 If this document conflicts with the above, they should be revised together. This document refines the memory subsystem; it does not redefine project-level boundaries.
 
 ---
+
+## Find the owner of a change
+
+| When the user… | Start here | Focused verification |
+| --- | --- | --- |
+| Connects a source or writes a note | [Ingestion](#how-data-enters-the-memory-system) and [manual entry ownership](#manual-entry-ownership-and-recovery) | [Manual entry projection journey](../backend/tests/memory/manual_entries/test_projection_journey.py) |
+| Finds an old event or opens its evidence | [Personal retrieval and live evidence](#personal-retrieval-and-live-evidence) and [retained history](#reading-retained-history) | [Original evidence after archival](../backend/tests/memory/test_cold_archive_retrieval.py) and [Chinese memory journey](../backend/tests/memory/journeys/test_chinese_memory_journey.py) |
+| Corrects a relationship or deletes its source | [User agency](#user-agency-and-privacy) and [canonical source deletion](#canonical-source-deletion) | [Retained evidence](../backend/tests/memory/l2/corrections/test_source_event_forgetting.py), [edge vectors](../backend/tests/memory/l2/test_edge_vector_forgetting.py) and [crash recovery](../backend/tests/memory/test_durable_forgetting.py) |
+| Changes how long history is kept | [Retention, compression, and deletion](#retention-compression-and-deletion) | [Cold archive retrieval and deletion](../backend/tests/memory/test_cold_archive_retrieval.py) |
+
+See [Developer Entry Points](#developer-entry-points) for layer owners and [the contribution guide](../CONTRIBUTING.md#backend-development) for the local test setup.
 
 ## What the Memory System Solves
 
@@ -693,6 +510,20 @@ rendering additionally requires a short-lived gateway ticket, but ticket
 issuance never bypasses the active-owner and deletion checks described above.
 Tickets are not stored in memory records, timeline projections, experience
 drafts, chat payloads, or plugin state.
+
+##### Manual entry ownership and recovery
+
+Manual entries are authored by the canonical local user. Their immutable L1
+projection carries that identity before the durable cognition handoff; downstream
+extraction must never guess the author from first-person wording. Startup recovery
+checks both linked-event visibility and canonical ownership in bounded pages. An
+active projection with invalid ownership is replaced through the ordinary governed
+replacement workflow, invalidating the old derivations and retaining retry safety.
+Deleted or forget-blocked entries remain deleted. Saving source text does not imply
+that extraction has produced a portrait fact or a pending review.
+The first-use portrait includes the manual entry action. Save feedback distinguishes
+accepted source text from pending cognition. Retrying an unchanged draft reuses its
+entry identity, so a lost response cannot create a duplicate source entry.
 
 #### Evidence Interpretation and Retrieval Authority
 
@@ -2034,6 +1865,54 @@ Extraction flow:
 - The host derives family, evidence, confidence, horizon, volatility, lifecycle, review eligibility, and safe conflict actions from routed Claims and the complete active ledger. A deterministic renderer produces the user-facing factual description without a second model call.
 - Passive observations remain graph or episode evidence. They never enter the direct Assertion write path. A graph-derived rule may independently promote aggregated observations into expiring recent context after its own observation, distinct-day, time-span, and recency thresholds; durable profile conclusions additionally require a plugin-declared non-passive signal preset and explicit durable permission.
 
+##### Durable conversation understanding
+
+Only completed user interactions and eligible background deliveries create
+post-turn intent; bootstrap openings remain chat truth without personality or
+understanding admission. The chat database records the intent atomically with
+visible assistant acceptance. It owns frozen batch membership, model analysis, fenced leases and
+per-destination acknowledgements. Recovery reads at most two existing batches
+and twenty new outcomes at a time; batches contain at most twenty outcomes.
+Source text is resolved from still-visible chat records instead of copied into
+another transcript. Source mutation, deletion and clear revoke the retained work.
+L0 attention and L2/L4 observation writes commit their outcome receipts alongside
+their effects, complementing the personality transaction receipts. Retries reuse
+frozen personality analysis; a stale attention base can refresh only its L0 patch.
+Transient failures retry with bounded backoff, becoming failed after five attempts.
+Content-free processing status separates pending, claimed and failed conversation
+outcomes from L2 extraction. Explicit bounded recovery preserves completed effects.
+
+##### Durable extraction retry policy
+
+Provider connection failures, timeouts, rate limits and server errors retain typed
+retryability and use the durable projection queue's bounded exponential backoff
+(default five attempts). Restarting the runtime preserves pending retry deadlines.
+Authentication, invalid parameters, invalid output and missing-model configuration
+remain terminal until repaired and explicitly replayed. Persisted diagnostics
+contain the error kind, HTTP status and exception class without provider payloads.
+L2 call failures also retain a diagnostic request ID. Provider response details
+are logged once at the shared LLM bridge, subject to the diagnostics content
+setting; L2 extraction logs link the request to its batch and preserve retry decisions
+without duplicating the provider traceback.
+Terminal extraction failures keep background status non-idle in both the native
+gateway and Python API, even when no job is currently running. The bounded
+`POST /api/memory/l2/retry-failed` recovery action resets at most 100
+eligible failed jobs atomically; pending and active jobs are not duplicated. Source
+tombstones and projection blocks remain effective, and full-memory clear shares
+the operation guard. An optional `event_ids` selection contains 1–100 exact,
+nonempty string identifiers; duplicates are removed, empty or null selections
+are rejected, and omitted selections retain the default bounded recovery.
+Content rejections remain terminal during automatic processing, but explicit
+recovery retries each affected event as a separate request: a batch rejection
+does not establish that every member is invalid. The queue atomically persists
+`max_events = 1` and `min_ready_events = 1` before clearing the failure diagnostic.
+Final batch construction honors that single-event limit ahead of session,
+source-owner and catch-up grouping, including after restart or transient retries.
+The selection never resets pending, running or completed work. `remaining_count`
+always counts all still-eligible failed jobs, including those outside the selection.
+User-facing feedback distinguishes queued recovery from a
+completed understanding update and leaves a failed request retryable.
+
 #### Evidence Classification and Write Policy
 
 L2 ingestion uses shared evidence classification before LLM extraction. The implementation lives in the shared `magi.memory.evidence` package and is consumed by L1 retrieval annotation, fact-like retrieval scoping, and L2 write governance.
@@ -2311,6 +2190,15 @@ but no automatic graph-history reconstruction job is promised. The Claim-backed
 Assertion timeline has a separate event-time reducer for unordered observations.
 
 **Observability**: Execution traces include the generated `SemanticFrame`, `ResolvedFrame`, selected strategy key, active providers/collectors, matched constraints, and top-contributing evidence items.
+
+##### Portrait availability states
+
+Chat portrait loading, background computation, request failure and confirmed empty
+memory are separate states. A failed refresh keeps any prior snapshot visible with
+an error and an immediate retry action. Snapshots are owned by the session, user
+and persona tuple; switching that tuple hides the old portrait before the next
+request completes. Missing prompt fields never authorize a claim that memory does
+not exist; chat queries each unsupported requested personal detail before answering.
 
 #### User Agency and Privacy
 
@@ -2658,6 +2546,33 @@ The chat portrait rail is a separate surface: it may retrieve memory snippets
 and render them in the active persona's voice for the current conversation, but
 that presentation is not the product-facing self portrait and must not own
 memory-layer projection rules.
+
+##### Current relationship withdrawal
+
+Route contract v12 extends the reversible exclusion path to catalog-declared
+current-state relationships: LIVES_IN, WORKS_AT, MEMBER_OF, OWNS, WORKS_WITH,
+USES, FOLLOWS and PROFICIENT_IN. Only asserted direct self-reports with a
+resolved compatible target, explicit-fact semantics and trusted unbounded
+occurrence time close an earlier current edge for the same predicate and target.
+Closure retains evidence and immutable history without inventing an opposite fact.
+Reaffirmation starts a new period without erasing the gap. Replay, source forgetting
+and explicit correction reuse the fenced exclusion ledger and correction authority.
+Historical activity, topology, third-party, conditional and unresolved denials remain
+deferred. Contradictory positive and negative statements at the same occurrence
+cannot authorize a positive edge. Older denials cannot override newer affirmation;
+arbitrary out-of-order graph history reconstruction is outside this path.
+
+If entity resolution replaces an extractor-proposed reference, a Claim may bind
+its host-grounded source surface to the independently resolved mention from the
+same supporting or antecedent evidence. Binding requires a unique resolved
+identity and matching entity type; unresolved or ambiguous mentions stay deferred.
+The immutable extracted reference remains unchanged. This does not infer identity
+from ID spelling or use a catalog name alone to authorize a withdrawal.
+Extraction interprets the temporal scope of the proposition, not the number of
+state transitions: a current relationship ending once is not a single-occasion
+claim. Explicit present-time wording uses the typed observation anchor. The host
+still rejects `one_off`, bounded past/future windows and unsupported time meaning;
+it does not override model time fields using phrase matching.
 
 ### L3 — Reflection and Summaries
 
@@ -3110,6 +3025,16 @@ Key notes:
 
 Producers are diverse, but all converge on the same memory contract.
 
+### Runtime ingestion ownership
+
+`UnifiedMemoryStore.ingest_event()` is the single event-ingestion entry point.
+Layer switches belong to the store configuration; `MemoryIntegrationConfig`
+only selects message-bus subscriptions. Integration statistics report processing
+counters and subscription count without duplicating layer configuration.
+The worker always binds the message bus before starting memory subscriptions.
+Pending full-clear recovery holds ingestion and projection workers until recovery
+completes; there is no separate API-only memory lifecycle.
+
 ### Chat Projection
 
 Chat truth is first written to `chat.db`. A subset is then projected as `L1` canonical facts. This projection is intentionally lossy: it retains what memory needs, not a full transcript copy.
@@ -3154,6 +3079,19 @@ This is the primary path for:
 ### Runtime-Generated Events
 
 Some runtime events may be normalized into memory when worth auditing or future learning. But runtime observations and durable memory are two systems. Default principle: high-frequency execution telemetry does not enter long-term memory.
+
+#### Idempotent personality outcomes
+
+Accepted post-turn personality updates carry stable outcome and persona identities.
+Growth commits interaction counts, trust, statistics, milestones and an effect receipt
+in one transaction; emotion commits its state, event and receipt in one transaction.
+Each database can be safely retried after another destination succeeds, including
+after restart. Observer relationship signals use an outcome-scoped effect identity.
+Relationships are keyed by persona and user, and retained work targets its original
+persona. Receipts contain identifiers only and are removed with learned state during
+full clear. Durable admission and checkpoint delivery are owned by the chat post-turn
+handoff, separately from these per-destination transaction guarantees.
+
 
 ---
 
@@ -3203,6 +3141,47 @@ trace records candidate/selected counts; the prompt reports delivery omissions.
 - `L2` — Structured evidence (graph edges, assertions, episodes, entity facets)
 - `L3` — Compressed summary context
 - `L4` — Execution experience and reusable strategies
+
+### Governed record detail reads
+
+Assertion and relationship list routes accept exact `assertion_id` and `triple_id`
+filters for evidence and correction detail reads. The ID condition applies to both
+items and totals alongside existing visibility, search, type and status filters.
+`include_inactive` exposes retained history without bypassing forget governance.
+Evidence references and `updated_at` remain the stored record's values for
+subsequent version-checked operations.
+
+### Complete knowledge browsing
+
+Knowledge browsing applies query, entity type and fact-status filters in storage
+before pagination and uses identical predicates for items and totals. Assertions,
+relationships and entities load independent pages of 50 with explicit pending,
+failure and retry states. Entity catalog entries have no assertion lifecycle status;
+their pane applies query and type only. Historical inactive rows remain visible on
+demand, while forget-governed records remain excluded. Relation names are hydrated
+per page, and catalog aliases are read only for the selected entity page.
+
+### Semantic assertion lookup
+
+The existing intent decision selects an optional `assertion_query` from registered
+canonical assertion predicates. An `any` value scope requests a known slot without
+requiring the question to contain its unknown answer, including translated profile
+questions; it does not prove that the chosen slot answers the question. Governed current
+views, temporal scope, explicit correction and forgetting filter candidates before
+slot matching. The intent call receives the public slot catalog, not stored fact
+values. For both `any` and `constrained` slots, the configured model judges a compact shortlist
+of governed trait values and targets against the original question, including
+category inference such as music to jazz. Existing local relevance ranks candidates
+across all pages before a 64-candidate cap; stable identities break ties without a
+recent-record cutoff. At most two batches of 32 share the configured intent timeout,
+capped at 10 seconds. Raw source evidence and identifiers are not sent in this step.
+The host accepts only validated candidate indices and rechecks current governance
+after the model returns. Unavailable models, errors or timeouts fall back only to
+strict local answer-value matches against the original question, never unchecked
+slot membership or a matching trait label. Unknown answers require successful
+semantic confirmation, so a mistaken name slot cannot answer a residence query.
+Omitted candidates, unavailable judgments and changed governance mark answer-facing
+coverage as partial; an empty incomplete result cannot claim that no memory exists.
 
 ### Prompt Strategy
 
@@ -3291,6 +3270,39 @@ Retention policies are defined per event type and purpose, not as a global rule.
 - L3 cleanup may age out ordinary hot-path summaries, but it must preserve
   reviewable/user-confirmed insights and episodic summaries attached to stable
   L2 episode or experience objects.
+
+### Reading retained history
+
+Memory Recall exposes retained L1 source text and L3 historical summaries through
+`GET /api/memory/archives/search` with typed query parameters. The read method
+does not publish a mutation notification or trigger a refresh of its own results.
+This explicit read-only surface returns original
+identifiers, source, time and evidence references with `archived=true`. It never
+rehydrates active memory or injects archived text into current facts. Search streams
+rows in bounded batches and returns paginated substring matches (limit up to 100,
+offset up to 10,000). Current source/session/business tombstones, projection blocks,
+claim forgetting, correction evidence, fail-closed rules and forgotten time ranges
+filter every result. The memory-operation guard and epoch fence discard in-flight
+results when clear or forget starts. Archive errors return partial status and
+aggregated issues without filesystem paths; unavailable governance returns no
+content and HTTP 503. UI distinguishes historical source text and historical
+summaries from current conclusions.
+Evidence views resolve missing active L1 sources with bounded exact `event_ids`
+filters on the same endpoint. Exact matches retain all live governance checks,
+return only L1 originals, and display as read-only historical records with their
+source, occurrence time and archive time. A failed active read does not trigger
+this fallback; incomplete archive reads remain explicitly retryable.
+
+### Bounded retention progress
+
+Scheduled L1 and L3 retention scan at most 10,000 candidates per pass. Each layer
+persists an indexed keyset cursor ordered by event timestamp and ID or summary
+period end and ID, retaining one fixed cutoff throughout a scan. Completed scans
+wrap to revisit evidence after protection changes. Progress advances only after a
+successful page, survives restarts, and resets on full-memory clear. Existing L3
+coverage and live-evidence protections still gate deletion; L1 protection is
+rechecked under the write lock immediately before deletion. These operational
+cursors are excluded from portable snapshots so restored memories start a fresh scan.
 
 ### Destructive Full-Clear Boundary
 
@@ -3620,38 +3632,6 @@ This document does not describe:
 These belong in task plans, design drafts, or change notes — not in the long-term source-of-truth document.
 
 ---
-
-## Summary
-
-Magi's memory system is built on a simple but firm separation:
-
-- Chat truth is not memory
-- Runtime trace is not memory
-- Durable memory starts from normalized `L1` facts
-
-On this foundation:
-
-- `L0` keeps a bounded, disposable projection of what still matters for the
-  next conversational turn
-- `L1` stores canonical durable facts
-- `L2` provides structured cognition across three subdomains: semantic memory (entities, relations, preferences), state memory (versioned latest-truth with supersession), and episodic memory (episode substrates plus promoted experiences)
-- `L3` compresses and reflects
-- `L4` distills reusable execution experience
-
-The query pipeline uses a unified `query_mode` system, each mode defining its own evidence shape, reducer, and authoritative evidence scope. Retrieval is mode-adaptive, with per-mode RRF weight profiles and structured semantic frames for L2 queries.
-
-User agency is first-class: users can confirm, correct, reject, annotate, and
-forget memory artifacts. Correction changes the governed interpretation while
-retaining historical evidence; source deletion removes the selected evidence and
-its dependent memory across layers, with durable barriers against replay.
-Privacy scope is carried on every durable L2 object.
-
-The identity model must always be clear:
-
-- `id` — Internal join key
-- `event_id` — Stable external reference
-- `source_item_id` — Source-side identity
-- `idempotency_key` — Business idempotency key
 
 ## Memory Correctness and Consumption Contracts
 
@@ -4329,3 +4309,35 @@ few seconds. Explicit flush/clear still waits for reconciliation. Each provider
 page checks its immutable IDs against the current manifest, so a concurrent
 upsert cannot be removed by an obsolete snapshot. Audits hold a separate lock;
 network scans do not block ordinary vector searches or writes.
+
+## Summary
+
+Magi's memory system is built on a simple but firm separation:
+
+- Chat truth is not memory
+- Runtime trace is not memory
+- Durable memory starts from normalized `L1` facts
+
+On this foundation:
+
+- `L0` keeps a bounded, disposable projection of what still matters for the
+  next conversational turn
+- `L1` stores canonical durable facts
+- `L2` provides structured cognition across three subdomains: semantic memory (entities, relations, preferences), state memory (versioned latest-truth with supersession), and episodic memory (episode substrates plus promoted experiences)
+- `L3` compresses and reflects
+- `L4` distills reusable execution experience
+
+The query pipeline uses a unified `query_mode` system, each mode defining its own evidence shape, reducer, and authoritative evidence scope. Retrieval is mode-adaptive, with per-mode RRF weight profiles and structured semantic frames for L2 queries.
+
+User agency is first-class: users can confirm, correct, reject, annotate, and
+forget memory artifacts. Correction changes the governed interpretation while
+retaining historical evidence; source deletion removes the selected evidence and
+its dependent memory across layers, with durable barriers against replay.
+Privacy scope is carried on every durable L2 object.
+
+The identity model must always be clear:
+
+- `id` — Internal join key
+- `event_id` — Stable external reference
+- `source_item_id` — Source-side identity
+- `idempotency_key` — Business idempotency key
