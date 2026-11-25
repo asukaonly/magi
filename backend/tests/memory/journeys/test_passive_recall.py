@@ -110,7 +110,7 @@ def assert_source(finding: dict, source: str, key: str, event_id: str, answer: s
 
 async def report_holdout(
     questions: list, event_ids: dict[str, str], records: list[tuple[str, str, int, str]],
-    query: Callable[..., Awaitable[list[dict]]], model_name: str | None,
+    query: Callable[..., Awaitable[list[dict]]], model_name: str | None, *, label: str,
 ) -> None:
     originals = {key: (source, body) for source, key, _, body in records}
     ranks: dict[str, dict[str, int | None]] = {}
@@ -131,8 +131,8 @@ async def report_holdout(
                 "top_5": sum(rank is not None for rank in items.values())}
         for group, items in ranks.items()
     }
-    print("PASSIVE_HOLDOUT", json.dumps({"embedding": model_name, "events": len(event_ids),
-                                         "groups": totals, "ranks_at_5": ranks}))
+    print(label, json.dumps({"embedding": model_name, "events": len(event_ids),
+                             "groups": totals, "ranks_at_5": ranks}))
 
 
 @pytest.mark.asyncio
@@ -204,7 +204,15 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
         paraphrase_ranks = {}
         with runtime():
             if holdout:
-                await report_holdout(cases["questions"], event_ids, records, query, Path(model_dir).name if model_dir else None)
+                model_name = Path(model_dir).name if model_dir else None
+                await report_holdout(cases["questions"], event_ids, records, query, model_name, label="PASSIVE_HOLDOUT")
+                updates = json.loads((FIXTURES / "passive_recall_updates.json").read_text())
+                revised_ids = await sync_sources(tmp_path, memory, store, updates["events"])
+                assert len(revised_ids) == len(updates["events"])
+                if model_dir:
+                    assert set(await memory.l1.get_event_vectors(list(revised_ids.values()))) == set(revised_ids.values())
+                await report_holdout(updates["questions"], event_ids | revised_ids, updates["events"], query,
+                                     model_name, label="PASSIVE_UPDATES")
                 return
             for group in ("questions", "paraphrases"):
                 group_cases = cases[group]

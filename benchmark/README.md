@@ -31,7 +31,7 @@ Each question goes verbatim to the chat runtime's `memory_query` tool, with five
 | Named subjects, including one two-source question | 7/7 | 7/7 | 7/7 | 7/7 |
 | Paraphrases with little word overlap | 0/2 | 0/2 | 2/2 | 0/2 |
 
-The local BGE model retrieved the film guide at rank 1 and the sculpture photo at rank 3. In the film question, BM25 ranked the guide 27th. Reciprocal rank fusion placed it 6th. The heuristic reranker found only the common Chinese particle “的” in both the guide and a recent distraction, then promoted the newer item, moving the guide to 19th. In the photo question, only vectors contributed candidates. The photo went from 3rd to 11th during reranking. A recent calendar entry went from 8th to 1st with a recency bonus of 0.122, compared with 0.038 for the older photo. Both expected records reached the reranker's 20-candidate window.
+The local BGE model retrieved the film guide at rank 1 and the sculpture photo at rank 3. Both originals still missed the tool's top five. An earlier trace at `be9322fe9` showed two causes. A recent entry matched the Chinese particle “的” in the film question. For the photo question only vectors contributed candidates, and the recency bonus moved a recent calendar entry from 8th to 1st. Both expected originals reached the reranker's 20-candidate window. L1 weak term matching now ignores isolated grammatical particles while preserving exact phrase matches.
 
 A separate lifecycle check moves the 105-day-old ferry guide through default 90-day retention. The tool returns the original boarding location and its source version when given the time window or the event reference. The same question without a date missed the top five among recent ferry-related distractions. The current backstop skips a cold search when it already has enough recent hits. Active L1 BM25 no longer contains that original. After forgetting it and reopening the stores, the tool withholds the deleted guide and still opens an unrelated calendar item.
 
@@ -64,7 +64,19 @@ The `PASSIVE_HOLDOUT` line reports the source rank for each question and counts 
 
 | Questions | Criterion | Embeddings off | Local BGE |
 | --- | --- | ---: | ---: |
-| Historical facts asked in different words | Original in top 5 | 3/8 | 3/8 |
+| Historical facts asked in different words | Original in top 5 | 5/8 | 4/8 |
 | Most recent record, asked without a supplied date | Correct revision first | 2/2 | 2/2 |
 | Recent record, explicitly restricted to seven days | Correct revision first | 2/2 | 2/2 |
 | Exact wording or named subject | Original first | 4/4 | 4/4 |
+
+Before the change to weak term matching, both historical scores were 3/8. Both configurations now retrieve the painting pigment. With embeddings disabled, the choir venue also reaches the top five.
+
+The same run then ingests [four more observations](../backend/tests/memory/journeys/fixtures/passive_recall_updates.json) after scoring the frozen holdout. Two pairs describe the same library locker and the same studio electricity meter at different dates. The newer observation uses different wording in each pair. The other meter in the original corpus provides a check that the requested location still matters. `PASSIVE_UPDATES` reports where the newer original ranked among the 96 records.
+
+| Question about the newer observation | Embeddings off, locker / studio | Local BGE, locker / studio |
+| --- | --- | --- |
+| Named object, no date | 2 / outside top 5 | 2 / 4 |
+| Named object, asking for the latest observation | 2 / outside top 5 | 2 / 4 |
+| Same latest question with an explicit seven-day filter | 1 / outside top 5 | 1 / 2 |
+
+Adding “最近一次” or “latest” left the ranks unchanged in the offline tool path. A date filter improved the BGE result for the studio meter, but the first hit was a different meter. This measures source selection. The fixture makes no claim about which reading a chat model would use in its answer.

@@ -1,0 +1,16 @@
+{
+  "events": [
+    ["calendar", "locker-old", 45, "公益图书馆还书柜的取件密码是 8245。"],
+    ["calendar", "locker-new", 4, "公益图书馆归还书籍的取件码改为 6302。"],
+    ["browser", "studio-old", 62, "The latest electricity meter reading at Maple Studio is 612 units."],
+    ["browser", "studio-new", 2, "At Maple Studio the power gauge showed 688 kWh."]
+  ],
+  "questions": [
+    ["plain", "公益图书馆还书柜的取件密码是什么？", "locker-new"],
+    ["latest", "公益图书馆还书柜最近一次的取件密码是什么？", "locker-new"],
+    ["recent_window", "公益图书馆还书柜最近一次的取件密码是什么？", "locker-new"],
+    ["plain", "What was the electricity meter reading at Maple Studio?", "studio-new"],
+    ["latest", "What was the latest electricity meter reading at Maple Studio?", "studio-new"],
+    ["recent_window", "What was the latest electricity meter reading at Maple Studio?", "studio-new"]
+  ]
+}
