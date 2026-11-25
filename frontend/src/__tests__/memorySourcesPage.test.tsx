@@ -587,6 +587,22 @@ describe('MemorySourcesPage', () => {
     expect(within(screen.getByTestId('source-ledger-chrome_history')).queryByText('999')).not.toBeInTheDocument();
   });
 
+  it('opens the connected accounts before the first source record exists', async () => {
+    const user = userEvent.setup();
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, source_counts: [] } as never);
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue(multiAccountPayload() as never);
+    render(
+      <MemoryRouter initialEntries={['/memory/sources']}>
+        <Routes>
+          <Route path="/memory/sources" element={<MemorySourcesPage />} />
+          <Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByTestId('source-ledger-chrome_history'));
+    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveValue('');
+  });
+
   it('shows aggregate totals and the combined status without borrowing a connected account label or sync time', async () => {
     vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: [
       { ...sourcePayload.sources[0], display_name_translated: 'Work account' },

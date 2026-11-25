@@ -71,12 +71,12 @@ export const findSourceConnection = (
 };
 
 export const rowFromSource = (
+  key: string,
   count: MemorySourceCount | null,
   source: SourceStatusItem | undefined,
   t: OverviewTranslateFn,
   countsKnown = true,
 ): SourceLedgerRow => {
-  const key = count?.source || source?.source_name || source?.contribution_id || source?.plugin_id || '';
   const status = combinedSourceStatus(source ? [source] : []);
   return {
     key,
@@ -118,7 +118,8 @@ export const buildSourceLedgerRows = (
     if (!key) return;
     const count = counts?.find((item) => normalizeSourceKey(item.source) === key) ?? null;
     const matches = sources.filter((source) => matchesSourceType(source, key));
-    const row = rowFromSource(count, matches.length === 1 ? matches[0] : undefined, t, counts !== null);
+    const sourceName = count?.source || matches[0]?.source_name || key;
+    const row = rowFromSource(sourceName, count, matches.length === 1 ? matches[0] : undefined, t, counts !== null);
     if (matches.length > 1) {
       // Event totals belong to the semantic source. Runtime facts from one
       // account must not stand in for the whole source.

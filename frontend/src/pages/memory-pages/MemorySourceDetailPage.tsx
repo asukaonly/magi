@@ -733,7 +733,7 @@ export const MemorySourceDetailPage = () => {
     }
   }, [clearRecordsDialogOpen, loadClearPreview]);
 
-  const runtimeRow = selectedSource ? { ...row, ...rowFromSource(null, selectedSource, t), eventCount: row.eventCount, lastEventAt: row.lastEventAt } : row;
+  const runtimeRow = selectedSource ? { ...row, ...rowFromSource(row.key, null, selectedSource, t), eventCount: row.eventCount, lastEventAt: row.lastEventAt } : row;
   const sync = useSourceSync(selectedSource, {
     onStatus: setSourceStatus,
     onComplete: async (source) => {
