@@ -6,7 +6,7 @@ from typing import Any, Optional, cast
 
 from ..archives.models import ArchivedL1Evidence
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
-from ..recall_events import archive_event_filter
+from ..recall_events import recall_event_filter
 from .handlers import L1Handler
 from .models import (
     IntentDeciderInput,
@@ -168,7 +168,7 @@ class HybridRetrievalBackstopMixin:
 
         limit = max(1, min(int(request.limit or 10), 20))
         source_filters = tuple(request.source_filters) if request.source_filters else None
-        accept_l1 = archive_event_filter(
+        accept_l1 = recall_event_filter(
             request, payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
         )
         try:

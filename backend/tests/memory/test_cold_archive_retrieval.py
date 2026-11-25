@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import replace
 import time
 
+import httpx
 import pytest
+from fastapi import FastAPI
+
+from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.api.routers.memory import dependencies, memory_router
 
 from magi.config.memory_models import MemoryHistoryBehavior, MemorySettings
 from magi.memory.event_contracts import (
@@ -32,7 +37,7 @@ def test_default_memory_settings_preserve_history_via_archive():
 
 @pytest.mark.asyncio
 async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_respects_forget(
-    tmp_path,
+    tmp_path, monkeypatch,
 ):
     store = build_memory_store(
         persist_dir=str(tmp_path / "memory"),
@@ -83,12 +88,19 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
             )
         )
 
+        original_event = await store.l1.get_memory_event(event_id)
+        assert original_event is not None
+        companion_id = "evt-public-concert-note"
+        await store.l1.store(replace(
+            original_event, event_id=companion_id, content="The concert programme was printed.",
+            metadata_json={}, idempotency_key="concert:programme", retention_class=RetentionClass.PERMANENT,
+        ))
         await store.l3.upsert_candidate(
             candidate=L3Candidate(
                 summary_type="temporal",
                 summary_category="day",
                 content="Relaxing evening listening to Nocturne at the riverside cafe.",
-                source_event_ids=[event_id],
+                source_event_ids=[event_id, companion_id],
             ),
             summary_overrides={
                 "period_start": old_ts - 600,
@@ -147,8 +159,41 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
         chunk = await retrieval.query(replace(original, read_offset=12))
         assert chunk.l1_events[0]["content"].startswith("Nocturne")
 
-        # 3. Forgetting the archived event removes it from both Timeline and HybridRetrieval.
-        await store.forget_source_event(event_id)
+        # Summaries must preserve the access policy of all contributing originals.
+        summary_query = replace(search, query="Relaxing evening listening to Nocturne", query_mode="summary")
+        for archive_summary in (False, True):
+            if archive_summary:
+                assert (await store.cleanup_l3_data(older_than_days=90))["archived_summaries"] == 1
+            assert await store.l1.get_active_event(companion_id) is not None
+            local = await retrieval.query(summary_query)
+            assert any(set(item["source_event_ids"]) == {event_id, companion_id} for item in local.l3_reflections)
+            public_source = await retrieval.query(replace(search, read_event_id=companion_id, is_local_llm=False))
+            assert public_source.l1_events[0]["event_id"] == companion_id
+            for forbidden in (
+                replace(summary_query, user_id="another_user"),
+                replace(summary_query, session_id="another_session"),
+                replace(summary_query, domain_filters=["user_authored"]),
+                replace(summary_query, is_local_llm=False),
+            ):
+                excluded = await retrieval.query(forbidden)
+                assert all(event_id not in item["source_event_ids"] for item in excluded.l3_reflections), forbidden
+
+        # The user's archive browser can inspect the record that is excluded from cloud chat.
+        monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: store)
+        app = FastAPI()
+        app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            async def archive_page() -> list[dict]:
+                response = await client.get("/api/memory/archives/search", params={"query": "Nocturne"})
+                assert response.status_code == 200
+                return response.json()["items"]
+
+            published = await archive_page()
+            assert {row["layer"] for row in published} == {"l1", "l3"}
+            assert all("event" not in row and "metadata_json" not in row for row in published)
+            await store.forget_source_event(event_id)
+            assert not await archive_page()
 
         assert not (await retrieval.query(original)).l1_events
 
@@ -169,5 +214,6 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
             )
         )
         assert all(item["event_id"] != event_id for item in payload_after.l1_events)
+        assert all(event_id not in item["source_event_ids"] for item in payload_after.l3_reflections)
     finally:
         await store.shutdown()

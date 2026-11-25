@@ -1,10 +1,10 @@
-"""Scope and correction checks for expanded or directly read L1 evidence."""
+"""Scope and correction checks for originals, context and summaries used in recall."""
 
 from collections.abc import Collection
+import logging
 from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
-
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -14,6 +14,9 @@ from .privacy_filter import (
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def _matches_recall_scope(event: dict[str, Any], request: RetrievalQuery, scopes: Collection[str]) -> bool:
@@ -27,8 +30,8 @@ def _matches_recall_scope(event: dict[str, Any], request: RetrievalQuery, scopes
     )
 
 
-def archive_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> ArchiveEventFilter:
-    """Apply the same principal, visibility and egress rules before archive ranking."""
+def recall_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> ArchiveEventFilter:
+    """Apply the caller’s principal, evidence scope and model egress policy."""
     local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
 
     def accept(event: dict[str, Any]) -> bool:
@@ -37,6 +40,45 @@ def archive_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> Ar
         )
 
     return accept
+
+
+async def govern_summary_evidence(
+    memory: Any, summaries: list[dict[str, Any]], request: RetrievalQuery, scopes: Collection[str],
+) -> list[dict[str, Any]]:
+    """Release a summary only when every cited original is readable by this model and principal."""
+    if not summaries:
+        return []
+    candidates = []
+    evidence_ids: dict[str, None] = {}
+    for summary in summaries:
+        lineage = summary.get("source_event_ids")
+        if isinstance(lineage, list) and lineage and all(isinstance(ref, str) and ref for ref in lineage):
+            candidates.append(summary)
+            evidence_ids.update(dict.fromkeys(lineage))
+
+    accept = recall_event_filter(request, scopes)
+    allowed: set[str] = set()
+    l1 = getattr(memory, "l1", None)
+    archives = getattr(memory, "archives", None)
+    ids = list(evidence_ids)
+    # Archive lookups accept at most 100 IDs and probe their primary keys.
+    for offset in range(0, len(ids), 100):
+        batch = ids[offset:offset + 100]
+        try:
+            active = await l1.fetch_events(batch) if l1 is not None else []
+            active_ids = {row["event_id"] for row in active}
+            active_allowed = [row["event_id"] for row in active if accept(row)]
+            if active_allowed:
+                decision = await decide_l1_correction_evidence(getattr(memory, "l2", None), active_allowed)
+                if not decision.drop_all:
+                    allowed.update(set(active_allowed) - decision.blocked_event_ids)
+            missing = tuple(ref for ref in batch if ref not in active_ids)
+            if missing and archives is not None:
+                retained = await archives.search(layer="l1", event_ids=missing, limit=len(missing), accept_l1=accept)
+                allowed.update(row.record_id for row in retained.items if isinstance(row, ArchivedL1Evidence))
+        except Exception as exc:
+            logger.warning("Summary evidence lookup incomplete (error_type=%s)", type(exc).__name__)
+    return [summary for summary in candidates if allowed.issuperset(summary["source_event_ids"])]
 
 
 async def govern_recall_events(
@@ -85,7 +127,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
         archive = await archives.search(
             event_ids=(request.read_event_id,), layer="l1", limit=1,
             start_time=time_range.get("start"), end_time=time_range.get("end"),
-            accept_l1=archive_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else ("fact_authoritative",)),
+            accept_l1=recall_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else ("fact_authoritative",)),
         )
         rows = [{**item.event, "archived": True} for item in archive.items if isinstance(item, ArchivedL1Evidence)]
     rows = await govern_recall_events(memory, rows, request, time_range=time_range, historical=historical)

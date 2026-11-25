@@ -152,6 +152,13 @@ class HybridRetrievalPostProcessingMixin:
             mode_plan=mode_plan,
             host=host,
         )
+        from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+        from ..recall_events import govern_summary_evidence
+
+        payload.l3_reflections = await govern_summary_evidence(
+            host._memory, payload.l3_reflections, request,
+            payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
+        )
         self._apply_l1_egress_privacy_filter(payload, request=request)
         payload, fusion_audit = self._apply_result_fusion(
             payload,

@@ -616,8 +616,9 @@ class TestServiceLayerRouting:
 
     @pytest.mark.asyncio
     async def test_summary_mode_queries_l3(self, tmp_path):
-        l3 = _make_l3_store(tmp_path, [{"summary_id": "s1", "content": "summary"}])
-        mem = _make_memory(l3=l3)
+        l3 = _make_l3_store(tmp_path, [{"summary_id": "s1", "content": "summary", "source_event_ids": ["e1"]}])
+        evidence = {"event_id": "e1", "user_id": "u1", "session_id": "s1", "l1_retrieval_scope": "fact_authoritative"}
+        mem = _make_memory(l3=l3, l1=_make_l1_store([evidence]), l2=_make_governance_l2_store())
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         result = await svc.query(_make_request(query="summary", query_mode="summary"))
         l3.bm25_search.assert_awaited_once()
@@ -1095,11 +1096,14 @@ class TestServiceFallback:
     async def test_empty_l1_primary_recovers_exact_summary_evidence(self, tmp_path):
         from magi.memory.hybrid_retrieval.models import L3Conditions
 
-        summary = {"summary_id": "recovered", "content": "My workstation has 32GB RAM."}
+        summary = {"summary_id": "recovered", "content": "My workstation has 32GB RAM.", "source_event_ids": ["e1"]}
         l1 = _make_l1_store([])
+        l1.fetch_events.return_value = [
+            {"event_id": "e1", "user_id": "u1", "session_id": "s1", "l1_retrieval_scope": "fact_authoritative"}
+        ]
         l3 = _make_l3_store(tmp_path, [summary])
         svc = HybridRetrievalService(
-            _make_memory(l1=l1, l3=l3),
+            _make_memory(l1=l1, l3=l3, l2=_make_governance_l2_store()),
             config=RetrievalConfig(intent_decider_llm_enabled=False),
         )
         svc._intent_decider.decide = AsyncMock(

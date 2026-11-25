@@ -3290,6 +3290,13 @@ owner, session, evidence scope, source identity and egress policy. Recall filter
 these before selecting the archive page. The archive browsing response exposes
 only its historical display fields.
 
+Before ranking an active or archived L3 summary for chat, retrieval verifies
+every original named by its lineage. The lookup checks active events by ID
+and uses indexed exact-ID reads for retained originals. Each event must pass
+the principal, session, source, domain, evidence-scope and provider checks.
+A missing or restricted source withholds the complete summary, including when
+its other sources remain readable.
+
 Memory Recall exposes retained L1 source text and L3 historical summaries through
 `GET /api/memory/archives/search` with typed query parameters. The read method
 does not publish a mutation notification or trigger a refresh of its own results.
