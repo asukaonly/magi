@@ -8,7 +8,10 @@ from typing import Any
 
 import aiosqlite
 
-from .source_event_forgetting import delete_experience_drafts_for_source_references
+from .source_event_forgetting import (
+    delete_experience_drafts_for_source_references,
+    invalidate_experiences_after_member_removal,
+)
 
 
 async def invalidate_episode_dependencies(
@@ -382,20 +385,7 @@ async def _invalidate_experiences(
         episode_id=episode_id,
         now=now,
     )
-    for experience_id in experience_ids:
-        source_episode_count, source_event_count = await _experience_source_counts(
-            db,
-            experience_id=experience_id,
-        )
-        await db.execute(
-            """
-            UPDATE experiences
-            SET status = 'invalidated', source_episode_count = ?,
-                source_event_count = ?, last_recomputed_at = ?, updated_at = ?
-            WHERE experience_id = ?
-            """,
-            (source_episode_count, source_event_count, now, now, experience_id),
-        )
+    await invalidate_experiences_after_member_removal(db, experience_ids=experience_ids, now=now)
 
 
 async def _remove_episode_from_chapters(
@@ -439,43 +429,6 @@ async def _remove_episode_from_chapters(
                 str(row[1]),
             ),
         )
-
-
-async def _experience_source_counts(
-    db: aiosqlite.Connection,
-    *,
-    experience_id: str,
-) -> tuple[int, int]:
-    async with db.execute(
-        """
-        SELECT COUNT(DISTINCT member_id)
-        FROM experience_members
-        WHERE experience_id = ? AND member_type = 'episode' AND role != 'excluded'
-        """,
-        (experience_id,),
-    ) as cursor:
-        episode_row = await cursor.fetchone()
-    async with db.execute(
-        """
-        SELECT COUNT(DISTINCT event_id) FROM (
-            SELECT episode_events.event_id
-            FROM experience_members
-            JOIN episode_events ON episode_events.episode_id = experience_members.member_id
-            WHERE experience_members.experience_id = ?
-              AND experience_members.member_type = 'episode'
-              AND experience_members.role != 'excluded'
-            UNION
-            SELECT member_id AS event_id FROM experience_members
-            WHERE experience_id = ? AND member_type = 'event' AND role != 'excluded'
-        )
-        """,
-        (experience_id, experience_id),
-    ) as cursor:
-        event_row = await cursor.fetchone()
-    return (
-        int(episode_row[0]) if episode_row else 0,
-        int(event_row[0]) if event_row else 0,
-    )
 
 
 async def _select_ids(

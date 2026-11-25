@@ -2254,6 +2254,13 @@ resume after an interruption. Forgetting removes existing entity and relationshi
 vectors even with L2 embedding turned off. Relationship cleanup shares the
 embedding publisher's lock and checks the current edge state before deletion.
 
+[Experience evidence retraction](../backend/src/magi/memory/l2/experiences/source_event_forgetting.py)
+uses the same transaction. It resolves event-to-episode links before removing
+dependent drafts, detaches the forgotten members from chapters and seeds, and
+retires outdated recaps. Source-event and episode forgetting share the rule
+that recounts surviving members and marks the affected experience invalid.
+Independent events and drafts backed solely by them remain available.
+
 Forget governance is stored independently from the mutable assertion or
 relationship row. Claim barriers, forgotten evidence identities, and correction
 lineage barriers therefore survive archival, maintenance purges, source replay,
