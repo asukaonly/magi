@@ -1,0 +1,34 @@
+{
+  "observations": [
+    ["browser", "film-guide", 82, "雾港暗房的冲洗笔记写道，银盐底片使用松针显影液。"],
+    ["photos", "lantern-photo", 74, "我在石桥码头拍下了雾灯节的灯船，照片标题为《散场以后》。"],
+    ["calendar", "kiln-class", 61, "青陶烧制工作坊安排在北仓教室，签到时间是上午九点。"],
+    ["browser", "rail-guide", 105, "The night ferry timetable says cyclists board at Juniper Pier."],
+    ["photos", "gull-photo", 46, "A photograph of the copper gull sculpture taken at Mossbank steps."],
+    ["calendar", "string-rehearsal", 34, "The Foxglove quartet rehearsal moved to Cedar Room for the final recording."],
+    ["browser", "festival-page", 72, "雾灯节的网页介绍了传统灯船和展览开放时间。"],
+    ["photos", "kiln-photo", 60, "青陶烧制工作坊的成品合影，托盘里有四只刚上釉的碗。"],
+    ["calendar", "darkroom-visit", 80, "参观雾港暗房，预约讲师带领大家看底片放大设备。"],
+    ["calendar", "ferry-dinner", 54, "Dinner with cyclists after the night ferry tour."],
+    ["browser", "gull-page", 48, "Museum notes explain the casting technique used for a copper gull sculpture."],
+    ["photos", "quartet-photo", 33, "A photograph of the Foxglove quartet setting up their microphones."]
+  ],
+  "noise": {
+    "browser": ["冲洗底片的夏季保管方法", "Weekend ferry weather and tides", "陶艺课的工具和上釉笔记"],
+    "photos": ["码头夜景和返航的船", "Bird sculpture sketches from the museum", "排练室里收起的乐谱架"],
+    "calendar": ["参观陶艺展的提醒", "String quartet practice at the music school", "暗房设备保养预约"]
+  },
+  "questions": [
+    {"question": "雾港暗房的银盐底片用哪种显影液？", "evidence": {"film-guide": "松针显影液"}},
+    {"question": "我在哪里拍过雾灯节的灯船？", "evidence": {"lantern-photo": "石桥码头"}},
+    {"question": "青陶烧制工作坊在哪间教室？", "evidence": {"kiln-class": "北仓教室"}},
+    {"question": "Where do cyclists board the night ferry?", "evidence": {"rail-guide": "Juniper Pier"}},
+    {"question": "Where was my photo of the copper gull sculpture taken?", "evidence": {"gull-photo": "Mossbank steps"}},
+    {"question": "Which room hosted the Foxglove quartet rehearsal?", "evidence": {"string-rehearsal": "Cedar Room"}},
+    {"question": "青陶工作坊在哪间教室上课，合影里有几件成品？", "evidence": {"kiln-class": "北仓教室", "kiln-photo": "四只"}}
+  ],
+  "paraphrases": [
+    {"question": "冲胶卷的那篇教程推荐什么药水？", "evidence": {"film-guide": "松针显影液"}},
+    {"question": "Where was that seabird statue I took a picture of?", "evidence": {"gull-photo": "Mossbank steps"}}
+  ]
+}

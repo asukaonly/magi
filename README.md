@@ -165,7 +165,11 @@ Magi is designed to be local-first:
 
 If you want to fully wipe Magi data, deleting the directory above is enough.
 
-## Benchmark (Historical v0.1.2 Snapshot)
+## Memory evaluation
+
+A reproducible offline journey imports 57 synthetic browser, calendar and photo records dated across 103 days. Both the chat memory tool and a BM25 baseline recovered all required sources for 7 of 7 questions that named the subject, and 0 of 2 low-overlap paraphrases. The journey also checks opening and forgetting archived originals. [Method, limitations and reproduction](./benchmark/README.md#passive-source-recall)
+
+### Benchmark (Historical v0.1.2 Snapshot)
 
 On **Magi v0.1.2** (2026-05-14), the memory and retrieval pipeline reached **87.2% accuracy** on LongMemEval `_s` (500 questions, LLM answer synthesis over retrieved hits, judged by `glm-5`; a second judge `bailian` scored 87.6%). Because the memory architecture has since evolved significantly, treat these numbers as a historical baseline until the current pipeline is re-evaluated:
 
