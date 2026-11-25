@@ -466,7 +466,7 @@ class HistoryImportStore:
     async def get_job(self, job_id: str) -> HistoryImportJob | None:
         """Load one job together with preview-only participant and source details."""
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT * FROM history_import_jobs WHERE job_id = ?",
                 (job_id,),
@@ -500,7 +500,7 @@ class HistoryImportStore:
     async def get_job_progress(self, job_id: str) -> HistoryImportJob | None:
         """Load lifecycle counters without scanning imported record content."""
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT * FROM history_import_jobs WHERE job_id = ?",
                 (job_id,),
@@ -516,7 +516,7 @@ class HistoryImportStore:
         )
 
     async def list_active_jobs(self, *, limit: int = 20) -> list[HistoryImportJob]:
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             async with db.execute(
                 """
                 SELECT job_id

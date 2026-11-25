@@ -89,9 +89,9 @@ async def test_sqlite_journal_retry_policy_and_cursor_ownership(
     expected = ["PRAGMA busy_timeout = 250"] + ["PRAGMA journal_mode=WAL"] * attempts
     if failure == "transient":
         expected += [
+            "PRAGMA busy_timeout = 30000",
             "PRAGMA synchronous=NORMAL",
             "PRAGMA foreign_keys = 1",
-            "PRAGMA busy_timeout = 30000",
         ]
     assert statements == expected
     assert delays == delays_expected
@@ -176,6 +176,42 @@ async def test_real_sqlite_connection_recovers_after_observed_journal_contention
     finally:
         blocker.close()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["sync", "async"])
+async def test_readers_wait_for_wal_exclusive_lock(tmp_path, mode):
+    db_path = tmp_path / "imports.db"
+    writer = sqlite3.connect(db_path)
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE imports(id INTEGER)")
+        # Hold the exclusive lock used by a final WAL checkpoint without
+        # depending on the speed of the test machine's filesystem.
+        writer.execute("PRAGMA locking_mode=EXCLUSIVE")
+        writer.execute("BEGIN EXCLUSIVE")
+        writer.execute("INSERT INTO imports VALUES (1)")
+        writer.commit()
+
+        def sync_read():
+            db = connect_sqlite(db_path, profile="readonly")
+            try:
+                return db.execute("SELECT COUNT(*) FROM imports").fetchone()[0]
+            finally:
+                db.close()
+
+        async def async_read():
+            async with sqlite_connection_async(db_path, profile="readonly") as db:
+                return (await db.execute_fetchall("SELECT COUNT(*) FROM imports"))[0][0]
+
+        reader = asyncio.create_task(
+            asyncio.to_thread(sync_read) if mode == "sync" else async_read()
+        )
+        done, _ = await asyncio.wait({reader}, timeout=1.5)
+    finally:
+        writer.close()
+    assert await reader == 1
+    assert not done
 
 
 @pytest.mark.asyncio

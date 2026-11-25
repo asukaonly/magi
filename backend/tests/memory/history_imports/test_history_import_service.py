@@ -302,6 +302,34 @@ async def test_confirmed_markdown_persists_one_author_document_and_one_prompt_oc
 
 
 @pytest.mark.asyncio
+async def test_progress_reads_committed_state_during_import_write(
+    tmp_path: Path,
+    history_store: HistoryImportStore,
+) -> None:
+    markdown = tmp_path / "journal.md"
+    markdown.write_text("I started learning pottery this week.", encoding="utf-8")
+    service = HistoryImportService(store=history_store, memory=_MemoryStub())
+    try:
+        preview = await service.preview_markdown_paths([str(markdown)])
+        async with aiosqlite.connect(history_store.db_path) as writer:
+            assert (await writer.execute_fetchall("PRAGMA journal_mode=DELETE")) == [("delete",)]
+            await writer.execute("BEGIN IMMEDIATE")
+            await writer.execute(
+                "UPDATE history_import_jobs SET status = 'running' WHERE job_id = ?",
+                (preview.job_id,),
+            )
+            detail = await service.get_job(preview.job_id)
+            assert detail.status == "preview_ready"
+            assert detail.sources == preview.sources
+            assert [job.status for job in await service.list_jobs()] == ["preview_ready"]
+            await writer.commit()
+            assert (await service.get_job(preview.job_id)).status == "running"
+            assert (await writer.execute_fetchall("PRAGMA journal_mode")) == [("delete",)]
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
 async def test_running_progress_reads_do_not_hydrate_preview_details(
     tmp_path: Path,
     history_store: HistoryImportStore,

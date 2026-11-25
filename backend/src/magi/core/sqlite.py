@@ -19,7 +19,7 @@ from .async_cleanup import finish_cleanup
 class SqliteProfile:
     """Connection policy for one SQLite workload."""
 
-    journal_mode: str = "WAL"
+    journal_mode: str | None = "WAL"
     synchronous: str = "NORMAL"
     busy_timeout_ms: int = 30_000
     foreign_keys: bool = True
@@ -30,7 +30,7 @@ SQLITE_PROFILES: dict[str, SqliteProfile] = {
     "default": DEFAULT_SQLITE_PROFILE,
     "hot_write": DEFAULT_SQLITE_PROFILE,
     "mixed": DEFAULT_SQLITE_PROFILE,
-    "readonly": DEFAULT_SQLITE_PROFILE,
+    "readonly": SqliteProfile(journal_mode=None),
 }
 
 _JOURNAL_MODE_MAX_ATTEMPTS = 6
@@ -104,15 +104,16 @@ async def configure_aiosqlite(
     resolved = get_sqlite_profile(profile)
     if use_row_factory:
         db.row_factory = aiosqlite.Row
-    configuration_timeout_ms = min(
-        max(0, int(resolved.busy_timeout_ms)),
-        _JOURNAL_MODE_BUSY_TIMEOUT_MS,
-    )
-    await db.execute(f"PRAGMA busy_timeout = {configuration_timeout_ms}")
-    await _configure_async_journal_mode(db, resolved.journal_mode)
+    if resolved.journal_mode is not None:
+        configuration_timeout_ms = min(
+            max(0, int(resolved.busy_timeout_ms)),
+            _JOURNAL_MODE_BUSY_TIMEOUT_MS,
+        )
+        await db.execute(f"PRAGMA busy_timeout = {configuration_timeout_ms}")
+        await _configure_async_journal_mode(db, resolved.journal_mode)
+    await db.execute(f"PRAGMA busy_timeout = {int(resolved.busy_timeout_ms)}")
     await db.execute(f"PRAGMA synchronous={resolved.synchronous}")
     await db.execute(f"PRAGMA foreign_keys = {1 if resolved.foreign_keys else 0}")
-    await db.execute(f"PRAGMA busy_timeout = {int(resolved.busy_timeout_ms)}")
     return db
 
 
@@ -128,15 +129,16 @@ def configure_sqlite3(
         conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     try:
-        configuration_timeout_ms = min(
-            max(0, int(resolved.busy_timeout_ms)),
-            _JOURNAL_MODE_BUSY_TIMEOUT_MS,
-        )
-        cursor.execute(f"PRAGMA busy_timeout = {configuration_timeout_ms}")
-        _configure_sync_journal_mode(cursor, resolved.journal_mode)
+        if resolved.journal_mode is not None:
+            configuration_timeout_ms = min(
+                max(0, int(resolved.busy_timeout_ms)),
+                _JOURNAL_MODE_BUSY_TIMEOUT_MS,
+            )
+            cursor.execute(f"PRAGMA busy_timeout = {configuration_timeout_ms}")
+            _configure_sync_journal_mode(cursor, resolved.journal_mode)
+        cursor.execute(f"PRAGMA busy_timeout = {int(resolved.busy_timeout_ms)}")
         cursor.execute(f"PRAGMA synchronous={resolved.synchronous}")
         cursor.execute(f"PRAGMA foreign_keys = {1 if resolved.foreign_keys else 0}")
-        cursor.execute(f"PRAGMA busy_timeout = {int(resolved.busy_timeout_ms)}")
     finally:
         cursor.close()
     return conn
