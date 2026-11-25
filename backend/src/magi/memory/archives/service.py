@@ -4,7 +4,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Literal
 
-from .models import ArchiveSearchResult
+from .models import ArchiveEventFilter, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable, ArchiveSearchRepository
 
 
@@ -33,6 +33,7 @@ class MemoryArchiveSearch:
         end_time: float | None = None,
         layer: Literal["l1", "l3"] | None = None,
         source_filters: tuple[str, ...] | None = None,
+        accept_l1: ArchiveEventFilter | None = None,
     ) -> ArchiveSearchResult:
         epoch = self._operation_epoch()
         self._check_epoch(epoch)
@@ -47,6 +48,7 @@ class MemoryArchiveSearch:
                 end_time=end_time,
                 layer=layer,
                 source_filters=source_filters,
+                accept_l1=accept_l1,
             )
             self._check_epoch(epoch)
             return result

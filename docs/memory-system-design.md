@@ -3273,6 +3273,12 @@ Retention policies are defined per event type and purpose, not as a global rule.
 
 ### Reading retained history
 
+The chat memory tool can open an archived L1 hit using the same event reference
+and chunk offsets as an active record. Archived candidates retain the event
+owner, session, evidence scope, source identity and egress policy. Recall filters
+these before selecting the archive page. The archive browsing response exposes
+only its historical display fields.
+
 Memory Recall exposes retained L1 source text and L3 historical summaries through
 `GET /api/memory/archives/search` with typed query parameters. The read method
 does not publish a mutation notification or trigger a refresh of its own results.

@@ -1,6 +1,9 @@
 """Scope and correction checks for expanded or directly read L1 evidence."""
 
+from collections.abc import Collection
 from typing import Any
+
+from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
@@ -13,6 +16,29 @@ from .privacy_filter import (
 )
 
 
+def _matches_recall_scope(event: dict[str, Any], request: RetrievalQuery, scopes: Collection[str]) -> bool:
+    return bool(
+        event.get("event_id") and event.get("deleted_at") is None
+        and event.get("l1_retrieval_scope") in scopes
+        and (not request.user_id or event.get("user_id") == request.user_id)
+        and (not request.session_id or event.get("session_id") == request.session_id)
+        and (not request.source_filters or event.get("source") in request.source_filters)
+        and (not request.domain_filters or event.get("memory_domain") in request.domain_filters)
+    )
+
+
+def archive_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> ArchiveEventFilter:
+    """Apply the same principal, visibility and egress rules before archive ranking."""
+    local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
+
+    def accept(event: dict[str, Any]) -> bool:
+        return _matches_recall_scope(event, request, scopes) and not should_exclude_event_from_llm(
+            event, is_local_provider=local
+        )
+
+    return accept
+
+
 async def govern_recall_events(
     memory: Any, events: list[dict[str, Any]], request: RetrievalQuery,
     *, time_range: dict[str, Any], historical: bool,
@@ -20,12 +46,7 @@ async def govern_recall_events(
     """Expand only visible, same-principal records; never promote corrected facts."""
     scopes = set(USER_VISIBLE_L1_RETRIEVAL_SCOPES) if historical else {"fact_authoritative"}
     selected = [event for event in events
-        if event.get("event_id") and event.get("deleted_at") is None
-        and event.get("l1_retrieval_scope") in scopes
-        and (not request.user_id or event.get("user_id") == request.user_id)
-        and (not request.session_id or event.get("session_id") == request.session_id)
-        and (not request.source_filters or event.get("source") in request.source_filters)
-        and (not request.domain_filters or event.get("memory_domain") in request.domain_filters)
+        if _matches_recall_scope(event, request, scopes)
         and (time_range.get("start") is None or float(event.get("timestamp") or 0) >= time_range["start"])
         and (time_range.get("end") is None or float(event.get("timestamp") or 0) <= time_range["end"])]
     if not selected:
@@ -60,6 +81,13 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
         include_metadata_json=True,
         include_embedding_fields=False,
     )
+    if not rows and (archives := getattr(memory, "archives", None)) is not None:
+        archive = await archives.search(
+            event_ids=(request.read_event_id,), layer="l1", limit=1,
+            start_time=time_range.get("start"), end_time=time_range.get("end"),
+            accept_l1=archive_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else ("fact_authoritative",)),
+        )
+        rows = [{**item.event, "archived": True} for item in archive.items if isinstance(item, ArchivedL1Evidence)]
     rows = await govern_recall_events(memory, rows, request, time_range=time_range, historical=historical)
     is_local = (
         bool(request.is_local_llm)

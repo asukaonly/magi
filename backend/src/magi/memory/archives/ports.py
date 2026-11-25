@@ -2,7 +2,7 @@
 
 from typing import Literal, Protocol
 
-from .models import ArchiveSearchResult
+from .models import ArchiveEventFilter, ArchiveSearchResult
 
 
 class ArchiveGovernanceUnavailable(RuntimeError):
@@ -21,4 +21,5 @@ class ArchiveSearchRepository(Protocol):
         end_time: float | None = None,
         layer: Literal["l1", "l3"] | None = None,
         source_filters: tuple[str, ...] | None = None,
+        accept_l1: ArchiveEventFilter | None = None,
     ) -> ArchiveSearchResult: ...

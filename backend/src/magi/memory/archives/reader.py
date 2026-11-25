@@ -8,13 +8,13 @@ import heapq
 import json
 from pathlib import Path
 import re
-from typing import AsyncIterator, Literal
+from typing import Any, AsyncIterator, Literal
 
 import aiosqlite
 
 from ..evidence import L1RetrievalScope
 from ..source_event_governance import business_source_references, chat_session_source_reference
-from .models import ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult
+from .models import ArchiveEventFilter, ArchivedL1Evidence, ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable
 
 _ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.db$")
@@ -48,6 +48,7 @@ class ArchiveReader:
         end_time: float | None = None,
         layer: Literal["l1", "l3"] | None = None,
         source_filters: tuple[str, ...] | None = None,
+        accept_l1: ArchiveEventFilter | None = None,
     ) -> ArchiveSearchResult:
         if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
             raise ValueError("Archive pagination is out of bounds")
@@ -131,7 +132,7 @@ class ArchiveReader:
                                                 continue
                                             seen.add(identity)
                                             try:
-                                                parsed = _record(candidate_layer, row, key)
+                                                parsed = _record(candidate_layer, row, key, for_recall=accept_l1 is not None)
                                             except (ValueError, TypeError, KeyError, OverflowError):
                                                 issues["record_invalid"] += 1
                                                 continue
@@ -156,6 +157,8 @@ class ArchiveReader:
                                                 and end >= item.occurred_at
                                                 for start, end in ranges
                                             ):
+                                                continue
+                                            if isinstance(item, ArchivedL1Evidence) and accept_l1 and not accept_l1(item.event):
                                                 continue
                                             candidates.append((item, references))
                                         try:
@@ -234,7 +237,7 @@ async def _forget_ranges(db: aiosqlite.Connection) -> list[tuple[float, float]]:
 
 
 def _record(
-    layer: str, row: aiosqlite.Row, key: str
+    layer: str, row: aiosqlite.Row, key: str, *, for_recall: bool
 ) -> tuple[ArchiveRecord, tuple[str, ...]] | None:
     payload = json.loads(row["payload_json"])
     if not isinstance(payload, dict):
@@ -266,7 +269,7 @@ def _record(
                 idempotency_key=payload.get("idempotency_key"),
             )
         )
-        item = ArchiveRecord(
+        fields: dict[str, Any] = dict(
             record_id=record_id,
             layer="l1",
             content=payload["content"],
@@ -276,6 +279,7 @@ def _record(
             archived_at=row["archived_at"],
             evidence_event_ids=[record_id],
         )
+        item = ArchivedL1Evidence(**fields, event=payload) if for_recall else ArchiveRecord(**fields)
         return item, tuple(references)
     summary = payload["summary"]
     if not isinstance(summary, dict) or summary["summary_id"] != record_id:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import time
 
 import pytest
@@ -77,6 +78,7 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
                 content_type="observation",
                 importance_score=0.6,
                 level=20,
+                metadata_json={"exclude_from_llm": True},
                 idempotency_key="netease_music:track-nocturne-100d",
             )
         )
@@ -124,21 +126,31 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
                 query_expansion_enabled=False,
             ),
         )
-        payload = await retrieval.query(
-            RetrievalQuery(
-                query="Nocturne riverside cafe",
-                user_id="local_user",
-                time_range={"start": old_ts - 3600, "end": old_ts + 3600},
-                limit=10,
-            )
+        search = RetrievalQuery(
+            query="Nocturne riverside cafe",
+            user_id="local_user",
+            time_range={"start": old_ts - 3600, "end": old_ts + 3600},
+            is_local_llm=True,
         )
-        assert any(
-            item["event_id"] == event_id and item.get("archived") is True
-            for item in payload.l1_events
-        )
+        original = replace(search, read_event_id=event_id)
+        for request in (search, original):
+            found = await retrieval.query(request)
+            match = next(item for item in found.l1_events if item["event_id"] == event_id)
+            assert match["archived"] and match["content"].startswith("Listened to Nocturne")
+            assert match["metadata_json"]["exclude_from_llm"]
+            for restricted in (
+                replace(request, user_id="another_user"), replace(request, session_id="another_session"),
+                replace(request, domain_filters=["user_authored"]), replace(request, is_local_llm=False),
+            ):
+                denied = await retrieval.query(restricted)
+                assert event_id not in [item["event_id"] for item in denied.l1_events]
+        chunk = await retrieval.query(replace(original, read_offset=12))
+        assert chunk.l1_events[0]["content"].startswith("Nocturne")
 
         # 3. Forgetting the archived event removes it from both Timeline and HybridRetrieval.
         await store.forget_source_event(event_id)
+
+        assert not (await retrieval.query(original)).l1_events
 
         viewport_after = await builder.build_viewport(
             scale="hour",

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Callable
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +21,15 @@ class ArchiveRecord(BaseModel):
     archived_at: float
     evidence_event_ids: list[str]
     archived: Literal[True] = True
+
+
+class ArchivedL1Evidence(ArchiveRecord):
+    """Internal snapshot for model-facing reads, excluded from archive search responses."""
+
+    event: dict[str, Any] = Field(exclude=True, repr=False)
+
+
+ArchiveEventFilter = Callable[[dict[str, Any]], bool]
 
 
 class ArchiveSearchIssue(BaseModel):

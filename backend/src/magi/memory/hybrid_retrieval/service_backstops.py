@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Optional, cast
 
+from ..archives.models import ArchivedL1Evidence
+from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from ..recall_events import archive_event_filter
 from .handlers import L1Handler
 from .models import (
     IntentDeciderInput,
@@ -165,12 +168,16 @@ class HybridRetrievalBackstopMixin:
 
         limit = max(1, min(int(request.limit or 10), 20))
         source_filters = tuple(request.source_filters) if request.source_filters else None
+        accept_l1 = archive_event_filter(
+            request, payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
+        )
         try:
             result = await archives.search(
                 query=request.query or "",
                 start_time=float(start_time) if start_time is not None else None,
                 end_time=float(end_time) if end_time is not None else None,
                 source_filters=source_filters,
+                accept_l1=accept_l1,
                 limit=limit,
             )
             # If a time-bounded query found no lexical matches in archive, retry time-only
@@ -181,6 +188,7 @@ class HybridRetrievalBackstopMixin:
                     start_time=float(start_time),
                     end_time=float(end_time) if end_time is not None else None,
                     source_filters=source_filters,
+                    accept_l1=accept_l1,
                     limit=limit,
                 )
         except Exception:
@@ -193,16 +201,12 @@ class HybridRetrievalBackstopMixin:
         existing_l3_ids = {str(item.get("summary_id") or "") for item in payload.l3_reflections}
         added = 0
         for record in result.items:
-            if record.layer == "l1":
+            if isinstance(record, ArchivedL1Evidence):
                 if record.record_id in existing_l1_ids:
                     continue
                 payload.l1_events.append(
                     {
-                        "event_id": record.record_id,
-                        "timestamp": float(record.occurred_at),
-                        "source": record.source,
-                        "event_type": record.event_type,
-                        "content": record.content,
+                        **record.event,
                         "archived": True,
                         "retrieval_source": "cold_archive",
                         "retrieval_score": 0.45,
