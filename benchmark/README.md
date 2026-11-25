@@ -24,12 +24,14 @@ Conventions:
 
 This offline journey sends 57 synthetic observations through SDK source outputs, the host's revision receipts and SQLite memory ingestion. The fixture sets timestamps 2–105 days in the past and ingests all observations in one run. The corpus includes 12 distinct records and 45 recurring distractions across browser history, calendar and photos. The [fixture](../backend/tests/memory/journeys/fixtures/passive_recall.json) contains the questions, source IDs and answer-bearing text.
 
-Each question goes verbatim to the chat runtime's `memory_query` tool, with five results and the default retrieval policy. A question succeeds when the top five contain **every** expected original event, including both sources for the workshop question. Each expected tool hit must carry the answer text and the correct connection, source, object, version and event ID. The comparison uses the same principal, question and records with active L1 BM25.
+Each question goes verbatim to the chat runtime's `memory_query` tool, with five results and the default retrieval policy. A question succeeds when the top five contain **every** expected original event, including both sources for the workshop question. Each expected tool hit must carry the answer text and the correct connection, source, object, version and event ID. The baselines use the same principal, question and records. The local-model run also verifies that all 57 original events have a stored vector.
 
-| Questions | Memory tool | BM25 |
-| --- | ---: | ---: |
-| Named subjects, including one two-source question | 7/7 | 7/7 |
-| Paraphrases with little word overlap | 0/2 | 0/2 |
+| Questions | BM25 | Memory tool, embeddings off | Vector search alone | Memory tool, local embeddings on |
+| --- | ---: | ---: | ---: | ---: |
+| Named subjects, including one two-source question | 7/7 | 7/7 | 7/7 | 7/7 |
+| Paraphrases with little word overlap | 0/2 | 0/2 | 2/2 | 0/2 |
+
+The local BGE model retrieved the film guide at rank 1 and the sculpture photo at rank 3. In the film question, BM25 ranked the guide 27th. Reciprocal rank fusion placed it 6th. The heuristic reranker found only the common Chinese particle “的” in both the guide and a recent distraction, then promoted the newer item, moving the guide to 19th. In the photo question, only vectors contributed candidates. The photo went from 3rd to 11th during reranking. A recent calendar entry went from 8th to 1st with a recency bonus of 0.122, compared with 0.038 for the older photo. Both expected records reached the reranker's 20-candidate window.
 
 A separate lifecycle check moves the 105-day-old ferry guide through default 90-day retention. The tool returns the original boarding location and its source version when given the time window or the event reference. The same question without a date missed the top five among recent ferry-related distractions. The current backstop skips a cold search when it already has enough recent hits. Active L1 BM25 no longer contains that original. After forgetting it and reopening the stores, the tool withholds the deleted guide and still opens an unrelated calendar item.
 
@@ -41,4 +43,11 @@ python -m pytest -qs \
   backend/tests/memory/journeys/test_chinese_memory_journey.py::test_chinese_memory_journey
 ```
 
-The passive journey uses no external provider, vector model or real accounts. One local run ingested 57 events in 1.74 seconds. Across the nine questions, median tool latency was 131 ms and median result size was 11,996 UTF-8 bytes of compact JSON. These are small-fixture measurements. Production chat latency, model-selected tool calls, answer quality, tokens and provider fees require a separate model run. Both retrieval methods use the same local lexical evidence. A same-data comparison with another product and an updated LongMemEval run remain open.
+To repeat the vector comparison, point the test at an already installed Magi managed embedding model. The test reads its weights while keeping config, memory databases and indexes isolated. The local run used `bge-small-zh-v1.5`, FP16 ONNX, on Apple Silicon.
+
+```sh
+MAGI_EVAL_LOCAL_EMBEDDING_DIR="/path/to/bge-small-zh-v1.5" \
+  python -m pytest -qs backend/tests/memory/journeys/test_passive_recall.py
+```
+
+One lexical-only run ingested 57 events in 1.74 s, with median tool latency of 131 ms and 11,996 UTF-8 bytes of compact JSON per result. A local-model run ingested the same events in 5.66 s, with medians of 449 ms and 12,380 bytes. These are individual local measurements under variable machine load. Both runs made zero external provider calls. Production chat latency, model-selected tool calls, answer quality, token usage and provider fees require a separate chat run. A same-data comparison with another product and an updated LongMemEval run remain open.

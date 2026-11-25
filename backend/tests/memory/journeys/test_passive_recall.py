@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from statistics import median
@@ -21,15 +22,20 @@ from magi.awareness.ingestion_gateway import SourceIngestionGateway
 from magi.awareness.source_ingestion import SourceBatchIngestor
 from magi.awareness.source_store import SourceStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
+from magi.config import get_config
+from magi.config.models import EmbeddingMode, LocalEmbeddingModelSource
+from magi.config.local_embedding_registry import get_local_embedding_registry
 from magi.core.container import get_container
+from magi.memory.embedding.embedding_service import MemoryEmbeddingService
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l3.models import L3Candidate
 from magi.memory.source_ingestion import SourceEventCommitter
-from magi.memory.unified_store import UnifiedMemoryStore
+from magi.memory.unified_store import MemoryStoreTuning, UnifiedMemoryStore
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.schema import ToolExecutionContext
+from magi.utils.runtime import get_runtime_paths
 
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "passive_recall.json").read_text(encoding="utf-8"))
@@ -100,10 +106,24 @@ def assert_source(finding: dict, source: str, key: str, event_id: str, answer: s
 
 
 @pytest.mark.asyncio
-async def test_cross_month_passive_recall(tmp_path):
+async def test_cross_month_passive_recall(tmp_path, monkeypatch):
     shared_db = str(tmp_path / "memory.db")
     await apply_memory_shared_schema(shared_db)
     options = dict(memory_db_path=shared_db, l1_db_path=str(tmp_path / "l1.db"), persist_dir=str(tmp_path / "memory"))
+    model_dir = os.environ.get("MAGI_EVAL_LOCAL_EMBEDDING_DIR")
+    if model_dir:
+        assets = Path(model_dir).resolve(strict=True)
+        assert get_local_embedding_registry().get(assets.name), "Supply an installed Magi managed model directory"
+        paths = get_runtime_paths()
+        model_directory = paths.managed_embedding_model_dir
+        monkeypatch.setattr(paths, "managed_embedding_model_dir",
+                            lambda name: assets if name == assets.name else model_directory(name))
+        config = get_config().model_copy(deep=True)
+        config.agent.memory.embedding.mode = EmbeddingMode.LOCAL
+        config.agent.memory.embedding.local.model_source = LocalEmbeddingModelSource.MANAGED
+        config.agent.memory.embedding.local.managed_model_id = assets.name
+        monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
+        options.update(embedding_service=MemoryEmbeddingService(None), tuning=MemoryStoreTuning(async_embeddings=False))
     memory = build_memory_store(**options)
     store = SourceStore(tmp_path / "sources.db")
     context = ToolExecutionContext(
@@ -140,11 +160,15 @@ async def test_cross_month_passive_recall(tmp_path):
         event_ids = await sync_sources(tmp_path, memory, store)
         ingest_seconds = time.perf_counter() - sync_start
         assert event_ids.keys() == source_by_key.keys()
+        if model_dir:
+            vectors = await memory.l1.get_event_vectors(list(event_ids.values()))
+            assert set(vectors) == set(event_ids.values()), "The local model must index the complete corpus"
         reports = {}
+        paraphrase_ranks = {}
         with runtime():
             for group in ("questions", "paraphrases"):
                 cases = CASES[group]
-                product_complete = baseline_complete = 0
+                product_complete = baseline_complete = vector_complete = 0
                 for case in cases:
                     question = case["question"]
                     evidence = case["evidence"]
@@ -153,16 +177,32 @@ async def test_cross_month_passive_recall(tmp_path):
                     baseline_complete += gold.issubset(event_id for event_id, _ in lexical)
 
                     findings = (await query(question, measure=True))[:LIMIT]
+                    if model_dir:
+                        hits = await memory.l1.vector_search(query=question, user_id="local_user", limit=LIMIT)
+                        assert hits, "Local vector lookup returned no candidates"
+                        vector_ids = [hit.entity_id.partition("::")[0] for hit in hits]
+                        vector_complete += gold.issubset(vector_ids)
+                        if group == "paraphrases":
+                            for key in evidence:
+                                event_id = event_ids[key]
+                                ranking = {"vector": vector_ids, "bm25": [eid for eid, _ in lexical],
+                                           "tool": [item.get("memory_ref") for item in findings]}
+                                paraphrase_ranks[key] = {
+                                    method: ids.index(event_id) + 1 if event_id in ids else None
+                                    for method, ids in ranking.items()
+                                }
                     by_id = {item.get("memory_ref"): item for item in findings}
                     for key, answer in evidence.items():
                         event_id = event_ids[key]
                         if event_id in by_id:
                             assert_source(by_id[event_id], source_by_key[key], key, event_id, answer)
                     product_complete += gold.issubset(by_id)
-                    if group == "questions":
+                    if group == "questions" and not model_dir:
                         assert gold.issubset(by_id), question
                 reports[group] = {"cases": len(cases), "memory_query_complete": product_complete,
                                   "bm25_complete": baseline_complete}
+                if model_dir:
+                    reports[group]["vector_complete"] = vector_complete
 
             old_id = event_ids["rail-guide"]
             old_event = await memory.l1.get_active_event(old_id)
@@ -201,6 +241,7 @@ async def test_cross_month_passive_recall(tmp_path):
             control = await query("青陶烧制工作坊在哪间教室？", read_event_id=control_id)
             assert_source(control[0], "calendar", "kiln-class", control_id, "北仓教室")
             print("PASSIVE_RECALL", json.dumps({
+                "embedding": Path(model_dir).name if model_dir else None, "paraphrase_ranks_at_5": paraphrase_ranks,
                 "source_events": len(event_ids), "limit": LIMIT, "median_tool_ms": round(median(durations), 1),
                 "median_result_bytes": median(response_sizes), "ingest_seconds": round(ingest_seconds, 2), **reports,
                 "archived": {"undated_in_top_five": undated_match, "dated": True, "opened": True,
