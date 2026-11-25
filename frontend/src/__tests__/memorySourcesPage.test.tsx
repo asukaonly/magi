@@ -1409,6 +1409,34 @@ describe('MemorySourcesPage', () => {
     expect(screen.getByText('Bilibili result')).toBeInTheDocument();
   });
 
+  it('finishes loading the requested page while a source update arrives', async () => {
+    const pending = deferred<Awaited<ReturnType<typeof memoryApi.getL1Events>>>();
+    const firstPage = Array.from({ length: 50 }, (_, i) => buildEvent(i + 1));
+    vi.mocked(memoryApi.getL1Events).mockImplementation(async (params) => {
+      if (params?.offset === 50) return pending.promise;
+      return { items: firstPage, total: 51, limit: 50, offset: 0 } as never;
+    });
+    renderDetail();
+    await screen.findByText('已显示 50 / 共 51 条');
+    await userEvent.click(screen.getByRole('button', { name: '加载更多' }));
+    const before = vi.mocked(sourcesApi.getStatus).mock.calls.length;
+    act(() => window.dispatchEvent(new Event(APP_EVENTS.CENTER_STATE_CHANGED)));
+    await waitFor(() => expect(vi.mocked(sourcesApi.getStatus).mock.calls.length).toBeGreaterThan(before));
+    await act(async () => pending.resolve({ items: [buildEvent(51)], total: 51, limit: 50, offset: 50 } as never));
+    expect(await screen.findByText('已显示 51 / 共 51 条')).toBeInTheDocument();
+  });
+
+  it('shows the first load error when a refresh supersedes the initial request', async () => {
+    const first = deferred<Awaited<ReturnType<typeof memoryApi.getDashboard>>>();
+    vi.mocked(memoryApi.getDashboard).mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('offline'));
+    renderDetail();
+    await waitFor(() => expect(memoryApi.getDashboard).toHaveBeenCalled());
+    act(() => window.dispatchEvent(new Event(APP_EVENTS.CENTER_STATE_CHANGED)));
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toBeInTheDocument();
+    await act(async () => first.resolve(dashboardPayload as never));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
   it('ignores an old load-more response after changing the search query', async () => {
     const firstPage = Array.from({ length: 50 }, (_, index) => buildEvent(index + 1));
     let finishAppend!: (value: Awaited<ReturnType<typeof memoryApi.getL1Events>>) => void;

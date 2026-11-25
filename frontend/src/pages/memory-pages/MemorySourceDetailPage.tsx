@@ -307,7 +307,7 @@ const buildSourceDetailEventParams = ({
 
 function MemorySourcesError() {
   const { t } = useTranslation('app');
-  return <section className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.sourcesPage.error')}</section>;
+  return <section role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.sourcesPage.error')}</section>;
 }
 
 const fallbackSourceRow = (sourceName: string, t: OverviewTranslateFn): SourceLedgerRow => ({
@@ -692,8 +692,8 @@ export const MemorySourceDetailPage = () => {
   }, [metadataReady, loadEvents]);
 
   useCenterRefresh(() => Promise.all([
-    loadMetadata(undefined, true),
-    metadataReady ? loadEvents({ silent: true }) : Promise.resolve(),
+    loadMetadata(undefined, metadataReady),
+    metadataReady && !eventsLoading && !loadingMore ? loadEvents({ silent: true }) : Promise.resolve(),
   ]), ["memory","sources","plugins"]);
 
   const rows = useMemo(
