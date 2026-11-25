@@ -11,6 +11,7 @@ export {
   MemoryGeneralSettingsSection,
   MemoryKnowledgeSettingsSection,
   MemoryReflectionSettingsSection,
+  MemoryRetrievalSettingsSection,
   MemorySkillsSettingsSection,
   MemoryWorkbenchSettingsSection,
 } from './MemorySettingsSections';

@@ -180,7 +180,14 @@ export const ChannelsSection: React.FC<ChannelsSectionProps> = ({
 
   return (
     <div className="space-y-8">
-      <header className="space-y-4">
+      <header className="space-y-3">
+        <button
+          type="button"
+          onClick={() => onSelectContribution(null)}
+          className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          ← {t('settings.channelsConfig.backToOverview')}
+        </button>
         <h3 className="text-sm font-semibold">{plugin.manifest.name}</h3>
         <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
           {contribution.description || contribution.contribution_id}

@@ -27,7 +27,12 @@ interface MemorySettingsSectionProps {
   hasEmbeddingModel: boolean;
 }
 
-interface MemoryGeneralSettingsSectionProps
+type MemoryGeneralSettingsSectionProps = Omit<
+  MemorySettingsSectionProps,
+  'updateMemoryToggle' | 'hasEmbeddingModel'
+>;
+
+interface MemoryRetrievalSettingsSectionProps
   extends Omit<MemorySettingsSectionProps, 'updateMemoryToggle' | 'hasEmbeddingModel'> {
   hasCrossEncoderModel: boolean;
 }
@@ -250,7 +255,6 @@ function VectorMaintenancePanel({ refreshRevision = 0 }: { refreshRevision?: num
 export function MemoryGeneralSettingsSection({
   draftConfig,
   patchDraftConfig,
-  hasCrossEncoderModel,
 }: MemoryGeneralSettingsSectionProps) {
   const { t } = useTranslation('app');
   const [pickingArchivePath, setPickingArchivePath] = useState(false);
@@ -261,22 +265,6 @@ export function MemoryGeneralSettingsSection({
     { value: 'delete', label: t('settings.memory.options.history_behavior.delete') },
     { value: 'archive', label: t('settings.memory.options.history_behavior.archive') },
   ];
-  const rerankerConfig = {
-    ...DEFAULT_SYSTEM_CONFIG.memory.reranker,
-    ...draftConfig.memory.reranker,
-    cross_encoder: {
-      ...DEFAULT_SYSTEM_CONFIG.memory.reranker.cross_encoder,
-      ...draftConfig.memory.reranker?.cross_encoder,
-    },
-  };
-  const queryExpansionConfig = {
-    ...DEFAULT_SYSTEM_CONFIG.memory.query_expansion,
-    ...draftConfig.memory.query_expansion,
-  };
-  const graphSpreadingConfig = {
-    ...DEFAULT_SYSTEM_CONFIG.memory.graph_spreading,
-    ...draftConfig.memory.graph_spreading,
-  };
 
   const handlePickArchivePath = useCallback(async () => {
     setPickingArchivePath(true);
@@ -374,6 +362,51 @@ export function MemoryGeneralSettingsSection({
       </MemoryGroup>
 
       <MemoryGroup>
+        <div className="max-w-md py-3">
+          <NumberField
+            label={t('settings.memory.fields.background_llm_daily_token_budget.label')}
+            value={draftConfig.memory.background_llm_daily_token_budget ?? 0}
+            min={0}
+            step={10000}
+            onChange={(value) => patchDraftConfig((draft) => {
+              draft.memory.background_llm_daily_token_budget = Math.max(0, Math.floor(value));
+            })}
+          />
+          <p className="mt-2 text-xs leading-6 text-muted-foreground">
+            {t('settings.memory.fields.background_llm_daily_token_budget.description')}
+          </p>
+        </div>
+      </MemoryGroup>
+    </MemorySectionShell>
+  );
+}
+
+export function MemoryRetrievalSettingsSection({
+  draftConfig,
+  patchDraftConfig,
+  hasCrossEncoderModel,
+}: MemoryRetrievalSettingsSectionProps) {
+  const { t } = useTranslation('app');
+  const rerankerConfig = {
+    ...DEFAULT_SYSTEM_CONFIG.memory.reranker,
+    ...draftConfig.memory.reranker,
+    cross_encoder: {
+      ...DEFAULT_SYSTEM_CONFIG.memory.reranker.cross_encoder,
+      ...draftConfig.memory.reranker?.cross_encoder,
+    },
+  };
+  const queryExpansionConfig = {
+    ...DEFAULT_SYSTEM_CONFIG.memory.query_expansion,
+    ...draftConfig.memory.query_expansion,
+  };
+  const graphSpreadingConfig = {
+    ...DEFAULT_SYSTEM_CONFIG.memory.graph_spreading,
+    ...draftConfig.memory.graph_spreading,
+  };
+
+  return (
+    <MemorySectionShell className="space-y-0">
+      <MemoryGroup>
         <div className="py-2">
           <MemorySwitchRow
             label={t('settings.memory.fields.query_expansion_enabled.label')}
@@ -428,23 +461,6 @@ export function MemoryGeneralSettingsSection({
               {t('settings.memory.fields.cross_encoder_no_model_hint')}
             </p>
           ) : null}
-        </div>
-      </MemoryGroup>
-
-      <MemoryGroup>
-        <div className="max-w-md py-3">
-          <NumberField
-            label={t('settings.memory.fields.background_llm_daily_token_budget.label')}
-            value={draftConfig.memory.background_llm_daily_token_budget ?? 0}
-            min={0}
-            step={10000}
-            onChange={(value) => patchDraftConfig((draft) => {
-              draft.memory.background_llm_daily_token_budget = Math.max(0, Math.floor(value));
-            })}
-          />
-          <p className="mt-2 text-xs leading-6 text-muted-foreground">
-            {t('settings.memory.fields.background_llm_daily_token_budget.description')}
-          </p>
         </div>
       </MemoryGroup>
     </MemorySectionShell>

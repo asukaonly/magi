@@ -884,9 +884,11 @@ describe('settings page draft saving', () => {
 
     const general = await screen.findByRole('button', { name: 'settings.tabs.preferences' });
     expect(general).toHaveAttribute('aria-expanded', 'true');
-    for (const section of ['appearance', 'desktop', 'connections', 'network', 'diagnostics', 'about']) {
+    for (const section of ['appearance', 'desktop', 'connections', 'network', 'about']) {
       expect(screen.getByRole('button', { name: `settings.tabs.${section}` })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: 'settings.tabs.diagnostics' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('settings-developer-nav-section')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'settings.tabs.appearance' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.tabs.desktop' }));
@@ -906,6 +908,9 @@ describe('settings page draft saving', () => {
     await user.click(screen.getByRole('button', { name: 'settings.tabs.network' }));
     expect(screen.getByRole('button', { name: 'settings.fields.networkProxy' })).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.appearance' }));
+    await user.click(screen.getByRole('switch', { name: 'settings.developerMode.label' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.systemDiagnostics' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.diagnostics' }));
     expect(screen.getByRole('switch', { name: 'settings.diagnostics.fullContentLoggingLabel' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'connections.delivery.title' })).toBeInTheDocument();
@@ -923,7 +928,8 @@ describe('settings page draft saving', () => {
   it('centralizes speech models while retaining voice drafts across model navigation', async () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.speech' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.llm' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.speech' }));
     expect(screen.getByRole('heading', { name: 'settings.tabs.speech' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'settings.audio.title' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'asr.mode' })).not.toBeInTheDocument();
@@ -1008,7 +1014,8 @@ describe('settings page draft saving', () => {
     vi.mocked(configApi.update).mockResolvedValueOnce({ success: false, message: 'Rejected' });
     render(<SettingsPage />);
     pickDirectoryMock.mockResolvedValue('/center/workspace');
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'settings.actions.chooseDirectory' }));
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
     await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1));
@@ -1082,7 +1089,8 @@ describe('settings page draft saving', () => {
     render(<SettingsPage />);
 
     pickDirectoryMock.mockResolvedValue('/center/workspace');
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'settings.actions.chooseDirectory' }));
 
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
@@ -1153,9 +1161,21 @@ describe('settings page draft saving', () => {
 
   it('keeps full conversation diagnostics disabled by default and saves changes', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.diagnostics' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.systemDiagnostics' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.diagnostics' }));
     const diagnosticsSwitch = await screen.findByRole('switch', {
       name: 'settings.diagnostics.fullContentLoggingLabel',
     });
@@ -1179,11 +1199,16 @@ describe('settings page draft saving', () => {
   });
 
   it('restores the saved diagnostic logging preference', async () => {
+    const user = userEvent.setup();
     vi.mocked(configApi.get).mockResolvedValue({
       success: true,
       message: 'OK',
       data: {
         ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
         diagnostics: {
           full_content_logging_enabled: true,
         },
@@ -1192,7 +1217,8 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'settings.tabs.diagnostics' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.systemDiagnostics' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.diagnostics' }));
     const diagnosticsSwitch = await screen.findByRole('switch', {
       name: 'settings.diagnostics.fullContentLoggingLabel',
     });
@@ -1283,7 +1309,7 @@ describe('settings page draft saving', () => {
     await waitFor(() => expect(screen.queryByText('settings.pendingChanges')).not.toBeInTheDocument());
     expect(configApi.update).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'settings.tabs.diagnostics' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.privacy' }));
     await user.click(screen.getByRole('switch', { name: 'settings.diagnostics.fullContentLoggingLabel' }));
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
     await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1));
@@ -1415,7 +1441,8 @@ describe('settings page draft saving', () => {
     pickDirectoryMock.mockResolvedValue('/tmp/magi-workspace');
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     const workspaceInput = await screen.findByLabelText('settings.fields.defaultChatWorkspace');
     const planApprovalSwitch = await screen.findByTestId('plan-approval-switch');
     expect(workspaceInput).toHaveValue('');
@@ -1469,7 +1496,8 @@ describe('settings page draft saving', () => {
     } });
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     const workspaceInput = await screen.findByLabelText('settings.fields.defaultChatWorkspace');
     expect(workspaceInput).toHaveValue('/tmp/magi-workspace');
 
@@ -1500,7 +1528,8 @@ describe('settings page draft saving', () => {
     });
     vi.mocked(configApi.getTemplate).mockRejectedValue(new Error('Worker unavailable'));
     render(<SettingsPage />);
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     await user.click(screen.getByRole('button', { name: 'settings.actions.restoreDefaultDirectory' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'settings.actions.restoreDefaultDirectory' })).toBeEnabled());
     expect(screen.getByLabelText('settings.fields.defaultChatWorkspace')).toHaveValue('/chosen/workspace');
@@ -1524,7 +1553,8 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     const rhythmSwitch = await screen.findByRole('switch', { name: 'settings.fields.conversationRhythm' });
     expect(rhythmSwitch).toHaveAttribute('data-state', 'checked');
 
@@ -1560,7 +1590,8 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await userEvent.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     const rhythmSwitch = await screen.findByRole('switch', { name: 'settings.fields.conversationRhythm' });
     expect(rhythmSwitch).toHaveAttribute('data-state', 'unchecked');
   });
@@ -1569,7 +1600,8 @@ describe('settings page draft saving', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
 
     const mediaGroundingSwitch = await screen.findByRole('switch', { name: 'settings.fields.mediaGrounding' });
     expect(mediaGroundingSwitch).toBeEnabled();
@@ -1609,7 +1641,8 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
 
     const mediaGroundingSwitch = await screen.findByRole('switch', { name: 'settings.fields.mediaGrounding' });
     expect(mediaGroundingSwitch).toBeEnabled();
@@ -1649,27 +1682,30 @@ describe('settings page draft saving', () => {
     render(<SettingsPage />);
 
     const memoryGroupButton = await screen.findByRole('button', { name: 'settings.tabs.memory' });
+    const memoryEngineButton = screen.getByRole('button', { name: 'settings.tabs.memoryEngine' });
 
     expect(memoryGroupButton).toHaveAttribute('aria-expanded', 'false');
+    expect(memoryEngineButton).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'settings.tabs.memoryGeneral' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'settings.tabs.memoryData' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryRetrieval' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'settings.tabs.memoryWorkbench' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryEvents' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryKnowledge' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryReflection' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'settings.tabs.memorySkills' })).not.toBeInTheDocument();
 
     await user.click(memoryGroupButton);
-
     expect(memoryGroupButton).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'settings.tabs.memoryGeneral' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.memoryData' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.statisticsLlm' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'settings.tabs.memoryGeneral' })).toBeInTheDocument();
+
+    await user.click(memoryEngineButton);
+    expect(memoryEngineButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'settings.tabs.memoryRetrieval' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.memoryWorkbench' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.memoryEvents' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.memoryKnowledge' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.memoryReflection' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.memorySkills' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'settings.tabs.memoryGeneral' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryKnowledge' }));
     expect(screen.getByRole('heading', { name: 'settings.tabs.memoryKnowledge' })).toBeInTheDocument();
@@ -1760,7 +1796,7 @@ describe('settings page draft saving', () => {
     } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryWorkbench' }));
 
     const turnThresholdInput = await screen.findByLabelText(
@@ -1813,7 +1849,7 @@ describe('settings page draft saving', () => {
     } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryWorkbench' }));
 
     fireEvent.change(
@@ -1860,6 +1896,7 @@ describe('settings page draft saving', () => {
       screen.queryByRole('button', { name: 'settings.memory.fields.embedding_backend.label' })
     ).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryEngine' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryEvents' }));
     await screen.findByRole('heading', { name: 'settings.tabs.memoryEvents' });
     const l1RetentionInput = await screen.findByLabelText('settings.memory.fields.l1_retention_days.label');
@@ -1952,11 +1989,22 @@ describe('settings page draft saving', () => {
 
   it('disables the cross-encoder toggle when no cross-encoder model is configured', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     // Default config has managed_model_id: null → toggle must be disabled
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
-    await screen.findByRole('heading', { name: 'settings.tabs.memoryGeneral' });
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
+    await screen.findByRole('heading', { name: 'settings.tabs.memoryRetrieval' });
 
     const crossEncoderSwitch = screen.getByRole('switch', { name: 'settings.memory.fields.cross_encoder_enabled.label' });
     expect(crossEncoderSwitch).toBeDisabled();
@@ -1970,6 +2018,10 @@ describe('settings page draft saving', () => {
       message: 'OK',
       data: {
         ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
         memory: {
           ...structuredClone(DEFAULT_SYSTEM_CONFIG.memory),
           reranker: {
@@ -1986,8 +2038,8 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
-    await screen.findByRole('heading', { name: 'settings.tabs.memoryGeneral' });
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
+    await screen.findByRole('heading', { name: 'settings.tabs.memoryRetrieval' });
 
     const crossEncoderSwitch = screen.getByRole('switch', { name: 'settings.memory.fields.cross_encoder_enabled.label' });
     expect(crossEncoderSwitch).not.toBeDisabled();
@@ -2041,12 +2093,23 @@ describe('settings page draft saving', () => {
     expect(screen.queryByLabelText('settings.memory.fields.reranker_top_k.label')).not.toBeInTheDocument();
   });
 
-  it('saves query expansion control from the general memory section', async () => {
+  it('saves query expansion control from retrieval tuning settings', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
-    await screen.findByRole('heading', { name: 'settings.tabs.memoryGeneral' });
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
+    await screen.findByRole('heading', { name: 'settings.tabs.memoryRetrieval' });
 
     const maxExpansionsInput = await screen.findByLabelText('settings.memory.fields.query_expansion_max_expansions.label');
     fireEvent.change(maxExpansionsInput, { target: { value: '3' } });
@@ -2067,12 +2130,23 @@ describe('settings page draft saving', () => {
     );
   });
 
-  it('saves graph spreading recall from the general memory section', async () => {
+  it('saves graph spreading recall from retrieval tuning settings', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
-    await screen.findByRole('heading', { name: 'settings.tabs.memoryGeneral' });
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
+    await screen.findByRole('heading', { name: 'settings.tabs.memoryRetrieval' });
 
     const graphSpreadingSwitch = screen.getByRole('switch', { name: 'settings.memory.fields.graph_spreading_enabled.label' });
     expect(graphSpreadingSwitch).toHaveAttribute('data-state', 'checked');
@@ -2095,10 +2169,21 @@ describe('settings page draft saving', () => {
 
   it('hides query expansion count when query expansion is disabled', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
-    await screen.findByRole('heading', { name: 'settings.tabs.memoryGeneral' });
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
+    await screen.findByRole('heading', { name: 'settings.tabs.memoryRetrieval' });
 
     expect(screen.getByLabelText('settings.memory.fields.query_expansion_max_expansions.label')).toBeInTheDocument();
 
@@ -2122,7 +2207,7 @@ describe('settings page draft saving', () => {
     } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryKnowledge' }));
     await screen.findByRole('heading', { name: 'settings.tabs.memoryKnowledge' });
 
@@ -2157,7 +2242,7 @@ describe('settings page draft saving', () => {
     } as any);
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryEngine' }));
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memoryKnowledge' }));
     await screen.findByRole('heading', { name: 'settings.tabs.memoryKnowledge' });
 
@@ -2556,7 +2641,8 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.channels' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.channels' }));
     const emptyState = await screen.findByTestId('settings-empty-state-channels');
 
     expect(within(emptyState).getByText('settings.channelsConfig.emptyTitle')).toBeInTheDocument();
@@ -3473,7 +3559,7 @@ describe('settings page draft saving', () => {
 
     render(<SettingsPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.tabs.personality' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
 
     expect(await screen.findByText('personality-modern:embedded')).toBeInTheDocument();
     expect(screen.getByTestId('settings-section-content')).not.toHaveClass('max-w-3xl');
@@ -3486,12 +3572,12 @@ describe('settings page draft saving', () => {
     await screen.findByRole('button', { name: 'settings.tabs.preferences' });
     act(() => useChatShellStore.getState().setSettingsNavigationIntent({ section: 'personalitySettings' }));
     const reflection = await screen.findByRole('switch', { name: 'personality.thoughts.enable' });
-    expect(screen.getByRole('button', { name: 'settings.tabs.personality' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'settings.tabs.companion' })).toHaveAttribute('aria-expanded', 'true');
     await user.click(reflection);
     expect(reflection).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'personality.thoughts.usage' }));
     expect(await screen.findByTestId('llm-statistics-section')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'settings.tabs.statistics' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'settings.tabs.memory' })).toHaveAttribute('aria-expanded', 'true');
     await user.click(screen.getByRole('button', { name: 'settings.tabs.personalitySettings' }));
     expect(await screen.findByRole('switch', { name: 'personality.thoughts.enable' })).toBeChecked();
     expect(configApi.update).not.toHaveBeenCalled();
@@ -3506,49 +3592,67 @@ describe('settings page draft saving', () => {
     expect(screen.queryByRole('button', { name: 'settings.tabs.system' })).not.toBeInTheDocument();
   });
 
-  it('shows grouped statistics navigation with dedicated sub-sections', async () => {
+  it('exposes LLM usage under memory and system runtime under developer diagnostics', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    const statisticsGroupButton = await screen.findByRole('button', { name: 'settings.tabs.statistics' });
-
-    expect(statisticsGroupButton).toHaveAttribute('aria-expanded', 'false');
+    const memoryGroupButton = await screen.findByRole('button', { name: 'settings.tabs.memory' });
     expect(screen.queryByRole('button', { name: 'settings.tabs.statisticsLlm' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'settings.tabs.statisticsRuntime' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'settings.tabs.usage' })).not.toBeInTheDocument();
 
-    await user.click(statisticsGroupButton);
-
-    expect(statisticsGroupButton).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'settings.tabs.statisticsLlm' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'settings.tabs.statisticsRuntime' })).toBeInTheDocument();
+    await user.click(memoryGroupButton);
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.statisticsLlm' }));
     expect(screen.getByRole('heading', { name: 'settings.tabs.statisticsLlm' })).toBeInTheDocument();
     expect(screen.getByTestId('llm-statistics-section')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'settings.tabs.statisticsRuntime' }));
-
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.systemDiagnostics' }));
     expect(screen.getByRole('heading', { name: 'settings.tabs.statisticsRuntime' })).toBeInTheDocument();
     expect(screen.getByTestId('runtime-statistics-section')).toBeInTheDocument();
     expect(screen.getByTestId('settings-section-content')).not.toHaveClass('max-w-3xl');
   });
 
-  it('shows grouped tools navigation with dedicated sub-sections', async () => {
+  it('shows grouped developer tools navigation under agentExtensions', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    const toolsGroupButton = await screen.findByRole('button', { name: 'settings.tabs.tools' });
+    const agentGroupButton = await screen.findByRole('button', { name: 'settings.tabs.agentExtensions' });
 
-    expect(toolsGroupButton).toHaveAttribute('aria-expanded', 'false');
+    expect(agentGroupButton).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'settings.tabs.toolsBuiltin' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'settings.tabs.toolsPlugins' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'settings.tabs.toolsSkills' })).not.toBeInTheDocument();
 
-    await user.click(toolsGroupButton);
+    await user.click(agentGroupButton);
 
-    expect(toolsGroupButton).toHaveAttribute('aria-expanded', 'true');
+    expect(agentGroupButton).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'settings.tabs.toolsBuiltin' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.toolsPlugins' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'settings.tabs.toolsSkills' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.mcpServers' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.codeAgent' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.hooks' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'settings.tabs.toolsBuiltin' })).toBeInTheDocument();
     expect(screen.getByText('tools-config')).toBeInTheDocument();
 
@@ -3565,10 +3669,21 @@ describe('settings page draft saving', () => {
 
   it('filters tools by whether they expose configurable fields', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
-    const toolsGroupButton = await screen.findByRole('button', { name: 'settings.tabs.tools' });
-    await user.click(toolsGroupButton);
+    const agentGroupButton = await screen.findByRole('button', { name: 'settings.tabs.agentExtensions' });
+    await user.click(agentGroupButton);
 
     expect(screen.getByText('Weather')).toBeInTheDocument();
     expect(screen.getByText('Web Search')).toBeInTheDocument();
@@ -3597,14 +3712,17 @@ describe('settings page draft saving', () => {
       name: 'settings.developerMode.label',
     });
     expect(developerToggle).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByTestId('settings-developer-nav-section')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryEngine' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'settings.tabs.agentExtensions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'settings.tabs.systemDiagnostics' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'settings.tabs.memory' }));
-    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryWorkbench' })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'settings.tabs.appearance' }));
-    await user.click(screen.getByRole('switch', { name: 'settings.developerMode.label' }));
+    await user.click(developerToggle);
     expect(screen.getByRole('switch', { name: 'settings.developerMode.label' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('button', { name: 'settings.tabs.memoryWorkbench' })).toBeInTheDocument();
+    expect(screen.getByTestId('settings-developer-nav-section')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.memoryEngine' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.agentExtensions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.systemDiagnostics' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
     await waitFor(() =>

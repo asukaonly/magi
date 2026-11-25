@@ -24,13 +24,21 @@ export function useSettingsNavigation(): UseSettingsNavigationReturn {
   );
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     preferences: true,
-    llm: ['llmProviders', 'llmModels', 'asr', 'tts'].includes(activeSection),
-    personality: false,
-    memory: false,
-    plugins: false,
+    llm: ['llmProviders', 'llmModels', 'speech', 'asr', 'tts'].includes(activeSection),
+    companion: ['personalitySelection', 'personalitySettings', 'conversation', 'channels'].includes(activeSection),
+    memory: ['memoryGeneral', 'memoryData', 'statisticsLlm'].includes(activeSection),
+    plugins: ['pluginsInstalled', 'pluginsMarketplace'].includes(activeSection),
     timeline: false,
-    channels: false,
-    tools: false,
+    memoryEngine: [
+      'memoryRetrieval',
+      'memoryWorkbench',
+      'memoryEvents',
+      'memoryKnowledge',
+      'memoryReflection',
+      'memorySkills',
+    ].includes(activeSection),
+    agentExtensions: ['toolsBuiltin', 'toolsPlugins', 'toolsSkills', 'mcpServers', 'codeAgent', 'hooks'].includes(activeSection),
+    systemDiagnostics: ['statisticsRuntime', 'diagnostics'].includes(activeSection),
   });
   const [timelineSelection, setTimelineSelection] = useState<string | null>(
     settingsNavigationIntent?.source || initialSearchParams.get('source')

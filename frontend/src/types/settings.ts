@@ -11,12 +11,14 @@ import type { LucideIcon } from 'lucide-react';
 export type NavLeaf = {
   id: string;
   icon: LucideIcon;
+  developerOnly?: boolean;
   children?: never;
 };
 
 export type NavGroup = {
   id: string;
   icon: LucideIcon;
+  developerOnly?: boolean;
   children: Array<{ id: string }>;
 };
 

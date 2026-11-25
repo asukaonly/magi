@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 import { useSettings } from '@/hooks/useSettings';
-import { NAV_ITEMS, isNavGroup } from '@/constants/settings';
+import { DEVELOPER_SETTINGS_SECTION_IDS, NAV_ITEMS } from '@/constants/settings';
 import type { SettingsPageHandle, SettingsPageProps } from '@/types/settings';
 import {
   LLMStatisticsSection,
@@ -47,17 +47,10 @@ import { getTimelineSourceDisplayName } from '@/utils/timeline-source-copy';
 import { validateLLMCustomProviderReadiness, type LLMValidationIssue } from '@/components/config-forms/llm-form-state';
 import { validateMemoryL0Config } from '@/utils/memory-settings-validation';
 
-const ADVANCED_MEMORY_SECTION_IDS = new Set([
-  'memoryWorkbench',
-  'memoryEvents',
-  'memoryKnowledge',
-  'memoryReflection',
-  'memorySkills',
-]);
-
 const MEMORY_SECTION_IDS = new Set<string>([
   'memoryGeneral',
   'memoryData',
+  'memoryRetrieval',
   'memoryWorkbench',
   'memoryEvents',
   'memoryKnowledge',
@@ -209,20 +202,11 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     : null;
   const settingsValidationMessage = llmValidationMessage || memoryL0ValidationMessage;
   const visibleNavItems = useMemo(
-    () =>
-      NAV_ITEMS.map((item) => {
-        if (item.id !== 'memory' || !isNavGroup(item) || developerMode) {
-          return item;
-        }
-        return {
-          ...item,
-          children: item.children.filter((child) => !ADVANCED_MEMORY_SECTION_IDS.has(child.id)),
-        };
-      }),
-    [developerMode]
+    () => NAV_ITEMS.filter((item) => developerMode || !item.developerOnly),
+    [developerMode],
   );
-  const effectiveActiveSection = !developerMode && ADVANCED_MEMORY_SECTION_IDS.has(activeSection)
-    ? 'memoryGeneral'
+  const effectiveActiveSection = !developerMode && DEVELOPER_SETTINGS_SECTION_IDS.has(activeSection)
+    ? 'appearance'
     : activeSection;
   const navigationSection = isModelSelectionSection(effectiveActiveSection) ? 'llmModels' : effectiveActiveSection;
   const showSettingsFooter = !['personalitySelection', 'memoryData', 'tts'].includes(effectiveActiveSection)
@@ -363,6 +347,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
 
       case 'memoryGeneral':
       case 'memoryData':
+      case 'memoryRetrieval':
       case 'memoryWorkbench':
       case 'memoryEvents':
       case 'memoryKnowledge':

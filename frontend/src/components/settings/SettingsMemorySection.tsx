@@ -5,6 +5,7 @@ import {
   MemoryGeneralSettingsSection,
   MemoryKnowledgeSettingsSection,
   MemoryReflectionSettingsSection,
+  MemoryRetrievalSettingsSection,
   MemorySkillsSettingsSection,
   MemoryWorkbenchSettingsSection,
 } from '@/components/settings';
@@ -13,6 +14,7 @@ import type { MemoryToggleFieldId } from '@/types/settings';
 type SettingsMemorySectionId =
   | 'memoryGeneral'
   | 'memoryData'
+  | 'memoryRetrieval'
   | 'memoryWorkbench'
   | 'memoryEvents'
   | 'memoryKnowledge'
@@ -43,12 +45,20 @@ export function SettingsMemorySection({
         <MemoryGeneralSettingsSection
           draftConfig={draftConfig}
           patchDraftConfig={patchDraftConfig}
-          hasCrossEncoderModel={hasCrossEncoderModel}
         />
       );
 
     case 'memoryData':
       return <MemoryDataSettingsSection />;
+
+    case 'memoryRetrieval':
+      return (
+        <MemoryRetrievalSettingsSection
+          draftConfig={draftConfig}
+          patchDraftConfig={patchDraftConfig}
+          hasCrossEncoderModel={hasCrossEncoderModel}
+        />
+      );
 
     case 'memoryWorkbench':
       return (
