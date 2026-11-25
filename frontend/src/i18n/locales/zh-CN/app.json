@@ -2007,7 +2007,7 @@
     "developerMode": {
       "title": "开发者模式",
       "label": "启用开发者与高级视图",
-      "description": "展开 L0–L4 记忆治理、底层调优、MCP/Hooks、代码代理、后台调度与运行诊断界面。关闭时已有后台配置仍正常运行。"
+      "description": "展开 L0–L4 记忆治理、底层调优、MCP/Hooks、代码代理、后台调度与运行诊断界面。保存后全局生效；关闭时已有后台配置仍正常运行。"
     },
     "actions": {
       "configure": "配置",

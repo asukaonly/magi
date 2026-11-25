@@ -134,7 +134,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     [plugins]
   );
 
-  const developerMode = draftConfig.preferences.developer_mode === true;
+  const developerMode = savedConfig.preferences.developer_mode === true;
   const llmValidationIssues = useMemo(
     () => validateLLMCustomProviderReadiness(draftConfig.llm),
     [draftConfig.llm]

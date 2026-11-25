@@ -2008,7 +2008,7 @@
     "developerMode": {
       "title": "Developer Mode",
       "label": "Enable developer & operator views",
-      "description": "Show L0–L4 memory governance, low-level tuning, MCP/Hooks, code agent, background schedules, and runtime diagnostics. Existing background configurations continue running when turned off."
+      "description": "Show L0–L4 memory governance, low-level tuning, MCP/Hooks, code agent, background schedules, and runtime diagnostics. Applies globally after saving; existing background configurations continue running when turned off."
     },
     "actions": {
       "configure": "Configure",

@@ -80,6 +80,20 @@ vi.mock('../pages/Personality', () => ({
   default: () => <div data-testid="personality-page">personality-page</div>,
 }));
 
+vi.mock('../pages/tasks-pages', () => ({
+  BackgroundTasksPage: () => <div data-testid="background-tasks-page">background-tasks-page</div>,
+  ScheduleConfigPage: () => <div data-testid="schedule-config-page">schedule-config-page</div>,
+  ScheduleActivityPage: () => <div data-testid="schedule-activity-page">schedule-activity-page</div>,
+}));
+
+vi.mock('../pages/tasks-pages/PersonalTasksPage', () => ({
+  PersonalTasksPage: () => <div data-testid="personal-tasks-page">personal-tasks-page</div>,
+}));
+
+vi.mock('../pages/tasks-pages/AttentionWatchesPage', () => ({
+  AttentionWatchesPage: () => <div data-testid="attention-watches-page">attention-watches-page</div>,
+}));
+
 describe('app shell routing', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -147,13 +161,32 @@ describe('app shell routing', () => {
     },
   );
 
-  it('permits expert tools and leaves them when the mode changes', async () => {
+  it.each(['/tasks/background', '/tasks/schedules', '/tasks/schedules/activity'])(
+    'redirects standard mode away from developer task route %s', async (path) => {
+      window.history.replaceState({}, '', path);
+      vi.resetModules();
+      const { default: AppRouter } = await import('@/router');
+      await act(async () => { render(<AppRouter />); });
+      expect(await screen.findByTestId('personal-tasks-page')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/tasks/personal');
+    },
+  );
+
+  it('permits developer tools, retains them across transient same-center refresh errors, and leaves when disabled', async () => {
     getConfigMock.mockResolvedValue({ data: { preferences: { developer_mode: true } } });
     window.history.replaceState({}, '', '/memory/governance');
     vi.resetModules();
     const { default: AppRouter } = await import('@/router');
     await act(async () => { render(<AppRouter />); });
     expect(await screen.findByTestId('memory-governance-page')).toBeInTheDocument();
+
+    // Transient refresh failure on the same center must not unmount or redirect.
+    getConfigMock.mockRejectedValueOnce(new Error('temporary glitch'));
+    await act(async () => { dispatchAppEvent.settingsSaved(); });
+    expect(screen.getByTestId('memory-governance-page')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/memory/governance');
+
+    // Explicit disable on save redirects back to overview.
     getConfigMock.mockResolvedValue({ data: { preferences: { developer_mode: false } } });
     act(() => { dispatchAppEvent.settingsSaved(); });
     expect(await screen.findByTestId('memory-overview-page')).toBeInTheDocument();

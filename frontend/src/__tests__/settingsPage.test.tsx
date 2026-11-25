@@ -862,7 +862,8 @@ describe('settings page draft saving', () => {
 
     await user.click(screen.getByRole('button', { name: 'settings.tabs.appearance' }));
     await user.click(screen.getByRole('switch', { name: 'settings.developerMode.label' }));
-    await user.click(screen.getByRole('button', { name: 'settings.tabs.systemDiagnostics' }));
+    await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.systemDiagnostics' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.diagnostics' }));
     expect(screen.getByRole('switch', { name: 'settings.diagnostics.fullContentLoggingLabel' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'connections.delivery.title' })).toBeInTheDocument();
@@ -2472,10 +2473,8 @@ describe('settings page draft saving', () => {
 
     await user.click(developerToggle);
     expect(screen.getByRole('switch', { name: 'settings.developerMode.label' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('settings-developer-nav-section')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'settings.tabs.memoryEngine' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'settings.tabs.agentExtensions' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'settings.tabs.systemDiagnostics' })).toBeInTheDocument();
+    // Developer navigation waits until changes are saved so Settings stays aligned with Sidebar and routes.
+    expect(screen.queryByTestId('settings-developer-nav-section')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
     await waitFor(() =>
@@ -2487,6 +2486,10 @@ describe('settings page draft saving', () => {
         })
       )
     );
+    expect(await screen.findByTestId('settings-developer-nav-section')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.memoryEngine' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.agentExtensions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'settings.tabs.systemDiagnostics' })).toBeInTheDocument();
   });
 
 });

@@ -93,10 +93,16 @@ const LoadingFallbackInner = () => {
   );
 };
 
-const DeveloperMemoryGuard = ({ children }: { children: React.ReactElement }) => {
+const DeveloperModeGuard = ({
+  children,
+  fallbackTo = '/memory/overview',
+}: {
+  children: React.ReactElement;
+  fallbackTo?: string;
+}) => {
   const developerMode = useDeveloperMode();
   if (developerMode === null) return <LoadingFallback />;
-  return developerMode ? children : <Navigate to="/memory/overview" replace />;
+  return developerMode ? children : <Navigate to={fallbackTo} replace />;
 };
 
 type OnboardingStatusState = 'loading' | 'complete' | 'incomplete' | 'error';
@@ -327,7 +333,7 @@ const router = createBrowserRouter([
             path: 'governance',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <DeveloperMemoryGuard><MemoryGovernancePage /></DeveloperMemoryGuard>
+                <DeveloperModeGuard fallbackTo="/memory/overview"><MemoryGovernancePage /></DeveloperModeGuard>
               </React.Suspense>
             ),
           },
@@ -335,7 +341,7 @@ const router = createBrowserRouter([
             path: 'events',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <DeveloperMemoryGuard><MemoryEventsPage /></DeveloperMemoryGuard>
+                <DeveloperModeGuard fallbackTo="/memory/overview"><MemoryEventsPage /></DeveloperModeGuard>
               </React.Suspense>
             ),
           },
@@ -343,7 +349,7 @@ const router = createBrowserRouter([
             path: 'knowledge',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <DeveloperMemoryGuard><MemoryKnowledgePage /></DeveloperMemoryGuard>
+                <DeveloperModeGuard fallbackTo="/memory/overview"><MemoryKnowledgePage /></DeveloperModeGuard>
               </React.Suspense>
             ),
           },
@@ -351,7 +357,7 @@ const router = createBrowserRouter([
             path: 'skills',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <DeveloperMemoryGuard><MemorySkillsPage /></DeveloperMemoryGuard>
+                <DeveloperModeGuard fallbackTo="/memory/overview"><MemorySkillsPage /></DeveloperModeGuard>
               </React.Suspense>
             ),
           },
@@ -375,7 +381,7 @@ const router = createBrowserRouter([
             path: 'background',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <BackgroundTasksPage />
+                <DeveloperModeGuard fallbackTo="/tasks/personal"><BackgroundTasksPage /></DeveloperModeGuard>
               </React.Suspense>
             ),
           },
@@ -386,7 +392,7 @@ const router = createBrowserRouter([
                 index: true,
                 element: (
                   <React.Suspense fallback={<LoadingFallback />}>
-                    <ScheduleConfigPage />
+                    <DeveloperModeGuard fallbackTo="/tasks/personal"><ScheduleConfigPage /></DeveloperModeGuard>
                   </React.Suspense>
                 ),
               },
@@ -394,7 +400,7 @@ const router = createBrowserRouter([
                 path: 'activity',
                 element: (
                   <React.Suspense fallback={<LoadingFallback />}>
-                    <ScheduleActivityPage />
+                    <DeveloperModeGuard fallbackTo="/tasks/personal"><ScheduleActivityPage /></DeveloperModeGuard>
                   </React.Suspense>
                 ),
               },
