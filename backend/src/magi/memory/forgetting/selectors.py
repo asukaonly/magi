@@ -74,29 +74,9 @@ class ForgetSelectorResolver:
                 limit=page_size,
             )
         elif selector.kind == "source_records":
-            source_name = str(payload["source_name"])
-            connection_id = (
-                str(payload["connection_id"]).strip()
-                if payload.get("connection_id")
-                else None
+            event_ids = await self.list_source_event_ids(
+                selector, after_event_id=after_event_id, limit=page_size, active_only=False,
             )
-            l1_ids = (
-                await self._l1.list_raw_event_ids_by_source(
-                    source_name=source_name,
-                    connection_id=connection_id,
-                    after_event_id=after_event_id,
-                    limit=page_size,
-                )
-                if self._l1 is not None
-                else []
-            )
-            archived_ids = await self._list_archived_source_event_ids(
-                source_name=source_name,
-                connection_id=connection_id,
-                after_event_id=after_event_id,
-                limit=page_size,
-            )
-            event_ids = sorted(set(l1_ids).union(archived_ids))[:page_size]
         elif selector.kind == "chat_session":
             if self._l1 is None:
                 return []
@@ -283,6 +263,20 @@ class ForgetSelectorResolver:
         if selector.kind == "source_records":
             return True, False, True
         return True, True, True
+
+    async def list_source_event_ids(
+        self, selector: ForgetSelector, *, after_event_id: str, limit: int, active_only: bool,
+    ) -> list[str]:
+        source_name = str(selector.payload["source_name"])
+        connection_id = selector.payload.get("connection_id")
+        live_ids = await self._l1.list_source_event_ids(
+            source_name=source_name, connection_id=connection_id, after_event_id=after_event_id,
+            limit=limit, active_only=active_only,
+        ) if self._l1 is not None else []
+        archived_ids = await self._list_archived_source_event_ids(
+            source_name=source_name, connection_id=connection_id, after_event_id=after_event_id, limit=limit,
+        )
+        return sorted(set(live_ids).union(archived_ids))[:limit]
 
     async def _list_archived_source_event_ids(
         self,

@@ -243,6 +243,8 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
                 "/api/memory/forget/source",
                 json={"source_name": "chrome_history", "connection_id": "conn-chrome"},
             )
+            remaining = await client.post(f"{path}/preview", json={"source_name": "chrome_history", "connection_id": "conn-chrome"})
+            assert remaining.json()["record_count"] == 0
         assert resp.status_code == 200
         body = resp.json()
         assert body["source_name"] == "chrome_history"

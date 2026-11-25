@@ -464,7 +464,7 @@ class UnifiedSourceEventForgettingMixin:
     async def count_source_memory(self, *, source_name: str, connection_id: str | None) -> int:
         selector = ForgetSelector.source_records(source_name=source_name, connection_id=connection_id)
         async with self._clear_barrier.operation():
-            return await self._durable_forget_runner.count_selected_events(selector)
+            return await self._durable_forget_runner.count_source_records(selector)
 
     async def forget_source_memory(
         self,

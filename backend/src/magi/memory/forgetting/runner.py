@@ -229,15 +229,17 @@ class DurableForgetRunner:
         """Record that the chat-owned surface mutation completed."""
         return await self._repository.mark_surface_finalized(operation_id)
 
-    async def count_selected_events(self, selector: ForgetSelector) -> int:
+    async def count_source_records(self, selector: ForgetSelector) -> int:
         cursor = ""
         count = 0
         while True:
-            page = await self._selectors.list_event_page(selector, after_event_id=cursor, limit=_SELECTION_BATCH_SIZE)
+            page = await self._selectors.list_source_event_ids(
+                selector, after_event_id=cursor, limit=_SELECTION_BATCH_SIZE, active_only=True,
+            )
             count += len(page)
             if len(page) < _SELECTION_BATCH_SIZE:
                 return count
-            cursor = page[-1].event_id
+            cursor = page[-1]
 
     async def episode_exists(self, episode_id: str) -> bool:
         return await self._selectors.episode_exists(episode_id)

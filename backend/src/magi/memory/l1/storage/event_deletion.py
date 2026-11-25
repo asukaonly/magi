@@ -188,24 +188,26 @@ class SqliteEventDeletion:
             limit=limit,
         )
 
-    async def list_raw_event_ids_by_source(
+    async def list_source_event_ids(
         self,
         *,
         source_name: str,
         connection_id: str | None = None,
+        active_only: bool,
         after_event_id: str = "",
         limit: int = 500,
     ) -> list[str]:
-        """Return raw rows belonging to one source (and optional connection), including hidden rows."""
+        """Page through source records, optionally including previously deleted events."""
         normalized_source = str(source_name or "").strip()
         if not normalized_source:
             raise ValueError("source_name must not be empty")
         normalized_connection = str(connection_id or "").strip() or None
+        visibility = "AND deleted_at IS NULL" if active_only else ""
         if normalized_connection is not None:
             selector_sql = f"""
                 SELECT event_id
                 FROM {FACT_EVENTS_TABLE}
-                WHERE source = ?
+                WHERE source = ? {visibility}
                   AND json_extract(
                       CASE WHEN json_valid(metadata_json) THEN metadata_json ELSE '{{}}' END,
                       '$.source_connection_id'
@@ -219,7 +221,7 @@ class SqliteEventDeletion:
             selector_sql = f"""
                 SELECT event_id
                 FROM {FACT_EVENTS_TABLE}
-                WHERE source = ?
+                WHERE source = ? {visibility}
                   AND event_id > ?
                 ORDER BY event_id
                 LIMIT ?
