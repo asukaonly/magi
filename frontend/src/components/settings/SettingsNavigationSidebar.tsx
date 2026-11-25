@@ -2,12 +2,10 @@ import { type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-import type { PluginContribution, PluginPackageState } from '@/api/modules/plugins';
-import type { SourceStatusItem } from '@/api/modules/sources';
+import type { PluginContribution } from '@/api/modules/plugins';
 import { isNavGroup } from '@/constants/settings';
 import { cn } from '@/lib/utils';
 import type { NavItem } from '@/types/settings';
-import { buildTimelineCapabilities } from '@/utils/timeline-capabilities';
 
 interface SettingsNavigationSidebarProps {
   visibleNavItems: NavItem[];
@@ -15,10 +13,6 @@ interface SettingsNavigationSidebarProps {
   getGroupExpanded: (groupId: string) => boolean;
   setGroupExpanded: (groupId: string, expanded: boolean) => void;
   handleNavItemClick: (itemId: string, isGroup: boolean, firstChildId?: string) => void;
-  sortedTimelineStatuses: SourceStatusItem[];
-  plugins: PluginPackageState[];
-  timelineSelection: string | null;
-  setTimelineSelection: Dispatch<SetStateAction<string | null>>;
   channelContributions: Array<{ contribution: PluginContribution }>;
   channelsSelection: string | null;
   setChannelsSelection: Dispatch<SetStateAction<string | null>>;
@@ -30,16 +24,11 @@ export function SettingsNavigationSidebar({
   getGroupExpanded,
   setGroupExpanded,
   handleNavItemClick,
-  sortedTimelineStatuses,
-  plugins,
-  timelineSelection,
-  setTimelineSelection,
   channelContributions,
   channelsSelection,
   setChannelsSelection,
 }: SettingsNavigationSidebarProps) {
-  const { t, i18n } = useTranslation('app');
-  const timelineCapabilities = buildTimelineCapabilities(t, sortedTimelineStatuses, plugins, i18n.language);
+  const { t } = useTranslation('app');
 
   const isNavGroupActive = (item: NavItem) => {
     if (!isNavGroup(item)) {
@@ -54,7 +43,7 @@ export function SettingsNavigationSidebar({
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
     const isActive = isNavGroupActive(item);
-    const isExpandable = isNavGroup(item) || item.id === 'timeline';
+    const isExpandable = isNavGroup(item);
     const isExpanded = isExpandable ? getGroupExpanded(item.id) : false;
     const ParentChevron = isExpandable && isExpanded ? ChevronDown : ChevronRight;
     return (
@@ -63,7 +52,7 @@ export function SettingsNavigationSidebar({
           type="button"
           onClick={() => {
             if (isExpandable) {
-              handleNavItemClick(item.id, true, isNavGroup(item) ? item.children[0]?.id : item.id);
+              handleNavItemClick(item.id, true, item.children[0]?.id);
             } else {
               handleNavItemClick(item.id, false);
             }
@@ -164,55 +153,6 @@ export function SettingsNavigationSidebar({
                     </div>
                   ) : null}
                 </div>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {item.id === 'timeline' && isActive && isExpanded ? (
-          <div className="ml-8 space-y-1 py-1">
-            <button
-              type="button"
-              onClick={() => setTimelineSelection(null)}
-              data-testid="timeline-nav-overview"
-              aria-current={timelineSelection === null ? 'page' : undefined}
-              className={cn(
-                'flex w-full items-center rounded-md px-3 py-1.5 text-[13px] leading-5',
-                'transition-colors duration-200 ease-out',
-                'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/35',
-                timelineSelection === null
-                  ? 'bg-[hsl(var(--settings-shell-elevated)/0.72)] text-foreground font-semibold'
-                  : 'text-[hsl(var(--settings-nav-foreground))] hover:bg-[hsl(var(--settings-shell-elevated)/0.48)] hover:text-foreground'
-              )}
-            >
-              {t('settings.timeline.nav.overview')}
-            </button>
-
-            {timelineCapabilities.map((capability) => {
-              const isSelected = timelineSelection === capability.id
-                || capability.pendingPlugins.some((plugin) => timelineSelection === `plugin:${plugin.manifest.plugin_id}`)
-                || capability.sources.some((source) => timelineSelection === `plugin:${source.plugin_id}`);
-              return (
-                <button
-                  key={capability.id}
-                  type="button"
-                  onClick={() => setTimelineSelection(capability.id)}
-                  data-testid={`timeline-nav-source-${capability.id}`}
-                  aria-current={isSelected ? 'page' : undefined}
-                  className={cn(
-                    'flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-[13px] leading-5',
-                    'transition-colors duration-200 ease-out',
-                    'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/35',
-                    isSelected
-                      ? 'bg-[hsl(var(--settings-shell-elevated)/0.72)] text-foreground font-semibold'
-                      : 'text-[hsl(var(--settings-nav-foreground))] hover:bg-[hsl(var(--settings-shell-elevated)/0.48)] hover:text-foreground'
-                  )}
-                >
-                  <span className="truncate">{capability.displayName}</span>
-                  {capability.attentionCount > 0 ? (
-                    <span className="ml-auto h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true" />
-                  ) : null}
-                </button>
               );
             })}
           </div>

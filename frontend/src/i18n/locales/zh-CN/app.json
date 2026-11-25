@@ -3663,6 +3663,27 @@
       "partialError": "部分内容读取失败，已显示可用内容；已有内容可能不是最新。"
     },
     "sourcesPage": {
+      "addSheet": {
+        "title": "添加数据来源",
+        "description": "选择一个生活或工作数据来源，原地完成安装、授权并开始首次同步。",
+        "loading": "正在加载可接入的数据来源…",
+        "loadFailed": "无法加载可接入的数据来源。",
+        "empty": "当前没有更多可添加的数据来源。",
+        "installedOnlyHint": "当前仅展示本机已安装的数据来源插件；如需更多来源，请检查网络连接后重试。",
+        "connectedBadge": "已连接",
+        "installedBadge": "已安装",
+        "connect": "连接",
+        "addAnother": "添加连接",
+        "installAndConnect": "安装并连接",
+        "marketplaceHint": "想安装 Telegram 等接入渠道或工具插件？",
+        "browseAllPlugins": "浏览全部插件"
+      },
+      "configSheet": {
+        "title": "配置 {{source}}",
+        "description": "在此调整该数据来源的连接、同步方式与采集范围，无需跳转设置弹窗。",
+        "saved": "来源配置已保存。",
+        "saveFailed": "保存来源配置失败。"
+      },
       "chooseConnection": "请选择连接，再同步或调整这个来源。",
       "connectionScope": "记录与数量包含此来源的所有连接；操作仅作用于所选连接。",
       "title": "来源",

@@ -728,7 +728,7 @@ describe('MemorySourcesPage', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('opens the plugin marketplace from a populated source ledger', async () => {
+  it('opens the in-page AddSourceSheet from a populated source ledger and links to full plugin marketplace', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/memory/sources']}>
@@ -743,6 +743,11 @@ describe('MemorySourcesPage', () => {
     expect(screen.queryByTestId('memory-sources-empty')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '添加来源' }));
+    const addSheet = await screen.findByTestId('memory-sources-add-sheet');
+    expect(addSheet).toBeInTheDocument();
+    expect(useChatShellStore.getState().activePanel).not.toBe('settings');
+
+    await user.click(within(addSheet).getByRole('button', { name: 'memory.sourcesPage.addSheet.browseAllPlugins' }));
     expect(useChatShellStore.getState()).toMatchObject({
       activePanel: 'settings',
       settingsNavigationIntent: {
@@ -859,13 +864,8 @@ describe('MemorySourcesPage', () => {
     expect(screen.queryByRole('heading', { name: '连接第一个来源' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '浏览来源' }));
-    expect(useChatShellStore.getState()).toMatchObject({
-      activePanel: 'settings',
-      settingsNavigationIntent: {
-        section: 'pluginsMarketplace',
-        origin: 'memory_sources',
-      },
-    });
+    expect(await screen.findByTestId('memory-sources-add-sheet')).toBeInTheDocument();
+    expect(useChatShellStore.getState().activePanel).not.toBe('settings');
   });
 
   it('keeps the pulse visible when work is still waiting despite no source activity', async () => {
@@ -1021,11 +1021,10 @@ describe('MemorySourcesPage', () => {
     await user.click(screen.getByRole('button', { name: '更多操作' }));
     await user.click(screen.getByRole('menuitem', { name: '打开设置' }));
 
-    expect(useChatShellStore.getState().activePanel).toBe('settings');
-    expect(useChatShellStore.getState().settingsNavigationIntent).toEqual({
-      section: 'timeline',
-      source: 'chrome_history',
-    });
+    expect(await screen.findByTestId('memory-source-config-sheet')).toBeInTheDocument();
+    expect(useChatShellStore.getState().activePanel).not.toBe('settings');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('memory-source-config-sheet')).not.toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: '更多操作' }));
     await user.click(screen.getByRole('menuitem', { name: '暂停' }));
@@ -1056,13 +1055,8 @@ describe('MemorySourcesPage', () => {
 
     await user.click(screen.getByRole('button', { name: '配置来源' }));
 
-    expect(useChatShellStore.getState()).toMatchObject({
-      activePanel: 'settings',
-      settingsNavigationIntent: {
-        section: 'timeline',
-        source: 'photo_library',
-      },
-    });
+    expect(await screen.findByTestId('memory-source-config-sheet')).toBeInTheDocument();
+    expect(useChatShellStore.getState().activePanel).not.toBe('settings');
     expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
   });
 

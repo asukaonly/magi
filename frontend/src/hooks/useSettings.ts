@@ -95,8 +95,6 @@ export interface UseSettingsReturn {
   // Timeline
   timelineStatuses: SourceStatusItem[];
   timelineStatusesLoading: boolean;
-  timelineSelection: string | null;
-  setTimelineSelection: React.Dispatch<React.SetStateAction<string | null>>;
   fetchTimelineStatuses: () => Promise<void>;
 
   // Contribution sub-nav selections
@@ -167,8 +165,6 @@ export function useSettings(): UseSettingsReturn {
     setGroupExpanded,
     handleNavItemClick,
     usesInnerPaneScroll,
-    timelineSelection,
-    setTimelineSelection,
     channelsSelection,
     setChannelsSelection,
   } = useSettingsNavigation();
@@ -246,17 +242,6 @@ export function useSettings(): UseSettingsReturn {
   useEffect(() => {
     void Promise.all(initialLoaders.map(load => load()));
   }, [initialLoaders]);
-
-  // Timeline polling when section is active
-  useEffect(() => {
-    if (activeSection !== 'timeline') {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      void fetchTimelineStatuses();
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [activeSection, fetchTimelineStatuses]);
 
   // ========================================
   // Dirty Tracking
@@ -370,8 +355,6 @@ export function useSettings(): UseSettingsReturn {
     // Timeline
     timelineStatuses,
     timelineStatusesLoading,
-    timelineSelection,
-    setTimelineSelection,
     fetchTimelineStatuses,
 
     // Contribution sub-nav selections

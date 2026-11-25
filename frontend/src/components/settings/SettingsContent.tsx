@@ -33,17 +33,12 @@ import { SettingsConnectionsSection } from '@/components/settings/SettingsConnec
 import { SettingsToolsSection } from '@/components/settings/SettingsToolsSection';
 import { MCPServersSection } from '@/components/settings/MCPServersSection';
 import { CodeAgentSection } from '@/components/settings/CodeAgentSection';
-import TimelineSourcesSection from '@/components/settings/TimelineSourcesSection';
 import PersonalityModern from '@/components/personality/PersonalityModern';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
-import {
-  buildTimelineAvailableEntries,
-  getTimelineCapabilityId,
-} from '@/utils/timeline-capabilities';
-import { getTimelineSourceDisplayName } from '@/utils/timeline-source-copy';
+import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
 import { validateLLMCustomProviderReadiness, type LLMValidationIssue } from '@/components/config-forms/llm-form-state';
 import { validateMemoryL0Config } from '@/utils/memory-settings-validation';
 
@@ -79,7 +74,7 @@ const PREFERENCE_SECTION_IDS = new Set<string>([
 ]);
 
 export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({ onRequestClose, onNavigateToPath }, ref) => {
-  const { t, i18n } = useTranslation('app');
+  const { t } = useTranslation('app');
 
   const {
     connectionSettings,
@@ -106,9 +101,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     updateMemoryToggle,
     plugins,
     pluginsLoading,
-    pluginsError, timelineStatusesError, pluginRegistryError,
-    pluginRegistryEntries,
-    pluginRegistryFingerprint,
+    pluginsError,
     pluginProcessingIds,
     handlePluginAction,
     loadPlugins,
@@ -120,10 +113,6 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     handleToolDraftChange,
     handleToolEnabledChange,
     timelineStatuses,
-    timelineStatusesLoading,
-    timelineSelection,
-    setTimelineSelection,
-    fetchTimelineStatuses,
     channelsSelection,
     setChannelsSelection,
     dirty,
@@ -134,32 +123,6 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     cancelEmbeddingPreflight,
     getHandle,
   } = useSettings();
-
-  const sortedTimelineStatuses = useMemo(() => {
-    const collator = new Intl.Collator(undefined, {
-      numeric: true,
-      sensitivity: 'base',
-    });
-
-    return [...timelineStatuses].sort((left, right) =>
-      collator.compare(getTimelineSourceDisplayName(t, left), getTimelineSourceDisplayName(t, right))
-    );
-  }, [t, timelineStatuses]);
-
-  const timelineAvailableEntries = useMemo(() => {
-    const installedPluginIds = new Set(plugins.map((plugin) => plugin.manifest.plugin_id));
-    for (const source of timelineStatuses) {
-      installedPluginIds.add(source.plugin_id);
-    }
-    return buildTimelineAvailableEntries(
-      pluginRegistryEntries,
-      installedPluginIds,
-      i18n?.language ?? 'zh-CN',
-      pluginRegistryFingerprint,
-    ).filter((entry) =>
-      timelineStatuses.some((source) => getTimelineCapabilityId(source) === entry.capabilityId)
-    );
-  }, [i18n?.language, pluginRegistryEntries, pluginRegistryFingerprint, plugins, timelineStatuses]);
 
   const channelContributions = useMemo(() =>
     plugins.flatMap((plugin) =>
@@ -247,9 +210,9 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     const hasEmbeddingModel = !!(embeddingSelection?.provider_id && embeddingSelection?.model);
     const hasCrossEncoderModel = !!(draftConfig.memory.reranker?.cross_encoder?.managed_model_id);
 
-    const sectionError = effectiveActiveSection === 'timeline'
-      ? timelineStatusesError || pluginsError
-      : ['pluginsInstalled', 'channels'].includes(effectiveActiveSection) ? pluginsError : null;
+    const sectionError = ['pluginsInstalled', 'channels'].includes(effectiveActiveSection)
+      ? pluginsError
+      : null;
     if (sectionError) {
       return <div role="alert" className="space-y-3 p-4">
         <p className="text-sm text-destructive">{sectionError}</p>
@@ -382,24 +345,6 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
           />
         );
 
-      case 'timeline':
-        return (
-          <>
-          {pluginRegistryError ? <div role="alert" className="mb-3 flex items-center gap-3 text-sm text-destructive"><span>{pluginRegistryError}</span><Button variant="outline" onClick={() => { void loadPluginsAndSources(); }}>{t('settings.actions.retry')}</Button></div> : null}
-          <TimelineSourcesSection
-            installedPlugins={plugins}
-            statuses={sortedTimelineStatuses}
-            availableEntries={timelineAvailableEntries}
-            loadingStatus={timelineStatusesLoading || pluginsLoading}
-            selectedSourceName={timelineSelection}
-            onSelectSource={setTimelineSelection}
-            onRefreshSources={fetchTimelineStatuses}
-            onPluginInstalled={loadPluginsAndSources}
-            onBrowseMarketplace={browsePluginMarketplace}
-          />
-          </>
-        );
-
       case 'mcpServers':
         return <MCPServersSection />;
 
@@ -448,9 +393,20 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
             loadPluginsAndSources={loadPluginsAndSources}
             onBrowseMarketplace={browsePluginMarketplace}
             onConfigureSource={(pluginId) => {
-              handleNavItemClick('timeline', false);
-              setGroupExpanded('timeline', true);
-              setTimelineSelection(`plugin:${pluginId}`);
+              const matchedSource = timelineStatuses.find((source) => source.plugin_id === pluginId);
+              if (matchedSource && onNavigateToPath) {
+                onNavigateToPath(`/memory/sources/${encodeURIComponent(matchedSource.source_name)}?configure=1`);
+                return;
+              }
+              if (onNavigateToPath) {
+                onNavigateToPath('/memory/sources');
+              } else {
+                void onRequestClose?.();
+              }
+              usePluginInstallPanelStore.getState().openPanel(pluginId, {
+                install: false,
+                context: 'source_marketplace',
+              });
             }}
           />
         );
@@ -484,10 +440,6 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
           getGroupExpanded={getGroupExpanded}
           setGroupExpanded={setGroupExpanded}
           handleNavItemClick={handleNavItemClick}
-          sortedTimelineStatuses={sortedTimelineStatuses}
-          plugins={plugins}
-          timelineSelection={timelineSelection}
-          setTimelineSelection={setTimelineSelection}
           channelContributions={channelContributions}
           channelsSelection={channelsSelection}
           setChannelsSelection={setChannelsSelection}

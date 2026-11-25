@@ -10,8 +10,6 @@ interface UseSettingsNavigationReturn {
   setGroupExpanded: (groupId: string, expanded: boolean) => void;
   handleNavItemClick: (itemId: string, isGroup: boolean, firstChildId?: string) => void;
   usesInnerPaneScroll: boolean;
-  timelineSelection: string | null;
-  setTimelineSelection: Dispatch<SetStateAction<string | null>>;
   channelsSelection: string | null;
   setChannelsSelection: Dispatch<SetStateAction<string | null>>;
 }
@@ -28,7 +26,6 @@ export function useSettingsNavigation(): UseSettingsNavigationReturn {
     companion: ['personalitySelection', 'personalitySettings', 'conversation', 'channels'].includes(activeSection),
     memory: ['memoryGeneral', 'memoryData', 'statisticsLlm'].includes(activeSection),
     plugins: ['pluginsInstalled', 'pluginsMarketplace'].includes(activeSection),
-    timeline: false,
     memoryEngine: [
       'memoryRetrieval',
       'memoryWorkbench',
@@ -40,20 +37,16 @@ export function useSettingsNavigation(): UseSettingsNavigationReturn {
     agentExtensions: ['toolsBuiltin', 'toolsPlugins', 'toolsSkills', 'mcpServers', 'codeAgent', 'hooks'].includes(activeSection),
     systemDiagnostics: ['statisticsRuntime', 'diagnostics'].includes(activeSection),
   });
-  const [timelineSelection, setTimelineSelection] = useState<string | null>(
-    settingsNavigationIntent?.source || initialSearchParams.get('source')
-  );
   const [channelsSelection, setChannelsSelection] = useState<string | null>(null);
 
   useEffect(() => {
     if (!settingsNavigationIntent) return;
-    const { section, source } = settingsNavigationIntent;
+    const { section } = settingsNavigationIntent;
     if (section) {
       setActiveSection(section);
       const group = NAV_ITEMS.find((item) => isNavGroup(item) && item.children.some((child) => child.id === section));
       if (group) setExpandedGroups((previous) => ({ ...previous, [group.id]: true }));
     }
-    setTimelineSelection(source ?? null);
   }, [settingsNavigationIntent]);
 
   const usesInnerPaneScroll = useMemo(
@@ -83,9 +76,6 @@ export function useSettingsNavigation(): UseSettingsNavigationReturn {
         return;
       }
       setActiveSection(itemId);
-      if (itemId === 'timeline') {
-        setTimelineSelection(null);
-      }
       if (itemId === 'channels') {
         setChannelsSelection(null);
       }
@@ -101,8 +91,6 @@ export function useSettingsNavigation(): UseSettingsNavigationReturn {
     setGroupExpanded,
     handleNavItemClick,
     usesInnerPaneScroll,
-    timelineSelection,
-    setTimelineSelection,
     channelsSelection,
     setChannelsSelection,
   };

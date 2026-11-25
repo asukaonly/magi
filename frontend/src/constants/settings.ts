@@ -9,7 +9,6 @@ import {
   Database,
   HeartHandshake,
   PlugZap,
-  ScrollText,
   Settings2,
   ShieldCheck,
   Wrench,
@@ -77,7 +76,6 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'pluginsMarketplace' },
     ],
   },
-  { id: 'timeline', icon: ScrollText },
   {
     id: 'memoryEngine',
     icon: Cpu,

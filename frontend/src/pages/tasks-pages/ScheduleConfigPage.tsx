@@ -1,4 +1,5 @@
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { asEventHandler } from '@/utils/as-event-handler';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -26,6 +27,7 @@ const EMPTY_COUNTS: Record<CategoryFilter, number> = {
 
 export const ScheduleConfigPage: React.FC = () => {
   const { t } = useTranslation('app');
+  const navigate = useAppNavigate();
   const setActivePanel = useChatShellStore((s) => s.setActivePanel);
   const setSettingsNavigationIntent = useChatShellStore((s) => s.setSettingsNavigationIntent);
 
@@ -131,8 +133,8 @@ export const ScheduleConfigPage: React.FC = () => {
   const handleOpenSettings = (s: ScheduleDTO) => {
     const sourceName = s.settings_link?.source_name;
     if (s.settings_link?.section === 'timeline' && sourceName) {
-      setSettingsNavigationIntent({ section: 'timeline', source: sourceName });
-      setActivePanel('settings');
+      setActivePanel('memory');
+      navigate(`/memory/sources/${encodeURIComponent(sourceName)}?configure=1`);
       return;
     }
     setSettingsNavigationIntent(null);

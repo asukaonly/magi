@@ -51,6 +51,8 @@ import {
   SourceBackfillDialog,
   type SourceBackfillSelection,
 } from '@/components/sources/SourceBackfillDialog';
+import { AddSourceSheet } from '@/components/sources/AddSourceSheet';
+import { SourceConfigSheet } from '@/components/sources/SourceConfigSheet';
 import {
   memoryApi,
   type L1Event,
@@ -1067,6 +1069,7 @@ export const MemorySourcesPage = () => {
   const [historyImportsAvailability, setHistoryImportsAvailability] =
     useState<HistoryImportsAvailability>('loading');
   const [sourceRefreshVersion, setSourceRefreshVersion] = useState(0);
+  const [addSourceOpen, setAddSourceOpen] = useState(false);
   const notifiedBackfillJobsRef = useRef(new Set<string>());
 
   const beginRead = useRequestOwner();
@@ -1192,6 +1195,15 @@ export const MemorySourcesPage = () => {
     setActivePanel('settings');
   };
 
+  const openAddSourceSheet = () => {
+    setAddSourceOpen(true);
+  };
+
+  const connectedPluginIds = useMemo(
+    () => Array.from(new Set((sourceStatus?.sources ?? []).map((source) => source.plugin_id).filter(Boolean))),
+    [sourceStatus],
+  );
+
   const hasReadError = Object.values(readErrors).some(Boolean);
   const todayEventsKnown = todayEventSnapshot !== null && todayEventSnapshot.date === todaySummary?.date;
   const todayEvents = todayEventsKnown ? todayEventSnapshot.items : [];
@@ -1222,12 +1234,12 @@ export const MemorySourcesPage = () => {
             {canConfirmEmpty && historyImportsAvailability === 'empty' ? (
               <SourceEmptyState
                 onSourceConnected={() => setSourceRefreshVersion((version) => version + 1)}
-                onBrowseSources={openSourceMarketplace}
+                onBrowseSources={openAddSourceSheet}
               />
             ) : canConfirmEmpty ? (
               <OngoingSourceEmptyState
                 hasHistoryImports={historyImportsAvailability === 'available'}
-                onBrowseSources={openSourceMarketplace}
+                onBrowseSources={openAddSourceSheet}
               />
             ) : null}
             <SourcePulseSection
@@ -1252,11 +1264,26 @@ export const MemorySourcesPage = () => {
             <SourceLedgerSection
               rows={rows}
               todaySummary={todaySummary}
-              onBrowseSources={openSourceMarketplace}
+              onBrowseSources={openAddSourceSheet}
             />
           </>
         )}
         <HistoryImportsSection onAvailabilityChange={setHistoryImportsAvailability} />
+        <AddSourceSheet
+          open={addSourceOpen}
+          onOpenChange={setAddSourceOpen}
+          connectedPluginIds={connectedPluginIds}
+          onConnected={(info) => {
+            setSourceRefreshVersion((version) => version + 1);
+            if (info?.sourceName) {
+              const connectionQuery = info.connectionId
+                ? `?connection=${encodeURIComponent(info.connectionId)}`
+                : '';
+              navigate(`${sourceDetailPath(info.sourceName)}${connectionQuery}`);
+            }
+          }}
+          onOpenFullMarketplace={openSourceMarketplace}
+        />
       </div>
     </MemoryPageFrame>
   );
@@ -1811,6 +1838,7 @@ export const MemorySourceDetailPage = () => {
   const [metadataReady, setMetadataReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [backfillDialogOpen, setBackfillDialogOpen] = useState(false);
+  const [configSheetOpen, setConfigSheetOpen] = useState(() => searchParams.get('configure') === '1');
   const [togglingEnabled, setTogglingEnabled] = useState(false);
   const [eventToForget, setEventToForget] = useState<L1Event | null>(null);
   const [forgettingEvent, setForgettingEvent] = useState(false);
@@ -2014,11 +2042,16 @@ export const MemorySourceDetailPage = () => {
   };
 
   const handleOpenSettings = () => {
-    setSettingsNavigationIntent({
-      section: 'timeline',
-      source: settingsSourceIdForSource(sourceName, sourceStatus, t),
-    });
-    setActivePanel('settings');
+    setConfigSheetOpen(true);
+  };
+
+  const handleConfigSheetOpenChange = (open: boolean) => {
+    setConfigSheetOpen(open);
+    if (!open && searchParams.get('configure') === '1') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('configure');
+      setSearchParams(next, { replace: true });
+    }
   };
 
   const handleToggleEnabled = async () => {
@@ -2221,6 +2254,21 @@ export const MemorySourceDetailPage = () => {
             isSubmitting={backfilling}
             onOpenChange={setBackfillDialogOpen}
             onConfirm={handleBackfill}
+          />
+          <SourceConfigSheet
+            open={configSheetOpen}
+            onOpenChange={handleConfigSheetOpenChange}
+            sourceLabel={row.label}
+            selectedSourceName={settingsSourceIdForSource(sourceName, sourceStatus, t)}
+            statuses={sourceStatus?.sources ?? []}
+            onRefreshSources={async () => {
+              await loadMetadata(undefined, true);
+            }}
+            onBrowseMarketplace={() => {
+              setConfigSheetOpen(false);
+              setSettingsNavigationIntent({ section: 'pluginsMarketplace' });
+              setActivePanel('settings');
+            }}
           />
           <Dialog
             open={eventToForget !== null}

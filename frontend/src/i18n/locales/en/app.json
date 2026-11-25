@@ -3664,6 +3664,27 @@
       "partialError": "Some sections could not be refreshed. Available content is shown and may be out of date."
     },
     "sourcesPage": {
+      "addSheet": {
+        "title": "Add Data Source",
+        "description": "Choose an activity source to install, authorize, and start its first sync right here.",
+        "loading": "Loading available data sources…",
+        "loadFailed": "Could not load available data sources.",
+        "empty": "No additional data sources are available right now.",
+        "installedOnlyHint": "Showing locally installed source plugins only. Check your connection to browse the full catalog.",
+        "connectedBadge": "Connected",
+        "installedBadge": "Installed",
+        "connect": "Connect",
+        "addAnother": "Add connection",
+        "installAndConnect": "Install & Connect",
+        "marketplaceHint": "Looking for messaging channels or agent tools?",
+        "browseAllPlugins": "Browse all plugins"
+      },
+      "configSheet": {
+        "title": "Configure {{source}}",
+        "description": "Manage connections, sync cadence, and collection scope for this source without leaving Memory.",
+        "saved": "Source configuration saved.",
+        "saveFailed": "Failed to save source configuration."
+      },
       "chooseConnection": "Choose a connection before syncing or changing this source.",
       "connectionScope": "Records and totals include all connections for this source. Actions apply only to the selected connection.",
       "title": "Sources",

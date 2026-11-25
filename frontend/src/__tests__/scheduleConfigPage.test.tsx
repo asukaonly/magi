@@ -1,7 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const LocationProbe = () => {
+  const location = useLocation();
+  return <div data-testid="schedule-location">{`${location.pathname}${location.search}`}</div>;
+};
 
 import { ScheduleConfigPage } from '@/pages/tasks-pages';
 import { useChatShellStore } from '@/stores';
@@ -128,16 +133,20 @@ describe('ScheduleConfigPage', () => {
     expect(screen.queryByRole('button', { name: 'tasks.scheduled.actions.delete' })).not.toBeInTheDocument();
   });
 
-  it('navigates to settings when opening source schedule settings', async () => {
+  it('navigates directly to the in-place source configuration sheet when opening source schedule settings', async () => {
     const user = userEvent.setup();
     schedulesListMock.mockResolvedValue({ schedules: [makeSchedule()] });
-    render(<MemoryRouter><ScheduleConfigPage /></MemoryRouter>);
+    render(
+      <MemoryRouter initialEntries={['/tasks/schedules']}>
+        <Routes>
+          <Route path="/tasks/schedules" element={<ScheduleConfigPage />} />
+          <Route path="/memory/sources/:sourceName" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    );
     await user.click(await screen.findByRole('button', { name: 'tasks.scheduled.actions.openSettings' }));
-    expect(useChatShellStore.getState().activePanel).toBe('settings');
-    expect(useChatShellStore.getState().settingsNavigationIntent).toEqual({
-      section: 'timeline',
-      source: 'screen_time',
-    });
+    expect(useChatShellStore.getState().activePanel).toBe('memory');
+    expect(await screen.findByTestId('schedule-location')).toHaveTextContent('/memory/sources/screen_time?configure=1');
   });
 
   it('runs schedule via schedulesApi.run', async () => {
