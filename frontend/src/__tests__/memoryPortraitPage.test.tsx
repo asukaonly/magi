@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { MemoryPortraitPage } from '@/pages/memory-pages/MemoryPortraitPage';
@@ -7,6 +7,7 @@ import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { memoryApi } from '@/api/modules/memory';
 import { profileApi } from '@/api/modules/profile';
 import { manualEntriesApi } from '@/api/modules/manualEntries';
+import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 
 vi.mock('react-i18next', async () => {
   const labels: Record<string, string> = {
@@ -154,6 +155,13 @@ const renderPage = () => render(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  usePendingMemoryCountStore.setState({
+    totals: {},
+    failedSections: [],
+    loaded: true,
+    loading: false,
+    totalCount: null,
+  });
   vi.mocked(profileApi.getMe).mockResolvedValue(buildProfile());
   vi.mocked(manualEntriesApi.create).mockResolvedValue({} as any);
   vi.mocked(memoryApi.getCorrectionContextOptions).mockResolvedValue({ items: [] });
@@ -627,6 +635,43 @@ describe('MemoryPortraitPage', () => {
     );
     expect(await screen.findByTestId('memory-pending-embedded-stub')).toHaveAttribute('data-embedded', 'true');
     expect(screen.getByRole('tab', { name: '待确认' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('displays unified pending count badge on the pending tab and omits badge when count fails to load', async () => {
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue({
+      generated_at: 0,
+      self_view: emptySelfView(),
+      is_cold_start: true,
+      cold_start_line: null,
+      cold_start_reason: 'no_understanding',
+      is_stale: false,
+    });
+    usePendingMemoryCountStore.getState().syncFromPendingPage(
+      { entities: 1, reviews: 2, assertions: 1, stories: 0, seeds: 1, conflicts: 0 },
+      [],
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/memory/portrait']}>
+        <MemoryPortraitPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('portrait-pending-tab-badge')).toHaveTextContent('5');
+
+    // Simulating a resolution in Pending updates the badge live without displaying 0 on failure.
+    act(() => {
+      usePendingMemoryCountStore.getState().syncFromPendingPage(
+        { entities: 1, reviews: 1, assertions: 1, stories: 0, seeds: 1, conflicts: 0 },
+        [],
+      );
+    });
+    await waitFor(() => expect(screen.getByTestId('portrait-pending-tab-badge')).toHaveTextContent('4'));
+
+    act(() => {
+      usePendingMemoryCountStore.getState().syncFromPendingPage({}, ['entities', 'reviews']);
+    });
+    await waitFor(() => expect(screen.queryByTestId('portrait-pending-tab-badge')).not.toBeInTheDocument());
   });
 
 });

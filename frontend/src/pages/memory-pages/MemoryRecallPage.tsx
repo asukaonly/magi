@@ -11,7 +11,7 @@ import { getAssertionDisplayText, getAssertionStatusLabel } from '@/utils/memory
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import type { MemorySearchResultPayload } from '@/api/modules/memory';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
-import { searchEvidenceTarget } from '@/domain/memory/evidence';
+import { memoryEvidenceIds, parseMemoryRecordRef, searchEvidenceTarget } from '@/domain/memory/evidence';
 import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateAvailableSources';
 import { QuickEntrySheet } from '@/components/timeline/manual-entries/QuickEntrySheet';
 import { MemoryArchiveHistory } from './MemoryArchiveHistory';
@@ -60,30 +60,115 @@ const SEARCH_RESULT_SECTIONS: Array<{
   { field: 'l0_workbench', titleKey: 'workbench' },
 ];
 
-const STANDARD_RESULT_GROUPS: Array<{
-  id: 'memories' | 'aboutYou' | 'records';
-  fields: RecallResultField[];
-}> = [
-  {
-    id: 'memories',
-    fields: ['l2_experiences', 'l2_episodes', 'l3_reflections'],
-  },
-  {
-    id: 'aboutYou',
-    fields: [
-      'structured_results',
-      'l2_state_facts',
-      'l2_state_history',
-      'l2_relationships',
-      'l2_assertions',
-      'l2_entity_cards',
-    ],
-  },
-  {
-    id: 'records',
-    fields: ['l1_events', 'l1_evidence_bundles', 'l1_timeline_summary'],
-  },
+type StandardRecallGroupId = 'memories' | 'aboutYou' | 'records';
+
+const STANDARD_RESULT_GROUP_ORDER: readonly StandardRecallGroupId[] = [
+  'memories',
+  'aboutYou',
+  'records',
 ];
+
+const STANDARD_GROUP_SOURCE_FIELDS: readonly RecallResultField[] = [
+  'l2_experiences',
+  'l2_episodes',
+  'l3_reflections',
+  'structured_results',
+  'l2_state_facts',
+  'l2_state_history',
+  'l2_relationships',
+  'l2_assertions',
+  'l2_entity_cards',
+  'l1_events',
+  'l1_evidence_bundles',
+  'l1_timeline_summary',
+];
+
+const FACT_STRUCTURED_DOMAINS = new Set(['profile', 'fact', 'assertion', 'relationship', 'entity']);
+const MEMORY_STRUCTURED_DOMAINS = new Set(['experience', 'episode', 'summary', 'reflection']);
+
+function classifyStandardRecallGroup(
+  field: RecallResultField,
+  item: MemorySearchItem,
+): StandardRecallGroupId | null {
+  if (field === 'l0_workbench' || field === 'l4_procedures') {
+    return null;
+  }
+  if (field === 'l2_experiences' || field === 'l2_episodes' || field === 'l3_reflections') {
+    return 'memories';
+  }
+  if (
+    field === 'l2_state_facts'
+    || field === 'l2_state_history'
+    || field === 'l2_relationships'
+    || field === 'l2_assertions'
+    || field === 'l2_entity_cards'
+  ) {
+    return 'aboutYou';
+  }
+  if (field === 'l1_events' || field === 'l1_evidence_bundles' || field === 'l1_timeline_summary') {
+    return 'records';
+  }
+  // Classify structured_results by item semantics instead of blindly by field name:
+  // photo/browser/music aggregations belong under Activity Records; fact/assertion items belong under About You.
+  const domain = typeof item.domain === 'string' ? item.domain.trim().toLowerCase() : '';
+  if (typeof item.assertion_id === 'string' || typeof item.triple_id === 'string' || FACT_STRUCTURED_DOMAINS.has(domain)) {
+    return 'aboutYou';
+  }
+  if (
+    typeof item.experience_id === 'string'
+    || typeof item.episode_id === 'string'
+    || typeof item.summary_id === 'string'
+    || MEMORY_STRUCTURED_DOMAINS.has(domain)
+  ) {
+    return 'memories';
+  }
+  return 'records';
+}
+
+function getEvidenceDedupeKey(item: MemorySearchItem): string | null {
+  if (typeof item.assertion_id === 'string' && item.assertion_id.trim()) {
+    return `assertion:${item.assertion_id.trim()}`;
+  }
+  if (typeof item.triple_id === 'string' && item.triple_id.trim()) {
+    return `relationship:${item.triple_id.trim()}`;
+  }
+  if (typeof item.experience_id === 'string' && item.experience_id.trim()) {
+    return `experience:${item.experience_id.trim()}`;
+  }
+  if (typeof item.episode_id === 'string' && item.episode_id.trim()) {
+    return `episode:${item.episode_id.trim()}`;
+  }
+  if (typeof item.summary_id === 'string' && item.summary_id.trim()) {
+    return `summary:${item.summary_id.trim()}`;
+  }
+  if (typeof item.event_id === 'string' && item.event_id.trim()) {
+    return `event:${item.event_id.trim()}`;
+  }
+  const ref = parseMemoryRecordRef(item.record_ref);
+  if (ref) {
+    return `${ref.kind}:${ref.id}`;
+  }
+  if (typeof item.id === 'string' && item.id.trim()) {
+    return `id:${item.id.trim()}`;
+  }
+  return null;
+}
+
+function mergeDuplicateSearchEntry(
+  existing: { field: RecallResultField; item: MemorySearchItem },
+  incoming: { field: RecallResultField; item: MemorySearchItem },
+): { field: RecallResultField; item: MemorySearchItem } {
+  const mergedEvidenceIds = memoryEvidenceIds([
+    ...memoryEvidenceIds(existing.item.evidence_event_ids ?? existing.item.evidence_events ?? existing.item.source_event_ids),
+    ...memoryEvidenceIds(incoming.item.evidence_event_ids ?? incoming.item.evidence_events ?? incoming.item.source_event_ids),
+  ]);
+  const mergedItem: MemorySearchItem = {
+    ...incoming.item,
+    ...existing.item,
+    ...(mergedEvidenceIds.length > 0 ? { evidence_event_ids: mergedEvidenceIds } : {}),
+  };
+  return { field: existing.field, item: mergedItem };
+}
 
 const TITLE_FIELDS = [
   'display_text',
@@ -158,13 +243,46 @@ export const MemoryRecallPage = () => {
         item,
       })),
     })).filter((section) => section.entries.length > 0)
-    : STANDARD_RESULT_GROUPS.map((group) => ({
-      key: group.id,
-      label: t(`memory.recall.groups.${group.id}`),
-      entries: group.fields.flatMap((field) => (
-        getSearchItems(searchResults[field]).map((item) => ({ field, item }))
-      )),
-    })).filter((group) => group.entries.length > 0);
+    : (() => {
+      const grouped: Record<
+        StandardRecallGroupId,
+        Array<{ field: RecallResultField; item: MemorySearchItem }>
+      > = {
+        memories: [],
+        aboutYou: [],
+        records: [],
+      };
+      const seenIndexByKey = new Map<string, { groupId: StandardRecallGroupId; index: number }>();
+
+      for (const field of STANDARD_GROUP_SOURCE_FIELDS) {
+        for (const item of getSearchItems(searchResults[field])) {
+          const groupId = classifyStandardRecallGroup(field, item);
+          if (!groupId) continue;
+          const entry = { field, item };
+          const dedupeKey = getEvidenceDedupeKey(item);
+          if (dedupeKey) {
+            const seen = seenIndexByKey.get(dedupeKey);
+            if (seen) {
+              grouped[seen.groupId][seen.index] = mergeDuplicateSearchEntry(
+                grouped[seen.groupId][seen.index],
+                entry,
+              );
+              continue;
+            }
+            seenIndexByKey.set(dedupeKey, { groupId, index: grouped[groupId].length });
+          }
+          grouped[groupId].push(entry);
+        }
+      }
+
+      return STANDARD_RESULT_GROUP_ORDER
+        .map((groupId) => ({
+          key: groupId,
+          label: t(`memory.recall.groups.${groupId}`),
+          entries: grouped[groupId],
+        }))
+        .filter((group) => group.entries.length > 0);
+    })();
 
   const runSearch = () => {
     setHasSearched(true);

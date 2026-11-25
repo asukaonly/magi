@@ -37,8 +37,9 @@ import {
 } from './pending/pendingModel';
 import { isMemoryUpdateStory } from './storyFilters';
 import { getPendingAssertionCopy } from '@/utils/memory-assertion-copy';
+import { usePendingMemoryCountStore, type PendingMemorySection } from '@/stores/pending-memory-count';
 
-type PendingSection = 'entities' | 'reviews' | 'assertions' | 'stories' | 'seeds' | 'conflicts';
+type PendingSection = PendingMemorySection;
 
 export interface MemoryPendingPageProps {
   embedded?: boolean;
@@ -116,6 +117,13 @@ export const MemoryPendingPage = ({ embedded = false }: MemoryPendingPageProps =
   }, [load]);
 
   useCenterRefresh(() => load(undefined, false, true), ["memory", "notifications"]);
+
+  const syncPendingCount = usePendingMemoryCountStore((state) => state.syncFromPendingPage);
+  useEffect(() => {
+    if (!loading) {
+      syncPendingCount(totals, failedSections);
+    }
+  }, [loading, totals, failedSections, syncPendingCount]);
 
   const totalCount = Object.values(totals).reduce((sum, count) => sum + count, 0);
   const entityCount = totals.entities ?? 0;

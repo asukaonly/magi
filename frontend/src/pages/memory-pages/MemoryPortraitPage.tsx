@@ -23,20 +23,13 @@ import PortraitRecentState from '@/components/memory/portrait/PortraitRecentStat
 import PortraitIdentitySection from '@/components/memory/portrait/PortraitIdentitySection';
 import PortraitAddFactRow from '@/components/memory/portrait/PortraitAddFactRow';
 import { buildPortraitViewModel, type PortraitDisplayItem } from '@/components/memory/portrait/portraitGrouping';
-import { useNotificationStore } from '@/stores/notifications';
+import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { cn } from '@/lib/utils';
 import MemoryPageFrame from './MemoryPageFrame';
 import { MemoryPendingPage } from './MemoryPendingPage';
 import { DEFAULT_USER_ID } from '@/constants';
 
 type PortraitTab = 'portrait' | 'pending';
-
-const isOpenProfileConflictNotification = (
-  item: ReturnType<typeof useNotificationStore.getState>['items'][number],
-): boolean => (
-  item.payload?.conflict_type === 'profile_conflict' &&
-  (item.status === 'unread' || item.status === 'read')
-);
 
 const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
   const { t } = useTranslation('app');
@@ -92,9 +85,9 @@ export const MemoryPortraitPage = () => {
   const { t } = useTranslation('app');
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab: PortraitTab = searchParams.get('tab') === 'pending' ? 'pending' : 'portrait';
-  const pendingConflictCount = useNotificationStore((state) => (
-    state.items.filter(isOpenProfileConflictNotification).length
-  ));
+  const pendingCount = usePendingMemoryCountStore((state) => state.totalCount);
+  const pendingCountLoaded = usePendingMemoryCountStore((state) => state.loaded);
+  const refreshPendingCount = usePendingMemoryCountStore((state) => state.refresh);
   const [payload, setPayload] = useState<SelfPortraitPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -135,7 +128,15 @@ export const MemoryPortraitPage = () => {
     } catch { /* Retain the confirmed display name while disconnected. */ }
   }, [beginRead]);
   useEffect(() => { void loadProfile(); }, [loadProfile]);
-  useCenterRefresh(() => Promise.all([loadPortrait(true), loadProfile()]), ["memory","personality","profile"]);
+  useEffect(() => {
+    if (!pendingCountLoaded && activeTab === 'portrait') {
+      void refreshPendingCount();
+    }
+  }, [activeTab, pendingCountLoaded, refreshPendingCount]);
+  useCenterRefresh(
+    () => Promise.all([loadPortrait(true), loadProfile(), ...(activeTab === 'portrait' ? [refreshPendingCount()] : [])]),
+    ['memory', 'personality', 'profile', 'notifications'],
+  );
 
   const viewModel = useMemo(
     () => (payload ? buildPortraitViewModel(payload.self_view) : null),
@@ -230,9 +231,12 @@ export const MemoryPortraitPage = () => {
           )}
         >
           <span>{t('memory.portrait.tabs.pending')}</span>
-          {pendingConflictCount > 0 ? (
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--memory-accent-soft))] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[hsl(var(--memory-title))]">
-              {Math.min(pendingConflictCount, 99)}
+          {pendingCount !== null && pendingCount > 0 ? (
+            <span
+              data-testid="portrait-pending-tab-badge"
+              className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--memory-accent-soft))] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[hsl(var(--memory-title))]"
+            >
+              {Math.min(pendingCount, 99)}
             </span>
           ) : null}
         </button>

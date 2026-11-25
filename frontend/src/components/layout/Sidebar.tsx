@@ -47,7 +47,7 @@ import {
 } from '@/components/ui/dialog';
 import { useChatShellStore, useConversationStore, type ChatPanelType } from '@/stores';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
-import { useNotificationStore } from '@/stores/notifications';
+import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { useSchedulesStore } from '@/stores/schedules';
 import { formatChatClockTime } from '@/domain/chat/timestamps';
 import { PersonaHeader } from './PersonaHeader';
@@ -82,13 +82,6 @@ const TASKS_DEVELOPER_DESTINATIONS = [
   { key: 'activity', path: '/tasks/schedules/activity', icon: History },
 ] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
 
-const isOpenProfileConflictNotification = (
-  item: ReturnType<typeof useNotificationStore.getState>['items'][number],
-): boolean => (
-  item.payload?.conflict_type === 'profile_conflict' &&
-  (item.status === 'unread' || item.status === 'read')
-);
-
 const formatSessionTime = (timestamp: number, locale: string): string => {
   return formatChatClockTime(timestamp, locale);
 };
@@ -117,9 +110,8 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   const activePanel = useChatShellStore((state) => state.activePanel);
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const clearSettingsNavigationIntent = useChatShellStore((state) => state.clearSettingsNavigationIntent);
-  const pendingMemoryConflictCount = useNotificationStore((state) => (
-    state.items.filter(isOpenProfileConflictNotification).length
-  ));
+  const pendingMemoryCount = usePendingMemoryCountStore((state) => state.totalCount);
+  const refreshPendingMemoryCount = usePendingMemoryCountStore((state) => state.refresh);
 
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -130,6 +122,12 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   const shouldRefreshSessions = isConversationRoute;
   const [openPanel, setOpenPanel] = useState<ActivityPanel | null>(null);
   useEffect(() => { if (location.pathname === '/timeline') setOpenPanel(null); }, [location.pathname]);
+  useEffect(() => {
+    if (openPanel === 'memory' || isMemoryRoute) {
+      void refreshPendingMemoryCount();
+    }
+  }, [openPanel, isMemoryRoute, refreshPendingMemoryCount]);
+  useCenterRefresh(refreshPendingMemoryCount, ['memory', 'notifications'], openPanel === 'memory' || isMemoryRoute);
   const [sessionMenu, setSessionMenu] = useState<{
     sessionId: string;
     x: number;
@@ -695,7 +693,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
         location.pathname.startsWith('/memory/episode-drafts/') ||
         location.pathname === '/events'
       ));
-    const pendingCount = item.key === 'portrait' ? pendingMemoryConflictCount : 0;
+    const pendingCount = item.key === 'portrait' && pendingMemoryCount !== null ? pendingMemoryCount : 0;
     return (
       <button
         key={item.key}

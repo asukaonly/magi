@@ -11,3 +11,4 @@ export { useThemeStore } from './theme';
 export type { ThemeMode, ThemeState } from './theme';
 export { useBackgroundTaskStore, selectOrderedBackgroundTasks } from './background-tasks';
 export { useSchedulesStore } from './schedules';
+export { usePendingMemoryCountStore } from './pending-memory-count';

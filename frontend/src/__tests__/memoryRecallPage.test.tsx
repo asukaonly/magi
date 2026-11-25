@@ -282,6 +282,96 @@ describe('MemoryRecallPage', () => {
     await user.click(screen.getByText('调试细节'));
     expect(screen.getByTestId('memory-recall-diagnostics')).toBeInTheDocument();
   });
+
+  it('routes photo structured results to activity records, deduplicates repeated evidence, and preserves evidence links', () => {
+    vi.mocked(useMemory).mockReturnValue({
+      loading: false,
+      stats: { stored_records: 5, l1: { event_count: 2 }, l2: { relation_count: 0, assertion_count: 1 }, l3: { summary_count: 0 }, l4: { skill_count: 0 } },
+      searchQuery: '上周拍的照片',
+      setSearchQuery: vi.fn(),
+      searchResults: {
+        structured_results: [
+          {
+            domain: 'photo',
+            title: '上周京都照片合集',
+            items: [{ event_id: 'evt-photo-1' }, { event_id: 'evt-photo-2' }],
+          },
+          {
+            assertion_id: 'assert-1',
+            display_text: '用户喜欢安静的摄影路线。',
+            display_status: 'complete',
+          },
+        ],
+        l2_assertions: [
+          {
+            assertion_id: 'assert-1',
+            display_text: '用户喜欢安静的摄影路线。',
+            display_status: 'complete',
+            evidence_event_ids: ['evt-chat-9'],
+          },
+        ],
+        l1_events: [
+          { event_id: 'evt-walk-1', content: '傍晚走过鸭川', source_type: 'manual' },
+        ],
+        l1_evidence_bundles: [
+          { event_id: 'evt-walk-1', content: '傍晚走过鸭川', evidence_event_ids: ['evt-walk-1'] },
+        ],
+        l2_relationships: [],
+        l2_entity_cards: [],
+        l3_reflections: [],
+        l4_procedures: [],
+        trace: {},
+      },
+      searching: false,
+      handleSearch: vi.fn(),
+      refreshAll: vi.fn(),
+    } as unknown as ReturnType<typeof useMemory>);
+
+    renderPage();
+
+    const recordsGroup = screen.getByTestId('memory-recall-group-records');
+    const aboutYouGroup = screen.getByTestId('memory-recall-group-aboutYou');
+
+    // Photo structured recall belongs under Activity Records, NOT About You.
+    expect(recordsGroup).toHaveTextContent('上周京都照片合集');
+    expect(aboutYouGroup).not.toHaveTextContent('上周京都照片合集');
+
+    // Deduplicated across structured_results + l2_assertions and across l1_events + l1_evidence_bundles.
+    expect(screen.getAllByRole('heading', { name: '用户喜欢安静的摄影路线。' })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { name: '傍晚走过鸭川' })).toHaveLength(1);
+
+    // Photo structured recall retains an evidence viewer entry via nested items[].event_id.
+    const evidenceButtons = recordsGroup.querySelectorAll('button');
+    expect(evidenceButtons.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows the empty result state in standard mode when only L0/L4 layers match', async () => {
+    vi.mocked(useMemory).mockReturnValue({
+      loading: false,
+      stats: { stored_records: 2, l1: { event_count: 0 }, l2: { relation_count: 0, assertion_count: 0 }, l3: { summary_count: 0 }, l4: { skill_count: 2 } },
+      searchQuery: '工具策略',
+      setSearchQuery: vi.fn(),
+      searchResults: {
+        l0_workbench: [{ id: 'wb-1', title: '临时上下文' }],
+        l4_procedures: [{ skill_id: 'proc-1', skill_name: '工具重试策略' }],
+        l1_events: [],
+        l2_relationships: [],
+        l2_entity_cards: [],
+        l3_reflections: [],
+        trace: {},
+      },
+      searching: false,
+      handleSearch: vi.fn(),
+      refreshAll: vi.fn(),
+    } as unknown as ReturnType<typeof useMemory>);
+
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'common.search' }));
+
+    expect(screen.getByText('没找到合适的记忆')).toBeInTheDocument();
+    expect(screen.queryByTestId('memory-recall-results')).not.toBeInTheDocument();
+  });
 });
 
 

@@ -12,6 +12,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import { APP_EVENTS, dispatchAppEvent } from '@/constants/events';
 import { useChatShellStore, useConversationStore } from '@/stores';
 import { useNotificationStore } from '@/stores/notifications';
+import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import {
   loadRetryableChatSends,
   loadRetryableInlineSkillOperations,
@@ -187,6 +188,14 @@ describe('sidebar navigation', () => {
       items: [],
       unreadCount: 0,
       loading: false,
+    });
+    usePendingMemoryCountStore.setState({
+      totals: {},
+      failedSections: [],
+      loaded: true,
+      loading: false,
+      totalCount: null,
+      refresh: vi.fn().mockResolvedValue(undefined),
     });
     vi.mocked(configApi.get).mockResolvedValue({
       data: {
@@ -1135,28 +1144,12 @@ describe('sidebar navigation', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument());
   });
 
-  it('shows a pending memory badge on portrait when profile conflicts need review', async () => {
+  it('shows the unified pending memory badge on portrait and updates live across categories', async () => {
     const user = userEvent.setup();
-    useNotificationStore.setState({
-      items: [
-        {
-          id: 42,
-          kind: 'suggestion',
-          dedupe_key: 'profile_conflict:interest.anime:topic:anime',
-          title: '偏好冲突：interest.anime',
-          body: '你最近常关注「安静圣地巡礼」，但你说过「城市热门路线」—— 要更新偏好吗？',
-          payload: {
-            conflict_type: 'profile_conflict',
-            shadow_id: 'assert-shadow-1',
-          },
-          status: 'read',
-          created_at_ms: 1710000000000,
-          read_at_ms: 1710000001000,
-        },
-      ],
-      unreadCount: 0,
-      loading: false,
-    });
+    usePendingMemoryCountStore.getState().syncFromPendingPage(
+      { entities: 1, reviews: 2, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
+      [],
+    );
 
     render(
       <MemoryRouter initialEntries={['/chat']}>
@@ -1168,7 +1161,20 @@ describe('sidebar navigation', () => {
     await user.click(await screen.findByRole('button', { name: 'shell.memory' }));
 
     const portraitButton = screen.getByRole('button', { name: 'memory.nav.portrait' });
-    expect(within(portraitButton).getByText('1')).toBeInTheDocument();
+    expect(within(portraitButton).getByText('6')).toBeInTheDocument();
+
+    act(() => {
+      usePendingMemoryCountStore.getState().syncFromPendingPage(
+        { entities: 1, reviews: 1, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
+        [],
+      );
+    });
+    expect(within(portraitButton).getByText('5')).toBeInTheDocument();
+
+    act(() => {
+      usePendingMemoryCountStore.getState().syncFromPendingPage({}, ['entities', 'reviews']);
+    });
+    expect(within(portraitButton).queryByText('0')).not.toBeInTheDocument();
   });
 
   it('renders unread badges for inactive chat sessions', async () => {
