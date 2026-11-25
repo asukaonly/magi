@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
@@ -38,7 +39,7 @@ from magi.tools.schema import ToolExecutionContext
 from magi.utils.runtime import get_runtime_paths
 
 
-CASES = json.loads((Path(__file__).parent / "fixtures" / "passive_recall.json").read_text(encoding="utf-8"))
+FIXTURES = Path(__file__).parent / "fixtures"
 DAY = 86400
 LIMIT = 5
 
@@ -53,15 +54,17 @@ class FixtureSource(Source):
         )
 
 
-def observations() -> Iterator[tuple[str, str, int, str]]:
-    yield from CASES["observations"]
-    for source, snippets in CASES["noise"].items():
-        for index in range(15):
+def observations(events: list, noise: dict, *, repeats: int, day_step: int) -> Iterator[tuple[str, str, int, str]]:
+    yield from events
+    for source, snippets in noise.items():
+        for index in range(repeats):
             snippet = snippets[index % len(snippets)]
-            yield source, f"{source}-{index}", 2 + index * 5, f"{snippet} ({index + 1})"
+            yield source, f"{source}-{index}", 2 + index * day_step, f"{snippet} ({index + 1})"
 
 
-async def sync_sources(root: Path, memory: UnifiedMemoryStore, store: SourceStore) -> dict[str, str]:
+async def sync_sources(
+    root: Path, memory: UnifiedMemoryStore, store: SourceStore, records: list[tuple[str, str, int, str]],
+) -> dict[str, str]:
     gateway = SourceIngestionGateway(
         event_bus=SimpleNamespace(publish=AsyncMock(return_value=True)),
         memory_committer=SourceEventCommitter(unified_memory=memory),
@@ -70,7 +73,7 @@ async def sync_sources(root: Path, memory: UnifiedMemoryStore, store: SourceStor
     boundary = await gateway.capture_ingestion_boundary()
     now = int(time.time())
     event_ids = {}
-    for kind in CASES["noise"]:
+    for kind in dict.fromkeys(source for source, _, _, _ in records):
         owner = PluginConnection(connection_id=f"personal-{kind}", plugin_id=kind, display_name=kind, enabled=True)
         source = FixtureSource()
         source.source_id = source.source_type = kind
@@ -80,7 +83,7 @@ async def sync_sources(root: Path, memory: UnifiedMemoryStore, store: SourceStor
         )
         changes = [
             SourceChange(object_id=key, version="v1", occurred_at=now - age * DAY, payload={"id": key, "body": body})
-            for source_type, key, age, body in observations() if source_type == kind
+            for source_type, key, age, body in records if source_type == kind
         ]
         checkpoint = await store.checkpoint(owner, source.source_id, kind)
         pending = await store.stage_batch(owner, checkpoint, SourceChangeBatch(changes=changes, next_cursor="end"))
@@ -103,6 +106,33 @@ def assert_source(finding: dict, source: str, key: str, event_id: str, answer: s
     assert (ref["connection_id"], ref["source_id"], ref["object_id"], ref["version"], ref["event_id"]) == (
         f"personal-{source}", source, key, "v1", event_id,
     )
+
+
+async def report_holdout(
+    questions: list, event_ids: dict[str, str], records: list[tuple[str, str, int, str]],
+    query: Callable[..., Awaitable[list[dict]]], model_name: str | None,
+) -> None:
+    originals = {key: (source, body) for source, key, _, body in records}
+    ranks: dict[str, dict[str, int | None]] = {}
+    for group, question, key in questions:
+        time_filter = {"time_range": {"relative": "7d"}} if group == "recent_window" else {}
+        findings = (await query(question, **time_filter))[:LIMIT]
+        expected_id = event_ids[key]
+        position = None
+        for rank, finding in enumerate(findings, start=1):
+            if finding.get("memory_ref") == expected_id:
+                source, body = originals[key]
+                assert_source(finding, source, key, expected_id, body)
+                position = rank
+                break
+        ranks.setdefault(group, {})[key] = position
+    totals = {
+        group: {"cases": len(items), "top_1": sum(rank == 1 for rank in items.values()),
+                "top_5": sum(rank is not None for rank in items.values())}
+        for group, items in ranks.items()
+    }
+    print("PASSIVE_HOLDOUT", json.dumps({"embedding": model_name, "events": len(event_ids),
+                                         "groups": totals, "ranks_at_5": ranks}))
 
 
 @pytest.mark.asyncio
@@ -129,7 +159,14 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
     context = ToolExecutionContext(
         agent_id="journey", env_vars={"user_id": "local_user"}, capabilities=build_tool_capabilities(),
     )
-    source_by_key = {key: source for source, key, _, _ in observations()}
+    holdout = os.environ.get("MAGI_EVAL_PASSIVE_HOLDOUT") == "1"
+    filename = "passive_recall_holdout.json" if holdout else "passive_recall.json"
+    cases = json.loads((FIXTURES / filename).read_text(encoding="utf-8"))
+    records = list(observations(
+        cases["events" if holdout else "observations"], cases["noise"],
+        repeats=24 if holdout else 15, day_step=1 if holdout else 5,
+    ))
+    source_by_key = {key: source for source, key, _, _ in records}
 
     durations = []
     response_sizes = []
@@ -157,7 +194,7 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
     try:
         await memory.initialize()
         sync_start = time.perf_counter()
-        event_ids = await sync_sources(tmp_path, memory, store)
+        event_ids = await sync_sources(tmp_path, memory, store, records)
         ingest_seconds = time.perf_counter() - sync_start
         assert event_ids.keys() == source_by_key.keys()
         if model_dir:
@@ -166,10 +203,13 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
         reports = {}
         paraphrase_ranks = {}
         with runtime():
+            if holdout:
+                await report_holdout(cases["questions"], event_ids, records, query, Path(model_dir).name if model_dir else None)
+                return
             for group in ("questions", "paraphrases"):
-                cases = CASES[group]
+                group_cases = cases[group]
                 product_complete = baseline_complete = vector_complete = 0
-                for case in cases:
+                for case in group_cases:
                     question = case["question"]
                     evidence = case["evidence"]
                     gold = {event_ids[key] for key in evidence}
@@ -199,7 +239,7 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
                     product_complete += gold.issubset(by_id)
                     if group == "questions" and not model_dir:
                         assert gold.issubset(by_id), question
-                reports[group] = {"cases": len(cases), "memory_query_complete": product_complete,
+                reports[group] = {"cases": len(group_cases), "memory_query_complete": product_complete,
                                   "bm25_complete": baseline_complete}
                 if model_dir:
                     reports[group]["vector_complete"] = vector_complete

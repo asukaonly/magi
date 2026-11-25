@@ -1,0 +1,47 @@
+{
+  "events": [
+    ["browser","moth",79,"科普讲座手册写着，区分标本箱里的飞蛾品种要看触角形状。"],
+    ["photos","pear",76,"祖母做的那罐桂花梨酱，手写标签上是十一月初三。"],
+    ["calendar","choir",71,"合唱团分声部排练安排在松涛排练厅，领谱时请按座位顺序。"],
+    ["browser","canoe",65,"The paddling safety leaflet says a capsized kayak should be righted by grabbing the red toggle."],
+    ["photos","tower",62,"Photograph of a brass weather vane on top of Hawthorn Tower, taken at dusk."],
+    ["calendar","violin",59,"The luthier scheduled the bow rehair appointment for the violin at Willow Arcade."],
+    ["browser","pigment",58,"旧画修复记录：画布背面标注的蓝色颜料是石青。"],
+    ["photos","map",55,"A snapshot of the folded trail map shows the shelter below Sparrow Ridge."],
+    ["calendar","pickup-old",38,"陶艺取件约在柳湾工坊。"],
+    ["calendar","pickup-new",2,"陶艺取件约在银杏工坊。"],
+    ["browser","meter-old",33,"I checked the electricity meter. The reading was 612 units."],
+    ["browser","meter-new",1,"I checked the electricity meter. The reading was 688 units."],
+    ["photos","bakery-old",52,"给焦糖面包拍的照片，收据上写着山角店。"],
+    ["photos","bakery-new",3,"给焦糖面包拍的照片，收据上写着海岸店。"],
+    ["calendar","chess-old",48,"Chess club met at Lantern Hall."],
+    ["calendar","chess-new",4,"Chess club met at Maple Hall."],
+    ["browser","quote-cn",74,"文件摘录：《礁岸布纹档案》将样布编号写作 B-37。"],
+    ["photos","quote-en",66,"The photograph caption reads Copper Lantern ledger, item Z-28."],
+    ["calendar","named-cn",81,"木刻修整课的授课教室为百叶室。"],
+    ["browser","named-en",84,"The Indigo Glass workshop handbook lists cobalt as the colorant."]
+  ],
+  "noise": {
+    "browser":["周末郊游时常见昆虫的观察指南","果酱罐标签和厨房用具清洗教程","排练设备的日常维护笔记","Kayak club weather and water levels","Weather vane styles and coastal forecasts","Violin varnish colors at the instrument fair","艺术节展览的门票和颜色设计","Electricity supply plans for the studio"],
+    "photos":["夜间户外灯光下的一群小虫","菜市场里成排的梨和橘子","排练室门口堆放的谱架","A picture of brass instruments on a table","A picture of a concert at sunset","Sketches of a shelter at the visitor centre","街角面包房门口的广告牌","Art shop display of colored glass"],
+    "calendar":["自然观察社例行活动，整理放大镜","厨房收纳小组讨论餐具标签","乐队排练预订提醒","Kayak club annual dinner","Tower garden volunteer meeting","Violin quartet practice","Mountaineering safety class","陶艺材料采购安排"]
+  },
+  "questions": [
+    ["old","怎么根据外形辨认那批夜间扑灯的昆虫？","moth"],
+    ["old","奶奶那瓶用水果熬的甜品是几号做的？","pear"],
+    ["old","大家上次按高低音分组练唱，用的是哪个场地？","choir"],
+    ["old","What part should I hold to turn the overturned little boat upright?","canoe"],
+    ["old","Which building had that metal wind-direction indicator I photographed?","tower"],
+    ["old","Where was I supposed to take the string instrument for replacement horsehair?","violin"],
+    ["old","翻新那幅老油画时，用的是什么矿物色？","pigment"],
+    ["old","Under which hill was the hikers’ refuge marked on my paper guide?","map"],
+    ["recent","最近一次陶艺取件约在哪家工坊？","pickup-new"],
+    ["recent","What was my latest electricity meter reading?","meter-new"],
+    ["recent_window","最近这周我给焦糖面包拍照时买的是哪家店的？","bakery-new"],
+    ["recent_window","Where did chess club meet this week?","chess-new"],
+    ["exact","《礁岸布纹档案》的样布编号是什么？","quote-cn"],
+    ["exact","What item number is in the caption “Copper Lantern ledger”?","quote-en"],
+    ["exact","木刻修整课在哪间教室？","named-cn"],
+    ["exact","Which colorant does the Indigo Glass workshop handbook list?","named-en"]
+  ]
+}

@@ -51,3 +51,20 @@ MAGI_EVAL_LOCAL_EMBEDDING_DIR="/path/to/bge-small-zh-v1.5" \
 ```
 
 One lexical-only run ingested 57 events in 1.74 s, with median tool latency of 131 ms and 11,996 UTF-8 bytes of compact JSON per result. A local-model run ingested the same events in 5.66 s, with medians of 449 ms and 12,380 bytes. These are individual local measurements under variable machine load. Both runs made zero external provider calls. Production chat latency, model-selected tool calls, answer quality, token usage and provider fees require a separate chat run. A same-data comparison with another product and an updated LongMemEval run remain open.
+
+### Independent ranking holdout
+
+The [frozen fixture](../backend/tests/memory/journeys/fixtures/passive_recall_holdout.json) contains 16 different questions, 20 named originals and 72 recent distractions. Run it through the same source ingestion and chat memory tool by selecting the holdout corpus. Add the local model environment variable from the preceding example to repeat with embeddings enabled.
+
+```sh
+MAGI_EVAL_PASSIVE_HOLDOUT=1 python -m pytest -qs backend/tests/memory/journeys/test_passive_recall.py
+```
+
+The `PASSIVE_HOLDOUT` line reports the source rank for each question and counts hits at ranks 1 and 5. A hit must cite the expected source revision and contain its recorded text.
+
+| Questions | Criterion | Embeddings off | Local BGE |
+| --- | --- | ---: | ---: |
+| Historical facts asked in different words | Original in top 5 | 3/8 | 3/8 |
+| Most recent record, asked without a supplied date | Correct revision first | 2/2 | 2/2 |
+| Recent record, explicitly restricted to seven days | Correct revision first | 2/2 | 2/2 |
+| Exact wording or named subject | Original first | 4/4 | 4/4 |
