@@ -18,18 +18,6 @@ from ..utils.log_redaction import MASKED_LOG_VALUE, redact_log_text
 
 PrivacyAction = Literal["allow", "local_only", "drop"]
 
-_LOCAL_PROVIDER_NAMES = frozenset(
-    {
-        "local",
-        "ollama",
-        "lmstudio",
-        "lm_studio",
-        "llama_cpp",
-        "llamacpp",
-        "vllm_local",
-        "mlx",
-    }
-)
 _LOCAL_HOSTNAMES = frozenset(
     {
         "localhost",
@@ -120,21 +108,15 @@ def resolve_privacy_filter_settings(
     return PrivacyFilterSettings()
 
 
-def is_local_llm_provider(
-    *,
-    provider: str | None = None,
-    base_url: str | None = None,
-) -> bool:
-    """Return True when the LLM target runs locally rather than on a remote cloud API."""
-    normalized_provider = str(provider or "").strip().lower()
-    if normalized_provider in _LOCAL_PROVIDER_NAMES:
-        return True
+def is_local_llm_endpoint(base_url: str | None) -> bool:
+    """Classify a known endpoint for egress policy. An unknown host uses cloud rules."""
     raw_url = str(base_url or "").strip()
     if not raw_url:
         return False
-    parsed = urlparse(raw_url if "://" in raw_url else f"http://{raw_url}")
-    host = str(parsed.hostname or "").strip().lower()
-    if not host:
+    try:
+        parsed = urlparse(raw_url if "://" in raw_url else f"http://{raw_url}")
+        host = str(parsed.hostname or "").strip().lower()
+    except ValueError:
         return False
     if host in _LOCAL_HOSTNAMES or host.endswith(".local"):
         return True
@@ -163,10 +145,7 @@ def is_active_chat_llm_local(config: Any | None = None) -> bool:
         provider_cfg = providers.get(provider_id)
         if provider_cfg is None:
             return False
-        provider_type = getattr(provider_cfg, "provider_type", None)
-        provider_type_str = getattr(provider_type, "value", str(provider_type or ""))
-        base_url = effective_service_base_url(provider_cfg, provider_cfg.services.chat)
-        return is_local_llm_provider(provider=provider_type_str, base_url=base_url)
+        return is_local_llm_endpoint(effective_service_base_url(provider_cfg, provider_cfg.services.chat))
     except Exception:
         return False
 
@@ -480,7 +459,7 @@ __all__ = [
     "evaluate_source_privacy",
     "is_active_chat_llm_local",
     "is_excluded_from_llm",
-    "is_local_llm_provider",
+    "is_local_llm_endpoint",
     "parse_event_metadata",
     "redact_cloud_egress_text",
     "redact_structured_for_cloud",

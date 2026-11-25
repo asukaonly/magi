@@ -27,7 +27,7 @@ from ....llm.cancellable_client import (
 )
 from ....llm.provider_bridge import LLMProviderBridge
 from ....memory.privacy_filter import (
-    is_local_llm_provider,
+    is_local_llm_endpoint,
     redact_cloud_egress_text,
     resolve_privacy_filter_settings,
 )
@@ -256,7 +256,7 @@ def _apply_cloud_egress_guard_and_record_context(
     provider_name = str(getattr(llm, "provider_name", "") or "unknown")
     model_name = str(getattr(llm, "model_name", "") or "unknown")
     base_url = getattr(llm, "base_url", None)
-    is_local = is_local_llm_provider(provider=provider_name, base_url=base_url)
+    is_local = is_local_llm_endpoint(base_url)
 
     privacy_cfg = resolve_privacy_filter_settings()
     redacted = False

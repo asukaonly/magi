@@ -32,7 +32,7 @@ from magi.memory.hybrid_retrieval.models import RetrievalQuery
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.privacy_filter import (
     evaluate_source_privacy,
-    is_local_llm_provider,
+    is_local_llm_endpoint,
     redact_cloud_egress_text,
 )
 from magi.memory.source_ingestion import SourceEventCommitter
@@ -62,8 +62,8 @@ class _StubLocalLLM:
 
 
 def test_privacy_filter_detects_domains_paths_secrets_and_provider_locality():
-    assert is_local_llm_provider(provider="ollama", base_url="http://127.0.0.1:11434") is True
-    assert is_local_llm_provider(provider="openai", base_url="https://api.openai.com/v1") is False
+    assert is_local_llm_endpoint("http://127.0.0.1:11434") is True
+    assert is_local_llm_endpoint("https://api.openai.com/v1") is False
 
     bank_decision = evaluate_source_privacy(
         source_name="chrome_history",

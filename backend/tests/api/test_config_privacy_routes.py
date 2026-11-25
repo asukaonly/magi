@@ -192,17 +192,19 @@ class TestConfigPrivacyRoutes:
         assert data["was_redacted"] is True
         assert "sk-live-1234567890abcdef" not in data["redacted_text"]
 
-    @pytest.mark.parametrize(("default_url", "chat_url", "expected"), [
-        ("http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
-        ("https://cloud.example/v1", "http://127.0.0.1:11434/v1", "local_chat_model"),
+    @pytest.mark.parametrize(("provider_type", "default_url", "chat_url", "expected"), [
+        ("openai", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
+        ("local", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
+        ("local", "", "", "sent_unchanged"),
+        ("openai", "https://cloud.example/v1", "http://127.0.0.1:11434/v1", "local_chat_model"),
     ])
-    def test_dry_run_uses_the_actual_chat_endpoint(self, monkeypatch, default_url, chat_url, expected):
+    def test_dry_run_uses_the_actual_chat_endpoint(self, monkeypatch, provider_type, default_url, chat_url, expected):
         from magi.config.models import AppConfig, LLMScenario
         from magi.llm.scenario_pool import ScenarioLLMPool
 
         cfg = AppConfig.model_validate({"llm": {
             "selections": {"core": {"provider_id": "test", "model": "test-model"}},
-            "providers": {"test": {"provider_type": "openai", "api_key": "test",
+            "providers": {"test": {"provider_type": provider_type, "api_key": "test",
                                    "base_url": default_url, "services": {"chat": {"base_url": chat_url}}}},
         }})
         monkeypatch.setattr("magi.memory.privacy_filter.get_config", lambda: cfg)
