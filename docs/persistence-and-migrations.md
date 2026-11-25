@@ -1506,11 +1506,14 @@ agent, event, and outreach imports of concrete chat storage. Context assembly
 must use the injected reader; it cannot retarget a shared reader by mutating a
 database filename. Startup workspace claims consume a repository projection.
 
-The read, session-command, cleanup and delivery-recovery contracts are separate
-ports in `chat/read_ports.py`. `ChatReadRepository` exposes queries only.
-`ChatService` coordinates application workflows; database transactions and row
-mapping live in `chat/storage/relational_reader.py` and
-`chat/storage/relational_read/`.
+Chat queries, session commands and delivery recovery use the same operation
+signatures for the bundled SQLite provider and external storage workers.
+`magi_plugin_sdk.storage_ports.chat_reads.ChatStorageReads` defines the storage
+operations used by both the host and the worker dispatcher. The host adds a
+reader factory and workspace preferences when it composes `ChatService`.
+The application owns attachment payload resolution and cross-store cleanup in
+`chat/read_ports.py` and `chat/service.py`. Database transactions and row
+mapping live in `magi_plugin_sdk.storage_chat.relational_read`.
 `ChatReadDatabase` owns connection creation and presence checks;
 `ChatReadConnection` owns read/write transaction boundaries and physical
 reclamation. The SQLite driver keeps secure-delete, vacuum, and WAL checkpoints

@@ -267,8 +267,13 @@ def test_chat_write_contract_does_not_expose_sqlite_or_paths():
 def test_chat_read_contract_has_no_physical_storage_access():
     root = Path(__file__).parents[2] / "src" / "magi" / "chat"
     text = _references(root / "read_ports.py")
-    for forbidden in ("sqlite", "db_path", "Connection", "Row", ".storage"):
+    for forbidden in ("sqlite", "db_path", "Connection", "Row"):
         _assert_absent(text, forbidden, forbidden)
+    shared_port = "magi_plugin_sdk.storage_ports.chat_reads"
+    assert shared_port in text
+    for reference in text:
+        if ".storage" in reference:
+            assert reference == shared_port or reference.startswith(shared_port + "."), reference
     assert not (root / "read_service.py").exists()
 
 

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from magi.core.client_models import TurnSnapshot
+from collections.abc import Callable
+from typing import Any, Protocol, TypeVar
 
-from typing import Any, Protocol
+from magi_plugin_sdk.storage_ports.chat_reads import ChatStorageReads
 
+from ..core.chat_assets.mutations import run_chat_asset_mutation
+from ..core.chat_assets.paths import resolve_chat_attachment_file
+from ..core.chat_cleanup import ChatSurfaceCleanupPendingError
 from ..core.chat_read_models import (
     ChatAttachmentLocation,
     ChatDisplayMessage,
@@ -14,47 +18,23 @@ from ..core.chat_read_models import (
     ChatSessionSummary,
     SessionWorkspaceUpdateResult,
 )
-from .contracts import ChatContextUsageSnapshot, ChatUserTurnDeliveryRecord
-from .workspace_preferences import RecentWorkspaceRepository
-from .ownership_ports import ChatAssetOwnership, ChatAssetOwnershipRepository
-
-
-from collections.abc import Callable
-from typing import TypeVar
-from .cleanup_plan import ChatCleanupPlan, ChatCleanupTransactions
-from ..utils.runtime import RuntimePaths
-from ..core.chat_assets.paths import resolve_chat_attachment_file
-from ..core.chat_cleanup import ChatSurfaceCleanupPendingError
-from .asset_gc import ChatAssetGC
-from ..runtime_trace.content_port import TraceContentRepository
+from ..core.client_models import TurnSnapshot
 from ..core.code_agent_artifacts import CodeAgentArtifactGC, WorkspaceSessionArtifactGC
-from ..core.chat_assets.mutations import run_chat_asset_mutation
-from .read_ports import ChatQueryRepository, ChatSessionCommands, ChatDeliveryRecovery
+from ..runtime_trace.content_port import TraceContentRepository
+from ..utils.runtime import RuntimePaths
+from .asset_gc import ChatAssetGC
+from .cleanup_plan import ChatCleanupPlan
+from .contracts import ChatContextUsageSnapshot, ChatUserTurnDeliveryRecord
+from .ownership_ports import ChatAssetOwnership
+from .workspace_preferences import RecentWorkspaceRepository
 
 Result = TypeVar("Result")
 
 
-class ChatSurfacePersistence(
-    ChatQueryRepository,
-    ChatSessionCommands,
-    ChatDeliveryRecovery,
-    ChatCleanupTransactions,
-    ChatAssetOwnershipRepository,
-    Protocol,
-):
+class ChatSurfacePersistence(ChatStorageReads, Protocol):
     workspace_preferences: RecentWorkspaceRepository
 
     def fork(self) -> ChatSurfacePersistence: ...
-    def backfill_cleared_chat_scopes(
-        self, session_ids: list[str], message_scopes: list[tuple[str, str]]
-    ) -> dict[str, int]: ...
-    async def abackfill_cleared_chat_scopes(
-        self, session_ids: list[str], message_scopes: list[tuple[str, str]]
-    ) -> dict[str, int]: ...
-    def complete_global_clear(self) -> bool: ...
-    async def acomplete_global_clear(self) -> bool: ...
-    def get_interrupted_global_clear_count(self) -> int | None: ...
-    async def aget_interrupted_global_clear_count(self) -> int | None: ...
 
 
 class ChatService:
