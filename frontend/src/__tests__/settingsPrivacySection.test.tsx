@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -204,6 +204,33 @@ describe('SettingsPrivacySection', () => {
 
     expect(() => parseSecurityStatusResponse({ success: true, message: 'OK', data: {} })).toThrow(ApiContractError);
     expect(() => parsePrivacyFilterTestResponse({ success: true, message: 'OK', data: { action: 'invalid' } })).toThrow(ApiContractError);
+  });
+
+  it('invalidates prior predictions on edits, failed retries and late responses', async () => {
+    const user = userEvent.setup();
+    render(<PrivacySectionHarness />);
+    const sample = screen.getByLabelText('settings.privacy.tester.textLabel');
+    const run = () => user.click(screen.getByRole('button', { name: 'settings.privacy.tester.run' }));
+    const result = () => screen.queryByTestId('privacy-rule-tester-result');
+    await user.type(sample, 'first');
+    await run();
+    expect(result()).toBeInTheDocument();
+    await user.type(screen.getByLabelText('settings.privacy.filter.domainsTitle'), 'example.test{Enter}');
+    expect(result()).toBeNull();
+    await run();
+    vi.mocked(configApi.testPrivacyFilter).mockRejectedValueOnce(new Error('offline'));
+    await run();
+    expect(await screen.findByText('offline')).toBeInTheDocument();
+    expect(result()).toBeNull();
+
+    let rejectLate!: (error: Error) => void;
+    vi.mocked(configApi.testPrivacyFilter).mockReturnValueOnce(new Promise((_, reject) => { rejectLate = reject; }));
+    await run();
+    await user.type(sample, ' changed');
+    await run();
+    await act(async () => { rejectLate(new Error('stale failure')); });
+    expect(screen.queryByText('stale failure')).toBeNull();
+    expect(result()).toBeInTheDocument();
   });
 
   it('wires ambient lookup, diagnostic log toggles, and data-control navigation shortcuts', async () => {

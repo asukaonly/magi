@@ -30,7 +30,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { getRuntimeConfig } from '@/runtime/config';
+import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { getRuntimeGeneration, getRuntimeConfig } from '@/runtime/config';
 
 interface SettingsPrivacySectionProps {
   draftConfig: SystemConfig;
@@ -237,6 +238,17 @@ export function SettingsPrivacySection({
     return !privacyFiltersEqual(privacyFilter, savedPrivacyFilter);
   }, [privacyFilter, savedPrivacyFilter]);
 
+  const testScope = JSON.stringify([
+    sampleUrl, samplePath, sampleText, privacyFilter, hasUnsavedPrivacyChanges,
+    draftConfig.revision, getRuntimeGeneration(),
+  ]);
+  const ownTest = useRequestOwner(testScope);
+  useEffect(() => {
+    setTesting(false);
+    setTestError(null);
+    setTestResult(null);
+  }, [testScope]);
+
   const loadSecurityStatus = useCallback(async () => {
     setStatusLoading(true);
     setStatusError(null);
@@ -298,6 +310,8 @@ export function SettingsPrivacySection({
     if (!sampleUrl.trim() && !samplePath.trim() && !sampleText.trim()) {
       return;
     }
+    const isCurrent = ownTest('test');
+    setTestResult(null);
     setTesting(true);
     setTestError(null);
     try {
@@ -307,11 +321,11 @@ export function SettingsPrivacySection({
         sample_text: sampleText,
         ...(hasUnsavedPrivacyChanges ? { privacy_filter: privacyFilter } : {}),
       });
-      setTestResult(result);
+      if (isCurrent()) setTestResult(result);
     } catch (error: unknown) {
-      setTestError(error instanceof Error ? error.message : t('settings.privacy.tester.failed'));
+      if (isCurrent()) setTestError(error instanceof Error ? error.message : t('settings.privacy.tester.failed'));
     } finally {
-      setTesting(false);
+      if (isCurrent()) setTesting(false);
     }
   };
 
