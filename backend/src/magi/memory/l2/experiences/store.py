@@ -1213,6 +1213,9 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         updates["updated_at"] = time.time()
         set_clause = ", ".join(f"{key} = ?" for key in updates)
         where_clause = "seed_id = ?"
+        if "status" in updates and updates["status"] != "stale":
+            # A later review action must not revive a seed after evidence retraction.
+            where_clause += " AND status != 'stale'"
         values = list(updates.values()) + [seed_id]
         normalized_expected = tuple(
             dict.fromkeys(

@@ -10,11 +10,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers.memory.router import memory_router
+from magi.events.events import Event, EventLevel
+from magi.memory.event_contracts import normalize_runtime_event
 
 from _shared.memory_api import MemoryApiStub
+from _shared.memory_stores import build_memory_store
 
 
 @pytest.fixture
@@ -32,6 +36,67 @@ def public_app_with_mock_memory():
         )
 
     return app, _build
+
+
+@pytest.mark.asyncio
+async def test_forgotten_episode_seed_exposes_only_status_through_public_routes(
+    public_app_with_mock_memory, tmp_path,
+):
+    app, bind = public_app_with_mock_memory
+    memory = build_memory_store(persist_dir=str(tmp_path), enable_l0=False, enable_l4=False)
+    await memory.initialize(start_workers=False)
+    route = "/api/memory/l2/experience-seeds"
+    private = "PRIVATE-ORCHID-LOG"
+    user_title = "My independent label"
+    seeds: list[str] = []
+    try:
+        with bind(memory):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
+                for episode_id, hint in (("first-episode", None), ("second-episode", user_title)):
+                    event_id = f"event-{episode_id}"
+                    await memory.l1.store(normalize_runtime_event(Event(
+                        type="SOURCE_EVENT", source="journal", event_id=event_id,
+                        data={"content": private, "user_id": "local_user"}, level=EventLevel.INFO,
+                        timestamp=150.0, correlation_id=event_id,
+                    )))
+                    await memory.l2.create_episode(
+                        episode_id=episode_id, status="active", label=private, summary=private,
+                        primary_topic_keys=[private], time_start=100.0, time_end=200.0,
+                    )
+                    await memory.l2.add_episode_events(episode_id=episode_id, event_ids=[event_id])
+                    body: dict[str, object] = {"episode_ids": [episode_id]}
+                    if hint:
+                        body["title_hint"] = hint
+                    created = await client.post(route, json=body)
+                    assert created.status_code == 200, created.text
+                    assert created.json()["seed"]["title"] == (hint or private)
+                    seeds.append(created.json()["seed_id"])
+                    if hint:
+                        for _ in range(2):
+                            rejected = await client.post(f"{route}/{seeds[-1]}/reject")
+                            assert rejected.status_code == 200
+                            assert rejected.json()["seed"]["title"] == user_title
+                            assert rejected.json()["seed"]["status"] == "rejected"
+                    assert await memory.forget_source_event(event_id)
+
+                listed = await client.get(route, params={"status": "stale"})
+                assert listed.status_code == 200
+                assert listed.json()["total"] == len(seeds)
+                assert {item["seed_id"] for item in listed.json()["items"]} == set(seeds)
+                assert all(item["status"] == "stale" for item in listed.json()["items"])
+                assert private not in listed.text
+                assert all(item["title"] is None and item["display_tags"] == [] for item in listed.json()["items"])
+                assert (await memory.l2.get_experience_seed(seed_id=seeds[1]))["title"] == user_title
+
+                for action, expected_status in (("promote", 409), ("reject", 404)):
+                    response = await client.post(f"{route}/{seeds[0]}/{action}")
+                    assert response.status_code == expected_status
+                    assert private not in response.text
+                assert not await memory.l2.update_experience_seed(seed_id=seeds[0], status="rejected")
+                assert (await memory.l2.get_experience_seed(seed_id=seeds[0]))["status"] == "stale"
+                assert (await client.get(route, params={"status": "rejected"})).json()["total"] == 0
+    finally:
+        await memory.shutdown()
 
 
 @pytest.mark.parametrize("bounds", [{}, {"time_start": 100.0, "time_end": 500.0}])

@@ -94,10 +94,43 @@ def _experience_seed_display_fields(seed: dict[str, Any]) -> dict[str, Any]:
     return {"display_title": title, "display_description": description, "display_tags": labels}
 
 
+def _public_experience_seed(seed: dict[str, Any]) -> dict[str, Any]:
+    """Return lifecycle metadata when evidence behind a seed is no longer available."""
+    if seed.get("status") != "stale":
+        return seed
+    # Manual seeds can inherit their title and anchors from the selected episode.
+    return {
+        "seed_id": seed["seed_id"],
+        "seed_type": seed.get("seed_type"),
+        "status": "stale",
+        "created_at": seed.get("created_at"),
+        "updated_at": seed.get("updated_at"),
+        "last_evaluated_at": seed.get("last_evaluated_at"),
+        "created_by": seed.get("created_by") if seed.get("created_by") in ("user", "system") else None,
+        "title": None,
+        "description": None,
+        "anchor_entity_ids": [],
+        "anchor_place_ids": [],
+        "anchor_topic_keys": [],
+        "time_start": None,
+        "time_end": None,
+        "confidence": None,
+        "source_ref_type": None,
+        "source_ref_id": None,
+        "promoted_experience_id": None,
+    }
+
+
 async def _attach_experience_seed_display_fields(
     unified_memory: Any, items: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    for item in items:
+    for index, item in enumerate(items):
+        if item.get("status") == "stale":
+            items[index] = {
+                **_public_experience_seed(item), "evidence_count": 0,
+                "display_title": "", "display_description": "", "display_tags": [],
+            }
+            continue
         seed_id = _clean_text(item.get("seed_id"))
         evidence = (
             await unified_memory.l2.list_experience_seed_evidence(seed_id=seed_id, limit=100)
@@ -700,7 +733,7 @@ async def create_seed(body: ExperienceSeedCreateRequest, *, memory: Any) -> dict
     seed = await unified_memory.l2.get_experience_seed(seed_id=seed_id)
     return {
         "seed_id": seed_id,
-        "seed": seed,
+        "seed": _public_experience_seed(seed) if seed is not None else None,
         "promoted_experience_id": promoted_experience_id,
         "experience": experience_response,
     }
@@ -737,7 +770,7 @@ async def promote_seed(seed_id: str, *, memory: Any) -> dict[str, Any]:
             raise _experience_seed_not_promotable()
         return {
             "seed_id": seed_id,
-            "seed": seed,
+            "seed": _public_experience_seed(seed),
             "promoted_experience_id": existing_experience_id,
             "experience": await _build_experience_review_response(
                 unified_memory, experience=experience
@@ -769,7 +802,7 @@ async def promote_seed(seed_id: str, *, memory: Any) -> dict[str, Any]:
         )
     return {
         "seed_id": seed_id,
-        "seed": seed,
+        "seed": _public_experience_seed(seed) if seed is not None else None,
         "promoted_experience_id": promoted_experience_id,
         "experience": experience_response,
     }
@@ -795,7 +828,7 @@ async def reject_seed(seed_id: str, *, memory: Any) -> dict[str, Any]:
             detail=_message("memory.errors.experience_seed_not_found", "Experience seed not found"),
         )
     seed = await unified_memory.l2.get_experience_seed(seed_id=seed_id)
-    return {"seed_id": seed_id, "seed": seed}
+    return {"seed_id": seed_id, "seed": _public_experience_seed(seed) if seed is not None else None}
 
 
 async def list_experiences(

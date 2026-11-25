@@ -733,7 +733,9 @@ complete.
 Correction audit projections derived from the forgotten evidence are governed
 by the same deletion. Default user-facing episode and experience lists do not
 offer invalidated records, and stale or rejected experience seeds cannot be
-promoted into new memories.
+promoted into new memories. Public reads of a stale seed expose only lifecycle
+metadata. A later review action cannot change its status or reveal its
+previous title, description or evidence.
 
 Older databases may not retain complete provenance for names and procedural
 skills created before source governance existed. Upgrade is intentionally
