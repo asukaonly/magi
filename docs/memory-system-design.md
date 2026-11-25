@@ -209,6 +209,20 @@ time-range visibility barriers as their managed assets. Archived L1 payloads
 marked deleted are omitted. Content-free forgetting markers remain in the
 governance files; retaining a tombstone never permits exporting deleted text.
 
+An invalidated L2 episode or experience is omitted with its membership, evidence,
+chapters, and cover. Stale experience seeds and their evidence are omitted even
+when a user created the seed, since its title can come from an episode. L3
+summaries and their evidence must still pass source governance. An independent
+current summary retains the user's review decision in the export. Archived
+summaries explicitly marked stale or retired are also omitted. Only asset
+references on emitted records add files to the ZIP. The corresponding episode,
+experience, summary, and asset totals in the completed export count what it wrote.
+
+Source retraction can leave earlier prose on an invalidated row in the private
+database. A restorable backup preserves that persisted row and its governance
+state. The readable export applies these rules when writing JSONL, including
+for rows invalidated before the export was created.
+
 The restorable scope is persisted L0-L4, not every file under `~/.magi`.
 Persisted L0 sessions and attention items are included in backup and restored;
 in-flight execution state is not. Durable L0 forget cutoffs and tombstones remain

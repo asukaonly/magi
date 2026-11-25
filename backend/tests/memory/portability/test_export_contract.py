@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import errno
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -639,6 +640,149 @@ async def test_readable_export_is_a_fixed_versioned_public_dto_contract(
                 b"embedding_rebuild_jobs",
             ):
                 assert forbidden not in exported_text
+    finally:
+        discard_snapshot(snapshot)
+
+
+def _seed_retracted_narratives(paths: RuntimePaths, old_text: str) -> str:
+    _seed_public_memory_contract(paths)
+    with sqlite3.connect(paths.l1_memory_db_path) as db:
+        db.execute(
+            """INSERT INTO fact_events(event_id,timestamp,created_at,event_type,source,memory_domain,
+                      content,author_type,content_type,deleted_at)
+                      VALUES('forgotten-event-1',5,5,'manual_entry','manual_entry',1,?,1,1,25)""",
+            (old_text,),
+        )
+    cover = b"cover belonging only to the withdrawn narrative"
+    filename = hashlib.sha256(cover).hexdigest() + ".png"
+    asset_path = paths.manual_entry_assets_dir / filename[:2] / filename
+    asset_path.parent.mkdir(parents=True, exist_ok=True)
+    asset_path.write_bytes(cover)
+    cover_ref = f"manual-entry-asset://{filename}"
+    with sqlite3.connect(paths.memory_db_path) as db:
+        # Retraction preserves stored prose and any surviving event links.
+        db.execute(
+            "UPDATE experiences SET status='invalidated', magi_interpretation=?, user_cover_asset_ref=?",
+            (old_text, cover_ref),
+        )
+        db.execute("UPDATE experience_chapters SET summary=?", (old_text,))
+        db.execute("UPDATE experience_key_events SET reason=?", (old_text,))
+        db.execute(
+            "UPDATE experience_seeds SET status='stale', created_by='user', title=?", (old_text,)
+        )
+        db.execute("UPDATE experience_seed_evidence SET reason=?", (old_text,))
+        db.execute("UPDATE summaries SET derivation_state='stale', content=?", (old_text,))
+        db.executemany(
+            """INSERT INTO episodes(episode_id, status, label, time_start, time_end, created_at, updated_at)
+               VALUES (?, ?, ?, 10, 20, 10, 20)""",
+            [("withdrawn", "invalidated", old_text), ("independent", "active", "Tea at home")],
+        )
+        db.execute(
+            "INSERT INTO episode_events(episode_id,event_id,added_at) SELECT episode_id,'event-1',20 FROM episodes"
+        )
+        db.execute("""INSERT INTO experience_seeds(seed_id,seed_type,status,title,created_by,created_at,updated_at)
+                      VALUES ('kept-seed','manual','accepted','User-authored seed','user',10,20)""")
+        db.execute("""INSERT INTO experiences(experience_id,status,title,time_start,time_end,created_at,updated_at)
+                      VALUES ('kept-experience','confirmed','User-edited title',10,20,10,20)""")
+        db.executemany(
+            """INSERT INTO summaries(summary_id,summary_type,summary_category,period_start,period_end,content,
+                       source_event_ids,source_event_count,derivation_state,review_state,created_at,updated_at)
+               VALUES (?,'daily','reflection',10,20,?,?,1,?,?,10,20)""",
+            [
+                ("retired", old_text, '["event-1"]', "retired", "neutral"),
+                ("blocked", old_text, '["forgotten-event-1"]', "current", "neutral"),
+                ("dependent", old_text, '["event-1"]', "current", "neutral"),
+                ("kept-summary", "Independent summary", '["event-1"]', "current", "rejected"),
+            ],
+        )
+        db.execute(
+            "UPDATE summaries SET insight_metadata=? WHERE summary_id='dependent'",
+            (json.dumps({"dependency_summary_ids": ["summary-1"]}),),
+        )
+        db.execute("""INSERT INTO summary_event_links(link_id,summary_id,event_id,link_role,created_at)
+                      SELECT summary_id,summary_id,'event-1','source',20 FROM summaries""")
+        # The snapshot includes draft covers. An unexported draft cannot grant ZIP access.
+        db.execute(
+            """INSERT INTO experience_drafts(draft_id,query_text,title,one_sentence_review,time_start,
+                      time_end,created_at,updated_at,user_cover_asset_ref) VALUES ('draft','','','',10,20,10,20,?)""",
+            (cover_ref,),
+        )
+
+    archive_dir = paths.memory_dir / "archive"
+    _seed_archive(archive_dir)
+    with sqlite3.connect(archive_dir / "2026-08-18.db") as db:
+        db.execute("""CREATE TABLE archived_l3_summaries(
+            summary_id TEXT PRIMARY KEY, period_start REAL, period_end REAL, archived_at REAL,
+            archived_date TEXT, summary_type TEXT, summary_category TEXT, payload_json TEXT)""")
+        for summary_id, summary in (
+            ("archive-kept", {"content": "Archived tea notes", "source_event_ids": ["event-1"]}),
+            ("archive-stale", {"content": old_text, "derivation_state": "stale"}),
+            ("archive-retired", {"content": old_text, "derivation_state": "retired"}),
+        ):
+            db.execute(
+                """INSERT INTO archived_l3_summaries VALUES(?,10,20,30,'2026-08-18','daily','day',?)""",
+                (summary_id, json.dumps({"summary": summary})),
+            )
+    return f"assets/manual_entries/{filename[:2]}/{filename}"
+
+
+@pytest.mark.asyncio
+async def test_readable_zip_omits_retracted_narratives_and_owned_evidence(tmp_path: Path) -> None:
+    paths = RuntimePaths(tmp_path / "runtime")
+    _migrate_memory_databases(paths)
+    old_text = "violet notebook on the glacier"
+    archive_asset = _seed_retracted_narratives(paths, old_text)
+    snapshot = await create_memory_snapshot(
+        runtime_paths=paths,
+        archive_dir=paths.memory_dir / "archive",
+        unified_memory=_FakeUnifiedMemory(),
+        include_l0=False,
+    )
+    try:
+        assert archive_asset in {item.archive_path for item in snapshot.files}
+        database = next(
+            item.source_path
+            for item in snapshot.files
+            if item.archive_path == "databases/memory.db"
+        )
+        with sqlite3.connect(database) as db:
+            assert db.execute(
+                "SELECT magi_interpretation FROM experiences WHERE status='invalidated'"
+            ).fetchone() == (old_text,)
+        output = tmp_path / "output"
+        output.mkdir()
+        package, _ = build_readable_export(
+            snapshot=snapshot, output_directory=output, include_l0=False
+        )
+        with zipfile.ZipFile(package) as archive:
+            assert archive_asset not in archive.namelist()
+            schema = json.loads(archive.read("schema.json"))
+            manifest = json.loads(archive.read("manifest.json"))
+            assert manifest["files"] == schema
+            counts = manifest["source_counts"]
+            assert counts["l2_episodes"] == counts["l2_experiences"] == counts["l3_summaries"] == 1
+            assert counts["manual_entry_assets"] == 0
+            for path, contract in schema.items():
+                data = archive.read(path)
+                assert old_text.encode() not in data, path
+                assert contract["record_count"] == len(data.splitlines()), path
+            for path, key, expected in (
+                ("l1/events", "event_id", ["event-1"]),
+                ("l2/episodes", "episode_id", ["independent"]),
+                ("l2/episode_evidence", "episode_id", ["independent"]),
+                ("l2/experiences", "experience_id", ["kept-experience"]),
+                ("l2/experience_members", "experience_id", []),
+                ("l2/experience_evidence", "experience_id", []),
+                ("l2/experience_chapters", "experience_id", []),
+                ("l2/experience_seeds", "seed_id", ["kept-seed"]),
+                ("l2/experience_seed_evidence", "seed_id", []),
+                ("l3/summaries", "summary_id", ["kept-summary"]),
+                ("l3/summary_evidence", "summary_id", ["kept-summary"]),
+                ("archives/2026-08-18/l3_summaries", "summary_id", ["archive-kept"]),
+                ("governance/forgotten_source_events", "source_event_id", ["forgotten-event-1"]),
+            ):
+                records = _jsonl_records(archive, path + ".jsonl")
+                assert [row[key] for row in records] == expected, path
     finally:
         discard_snapshot(snapshot)
 

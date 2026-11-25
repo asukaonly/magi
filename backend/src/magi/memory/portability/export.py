@@ -17,6 +17,7 @@ import zipfile
 
 from ..event_contracts import AuthorType, ContentType, MemoryDomain, RetentionClass
 from ..evidence import EvidenceClass, EvidenceStatus, L1RetrievalScope
+from ..l3.source_event_governance import active_summary_predicate
 from ..source_event_governance import source_occurrence_visible_predicate
 from .backup import (
     _fsync_directory,
@@ -612,11 +613,18 @@ _CURRENT_EXPORT_SPECS += (
     ),
 )
 
+_EXPORTED_EXPERIENCE_LINK = (
+    "experience_id IN (SELECT experience_id FROM experiences WHERE status != 'invalidated')"
+)
+# A user's review decision is part of the export. Source governance still applies.
+_EXPORTED_SUMMARY = active_summary_predicate(include_rejected=True)
+
 _CURRENT_EXPORT_SPECS += (
     _ExportSpec(
         database="memory",
         archive_path="l2/episodes.jsonl",
         table="episodes",
+        visibility_sql="status != 'invalidated'",
         record_type="l2_episode",
         layer="L2",
         description="Bounded episodes assembled from source events.",
@@ -649,6 +657,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/episode_evidence.jsonl",
         table="episode_events",
+        visibility_sql="episode_id IN (SELECT episode_id FROM episodes WHERE status != 'invalidated')",
         record_type="l2_episode_evidence",
         layer="L2",
         description="Source-event membership for episodes.",
@@ -704,6 +713,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/experiences.jsonl",
         table="experiences",
+        visibility_sql="status != 'invalidated'",
         record_type="l2_experience",
         layer="L2",
         description="User-facing experiences assembled from episodes and events.",
@@ -739,6 +749,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/experience_members.jsonl",
         table="experience_members",
+        visibility_sql=_EXPORTED_EXPERIENCE_LINK,
         record_type="l2_experience_member",
         layer="L2",
         description="Episode, event, and other member links within an experience.",
@@ -756,6 +767,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/experience_evidence.jsonl",
         table="experience_key_events",
+        visibility_sql=_EXPORTED_EXPERIENCE_LINK,
         record_type="l2_experience_evidence",
         layer="L2",
         description="Selected source events supporting an experience.",
@@ -773,6 +785,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/experience_seeds.jsonl",
         table="experience_seeds",
+        visibility_sql="status != 'stale'",
         record_type="l2_experience_seed",
         layer="L2",
         description="Candidate experience seeds, anchors, source, and promotion status.",
@@ -802,6 +815,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/experience_seed_evidence.jsonl",
         table="experience_seed_evidence",
+        visibility_sql="seed_id IN (SELECT seed_id FROM experience_seeds WHERE status != 'stale')",
         record_type="l2_experience_seed_evidence",
         layer="L2",
         description="Evidence references supporting an experience seed.",
@@ -820,6 +834,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l2/experience_chapters.jsonl",
         table="experience_chapters",
+        visibility_sql=_EXPORTED_EXPERIENCE_LINK,
         record_type="l2_experience_chapter",
         layer="L2",
         description="Ordered experience chapters and their episode/event references.",
@@ -907,6 +922,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l3/summaries.jsonl",
         table="summaries",
+        visibility_sql=_EXPORTED_SUMMARY,
         record_type="l3_summary",
         layer="L3",
         description="Longer-horizon summaries and their source-event references.",
@@ -940,6 +956,7 @@ _CURRENT_EXPORT_SPECS += (
         database="memory",
         archive_path="l3/summary_evidence.jsonl",
         table="summary_event_links",
+        visibility_sql=f"summary_id IN (SELECT summary_id FROM summaries WHERE {_EXPORTED_SUMMARY})",
         record_type="l3_summary_evidence",
         layer="L3",
         description="Source-event evidence linked to an L3 summary.",
@@ -1558,6 +1575,9 @@ _ARCHIVE_EXPORT_SPECS: tuple[_ExportSpec, ...] = (
         database="archive",
         archive_path="archives/{date}/l3_summaries.jsonl",
         table="archived_l3_summaries",
+        visibility_sql=(
+            "COALESCE(json_extract(payload_json, '$.summary.derivation_state'), 'current') = 'current'"
+        ),
         record_type="archived_l3_summary",
         layer="L3",
         description="Archived L3 summaries using a fixed subset of the archived payload.",
@@ -1609,7 +1629,6 @@ def build_readable_export(
         "magi_version": _magi_version(),
         "restorable": False,
         "includes_l0": bool(include_l0),
-        "source_counts": dict(snapshot.counts),
         "files": {},
         "record_contract": {
             "contract_version": _RECORD_SCHEMA_VERSION,
@@ -1662,9 +1681,20 @@ def build_readable_export(
                             archive_path,
                             referenced_assets,
                         )
-            for item in snapshot.files:
-                if item.purpose == "manual_entry_asset" and item.archive_path in referenced_assets:
-                    _write_asset(archive, item.archive_path, Path(item.source_path))
+            assets = [
+                item
+                for item in snapshot.files
+                if item.purpose == "manual_entry_asset" and item.archive_path in referenced_assets
+            ]
+            for item in assets:
+                _write_asset(archive, item.archive_path, Path(item.source_path))
+            manifest["source_counts"] = {
+                **snapshot.counts,
+                "l2_episodes": export_files["l2/episodes.jsonl"]["record_count"],
+                "l2_experiences": export_files["l2/experiences.jsonl"]["record_count"],
+                "l3_summaries": export_files["l3/summaries.jsonl"]["record_count"],
+                "manual_entry_assets": len(assets),
+            }
             manifest["files"] = export_files
             _write_text(
                 archive,
