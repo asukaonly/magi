@@ -18,7 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from threading import Lock
+from typing import Any, Callable, Iterable, ParamSpec
 
 from alembic import command
 from alembic.config import Config
@@ -41,6 +42,19 @@ class MigrationExecutionError(RuntimeError):
 
 
 _MIGRATIONS_ROOT = Path(__file__).resolve().parent / "migrations"
+_ALEMBIC_COMMAND_LOCK = Lock()
+_CommandArgs = ParamSpec("_CommandArgs")
+
+
+def run_alembic_command(
+    operation: Callable[_CommandArgs, object],
+    /,
+    *args: _CommandArgs.args,
+    **kwargs: _CommandArgs.kwargs,
+) -> None:
+    """Serialize commands across databases because Alembic shares its context and op proxies."""
+    with _ALEMBIC_COMMAND_LOCK:
+        operation(*args, **kwargs)
 
 
 @dataclass(frozen=True)
@@ -124,7 +138,7 @@ def run_upgrade_head(
             existed_before=before["exists"],
             identity_before=before["identity"],
         )
-        command.upgrade(cfg, "head")
+        run_alembic_command(command.upgrade, cfg, "head")
         after = _database_file_snapshot(db_path)
         logger.info(
             "Database migration completed",
@@ -190,7 +204,7 @@ def run_upgrade_database(name: str, db_path: Path, *, revision: str = "head") ->
         target = get_migration_target(name)
         explicit_path = Path(db_path)
         explicit_path.parent.mkdir(parents=True, exist_ok=True)
-        command.upgrade(_build_config(target, explicit_path), str(revision))
+        run_alembic_command(command.upgrade, _build_config(target, explicit_path), str(revision))
     except Exception as exc:
         raise MigrationExecutionError("Staged database migration failed") from exc
 

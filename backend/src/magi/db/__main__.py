@@ -22,7 +22,7 @@ import sys
 
 from alembic import command
 
-from .runner import MIGRATION_TARGETS, _build_config
+from .runner import MIGRATION_TARGETS, _build_config, run_alembic_command
 from ..utils.runtime import get_runtime_paths
 
 
@@ -73,20 +73,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "upgrade":
         for t in _all_or_one(args.target):
-            command.upgrade(_config_for(t), args.revision)
+            run_alembic_command(command.upgrade, _config_for(t), args.revision)
     elif args.cmd == "downgrade":
-        command.downgrade(_config_for(_resolve_target(args.target)), args.revision)
+        run_alembic_command(command.downgrade, _config_for(_resolve_target(args.target)), args.revision)
     elif args.cmd == "current":
         for t in _all_or_one(args.target):
             print(f"--- {t.name} ---")
-            command.current(_config_for(t), verbose=True)
+            run_alembic_command(command.current, _config_for(t), verbose=True)
     elif args.cmd == "history":
         for t in _all_or_one(args.target):
             print(f"--- {t.name} ---")
-            command.history(_config_for(t), verbose=True)
+            run_alembic_command(command.history, _config_for(t), verbose=True)
     elif args.cmd == "revision":
         target = _resolve_target(args.target)
-        command.revision(_config_for(target), message=args.message)
+        run_alembic_command(command.revision, _config_for(target), message=args.message)
     return 0
 
 

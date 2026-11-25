@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import ModuleType
 from unittest.mock import Mock
 
@@ -80,6 +82,61 @@ EXPECTED_TABLES: dict[str, set[str]] = {
     "identity": {"user_identity_bindings"},
     "batch": {"batch_job", "batch_item"},
 }
+
+
+def test_startup_and_staged_upgrades_serialize_different_databases(tmp_path, monkeypatch):
+    from alembic import context
+    from magi.db import _alembic_env, runner
+
+    paths = RuntimePaths(base_dir=tmp_path / "runtime")
+    live_target = runner.get_migration_target("l1")
+    staged = tmp_path / "staged" / "growth.db"
+    live_entered, release_live, staged_contending, staged_overlapped = (Event() for _ in range(4))
+    lock = runner._ALEMBIC_COMMAND_LOCK
+    migrate = _alembic_env.run_migrations
+
+    class ObserveContention:
+        def __enter__(self):
+            if not lock.acquire(blocking=False):
+                staged_contending.set()
+                lock.acquire()
+
+        def __exit__(self, *_exc):
+            lock.release()
+
+    def pause_live_environment():
+        if context.config.get_main_option("sqlalchemy.url") == f"sqlite:///{staged}":
+            if not release_live.is_set():
+                staged_overlapped.set()
+                staged_contending.set()
+                raise AssertionError("The staged environment displaced the live one")
+        else:
+            live_entered.set()
+            assert release_live.wait(10)
+        migrate()
+
+    monkeypatch.setattr(runner, "_ALEMBIC_COMMAND_LOCK", ObserveContention())
+    monkeypatch.setattr(_alembic_env, "run_migrations", pause_live_environment)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        live = workers.submit(runner.run_upgrade_head, paths, targets=(live_target,))
+        try:
+            assert live_entered.wait(10)
+            restore = workers.submit(runner.run_upgrade_database, "growth_memory", staged)
+            assert staged_contending.wait(10)
+            assert not staged_overlapped.is_set(), "The staged environment displaced the live one"
+        finally:
+            release_live.set()
+        live.result(timeout=15)
+        restore.result(timeout=15)
+
+    for db_path, name, table, foreign_table in (
+        (live_target.db_path(paths), "l1", "fact_events", "relationships"),
+        (staged, "growth_memory", "relationships", "fact_events"),
+    ):
+        with sqlite3.connect(db_path) as db:
+            assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (runner.migration_head(name),)
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert table in tables and foreign_table not in tables
 
 
 def test_migration_diagnostics_distinguish_new_and_existing_database(

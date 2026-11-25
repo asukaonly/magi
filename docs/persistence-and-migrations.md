@@ -1043,6 +1043,11 @@ paths are initialized and before any store opens its connection. It iterates
 `MIGRATION_TARGETS` and runs `alembic upgrade head` against each. A failure
 aborts startup with a logged error.
 
+Startup, staged backup or restore, and the database CLI run Alembic commands
+through `magi.db.runner.run_alembic_command`. Commands take turns within a
+Python process because Alembic shares its active environment and operation
+objects across database files. The lock is released after each command.
+
 Every store also keeps its own baseline `executescript(...)` of
 `CREATE TABLE IF NOT EXISTS` statements as a fast path on fresh
 installs. Because every CREATE in both the store baseline and
