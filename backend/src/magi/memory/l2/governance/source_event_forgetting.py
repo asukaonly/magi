@@ -13,6 +13,7 @@ import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
+from ...embedding.ports import VectorIndex
 from ...source_event_governance import (
     normalize_source_event_ids,
     source_event_tombstone_ids,
@@ -66,6 +67,7 @@ from ..corrections.models import CorrectionTargetKind
 from ..corrections.repository import MemoryCorrectionRepository
 from ..entities.source_event_forgetting import forget_entity_evidence
 from ..experiences.source_event_forgetting import delete_experience_drafts_for_source_events
+from ..graph.edge_vector_cleanup import clean_invalidated_edge_vectors, stage_edge_vector_cleanup
 from ..graph.versions import append_knowledge_graph_version
 from ..storage.utils import confidence_after_evidence_removal, decode_stored_ids, max_evidence_event_ids
 from .derivation_refresh import (
@@ -78,12 +80,11 @@ logger = get_logger(__name__)
 
 class _SourceEventForgettingHostProtocol(Protocol):
     db_path: str
+    _edge_vector_index: VectorIndex | None
 
     async def initialize(self) -> None: ...
 
     def memory_correction_job_guard(self) -> Any: ...
-
-    async def delete_edge_vectors(self, triple_ids: Iterable[str]) -> None: ...
 
     async def _stage_source_event_link_forget_on_connection(
         self,
@@ -321,24 +322,13 @@ class L2StoreSourceEventForgettingMixin:
                             reason=reason,
                         )
                     )
-                    async with db.execute(
-                        """
-                        SELECT triple_id
-                        FROM knowledge_graph
-                        WHERE updated_at >= ?
-                          AND (status != 'active' OR COALESCE(embedding_status, '') != 'ready')
-                        """,
-                        (now,),
-                    ) as stale_edge_cursor:
-                        stale_edge_ids = [
-                            str(row[0]) for row in await stale_edge_cursor.fetchall() if row[0]
-                        ]
+                    stale_edge_ids = await stage_edge_vector_cleanup(db, updated_since=now)
                     await db.commit()
                 except Exception:
                     await db.rollback()
                     raise
 
-        await host.delete_edge_vectors(stale_edge_ids)
+        await clean_invalidated_edge_vectors(host.db_path, host._edge_vector_index, stale_edge_ids)
         for subject_key in affected_subjects:
             mark_subject_changed(host.db_path, subject_key)
         await rebuild_forgotten_subject_views(host=host, revisions=affected_subjects)

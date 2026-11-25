@@ -15,6 +15,7 @@ from _shared.memory_stores import build_memory_store
 from magi.api.routers.memory import dependencies as memory_deps
 from magi.api.routers.memory.router import memory_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.memory.embedding.ports import VectorIndex
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
 
 
@@ -105,7 +106,7 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
         await store.l1.store(git_evt)
 
         # 2. Seed derived L2 edges + mock edge vector index purge tracking
-        fake_edge_index = AsyncMock()
+        fake_edge_index = AsyncMock(spec=VectorIndex)
         store.l2.set_edge_vector_index(fake_edge_index)
         chrome_triple_id = await store.l2.upsert_knowledge_edge(
             subject_id="user:self",

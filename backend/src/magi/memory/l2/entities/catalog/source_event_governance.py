@@ -9,6 +9,7 @@ from typing import Any, Protocol, cast
 
 from .....core.sqlite import sqlite_connection_async
 from ....source_event_governance import normalize_source_event_ids
+from ...graph.edge_vector_cleanup import clean_invalidated_edge_vectors
 
 
 class _EntitySourceEventGovernanceHost(Protocol):
@@ -199,8 +200,9 @@ class L2EntitySourceEventGovernanceMixin:
                     (float(updated_after),),
                 ) as cursor:
                     stale_edge_ids = [str(row[0]) for row in await cursor.fetchall() if row[0]]
-            for triple_id in stale_edge_ids:
-                await edge_vector_index.delete_entity(entity_id=triple_id)
+            await clean_invalidated_edge_vectors(
+                host.db_path, edge_vector_index, stale_edge_ids, raise_on_error=True,
+            )
         if not entity_ids:
             return 0
         if host._vector_index is not None:

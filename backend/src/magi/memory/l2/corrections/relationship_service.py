@@ -12,6 +12,7 @@ from typing import Any
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ..graph.edge_vector_cleanup import clean_invalidated_edge_vectors, stage_edge_vector_cleanup
 from ..graph.versions import append_knowledge_graph_version, list_knowledge_graph_versions
 from ..graph_conflicts import GraphConflictRule, relationship_predicate_slot
 from ..storage.utils import normalize_store_entity_ref, normalize_store_entity_type
@@ -118,32 +119,6 @@ class RelationshipCorrectionService:
             dict(graph_conflict_rules) if graph_conflict_rules is not None else None
         )
         self._edge_vector_index = edge_vector_index
-
-    async def _delete_edge_vectors(self, triple_ids: list[str]) -> None:
-        if self._edge_vector_index is None or not triple_ids:
-            return
-        unique_ids = list(dict.fromkeys(str(tid).strip() for tid in triple_ids if str(tid or "").strip()))
-        failed_ids: list[str] = []
-        for triple_id in unique_ids:
-            try:
-                await self._edge_vector_index.delete_entity(entity_id=triple_id)
-            except Exception:
-                failed_ids.append(triple_id)
-        if failed_ids:
-            placeholders = ", ".join("?" for _ in failed_ids)
-            try:
-                async with sqlite_connection_async(self.db_path) as db:
-                    await db.execute(
-                        f"""
-                        UPDATE knowledge_graph
-                        SET embedding_status = 'pending'
-                        WHERE triple_id IN ({placeholders}) AND status != 'active'
-                        """,
-                        tuple(failed_ids),
-                    )
-                    await db.commit()
-            except Exception:
-                pass
 
     async def apply(
         self,
@@ -380,24 +355,13 @@ class RelationshipCorrectionService:
                         target_revision=0,
                         now=now,
                     )
-                async with db.execute(
-                    """
-                    SELECT triple_id
-                    FROM knowledge_graph
-                    WHERE updated_at >= ?
-                      AND (status != 'active' OR COALESCE(embedding_status, '') != 'ready')
-                    """,
-                    (now,),
-                ) as stale_edge_cursor:
-                    stale_edge_ids = [
-                        str(row[0]) for row in await stale_edge_cursor.fetchall() if row[0]
-                    ]
+                stale_edge_ids = await stage_edge_vector_cleanup(db, updated_since=now)
                 await db.commit()
             except Exception:
                 await db.rollback()
                 raise
 
-        await self._delete_edge_vectors(stale_edge_ids)
+        await clean_invalidated_edge_vectors(self.db_path, self._edge_vector_index, stale_edge_ids)
         for subject_key in affected_subjects:
             mark_subject_changed(self.db_path, subject_key)
 
@@ -585,24 +549,13 @@ class RelationshipCorrectionService:
                             now=now,
                         )
                     subject_revision = subject_revisions[str(correction.before["subject_id"])]
-                async with db.execute(
-                    """
-                    SELECT triple_id
-                    FROM knowledge_graph
-                    WHERE updated_at >= ?
-                      AND (status != 'active' OR COALESCE(embedding_status, '') != 'ready')
-                    """,
-                    (now,),
-                ) as stale_edge_cursor:
-                    stale_edge_ids = [
-                        str(row[0]) for row in await stale_edge_cursor.fetchall() if row[0]
-                    ]
+                stale_edge_ids = await stage_edge_vector_cleanup(db, updated_since=now)
                 await db.commit()
             except Exception:
                 await db.rollback()
                 raise
 
-        await self._delete_edge_vectors(stale_edge_ids)
+        await clean_invalidated_edge_vectors(self.db_path, self._edge_vector_index, stale_edge_ids)
         for subject_key in affected_subjects:
             mark_subject_changed(self.db_path, subject_key)
 

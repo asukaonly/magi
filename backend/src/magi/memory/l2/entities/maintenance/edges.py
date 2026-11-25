@@ -107,6 +107,7 @@ class L2EntityEdgeMaintenanceMixin:
                 DELETE FROM knowledge_graph
                 WHERE status IN ('archived', 'expired')
                   AND updated_at < ?
+                  AND embedding_status = 'disabled'
                 """,
                 (cutoff,),
             )

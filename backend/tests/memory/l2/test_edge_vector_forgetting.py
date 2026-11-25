@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 
 import aiosqlite
 import pytest
+import sqlite_vec
 
 from magi.memory.embedding.embedding_service import EmbeddingProfile, EmbeddingResult
 from magi.memory.embedding.sqlite_vec_index import SqliteVecIndex
 from magi.memory.l2.corrections.models import CorrectionKind
 from magi.memory.l2.edge_embedding_drain import EdgeEmbeddingDrainer
-from magi.memory.l2.entities.maintenance import L2EntityMaintenance
+from magi.memory.l2.entities.maintenance import L2EntityMaintenance, L2MaintenanceLifecycle
+from magi.memory.l2.graph.edge_vector_cleanup import clean_invalidated_edge_vectors
 
 
 class _StubEmbeddingProvider:
@@ -198,6 +201,68 @@ async def test_relationship_correction_apply_and_revert_clean_edge_vectors(l2_st
         assert await _count_vector_rows(store.db_path, replacement_id) == 0
         # Restored original edge is marked pending so the drainer re-embeds it cleanly.
         assert await _edge_embedding_state(store.db_path, original_id) == ("active", "pending")
+        assert await drainer.drain_once() >= 1
+        # A later cleanup of the old worklist must preserve the republished vector.
+        assert await clean_invalidated_edge_vectors(store.db_path, index, [original_id]) == 0
+        assert await _edge_embedding_state(store.db_path, original_id) == ("active", "ready")
+        assert await _count_vector_rows(store.db_path, original_id) == 1
+    finally:
+        await index.close()
+
+
+@pytest.mark.asyncio
+async def test_maintenance_finishes_interrupted_source_forget(l2_store_with_schema, monkeypatch):
+    store = l2_store_with_schema
+    index = _edge_index(store.db_path)
+    store.set_edge_vector_index(index)
+    try:
+        triple_id = await _seed_and_embed_edge(
+            store, index, event_id="evt-stop", object_id="topic:private"
+        )
+
+        async def stop_before_vector_delete(*, entity_id: str) -> None:
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as stopped:
+            stopped.setattr(index, "delete_entity", stop_before_vector_delete)
+            with pytest.raises(asyncio.CancelledError):
+                await store.forget_source_events(["evt-stop"], reason="user_forget")
+        assert await _edge_embedding_state(store.db_path, triple_id) == ("archived", "pending")
+        assert await _count_vector_rows(store.db_path, triple_id) == 1
+        # Even after its retention deadline, the row owns the outstanding deletion.
+        overdue = L2EntityMaintenance(
+            db_path=store.db_path, edge_vector_index=index,
+            lifecycle=L2MaintenanceLifecycle(purge_terminal_edge_staleness_seconds=0),
+        )
+
+        async def index_unavailable(*, entity_id: str) -> None:
+            raise OSError("Vector index unavailable")
+
+        with monkeypatch.context() as unavailable:
+            unavailable.setattr(index, "delete_entity", index_unavailable)
+            stats = await overdue.run()
+        assert stats.edges_purged == 0
+        assert await _edge_embedding_state(store.db_path, triple_id) == ("archived", "pending")
+        async with aiosqlite.connect(store.db_path) as db:
+            async with db.execute(
+                "SELECT vec_table FROM l2_edge_vectors WHERE triple_id = ?", (triple_id,)
+            ) as cursor:
+                vector_table = (await cursor.fetchone())[0]
+
+        maintenance = L2EntityMaintenance(db_path=store.db_path, edge_vector_index=index)
+        stats = await maintenance.run()
+        assert stats.edge_embeddings_cleaned == 1
+        assert await _count_vector_rows(store.db_path, triple_id) == 0
+        assert await _edge_embedding_state(store.db_path, triple_id) == ("archived", "disabled")
+        async with aiosqlite.connect(store.db_path) as db:
+            await db.enable_load_extension(True)
+            try:
+                await db.execute("SELECT load_extension(?)", (sqlite_vec.loadable_path(),))
+            finally:
+                await db.enable_load_extension(False)
+            async with db.execute(f'SELECT COUNT(*) FROM "{vector_table}"') as cursor:
+                assert await cursor.fetchone() == (0,)
+        assert (await overdue.run()).edges_purged == 1
     finally:
         await index.close()
 
