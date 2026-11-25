@@ -688,15 +688,7 @@ describe("QuickEntrySheet", () => {
   });
 
   it("does not report success when weather clearing finds a forgotten source", async () => {
-    updateMock.mockResolvedValueOnce({
-      entry_id: "me-with-weather", body: "下雨天", attachments: [],
-      event_at: 100, created_at: 50, kind: "quick", mood: null,
-      location_label: "杭州", location_lat: null, location_lng: null,
-      exclude_from_llm: false, user_pinned: false, deleted_at: null,
-      l1_event_id: "event-weather", weather: { code: 65, temp_c: 15.4 },
-      body_doc: null,
-    });
-    clearWeatherMock.mockRejectedValueOnce({
+    updateMock.mockRejectedValueOnce({
       code: "UNKNOWN_ERROR",
       details: {
         code: "manual_entry_memory_forgotten",
@@ -736,12 +728,58 @@ describe("QuickEntrySheet", () => {
     await user.click(screen.getByRole("button", { name: "清除天气" }));
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await waitFor(() => expect(clearWeatherMock).toHaveBeenCalledTimes(1));
+    expect(updateMock).toHaveBeenCalledExactlyOnceWith("me-with-weather", expect.objectContaining({
+      expected_revision: "a".repeat(64), clear_weather: true,
+    }));
+    expect(clearWeatherMock).not.toHaveBeenCalled();
     expect(toastErrorMock).toHaveBeenCalledWith(
       "这条记录已被遗忘，如需保留请另存",
     );
     expect(toastSuccessMock).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("retries a weather edit with the same revision and confirms the returned snapshot", async () => {
+    const entry = {
+      revision: "a".repeat(64), entry_id: "me-with-weather", body: "First note", attachments: [],
+      event_at: 100, created_at: 50, kind: "quick" as const, mood: null,
+      location_label: null, location_lat: null, location_lng: null, exclude_from_llm: false,
+      user_pinned: false, deleted_at: null, l1_event_id: "event-1", body_doc: null,
+      weather: { code: 65, temp_c: 15, fetched_at: 1 },
+    };
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    const saved = { ...entry, revision: "b".repeat(64), body: "Edited", weather: null };
+    const actual = await vi.importActual<typeof import("@/api/modules/manualEntries")>("@/api/modules/manualEntries");
+    updateMock.mockImplementation(actual.manualEntriesApi.update);
+    const patch = vi.spyOn(api, "patch")
+      .mockResolvedValueOnce({ success: true, message: "", data: { ...saved, weather: entry.weather } })
+      .mockResolvedValueOnce({ success: true, message: "", data: saved });
+    try {
+      render(<QuickEntrySheet open existingEntry={entry} onSaved={onSaved} onClose={onClose} />);
+      const textBox = screen.getByRole("textbox");
+      await user.clear(textBox);
+      await user.type(textBox, "Edited");
+      await user.click(screen.getByRole("button", { name: "清除天气" }));
+      const save = screen.getByRole("button", { name: "保存" });
+      await user.click(save);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+      expect(textBox).toHaveValue("Edited");
+      await user.click(save);
+      expect(patch).toHaveBeenCalledTimes(2);
+      expect(patch.mock.calls[1]).toEqual(patch.mock.calls[0]);
+      expect(patch).toHaveBeenCalledWith("/memory/manual-entries/me-with-weather", expect.objectContaining({
+        expected_revision: entry.revision, body: "Edited", clear_weather: true,
+      }));
+      expect(clearWeatherMock).not.toHaveBeenCalled();
+      expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      patch.mockRestore();
+    }
   });
 
   it("calls update instead of create when an existing entry is passed", async () => {

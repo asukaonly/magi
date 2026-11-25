@@ -112,19 +112,8 @@ async def _validate_attachment_refs(asset_store: ImageAssetRepository, attachmen
 
 def _has_entry_changes(existing: ManualEntry, body: ManualEntryUpdateBody) -> bool:
     """Return whether the request changes user-authored entry state."""
-    return any(
-        (
-            body.body is not None and body.body != existing.body,
-            body.body_doc is not None and body.body_doc != existing.body_doc,
-            body.clear_body_doc and existing.body_doc is not None,
-            body.event_at is not None and float(body.event_at) != float(existing.event_at),
-            body.mood is not None and (body.mood or None) != existing.mood,
-            body.attachment_refs is not None
-            and list(body.attachment_refs) != list(existing.attachments),
-            body.user_pinned is not None and bool(body.user_pinned) != bool(existing.user_pinned),
-            body.location_label is not None
-            and (body.location_label or None) != existing.location_label,
-        )
+    return _has_projection_changes(existing, body) or (
+        body.user_pinned is not None and bool(body.user_pinned) != bool(existing.user_pinned)
     )
 
 
@@ -135,6 +124,7 @@ def _has_projection_changes(existing: ManualEntry, body: ManualEntryUpdateBody) 
             body.body is not None and body.body != existing.body,
             body.body_doc is not None and body.body_doc != existing.body_doc,
             body.clear_body_doc and existing.body_doc is not None,
+            body.clear_weather and existing.weather is not None,
             body.event_at is not None and float(body.event_at) != float(existing.event_at),
             body.mood is not None and (body.mood or None) != existing.mood,
             body.attachment_refs is not None
@@ -360,6 +350,8 @@ def _apply_entry_update(existing: ManualEntry, body: ManualEntryUpdateBody) -> M
         updated.body_doc = dict(body.body_doc)
     elif body.clear_body_doc:
         updated.body_doc = None
+    if body.clear_weather:
+        updated.weather = None
     if body.event_at is not None:
         updated.event_at = float(body.event_at)
     if body.mood is not None:
@@ -616,7 +608,8 @@ async def _update_manual_entry_locked(
         await _validate_attachment_refs(asset_store, final_attachments)
     projection_changed = _has_projection_changes(existing, body)
     should_refresh_weather = (
-        body.event_at is not None and abs(float(body.event_at) - float(existing.event_at)) >= 60.0
+        not body.clear_weather and body.event_at is not None
+        and abs(float(body.event_at) - float(existing.event_at)) >= 60.0
     )
     candidate = _apply_entry_update(existing, body)
     if should_refresh_weather:
@@ -672,15 +665,7 @@ async def _update_manual_entry_locked(
 
 @_guard_manual_entry_write
 async def clear_manual_entry_weather(entry_id: str, *, services: ManualEntryDependencies) -> dict:
-    """Drop the auto-resolved weather snapshot.
-
-    Reached via the ✕ button on the chip in the QuickEntrySheet. We
-    don't allow setting weather from the client — only clearing —
-    because user-supplied weather isn't meaningfully better than no
-    chip, and accepting writes would invite garbage data.
-
-    Re-projects to L1 so downstream consumers see the absence too.
-    """
+    """Clear weather independently and project the updated entry to L1."""
     async with _entry_mutation_lock(entry_id):
         return await _clear_manual_entry_weather_locked(entry_id, services=services)
 

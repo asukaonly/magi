@@ -32,6 +32,7 @@ class ManualEntryUpdateBody(BaseModel):
     # Explicit flag for clearing body_doc — there's no natural "empty"
     # JSON dict so we can't reuse the empty-string-clears convention.
     clear_body_doc: bool = False
+    clear_weather: bool = False
     event_at: Optional[float] = None
     mood: Optional[str] = None
     attachment_refs: Optional[list[str]] = None

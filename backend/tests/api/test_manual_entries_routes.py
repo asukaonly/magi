@@ -854,6 +854,38 @@ async def _manual_projection_rows(memory, entry_id):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("new_body", ["First note", "Edited note"])
+async def test_edit_and_weather_removal_retry_complete_one_shared_projection(real_manual_routes, monkeypatch, new_body):
+    app = real_manual_routes
+    path = "/api/memory/manual-entries"
+    created = (await app.client.post(path, json={"entry_id": "me-weather-edit", "body": "First note"})).json()
+    await app.store.set_weather("me-weather-edit", {"code": 1, "temp_c": 20.0})
+    path += "/me-weather-edit"
+    assert (await app.client.get(path)).json()["weather"]["code"] == 1
+    patch = {"expected_revision": created["revision"], "body": new_body, "clear_weather": True}
+    complete = app.store.complete_l1_projection
+    attempts = 0
+
+    async def interrupt_once(*args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        return False if attempts == 1 else await complete(*args, **kwargs)
+
+    monkeypatch.setattr(app.store, "complete_l1_projection", interrupt_once)
+    assert (await app.client.patch(path, json=patch)).status_code == 503
+    pending = await app.store.get("me-weather-edit")
+    assert pending.body == new_body and pending.weather is None
+    assert pending.pending_l1_event_id is not None
+    for _ in range(2):
+        retried = await app.client.patch(path, json=patch)
+        assert retried.status_code == 200
+        assert retried.json()["weather"] is None
+        assert retried.json()["l1_event_id"] == pending.pending_l1_event_id
+    rows = await _manual_projection_rows(app.memory, pending.entry_id)
+    assert [row[0] for row in rows if row[2] is None] == [pending.pending_l1_event_id]
+
+
+@pytest.mark.asyncio
 async def test_pending_completion_retry_reuses_one_real_l1_row(real_manual_routes, monkeypatch):
     app = real_manual_routes
     original = app.store.complete_l1_projection
@@ -1457,9 +1489,13 @@ async def test_public_manual_entry_list_never_returns_deleted_rows(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_event_time_update_persists_and_projects_one_weather_snapshot(monkeypatch):
+@pytest.mark.parametrize("clear_weather", [False, True])
+async def test_event_time_update_persists_and_projects_one_weather_snapshot(monkeypatch, clear_weather):
+    weather_fetches = []
+
     class _WeatherFetcher:
         async def fetch(self, **_kwargs):
+            weather_fetches.append(_kwargs)
             return {"code": 9, "temp_c": 30.0}
 
     monkeypatch.setattr(
@@ -1473,13 +1509,13 @@ async def test_event_time_update_persists_and_projects_one_weather_snapshot(monk
     )
     result = await routes.update_manual_entry(
         "manual-1",
-        routes.ManualEntryUpdateBody(expected_revision=store.entry.revision, event_at=1000.0),
+        routes.ManualEntryUpdateBody(expected_revision=store.entry.revision, event_at=1000.0, clear_weather=clear_weather),
     )
 
     assert result["event_at"] == 1000.0
-    assert result["weather"] == {"code": 9, "temp_c": 30.0}
-    assert store.entry.weather == {"code": 9, "temp_c": 30.0}
-    assert projector.calls[-1][2] == {"code": 9, "temp_c": 30.0}
+    expected_weather = None if clear_weather else {"code": 9, "temp_c": 30.0}
+    assert len(weather_fetches) == (0 if clear_weather else 1)
+    assert result["weather"] == store.entry.weather == projector.calls[-1][2] == expected_weather
 
 
 @pytest.mark.asyncio

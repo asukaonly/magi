@@ -426,11 +426,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       let memoryStatus: 'ready' | 'pending' = 'ready';
       if (existingEntry && !createAsNew) {
         if (!original || original.entry_id !== existingEntry.entry_id) throw new Error('Manual entry edit baseline is unavailable');
-        // Use the empty-string-clears convention for the two text
-        // fields the backend supports clearing (mood, location_label).
-        // For weather we hit a dedicated DELETE endpoint AFTER the
-        // primary update — keeps the update body homogeneous and the
-        // weather lifecycle separately auditable.
         result = await manualEntriesApi.update(existingEntry.entry_id, {
           expected_revision: original.revision,
           body: payload.body,
@@ -441,23 +436,11 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           event_at: payload.event_at,
           mood: mood ?? '',
           location_label: location ?? '',
+          ...(original.weather && !weather ? { clear_weather: true } : {}),
           attachment_refs: payload.attachment_refs,
         });
         if (!isCurrent()) return;
         editBaseline.current = result;
-        if (original?.weather && !weather) {
-          // User ✕'d the chip → persist the clear and pick up the
-          // refreshed entry (with weather=null) for onSaved.
-          try {
-            result = await manualEntriesApi.clearWeather(existingEntry.entry_id);
-          } catch (clearError) {
-            if (getMemoryForgetConflict(clearError)) {
-              throw clearError;
-            }
-            // Non-fatal: the primary edit already landed. Worst case
-            // the chip reappears on next open; user can try again.
-          }
-        }
       } else {
         const created = await manualEntriesApi.create({
           entry_id: createAttempt!.entryId,

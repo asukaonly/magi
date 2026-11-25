@@ -229,6 +229,8 @@ falling back to a dead-end placeholder. Manual notes remain user-authored
 records; adding one does not create or promote an experience.
 Quick entry keeps its draft open until every selected image has uploaded or
 the author has removed it. A failed upload can be retried individually.
+Removing a weather chip while editing uses the same revision-checked save
+as the text and attachments, producing one replacement memory projection.
 Hiding an episode-backed review period invalidates the L2 episode only; timeline
 must not delete member L1 source events unless a separate explicit forget action
 requests source deletion.

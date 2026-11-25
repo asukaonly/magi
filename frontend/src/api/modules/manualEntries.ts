@@ -116,6 +116,7 @@ export interface ManualEntryUpdate {
   /** Explicit flag to clear body_doc — JSON docs don't have a natural
    *  empty form, so we can't reuse the empty-string-clears convention. */
   clear_body_doc?: boolean;
+  clear_weather?: boolean;
   event_at?: number;
   /** Empty string clears the mood server-side; undefined leaves untouched. */
   mood?: MoodValence | '' | null;
@@ -175,7 +176,11 @@ export const manualEntriesApi = {
       `/memory/manual-entries/${encodeURIComponent(entryId)}`,
       patch,
     );
-    return requireEntry(unwrapGatewayPayload(response), entryId);
+    const entry = requireEntry(unwrapGatewayPayload(response), entryId);
+    if (patch.clear_weather && entry.weather !== null) {
+      throw new Error('Manual entry update did not clear weather');
+    }
+    return entry;
   },
 
   async remove(entryId: string): Promise<void> {
