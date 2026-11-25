@@ -305,7 +305,9 @@ describe('In-place source management sheets', () => {
     expect(await screen.findByTestId('source-config-discard-confirm')).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
 
-    await user.click(screen.getByRole('button', { name: 'memory.sourcesPage.configSheet.keepEditing' }));
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(fetchSwitch).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByTestId('source-config-discard-confirm')).not.toBeInTheDocument();
 
     // Trigger revision conflict on save -> should offer reload latest action.

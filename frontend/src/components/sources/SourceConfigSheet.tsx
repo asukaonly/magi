@@ -136,8 +136,9 @@ function ConnectionConfigSheet({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && connectionSettings.dirty && !confirmingDiscard) {
-      setConfirmingDiscard(true);
+    if (!nextOpen && connectionSettings.saving) return;
+    if (!nextOpen && connectionSettings.dirty) {
+      setConfirmingDiscard(previous => !previous);
       return;
     }
     if (!nextOpen) {
