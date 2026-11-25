@@ -246,7 +246,7 @@ describe("FirstContextHistoryImport", () => {
     listImportersMock.mockResolvedValue([]);
     getRegistryMock.mockResolvedValue({
       plugins: [],
-      registry_version: "4",
+      registry_version: "5",
       install_fingerprint: "registry-fingerprint",
     });
     usePluginInstallPanelStore.getState().closePanel();
@@ -623,7 +623,7 @@ describe("FirstContextHistoryImport", () => {
           capabilities: [],
         },
       ],
-      registry_version: "4",
+      registry_version: "5",
       install_fingerprint: "registry-fingerprint",
     });
 
@@ -671,7 +671,7 @@ describe("FirstContextHistoryImport", () => {
           capabilities: [],
         },
       ],
-      registry_version: "4",
+      registry_version: "5",
       install_fingerprint: "registry-fingerprint",
     });
 

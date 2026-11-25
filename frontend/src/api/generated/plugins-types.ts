@@ -792,6 +792,18 @@ export interface components {
             /** @default null */
             activation_flow: components["schemas"]["ActivationFlowSpec"] | null;
             /**
+             * Archive Sha256
+             * @description Optional SHA-256 digest of the compressed per-plugin archive bytes.
+             * @default
+             */
+            archive_sha256: string;
+            /**
+             * Archive Url
+             * @description Optional direct HTTPS URL of the per-plugin .tar.gz package archive.
+             * @default
+             */
+            archive_url: string;
+            /**
              * Author
              * @default
              */
@@ -1017,7 +1029,7 @@ export interface components {
              * Registry Version
              * @constant
              */
-            registry_version: "4";
+            registry_version: "5";
         };
         /** PluginSettingsActionResponse */
         PluginSettingsActionResponse: {

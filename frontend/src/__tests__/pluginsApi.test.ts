@@ -149,11 +149,13 @@ describe('plugin transport contracts', () => {
   });
 
   it('fetches a valid registry and only bypasses its cache when requested', async () => {
-    transport.get.mockResolvedValue({ plugins: [], registry_version: '4', install_fingerprint: fingerprint });
+    transport.get.mockResolvedValue({ plugins: [], registry_version: '5', install_fingerprint: fingerprint });
     await pluginsApi.getRegistry();
     await pluginsApi.getRegistry({ force: true });
     expect(transport.get.mock.calls).toEqual([['/plugins/registry'], ['/plugins/registry', { refresh: true }]]);
-    transport.get.mockResolvedValue({ plugins: [], registry_version: '4' });
+    transport.get.mockResolvedValue({ plugins: [], registry_version: '4', install_fingerprint: fingerprint });
+    await expect(pluginsApi.getRegistry()).rejects.toBeInstanceOf(ApiContractError);
+    transport.get.mockResolvedValue({ plugins: [], registry_version: '5' });
     await expect(pluginsApi.getRegistry()).rejects.toBeInstanceOf(ApiContractError);
   });
 

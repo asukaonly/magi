@@ -54,7 +54,7 @@ def test_package_rejects_duplicate_and_self_dependencies(
 def test_registry_rejects_duplicate_plugin_ids() -> None:
     with pytest.raises(ValidationError, match="duplicate plugin id"):
         PluginRegistryIndex(
-            registry_version="4",
+            registry_version="5",
             plugins=[_entry("example"), _entry("example")],
         )
 
@@ -62,7 +62,7 @@ def test_registry_rejects_duplicate_plugin_ids() -> None:
 def test_registry_rejects_missing_dependency() -> None:
     with pytest.raises(ValidationError, match="missing package"):
         PluginRegistryIndex(
-            registry_version="4",
+            registry_version="5",
             plugins=[_entry("example", depends_on=["shared-library"])],
         )
 
@@ -70,7 +70,7 @@ def test_registry_rejects_missing_dependency() -> None:
 def test_registry_rejects_non_library_dependency_target() -> None:
     with pytest.raises(ValidationError, match="non-library package"):
         PluginRegistryIndex(
-            registry_version="4",
+            registry_version="5",
             plugins=[
                 _entry("example", depends_on=["shared-package"]),
                 _entry("shared-package"),
@@ -81,7 +81,7 @@ def test_registry_rejects_non_library_dependency_target() -> None:
 def test_registry_rejects_dependency_cycle() -> None:
     with pytest.raises(ValidationError, match="dependency cycle"):
         PluginRegistryIndex(
-            registry_version="4",
+            registry_version="5",
             plugins=[
                 _entry(
                     "library-a",
@@ -99,7 +99,7 @@ def test_registry_rejects_dependency_cycle() -> None:
 
 def test_registry_accepts_complete_acyclic_library_graph() -> None:
     index = PluginRegistryIndex(
-        registry_version="4",
+        registry_version="5",
         plugins=[
             _entry("example", depends_on=["library-a"]),
             _entry(
@@ -129,6 +129,6 @@ def test_registry_accepts_dependency_chain_larger_than_python_recursion_limit() 
         for index in range(1_200)
     )
 
-    index = PluginRegistryIndex(registry_version="4", plugins=entries)
+    index = PluginRegistryIndex(registry_version="5", plugins=entries)
 
     assert len(index.plugins) == 1_201

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
 from typing import Annotated, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from magi_plugin_sdk.contracts import PluginCapability, PluginIdentifier
 
@@ -61,7 +62,32 @@ class PluginsSettings(BaseModel):
 
     scan_paths: List[str] = Field(default_factory=lambda: ["plugins", str(get_magi_home() / "plugins")])
     registry_url: Optional[str] = Field(default=None)
+    registry_fallback_urls: List[str] = Field(default_factory=list)
     packages: Dict[PluginIdentifier, PluginSettings] = Field(default_factory=dict)
+
+    @field_validator("registry_fallback_urls")
+    @classmethod
+    def _validate_registry_fallback_urls(cls, values: List[str]) -> List[str]:
+        cleaned_urls: List[str] = []
+        seen: set[str] = set()
+        for raw in values:
+            cleaned = str(raw or "").strip()
+            if not cleaned:
+                continue
+            parsed = urlsplit(cleaned)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+            ):
+                raise ValueError(
+                    "registry_fallback_urls entries must be http(s) URLs without embedded credentials"
+                )
+            if cleaned not in seen:
+                seen.add(cleaned)
+                cleaned_urls.append(cleaned)
+        return cleaned_urls
 
 
 __all__ = ["PluginSettings", "PluginsSettings"]

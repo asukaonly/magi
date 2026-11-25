@@ -1,15 +1,18 @@
 """Remote plugin registry client.
 
 Fetches plugin metadata from a JSON index hosted alongside plugin source
-code in a single Git repository.  Individual plugins are installed by
-downloading a tarball archive from GitHub and extracting only the needed
-plugin subdirectory — no local git commands required.
+code in a Git repository. Individual plugins prefer direct per-plugin
+``.tar.gz`` archives with SHA-256 verification and fall back to repository
+tarballs served from non-API archive hosts (``codeload.github.com``) — no
+local git commands or rate-limited GitHub REST API calls are required.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
+import hashlib
 import json
 import logging
 import shutil
@@ -38,7 +41,7 @@ INDEX_CACHE_TTL = 300  # 5 minutes
 MAX_REGISTRY_INDEX_BYTES = 4 * 1024 * 1024
 MAX_REGISTRY_TARBALL_BYTES = 64 * 1024 * 1024
 INDEX_DISK_CACHE_RELATIVE_PATH = Path("registry") / "index.json"
-REGISTRY_DISK_CACHE_SCHEMA_VERSION = 2
+REGISTRY_DISK_CACHE_SCHEMA_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -53,24 +56,37 @@ class PluginRegistrySnapshot:
 
 
 class PluginRegistryClient:
-    """Client for the remote plugin registry backed by a Git repository."""
+    """Client for the remote plugin registry with mirror and archive fallback."""
 
     def __init__(
         self,
         *,
         registry_url: str | None = None,
+        fallback_registry_urls: Sequence[str] | None = None,
         cache_path: Path | None = None,
     ) -> None:
         config = get_config()
         configured_url = getattr(config.plugins, "registry_url", None)
+        configured_fallbacks = getattr(config.plugins, "registry_fallback_urls", None) or []
         self._registry_url = registry_url or configured_url or DEFAULT_REGISTRY_URL
+        raw_fallbacks = (
+            list(fallback_registry_urls)
+            if fallback_registry_urls is not None
+            else list(configured_fallbacks)
+        )
+        self._fallback_registry_urls: list[str] = [
+            url
+            for url in dict.fromkeys(str(item).strip() for item in raw_fallbacks if str(item).strip())
+            if url != self._registry_url
+        ]
         self._disk_cache_path = cache_path
         self._cached_index: PluginRegistryIndex | None = None
+        self._resolved_registry_url: str = self._registry_url
         self._cache_timestamp: float = 0.0
         self._index_lock = asyncio.Lock()
-        self._index_task: asyncio.Task[PluginRegistryIndex] | None = None
+        self._index_task: asyncio.Task[tuple[PluginRegistryIndex, str]] | None = None
         self._cached_tarball: bytes | None = None
-        self._cached_tarball_key: tuple[str, str] | None = None
+        self._cached_tarball_key: tuple[tuple[str, ...], str] | None = None
         self._tarball_timestamp: float = 0.0
         self._tarball_lock = asyncio.Lock()
 
@@ -103,6 +119,19 @@ class PluginRegistryClient:
         deadline_monotonic: float | None = None,
     ) -> PluginRegistryIndex:
         """Fetch the full plugin registry index, with memory and disk caching."""
+        index, _resolved_url = await self._fetch_index_with_source(
+            force=force,
+            deadline_monotonic=deadline_monotonic,
+        )
+        return index
+
+    async def _fetch_index_with_source(
+        self,
+        *,
+        force: bool = False,
+        deadline_monotonic: float | None = None,
+    ) -> tuple[PluginRegistryIndex, str]:
+        """Fetch the registry index and the exact registry URL that served it."""
         if deadline_monotonic is not None and deadline_monotonic <= time.monotonic():
             raise PluginInstallWorkflowTimeoutError(
                 "Plugin installation exceeded the workflow time limit"
@@ -118,7 +147,7 @@ class PluginRegistryClient:
                     and self._cached_index is not None
                     and (now - self._cache_timestamp) < INDEX_CACHE_TTL
                 ):
-                    return self._cached_index
+                    return self._cached_index, self._resolved_registry_url
 
                 index_task = asyncio.create_task(self._fetch_and_cache_index())
                 self._index_task = index_task
@@ -129,30 +158,38 @@ class PluginRegistryClient:
             deadline_monotonic=deadline_monotonic,
         )
 
-    async def _fetch_and_cache_index(self) -> PluginRegistryIndex:
+    async def _fetch_and_cache_index(self) -> tuple[PluginRegistryIndex, str]:
         """Fetch one shared registry result and update the local caches."""
 
         try:
-            index = await self._fetch_remote_index()
+            index, resolved_url = await self._fetch_remote_index()
         except Exception:
-            cached_index = await run_plugin_preparation_operation(self._read_disk_cache)
-            if cached_index is None:
+            cached = await run_plugin_preparation_operation(self._read_disk_cache_with_source)
+            if cached is None:
                 raise
+            cached_index, cached_resolved_url = cached
             logger.warning(
                 "Using cached plugin registry after remote fetch failed",
                 extra={"cache_path": str(self._resolved_disk_cache_path)},
                 exc_info=True,
             )
             self._cached_index = cached_index
+            self._resolved_registry_url = cached_resolved_url
             self._cache_timestamp = time.monotonic()
-            return cached_index
+            return cached_index, cached_resolved_url
 
         self._cached_index = index
+        self._resolved_registry_url = resolved_url
         self._cache_timestamp = time.monotonic()
-        await run_plugin_preparation_operation(lambda: self._write_disk_cache(index))
-        return index
+        await run_plugin_preparation_operation(
+            lambda: self._write_disk_cache(index, resolved_registry_url=resolved_url)
+        )
+        return index, resolved_url
 
-    def _clear_index_task(self, index_task: asyncio.Task[PluginRegistryIndex]) -> None:
+    def _clear_index_task(
+        self,
+        index_task: asyncio.Task[tuple[PluginRegistryIndex, str]],
+    ) -> None:
         """Release a completed shared request and observe any unclaimed failure."""
 
         if self._index_task is index_task:
@@ -163,10 +200,10 @@ class PluginRegistryClient:
 
     async def _await_index_task(
         self,
-        index_task: asyncio.Task[PluginRegistryIndex],
+        index_task: asyncio.Task[tuple[PluginRegistryIndex, str]],
         *,
         deadline_monotonic: float | None,
-    ) -> PluginRegistryIndex:
+    ) -> tuple[PluginRegistryIndex, str]:
         """Await a shared request without letting one caller cancel it."""
 
         shared_result = asyncio.shield(index_task)
@@ -191,8 +228,8 @@ class PluginRegistryClient:
         self,
         *,
         deadline_monotonic: float | None = None,
-    ) -> PluginRegistryIndex:
-        """Fetch and validate the remote registry index."""
+    ) -> tuple[PluginRegistryIndex, str]:
+        """Fetch and validate the remote registry index across primary and fallback URLs."""
 
         timeout = float(INDEX_TOTAL_TIMEOUT)
         if deadline_monotonic is not None:
@@ -201,25 +238,72 @@ class PluginRegistryClient:
             raise PluginInstallWorkflowTimeoutError(
                 "Plugin installation exceeded the workflow time limit"
             )
-        try:
-            payload = await asyncio.wait_for(
-                self._download_remote_index(),
-                timeout=timeout,
-            )
-        except asyncio.TimeoutError as exc:
-            raise TimeoutError(
-                "Plugin registry index exceeded the total download time limit"
-            ) from exc
-        return await run_plugin_preparation_operation(
-            lambda: PluginRegistryIndex.model_validate_json(payload)
-        )
+        attempt_deadline = time.monotonic() + timeout
+        candidate_urls = [self._registry_url, *self._fallback_registry_urls]
+        last_error: Exception | None = None
+
+        for idx, candidate_url in enumerate(candidate_urls):
+            remaining = attempt_deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    "Plugin registry index exceeded the total download time limit"
+                )
+            try:
+                download_coro = (
+                    self._download_remote_index()
+                    if idx == 0
+                    else self._download_remote_index_url(candidate_url)
+                )
+                payload = await asyncio.wait_for(download_coro, timeout=remaining)
+                index = await run_plugin_preparation_operation(
+                    lambda payload=payload: PluginRegistryIndex.model_validate_json(payload)
+                )
+                if idx > 0:
+                    logger.warning(
+                        "Fetched plugin registry from fallback URL",
+                        extra={
+                            "primary_url": self._registry_url,
+                            "fallback_url": candidate_url,
+                        },
+                    )
+                return index, candidate_url
+            except asyncio.TimeoutError as exc:
+                last_error = TimeoutError(
+                    "Plugin registry index exceeded the total download time limit"
+                )
+                if idx == len(candidate_urls) - 1:
+                    raise last_error from exc
+                logger.warning(
+                    "Plugin registry fetch timed out; trying fallback URL",
+                    extra={"url": candidate_url},
+                )
+            except ValueError:
+                # Reject oversized or schema-invalid payloads from the primary immediately
+                # unless another configured mirror can still be tried.
+                raise
+            except Exception as exc:
+                last_error = exc
+                if idx == len(candidate_urls) - 1:
+                    raise
+                logger.warning(
+                    "Plugin registry fetch failed; trying fallback URL",
+                    extra={"url": candidate_url, "error": str(exc)},
+                )
+
+        assert last_error is not None
+        raise last_error
 
     async def _download_remote_index(self) -> bytes:
-        """Download one bounded registry index payload."""
+        """Download one bounded registry index payload from the primary URL."""
+
+        return await self._download_remote_index_url(self._registry_url)
+
+    async def _download_remote_index_url(self, url: str) -> bytes:
+        """Download one bounded registry index payload from *url*."""
 
         payload = bytearray()
         async with self._http_client() as client:
-            async with client.stream("GET", self._registry_url) as response:
+            async with client.stream("GET", url) as response:
                 response.raise_for_status()
                 _reject_oversized_content_length(
                     response.headers.get("content-length"),
@@ -234,6 +318,11 @@ class PluginRegistryClient:
 
     def _read_disk_cache(self) -> PluginRegistryIndex | None:
         """Read a previously successful registry response from disk."""
+        cached = self._read_disk_cache_with_source()
+        return cached[0] if cached is not None else None
+
+    def _read_disk_cache_with_source(self) -> tuple[PluginRegistryIndex, str] | None:
+        """Read a previously successful registry response and its serving URL from disk."""
         cache_path = self._resolved_disk_cache_path
         if not cache_path.exists():
             return None
@@ -249,7 +338,13 @@ class PluginRegistryClient:
                 or envelope.get("registry_url") != self._registry_url
             ):
                 raise ValueError("Plugin registry disk cache source does not match")
-            return PluginRegistryIndex.model_validate(envelope.get("index"))
+            resolved_url = envelope.get("resolved_registry_url")
+            if not isinstance(resolved_url, str) or not resolved_url.strip():
+                resolved_url = self._registry_url
+            return (
+                PluginRegistryIndex.model_validate(envelope.get("index")),
+                resolved_url,
+            )
         except Exception:
             logger.warning(
                 "Ignoring invalid plugin registry disk cache",
@@ -258,7 +353,12 @@ class PluginRegistryClient:
             )
             return None
 
-    def _write_disk_cache(self, index: PluginRegistryIndex) -> None:
+    def _write_disk_cache(
+        self,
+        index: PluginRegistryIndex,
+        *,
+        resolved_registry_url: str | None = None,
+    ) -> None:
         """Persist a validated registry response for offline fallback."""
         cache_path = self._resolved_disk_cache_path
         try:
@@ -268,6 +368,7 @@ class PluginRegistryClient:
                 {
                     "schema_version": REGISTRY_DISK_CACHE_SCHEMA_VERSION,
                     "registry_url": self._registry_url,
+                    "resolved_registry_url": resolved_registry_url or self._registry_url,
                     "index": index.model_dump(mode="json"),
                 },
                 ensure_ascii=False,
@@ -300,33 +401,75 @@ class PluginRegistryClient:
     ) -> PluginRegistrySnapshot:
         """Return one host-fingerprinted registry snapshot."""
 
-        index = await self.fetch_index(
+        index, resolved_registry_url = await self._fetch_index_with_source(
             force=force,
             deadline_monotonic=deadline_monotonic,
         )
         repo_url = index.repo_url or DEFAULT_REPO_URL
         return PluginRegistrySnapshot(
             index=index,
-            registry_url=self._registry_url,
+            registry_url=resolved_registry_url,
             repo_url=repo_url,
             install_fingerprint=registry_install_fingerprint(
                 index,
-                registry_url=self._registry_url,
+                registry_url=resolved_registry_url,
                 repo_url=repo_url,
             ),
-            official_source=is_official_registry_source(self._registry_url, repo_url),
+            official_source=is_official_registry_source(resolved_registry_url, repo_url),
         )
 
     @staticmethod
-    def _tarball_url(repo_url: str, ref: str = "main") -> str:
-        """Build the GitHub tarball URL from the repo URL."""
-        # https://github.com/owner/repo.git → https://api.github.com/repos/owner/repo/tarball/main
+    def _repo_tarball_urls(
+        repo_url: str,
+        *,
+        archive_urls: Sequence[str] = (),
+        ref: str = "main",
+    ) -> list[str]:
+        """Build ordered non-API archive URLs for downloading a repository tarball."""
+        candidates: list[str] = [
+            url.strip() for url in archive_urls if isinstance(url, str) and url.strip()
+        ]
         base = repo_url.removesuffix(".git").rstrip("/")
         if "github.com/" in base:
             parts = base.split("github.com/", 1)[1]
-            return f"https://api.github.com/repos/{parts}/tarball/{ref}"
-        # Non-GitHub: fall back to raw URL + archive convention.
-        return f"{base}/archive/{ref}.tar.gz"
+            # codeload.github.com serves the same archive as /archive/refs/heads/<ref>.tar.gz
+            # without consuming the unauthenticated api.github.com 60 req/hr quota.
+            candidates.append(f"https://codeload.github.com/{parts}/tar.gz/refs/heads/{ref}")
+            candidates.append(f"https://github.com/{parts}/archive/refs/heads/{ref}.tar.gz")
+        elif base:
+            candidates.append(f"{base}/archive/{ref}.tar.gz")
+        return list(dict.fromkeys(candidates))
+
+    @classmethod
+    def _tarball_url(cls, repo_url: str, ref: str = "main") -> str:
+        """Return the primary repository archive URL."""
+        urls = cls._repo_tarball_urls(repo_url, ref=ref)
+        if not urls:
+            raise ValueError("Cannot derive repository tarball URL from an empty repo_url")
+        return urls[0]
+
+    async def _download_with_deadline(
+        self,
+        tarball_url: str,
+        *,
+        deadline_monotonic: float | None = None,
+    ) -> bytes:
+        if deadline_monotonic is None:
+            return await self._download_tarball(tarball_url)
+        remaining = deadline_monotonic - time.monotonic()
+        if remaining <= 0:
+            raise PluginInstallWorkflowTimeoutError(
+                "Plugin installation exceeded the workflow time limit"
+            )
+        try:
+            return await asyncio.wait_for(
+                self._download_tarball(tarball_url),
+                timeout=remaining,
+            )
+        except asyncio.TimeoutError as exc:
+            raise PluginInstallWorkflowTimeoutError(
+                "Plugin installation exceeded the workflow time limit"
+            ) from exc
 
     async def _fetch_tarball(
         self,
@@ -334,13 +477,17 @@ class PluginRegistryClient:
         *,
         deadline_monotonic: float | None = None,
     ) -> bytes:
-        """Download the repo tarball, with short-lived in-memory caching.
+        """Download the repo tarball across ordered non-API archive URLs, with caching."""
+        candidate_urls = tuple(
+            self._repo_tarball_urls(
+                snapshot.repo_url,
+                archive_urls=snapshot.index.archive_urls,
+            )
+        )
+        if not candidate_urls:
+            raise ValueError("No repository archive URL is available for plugin installation")
 
-        When multiple plugins are installed back-to-back (e.g. during
-        onboarding), only one HTTP download is performed.
-        """
-        tarball_url = self._tarball_url(snapshot.repo_url)
-        cache_key = (tarball_url, snapshot.install_fingerprint)
+        cache_key = (candidate_urls, snapshot.install_fingerprint)
         now = time.monotonic()
         if (
             self._cached_tarball is not None
@@ -359,11 +506,24 @@ class PluginRegistryClient:
                 ):
                     return self._cached_tarball
 
-                payload = await self._download_tarball(tarball_url)
-                self._cached_tarball = payload
-                self._cached_tarball_key = cache_key
-                self._tarball_timestamp = time.monotonic()
-                return payload
+                last_error: Exception | None = None
+                for idx, tarball_url in enumerate(candidate_urls):
+                    try:
+                        payload = await self._download_tarball(tarball_url)
+                        self._cached_tarball = payload
+                        self._cached_tarball_key = cache_key
+                        self._tarball_timestamp = time.monotonic()
+                        return payload
+                    except (httpx.HTTPError, OSError) as exc:
+                        last_error = exc
+                        if idx == len(candidate_urls) - 1:
+                            raise
+                        logger.warning(
+                            "Repository archive download failed; trying next archive URL",
+                            extra={"url": tarball_url, "error": str(exc)},
+                        )
+                assert last_error is not None
+                raise last_error
 
         if deadline_monotonic is None:
             return await fetch_under_lock()
@@ -384,7 +544,7 @@ class PluginRegistryClient:
     async def _download_tarball(self, tarball_url: str) -> bytes:
         """Download one bounded tarball payload."""
 
-        logger.info("Downloading plugin repository tarball", extra={"url": tarball_url})
+        logger.info("Downloading plugin archive", extra={"url": tarball_url})
         payload = bytearray()
         async with self._http_client(timeout=TARBALL_TIMEOUT) as client:
             async with client.stream("GET", tarball_url) as response:
@@ -400,7 +560,7 @@ class PluginRegistryClient:
                         raise ValueError("Plugin registry tarball exceeds the download limit")
         result = bytes(payload)
         logger.info(
-            "Downloaded plugin repository tarball",
+            "Downloaded plugin archive",
             extra={"url": tarball_url, "bytes": len(result)},
         )
         return result
@@ -413,24 +573,67 @@ class PluginRegistryClient:
         dest_dir: Path | None = None,
         deadline_monotonic: float | None = None,
     ) -> Path:
-        """Download and extract a single plugin from the remote repository.
+        """Download and extract a single plugin from the remote registry.
 
-        Downloads the repo tarball from GitHub (cached for repeat calls),
-        then extracts only the plugin subdirectory.  No local git
-        commands are required.
-
-        Returns the path to the extracted plugin directory ready for
-        installation by *PluginManager.install_plugin_from_directory()*.
+        Prefers a direct per-plugin archive (``entry.archive_url``) with optional
+        ``entry.archive_sha256`` verification, falling back to the repository
+        archive on HTTP/transport failure when ``entry.path`` is available.
         """
-        if not entry.path:
-            raise ValueError(f"No path defined for plugin: {entry.plugin_id}")
+        if not entry.archive_url and not entry.path:
+            raise ValueError(f"No archive_url or path defined for plugin: {entry.plugin_id}")
 
         dest = dest_dir or Path(tempfile.mkdtemp(prefix="magi-plugin-dl-"))
         dest.mkdir(parents=True, exist_ok=True)
 
         try:
+            if entry.archive_url:
+                archive_bytes: bytes | None = None
+                try:
+                    logger.info(
+                        "Downloading per-plugin archive",
+                        extra={
+                            "plugin_id": entry.plugin_id,
+                            "archive_url": entry.archive_url,
+                        },
+                    )
+                    archive_bytes = await self._download_with_deadline(
+                        entry.archive_url,
+                        deadline_monotonic=deadline_monotonic,
+                    )
+                except (httpx.HTTPError, OSError) as exc:
+                    if not entry.path:
+                        raise
+                    logger.warning(
+                        "Per-plugin archive unavailable; falling back to repository archive",
+                        extra={
+                            "plugin_id": entry.plugin_id,
+                            "archive_url": entry.archive_url,
+                            "error": str(exc),
+                        },
+                    )
+
+                if archive_bytes is not None:
+                    if entry.archive_sha256:
+                        actual_sha256 = hashlib.sha256(archive_bytes).hexdigest()
+                        if actual_sha256 != entry.archive_sha256:
+                            raise ValueError(
+                                f"Plugin archive SHA-256 mismatch for {entry.plugin_id}"
+                            )
+                    extract_root = dest / f"{entry.plugin_id}-archive"
+                    plugin_dest = await run_plugin_preparation_operation(
+                        lambda: package_files.extract_plugin_package_tarball(
+                            archive_bytes,
+                            extract_root,
+                        )
+                    )
+                    logger.info(
+                        "Per-plugin archive extracted",
+                        extra={"plugin_id": entry.plugin_id, "path": str(plugin_dest)},
+                    )
+                    return plugin_dest
+
             logger.info(
-                "Cloning plugin from registry tarball",
+                "Cloning plugin from repository archive",
                 extra={
                     "plugin_id": entry.plugin_id,
                     "registry_path": entry.path,
@@ -462,6 +665,7 @@ class PluginRegistryClient:
                 extra={
                     "plugin_id": entry.plugin_id,
                     "registry_path": entry.path,
+                    "archive_url": entry.archive_url,
                     "dest_dir": str(dest),
                 },
             )

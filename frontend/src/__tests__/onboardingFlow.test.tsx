@@ -385,7 +385,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     vi.spyOn(historyImportsApi, "listImporters").mockResolvedValue([]);
     vi.spyOn(pluginsApi, "getRegistry").mockResolvedValue({
       plugins: [],
-      registry_version: "4",
+      registry_version: "5",
       install_fingerprint: "registry-fingerprint",
     });
     vi.spyOn(personasApi, "seedPreviews").mockResolvedValue({

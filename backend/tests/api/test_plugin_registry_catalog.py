@@ -53,7 +53,7 @@ def _public_catalog(monkeypatch, index: PluginRegistryIndex, *, include_librarie
 
 
 def _assert_catalog_preserved(payload, entries):
-    assert payload["registry_version"] == "4"
+    assert payload["registry_version"] == "5"
     assert payload["install_fingerprint"] == "a" * 64
     assert len(payload["plugins"]) == len(entries)
     actual = {entry["plugin_id"]: entry for entry in payload["plugins"]}
@@ -67,7 +67,7 @@ def _assert_catalog_preserved(payload, entries):
 def catalog_index():
     return PluginRegistryIndex.model_validate(
         {
-            "registry_version": "4",
+            "registry_version": "5",
             "plugins": [
                 {
                     "plugin_id": f"catalog-{number}",

@@ -165,7 +165,7 @@ vi.mock('@/api/modules/plugins', () => ({
     getSourceCatalog: vi.fn().mockResolvedValue({ items: [], catalog_mode: 'full' }),
     getRegistry: vi.fn().mockResolvedValue({
       plugins: [],
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'registry-fingerprint',
     }),
     getConnection: vi.fn(),

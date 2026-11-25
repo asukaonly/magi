@@ -71,7 +71,7 @@ describe('PluginMarketplace', () => {
   it('renders packaged group artwork on the marketplace card', async () => {
     const group = { ...browserDisplayGroup('Chrome', 10), icon: SVG_ICON };
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4', install_fingerprint: 'fingerprint-1',
+      registry_version: '5', install_fingerprint: 'fingerprint-1',
       plugins: [sourceEntry('chrome-history', 'Chrome', group)],
     });
     render(<PluginMarketplace installedPlugins={[]} onInstallComplete={vi.fn()} />);
@@ -92,7 +92,7 @@ describe('PluginMarketplace', () => {
       },
     });
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [sourceEntry('calendar', '日历')],
     });
@@ -138,7 +138,7 @@ describe('PluginMarketplace', () => {
       },
     });
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [
         sourceEntry('chrome-history', 'Chrome', browserDisplayGroup('Chrome', 10)),
@@ -190,7 +190,7 @@ describe('PluginMarketplace', () => {
     const plan = closurePlan();
     vi.mocked(pluginsApi.getInstallPlan).mockResolvedValue(plan);
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4', install_fingerprint: plan.registry_fingerprint,
+      registry_version: '5', install_fingerprint: plan.registry_fingerprint,
       plugins: plan.changes.filter(change => change.entry.kind === 'plugin').map(change => ({
         ...change.entry, installed: true, installed_version: change.current_version, update_available: true,
       })),
@@ -211,7 +211,7 @@ describe('PluginMarketplace', () => {
 
   it('shows registry-provided plugin icons on standalone marketplace cards', async () => {
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [
         {
@@ -276,12 +276,12 @@ describe('PluginMarketplace', () => {
     const getRegistry = vi
       .spyOn(pluginsApi, 'getRegistry')
       .mockResolvedValueOnce({
-        registry_version: '4',
+        registry_version: '5',
         install_fingerprint: 'fingerprint-old',
         plugins: [registryEntry('0.1.0')],
       })
       .mockResolvedValueOnce({
-        registry_version: '4',
+        registry_version: '5',
         install_fingerprint: 'fingerprint-new',
         plugins: [registryEntry('0.2.0')],
       });
@@ -330,7 +330,7 @@ describe('PluginMarketplace', () => {
   it('updates with the fingerprint from the details the user confirmed', async () => {
     const user = userEvent.setup();
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'update-fingerprint',
       plugins: [
         {
@@ -446,7 +446,7 @@ describe('PluginMarketplace', () => {
       capabilities: [networkCapability],
     });
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'group-update-fingerprint',
       plugins: [
         groupedEntry('chrome-history', 'Chrome', false),
@@ -506,7 +506,7 @@ describe('PluginMarketplace', () => {
   it('groups browser history implementations and lets users choose entries before installing', async () => {
     const user = userEvent.setup();
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [
         {
@@ -667,7 +667,7 @@ describe('PluginMarketplace', () => {
   it('shows partially installed grouped entries and installs only missing selections', async () => {
     const user = userEvent.setup();
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [
         {
@@ -807,7 +807,7 @@ describe('PluginMarketplace', () => {
       installed_version: '0.1.0',
     };
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [chrome, safari],
     });
@@ -883,7 +883,7 @@ describe('PluginMarketplace', () => {
   it('shows one grouped progress panel while installing grouped browser entries', async () => {
     const user = userEvent.setup();
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [
         {
@@ -979,7 +979,7 @@ describe('PluginMarketplace', () => {
   it('uploads a sideload package once and installs the inspected candidate', async () => {
     const user = userEvent.setup();
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [],
     });
@@ -1036,7 +1036,7 @@ describe('PluginMarketplace', () => {
   it('discards an inspected sideload candidate when the user cancels', async () => {
     const user = userEvent.setup();
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-1',
       plugins: [],
     });

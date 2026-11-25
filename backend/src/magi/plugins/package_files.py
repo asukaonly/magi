@@ -436,6 +436,35 @@ def extract_plugin_subdirectory_tarball(
         raise InvalidPluginArchiveError(f"Not a valid registry tarball: {exc}") from exc
 
 
+def extract_plugin_package_tarball(
+    tarball_bytes: bytes,
+    dest: Path,
+) -> Path:
+    """Safely extract a standalone per-plugin .tar.gz archive and return its package root.
+
+    Callers must already hold a plugin preparation slot. Reuses the same bounded
+    tarball inspection and extraction safeguards as uploaded plugin archives.
+    """
+
+    try:
+        with tempfile.TemporaryFile() as tar_stream:
+            with gzip.GzipFile(fileobj=io.BytesIO(tarball_bytes), mode="rb") as source:
+                _copy_bounded_tar_stream(source, tar_stream)
+            bounded_tar_stream = _BoundedTarParserFile(tar_stream)
+            with tarfile.open(fileobj=bounded_tar_stream, mode="r:") as tf:
+                plan = _build_tar_archive_plan(tf)
+                root = _prepare_archive_destination(dest)
+                bounded_tar_stream.allow_file_reads()
+                _extract_tar_archive_plan(tf, plan, root)
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError) as exc:
+        raise InvalidPluginArchiveError(f"Not a valid plugin package tarball: {exc}") from exc
+
+    package_root = resolve_plugin_package_root(root)
+    if package_root is None:
+        raise InvalidPluginArchiveError("Plugin package tarball does not contain plugin.toml")
+    return package_root
+
+
 def _validate_archive_container_size(archive_path: Path) -> None:
     if archive_path.stat().st_size > MAX_PLUGIN_ARCHIVE_CONTAINER_BYTES:
         raise InvalidPluginArchiveError(

@@ -492,14 +492,26 @@ the host's five-minute registry refresh window.
 
 The host keeps a five-minute memory cache and a durable offline fallback, so
 normal marketplace browsing does not issue one raw-file request per surface.
-Operators can still override the URL with `plugins.registry_url` for internal
-mirrors, staged registries, or future cache-invalidation-aware CDN endpoints.
+Operators can still override the URL with `plugins.registry_url` or add backup
+index mirrors via `plugins.registry_fallback_urls` for internal mirrors, staged
+registries, or future cache-invalidation-aware CDN endpoints. Only the canonical
+official registry URL (`DEFAULT_REGISTRY_URL`) paired with the official
+repository URL may grant official authority; fallback third-party index mirrors
+never escalate to official status.
 An index response is limited to 4 MiB and 4,096 entries. Remote index reading
 has a 60-second end-to-end network deadline in addition to per-operation HTTP
 timeouts, so a slow byte stream cannot hold the marketplace request forever.
-The durable cache is an envelope bound to its exact registry URL and schema
-version. Legacy raw-index caches and caches written by another registry URL are
-ignored.
+The durable cache is an envelope bound to its exact primary registry URL,
+serving URL, and schema version (`3` for registry v5). Legacy caches and caches
+written by another registry URL are ignored.
+
+Plugin downloads prefer each entry's per-plugin `archive_url` (with optional
+pre-extraction `archive_sha256` verification) and fall back to repository
+archives served from non-API archive hosts (`archive_urls`, deriving
+`codeload.github.com` for GitHub repositories instead of rate-limited
+`api.github.com` tarballs) on transport or HTTP failures. Regardless of download
+transport, the host always verifies the extracted package tree against the
+entry's immutable `package_sha256`.
 
 First-context and empty-source recommendations reuse this same registry client
 and cache rather than maintaining a separate catalog connection. When neither

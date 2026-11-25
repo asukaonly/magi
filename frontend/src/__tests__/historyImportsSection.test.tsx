@@ -44,7 +44,7 @@ vi.mock("@/api/modules/plugins", () => ({
   pluginsApi: {
     getRegistry: vi.fn().mockResolvedValue({
       plugins: [],
-      registry_version: "4",
+      registry_version: "5",
       install_fingerprint: "registry-fingerprint",
     }),
   },

@@ -55,7 +55,7 @@ def _target_entry() -> PluginRegistryEntry:
 def _snapshot(*, library_package_sha256: str) -> PluginRegistrySnapshot:
     index = PluginRegistryIndex(
         plugins=[_target_entry(), _library_entry(library_package_sha256)],
-        registry_version="4",
+        registry_version="5",
         repo_url=REPO_URL,
     )
     return PluginRegistrySnapshot(

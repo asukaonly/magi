@@ -6,6 +6,7 @@ import keyword
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, Union
+from urllib.parse import urlsplit
 
 from pydantic import (
     AfterValidator,
@@ -618,6 +619,30 @@ class PluginPackageState(PluginContract):
     current_settings: dict[str, Any] = Field(default_factory=dict)
 
 
+def _validate_https_archive_url(
+    value: str,
+    *,
+    field_name: str,
+    allow_empty: bool,
+) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        if allow_empty:
+            return ""
+        raise ValueError(f"{field_name} cannot be empty")
+    if any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        raise ValueError(f"{field_name} must not contain whitespace or control characters")
+    parsed = urlsplit(cleaned)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ValueError(f"{field_name} must be an https URL without embedded credentials")
+    return cleaned
+
+
 class PluginRegistryEntry(PluginContract):
     """Remote plugin registry entry describing an available plugin."""
 
@@ -628,6 +653,15 @@ class PluginRegistryEntry(PluginContract):
     package_sha256: str = Field(
         pattern=r"^[0-9a-f]{64}$",
         description="Host-verified digest of the complete distributable plugin package.",
+    )
+    archive_url: str = Field(
+        default="",
+        description="Optional direct HTTPS URL of the per-plugin .tar.gz package archive.",
+    )
+    archive_sha256: str = Field(
+        default="",
+        pattern=r"^(?:|[0-9a-f]{64})$",
+        description="Optional SHA-256 digest of the compressed per-plugin archive bytes.",
     )
     path: str = ""
     description: str = ""
@@ -672,10 +706,21 @@ class PluginRegistryEntry(PluginContract):
     """Optional declaration that this plugin should appear under a shared
     user-facing group instead of a standalone card."""
 
+    @field_validator("archive_url")
+    @classmethod
+    def validate_archive_url(cls, value: str) -> str:
+        return _validate_https_archive_url(
+            value,
+            field_name="archive_url",
+            allow_empty=True,
+        )
+
     @model_validator(mode="after")
     def validate_direct_dependencies(self) -> "PluginRegistryEntry":
-        """Reject duplicate and self-referential package dependencies."""
+        """Reject invalid archive declarations and dependency edges."""
 
+        if self.archive_sha256 and not self.archive_url:
+            raise ValueError("archive_sha256 requires archive_url")
         _validate_direct_plugin_dependencies(self.plugin_id, self.depends_on)
         return self
 
@@ -742,8 +787,30 @@ class PluginRegistryIndex(PluginContract):
     """Response model for the remote plugin registry listing."""
 
     plugins: list[PluginRegistryEntry] = Field(default_factory=list, max_length=4096)
-    registry_version: Literal["4"]
+    registry_version: Literal["5"]
     repo_url: str = ""
+    archive_urls: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        description="Ordered repository archive HTTPS URLs used as fallback package sources.",
+    )
+
+    @field_validator("archive_urls")
+    @classmethod
+    def validate_archive_urls(cls, values: list[str]) -> list[str]:
+        validated: list[str] = []
+        seen: set[str] = set()
+        for raw_url in values:
+            cleaned = _validate_https_archive_url(
+                raw_url,
+                field_name="archive_urls",
+                allow_empty=False,
+            )
+            if cleaned in seen:
+                raise ValueError(f"Duplicate archive_urls entry: {cleaned}")
+            seen.add(cleaned)
+            validated.append(cleaned)
+        return validated
 
     @model_validator(mode="after")
     def validate_dependency_graph(self) -> "PluginRegistryIndex":

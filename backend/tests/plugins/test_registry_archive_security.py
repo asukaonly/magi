@@ -169,3 +169,41 @@ def test_registry_tarball_rejects_links_and_missing_target(tmp_path: Path) -> No
     )
     with pytest.raises(InvalidPluginArchiveError, match="was not found"):
         _extract(missing_payload, tmp_path / "missing-plugin")
+
+
+def test_per_plugin_package_tarball_extracts_nested_and_rejects_unsafe_entries(
+    tmp_path: Path,
+) -> None:
+    payload = _tarball(
+        [
+            ("demo/plugin.toml", b"[plugin]\n", None, 0o644),
+            ("demo/bin/tool", b"ok", None, 0o755),
+        ]
+    )
+    # Remove outer repo-root entry by building a clean standalone archive.
+    standalone_buf = io.BytesIO()
+    with tarfile.open(fileobj=standalone_buf, mode="w:gz") as archive:
+        for name, data, mode in [
+            ("demo/plugin.toml", b"[plugin]\n", 0o644),
+            ("demo/bin/tool", b"ok", 0o755),
+        ]:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = mode
+            archive.addfile(info, io.BytesIO(data))
+
+    package_root = package_files.extract_plugin_package_tarball(
+        standalone_buf.getvalue(),
+        tmp_path / "pkg",
+    )
+    assert (package_root / "plugin.toml").read_bytes() == b"[plugin]\n"
+    assert (package_root / "bin" / "tool").stat().st_mode & 0o111
+
+    with pytest.raises(InvalidPluginArchiveError, match="not a regular file"):
+        package_files.extract_plugin_package_tarball(
+            _tarball([("demo/link", None, tarfile.SYMTYPE, 0o777)]),
+            tmp_path / "pkg-link",
+        )
+
+    with pytest.raises(InvalidPluginArchiveError, match="unambiguous plugin package root"):
+        package_files.extract_plugin_package_tarball(payload, tmp_path / "pkg-bad-depth")

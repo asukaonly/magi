@@ -527,7 +527,7 @@ describe('PluginInstallPanel', () => {
           capabilities: [{ capability: 'network', scope: ['ws.audioscrobbler.com'] }],
         },
       ],
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'fingerprint-2',
     } as any);
     const installSpy = vi
@@ -578,7 +578,7 @@ describe('PluginInstallPanel', () => {
           capabilities: [],
         },
       ],
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'history-import-fingerprint',
     } as any);
     const installSpy = vi
@@ -634,7 +634,7 @@ describe('PluginInstallPanel', () => {
           capabilities: [],
         },
       ],
-      registry_version: '4',
+      registry_version: '5',
       install_fingerprint: 'history-import-fingerprint',
     } as any);
     const installSpy = vi

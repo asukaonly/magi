@@ -13,12 +13,60 @@ PACKAGE_SHA256 = "a" * 64
 
 
 def test_registry_index_requires_current_contract_version():
-    assert PluginRegistryIndex(registry_version="4").registry_version == "4"
+    assert PluginRegistryIndex(registry_version="5").registry_version == "5"
 
     with pytest.raises(ValidationError):
-        PluginRegistryIndex(registry_version="3")
+        PluginRegistryIndex(registry_version="4")
     with pytest.raises(ValidationError):
         PluginRegistryIndex()
+
+
+def test_registry_archive_fields_validate_https_and_digest_pairing():
+    archive_sha = "b" * 64
+    entry = PluginRegistryEntry(
+        plugin_id="chrome-history",
+        name="Chrome History",
+        version="0.1.0",
+        package_sha256=PACKAGE_SHA256,
+        archive_url="https://github.com/asukaonly/magi-plugins/releases/download/packages/chrome-history-0.1.0.tar.gz",
+        archive_sha256=archive_sha,
+        path="plugins/chrome-history",
+    )
+    index = PluginRegistryIndex(
+        registry_version="5",
+        repo_url="https://github.com/asukaonly/magi-plugins.git",
+        archive_urls=["https://codeload.github.com/asukaonly/magi-plugins/tar.gz/refs/heads/main"],
+        plugins=[entry],
+    )
+    assert index.archive_urls == [
+        "https://codeload.github.com/asukaonly/magi-plugins/tar.gz/refs/heads/main"
+    ]
+    assert entry.archive_sha256 == archive_sha
+
+    with pytest.raises(ValidationError, match="archive_sha256 requires archive_url"):
+        PluginRegistryEntry(
+            plugin_id="chrome-history",
+            name="Chrome History",
+            version="0.1.0",
+            package_sha256=PACKAGE_SHA256,
+            archive_sha256=archive_sha,
+        )
+    with pytest.raises(ValidationError, match="https URL"):
+        PluginRegistryEntry(
+            plugin_id="chrome-history",
+            name="Chrome History",
+            version="0.1.0",
+            package_sha256=PACKAGE_SHA256,
+            archive_url="http://insecure.example/plugin.tar.gz",
+        )
+    with pytest.raises(ValidationError, match="Duplicate archive_urls"):
+        PluginRegistryIndex(
+            registry_version="5",
+            archive_urls=[
+                "https://codeload.github.com/asukaonly/magi-plugins/tar.gz/refs/heads/main",
+                "https://codeload.github.com/asukaonly/magi-plugins/tar.gz/refs/heads/main",
+            ],
+        )
 
 
 @pytest.mark.parametrize(

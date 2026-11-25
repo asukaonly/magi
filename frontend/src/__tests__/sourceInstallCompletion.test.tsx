@@ -39,7 +39,7 @@ async function installSource() {
 
 it.each(['configure', 'later'])('offers optional setup after installation: %s', async (choice) => {
   vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-    registry_version: '4', install_fingerprint: 'registry', plugins: [entry('netease-music')],
+    registry_version: '5', install_fingerprint: 'registry', plugins: [entry('netease-music')],
   });
   const configure = vi.fn();
   const refresh = vi.fn().mockResolvedValue(undefined);
@@ -59,7 +59,7 @@ it.each(['configure', 'later'])('offers optional setup after installation: %s', 
 
 it('does not prompt for setup when updating an existing source', async () => {
   vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-    registry_version: '4', install_fingerprint: 'registry', plugins: [entry('netease-music', true)],
+    registry_version: '5', install_fingerprint: 'registry', plugins: [entry('netease-music', true)],
   });
   const refresh = vi.fn().mockResolvedValue(undefined);
   render(<PluginMarketplace installedPlugins={[]} onInstallComplete={refresh} onConfigureSource={vi.fn()} />);
@@ -72,7 +72,7 @@ it('does not prompt for setup when updating an existing source', async () => {
 
 it('does not report success or offer setup after a failed install', async () => {
   vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-    registry_version: '4', install_fingerprint: 'registry', plugins: [entry('netease-music')],
+    registry_version: '5', install_fingerprint: 'registry', plugins: [entry('netease-music')],
   });
   vi.mocked(pluginsApi.installFromRegistryWithProgress).mockRejectedValue(new Error('Download failed'));
   const refresh = vi.fn().mockResolvedValue(undefined);
@@ -86,7 +86,7 @@ it('does not report success or offer setup after a failed install', async () => 
 it('offers each source once after a grouped installation finishes', async () => {
   const group = { id: 'photo_library', name: 'Photos', name_i18n: {}, description: '', description_i18n: {}, icon: '', order: 1, member_order: 1, member_label: '', member_label_i18n: {} };
   vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
-    registry_version: '4', install_fingerprint: 'registry',
+    registry_version: '5', install_fingerprint: 'registry',
     plugins: ['apple-photos', 'photo-folder'].map((id) => ({ ...entry(id), display_group: group })),
   });
   const configure = vi.fn();

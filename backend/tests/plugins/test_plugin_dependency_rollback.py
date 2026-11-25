@@ -115,7 +115,7 @@ def _entry(
 def _snapshot(*entries: PluginRegistryEntry) -> PluginRegistrySnapshot:
     index = PluginRegistryIndex(
         plugins=list(entries),
-        registry_version="4",
+        registry_version="5",
         repo_url=REPO_URL,
     )
     return PluginRegistrySnapshot(

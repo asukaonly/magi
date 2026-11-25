@@ -294,6 +294,8 @@
         "dependency_package_sha256": {},
         "entry": {
           "activation_flow": null,
+          "archive_sha256": "",
+          "archive_url": "",
           "author": "",
           "capabilities": [],
           "contribution_types": [],
@@ -341,6 +343,8 @@
         },
         "entry": {
           "activation_flow": null,
+          "archive_sha256": "",
+          "archive_url": "",
           "author": "",
           "capabilities": [],
           "contribution_types": [],
@@ -390,6 +394,8 @@
         },
         "entry": {
           "activation_flow": null,
+          "archive_sha256": "",
+          "archive_url": "",
           "author": "",
           "capabilities": [
             {
@@ -438,7 +444,7 @@
       }
     ],
     "coordinated": true,
-    "fingerprint": "5afdeee22c9fd23587638c8ea01ae587b41034f8ffaf3205567408f3434a4545",
+    "fingerprint": "d9c4f3da032440d43e4696dd81d8a6aeddc5a00d639f73f4a0acc6781e629090",
     "format": "registry-install-plan-v1",
     "registry_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "target_id": "fixture-source",

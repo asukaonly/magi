@@ -417,7 +417,7 @@ export interface PluginRegistryEntry {
 
 export interface PluginRegistryResponse {
   plugins: PluginRegistryEntry[];
-  registry_version: '4';
+  registry_version: '5';
   install_fingerprint: string;
 }
 

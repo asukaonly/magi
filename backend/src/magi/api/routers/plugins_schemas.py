@@ -160,7 +160,7 @@ class PluginRegistryEntryResponse(BaseModel):
 
 class PluginRegistryResponse(BaseModel):
     plugins: list[PluginRegistryEntryResponse] = Field(default_factory=list)
-    registry_version: Literal["4"]
+    registry_version: Literal["5"]
     install_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 

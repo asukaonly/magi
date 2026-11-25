@@ -27,7 +27,7 @@ def _registry_client():
 class _FakeIndex:
     def __init__(self) -> None:
         self.plugins: list = []
-        self.registry_version = "4"
+        self.registry_version = "5"
 
 
 class _FakeRegistry:
@@ -107,7 +107,7 @@ def test_public_registry_query_controls_refresh(monkeypatch, query, force):
     assert response.status_code == 200
     assert response.json() == {
         "plugins": [],
-        "registry_version": "4",
+        "registry_version": "5",
         "install_fingerprint": "a" * 64,
     }
     assert registry.force_calls == [force]

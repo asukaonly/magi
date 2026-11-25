@@ -145,7 +145,7 @@ def _snapshot(*, official_source: bool) -> PluginRegistrySnapshot:
     registry_url = DEFAULT_REGISTRY_URL if official_source else "https://mirror.example/index.json"
     index = PluginRegistryIndex(
         plugins=[entry],
-        registry_version="4",
+        registry_version="5",
         repo_url=DEFAULT_REPO_URL,
     )
     return PluginRegistrySnapshot(

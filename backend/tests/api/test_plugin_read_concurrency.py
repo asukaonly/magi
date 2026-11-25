@@ -68,7 +68,7 @@ async def test_plugin_reads_keep_public_routes_responsive_during_startup(
         device_collectors=[], display_group=None,
     )
     registry = SimpleNamespace(fetch_snapshot=AsyncMock(return_value=SimpleNamespace(
-        index=SimpleNamespace(plugins=[entry], registry_version="4"),
+        index=SimpleNamespace(plugins=[entry], registry_version="5"),
         install_fingerprint="a" * 64, official_source=False,
     )))
     monkeypatch.setattr("magi.api.routers.plugins_registry_routes._get_registry_client", lambda: registry)

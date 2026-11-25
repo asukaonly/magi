@@ -275,7 +275,7 @@ async def test_registry_sources_share_cumulative_workflow_budget_and_cleanup(
     )
     index = PluginRegistryIndex(
         plugins=[target, library],
-        registry_version="4",
+        registry_version="5",
         repo_url="https://github.com/example/plugins.git",
     )
     snapshot = PluginRegistrySnapshot(
