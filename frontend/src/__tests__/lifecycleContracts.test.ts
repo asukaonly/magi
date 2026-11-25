@@ -64,16 +64,16 @@ describe('production data lifecycle serialization', () => {
 
   it('requires an explicit source scope and rejects receipts from another account', async () => {
     const name = 'chrome_history';
-    const post = vi.spyOn(api, 'post').mockResolvedValue(examples.forgetSourcePreview);
+    const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: examples.forgetSourcePreview });
     await expect(memoryApi.previewForgetSource(name, 'conn-chrome')).resolves.toEqual(examples.forgetSourcePreview);
     await expect(memoryApi.previewForgetSource(name, 'other')).rejects.toThrow();
-    post.mockResolvedValue({ ...examples.forgetSourcePreview, record_count: -1 });
+    post.mockResolvedValue({ data: { ...examples.forgetSourcePreview, record_count: -1 } });
     await expect(memoryApi.previewForgetSource(name, 'conn-chrome')).rejects.toThrow();
-    post.mockResolvedValue(examples.forgetSource);
+    post.mockResolvedValue({ data: examples.forgetSource });
     await expect(memoryApi.forgetSource(name, null)).rejects.toThrow();
-    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, all_connections: true });
+    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, all_connections: true }, undefined);
     await expect(memoryApi.forgetSource(name, 'conn-chrome')).resolves.toEqual(examples.forgetSource);
-    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, connection_id: 'conn-chrome' });
+    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, connection_id: 'conn-chrome' }, undefined);
   });
 
   it('rejects unconfirmed memory deletion and validates import removal status', async () => {
