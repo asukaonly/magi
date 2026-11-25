@@ -958,6 +958,21 @@
       "question": "What do you remember about “{{value}}”?",
       "viewAll": "View what Magi knows about you"
     },
+    "firstContextSource": {
+      "titleSources": "What Magi just read from your sources",
+      "titleHistory": "Your imported history is ready",
+      "transparencyHint": "Inspect or forget any item here. Replies also show memory references and the exact context sent to the model.",
+      "loading": "Checking newly synced records…",
+      "syncing": "Initial records are still syncing in the background. You can start chatting now or refresh shortly.",
+      "error": "Could not load these records. Please try again.",
+      "refresh": "Refresh",
+      "dismiss": "Dismiss",
+      "manageSources": "Manage in Memory → Sources",
+      "starterWithTrace": "What stood out to you about “{{excerpt}}”?",
+      "starterImpression": "Based on what I just connected, what are your first impressions?",
+      "starterRecentFocus": "What have I been focusing on lately?",
+      "starterCheckMemory": "What do you currently remember about me?"
+    },
     "firstContextContinuation": {
       "title": "Let Magi get to know you a little more?",
       "body": "You can answer one more easy question or start chatting right away.",

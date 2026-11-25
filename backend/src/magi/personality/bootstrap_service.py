@@ -21,6 +21,14 @@ from ..core.logger import get_logger
 from ..i18n import llm_language_label
 from ..llm import LLMProviderBridge
 from ..llm.provider import get_scenario_llm_pool
+from ..memory.privacy_filter import (
+    is_active_chat_llm_local,
+    is_excluded_from_llm,
+    is_local_llm_endpoint,
+    redact_cloud_egress_text,
+    resolve_privacy_filter_settings,
+    should_exclude_event_from_llm,
+)
 from ..utils.runtime import get_runtime_paths
 from .active_persona import resolve_persona_config
 from .growth_memory import GrowthMemoryEngine, MilestoneType
@@ -32,6 +40,7 @@ BOOTSTRAP_OPENING_LLM_TIMEOUT_SECONDS = 10.0
 BOOTSTRAP_L2_PRIORITY_MAX_WAIT_SECONDS = 1.0
 BOOTSTRAP_L2_PRIORITY_WINDOW_SECONDS = 15 * 60
 BOOTSTRAP_IMPORT_SAMPLE_WINDOW_SECONDS = 7 * 24 * 60 * 60
+BOOTSTRAP_EXTENDED_SAMPLE_WINDOW_SECONDS = 90 * 24 * 60 * 60
 BOOTSTRAP_IMPORT_SAMPLE_MAX_SOURCES = 4
 BOOTSTRAP_IMPORT_SAMPLE_PER_SOURCE = 6
 BOOTSTRAP_IMPORT_SAMPLE_QUERY_LIMIT = 24
@@ -160,7 +169,60 @@ async def _query_source_bootstrap_samples(
     ]
 
 
-async def _fetch_recent_import_activity_snippet(memory: Any) -> Optional[str]:
+def _is_within_window_event_sample(row: Any, start_cutoff: float, end_cutoff: float) -> bool:
+    event_ts = _event_timestamp(row)
+    return start_cutoff <= event_ts < end_cutoff
+
+
+async def _query_source_earlier_bootstrap_samples(
+    l1: Any,
+    source: str,
+    extended_cutoff: float,
+    recent_cutoff: float,
+) -> list[dict[str, Any]]:
+    rows = await l1.query_events(
+        source_filters=[source],
+        cognition_eligible=True,
+        start_time=extended_cutoff,
+        limit=BOOTSTRAP_IMPORT_SAMPLE_QUERY_LIMIT,
+        order_by="timestamp_desc",
+        include_embedding_fields=False,
+    )
+    return [
+        row
+        for row in rows or []
+        if _is_within_window_event_sample(row, extended_cutoff, recent_cutoff)
+    ]
+
+
+def _collect_clean_samples(
+    rows: list[dict[str, Any]],
+    *,
+    is_local_provider: bool,
+) -> list[str]:
+    samples: list[str] = []
+    for row in rows or []:
+        if not is_local_provider and is_excluded_from_llm(row):
+            continue
+        content = _compact_import_sample_content(row.get("content"))
+        if not content or _is_low_signal_import_sample(content):
+            continue
+        if should_exclude_event_from_llm(
+            {**row, "content": content},
+            is_local_provider=is_local_provider,
+        ):
+            continue
+        samples.append(content)
+        if len(samples) >= BOOTSTRAP_IMPORT_SAMPLE_PER_SOURCE:
+            break
+    return samples
+
+
+async def _fetch_recent_import_activity_snippet(
+    memory: Any,
+    *,
+    is_local_provider: bool | None = None,
+) -> Optional[str]:
     l1 = getattr(memory, "l1", None)
     if l1 is None or not hasattr(l1, "summarize_event_sources") or not hasattr(l1, "query_events"):
         return None
@@ -169,31 +231,53 @@ async def _fetch_recent_import_activity_snippet(memory: Any) -> Optional[str]:
     if not source_rows:
         return None
 
-    cutoff = time.time() - BOOTSTRAP_IMPORT_SAMPLE_WINDOW_SECONDS
-    source_blocks: list[tuple[str, list[str]]] = []
-    for source_row in source_rows:
-        source = str((source_row or {}).get("source") or "").strip()
-        if not source:
-            continue
+    resolved_is_local = (
+        is_active_chat_llm_local() if is_local_provider is None else bool(is_local_provider)
+    )
+    now = time.time()
+    cutoff = now - BOOTSTRAP_IMPORT_SAMPLE_WINDOW_SECONDS
+    candidate_sources = [
+        str((source_row or {}).get("source") or "").strip()
+        for source_row in source_rows
+    ]
+    candidate_sources = [source for source in candidate_sources if source and source != "chat"]
+    if not candidate_sources:
+        return None
+
+    source_blocks: list[tuple[str, list[str], bool]] = []
+    for source in candidate_sources:
         rows = await _query_source_bootstrap_samples(l1, source, cutoff)
-        samples: list[str] = []
-        for row in rows or []:
-            content = _compact_import_sample_content(row.get("content"))
-            if content and not _is_low_signal_import_sample(content):
-                samples.append(content)
-            if len(samples) >= BOOTSTRAP_IMPORT_SAMPLE_PER_SOURCE:
-                break
+        samples = _collect_clean_samples(rows, is_local_provider=resolved_is_local)
         if samples:
-            source_blocks.append((source, samples))
+            source_blocks.append((source, samples, False))
         if len(source_blocks) >= BOOTSTRAP_IMPORT_SAMPLE_MAX_SOURCES:
             break
+
+    # Only when no connected source has events in the recent 7-day window, fall back
+    # to bounded earlier activity (within 90 days) clearly labeled as not from this week.
+    if not source_blocks:
+        extended_cutoff = now - BOOTSTRAP_EXTENDED_SAMPLE_WINDOW_SECONDS
+        for source in candidate_sources:
+            earlier_rows = await _query_source_earlier_bootstrap_samples(
+                l1, source, extended_cutoff, cutoff
+            )
+            samples = _collect_clean_samples(
+                earlier_rows, is_local_provider=resolved_is_local
+            )
+            if samples:
+                source_blocks.append((source, samples, True))
+            if len(source_blocks) >= BOOTSTRAP_IMPORT_SAMPLE_MAX_SOURCES:
+                break
 
     if not source_blocks:
         return None
 
     lines: list[str] = []
-    for source, samples in source_blocks:
-        lines.append(f"- Source {source}:")
+    for source, samples, is_earlier in source_blocks:
+        if is_earlier:
+            lines.append(f"- Source {source} (earlier activity, not from this week):")
+        else:
+            lines.append(f"- Source {source}:")
         for sample in samples:
             lines.append(f"  - {sample}")
     return "\n".join(lines)
@@ -591,14 +675,6 @@ class BootstrapDialogueService:
     ) -> Optional[str]:
         """Use LLM to generate a guided, in-character first-contact opening."""
         resolved_target_language = target_language or llm_language_label()
-        system_prompt = self._build_opening_system_prompt(
-            config,
-            bootstrap,
-            memory_snippet,
-            history_import_snippet=history_import_snippet,
-            activity_snippet=activity_snippet,
-            target_language=resolved_target_language,
-        )
         logger.info(
             "Bootstrap opening prompt ready | has_memory_context=%s "
             "has_history_context=%s has_activity_context=%s",
@@ -616,10 +692,38 @@ class BootstrapDialogueService:
             )
             return None
 
+        provider_name = "unknown"
+        model_name = "unknown"
         try:
             adapter = pool.get(LLMScenario.CORE)
             provider_name = getattr(adapter, "provider_name", "unknown")
             model_name = getattr(adapter, "model_name", "unknown")
+            adapter_base_url = getattr(adapter, "base_url", None)
+            is_local = (
+                is_local_llm_endpoint(adapter_base_url)
+                if adapter_base_url
+                else is_active_chat_llm_local()
+            )
+            privacy_cfg = resolve_privacy_filter_settings()
+            safe_memory_snippet = memory_snippet
+            safe_history_snippet = history_import_snippet
+            safe_activity_snippet = activity_snippet
+            if (not is_local) and privacy_cfg.enabled and privacy_cfg.redact_cloud_egress:
+                if safe_memory_snippet:
+                    safe_memory_snippet, _ = redact_cloud_egress_text(safe_memory_snippet)
+                if safe_history_snippet:
+                    safe_history_snippet, _ = redact_cloud_egress_text(safe_history_snippet)
+                if safe_activity_snippet:
+                    safe_activity_snippet, _ = redact_cloud_egress_text(safe_activity_snippet)
+
+            system_prompt = self._build_opening_system_prompt(
+                config,
+                bootstrap,
+                safe_memory_snippet,
+                history_import_snippet=safe_history_snippet,
+                activity_snippet=safe_activity_snippet,
+                target_language=resolved_target_language,
+            )
             bridge = LLMProviderBridge(adapter)
             result = await bridge.chat(
                 system_prompt=system_prompt,

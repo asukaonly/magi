@@ -32,6 +32,7 @@ import { useSystemSuggestions } from '@/hooks/useSystemSuggestions';
 import type { SuggestionProposal } from '@/api/modules/systemSuggestions';
 import { ComposerAskQuickReplies } from '@/components/chat/ComposerAskQuickReplies';
 import { FirstContextMemoryPreview } from '@/components/chat/FirstContextMemoryPreview';
+import { FirstContextSourcePreview } from '@/components/chat/FirstContextSourcePreview';
 import { FirstContextContinuationCard } from '@/components/chat/FirstContextContinuationCard';
 import { ChatPageOverlays } from '@/components/chat/ChatPageOverlays';
 import { ChatTimelinePane } from '@/components/chat/ChatTimelinePane';
@@ -47,7 +48,7 @@ import {
 } from '@/hooks/useChatComposerCommands';
 import { commandsApi, messagesApi, type CommandDescriptor, type SkillCommandDescriptor } from '@/api';
 import { DEFAULT_USER_ID } from '@/constants';
-import { dispatchAppEvent } from '@/constants/events';
+import { APP_EVENTS, dispatchAppEvent } from '@/constants/events';
 import {
   captureBrowserContentGeneration,
   isBrowserContentGenerationCurrent,
@@ -78,8 +79,11 @@ import {
   canOfferFirstContextContinuation,
   chooseAlternativeFirstContextQuestion,
   chooseNextFirstContextQuestion,
+  clearFirstChatSourceHandoff,
+  loadFirstChatSourceHandoff,
   loadFirstContextContinuationSelection,
   saveFirstContextContinuationSelection,
+  type FirstChatSourceHandoff,
   type FirstContextContinuationSelection,
   type FirstContextQuestionContext,
 } from '@/domain/chat/first-context';
@@ -223,6 +227,39 @@ export const ChatPage: React.FC = () => {
     sessionId: currentSessionId,
     selection: loadFirstContextContinuationSelection(currentSessionId),
   }));
+  const [firstChatSourceHandoff, setFirstChatSourceHandoff] = useState<FirstChatSourceHandoff | null>(
+    () => loadFirstChatSourceHandoff(),
+  );
+  const userMessageCount = useMemo(
+    () => messages.filter((message) => message.role === 'user').length,
+    [messages],
+  );
+  const handleDismissSourceHandoff = React.useCallback(() => {
+    clearFirstChatSourceHandoff();
+    setFirstChatSourceHandoff(null);
+  }, []);
+
+  useEffect(() => {
+    setFirstChatSourceHandoff(loadFirstChatSourceHandoff());
+  }, [currentSessionId]);
+
+  useEffect(() => {
+    const handleClear = () => {
+      clearFirstChatSourceHandoff();
+      setFirstChatSourceHandoff(null);
+    };
+    window.addEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, handleClear);
+    return () => {
+      window.removeEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, handleClear);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (firstChatSourceHandoff && userMessageCount >= 2) {
+      clearFirstChatSourceHandoff();
+      setFirstChatSourceHandoff(null);
+    }
+  }, [firstChatSourceHandoff, userMessageCount]);
   const firstContextSelection = (
     firstContextSelectionState.sessionId === currentSessionId
       ? firstContextSelectionState.selection
@@ -1429,6 +1466,18 @@ export const ChatPage: React.FC = () => {
               onDismiss={handleDismissFirstContext}
             />
           </div>
+        ) : !recallFeedbackDraft
+          && !waitingForReply
+          && firstChatSourceHandoff !== null
+          && userMessageCount < 2 ? (
+          <FirstContextSourcePreview
+            handoff={firstChatSourceHandoff}
+            onAsk={(question) => {
+              handleInputChangeWithMentions(inputValue.trim() ? `${inputValue}\n${question}` : question);
+              composerTextareaRef.current?.focus();
+            }}
+            onDismiss={handleDismissSourceHandoff}
+          />
         ) : undefined}
         pickerSlot={
           recallFeedbackDraft || activePendingAsk || activeFirstContextQuestion

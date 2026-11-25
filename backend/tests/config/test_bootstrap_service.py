@@ -947,3 +947,121 @@ async def test_get_opening_does_not_log_private_context(monkeypatch):
         for call in log_info.call_args_list
     )
     assert "Chrome 浏览 Ever17" not in str(log_info.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_activity_falls_back_to_earlier_90d_window_when_recent_window_empty(monkeypatch):
+    import magi.personality.bootstrap_service as mod
+
+    now = 1_710_000_000.0
+    twenty_days_ago = now - (20 * 24 * 60 * 60)
+
+    class FakeL1:
+        async def query_events(
+            self, *, source_filters, limit, order_by, start_time=None, **_kwargs
+        ):
+            source = source_filters[0]
+            if source != "git_activity":
+                return []
+            row = {
+                "source": "git_activity",
+                "content": "Commit feat: implement vector recall index",
+                "timestamp": twenty_days_ago,
+                "created_at": now - 10.0,
+            }
+            if order_by == "timestamp_desc" and start_time is not None and twenty_days_ago >= start_time:
+                return [row]
+            if order_by == "created_at_desc":
+                return [row]
+            return []
+
+        async def summarize_event_sources(self, **_kwargs):
+            return [
+                {"source": "chat", "event_count": 10},
+                {"source": "git_activity", "event_count": 4},
+            ]
+
+    monkeypatch.setattr(mod.time, "time", lambda: now)
+
+    snippet = await mod._fetch_recent_import_activity_snippet(
+        type("M", (), {"l1": FakeL1()})(),
+        is_local_provider=True,
+    )
+
+    assert snippet is not None
+    assert "git_activity (earlier activity, not from this week)" in snippet
+    assert "vector recall index" in snippet
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_activity_excludes_local_only_events_for_cloud_llm(monkeypatch):
+    import magi.personality.bootstrap_service as mod
+
+    now = 1_710_000_000.0
+
+    class FakeL1:
+        async def query_events(self, *, source_filters, limit, order_by, start_time=None, **_kwargs):
+            return [
+                {
+                    "source": source_filters[0],
+                    "content": "Private local journal entry",
+                    "timestamp": now - 60.0,
+                    "created_at": now - 60.0,
+                    "metadata_json": {"exclude_from_llm": True},
+                },
+                {
+                    "source": source_filters[0],
+                    "content": "Public Rust async guide",
+                    "timestamp": now - 120.0,
+                    "created_at": now - 120.0,
+                    "metadata_json": {},
+                },
+            ][:limit]
+
+        async def summarize_event_sources(self, **_kwargs):
+            return [{"source": "chrome_history", "event_count": 2}]
+
+    monkeypatch.setattr(mod.time, "time", lambda: now)
+
+    cloud_snippet = await mod._fetch_recent_import_activity_snippet(
+        type("M", (), {"l1": FakeL1()})(),
+        is_local_provider=False,
+    )
+    assert cloud_snippet is not None
+    assert "Public Rust async guide" in cloud_snippet
+    assert "Private local journal entry" not in cloud_snippet
+
+
+@pytest.mark.asyncio
+async def test_generate_opening_redacts_cloud_egress_secrets():
+    from magi.config.memory_models import PrivacyFilterSettings
+
+    mock_bridge = AsyncMock()
+    mock_bridge.chat.return_value = "Hello!"
+    cloud_adapter = type(
+        "CloudAdapter",
+        (),
+        {"provider_name": "openai", "model_name": "gpt-4o", "base_url": "https://api.openai.com/v1"},
+    )()
+    mock_pool = MagicMock()
+    mock_pool.get.return_value = cloud_adapter
+    service = BootstrapDialogueService(growth_engine=AsyncMock())
+
+    with (
+        patch("magi.personality.bootstrap_service.get_scenario_llm_pool", return_value=mock_pool),
+        patch("magi.personality.bootstrap_service.LLMProviderBridge", return_value=mock_bridge),
+        patch(
+            "magi.personality.bootstrap_service.resolve_privacy_filter_settings",
+            return_value=PrivacyFilterSettings(enabled=True, redact_cloud_egress=True),
+        ),
+    ):
+        await service._generate_opening_via_llm(
+            _make_config(with_bootstrap=True),
+            _make_config(with_bootstrap=True).bootstrap,
+            None,
+            activity_snippet="Debugging token sk-1234567890abcdefghijklmnop for demo",
+            target_language="English",
+        )
+
+    sent_prompt = mock_bridge.chat.call_args.kwargs["system_prompt"]
+    assert "sk-1234567890abcdefghijklmnop" not in sent_prompt

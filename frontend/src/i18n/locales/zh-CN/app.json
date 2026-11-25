@@ -958,6 +958,21 @@
       "question": "关于“{{value}}”，你记得哪些内容？",
       "viewAll": "查看关于你的内容"
     },
+    "firstContextSource": {
+      "titleSources": "刚为你读到这些内容",
+      "titleHistory": "已准备好你的历史记录",
+      "transparencyHint": "点开每条记录可查看原文或忘掉它；回复下方也会展示引用的记忆和发给模型的上下文。",
+      "loading": "正在读取刚同步的记录…",
+      "syncing": "首批记录还在后台同步中，你可以直接开始聊天，或稍后点刷新查看。",
+      "error": "暂时无法读取这些记录，请重试。",
+      "refresh": "刷新",
+      "dismiss": "先收起",
+      "manageSources": "前往「记忆 → 来源」管理",
+      "starterWithTrace": "结合刚看到的“{{excerpt}}”，你注意到什么？",
+      "starterImpression": "结合刚接入的内容，你目前对我有哪些初步印象？",
+      "starterRecentFocus": "我最近主要在关注哪些事情？",
+      "starterCheckMemory": "你现在记得哪些关于我的信息？"
+    },
     "firstContextContinuation": {
       "title": "再让 Magi 认识你一点？",
       "body": "还可以回答一个轻松问题，也可以直接开始聊天。",
