@@ -1,0 +1,65 @@
+"""Drive an accepted turn through durable chat storage in a fresh process."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from multiprocessing.connection import Connection
+from typing import TYPE_CHECKING
+
+from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
+
+if TYPE_CHECKING:
+    from magi.chat.storage.sqlite_store import SqliteChatRepository
+
+
+COMMITTED_EXIT_CODE = 73
+
+
+async def accept_chat_outcome(
+    store: SqliteChatRepository, *, suffix: str = "one", persona_id: str = "original"
+) -> str:
+    now = int(time.time() * 1000)
+    turn_id = f"turn-{suffix}"
+    created = await store.create_user_turn_once(
+        session_id="session", user_id="user", turn_id=turn_id,
+        message_text="Correction: please keep answers brief.", created_at_ms=now,
+        persona_id=persona_id, runtime_envelope={"message": "synthetic"},
+        request_fingerprint=suffix,
+    )
+    await store.mark_user_turn_delivery_queued(
+        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1, updated_at_ms=now,
+    )
+    await store.mark_user_turn_delivery_admitted(
+        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1, updated_at_ms=now,
+    )
+    message = ChatMessageRecord(
+        message_id=f"assistant-{suffix}", session_id="session", turn_id=turn_id, user_id="user",
+        role="assistant", message_kind="assistant_final", content_text="I will keep answers brief.",
+        payload_json="{}", is_final=True, is_visible=True, created_at_ms=now, sequence_no=0,
+        replaces_message_id=None, replaced_by_message_id=None, persona_id=persona_id,
+    )
+    result = await store.commit_user_turn_assistant_outcome(
+        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1,
+        messages=[message], attachment_payloads_by_message_id={}, trace_id=None,
+        execution_mode="direct_llm", ux_plan={}, response_mode="final_only", started_at_ms=now,
+        completed_at_ms=now + 1, run_id=None, run_revision=0, run_disposition=None,
+    )
+    assert result
+    return f"chat-message:assistant-{suffix}:accepted"
+
+
+def exit_after_chat_acceptance(db_path: str, ready: Connection) -> None:
+    """Signal that startup completed, then exit immediately after the durable commit."""
+    from magi.chat.storage.sqlite_store import SqliteChatRepository
+
+    store = SqliteChatRepository(db_path=db_path)
+
+    async def commit_then_exit() -> None:
+        with ready:
+            ready.send("ready")
+        await accept_chat_outcome(store)
+        os._exit(COMMITTED_EXIT_CODE)
+
+    asyncio.run(commit_then_exit())

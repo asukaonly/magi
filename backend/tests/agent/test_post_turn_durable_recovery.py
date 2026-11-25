@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+from _shared.accepted_chat_outcome import COMMITTED_EXIT_CODE, accept_chat_outcome, exit_after_chat_acceptance
 from _shared.memory_stores import build_memory_store
 
 import asyncio
 from dataclasses import replace
 from datetime import datetime
 import json
-from pathlib import Path
+import multiprocessing
 import sqlite3
-import sys
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -44,40 +44,6 @@ async def _sql(path, statement, params=()):
         rows = await db.execute_fetchall(statement, params)
         await db.commit()
         return [tuple(row) for row in rows]
-
-
-async def _accept(store, *, suffix="one", persona_id="original", fail=False):
-    now = int(time.time() * 1000)
-    turn_id = f"turn-{suffix}"
-    created = await store.create_user_turn_once(
-        session_id="session", user_id="user", turn_id=turn_id,
-        message_text="Correction: please keep answers brief.", created_at_ms=now,
-        persona_id=persona_id, runtime_envelope={"message": "synthetic"},
-        request_fingerprint=suffix,
-    )
-    await store.mark_user_turn_delivery_queued(
-        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1, updated_at_ms=now,
-    )
-    await store.mark_user_turn_delivery_admitted(
-        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1, updated_at_ms=now,
-    )
-    message = ChatMessageRecord(
-        message_id=f"assistant-{suffix}", session_id="session", turn_id=turn_id, user_id="user",
-        role="assistant", message_kind="assistant_final", content_text="I will keep answers brief.",
-        payload_json="{}", is_final=True, is_visible=True, created_at_ms=now, sequence_no=0,
-        replaces_message_id=None, replaced_by_message_id=None, persona_id=persona_id,
-    )
-    if fail:
-        await _sql(store.db_path, """CREATE TRIGGER fail_intent BEFORE INSERT ON chat_post_turn_outcomes
-            BEGIN SELECT RAISE(ABORT, 'synthetic intent failure'); END""")
-    result = await store.commit_user_turn_assistant_outcome(
-        turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1,
-        messages=[message], attachment_payloads_by_message_id={}, trace_id=None,
-        execution_mode="direct_llm", ux_plan={}, response_mode="final_only", started_at_ms=now,
-        completed_at_ms=now + 1, run_id=None, run_revision=0, run_disposition=None,
-    )
-    assert result
-    return f"chat-message:assistant-{suffix}:accepted"
 
 
 async def _open_memory(paths):
@@ -169,7 +135,7 @@ async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(r
         interaction_batch_analyzer.analyze_interaction_batch,
     )
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    outcome_id = await _accept(store)
+    outcome_id = await accept_chat_outcome(store)
     service = runtime.service(store)
     monkeypatch.setattr(interaction_batch_analyzer, "_resolve_analysis_bridge", lambda: None)
     for _ in range(4):
@@ -225,8 +191,10 @@ async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(r
 @pytest.mark.asyncio
 async def test_acceptance_transaction_rolls_back_when_handoff_cannot_persist(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    await _sql(store.db_path, """CREATE TRIGGER fail_intent BEFORE INSERT ON chat_post_turn_outcomes
+        BEGIN SELECT RAISE(ABORT, 'synthetic intent failure'); END""")
     with pytest.raises(PersistenceConflictError, match="Chat storage constraint"):
-        await _accept(store, fail=True)
+        await accept_chat_outcome(store)
     assert await _sql(store.db_path, "SELECT message_id FROM chat_messages WHERE role='assistant'") == []
     assert await _sql(store.db_path, "SELECT * FROM chat_post_turn_outcomes") == []
     assert await _sql(store.db_path, "SELECT delivery_state FROM chat_user_turn_delivery") == [("admitted",)]
@@ -235,7 +203,7 @@ async def test_acceptance_transaction_rolls_back_when_handoff_cannot_persist(run
 @pytest.mark.asyncio
 async def test_restart_without_live_admission_uses_original_persona_and_checkpoints(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    outcome_id = await _accept(store)
+    outcome_id = await accept_chat_outcome(store)
     switched = SelfMemory("new", persona_id="switched", personality_config=PersonalityConfig(name="new"))
     await switched.init()
     service = runtime.service(personality=switched)
@@ -283,7 +251,7 @@ async def test_bootstrap_surface_write_is_not_an_interaction_but_real_reply_reco
     ):
         assert await _sql(path, f"SELECT COUNT(*) FROM {table}") == [(0,)]
 
-    outcome_id = await _accept(restarted_store)
+    outcome_id = await accept_chat_outcome(restarted_store)
     await _drain(service)
     assert runtime.calls == [(outcome_id,)]
     assert await _sql(runtime.paths.growth_db_path, "SELECT persona_id, total_interactions FROM relationships") == [("original", 1)]
@@ -293,7 +261,7 @@ async def test_bootstrap_surface_write_is_not_an_interaction_but_real_reply_reco
 @pytest.mark.asyncio
 async def test_unmanaged_background_delivery_retains_original_persona_and_recovers(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await _accept(store)
+    await accept_chat_outcome(store)
     service = runtime.service(store)
     await _drain(service)
     now = int(time.time() * 1000)
@@ -334,7 +302,7 @@ async def test_unmanaged_background_delivery_retains_original_persona_and_recove
 @pytest.mark.parametrize("failed_effect", ["l0", "personality", "observations"])
 async def test_crash_after_effect_before_ack_reuses_frozen_analysis_exactly_once(runtime, monkeypatch, failed_effect):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await _accept(store)
+    await accept_chat_outcome(store)
     original = store.settle_post_turn_effect
 
     async def crash(lease, effect):
@@ -375,7 +343,7 @@ async def test_crash_after_effect_before_ack_reuses_frozen_analysis_exactly_once
 @pytest.mark.asyncio
 async def test_lease_exclusivity_expiry_and_retry_budget_survive_reopen(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    key = await _accept(store)
+    key = await accept_chat_outcome(store)
     second = ChatStore(db_path=store.db_path)
     leases = await asyncio.gather(store.claim_post_turn_batch((key,)), second.claim_post_turn_batch((key,)))
     assert sum(item is not None for item in leases) == 1
@@ -407,7 +375,7 @@ async def test_lease_exclusivity_expiry_and_retry_budget_survive_reopen(runtime)
 @pytest.mark.parametrize("mutation", ["hide", "delete", "clear"])
 async def test_source_revocation_during_analysis_cannot_restore_effects(runtime, monkeypatch, mutation):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await _accept(store)
+    await accept_chat_outcome(store)
     entered, release = asyncio.Event(), asyncio.Event()
     original = __import__("magi.agent.post_turn_understanding", fromlist=["analyze_interaction_batch"]).analyze_interaction_batch
 
@@ -438,7 +406,7 @@ async def test_source_revocation_during_analysis_cannot_restore_effects(runtime,
 @pytest.mark.asyncio
 async def test_checkpoint_receipt_failure_rolls_back_memory_and_database(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await _accept(store)
+    await accept_chat_outcome(store)
     await _sql(runtime.paths.memory_db_path, """CREATE TRIGGER reject_checkpoint_receipt
         BEFORE INSERT ON l0_outcome_receipts BEGIN SELECT RAISE(ABORT, 'synthetic checkpoint failure'); END""")
     service = runtime.service(store)
@@ -458,11 +426,11 @@ async def test_checkpoint_receipt_failure_rolls_back_memory_and_database(runtime
 @pytest.mark.asyncio
 async def test_frozen_batch_membership_precedes_new_work_on_recovery(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    keys = (await _accept(store, suffix="one"), await _accept(store, suffix="two"))
+    keys = (await accept_chat_outcome(store, suffix="one"), await accept_chat_outcome(store, suffix="two"))
     first = await store.claim_post_turn_batch(keys)
     await store.finish_post_turn_batch(first, error="ProcessingInterrupted")
     await _sql(store.db_path, "UPDATE chat_post_turn_batches SET next_attempt_at_ms=0")
-    third = await _accept(store, suffix="three")
+    third = await accept_chat_outcome(store, suffix="three")
     assert await store.claim_post_turn_batch((keys[0], third)) is None
     await _drain(runtime.service())
     assert runtime.calls == [keys, (third,)]
@@ -472,7 +440,7 @@ async def test_frozen_batch_membership_precedes_new_work_on_recovery(runtime):
 @pytest.mark.asyncio
 async def test_crash_on_last_lease_becomes_visible_and_manual_retry_preserves_analysis(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    key = await _accept(store)
+    key = await accept_chat_outcome(store)
     lease = await store.claim_post_turn_batch((key,))
     frozen = {"synthetic": "analysis payload"}
     await store.save_post_turn_analysis(lease, frozen)
@@ -490,7 +458,7 @@ async def test_crash_on_last_lease_becomes_visible_and_manual_retry_preserves_an
 @pytest.mark.asyncio
 async def test_retry_reports_outcomes_while_preserving_whole_batches(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    keys = (await _accept(store, suffix="one"), await _accept(store, suffix="two"))
+    keys = (await accept_chat_outcome(store, suffix="one"), await accept_chat_outcome(store, suffix="two"))
     lease = await store.claim_post_turn_batch(keys)
     await store.finish_post_turn_batch(lease, error="ModelUnavailable")
     await _sql(store.db_path, "UPDATE chat_post_turn_batches SET state='failed'")
@@ -503,7 +471,7 @@ async def test_retry_reports_outcomes_while_preserving_whole_batches(runtime):
 @pytest.mark.asyncio
 async def test_renewal_failure_cancels_analysis_before_any_effect(runtime, monkeypatch):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await _accept(store)
+    await accept_chat_outcome(store)
     service = runtime.service(store)
     entered, cancelled = asyncio.Event(), asyncio.Event()
 
@@ -530,7 +498,7 @@ async def test_renewal_failure_cancels_analysis_before_any_effect(runtime, monke
 @pytest.mark.asyncio
 async def test_partial_observation_receipt_failure_rolls_back_only_uncommitted_target(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    await _accept(store)
+    await accept_chat_outcome(store)
     await _sql(runtime.paths.memory_db_path, """CREATE TRIGGER reject_profile_receipt
         BEFORE INSERT ON post_turn_effect_receipts WHEN NEW.effect_key LIKE '%profile_signal%'
         BEGIN SELECT RAISE(ABORT, 'synthetic profile receipt failure'); END""")
@@ -557,24 +525,23 @@ def test_production_service_requires_durable_handoff():
 
 @pytest.mark.asyncio
 async def test_process_exit_after_acceptance_is_recovered_by_background_loop(runtime):
-    source = """
-import asyncio, os, sys
-from pathlib import Path
-sys.path.insert(0, str(Path(sys.argv[2]).parent))
-sys.path.insert(0, sys.argv[1])
-sys.path.insert(0, sys.argv[2])
-from test_post_turn_durable_recovery import _accept
-from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
-asyncio.run(_accept(ChatStore(db_path=sys.argv[3])))
-os._exit(0)
-"""
-    backend = Path(__file__).resolve().parents[2]
-    child = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", source, str(backend / "src"), str(Path(__file__).parent),
-        str(runtime.paths.chat_db_path), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-    )
-    output, errors = await asyncio.wait_for(child.communicate(), 15)
-    assert child.returncode == 0, (output + errors).decode()[-3000:]
+    context = multiprocessing.get_context("spawn")
+    reader, writer = context.Pipe(duplex=False)
+    child = context.Process(target=exit_after_chat_acceptance, args=(str(runtime.paths.chat_db_path), writer))
+    with reader, writer:
+        child.start()
+        writer.close()
+        try:
+            assert await asyncio.to_thread(reader.poll, 60), "Chat acceptance process did not initialize"
+            assert reader.recv() == "ready"
+            await asyncio.to_thread(child.join, 15)
+            assert child.exitcode is not None, "Chat acceptance did not commit and exit within 15 seconds"
+            assert child.exitcode == COMMITTED_EXIT_CODE, f"Unexpected chat acceptance exit: {child.exitcode}"
+        finally:
+            if child.is_alive():
+                child.kill()
+            await asyncio.to_thread(child.join)
+            child.close()
     service = runtime.service()
     assert (await service.get_status())["pending"] == 1
     await service.start()
@@ -592,7 +559,7 @@ os._exit(0)
 @pytest.mark.parametrize("scope", ["global", "session", "assistant_message", "user_message"])
 async def test_clear_marker_fences_before_physical_source_deletion(runtime, scope):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    key = await _accept(store)
+    key = await accept_chat_outcome(store)
     lease = await store.claim_post_turn_batch((key,))
     await store.save_post_turn_analysis(lease, {"synthetic": "frozen analysis"})
     if scope == "global":
