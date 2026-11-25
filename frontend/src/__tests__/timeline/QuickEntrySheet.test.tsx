@@ -283,7 +283,7 @@ describe("QuickEntrySheet", () => {
 
   it("keeps an upload with a missing server asset reference retryable", async () => {
     const actual = await vi.importActual<typeof import("@/api/modules/manualEntries")>("@/api/modules/manualEntries");
-    const post = vi.spyOn(api, "post").mockResolvedValueOnce({ asset_ref: "" });
+    const post = vi.spyOn(api, "post").mockResolvedValueOnce({ success: true, message: "", data: { asset_ref: "" } });
     uploadMock.mockImplementationOnce(actual.manualEntriesApi.uploadAsset);
     try {
       const { container } = render(<QuickEntrySheet open onClose={() => {}} />);
