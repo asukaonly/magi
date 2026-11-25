@@ -90,6 +90,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     setGroupExpanded,
     handleNavItemClick,
     usesInnerPaneScroll,
+    savedConfig,
     draftConfig,
     patchDraftConfig,
     syncNormalizedLlmConfig,
@@ -334,6 +335,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
         return (
           <SettingsPrivacySection
             draftConfig={draftConfig}
+            savedPrivacyFilter={savedConfig.memory.privacy_filter}
             patchDraftConfig={patchDraftConfig}
             onNavigateToMemoryData={() => {
               setGroupExpanded('memory', true);

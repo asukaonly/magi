@@ -3015,6 +3015,113 @@
         "title": "PrivacyFilterConfigModel",
         "type": "object"
       },
+      "PrivacyFilterTestDataModel": {
+        "properties": {
+          "action": {
+            "enum": [
+              "allow",
+              "local_only",
+              "drop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "chat_llm_is_local": {
+            "default": false,
+            "title": "Chat Llm Is Local",
+            "type": "boolean"
+          },
+          "cloud_egress_outcome": {
+            "default": "sent_unchanged",
+            "enum": [
+              "not_ingested",
+              "blocked_local_only",
+              "local_chat_model",
+              "sent_redacted",
+              "sent_unchanged"
+            ],
+            "title": "Cloud Egress Outcome",
+            "type": "string"
+          },
+          "evaluated_rules": {
+            "default": "saved",
+            "enum": [
+              "draft",
+              "saved"
+            ],
+            "title": "Evaluated Rules",
+            "type": "string"
+          },
+          "matched_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Matched Rule"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "redacted_text": {
+            "default": "",
+            "title": "Redacted Text",
+            "type": "string"
+          },
+          "was_redacted": {
+            "default": false,
+            "title": "Was Redacted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "matched_rule",
+          "reason",
+          "evaluated_rules",
+          "chat_llm_is_local",
+          "cloud_egress_outcome",
+          "redacted_text",
+          "was_redacted"
+        ],
+        "title": "PrivacyFilterTestDataModel",
+        "type": "object"
+      },
+      "PrivacyFilterTestResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PrivacyFilterTestDataModel"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "title": "PrivacyFilterTestResponse",
+        "type": "object"
+      },
       "ProbeResult": {
         "additionalProperties": false,
         "properties": {
@@ -3134,6 +3241,108 @@
           "examples"
         ],
         "title": "RegisterModel",
+        "type": "object"
+      },
+      "SecretStorageStatusModel": {
+        "properties": {
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "secure": {
+            "title": "Secure",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backend",
+          "secure",
+          "detail"
+        ],
+        "title": "SecretStorageStatusModel",
+        "type": "object"
+      },
+      "SecurityStatusDataModel": {
+        "properties": {
+          "blocked_domain_count": {
+            "title": "Blocked Domain Count",
+            "type": "integer"
+          },
+          "blocked_path_count": {
+            "title": "Blocked Path Count",
+            "type": "integer"
+          },
+          "default_action": {
+            "enum": [
+              "local_only",
+              "drop"
+            ],
+            "title": "Default Action",
+            "type": "string"
+          },
+          "default_blocked_domain_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Blocked Domain Patterns",
+            "type": "array"
+          },
+          "default_blocked_path_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Blocked Path Patterns",
+            "type": "array"
+          },
+          "privacy_filter_enabled": {
+            "title": "Privacy Filter Enabled",
+            "type": "boolean"
+          },
+          "redact_cloud_egress": {
+            "title": "Redact Cloud Egress",
+            "type": "boolean"
+          },
+          "secret_storage": {
+            "$ref": "#/components/schemas/SecretStorageStatusModel"
+          }
+        },
+        "required": [
+          "secret_storage",
+          "privacy_filter_enabled",
+          "default_action",
+          "redact_cloud_egress",
+          "blocked_domain_count",
+          "blocked_path_count",
+          "default_blocked_domain_patterns",
+          "default_blocked_path_patterns"
+        ],
+        "title": "SecurityStatusDataModel",
+        "type": "object"
+      },
+      "SecurityStatusResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SecurityStatusDataModel"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ],
+        "title": "SecurityStatusResponse",
         "type": "object"
       },
       "SituationalShiftModel": {

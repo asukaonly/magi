@@ -1662,14 +1662,16 @@
       "manualEntryWeatherDesc": "新建或修改手动时间轴记录时，基于已有坐标向 Open-Meteo 查询对应时段的天气标签。"
     },
     "privacy": {
+      "remoteCenterBadge": "远程中心 · {{host}}",
       "securityStatus": {
-        "title": "凭据与密钥保护",
-        "description": "API Key、代理密码和外部渠道密钥均通过系统安全存储托管，配置文件中仅保留不透明引用。",
-        "loading": "正在检测密钥存储状态…",
-        "loadFailed": "无法获取密钥存储状态",
+        "title": "当前中心的凭据存储方式",
+        "description": "显示当前连接中心选用的凭据存储后端；新建或更新的密钥写入此处，配置文件中仅保留不透明引用。",
+        "loading": "正在检测当前中心的凭据存储后端…",
+        "loadFailed": "无法获取凭据存储状态",
         "refresh": "刷新状态",
-        "badgeSecure": "系统级安全存储",
+        "badgeSecure": "系统凭据库",
         "badgeFallback": "本地文件回退",
+        "badgeMemory": "内存后端",
         "backends": {
           "macos_keychain": "macOS 钥匙串",
           "windows_credential_manager": "Windows 凭据管理器",
@@ -1704,22 +1706,35 @@
       },
       "tester": {
         "title": "规则试跑器",
-        "description": "使用当前草稿规则即时验证任意网址、路径或文本会被如何拦截与脱敏。",
+        "description": "点击试跑后，按生产一致逻辑检查样本是否入库，以及在云端聊天时是否发送或脱敏。",
+        "scopeDraft": "将试跑未保存草稿",
+        "scopeSaved": "将试跑已保存规则",
+        "evaluatedDraft": "以下结果基于当前未保存草稿规则（保存后生效）",
+        "evaluatedSaved": "以下结果基于当前中心已保存的规则",
+        "ingestionQuestion": "1. 这条来源记录会不会保存？",
+        "cloudEgressQuestion": "2. 如果用于云端聊天，会不会发送、会不会脱敏？",
         "urlLabel": "测试网址",
         "urlPlaceholder": "网址（可选），例如 https://login.icbc.com.cn",
         "pathLabel": "测试路径",
         "pathPlaceholder": "路径（可选），例如 ~/.ssh/id_ed25519",
         "textLabel": "测试文本",
         "textPlaceholder": "示例内容（可选），例如使用 sk-live-1234567890abcdef",
-        "run": "测试匹配",
-        "running": "测试中…",
+        "run": "试跑规则",
+        "running": "试跑中…",
         "failed": "规则试跑失败",
         "matchedRule": "命中规则：{{rule}}",
-        "redactedPreview": "云端脱敏预览",
+        "redactedPreview": "云端脱敏后预览",
         "actions": {
-          "allow": "正常放行",
+          "allow": "正常保存",
           "local_only": "仅本地保存",
-          "drop": "直接丢弃"
+          "drop": "直接丢弃（不保存）"
+        },
+        "egressOutcomes": {
+          "not_ingested": "不会发送——该记录已被直接丢弃，不会进入记忆库。",
+          "blocked_local_only": "不会发送给云端模型——该记录标记为仅本地可见，仅在本地模型对话中可用。",
+          "local_chat_model": "不会发往云端——当前主对话模型运行在本地，无云端外发。",
+          "sent_redacted": "会发往云端，并在发送前自动脱敏敏感凭据。",
+          "sent_unchanged": "会按原文发往云端（未触发脱敏，或隐私过滤/云端脱敏已关闭）。"
         }
       },
       "contextSentHint": "透明审查：每次调用云端模型实际发送的记忆上下文，均可在聊天气泡的「发送给模型的上下文」抽屉中逐条查看。",

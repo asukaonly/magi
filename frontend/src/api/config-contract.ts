@@ -7,8 +7,17 @@ import {
   validateConfigResponse,
   validateOnboardingStatusResponse,
   validateOnboardingTemplateResponse,
+  validatePrivacyFilterTestResponse,
+  validateSecurityStatusResponse,
 } from './generated/config-validators';
-import type { OnboardingStatus, OnboardingTemplateData, SystemConfig, TimelineSourceConfig } from './modules/config';
+import type {
+  OnboardingStatus,
+  OnboardingTemplateData,
+  PrivacyFilterTestResult,
+  SecurityStatusData,
+  SystemConfig,
+  TimelineSourceConfig,
+} from './modules/config';
 
 type Wire = components['schemas'];
 
@@ -115,4 +124,16 @@ export function parseOnboardingStatusResponse(value: unknown): ApiResponse<Onboa
 export function parseOnboardingTemplateResponse(value: unknown): ApiResponse<OnboardingTemplateData> {
   if (!validateOnboardingTemplateResponse(value) || (value.success && !value.data)) throw new ApiContractError('onboarding template');
   return mapContract('onboarding template', () => ({ ...value, data: value.data ? { config: toSystemConfig(value.data.config) } : undefined }));
+}
+
+export function parseSecurityStatusResponse(value: unknown): SecurityStatusData {
+  if (!validateSecurityStatusResponse(value)) throw new ApiContractError('security status');
+  if (!value.success) throw new Error(value.message || 'Security status request failed');
+  return value.data;
+}
+
+export function parsePrivacyFilterTestResponse(value: unknown): PrivacyFilterTestResult {
+  if (!validatePrivacyFilterTestResponse(value)) throw new ApiContractError('privacy filter test');
+  if (!value.success) throw new Error(value.message || 'Privacy filter test failed');
+  return value.data;
 }

@@ -461,6 +461,15 @@ class PrivacyFilterTestDataModel(BaseModel):
     action: Literal["allow", "local_only", "drop"]
     matched_rule: Optional[str] = None
     reason: Optional[str] = None
+    evaluated_rules: Literal["draft", "saved"] = "saved"
+    chat_llm_is_local: bool = False
+    cloud_egress_outcome: Literal[
+        "not_ingested",
+        "blocked_local_only",
+        "local_chat_model",
+        "sent_redacted",
+        "sent_unchanged",
+    ] = "sent_unchanged"
     redacted_text: str = ""
     was_redacted: bool = False
 

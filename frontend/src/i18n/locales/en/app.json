@@ -1663,14 +1663,16 @@
       "manualEntryWeatherDesc": "Queries Open-Meteo using available coordinates to attach historical weather chips when you create or reschedule a manual timeline entry."
     },
     "privacy": {
+      "remoteCenterBadge": "Remote center · {{host}}",
       "securityStatus": {
-        "title": "Credential & Secret Protection",
-        "description": "API keys, proxy passwords, and external channel credentials are stored in OS-backed secret storage with opaque references in config files.",
-        "loading": "Checking secret storage status…",
-        "loadFailed": "Could not load secret storage status",
+        "title": "Credential Storage on Active Center",
+        "description": "Shows the credential storage backend selected by the active center for newly saved or updated secrets, with opaque references in config files.",
+        "loading": "Checking active center credential backend…",
+        "loadFailed": "Could not load credential storage status",
         "refresh": "Refresh",
-        "badgeSecure": "OS-backed storage",
+        "badgeSecure": "OS credential store",
         "badgeFallback": "Protected file fallback",
+        "badgeMemory": "In-memory backend",
         "backends": {
           "macos_keychain": "macOS Keychain",
           "windows_credential_manager": "Windows Credential Manager",
@@ -1705,7 +1707,13 @@
       },
       "tester": {
         "title": "Rule Dry-Run Tester",
-        "description": "Test any URL, path, or snippet against your current draft rules to verify interception and redaction.",
+        "description": "Click Test to evaluate how a sample is handled at ingestion and during cloud chat using production logic.",
+        "scopeDraft": "Testing unsaved draft",
+        "scopeSaved": "Testing saved rules",
+        "evaluatedDraft": "Evaluated with unsaved draft rules (save to apply)",
+        "evaluatedSaved": "Evaluated with active center's saved rules",
+        "ingestionQuestion": "1. Will this source record be saved?",
+        "cloudEgressQuestion": "2. If used in cloud chat, will it be sent or redacted?",
         "urlLabel": "Sample URL",
         "urlPlaceholder": "URL (optional), e.g. https://login.icbc.com.cn",
         "pathLabel": "Sample path",
@@ -1716,11 +1724,18 @@
         "running": "Testing…",
         "failed": "Rule test failed",
         "matchedRule": "Matched rule: {{rule}}",
-        "redactedPreview": "Cloud egress redacted preview",
+        "redactedPreview": "Redacted cloud preview",
         "actions": {
-          "allow": "Allowed",
-          "local_only": "Local Only",
-          "drop": "Dropped"
+          "allow": "Saved normally",
+          "local_only": "Saved locally only",
+          "drop": "Dropped (not saved)"
+        },
+        "egressOutcomes": {
+          "not_ingested": "Not sent — the record is dropped and never enters memory.",
+          "blocked_local_only": "Not sent to cloud models — marked local-only and excluded from cloud chat context.",
+          "local_chat_model": "Not sent to cloud — the active core chat model runs locally.",
+          "sent_redacted": "Sent to cloud with sensitive credentials redacted before egress.",
+          "sent_unchanged": "Sent to cloud unchanged (no redaction matched, or privacy filter / cloud redaction is disabled)."
         }
       },
       "contextSentHint": "Transparency: You can inspect the exact memory context sent to cloud models for every reply inside the Context Sent drawer on chat messages.",

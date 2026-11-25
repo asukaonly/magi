@@ -4,8 +4,14 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
+  ApiContractError,
+  parsePrivacyFilterTestResponse,
+  parseSecurityStatusResponse,
+} from '@/api/config-contract';
+import {
   configApi,
   DEFAULT_SYSTEM_CONFIG,
+  type PrivacyFilterConfig,
   type SystemConfig,
 } from '@/api/modules/config';
 import { SettingsPrivacySection } from '@/components/settings/SettingsPrivacySection';
@@ -13,7 +19,11 @@ import { SettingsPrivacySection } from '@/components/settings/SettingsPrivacySec
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) =>
-      params && typeof params.rule === 'string' ? `${key}:${params.rule}` : key,
+      params && typeof params.rule === 'string'
+        ? `${key}:${params.rule}`
+        : params && typeof params.host === 'string'
+          ? `${key}:${params.host}`
+          : key,
   }),
 }));
 
@@ -31,10 +41,12 @@ vi.mock('@/api/modules/config', async () => {
 
 function PrivacySectionHarness({
   initialConfig = structuredClone(DEFAULT_SYSTEM_CONFIG),
+  savedPrivacyFilter,
   onNavigateToMemoryData,
   onNavigateToMemorySources,
 }: {
   initialConfig?: SystemConfig;
+  savedPrivacyFilter?: PrivacyFilterConfig;
   onNavigateToMemoryData?: () => void;
   onNavigateToMemorySources?: () => void;
 }) {
@@ -49,6 +61,7 @@ function PrivacySectionHarness({
   return (
     <SettingsPrivacySection
       draftConfig={draftConfig}
+      savedPrivacyFilter={savedPrivacyFilter ?? initialConfig.memory.privacy_filter}
       patchDraftConfig={patchDraftConfig}
       onNavigateToMemoryData={onNavigateToMemoryData}
       onNavigateToMemorySources={onNavigateToMemorySources}
@@ -77,12 +90,15 @@ describe('SettingsPrivacySection', () => {
       action: 'local_only',
       matched_rule: '*.bank',
       reason: 'blocked_domain_pattern',
-      redacted_text: 'token [REDACTED]',
-      was_redacted: true,
+      evaluated_rules: 'draft',
+      chat_llm_is_local: false,
+      cloud_egress_outcome: 'blocked_local_only',
+      redacted_text: '',
+      was_redacted: false,
     });
   });
 
-  it('displays credential storage status and allows editing, restoring, and testing privacy rules', async () => {
+  it('displays credential storage status and splits ingestion and cloud egress dry-run answers', async () => {
     const user = userEvent.setup();
     const initial = structuredClone(DEFAULT_SYSTEM_CONFIG);
     initial.memory.privacy_filter = {
@@ -99,11 +115,13 @@ describe('SettingsPrivacySection', () => {
       await screen.findByText('settings.privacy.securityStatus.backends.macos_keychain'),
     ).toBeInTheDocument();
     expect(screen.getByText('settings.privacy.securityStatus.badgeSecure')).toBeInTheDocument();
+    expect(screen.getByText('settings.privacy.tester.scopeSaved')).toBeInTheDocument();
     expect(screen.getByText('custom.bank')).toBeInTheDocument();
 
     const domainInput = screen.getByLabelText('settings.privacy.filter.domainsTitle');
     await user.type(domainInput, '*.corp.internal{Enter}');
     expect(screen.getByText('*.corp.internal')).toBeInTheDocument();
+    expect(screen.getByText('settings.privacy.tester.scopeDraft')).toBeInTheDocument();
 
     await user.click(
       screen.getByRole('button', { name: 'settings.privacy.filter.removePattern custom.bank' }),
@@ -140,9 +158,52 @@ describe('SettingsPrivacySection', () => {
     );
 
     const resultBox = await screen.findByTestId('privacy-rule-tester-result');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.evaluatedDraft');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.ingestionQuestion');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.actions.local_only');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.matchedRule:*.bank');
-    expect(resultBox).toHaveTextContent('token [REDACTED]');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.cloudEgressQuestion');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.egressOutcomes.blocked_local_only');
+    expect(resultBox).not.toHaveTextContent('settings.privacy.tester.redactedPreview');
+  });
+
+  it('omits draft override when rules match saved config and validates generated response contracts', async () => {
+    const user = userEvent.setup();
+    vi.mocked(configApi.testPrivacyFilter).mockResolvedValue({
+      action: 'allow',
+      matched_rule: null,
+      reason: null,
+      evaluated_rules: 'saved',
+      chat_llm_is_local: false,
+      cloud_egress_outcome: 'sent_redacted',
+      redacted_text: 'https://example.com/?api_key=[REDACTED]',
+      was_redacted: true,
+    });
+
+    render(<PrivacySectionHarness />);
+    await screen.findByTestId('privacy-secret-storage-card');
+
+    await user.type(
+      screen.getByLabelText('settings.privacy.tester.urlLabel'),
+      'https://example.com/?api_key=sk-live-1234567890abcdef',
+    );
+    await user.click(screen.getByRole('button', { name: 'settings.privacy.tester.run' }));
+
+    await waitFor(() =>
+      expect(configApi.testPrivacyFilter).toHaveBeenCalledWith({
+        url: 'https://example.com/?api_key=sk-live-1234567890abcdef',
+        path: '',
+        sample_text: '',
+      }),
+    );
+
+    const resultBox = await screen.findByTestId('privacy-rule-tester-result');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.evaluatedSaved');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.egressOutcomes.sent_redacted');
+    expect(resultBox).toHaveTextContent('https://example.com/?api_key=[REDACTED]');
+
+    expect(() => parseSecurityStatusResponse({ success: true, message: 'OK', data: {} })).toThrow(ApiContractError);
+    expect(() => parsePrivacyFilterTestResponse({ success: true, message: 'OK', data: { action: 'invalid' } })).toThrow(ApiContractError);
   });
 
   it('wires ambient lookup, diagnostic log toggles, and data-control navigation shortcuts', async () => {

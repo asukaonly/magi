@@ -1345,6 +1345,59 @@ export interface components {
              */
             redact_cloud_egress: boolean;
         };
+        /** PrivacyFilterTestDataModel */
+        PrivacyFilterTestDataModel: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "allow" | "local_only" | "drop";
+            /**
+             * Chat Llm Is Local
+             * @default false
+             */
+            chat_llm_is_local: boolean;
+            /**
+             * Cloud Egress Outcome
+             * @default sent_unchanged
+             * @enum {string}
+             */
+            cloud_egress_outcome: "not_ingested" | "blocked_local_only" | "local_chat_model" | "sent_redacted" | "sent_unchanged";
+            /**
+             * Evaluated Rules
+             * @default saved
+             * @enum {string}
+             */
+            evaluated_rules: "draft" | "saved";
+            /**
+             * Matched Rule
+             * @default null
+             */
+            matched_rule: string | null;
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+            /**
+             * Redacted Text
+             * @default
+             */
+            redacted_text: string;
+            /**
+             * Was Redacted
+             * @default false
+             */
+            was_redacted: boolean;
+        };
+        /** PrivacyFilterTestResponse */
+        PrivacyFilterTestResponse: {
+            data: components["schemas"]["PrivacyFilterTestDataModel"];
+            /** Message */
+            message: string;
+            /** Success */
+            success: boolean;
+        };
         /** ProbeResult */
         ProbeResult: {
             /** Binary Path */
@@ -1394,6 +1447,44 @@ export interface components {
             description: string;
             /** Examples */
             examples: string[];
+        };
+        /** SecretStorageStatusModel */
+        SecretStorageStatusModel: {
+            /** Backend */
+            backend: string;
+            /** Detail */
+            detail: string;
+            /** Secure */
+            secure: boolean;
+        };
+        /** SecurityStatusDataModel */
+        SecurityStatusDataModel: {
+            /** Blocked Domain Count */
+            blocked_domain_count: number;
+            /** Blocked Path Count */
+            blocked_path_count: number;
+            /**
+             * Default Action
+             * @enum {string}
+             */
+            default_action: "local_only" | "drop";
+            /** Default Blocked Domain Patterns */
+            default_blocked_domain_patterns: string[];
+            /** Default Blocked Path Patterns */
+            default_blocked_path_patterns: string[];
+            /** Privacy Filter Enabled */
+            privacy_filter_enabled: boolean;
+            /** Redact Cloud Egress */
+            redact_cloud_egress: boolean;
+            secret_storage: components["schemas"]["SecretStorageStatusModel"];
+        };
+        /** SecurityStatusResponse */
+        SecurityStatusResponse: {
+            data: components["schemas"]["SecurityStatusDataModel"];
+            /** Message */
+            message: string;
+            /** Success */
+            success: boolean;
         };
         /** SituationalShiftModel */
         SituationalShiftModel: {

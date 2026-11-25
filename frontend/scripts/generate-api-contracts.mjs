@@ -38,7 +38,7 @@ async function generate(domain, names) {
   }
 }
 
-await generate('config', ['ConfigResponse', 'OnboardingStatusResponse', 'OnboardingTemplateResponse', 'ToolConfigResponse', 'ToolsListResponse', 'CodeAgentSettingsResponse', 'CodeAgentProbeResponse']);
+await generate('config', ['ConfigResponse', 'OnboardingStatusResponse', 'OnboardingTemplateResponse', 'SecurityStatusResponse', 'PrivacyFilterTestResponse', 'ToolConfigResponse', 'ToolsListResponse', 'CodeAgentSettingsResponse', 'CodeAgentProbeResponse']);
 await generate('client', ['TurnSnapshot', 'SendConfirmation', 'SendConfirmationRequest']);
 await generate('device', ['CollectionCapability', 'CollectorScope', 'CollectorClaim', 'CapabilityIdentity', 'SourceObservation', 'DeliveryBatch', 'DeliveryReceipt']);
 await generate('product-events', ['ProductEvent']);

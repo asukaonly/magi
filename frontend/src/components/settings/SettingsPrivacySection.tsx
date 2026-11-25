@@ -30,9 +30,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { getRuntimeConfig } from '@/runtime/config';
 
 interface SettingsPrivacySectionProps {
   draftConfig: SystemConfig;
+  savedPrivacyFilter?: PrivacyFilterConfig;
   patchDraftConfig: (updater: (draft: SystemConfig) => void) => void;
   onNavigateToMemoryData?: () => void;
   onNavigateToMemorySources?: () => void;
@@ -45,6 +47,37 @@ const KNOWN_SECRET_BACKENDS = new Set([
   'protected_file_fallback',
   'memory',
 ]);
+
+function formatCenterTarget(): { isRemote: boolean; host: string | null } {
+  const runtime = getRuntimeConfig();
+  if (runtime.mode !== 'remote') {
+    return { isRemote: false, host: null };
+  }
+  try {
+    const parsed = new URL(runtime.apiBaseUrl);
+    return { isRemote: true, host: parsed.host || runtime.apiBaseUrl };
+  } catch {
+    return { isRemote: true, host: runtime.apiBaseUrl };
+  }
+}
+
+function privacyFiltersEqual(
+  left: PrivacyFilterConfig | undefined,
+  right: PrivacyFilterConfig | undefined,
+): boolean {
+  if (!left || !right) {
+    return left === right;
+  }
+  return (
+    left.enabled === right.enabled
+    && left.default_action === right.default_action
+    && left.redact_cloud_egress === right.redact_cloud_egress
+    && left.blocked_domain_patterns.length === right.blocked_domain_patterns.length
+    && left.blocked_path_patterns.length === right.blocked_path_patterns.length
+    && left.blocked_domain_patterns.every((item, idx) => item === right.blocked_domain_patterns[idx])
+    && left.blocked_path_patterns.every((item, idx) => item === right.blocked_path_patterns[idx])
+  );
+}
 
 function PatternListEditor({
   title,
@@ -160,6 +193,7 @@ function PatternListEditor({
 
 export function SettingsPrivacySection({
   draftConfig,
+  savedPrivacyFilter,
   patchDraftConfig,
   onNavigateToMemoryData,
   onNavigateToMemorySources,
@@ -175,6 +209,8 @@ export function SettingsPrivacySection({
   const [testing, setTesting] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<PrivacyFilterTestResult | null>(null);
+
+  const centerTarget = formatCenterTarget();
 
   const privacyFilter: PrivacyFilterConfig = useMemo(() => {
     const fallback = DEFAULT_SYSTEM_CONFIG.memory.privacy_filter ?? {
@@ -193,6 +229,13 @@ export function SettingsPrivacySection({
       redact_cloud_egress: current?.redact_cloud_egress ?? fallback.redact_cloud_egress,
     };
   }, [draftConfig.memory.privacy_filter]);
+
+  const hasUnsavedPrivacyChanges = useMemo(() => {
+    if (!savedPrivacyFilter) {
+      return true;
+    }
+    return !privacyFiltersEqual(privacyFilter, savedPrivacyFilter);
+  }, [privacyFilter, savedPrivacyFilter]);
 
   const loadSecurityStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -262,7 +305,7 @@ export function SettingsPrivacySection({
         url: sampleUrl.trim(),
         path: samplePath.trim(),
         sample_text: sampleText,
-        privacy_filter: privacyFilter,
+        ...(hasUnsavedPrivacyChanges ? { privacy_filter: privacyFilter } : {}),
       });
       setTestResult(result);
     } catch (error: unknown) {
@@ -277,6 +320,13 @@ export function SettingsPrivacySection({
     ? KNOWN_SECRET_BACKENDS.has(secretStorage.backend)
       ? t(`settings.privacy.securityStatus.backends.${secretStorage.backend}`)
       : secretStorage.backend
+    : '';
+  const storageBadgeLabel = secretStorage
+    ? secretStorage.backend === 'memory'
+      ? t('settings.privacy.securityStatus.badgeMemory')
+      : secretStorage.secure
+        ? t('settings.privacy.securityStatus.badgeSecure')
+        : t('settings.privacy.securityStatus.badgeFallback')
     : '';
 
   const defaultDomains = securityStatus?.default_blocked_domain_patterns ?? [];
@@ -323,10 +373,13 @@ export function SettingsPrivacySection({
                     <span className="text-sm font-semibold text-foreground">{backendLabel}</span>
                     <Badge variant={secretStorage.secure ? 'secondary' : 'outline'}>
                       <KeyRound className="mr-1 h-3 w-3" />
-                      {secretStorage.secure
-                        ? t('settings.privacy.securityStatus.badgeSecure')
-                        : t('settings.privacy.securityStatus.badgeFallback')}
+                      {storageBadgeLabel}
                     </Badge>
+                    {centerTarget.isRemote && centerTarget.host ? (
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {t('settings.privacy.remoteCenterBadge', { host: centerTarget.host })}
+                      </Badge>
+                    ) : null}
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">{secretStorage.detail}</p>
                 </div>
@@ -446,9 +499,23 @@ export function SettingsPrivacySection({
             className="space-y-3 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.5)] p-4 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.28)]"
           >
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <FlaskConical className="h-4 w-4 text-primary" />
-                <span>{t('settings.privacy.tester.title')}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <FlaskConical className="h-4 w-4 text-primary" />
+                  <span>{t('settings.privacy.tester.title')}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={hasUnsavedPrivacyChanges ? 'outline' : 'secondary'} className="text-[11px]">
+                    {hasUnsavedPrivacyChanges
+                      ? t('settings.privacy.tester.scopeDraft')
+                      : t('settings.privacy.tester.scopeSaved')}
+                  </Badge>
+                  {centerTarget.isRemote && centerTarget.host ? (
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      {t('settings.privacy.remoteCenterBadge', { host: centerTarget.host })}
+                    </Badge>
+                  ) : null}
+                </div>
               </div>
               <p className="text-xs leading-5 text-muted-foreground">{t('settings.privacy.tester.description')}</p>
             </div>
@@ -503,32 +570,54 @@ export function SettingsPrivacySection({
             {testResult ? (
               <div
                 data-testid="privacy-rule-tester-result"
-                className="space-y-2 rounded-md bg-background/80 p-3 text-xs shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.24)]"
+                className="space-y-3 rounded-md bg-background/80 p-3 text-xs shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.24)]"
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge
-                    variant={testResult.action === 'allow' ? 'secondary' : 'default'}
-                    className={cn(
-                      testResult.action === 'drop' && 'bg-destructive text-destructive-foreground',
-                      testResult.action === 'local_only' && 'bg-amber-600 text-white dark:bg-amber-500',
-                    )}
-                  >
-                    {t(`settings.privacy.tester.actions.${testResult.action}`)}
-                  </Badge>
-                  {testResult.matched_rule ? (
-                    <span className="text-muted-foreground">
-                      {t('settings.privacy.tester.matchedRule', { rule: testResult.matched_rule })}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2 text-[11px] text-muted-foreground">
+                  <span>
+                    {testResult.evaluated_rules === 'draft'
+                      ? t('settings.privacy.tester.evaluatedDraft')
+                      : t('settings.privacy.tester.evaluatedSaved')}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-medium text-foreground">
+                    {t('settings.privacy.tester.ingestionQuestion')}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant={testResult.action === 'allow' ? 'secondary' : 'default'}
+                      className={cn(
+                        testResult.action === 'drop' && 'bg-destructive text-destructive-foreground',
+                        testResult.action === 'local_only' && 'bg-amber-600 text-white dark:bg-amber-500',
+                      )}
+                    >
+                      {t(`settings.privacy.tester.actions.${testResult.action}`)}
+                    </Badge>
+                    {testResult.matched_rule ? (
+                      <span className="text-muted-foreground">
+                        {t('settings.privacy.tester.matchedRule', { rule: testResult.matched_rule })}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 border-t border-border/40 pt-2">
+                  <div className="font-medium text-foreground">
+                    {t('settings.privacy.tester.cloudEgressQuestion')}
+                  </div>
+                  <p className="leading-5 text-muted-foreground">
+                    {t(`settings.privacy.tester.egressOutcomes.${testResult.cloud_egress_outcome}`)}
+                  </p>
+                  {testResult.cloud_egress_outcome === 'sent_redacted' && testResult.was_redacted ? (
+                    <div className="space-y-1 pt-1">
+                      <div className="font-medium text-foreground">{t('settings.privacy.tester.redactedPreview')}</div>
+                      <p className="break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground">
+                        {testResult.redacted_text}
+                      </p>
+                    </div>
                   ) : null}
                 </div>
-                {testResult.was_redacted ? (
-                  <div className="space-y-1">
-                    <div className="font-medium text-foreground">{t('settings.privacy.tester.redactedPreview')}</div>
-                    <p className="break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground">
-                      {testResult.redacted_text}
-                    </p>
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </div>

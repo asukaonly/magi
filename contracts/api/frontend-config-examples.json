@@ -1027,6 +1027,89 @@
     "message": "OK",
     "success": true
   },
+  "privacyFilterTest": {
+    "data": {
+      "action": "local_only",
+      "chat_llm_is_local": false,
+      "cloud_egress_outcome": "blocked_local_only",
+      "evaluated_rules": "draft",
+      "matched_rule": "*.bank",
+      "reason": "blocked_domain_pattern",
+      "redacted_text": "",
+      "was_redacted": false
+    },
+    "message": "OK",
+    "success": true
+  },
+  "securityStatus": {
+    "data": {
+      "blocked_domain_count": 32,
+      "blocked_path_count": 17,
+      "default_action": "local_only",
+      "default_blocked_domain_patterns": [
+        "*.bank",
+        "*bank.*",
+        "icbc.com.cn",
+        "cmbchina.com",
+        "ccb.com",
+        "boc.cn",
+        "abchina.com",
+        "chase.com",
+        "bankofamerica.com",
+        "wellsfargo.com",
+        "citibank.com",
+        "hsbc.com",
+        "alipay.com",
+        "pay.weixin.qq.com",
+        "paypal.com",
+        "stripe.com",
+        "1password.com",
+        "bitwarden.com",
+        "lastpass.com",
+        "dashlane.com",
+        "appleid.apple.com",
+        "accounts.google.com/signin",
+        "*/login*",
+        "*/signin*",
+        "*/oauth/callback*",
+        "*/auth/callback*",
+        "*/2fa*",
+        "*/mfa*",
+        "localhost*token=*",
+        "localhost*secret=*",
+        "127.0.0.1*token=*",
+        "127.0.0.1*secret=*"
+      ],
+      "default_blocked_path_patterns": [
+        "*.env",
+        "*.env.*",
+        "*/.ssh/*",
+        "*id_rsa*",
+        "*id_ed25519*",
+        "*id_ecdsa*",
+        "*.pem",
+        "*.p12",
+        "*.pfx",
+        "*.kdbx",
+        "*credentials.json*",
+        "*secrets.yaml*",
+        "*secrets.json*",
+        "*/.aws/credentials*",
+        "*/.netrc*",
+        "*/.npmrc*",
+        "*wallet.dat*"
+      ],
+      "privacy_filter_enabled": true,
+      "redact_cloud_egress": true,
+      "secret_storage": {
+        "backend": "macos_keychain",
+        "detail": "macOS Keychain Services active",
+        "secure": true
+      }
+    },
+    "message": "OK",
+    "success": true
+  },
   "tool": {
     "category": "file",
     "config_specs": [

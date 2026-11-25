@@ -54,6 +54,7 @@ export interface UseSettingsReturn {
   usesInnerPaneScroll: boolean;
 
   // Config state (saved/draft)
+  savedConfig: SystemConfig;
   draftConfig: SystemConfig;
   patchDraftConfig: (updater: (draft: SystemConfig) => void) => void;
   syncNormalizedLlmConfig: (nextLlmConfig: SystemConfig['llm']) => void;
@@ -315,6 +316,7 @@ export function useSettings(): UseSettingsReturn {
     usesInnerPaneScroll,
 
     // Config state
+    savedConfig,
     draftConfig,
     patchDraftConfig,
     syncNormalizedLlmConfig,

@@ -37,6 +37,8 @@ def build_contract() -> dict:
         ConfigResponse,
         OnboardingStatusResponse,
         OnboardingTemplateResponse,
+        PrivacyFilterTestResponse,
+        SecurityStatusResponse,
     )
     from magi.api.routers.tools import (
         ToolConfigResponse,
@@ -67,6 +69,8 @@ def build_contract() -> dict:
         ("POST", "/onboarding-complete"): ConfigResponse,
         ("GET", "/onboarding-status"): OnboardingStatusResponse,
         ("GET", "/onboarding-template"): OnboardingTemplateResponse,
+        ("GET", "/security-status"): SecurityStatusResponse,
+        ("POST", "/privacy-filter/test"): PrivacyFilterTestResponse,
     }
     for (method, path), model in contracts.items():
         route = next((route for route in public.routes if route.path == path and method in route.methods), None)
@@ -82,8 +86,15 @@ def build_contract() -> dict:
 
     _, document = models_json_schema(
         [(model, "serialization") for model in (
-            ConfigResponse, OnboardingStatusResponse, OnboardingTemplateResponse, ToolConfigResponse, ToolsListResponse,
-            CodeAgentSettingsResponse, CodeAgentProbeResponse,
+            ConfigResponse,
+            OnboardingStatusResponse,
+            OnboardingTemplateResponse,
+            SecurityStatusResponse,
+            PrivacyFilterTestResponse,
+            ToolConfigResponse,
+            ToolsListResponse,
+            CodeAgentSettingsResponse,
+            CodeAgentProbeResponse,
         )],
         schema_generator=ResponseJsonSchema,
         ref_template="#/components/schemas/{model}",
@@ -104,6 +115,11 @@ def build_examples() -> dict:
         OnboardingStatusResponse,
         OnboardingTemplateDataModel,
         OnboardingTemplateResponse,
+        PrivacyFilterTestDataModel,
+        PrivacyFilterTestResponse,
+        SecretStorageStatusModel,
+        SecurityStatusDataModel,
+        SecurityStatusResponse,
         SystemConfigModel,
     )
     from magi.api.routers.tools import ToolConfigResponse, ToolConfigSpecResponse
@@ -144,6 +160,36 @@ def build_examples() -> dict:
         ).model_dump(mode="json"),
         "onboardingTemplate": OnboardingTemplateResponse(
             success=True, message="OK", data=OnboardingTemplateDataModel(config=config),
+        ).model_dump(mode="json"),
+        "securityStatus": SecurityStatusResponse(
+            success=True,
+            message="OK",
+            data=SecurityStatusDataModel(
+                secret_storage=SecretStorageStatusModel(
+                    backend="macos_keychain",
+                    secure=True,
+                    detail="macOS Keychain Services active",
+                ),
+                privacy_filter_enabled=True,
+                default_action="local_only",
+                redact_cloud_egress=True,
+                blocked_domain_count=len(config.memory.privacy_filter.blocked_domain_patterns),
+                blocked_path_count=len(config.memory.privacy_filter.blocked_path_patterns),
+            ),
+        ).model_dump(mode="json"),
+        "privacyFilterTest": PrivacyFilterTestResponse(
+            success=True,
+            message="OK",
+            data=PrivacyFilterTestDataModel(
+                action="local_only",
+                matched_rule="*.bank",
+                reason="blocked_domain_pattern",
+                evaluated_rules="draft",
+                chat_llm_is_local=False,
+                cloud_egress_outcome="blocked_local_only",
+                redacted_text="",
+                was_redacted=False,
+            ),
         ).model_dump(mode="json"),
     }
 

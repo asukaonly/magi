@@ -1,6 +1,8 @@
-"""Tests for config security-status and privacy-filter dry-run endpoints."""
+"""Tests for config security-status, privacy-filter dry-run, and default/empty persistence."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -8,6 +10,11 @@ from fastapi.testclient import TestClient
 from magi.api.routers import config as config_module
 from magi.api.routers.config import config_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.config.loader import get_config, reload_config, save_config
+from magi.config.memory_models import (
+    DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
+    DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
+)
 from magi.core.secret_store import SecretStorageStatus
 
 
@@ -59,10 +66,11 @@ class TestConfigPrivacyRoutes:
         assert data["privacy_filter_enabled"] is True
         assert data["default_action"] in ("local_only", "drop")
         assert data["redact_cloud_egress"] is True
-        assert len(data["default_blocked_domain_patterns"]) > 0
-        assert len(data["default_blocked_path_patterns"]) > 0
+        assert data["default_blocked_domain_patterns"] == list(DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS)
+        assert data["default_blocked_path_patterns"] == list(DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS)
 
-    def test_privacy_filter_dry_run_matches_domain_and_supports_draft_drop_override(self) -> None:
+    def test_privacy_filter_dry_run_matches_domain_and_reports_not_ingested_for_drop(self, monkeypatch) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
         client = _public_config_client()
         response = client.post(
             "/api/config/privacy-filter/test",
@@ -82,8 +90,13 @@ class TestConfigPrivacyRoutes:
         assert data["action"] == "drop"
         assert data["matched_rule"] == "*bank.*"
         assert data["reason"] == "blocked_domain_pattern"
+        assert data["evaluated_rules"] == "draft"
+        assert data["cloud_egress_outcome"] == "not_ingested"
+        assert data["was_redacted"] is False
+        assert data["redacted_text"] == ""
 
-    def test_privacy_filter_dry_run_matches_path_and_redacts_cloud_secrets(self) -> None:
+    def test_local_only_match_reports_blocked_local_only_without_misleading_redaction(self, monkeypatch) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
         client = _public_config_client()
         response = client.post(
             "/api/config/privacy-filter/test",
@@ -103,21 +116,22 @@ class TestConfigPrivacyRoutes:
         data = response.json()["data"]
         assert data["action"] == "local_only"
         assert data["matched_rule"] == "*/.ssh/*"
-        assert data["was_redacted"] is True
-        assert "sk-live-1234567890abcdef" not in data["redacted_text"]
+        assert data["cloud_egress_outcome"] == "blocked_local_only"
+        assert data["was_redacted"] is False
+        assert data["redacted_text"] == ""
 
-    def test_privacy_filter_dry_run_allows_normal_input(self) -> None:
+    def test_disabled_filter_never_claims_cloud_redaction_even_if_redact_toggle_is_on(self, monkeypatch) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
         client = _public_config_client()
         response = client.post(
             "/api/config/privacy-filter/test",
             json={
-                "url": "https://docs.python.org/3/",
-                "sample_text": "Read Python asyncio docs",
+                "sample_text": "Using token sk-live-1234567890abcdef for deploy",
                 "privacy_filter": {
-                    "enabled": True,
+                    "enabled": False,
                     "default_action": "local_only",
-                    "blocked_domain_patterns": ["*.bank"],
-                    "blocked_path_patterns": ["*.env"],
+                    "blocked_domain_patterns": [],
+                    "blocked_path_patterns": [],
                     "redact_cloud_egress": True,
                 },
             },
@@ -125,5 +139,102 @@ class TestConfigPrivacyRoutes:
         assert response.status_code == 200
         data = response.json()["data"]
         assert data["action"] == "allow"
-        assert data["matched_rule"] is None
+        assert data["cloud_egress_outcome"] == "sent_unchanged"
         assert data["was_redacted"] is False
+        assert "sk-live-1234567890abcdef" in data["redacted_text"]
+
+    def test_local_chat_llm_reports_local_chat_model_without_cloud_redaction(self, monkeypatch) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: True)
+        client = _public_config_client()
+        response = client.post(
+            "/api/config/privacy-filter/test",
+            json={
+                "url": "https://example.com/?api_key=sk-live-1234567890abcdef",
+                "privacy_filter": {
+                    "enabled": True,
+                    "default_action": "local_only",
+                    "blocked_domain_patterns": [],
+                    "blocked_path_patterns": [],
+                    "redact_cloud_egress": True,
+                },
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["action"] == "allow"
+        assert data["chat_llm_is_local"] is True
+        assert data["cloud_egress_outcome"] == "local_chat_model"
+        assert data["was_redacted"] is False
+
+    def test_cloud_llm_redacts_allowed_url_with_secret_when_enabled(self, monkeypatch) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
+        client = _public_config_client()
+        response = client.post(
+            "/api/config/privacy-filter/test",
+            json={
+                "url": "https://example.com/?api_key=sk-live-1234567890abcdef",
+                "privacy_filter": {
+                    "enabled": True,
+                    "default_action": "local_only",
+                    "blocked_domain_patterns": [],
+                    "blocked_path_patterns": [],
+                    "redact_cloud_egress": True,
+                },
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["action"] == "allow"
+        assert data["cloud_egress_outcome"] == "sent_redacted"
+        assert data["was_redacted"] is True
+        assert "sk-live-1234567890abcdef" not in data["redacted_text"]
+
+    def test_omitting_draft_evaluates_saved_rules(self, monkeypatch) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
+        client = _public_config_client()
+        response = client.post(
+            "/api/config/privacy-filter/test",
+            json={"url": "https://docs.python.org/3/", "sample_text": "Read Python asyncio docs"},
+        )
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["evaluated_rules"] == "saved"
+        assert data["action"] == "allow"
+        assert data["cloud_egress_outcome"] == "sent_unchanged"
+        assert data["was_redacted"] is False
+
+    def test_restore_defaults_and_explicit_empty_patterns_persist(self, tmp_path: Path, monkeypatch) -> None:
+        monkeypatch.setenv("MAGI_HOME", str(tmp_path))
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
+        reload_config()
+        try:
+            # Customize to empty lists and verify explicit empty lists persist on reload.
+            assert save_config({
+                "agent.memory.privacy_filter.blocked_domain_patterns": [],
+                "agent.memory.privacy_filter.blocked_path_patterns": [],
+            })
+            reload_config()
+            assert get_config().agent.memory.privacy_filter.blocked_domain_patterns == []
+            assert get_config().agent.memory.privacy_filter.blocked_path_patterns == []
+
+            # Restore factory defaults from /security-status and verify saved dry-run matches a default rule.
+            client = _public_config_client()
+            status_data = client.get("/api/config/security-status").json()["data"]
+            assert save_config({
+                "agent.memory.privacy_filter.blocked_domain_patterns": status_data["default_blocked_domain_patterns"],
+                "agent.memory.privacy_filter.blocked_path_patterns": status_data["default_blocked_path_patterns"],
+            })
+            reload_config()
+            assert get_config().agent.memory.privacy_filter.blocked_domain_patterns == list(
+                DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS
+            )
+            dry_run = client.post(
+                "/api/config/privacy-filter/test",
+                json={"path": "/Users/alice/.ssh/id_ed25519"},
+            ).json()["data"]
+            assert dry_run["evaluated_rules"] == "saved"
+            assert dry_run["action"] == "local_only"
+            assert dry_run["cloud_egress_outcome"] == "blocked_local_only"
+        finally:
+            monkeypatch.delenv("MAGI_HOME", raising=False)
+            reload_config()
