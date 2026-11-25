@@ -1633,8 +1633,19 @@ describe('settings page draft saving', () => {
     );
   });
 
-  it('shows grouped memory navigation with dedicated sub-sections', async () => {
+  it('shows grouped memory navigation with dedicated sub-sections in developer mode', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
     const memoryGroupButton = await screen.findByRole('button', { name: 'settings.tabs.memory' });
@@ -1678,7 +1689,7 @@ describe('settings page draft saving', () => {
         ...structuredClone(DEFAULT_SYSTEM_CONFIG),
         preferences: {
           ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
-          user_mode: 'expert',
+          developer_mode: true,
         },
       },
     } as any);
@@ -1718,7 +1729,7 @@ describe('settings page draft saving', () => {
         ...structuredClone(DEFAULT_SYSTEM_CONFIG),
         preferences: {
           ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
-          user_mode: 'quick',
+          developer_mode: false,
         },
       },
     } as any);
@@ -1736,6 +1747,17 @@ describe('settings page draft saving', () => {
 
   it('saves the workbench attention update cadence', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
@@ -1778,6 +1800,17 @@ describe('settings page draft saving', () => {
 
   it('blocks saving when the workbench maximum delay is shorter than the idle wait', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
@@ -1797,6 +1830,17 @@ describe('settings page draft saving', () => {
 
   it('saves layer-specific memory retention settings and keeps knowledge internals hidden', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
@@ -2065,6 +2109,17 @@ describe('settings page draft saving', () => {
 
   it('saves profile conflict confirmation reminders from knowledge memory settings', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
@@ -2089,6 +2144,17 @@ describe('settings page draft saving', () => {
 
   it('saves portrait refresh delay from knowledge memory settings', async () => {
     const user = userEvent.setup();
+    vi.mocked(configApi.get).mockResolvedValue({
+      success: true,
+      message: 'OK',
+      data: {
+        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
+        preferences: {
+          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
+          developer_mode: true,
+        },
+      },
+    } as any);
     render(<SettingsPage />);
 
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.memory' }));
@@ -3521,6 +3587,35 @@ describe('settings page draft saving', () => {
 
     expect(screen.getByText('Weather')).toBeInTheDocument();
     expect(screen.getByText('Web Search')).toBeInTheDocument();
+  });
+
+  it('toggles developer mode from appearance settings and saves preferences.developer_mode', async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    const developerToggle = await screen.findByRole('switch', {
+      name: 'settings.developerMode.label',
+    });
+    expect(developerToggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.memory' }));
+    expect(screen.queryByRole('button', { name: 'settings.tabs.memoryWorkbench' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.appearance' }));
+    await user.click(screen.getByRole('switch', { name: 'settings.developerMode.label' }));
+    expect(screen.getByRole('switch', { name: 'settings.developerMode.label' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'settings.tabs.memoryWorkbench' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
+    await waitFor(() =>
+      expect(configApi.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preferences: expect.objectContaining({
+            developer_mode: true,
+          }),
+        })
+      )
+    );
   });
 
 });

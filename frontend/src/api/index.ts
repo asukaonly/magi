@@ -31,8 +31,6 @@ export type {
   PersonalityConfig as RuntimePersonalityConfig,
   MemoryConfig,
   TimelineConfig,
-  OnboardingStep,
-  OnboardingState,
 } from './modules/config';
 
 export { personasApi, DEFAULT_PERSONALITY_CONFIG } from './modules/personas';

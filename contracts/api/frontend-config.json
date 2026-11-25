@@ -3953,6 +3953,12 @@
             "title": "Delivery Targets",
             "type": "array"
           },
+          "developer_mode": {
+            "default": false,
+            "description": "Enable developer and operator views across navigation and settings.",
+            "title": "Developer Mode",
+            "type": "boolean"
+          },
           "first_conversation_completed": {
             "default": false,
             "description": "Legacy onboarding state retained for existing saved preferences. The chat UI no longer uses it to show starter prompts.",
@@ -4004,18 +4010,6 @@
             "description": "Map of dedupe_key → DismissalRecord. The signal matcher filters out any candidate whose dedupe_key appears here and whose TTL (based on kind) has not yet expired.",
             "title": "Suggestion Dismissals",
             "type": "object"
-          },
-          "user_mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "User Mode"
           }
         },
         "required": [
@@ -4024,7 +4018,7 @@
           "first_conversation_completed",
           "product_tour_completed",
           "suggestion_dismissals",
-          "user_mode",
+          "developer_mode",
           "scenario",
           "language",
           "default_chat_workspace_path",

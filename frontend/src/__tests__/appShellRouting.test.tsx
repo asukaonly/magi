@@ -84,7 +84,7 @@ describe('app shell routing', () => {
   beforeEach(() => {
     localStorage.clear();
     getConfigMock.mockReset();
-    getConfigMock.mockResolvedValue({ data: { preferences: { user_mode: 'quick' } } });
+    getConfigMock.mockResolvedValue({ data: { preferences: { developer_mode: false } } });
     getOnboardingStatusMock.mockReset();
     getOnboardingStatusMock.mockResolvedValue({ data: { completed: true } });
     window.history.replaceState({}, '', '/chat');
@@ -146,13 +146,13 @@ describe('app shell routing', () => {
   );
 
   it('permits expert tools and leaves them when the mode changes', async () => {
-    getConfigMock.mockResolvedValue({ data: { preferences: { user_mode: 'expert' } } });
+    getConfigMock.mockResolvedValue({ data: { preferences: { developer_mode: true } } });
     window.history.replaceState({}, '', '/memory/governance');
     vi.resetModules();
     const { default: AppRouter } = await import('@/router');
     await act(async () => { render(<AppRouter />); });
     expect(await screen.findByTestId('memory-governance-page')).toBeInTheDocument();
-    getConfigMock.mockResolvedValue({ data: { preferences: { user_mode: 'quick' } } });
+    getConfigMock.mockResolvedValue({ data: { preferences: { developer_mode: false } } });
     act(() => { dispatchAppEvent.settingsSaved(); });
     expect(await screen.findByTestId('memory-overview-page')).toBeInTheDocument();
   });

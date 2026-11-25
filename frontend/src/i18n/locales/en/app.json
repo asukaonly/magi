@@ -1913,6 +1913,11 @@
       "apricot": "Apricot"
     },
     "themeDesc": "Choose an interface palette, preview it, then save",
+    "developerMode": {
+      "title": "Developer Mode",
+      "label": "Enable developer & operator views",
+      "description": "Show L0–L4 memory governance, low-level tuning, MCP/Hooks, code agent, background schedules, and runtime diagnostics. Existing background configurations continue running when turned off."
+    },
     "actions": {
       "configure": "Configure",
       "clearMemory": "Clear All Data",

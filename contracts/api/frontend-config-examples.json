@@ -467,6 +467,7 @@
         "conversation_rhythm_enabled": true,
         "default_chat_workspace_path": "/fixture/magi/chat-workspace",
         "delivery_targets": [],
+        "developer_mode": false,
         "first_conversation_completed": false,
         "language": "zh",
         "manual_entry_weather_enrichment_enabled": false,
@@ -474,8 +475,7 @@
         "product_tour_completed": false,
         "scenario": null,
         "streaming_chat_enabled": false,
-        "suggestion_dismissals": {},
-        "user_mode": null
+        "suggestion_dismissals": {}
       },
       "revision": null,
       "skills": [],
@@ -958,6 +958,7 @@
           "conversation_rhythm_enabled": true,
           "default_chat_workspace_path": "/fixture/magi/chat-workspace",
           "delivery_targets": [],
+          "developer_mode": false,
           "first_conversation_completed": false,
           "language": "zh",
           "manual_entry_weather_enrichment_enabled": false,
@@ -965,8 +966,7 @@
           "product_tour_completed": false,
           "scenario": null,
           "streaming_chat_enabled": false,
-          "suggestion_dismissals": {},
-          "user_mode": null
+          "suggestion_dismissals": {}
         },
         "revision": null,
         "skills": [],

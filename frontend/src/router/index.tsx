@@ -1,4 +1,4 @@
-import { useExpertMode } from '@/hooks/useExpertMode';
+import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 /**
  * Router configuration.
  */
@@ -96,10 +96,10 @@ const LoadingFallbackInner = () => {
   );
 };
 
-const ExpertMemoryGuard = ({ children }: { children: React.ReactElement }) => {
-  const expert = useExpertMode();
-  if (expert === null) return <LoadingFallback />;
-  return expert ? children : <Navigate to="/memory/overview" replace />;
+const DeveloperMemoryGuard = ({ children }: { children: React.ReactElement }) => {
+  const developerMode = useDeveloperMode();
+  if (developerMode === null) return <LoadingFallback />;
+  return developerMode ? children : <Navigate to="/memory/overview" replace />;
 };
 
 type OnboardingStatusState = 'loading' | 'complete' | 'incomplete' | 'error';
@@ -337,7 +337,7 @@ const router = createBrowserRouter([
             path: 'governance',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <ExpertMemoryGuard><MemoryGovernancePage /></ExpertMemoryGuard>
+                <DeveloperMemoryGuard><MemoryGovernancePage /></DeveloperMemoryGuard>
               </React.Suspense>
             ),
           },
@@ -345,7 +345,7 @@ const router = createBrowserRouter([
             path: 'events',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <ExpertMemoryGuard><MemoryEventsPage /></ExpertMemoryGuard>
+                <DeveloperMemoryGuard><MemoryEventsPage /></DeveloperMemoryGuard>
               </React.Suspense>
             ),
           },
@@ -353,7 +353,7 @@ const router = createBrowserRouter([
             path: 'knowledge',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <ExpertMemoryGuard><MemoryKnowledgePage /></ExpertMemoryGuard>
+                <DeveloperMemoryGuard><MemoryKnowledgePage /></DeveloperMemoryGuard>
               </React.Suspense>
             ),
           },
@@ -361,7 +361,7 @@ const router = createBrowserRouter([
             path: 'skills',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
-                <ExpertMemoryGuard><MemorySkillsPage /></ExpertMemoryGuard>
+                <DeveloperMemoryGuard><MemorySkillsPage /></DeveloperMemoryGuard>
               </React.Suspense>
             ),
           },

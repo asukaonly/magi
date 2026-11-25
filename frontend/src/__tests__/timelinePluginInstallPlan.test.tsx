@@ -28,7 +28,7 @@ it('reviews a timeline entry plan before submitting its exact approval', async (
   };
   const refresh = vi.fn().mockResolvedValue(undefined);
   render(<TimelineSourcesSection
-    userMode="quick" statuses={[source]} loadingStatus={false} selectedSourceName="browser_history"
+    statuses={[source]} loadingStatus={false} selectedSourceName="browser_history"
     onSelectSource={vi.fn()} onRefreshSources={refresh}
     availableEntries={[{
       capabilityId: 'browser_history', capabilityDisplayName: 'Browser history', capabilityDescription: '',

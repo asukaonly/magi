@@ -18,7 +18,6 @@ export const DEFAULT_PERSONALITY_SETTINGS_CONFIG: PersonalitySettingsConfig = {
   reflection_daily_limit: 2,
 };
 
-export type UserMode = 'quick' | 'expert' | null;
 export type LanguageCode = 'zh' | 'en';
 export type LLMProvider =
   | 'openai'
@@ -40,7 +39,7 @@ export interface UserPreferences extends DevicePreferences {
   onboarding_completed: boolean;
   first_conversation_completed: boolean;
   product_tour_completed: boolean;
-  user_mode: UserMode;
+  developer_mode: boolean;
   scenario?: string | null;
   language: LanguageCode;
   default_chat_workspace_path: string | null;
@@ -527,21 +526,6 @@ export interface EmbeddingConfigPreflight {
   proposed_identities: Record<VectorLayerId, EmbeddingVectorIdentity | null>;
 }
 
-export type OnboardingStep =
-  | 'mode-selection'
-  | 'language'
-  | 'llm'
-  | 'personality'
-  | 'memory'
-  | 'tools'
-  | 'complete';
-
-export interface OnboardingState {
-  currentStep: OnboardingStep;
-  mode: UserMode;
-  completedSteps: OnboardingStep[];
-}
-
 export interface OnboardingConfigUpdate {
   revision: string;
   language: LanguageCode;
@@ -741,7 +725,7 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
     onboarding_completed: false,
     first_conversation_completed: false,
     product_tour_completed: false,
-    user_mode: null,
+    developer_mode: false,
     scenario: null,
     language: 'zh',
     close_to_tray_enabled: true,

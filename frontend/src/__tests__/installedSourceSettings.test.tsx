@@ -54,7 +54,7 @@ it('shows installed sources without connections and opens their setup without en
   const user = userEvent.setup();
   const plugins = [sourcePlugin('apple-photos', 'photo_library'), sourcePlugin('netease-music', 'listening_history')];
   const select = vi.fn();
-  const props = { userMode: 'quick' as const, statuses: [], installedPlugins: plugins, loadingStatus: false,
+  const props = { statuses: [], installedPlugins: plugins, loadingStatus: false,
     onSelectSource: select, onRefreshSources: vi.fn().mockResolvedValue(undefined) };
   const { rerender } = render(<TimelineSourcesSection {...props} selectedSourceName={null} />);
   const photos = screen.getByTestId('timeline-source-launch-photo_library');
@@ -72,7 +72,7 @@ it('shows installed sources without connections and opens their setup without en
 });
 
 it('keeps an installed sibling configurable beside an active source', async () => {
-  render(<TimelineSourcesSection userMode="quick" statuses={[activeSource]} loadingStatus={false}
+  render(<TimelineSourcesSection statuses={[activeSource]} loadingStatus={false}
     installedPlugins={[sourcePlugin('chrome-history', 'browser_history'), sourcePlugin('safari-history', 'browser_history')]}
     selectedSourceName="browser_history" onSelectSource={vi.fn()} onRefreshSources={vi.fn().mockResolvedValue(undefined)} />);
   expect(await screen.findByTestId('source-connections-safari-history')).toBeInTheDocument();
@@ -81,7 +81,7 @@ it('keeps an installed sibling configurable beside an active source', async () =
 });
 
 it('opens the exact plugin from installation even when it belongs to a shared group', async () => {
-  render(<TimelineSourcesSection userMode="quick" statuses={[]} loadingStatus={false}
+  render(<TimelineSourcesSection statuses={[]} loadingStatus={false}
     installedPlugins={[sourcePlugin('apple-photos', 'photo_library'), sourcePlugin('photo-folder', 'photo_library')]}
     selectedSourceName="plugin:apple-photos" onSelectSource={vi.fn()} onRefreshSources={vi.fn().mockResolvedValue(undefined)} />);
   expect(await screen.findByTestId('source-connections-apple-photos')).toBeInTheDocument();

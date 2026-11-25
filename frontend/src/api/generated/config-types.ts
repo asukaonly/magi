@@ -1844,6 +1844,12 @@ export interface components {
             /** Delivery Targets */
             delivery_targets: components["schemas"]["EndpointRef"][];
             /**
+             * Developer Mode
+             * @description Enable developer and operator views across navigation and settings.
+             * @default false
+             */
+            developer_mode: boolean;
+            /**
              * First Conversation Completed
              * @description Legacy onboarding state retained for existing saved preferences. The chat UI no longer uses it to show starter prompts.
              * @default false
@@ -1887,11 +1893,6 @@ export interface components {
             suggestion_dismissals: {
                 [key: string]: components["schemas"]["DismissalRecord"];
             };
-            /**
-             * User Mode
-             * @default null
-             */
-            user_mode: string | null;
         };
     };
     responses: never;

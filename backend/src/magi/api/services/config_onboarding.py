@@ -71,7 +71,7 @@ def build_onboarding_template() -> SystemConfigModel:
         selection.provider_options = {}
 
     template.preferences.onboarding_completed = False
-    template.preferences.user_mode = None
+    template.preferences.developer_mode = False
     return template
 
 

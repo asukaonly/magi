@@ -125,6 +125,19 @@ export function SettingsPreferencesSection({
               onChange={(value) => onThemePreviewChange(value as ThemeMode)}
             />
           </SettingsGroup>
+
+          <SettingsGroup
+            title={t('settings.developerMode.title')}
+            description={t('settings.developerMode.description')}
+          >
+            <PreferenceToggleRow
+              label={t('settings.developerMode.label')}
+              checked={draftConfig.preferences.developer_mode}
+              onCheckedChange={(checked) => patchDraftConfig((draft) => {
+                draft.preferences.developer_mode = checked;
+              })}
+            />
+          </SettingsGroup>
         </>
       ) : null}
 

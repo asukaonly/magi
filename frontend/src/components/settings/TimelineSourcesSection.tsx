@@ -15,7 +15,6 @@ import {
   type PluginInstallJobSnapshot,
   type PluginPackageState,
 } from '@/api/modules/plugins';
-import type { UserMode } from '@/api/modules/config';
 import { sourcesApi, type SourceStatusItem } from '@/api/modules/sources';
 import { PluginActivationDialog } from '@/components/plugins/PluginActivationDialog';
 import { PluginRegistryPlanReview } from '@/components/plugins/PluginRegistryPlanReview';
@@ -53,7 +52,6 @@ import { mergeConnectionSettings } from '@/utils/plugin-connection-settings';
 const sourceIdentity = (source: SourceStatusItem) => `${source.connection_id}:${source.source_name}`;
 
 interface TimelineSourcesSectionProps {
-  userMode: UserMode;
   installedPlugins?: PluginPackageState[];
   statuses: SourceStatusItem[];
   availableEntries?: TimelineAvailableEntry[];

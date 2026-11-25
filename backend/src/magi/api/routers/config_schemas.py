@@ -265,7 +265,10 @@ class UserPreferencesModel(BaseModel):
             "(based on kind) has not yet expired."
         ),
     )
-    user_mode: Optional[str] = Field(default=None)
+    developer_mode: bool = Field(
+        default=False,
+        description="Enable developer and operator views across navigation and settings.",
+    )
     scenario: Optional[str] = Field(default=None)
     language: str = Field(default="zh")
     default_chat_workspace_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "chat-workspace"))

@@ -33,7 +33,7 @@ vi.mock('@/api', () => ({
     get: vi.fn().mockResolvedValue({
       data: {
         preferences: {
-          user_mode: 'expert',
+          developer_mode: true,
         },
       },
     }),
@@ -191,7 +191,7 @@ describe('sidebar navigation', () => {
     vi.mocked(configApi.get).mockResolvedValue({
       data: {
         preferences: {
-          user_mode: 'expert',
+          developer_mode: true,
         },
       },
     } as any);
@@ -1085,7 +1085,7 @@ describe('sidebar navigation', () => {
     vi.mocked(configApi.get).mockResolvedValue({
       data: {
         preferences: {
-          user_mode: 'quick',
+          developer_mode: false,
         },
       },
     } as any);
@@ -1110,10 +1110,10 @@ describe('sidebar navigation', () => {
     expect(screen.getByRole('button', { name: 'memory.nav.portrait' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.recall' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument();
-    vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { user_mode: 'expert' } } } as any);
+    vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { developer_mode: true } } } as any);
     act(() => { dispatchAppEvent.settingsSaved(); });
     expect(await screen.findByRole('button', { name: 'memory.nav.governance' })).toBeInTheDocument();
-    vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { user_mode: 'quick' } } } as any);
+    vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { developer_mode: false } } } as any);
     act(() => { dispatchAppEvent.settingsSaved(); });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument());
   });

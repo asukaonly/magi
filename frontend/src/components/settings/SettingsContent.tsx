@@ -176,7 +176,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     [plugins]
   );
 
-  const quickMode = draftConfig.preferences.user_mode === 'quick';
+  const developerMode = draftConfig.preferences.developer_mode === true;
   const llmValidationIssues = useMemo(
     () => validateLLMCustomProviderReadiness(draftConfig.llm),
     [draftConfig.llm]
@@ -210,7 +210,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
   const visibleNavItems = useMemo(
     () =>
       NAV_ITEMS.map((item) => {
-        if (item.id !== 'memory' || !isNavGroup(item) || !quickMode) {
+        if (item.id !== 'memory' || !isNavGroup(item) || developerMode) {
           return item;
         }
         return {
@@ -218,9 +218,9 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
           children: item.children.filter((child) => !ADVANCED_MEMORY_SECTION_IDS.has(child.id)),
         };
       }),
-    [quickMode]
+    [developerMode]
   );
-  const effectiveActiveSection = quickMode && ADVANCED_MEMORY_SECTION_IDS.has(activeSection)
+  const effectiveActiveSection = !developerMode && ADVANCED_MEMORY_SECTION_IDS.has(activeSection)
     ? 'memoryGeneral'
     : activeSection;
   const navigationSection = isModelSelectionSection(effectiveActiveSection) ? 'llmModels' : effectiveActiveSection;
@@ -386,7 +386,6 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
           <>
           {pluginRegistryError ? <div role="alert" className="mb-3 flex items-center gap-3 text-sm text-destructive"><span>{pluginRegistryError}</span><Button variant="outline" onClick={() => { void loadPluginsAndSources(); }}>{t('settings.actions.retry')}</Button></div> : null}
           <TimelineSourcesSection
-            userMode={draftConfig.preferences.user_mode}
             installedPlugins={plugins}
             statuses={sortedTimelineStatuses}
             availableEntries={timelineAvailableEntries}
