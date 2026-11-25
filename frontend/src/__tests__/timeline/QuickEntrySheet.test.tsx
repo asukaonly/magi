@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -132,6 +132,7 @@ vi.mock("@/components/timeline/manual-entries/RichTextEditor", () => ({
 
 import { QuickEntrySheet } from "@/components/timeline/manual-entries/QuickEntrySheet";
 import { dispatchAppEvent } from "@/constants/events";
+import { api } from "@/api/client";
 
 beforeEach(() => {
   getMock.mockReset();
@@ -224,6 +225,77 @@ describe("QuickEntrySheet", () => {
     render(<QuickEntrySheet open onClose={() => {}} />);
     const saveBtn = screen.getByRole("button", { name: "保存" });
     expect(saveBtn).toBeDisabled();
+  });
+
+  it.each(["retry", "remove"])("keeps the whole draft until a failed image is resolved by %s", async (action) => {
+    const user = userEvent.setup();
+    uploadMock.mockResolvedValueOnce({ asset_ref: "first-ref" }).mockRejectedValueOnce(new Error("offline"));
+    const first = new File(["a"], "first.png", { type: "image/png" });
+    const second = new File(["b"], "second.png", { type: "image/png" });
+    const onClose = vi.fn();
+    const { container } = render(<QuickEntrySheet open onClose={onClose} />);
+    const textBox = screen.getByRole("textbox");
+    await user.type(textBox, "Two photos");
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [first, second] } });
+
+    const failedImage = await screen.findByRole("group", { name: "second.png" });
+    expect(within(failedImage).getByRole("alert")).toHaveTextContent("timeline.manualEntry.errors.uploadFailed");
+    const save = screen.getByRole("button", { name: "保存" });
+    expect(save).toBeDisabled();
+    fireEvent.keyDown(textBox, { key: "Enter", metaKey: true });
+    expect(textBox).toHaveValue("Two photos");
+    expect(createMock).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    if (action === "retry") {
+      let complete!: (reply: { asset_ref: string }) => void;
+      uploadMock.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+      await user.click(within(failedImage).getByRole("button", { name: "timeline.manualEntry.retryUpload" }));
+      expect(uploadMock).toHaveBeenLastCalledWith(second, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+      expect(save).toBeDisabled();
+      act(() => complete({ asset_ref: "second-ref" }));
+    } else {
+      await user.click(within(failedImage).getByRole("button", { name: "timeline.manualEntry.removeImage" }));
+    }
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(createMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      body: "Two photos", attachment_refs: action === "retry" ? ["first-ref", "second-ref"] : ["first-ref"],
+    }));
+    expect(uploadMock).toHaveBeenCalledTimes(action === "retry" ? 3 : 2);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an oversized image visible for removal without uploading it", async () => {
+    const user = userEvent.setup();
+    const file = new File(["a"], "too-large.png", { type: "image/png" });
+    Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 + 1 });
+    const { container } = render(<QuickEntrySheet open onClose={() => {}} />);
+    await user.type(screen.getByRole("textbox"), "Keep this note");
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    const failed = await screen.findByRole("group", { name: file.name });
+    expect(within(failed).getByRole("alert")).toHaveTextContent("timeline.manualEntry.errors.imageTooLarge");
+    expect(within(failed).queryByRole("button", { name: "timeline.manualEntry.retryUpload" })).toBeNull();
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    await user.click(within(failed).getByRole("button", { name: "timeline.manualEntry.removeImage" }));
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+  });
+
+  it("keeps an upload with a missing server asset reference retryable", async () => {
+    const actual = await vi.importActual<typeof import("@/api/modules/manualEntries")>("@/api/modules/manualEntries");
+    const post = vi.spyOn(api, "post").mockResolvedValueOnce({ asset_ref: "" });
+    uploadMock.mockImplementationOnce(actual.manualEntriesApi.uploadAsset);
+    try {
+      const { container } = render(<QuickEntrySheet open onClose={() => {}} />);
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [new File(["x"], "unconfirmed.png", { type: "image/png" })] },
+      });
+      const failed = await screen.findByRole("group", { name: "unconfirmed.png" });
+      expect(within(failed).getByRole("button", { name: "timeline.manualEntry.retryUpload" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    } finally {
+      post.mockRestore();
+    }
   });
 
   it("enables save once body has content", async () => {

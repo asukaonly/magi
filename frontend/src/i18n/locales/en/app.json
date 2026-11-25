@@ -845,6 +845,7 @@
       "clearWeather": "Clear weather",
       "addImage": "Add image",
       "removeImage": "Remove",
+      "retryUpload": "Retry upload",
       "attachmentAlt": "Attached image",
       "cancel": "Cancel",
       "save": "Save",

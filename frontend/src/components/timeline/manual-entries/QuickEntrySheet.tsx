@@ -26,7 +26,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { RichTextEditor } from './RichTextEditor';
-import { resolveTimelineAssetUrl } from '@/utils/timelineAssetUrl';
+import { MAX_UPLOAD_MB, useEntryAttachments } from './useEntryAttachments';
 import { cn } from '@/lib/utils';
 import { APP_EVENTS, subscribeToAppEvent } from '@/constants/events';
 
@@ -39,18 +39,6 @@ interface QuickEntrySheetProps {
   onSaved?: (entry: ManualEntry) => void;
   /** Auto-attached location chip (from LocationResolver), if available. */
   initialLocationLabel?: string | null;
-}
-
-/** Local state for an image attachment that may still be uploading. */
-interface AttachmentDraft {
-  /** Stable local id (uuid-ish) so React's key matching is stable across renders. */
-  draftId: string;
-  /** Server-assigned ref once upload completes. */
-  assetRef: string | null;
-  /** Object URL for instant preview while uploading. */
-  previewUrl: string;
-  status: 'uploading' | 'ready' | 'error';
-  errorMessage?: string;
 }
 
 const MOODS: MoodValence[] = ['warm', 'bright', 'neutral', 'cool', 'tense'];
@@ -73,9 +61,6 @@ const MOOD_HINT: Record<MoodValence, { labelKey: string; defaultLabel: string }>
   cool: { labelKey: 'timeline.manualEntry.moods.cool', defaultLabel: '低落 / 收敛' },
   tense: { labelKey: 'timeline.manualEntry.moods.tense', defaultLabel: '紧张 / 压力' },
 };
-
-const MAX_UPLOAD_MB = 10;
-const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 type TimeShift =
   | { kind: 'now' }
@@ -122,12 +107,6 @@ function shiftLabel(shift: TimeShift, t: TFunction): string {
     return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
   return t(preset.labelKey, { defaultValue: preset.defaultLabel });
-}
-
-let _draftCounter = 0;
-function nextDraftId(): string {
-  _draftCounter += 1;
-  return `draft-${Date.now()}-${_draftCounter}`;
 }
 
 function nextManualEntryId(): string {
@@ -244,8 +223,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const initializedEntryKeyRef = useRef<string | null>(null);
   const locationEditedRef = useRef(false);
   const autoLocationLabelRef = useRef<string | null>(null);
-  const attachmentsRef = useRef<AttachmentDraft[]>([]);
-  const uploadControllersRef = useRef(new Map<string, AbortController>());
   const editBaseline = useRef<ManualEntry | null>(null);
   const beginEditRequest = useRequestOwner(`${open}:${existingEntry?.entry_id ?? 'create'}`);
   const [editConflict, setEditConflict] = useState(false);
@@ -256,7 +233,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
    *  plain-text projection) via RichTextEditor's onChange callbacks.
    *  Null until the editor mounts and emits its first onUpdate. */
   const [bodyDoc, setBodyDoc] = useState<Record<string, unknown> | null>(null);
-  const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
+  const { attachments, uploadFile, retryUpload, removeAttachment, resetAttachments } = useEntryAttachments(open);
   const [mood, setMood] = useState<MoodValence | null>(null);
   const [timeShift, setTimeShift] = useState<TimeShift>({ kind: 'now' });
   /** Single Radix Popover for time selection; Popper handles edge collision
@@ -276,7 +253,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
    *  right answer is to drop the chip, not to invent one). */
   const [weather, setWeather] = useState<ManualEntryWeather | null>(null);
   const [saving, setSaving] = useState(false);
-  attachmentsRef.current = attachments;
 
   const applyExistingEntry = useCallback((entry: ManualEntry) => {
     editBaseline.current = entry;
@@ -284,54 +260,18 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setBodyDoc(entry.body_doc ?? null);
     setMode(entry.body_doc ? 'long' : 'quick');
     setMood(entry.mood);
-    setAttachments(entry.attachments.map((ref) => ({
-      draftId: nextDraftId(), assetRef: ref, previewUrl: resolveTimelineAssetUrl(ref) ?? '', status: 'ready' as const,
-    })));
+    resetAttachments(entry.attachments);
     setTimeShift({ kind: 'custom', eventAt: entry.event_at });
     setLocation(entry.location_label);
     setWeather(entry.weather ?? null);
     setEditConflict(false);
-  }, []);
-
-  const abortPendingUploads = useCallback(() => {
-    for (const controller of uploadControllersRef.current.values()) {
-      controller.abort();
-    }
-    uploadControllersRef.current.clear();
-  }, []);
-
-  const releaseAttachmentPreviews = useCallback((updateState: boolean) => {
-    const current = attachmentsRef.current;
-    attachmentsRef.current = [];
-    for (const attachment of current) {
-      if (attachment.previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(attachment.previewUrl);
-      }
-    }
-    if (updateState) {
-      setAttachments([]);
-    }
-  }, []);
-
-  const retireLocalAttachmentPreviews = useCallback(() => {
-    const retained: AttachmentDraft[] = [];
-    for (const attachment of attachmentsRef.current) {
-      if (attachment.previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(attachment.previewUrl);
-      } else {
-        retained.push(attachment);
-      }
-    }
-    attachmentsRef.current = retained;
-    setAttachments(retained);
-  }, []);
+  }, [resetAttachments]);
 
   const clearDraftForMemoryClear = useCallback(() => {
     beginEditRequest('edit');
     editBaseline.current = null;
     setEditConflict(false);
-    abortPendingUploads();
-    releaseAttachmentPreviews(true);
+    resetAttachments();
     createAttemptRef.current = null;
     editRetryAsNewRef.current = false;
     setBody('');
@@ -341,27 +281,12 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setWeather(null);
     setTimeShift({ kind: 'now' });
     setSaving(false);
-  }, [abortPendingUploads, releaseAttachmentPreviews, beginEditRequest]);
-
-  const retireUploadsForMemoryClear = useCallback(() => {
-    abortPendingUploads();
-    retireLocalAttachmentPreviews();
-  }, [abortPendingUploads, retireLocalAttachmentPreviews]);
-
-  useEffect(() => subscribeToAppEvent(
-    APP_EVENTS.MEMORY_CLEAR_STARTED,
-    retireUploadsForMemoryClear,
-  ), [retireUploadsForMemoryClear]);
+  }, [resetAttachments, beginEditRequest]);
 
   useEffect(() => subscribeToAppEvent(
     APP_EVENTS.MEMORY_CLEARED,
     clearDraftForMemoryClear,
   ), [clearDraftForMemoryClear]);
-
-  useEffect(() => () => {
-    abortPendingUploads();
-    releaseAttachmentPreviews(false);
-  }, [abortPendingUploads, releaseAttachmentPreviews]);
 
   // Initialize once per real open or entry switch. A late location resolver
   // update must not reset text the user has already entered.
@@ -400,7 +325,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       // is the explicit gesture to promote — keeps casual captures
       // casual and rich text intentional.
       setMode('quick');
-      setAttachments([]);
+      resetAttachments();
       setMood(null);
       setTimeShift({ kind: 'now' });
       setLocation(initialAutoLocation);
@@ -411,7 +336,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setTimePickerOpen(false);
     setMoodPickerOpen(false);
     setEditingLocation(false);
-  }, [open, existingEntry, initialLocationLabel, applyExistingEntry]);
+  }, [open, existingEntry, initialLocationLabel, applyExistingEntry, resetAttachments]);
 
   // Apply a location that resolves after the sheet opens without touching the
   // rest of the draft. Once the user edits or clears location, their choice
@@ -438,16 +363,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setLocation(nextAutoLocation);
   }, [open, existingEntry, initialLocationLabel]);
 
-  // Closing retires upload work even when the route remains mounted.
-  useEffect(() => {
-    if (open) return;
-    abortPendingUploads();
-    releaseAttachmentPreviews(true);
-  }, [abortPendingUploads, open, releaseAttachmentPreviews]);
-
-  const anyUploading = attachments.some((a) => a.status === 'uploading');
-  const hasContent = body.trim().length > 0 || attachments.some((a) => a.status === 'ready');
-  const canSave = hasContent && !anyUploading && !saving && !editConflict;
+  const hasContent = body.trim().length > 0 || attachments.length > 0;
+  const canSave = hasContent && attachments.every((draft) => draft.status === 'ready') && !saving && !editConflict;
   const moodHint = useCallback(
     (value: MoodValence) => {
       const hint = MOOD_HINT[value];
@@ -456,61 +373,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     [t],
   );
 
-  const uploadFile = useCallback(async (file: File) => {
-    if (file.size > MAX_UPLOAD_BYTES) {
-      toast.error(
-        t('timeline.manualEntry.errors.imageTooLarge', {
-          defaultValue: '图片超过 {{maxMb}}MB 上限',
-          maxMb: MAX_UPLOAD_MB,
-        }),
-      );
-      return;
-    }
-    const draftId = nextDraftId();
-    const previewUrl = URL.createObjectURL(file);
-    const uploadController = new AbortController();
-    uploadControllersRef.current.set(draftId, uploadController);
-    setAttachments((prev) => [
-      ...prev,
-      { draftId, assetRef: null, previewUrl, status: 'uploading' },
-    ]);
-    try {
-      const { asset_ref } = await manualEntriesApi.uploadAsset(file, {
-        signal: uploadController.signal,
-      });
-      if (uploadController.signal.aborted) {
-        return;
-      }
-      setAttachments((prev) =>
-        prev.map((a) =>
-          a.draftId === draftId ? { ...a, assetRef: asset_ref, status: 'ready' } : a,
-        ),
-      );
-    } catch (err) {
-      if (uploadController.signal.aborted) {
-        return;
-      }
-      setAttachments((prev) =>
-        prev.map((a) =>
-          a.draftId === draftId
-            ? { ...a, status: 'error', errorMessage: getErrorMessage(err) || 'upload failed' }
-            : a,
-        ),
-      );
-      toast.error(
-        t('timeline.manualEntry.errors.uploadFailed', {
-          defaultValue: '图片上传失败',
-          message: getErrorMessage(err),
-        }),
-      );
-    } finally {
-      uploadControllersRef.current.delete(draftId);
-    }
-  }, [t]);
-
-  // (Image paste is now handled inside RichTextEditor — it forwards
-  // image clipboard items via onPasteImages → uploadFile.)
-
   const handleFilePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
@@ -518,26 +380,12 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     e.target.value = ''; // allow picking the same file twice
   }, [uploadFile]);
 
-  const removeAttachment = useCallback((draftId: string) => {
-    uploadControllersRef.current.get(draftId)?.abort();
-    uploadControllersRef.current.delete(draftId);
-    setAttachments((prev) => {
-      const target = prev.find((a) => a.draftId === draftId);
-      if (target && target.previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(target.previewUrl);
-      }
-      return prev.filter((a) => a.draftId !== draftId);
-    });
-  }, []);
-
   const handleSave = useCallback(async () => {
     if (!canSave) return;
     const isCurrent = beginEditRequest('edit');
     const original = editBaseline.current;
     setSaving(true);
-    const refs = attachments
-      .filter((a) => a.status === 'ready' && a.assetRef)
-      .map((a) => a.assetRef!);
+    const refs = attachments.map((draft) => draft.assetRef);
     // Only attach body_doc when we actually have one — sending null
     // would pollute quick-mode saves with an explicit empty document.
     // The backend's reader treats absent and null identically (falls
@@ -683,8 +531,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     try {
       const entry = await manualEntriesApi.get(original.entry_id);
       if (!isCurrent()) return;
-      abortPendingUploads();
-      releaseAttachmentPreviews(false);
       applyExistingEntry(entry);
     } catch (error) {
       if (isCurrent()) toast.error(t('timeline.manualEntry.errors.reloadFailed', { message: getErrorMessage(error) }));
@@ -1187,13 +1033,32 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           {/* Attachments */}
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              {attachments.map((a) => (
+              {attachments.map((a) => a.status === 'error' ? (
+                <div key={a.draftId} role="group" aria-label={a.fileName || t('timeline.manualEntry.attachmentAlt')}
+                  className="flex max-w-full items-center gap-2 rounded-md border border-destructive/40 p-2">
+                  {a.previewUrl && <ProtectedImage src={a.previewUrl} alt="" className="h-12 w-12 rounded object-cover" />}
+                  <div className="min-w-0">
+                    <p className="break-all text-xs">{a.fileName || t('timeline.manualEntry.attachmentAlt')}</p>
+                    <p role="alert" className="text-xs text-destructive">{a.retryFile
+                      ? t('timeline.manualEntry.errors.uploadFailed')
+                      : t('timeline.manualEntry.errors.imageTooLarge', { maxMb: MAX_UPLOAD_MB })}</p>
+                    <div className="mt-1 flex gap-3 text-xs">
+                      {a.retryFile && <button type="button" className="underline"
+                        onClick={asEventHandler(() => retryUpload(a.draftId, a.retryFile))}>
+                        {t('timeline.manualEntry.retryUpload')}
+                      </button>}
+                      <button type="button" className="underline" onClick={() => removeAttachment(a.draftId)}>
+                        {t('timeline.manualEntry.removeImage')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
                 <div
                   key={a.draftId}
                   className={cn(
                     'group relative h-16 w-16 overflow-hidden rounded-md bg-[hsl(var(--app-chrome-surface)/0.68)] shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)]',
                     a.status === 'uploading' && 'opacity-60',
-                    a.status === 'error' && 'shadow-[inset_0_0_0_1px_hsl(var(--destructive)/0.5)]',
                   )}
                 >
                   {a.previewUrl ? (

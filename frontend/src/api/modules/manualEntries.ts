@@ -212,6 +212,10 @@ export const manualEntriesApi = {
         signal: options.signal,
       },
     );
-    return unwrapGatewayPayload(response);
+    const attachment = unwrapGatewayPayload(response);
+    if (typeof attachment?.asset_ref !== 'string' || !attachment.asset_ref.trim()) {
+      throw new Error('Manual entry upload returned no asset reference');
+    }
+    return attachment;
   },
 };

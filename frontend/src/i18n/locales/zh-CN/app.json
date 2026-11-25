@@ -845,6 +845,7 @@
       "clearWeather": "清除天气",
       "addImage": "添加图片",
       "removeImage": "移除",
+      "retryUpload": "重新上传",
       "attachmentAlt": "附件图片",
       "cancel": "取消",
       "save": "保存",
