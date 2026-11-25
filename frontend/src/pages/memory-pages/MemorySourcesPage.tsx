@@ -2258,8 +2258,9 @@ export const MemorySourceDetailPage = () => {
           <SourceConfigSheet
             open={configSheetOpen}
             onOpenChange={handleConfigSheetOpenChange}
-            sourceLabel={row.label}
+            sourceLabel={selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label}
             selectedSourceName={settingsSourceIdForSource(sourceName, sourceStatus, t)}
+            selectedConnectionId={selectedSource?.connection_id ?? selectedConnectionId}
             statuses={sourceStatus?.sources ?? []}
             onRefreshSources={async () => {
               await loadMetadata(undefined, true);

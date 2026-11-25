@@ -157,6 +157,7 @@ export function useConnectionSettings() {
     } finally { pending.current = false; setSaving(false); }
   }, [t, update, validate]);
 
-  return { dirty: Object.values(drafts).some(changed), saving, read, patch, discard, capture, validate, save };
+  const hasConflict = Object.values(drafts).some((draft) => draft.error === 'conflict');
+  return { dirty: Object.values(drafts).some(changed), hasConflict, saving, read, patch, discard, capture, validate, save };
 }
 export type ConnectionSettingsController = ReturnType<typeof useConnectionSettings>;

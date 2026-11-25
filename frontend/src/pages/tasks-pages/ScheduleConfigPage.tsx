@@ -133,8 +133,17 @@ export const ScheduleConfigPage: React.FC = () => {
   const handleOpenSettings = (s: ScheduleDTO) => {
     const sourceName = s.settings_link?.source_name;
     if (s.settings_link?.section === 'timeline' && sourceName) {
+      const connectionId =
+        s.settings_link.connection_id
+        || (typeof s.target_payload?.connection_id === 'string' ? s.target_payload.connection_id : null)
+        || (typeof s.metadata?.connection_id === 'string' ? s.metadata.connection_id : null);
+      const params = new URLSearchParams();
+      if (connectionId) {
+        params.set('connection', connectionId);
+      }
+      params.set('configure', '1');
       setActivePanel('memory');
-      navigate(`/memory/sources/${encodeURIComponent(sourceName)}?configure=1`);
+      navigate(`/memory/sources/${encodeURIComponent(sourceName)}?${params.toString()}`);
       return;
     }
     setSettingsNavigationIntent(null);

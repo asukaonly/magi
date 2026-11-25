@@ -33,6 +33,7 @@ export interface ScheduleTargetStateDTO {
 export interface ScheduleSettingsLinkDTO {
   section: 'timeline' | 'memory' | string;
   source_name?: string | null;
+  connection_id?: string | null;
 }
 
 export interface ScheduleDTO {
@@ -161,7 +162,11 @@ const scheduleSchema = z.object({
   target_key: z.string(), trigger: z.object({ trigger_type: z.enum(['once', 'interval', 'cron']), config: z.record(z.string(), z.unknown()) }),
   target_payload: z.record(z.string(), z.unknown()), enabled: z.boolean(), metadata: z.record(z.string(), z.unknown()),
   job_id: z.string().nullish(), editable: z.boolean().optional(), owner_kind: z.string().optional(),
-  settings_link: z.object({ section: z.string(), source_name: z.string().nullish() }).nullish(),
+  settings_link: z.object({
+    section: z.string(),
+    source_name: z.string().nullish(),
+    connection_id: z.string().nullish(),
+  }).nullish(),
   target_state: z.object({
     target_type: z.string(), target_key: z.string(), running: z.boolean(),
     last_run_at: z.number().nullish(), last_success_at: z.number().nullish(), last_error: z.string().nullish(),

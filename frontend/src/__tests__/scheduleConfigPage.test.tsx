@@ -133,9 +133,19 @@ describe('ScheduleConfigPage', () => {
     expect(screen.queryByRole('button', { name: 'tasks.scheduled.actions.delete' })).not.toBeInTheDocument();
   });
 
-  it('navigates directly to the in-place source configuration sheet when opening source schedule settings', async () => {
+  it('navigates directly to the in-place source configuration sheet preserving connection_id', async () => {
     const user = userEvent.setup();
-    schedulesListMock.mockResolvedValue({ schedules: [makeSchedule()] });
+    schedulesListMock.mockResolvedValue({
+      schedules: [
+        makeSchedule({
+          schedule_id: 'source-sync:chrome-work:chrome_history',
+          target_key: 'chrome-work:chrome_history',
+          target_payload: { plugin_id: 'chrome-history', connection_id: 'chrome-work', source_type: 'chrome_history' },
+          metadata: { plugin_id: 'chrome-history', connection_id: 'chrome-work', source_type: 'chrome_history' },
+          settings_link: { section: 'timeline', source_name: 'chrome_history', connection_id: 'chrome-work' },
+        }),
+      ],
+    });
     render(
       <MemoryRouter initialEntries={['/tasks/schedules']}>
         <Routes>
@@ -146,7 +156,9 @@ describe('ScheduleConfigPage', () => {
     );
     await user.click(await screen.findByRole('button', { name: 'tasks.scheduled.actions.openSettings' }));
     expect(useChatShellStore.getState().activePanel).toBe('memory');
-    expect(await screen.findByTestId('schedule-location')).toHaveTextContent('/memory/sources/screen_time?configure=1');
+    expect(await screen.findByTestId('schedule-location')).toHaveTextContent(
+      '/memory/sources/chrome_history?connection=chrome-work&configure=1',
+    );
   });
 
   it('runs schedule via schedulesApi.run', async () => {

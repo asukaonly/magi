@@ -123,6 +123,41 @@ def test_list_schedules_includes_target_state_and_source_policy(monkeypatch):
     assert body["schedules"][0]["target_state"]["next_run_at"] is None
 
 
+def test_source_schedule_settings_link_includes_connection_id_when_present(monkeypatch):
+    client, repository = _build_client(monkeypatch)
+
+    async def _seed_multi_account() -> None:
+        await repository.initialize()
+        schedule = ScheduleDefinition(
+            schedule_id="source-sync:chrome-work:chrome_history",
+            target_type=ScheduledTargetType.SOURCE_SYNC,
+            target_key="chrome-work:chrome_history",
+            trigger=TriggerDefinition(TriggerType.INTERVAL, {"seconds": 300}),
+            target_payload={
+                "plugin_id": "chrome-history",
+                "connection_id": "chrome-work",
+                "source_type": "chrome_history",
+            },
+            metadata={
+                "plugin_id": "chrome-history",
+                "connection_id": "chrome-work",
+                "source_type": "chrome_history",
+            },
+            job_id="source-sync:chrome-work:chrome_history",
+        )
+        await repository.upsert_schedule(schedule)
+
+    asyncio.run(_seed_multi_account())
+    response = client.get("/api/schedules", params={"enabled_only": True})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["schedules"][0]["settings_link"] == {
+        "section": "timeline",
+        "source_name": "chrome_history",
+        "connection_id": "chrome-work",
+    }
+
+
 def test_source_schedule_update_is_rejected(monkeypatch):
     client, repository = _build_client(monkeypatch)
     schedule = asyncio.run(_seed_source_schedule(repository))

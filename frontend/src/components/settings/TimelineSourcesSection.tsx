@@ -57,6 +57,7 @@ interface TimelineSourcesSectionProps {
   availableEntries?: TimelineAvailableEntry[];
   loadingStatus: boolean;
   selectedSourceName: string | null;
+  selectedConnectionId?: string | null;
   onSelectSource: (sourceName: string | null) => void;
   onRefreshSources: () => Promise<void>;
   onPluginInstalled?: () => Promise<void>;
@@ -264,6 +265,7 @@ export const TimelineSourcesSection: React.FC<TimelineSourcesSectionProps> = ({
   availableEntries = [],
   loadingStatus,
   selectedSourceName,
+  selectedConnectionId = null,
   onSelectSource,
   onRefreshSources,
   onPluginInstalled,
@@ -345,23 +347,47 @@ export const TimelineSourcesSection: React.FC<TimelineSourcesSectionProps> = ({
       || capability.sources.some((source) => source.source_name === selectedSourceName)) ?? null,
     [capabilities, selectedSourceName]
   );
-  const getDefaultEntry = (capability: TimelineCapability | null) => {
-    if (!capability?.sources.length || new Set(capability.sources.map((source) => source.connection_id)).size > 1) {
+  const getDefaultEntry = useMemo(() => {
+    if (!selectedCapability?.sources.length) {
+      return null;
+    }
+    if (selectedConnectionId) {
+      const matched = selectedCapability.sources.find(
+        (source) => source.connection_id === selectedConnectionId,
+      );
+      if (matched) {
+        return matched;
+      }
+    }
+    if (new Set(selectedCapability.sources.map((source) => source.connection_id)).size > 1) {
       return null;
     }
     return (
-      capability.sources.find((source) => source.last_error || source.available === false)
-      ?? capability.sources.find((source) => source.enabled)
-      ?? capability.sources[0]
+      selectedCapability.sources.find((source) => source.last_error || source.available === false)
+      ?? selectedCapability.sources.find((source) => source.enabled)
+      ?? selectedCapability.sources[0]
     );
-  };
+  }, [selectedCapability, selectedConnectionId]);
+
+  useEffect(() => {
+    if (!selectedConnectionId || !selectedCapability?.sources.length) {
+      return;
+    }
+    const matched = selectedCapability.sources.find(
+      (source) => source.connection_id === selectedConnectionId,
+    );
+    if (matched) {
+      setSelectedEntryName(sourceIdentity(matched));
+    }
+  }, [selectedCapability, selectedConnectionId]);
+
   const configuredSource = useMemo(() => {
     const sources = selectedCapability?.sources ?? [];
     return (
       sources.find((source) => sourceIdentity(source) === selectedEntryName)
-      ?? getDefaultEntry(selectedCapability)
+      ?? getDefaultEntry
     );
-  }, [selectedCapability, selectedEntryName]);
+  }, [selectedCapability, selectedEntryName, getDefaultEntry]);
 
   const sync = useSourceSync(configuredSource, { onComplete: onRefreshSources });
   const selectedSource = sync.source;

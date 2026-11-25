@@ -103,8 +103,13 @@ def _serialize_schedule(schedule: ScheduleDefinition, state=None) -> dict[str, A
         owner_kind = "system"
     payload = dict(schedule.target_payload or {})
     source_name = payload.get("source_type") or metadata.get("source_type")
+    connection_id = payload.get("connection_id") or metadata.get("connection_id")
     settings_link = (
-        {"section": "timeline", "source_name": source_name}
+        {
+            "section": "timeline",
+            "source_name": source_name,
+            **({"connection_id": str(connection_id)} if connection_id else {}),
+        }
         if schedule.target_type is ScheduledTargetType.SOURCE_SYNC and source_name
         else None
     )

@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { pluginsApi } from '@/api/modules/plugins';
 import type { SourceStatusItem } from '@/api/modules/sources';
-import { listInstallable } from '@/api/modules/systemSuggestions';
 import { AddSourceSheet } from '@/components/sources/AddSourceSheet';
 import { SourceConfigSheet } from '@/components/sources/SourceConfigSheet';
 import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
@@ -24,16 +23,6 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('@/api/modules/systemSuggestions', async () => {
-  const actual = await vi.importActual<typeof import('@/api/modules/systemSuggestions')>(
-    '@/api/modules/systemSuggestions',
-  );
-  return {
-    ...actual,
-    listInstallable: vi.fn(),
-  };
-});
-
 vi.mock('@/api/modules/plugins', async () => {
   const actual = await vi.importActual<typeof import('@/api/modules/plugins')>('@/api/modules/plugins');
   return {
@@ -41,13 +30,14 @@ vi.mock('@/api/modules/plugins', async () => {
     pluginsApi: {
       ...actual.pluginsApi,
       list: vi.fn(),
+      getSourceCatalog: vi.fn(),
       getConnection: vi.fn(),
       updateConnection: vi.fn(),
     },
   };
 });
 
-const chromeSource: SourceStatusItem = {
+const chromePersonal: SourceStatusItem = {
   source_name: 'chrome_history',
   plugin_id: 'chrome-history',
   connection_id: 'chrome-personal',
@@ -98,11 +88,22 @@ const chromeSource: SourceStatusItem = {
   status: 'healthy',
 };
 
+const chromeWork: SourceStatusItem = {
+  ...chromePersonal,
+  connection_id: 'chrome-work',
+  connection_display_name: 'Work Chrome',
+  connection_revision: 5,
+  current_settings: {
+    'sources.chrome_history.enabled': true,
+    'sources.chrome_history.fetch_page_content': false,
+  },
+};
+
 describe('In-place source management sheets', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     usePluginInstallPanelStore.getState().closePanel();
-    vi.mocked(listInstallable).mockResolvedValue({
+    vi.mocked(pluginsApi.getSourceCatalog).mockResolvedValue({
       catalog_mode: 'full',
       items: [
         {
@@ -112,10 +113,9 @@ describe('In-place source management sheets', () => {
           description: 'macOS Calendar events',
           description_i18n: { en: 'macOS Calendar events', zh: 'macOS 日历日程' },
           icon: 'calendar',
-          category: 'calendar',
           installed: false,
-          setup_time_estimate_seconds: 30,
-          surfaces: {},
+          scope: { mode: 'local' },
+          status: 'available',
         },
         {
           plugin_id: 'chrome-history',
@@ -124,33 +124,54 @@ describe('In-place source management sheets', () => {
           description: 'Browser history',
           description_i18n: { en: 'Browser history', zh: '浏览器记录' },
           icon: 'globe',
-          category: 'browser_history',
           installed: true,
-          setup_time_estimate_seconds: 20,
-          surfaces: {},
+          scope: null,
+          status: 'connected',
         },
-      ] as never,
+        {
+          plugin_id: 'custom-rss',
+          name: 'Custom RSS',
+          name_i18n: { en: 'Custom RSS', zh: '自定义 RSS' },
+          description: 'Requires manual configuration',
+          description_i18n: {},
+          icon: 'rss',
+          installed: false,
+          scope: null,
+          status: 'setup_in_settings',
+        },
+        {
+          plugin_id: 'screen-time',
+          name: 'Screen Time',
+          name_i18n: { en: 'Screen Time', zh: '屏幕使用时间' },
+          description: 'macOS only',
+          description_i18n: {},
+          icon: 'clock',
+          installed: false,
+          scope: null,
+          status: 'unsupported_platform',
+        },
+      ],
     });
     vi.mocked(pluginsApi.list).mockResolvedValue({ plugins: [], total: 0 });
-    vi.mocked(pluginsApi.getConnection).mockResolvedValue({
-      connection_id: 'chrome-personal',
+    vi.mocked(pluginsApi.getConnection).mockImplementation(async (_pluginId, connectionId) => ({
+      connection_id: connectionId,
       plugin_id: 'chrome-history',
-      display_name: 'Personal Chrome',
+      display_name: connectionId === 'chrome-work' ? 'Work Chrome' : 'Personal Chrome',
       enabled: true,
-      revision: 2,
+      revision: connectionId === 'chrome-work' ? 5 : 2,
       settings: { sources: { chrome_history: { enabled: true } } },
-    } as never);
-    vi.mocked(pluginsApi.updateConnection).mockResolvedValue({
-      connection_id: 'chrome-personal',
+    }) as never);
+    vi.mocked(pluginsApi.updateConnection).mockImplementation(async (_pluginId, connectionId) => ({
+      connection_id: connectionId,
       plugin_id: 'chrome-history',
-      display_name: 'Personal Chrome',
+      display_name: connectionId === 'chrome-work' ? 'Work Chrome' : 'Personal Chrome',
       enabled: true,
-      revision: 3,
-      settings: { sources: { chrome_history: { enabled: false } } },
-    } as never);
+      revision: connectionId === 'chrome-work' ? 6 : 3,
+      settings: { sources: { chrome_history: { enabled: true, fetch_page_content: true } } },
+    }) as never);
   });
 
-  it('AddSourceSheet launches PluginInstallPanel in place without opening Settings', async () => {
+  it('AddSourceSheet renders full source catalog statuses and routes each action appropriately', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     const onOpenFullMarketplace = vi.fn();
@@ -165,21 +186,35 @@ describe('In-place source management sheets', () => {
     );
 
     const calendarRow = await screen.findByTestId('add-source-item-calendar');
-    expect(calendarRow).toHaveTextContent('Calendar');
-    await user.click(
-      screen.getByRole('button', { name: 'memory.sourcesPage.addSheet.installAndConnect' }),
-    );
+    expect(calendarRow).toHaveAttribute('data-source-status', 'available');
 
+    const manualRow = screen.getByTestId('add-source-item-custom-rss');
+    expect(manualRow).toHaveAttribute('data-source-status', 'setup_in_settings');
+    expect(manualRow).toHaveTextContent('memory.sourcesPage.addSheet.statuses.setup_in_settings');
+
+    const unsupportedRow = screen.getByTestId('add-source-item-screen-time');
+    expect(unsupportedRow).toHaveAttribute('data-source-status', 'unsupported_platform');
+    expect(within(unsupportedRow).getByRole('button', { name: 'memory.sourcesPage.addSheet.unavailableAction' })).toBeDisabled();
+
+    await user.click(
+      within(calendarRow).getByRole('button', { name: 'memory.sourcesPage.addSheet.installAndConnect' }),
+    );
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(usePluginInstallPanelStore.getState()).toMatchObject({
       open: true,
       pluginId: 'calendar',
       installMode: true,
       context: 'source_marketplace',
+      sourceScope: { mode: 'local' },
     });
+
+    await user.click(
+      within(manualRow).getByRole('button', { name: 'memory.sourcesPage.addSheet.openInMarketplace' }),
+    );
+    expect(onOpenFullMarketplace).toHaveBeenCalled();
   });
 
-  it('SourceConfigSheet edits and saves a source connection in place', async () => {
+  it('SourceConfigSheet targets the exact selected connection when multiple accounts exist', async () => {
     const user = userEvent.setup();
     const onRefreshSources = vi.fn().mockResolvedValue(undefined);
 
@@ -187,29 +222,28 @@ describe('In-place source management sheets', () => {
       <SourceConfigSheet
         open
         onOpenChange={vi.fn()}
-        sourceLabel="Chrome History"
+        sourceLabel="Chrome History · Work Chrome"
         selectedSourceName="chrome_history"
-        statuses={[chromeSource]}
+        selectedConnectionId="chrome-work"
+        statuses={[chromePersonal, chromeWork]}
         onRefreshSources={onRefreshSources}
       />,
     );
 
     expect(await screen.findByTestId('memory-source-config-sheet')).toBeInTheDocument();
-    const saveButton = screen.getByRole('button', { name: 'settings.actions.save' });
-    expect(saveButton).toBeDisabled();
-
     const fetchSwitch = await screen.findByRole('switch', { name: 'Fetch Page Content' });
     await user.click(fetchSwitch);
-    expect(saveButton).toBeEnabled();
 
+    const saveButton = screen.getByRole('button', { name: 'settings.actions.save' });
+    expect(saveButton).toBeEnabled();
     await user.click(saveButton);
 
     await waitFor(() =>
       expect(pluginsApi.updateConnection).toHaveBeenCalledWith(
         'chrome-history',
-        'chrome-personal',
+        'chrome-work',
         expect.objectContaining({
-          expected_revision: 2,
+          expected_revision: 5,
           settings: expect.objectContaining({
             sources: expect.objectContaining({
               chrome_history: expect.objectContaining({ fetch_page_content: true }),
@@ -218,6 +252,51 @@ describe('In-place source management sheets', () => {
         }),
       ),
     );
+    expect(pluginsApi.updateConnection).toHaveBeenCalledTimes(1);
     expect(onRefreshSources).toHaveBeenCalled();
+  });
+
+  it('SourceConfigSheet confirms discarding unsaved edits and offers reload on revision conflict', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onRefreshSources = vi.fn().mockResolvedValue(undefined);
+
+    vi.mocked(pluginsApi.getConnection).mockResolvedValueOnce({
+      connection_id: 'chrome-personal',
+      plugin_id: 'chrome-history',
+      display_name: 'Personal Chrome',
+      enabled: true,
+      revision: 99,
+      settings: { sources: { chrome_history: { enabled: true } } },
+    } as never);
+
+    render(
+      <SourceConfigSheet
+        open
+        onOpenChange={onOpenChange}
+        sourceLabel="Chrome History"
+        selectedSourceName="chrome_history"
+        selectedConnectionId="chrome-personal"
+        statuses={[chromePersonal]}
+        onRefreshSources={onRefreshSources}
+      />,
+    );
+
+    const fetchSwitch = await screen.findByRole('switch', { name: 'Fetch Page Content' });
+    await user.click(fetchSwitch);
+
+    // Attempt to close with Escape while dirty -> should ask for confirmation instead of closing.
+    await user.keyboard('{Escape}');
+    expect(await screen.findByTestId('source-config-discard-confirm')).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    await user.click(screen.getByRole('button', { name: 'memory.sourcesPage.configSheet.keepEditing' }));
+    expect(screen.queryByTestId('source-config-discard-confirm')).not.toBeInTheDocument();
+
+    // Trigger revision conflict on save -> should offer reload latest action.
+    await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
+    const reloadButton = await screen.findByRole('button', { name: 'memory.sourcesPage.configSheet.reloadLatest' });
+    await user.click(reloadButton);
+    await waitFor(() => expect(onRefreshSources).toHaveBeenCalled());
   });
 });

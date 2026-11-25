@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RotateCcw, Save } from 'lucide-react';
+import { RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { pluginsApi, type PluginPackageState } from '@/api/modules/plugins';
@@ -23,6 +23,7 @@ interface SourceConfigSheetProps {
   onOpenChange: (open: boolean) => void;
   sourceLabel: string;
   selectedSourceName: string;
+  selectedConnectionId?: string | null;
   statuses: SourceStatusItem[];
   onRefreshSources: () => Promise<void>;
   onBrowseMarketplace?: () => void;
@@ -33,6 +34,7 @@ export function SourceConfigSheet({
   onOpenChange,
   sourceLabel,
   selectedSourceName,
+  selectedConnectionId = null,
   statuses,
   onRefreshSources,
   onBrowseMarketplace,
@@ -43,6 +45,7 @@ export function SourceConfigSheet({
   const [pluginsLoading, setPluginsLoading] = useState(false);
   const [activeSelection, setActiveSelection] = useState<string | null>(selectedSourceName);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
   useEffect(() => {
     setActiveSelection(selectedSourceName);
@@ -65,6 +68,7 @@ export function SourceConfigSheet({
       return;
     }
     setSaveError(null);
+    setConfirmingDiscard(false);
     void loadPlugins();
   }, [open, loadPlugins]);
 
@@ -75,10 +79,19 @@ export function SourceConfigSheet({
   const handleDiscard = () => {
     connectionSettings.discard();
     setSaveError(null);
+    setConfirmingDiscard(false);
+  };
+
+  const handleReloadLatest = async () => {
+    connectionSettings.discard();
+    setSaveError(null);
+    setConfirmingDiscard(false);
+    await handleRefreshAll();
   };
 
   const handleSave = async () => {
     setSaveError(null);
+    setConfirmingDiscard(false);
     const snapshot = connectionSettings.capture();
     const validationError = connectionSettings.validate(snapshot);
     if (validationError) {
@@ -97,11 +110,23 @@ export function SourceConfigSheet({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && connectionSettings.dirty && !confirmingDiscard) {
+      setConfirmingDiscard(true);
+      return;
+    }
     if (!nextOpen) {
       connectionSettings.discard();
       setSaveError(null);
+      setConfirmingDiscard(false);
     }
     onOpenChange(nextOpen);
+  };
+
+  const confirmDiscardAndClose = () => {
+    connectionSettings.discard();
+    setSaveError(null);
+    setConfirmingDiscard(false);
+    onOpenChange(false);
   };
 
   return (
@@ -125,6 +150,7 @@ export function SourceConfigSheet({
               statuses={statuses}
               loadingStatus={pluginsLoading && statuses.length === 0}
               selectedSourceName={activeSelection}
+              selectedConnectionId={selectedConnectionId}
               onSelectSource={setActiveSelection}
               onRefreshSources={handleRefreshAll}
               onPluginInstalled={handleRefreshAll}
@@ -133,42 +159,88 @@ export function SourceConfigSheet({
           </div>
         </ConnectionSettingsContext.Provider>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-background px-6 py-4">
-          <p
-            role={saveError ? 'alert' : undefined}
-            className={
-              saveError
-                ? 'text-xs font-medium text-destructive'
-                : connectionSettings.dirty
-                  ? 'text-xs font-medium text-primary'
-                  : 'text-xs text-muted-foreground'
-            }
-          >
-            {saveError
-              || (connectionSettings.dirty
-                ? t('settings.pendingChanges')
-                : t('settings.allChangesSaved'))}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleDiscard}
-              disabled={!connectionSettings.dirty || connectionSettings.saving}
+        <div className="space-y-3 border-t border-border/60 bg-background px-6 py-4">
+          {confirmingDiscard ? (
+            <div
+              role="alert"
+              data-testid="source-config-discard-confirm"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
             >
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-              {t('settings.actions.discard')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void handleSave()}
-              disabled={!connectionSettings.dirty || connectionSettings.saving}
+              <span>{t('memory.sourcesPage.configSheet.discardConfirmPrompt')}</span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setConfirmingDiscard(false)}
+                >
+                  {t('memory.sourcesPage.configSheet.keepEditing')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={confirmDiscardAndClose}
+                >
+                  {t('memory.sourcesPage.configSheet.discardAndClose')}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p
+              role={saveError ? 'alert' : undefined}
+              className={
+                saveError || connectionSettings.hasConflict
+                  ? 'text-xs font-medium text-destructive'
+                  : connectionSettings.dirty
+                    ? 'text-xs font-medium text-primary'
+                    : 'text-xs text-muted-foreground'
+              }
             >
-              <Save className="mr-1.5 h-3.5 w-3.5" />
-              {connectionSettings.saving ? t('settings.saving') : t('settings.actions.save')}
-            </Button>
+              {saveError
+                || (connectionSettings.hasConflict
+                  ? t('plugins.connections.conflict')
+                  : connectionSettings.dirty
+                    ? t('settings.pendingChanges')
+                    : t('settings.allChangesSaved'))}
+            </p>
+            <div className="flex items-center gap-2">
+              {connectionSettings.hasConflict ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleReloadLatest()}
+                  disabled={connectionSettings.saving}
+                >
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                  {t('memory.sourcesPage.configSheet.reloadLatest')}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDiscard}
+                disabled={!connectionSettings.dirty || connectionSettings.saving}
+              >
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                {t('settings.actions.discard')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleSave()}
+                disabled={!connectionSettings.dirty || connectionSettings.saving}
+              >
+                <Save className="mr-1.5 h-3.5 w-3.5" />
+                {connectionSettings.saving ? t('settings.saving') : t('settings.actions.save')}
+              </Button>
+            </div>
           </div>
         </div>
       </SheetContent>
