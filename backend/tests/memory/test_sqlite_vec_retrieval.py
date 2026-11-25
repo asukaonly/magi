@@ -102,6 +102,9 @@ async def test_l1_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
         assert search_calls[0][0].distance == pytest.approx(0.0)
         assert results
         assert results[0]["event_id"] == expected
+        overfetched = await store.vector_search(query=query, user_id="u1", limit=5000)
+        assert overfetched[0].entity_id.startswith(expected + "::")
+        assert await store.vector_search(query=query, user_id="different-user", limit=5000) == []
     finally:
         await store.shutdown()
 

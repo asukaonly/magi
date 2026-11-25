@@ -11,6 +11,10 @@ from .ports import VectorSearchHit
 from .sqlite_vec_types import _deserialize_float32_blob
 
 
+# vec0 rejects KNN searches above this limit, including chunk overfetch from L1.
+_SQLITE_VEC_MAX_K = 4096
+
+
 class SqliteVecSearchMixin:
     """Nearest-neighbor and raw-vector reads for sqlite-vec indexes."""
 
@@ -31,7 +35,7 @@ class SqliteVecSearchMixin:
             if not await host._table_exists(db, vec_table):
                 return []
 
-            search_limit = max(1, int(limit))
+            search_limit = min(_SQLITE_VEC_MAX_K, max(1, int(limit)))
             clauses = ["embedding MATCH ?", "k = ?"]
             params: list[Any] = [sqlite_vec.serialize_float32(embedding.vector), search_limit]
             if max_distance is not None:
