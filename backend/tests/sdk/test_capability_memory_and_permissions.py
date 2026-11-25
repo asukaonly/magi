@@ -43,18 +43,15 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
         service.query.assert_awaited_once_with(request)
         provider.assert_called_once_with()
         names = {"entity-1": "Alice"}
-        plugin_projection = object()
         result = port.project_historical_recall(
             payload=payload,
             request=request,
-            plugin_projection_service=plugin_projection,
             canonical_names=names,
         )
         assert result is projection.return_value
         projection.assert_called_once_with(
             payload=payload,
             request=request,
-            plugin_projection_service=plugin_projection,
             canonical_names=names,
         )
         assert not hasattr(port, "memory_db_path")

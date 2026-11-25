@@ -330,7 +330,7 @@ class PluginProjectionService:
             for category in order
         ]
 
-    def build_recall_artifacts(
+    async def build_recall_artifacts(
         self,
         *,
         events: list[dict[str, Any]],
@@ -366,6 +366,8 @@ class PluginProjectionService:
                         query=query,
                         query_mode=query_mode,
                     )
+                    if inspect.isawaitable(features):
+                        features = await features
                 except Exception as exc:
                     logger.warning(
                         "Plugin recall artifact builder failed",

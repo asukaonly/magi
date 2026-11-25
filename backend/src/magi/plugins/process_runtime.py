@@ -1343,6 +1343,19 @@ class ProcessPluginProxy(Plugin):
     async def build_temporal_summary_features(self, **kwargs: Any) -> Any:
         return await self.invoke("plugin", "build_temporal_summary_features", **kwargs)
 
+    async def build_recall_artifacts(self, **kwargs: Any) -> Any:
+        if not self._catalog["provides_recall_artifacts"]:
+            return None
+        result = await self.invoke("plugin", "build_recall_artifacts", **kwargs)
+        if isinstance(result, dict) and isinstance(result.get("asset_refs"), list):
+            local_tools = {tool["schema"].name for tool in self._catalog["get_tools"]}
+            for ref in result["asset_refs"]:
+                if isinstance(ref, dict):
+                    resolver = ref.pop("resolver_tool", None)
+                    if isinstance(resolver, str) and resolver in local_tools:
+                        ref["resolver_tool"] = f"{self.connection_id}:{resolver}"
+        return result
+
     async def clear_user_content(self, context: Any) -> None:
         await self.invoke("plugin", "clear_user_content", context)
 

@@ -12,6 +12,7 @@ from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import project_historical_recall
+from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import annotate_local_findings, event_metadata, event_source_ref, merge_findings, restrict_payload
 from .executor import SourceQueryExecutor, check_cancellation
@@ -107,7 +108,10 @@ class PersonalRetrievalService:
                     continue
                 owners.add((ref["connection_id"], ref["source_id"]))
             payload = restrict_payload(payload, owners, object_id=scope.object_id, thread_id=scope.thread_id)
-        recall = await self._project(payload, local_request)
+        names = await self._canonical_names(payload)
+        recall = asdict(project_historical_recall(
+            payload=payload, request=local_request, canonical_names=names,
+        ))
         annotate_local_findings(recall, payload)
         fields = list(shape.required_fields)
         current = shape.freshness == "current" or retrieval_policy == "verify_source"
@@ -274,6 +278,25 @@ class PersonalRetrievalService:
                 recall["summary"] = "This is one page of bounded recall evidence. Continue with the same query and restrictions; do not infer complete coverage."
         else:
             recall["summary"] = "Retained original record with bounded context. Follow read.next_offset for the remaining text; preserve historical and correction labels."
+
+        # Only the retained originals on this page can contribute plugin attachments.
+        page_ids = {item["memory_ref"] for item in recall["findings"] if item.get("memory_ref")}
+        recall["asset_refs"] = [ref for ref in recall["asset_refs"] if ref.get("event_id") in page_ids]
+        page_events = [event for event in payload.l1_events if event.get("event_id") in page_ids]
+        if page_events and self.projection is not None:
+            artifacts = await self.projection.build_recall_artifacts(
+                events=page_events, query=request.query, query_mode=request.query_mode,
+            )
+            await check_cancellation(cancellation)
+            if not await self.governance.unchanged(boundary):
+                return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
+            recall["asset_refs"] = dedupe_records(
+                [*recall["asset_refs"], *artifacts["asset_refs"]], primary_key="asset_ref_id",
+            )
+            if artifacts["entity_refs"]:
+                recall["entity_refs"] = build_entity_refs(
+                    payload, plugin_entity_refs=artifacts["entity_refs"], canonical_names=names,
+                )
         return {"recall": recall, "debug": {"retrieval_trace": payload.trace}}
 
     @staticmethod
@@ -287,19 +310,17 @@ class PersonalRetrievalService:
             return request.model_copy(update={"operation": "thread", "scope": SourceCoverageScope(object_ids=list(threads))})
         return request
 
-    async def _project(self, payload: RetrievalPayload, request: Any) -> dict[str, Any]:
+    async def _canonical_names(self, payload: RetrievalPayload) -> dict[str, str]:
         ids = {str(item[key]) for records, keys in (
             (payload.l2_entity_cards, ("entity_id",)), (payload.l2_assertions, ("entity_id", "target_entity_id")),
             (payload.l2_relationships, ("subject_id", "object_id")))
             for item in records for key in keys if item.get(key)}
         ids.update(str(item["entity_id"]) for item in payload.trace.get("l2_query_trace", {}).get("resolved_entities", []) if item.get("entity_id"))
-        if ids:
-            names = (await self.resolve_names(ids) if self.resolve_names is not None
-                     else await get_canonical_names(self.memory.memory_db_path, ids))
-        else:
-            names = {}
-        return asdict(project_historical_recall(payload=payload, request=request,
-            canonical_names=names, plugin_projection_service=self.projection))
+        if not ids:
+            return {}
+        if self.resolve_names is not None:
+            return await self.resolve_names(ids)
+        return await get_canonical_names(self.memory.memory_db_path, ids)
 
     @staticmethod
     def _invalidated() -> dict[str, Any]:

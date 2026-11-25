@@ -56,45 +56,14 @@ def build_entity_refs(
     return dedupe_records(refs, primary_key="entity_id")
 
 
-def build_asset_refs(
-    payload: RetrievalPayload,
-    *,
-    query: str,
-    query_mode: str | None,
-    plugin_asset_refs: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
+def build_asset_refs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     refs: list[dict[str, Any]] = []
-    for event in payload.l1_events:
+    for event in events:
         normalized = normalize_asset_ref(event)
         if normalized is not None:
             refs.append(normalized)
 
-    if isinstance(plugin_asset_refs, list):
-        refs.extend(item for item in plugin_asset_refs if isinstance(item, dict))
-
     return dedupe_records(refs, primary_key="asset_ref_id")
-
-
-def build_plugin_recall_artifacts(
-    *,
-    payload: RetrievalPayload,
-    query: str,
-    query_mode: str | None,
-    plugin_projection_service: Any | None,
-) -> dict[str, list[dict[str, Any]]]:
-    if plugin_projection_service is None:
-        return {"entity_refs": [], "asset_refs": []}
-    artifacts = plugin_projection_service.build_recall_artifacts(
-        events=payload.l1_events,
-        query=query,
-        query_mode=query_mode,
-    )
-    if not isinstance(artifacts, dict):
-        return {"entity_refs": [], "asset_refs": []}
-    return {
-        "entity_refs": [item for item in artifacts.get("entity_refs", []) if isinstance(item, dict)],
-        "asset_refs": [item for item in artifacts.get("asset_refs", []) if isinstance(item, dict)],
-    }
 
 
 def normalize_entity_ref(

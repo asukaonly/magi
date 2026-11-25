@@ -94,6 +94,7 @@ PLUGIN_METHODS = frozenset(
         "poll_settings_action",
         "cancel_settings_action",
         "build_temporal_summary_features",
+        "build_recall_artifacts",
         "clear_user_content",
         "shutdown",
     }
@@ -109,7 +110,9 @@ class WorkerCatalog:
 
     def describe(self) -> dict[str, Any]:
         plugin = self.plugin
-        catalog: dict[str, Any] = {}
+        catalog: dict[str, Any] = {
+            "provides_recall_artifacts": callable(getattr(plugin, "build_recall_artifacts", None)),
+        }
         for name in (
             "get_operations",
             "get_channel_fields",

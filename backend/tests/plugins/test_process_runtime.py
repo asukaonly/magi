@@ -354,6 +354,68 @@ async def test_source_and_settings_real_async_calls(proxy):
 
 
 @pytest.mark.asyncio
+async def test_recall_page_receives_asset_refs_from_its_source_worker(plugin_setup):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from magi.awareness.retrieval.service import PersonalRetrievalService
+    from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+    from magi.plugins.projections import PluginProjectionService
+    from magi.plugins.sources import SourceRegistry
+
+    manifest, connection, context = plugin_setup
+    manifest.projection_sources = ["process_test"]
+    Path(manifest.plugin_dir, "plugin.py").write_text(PLUGIN + '''
+    def build_recall_artifacts(self, *, source_type, events, query, query_mode):
+        assert source_type == "process_test"
+        if query == "Unavailable photos":
+            raise TypeError("Projection unavailable")
+        return {"asset_refs": [
+            {"asset_ref_id": "photo-" + row["event_id"], "resolver_tool": "process_echo"}
+            for row in events
+        ]}
+''')
+    events = [
+        {
+            "source": "process_test", "event_id": event_id, "content": "Travel album",
+            "content_type": "text", "score": score, "timestamp": 100,
+            "metadata_json": {
+                "source_plugin_id": manifest.plugin_id, "source_connection_id": connection.connection_id,
+                "source_id": "process_test", "source_object_id": event_id, "source_object_version": "v1",
+                "source_evidence_ref": {"resource_id": event_id, "connection_id": connection.connection_id, "version": "v1"},
+            },
+        }
+        for event_id, score in (("one", 1.0), ("two", 0.8))
+    ]
+    instance = ProcessPluginProxy(manifest, connection, context)
+    try:
+        governance = SimpleNamespace(capture=AsyncMock(), unchanged=AsyncMock(return_value=True), visible=AsyncMock(return_value=True))
+        service = PersonalRetrievalService(
+            registry=SourceRegistry(), store=None, get_connection=lambda _: connection, governance=governance,
+            memory=SimpleNamespace(query=AsyncMock(return_value=RetrievalPayload(l1_events=events))),
+            projection=PluginProjectionService(iter_loaded_plugins=lambda: [instance]),
+        )
+        seen = set()
+        for offset in range(2):
+            request = RetrievalQuery(query="Travel photos", limit=1, page_offset=offset)
+            recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
+            ref, = recall["asset_refs"]
+            event_id = recall["findings"][0]["memory_ref"]
+            assert ref["asset_ref_id"] == "photo-" + event_id
+            assert ref["resolver_tool"] == f"{connection.connection_id}:process_echo"
+            assert ref["projection"]["connection_id"] == connection.connection_id
+            assert [e["event_id"] for e in ref["projection"]["evidence"]] == [event_id]
+            seen.add(event_id)
+        assert seen == {"one", "two"}
+        request = RetrievalQuery(query="Unavailable photos", limit=1)
+        recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
+        assert recall["findings"][0]["memory_ref"] in seen
+        assert recall["asset_refs"] == []
+    finally:
+        await instance.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_source_permission_failure_survives_worker_boundary(proxy):
     _, source, _ = proxy.get_sources()[0]
     context = SourceSyncContext(

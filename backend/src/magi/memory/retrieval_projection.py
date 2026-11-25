@@ -11,7 +11,6 @@ from .retrieval_projection_findings import build_findings as _build_findings
 from .retrieval_projection_refs import (
     build_asset_refs as _build_asset_refs,
     build_entity_refs as _build_entity_refs,
-    build_plugin_recall_artifacts as _build_plugin_recall_artifacts,
 )
 from .retrieval_projection_summary import (
     build_summary as _build_summary,
@@ -32,7 +31,6 @@ def project_historical_recall(
     *,
     payload: RetrievalPayload | dict[str, Any],
     request: RetrievalQuery | dict[str, Any],
-    plugin_projection_service: Any | None = None,
     canonical_names: dict[str, str] | None = None,
 ) -> HistoricalRecallPayload:
     """Project a raw retrieval payload into an answer-facing recall contract.
@@ -51,7 +49,6 @@ def project_historical_recall(
     parts = _build_projection_parts(
         normalized_payload=normalized_payload,
         normalized_request=normalized_request,
-        plugin_projection_service=plugin_projection_service,
         canonical_names=canonical_names,
     )
 
@@ -95,31 +92,17 @@ def _build_projection_parts(
     *,
     normalized_payload: RetrievalPayload,
     normalized_request: RetrievalQuery,
-    plugin_projection_service: Any | None,
     canonical_names: dict[str, str] | None,
 ) -> _ProjectionParts:
-    plugin_recall_artifacts = _build_plugin_recall_artifacts(
-        payload=normalized_payload,
-        query=normalized_request.query,
-        query_mode=normalized_request.query_mode,
-        plugin_projection_service=plugin_projection_service,
-    )
-
     findings, dropped_unresolved = _build_findings(
         normalized_payload, normalized_request, canonical_names
     )
     _record_dropped_unresolved(normalized_payload, dropped_unresolved)
     entity_refs = _build_entity_refs(
         normalized_payload,
-        plugin_entity_refs=plugin_recall_artifacts.get("entity_refs", []),
         canonical_names=canonical_names,
     )
-    asset_refs = _build_asset_refs(
-        normalized_payload,
-        query=normalized_request.query,
-        query_mode=normalized_request.query_mode,
-        plugin_asset_refs=plugin_recall_artifacts.get("asset_refs", []),
-    )
+    asset_refs = _build_asset_refs(normalized_payload.l1_events)
     structured_results = list(normalized_payload.structured_results or [])
     source_layers = _unique_in_order(item["source_layer"] for item in findings)
 

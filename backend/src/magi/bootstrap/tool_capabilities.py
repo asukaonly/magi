@@ -197,14 +197,12 @@ class _HostMemoryQueryPort:
         *,
         payload,
         request,
-        plugin_projection_service=None,
         canonical_names=None,
     ):
         from magi.memory.retrieval_projection import project_historical_recall
         return project_historical_recall(
             payload=payload,
             request=request,
-            plugin_projection_service=plugin_projection_service,
             canonical_names=canonical_names,
         )
 

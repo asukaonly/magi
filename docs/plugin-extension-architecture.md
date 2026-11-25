@@ -560,7 +560,7 @@ For follow-up turns, tool results may also return an `assistant_payload` object.
 
 These references are intended for reply-turn reuse, not direct frontend file access. Source plugins may include candidate identifiers, event ids, source item ids, capture timestamps, and original names, but the host runtime should strip raw local file paths before reinjecting the payload into LLM context or reply-context summaries.
 
-For historical recall, plugins may also optionally implement `build_recall_artifacts(source_type, events, query, query_mode)` so source-owned metadata can be projected into generic answer-facing `entity_refs` / `asset_refs` during `memory_query`. This hook enriches answer contracts only; persistence ownership remains with memory and chat.
+For historical recall, a plugin may implement `build_recall_artifacts(*, source_type, events, query, query_mode)` to return `entity_refs` or `asset_refs` for the displayed evidence. The host sends the optional callback to the plugin worker asynchronously after ranking and pagination. Only events from its declared source and matching connection with a versioned evidence reference are eligible. Set `resolver_tool` to the local name of a tool the plugin provides. The host binds the name to the originating connection so a follow-up can resolve the asset there. A failed callback leaves the ordinary memory findings available. Memory and chat retain persistence ownership.
 
 Plugins return resource identities, never desktop session credentials, private
 resource tickets, or directly renderable local file URLs. The host performs the

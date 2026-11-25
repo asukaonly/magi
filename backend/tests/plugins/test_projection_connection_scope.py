@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from magi_plugin_sdk.runtime import PluginConnection
 from magi.plugins.projections import PluginProjectionService
 
@@ -34,7 +36,8 @@ def event(connection_id="account-a", source="notes", version="v1"):
     }
 
 
-def test_temporal_and_recall_callbacks_receive_only_their_declared_connection():
+@pytest.mark.asyncio
+async def test_temporal_and_recall_callbacks_receive_only_their_declared_connection():
     first, second, unrelated = plugin(), plugin("account-b"), plugin("intruder", ["notes", "private"])
     service = PluginProjectionService(iter_loaded_plugins=lambda: [first, second, unrelated])
     events = [event(), event("account-b"), event(source="private")]
@@ -48,25 +51,27 @@ def test_temporal_and_recall_callbacks_receive_only_their_declared_connection():
     assert features["account-a:notes"]["source_type"] == "notes"
     assert features["account-a:notes"]["summary_lines"] == ["account-a"]
     assert features["account-a:notes"]["projection"]["rule_revision"] == "0.2.1"
-    artifacts = service.build_recall_artifacts(events=events, query="notes", query_mode=None)
+    artifacts = await service.build_recall_artifacts(events=events, query="notes", query_mode=None)
     assert len(artifacts["entity_refs"]) == 2
     assert artifacts["entity_refs"][0]["projection"]["evidence"][0]["reference"]["version"] == "v1"
     unrelated.build_recall_artifacts.assert_not_called()
 
 
-def test_missing_selectors_or_mismatched_evidence_fail_closed():
+@pytest.mark.asyncio
+async def test_missing_selectors_or_mismatched_evidence_fail_closed():
     instance = plugin(selectors=[])
     service = PluginProjectionService(iter_loaded_plugins=lambda: [instance])
-    service.build_recall_artifacts(events=[event()], query="q", query_mode=None)
+    await service.build_recall_artifacts(events=[event()], query="q", query_mode=None)
     instance.build_recall_artifacts.assert_not_called()
     instance.manifest.projection_sources = ["notes"]
     forged = event()
     forged["metadata_json"]["source_evidence_ref"]["version"] = "different"
-    service.build_recall_artifacts(events=[forged, {"source": "notes"}], query="q", query_mode=None)
+    await service.build_recall_artifacts(events=[forged, {"source": "notes"}], query="q", query_mode=None)
     instance.build_recall_artifacts.assert_not_called()
 
 
-def test_projection_callback_cannot_mutate_shared_host_evidence():
+@pytest.mark.asyncio
+async def test_projection_callback_cannot_mutate_shared_host_evidence():
     instance = plugin()
     original = event()
 
@@ -75,7 +80,7 @@ def test_projection_callback_cannot_mutate_shared_host_evidence():
         return {"entity_refs": []}
 
     instance.build_recall_artifacts.side_effect = mutate
-    PluginProjectionService(iter_loaded_plugins=lambda: [instance]).build_recall_artifacts(events=[original], query="q", query_mode=None)
+    await PluginProjectionService(iter_loaded_plugins=lambda: [instance]).build_recall_artifacts(events=[original], query="q", query_mode=None)
     assert original["metadata_json"]["source_connection_id"] == "account-a"
 
 def test_extraction_profiles_respect_declared_sources_and_first_valid_owner():
