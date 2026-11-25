@@ -646,12 +646,14 @@ async def test_pipeline_failure_finalization_retries_without_rerunning_pipeline(
     )
     original = agent._postprocess_service.handle_pipeline_failure
     finalization_attempts = 0
+    first_finalization_failed = asyncio.Event()
     finalization_allowed = asyncio.Event()
 
     async def _wait_then_finalize(**kwargs):  # type: ignore[no-untyped-def]
         nonlocal finalization_attempts
         finalization_attempts += 1
         if not finalization_allowed.is_set():
+            first_finalization_failed.set()
             raise OSError("chat database temporarily unavailable")
         return await original(**kwargs)
 
@@ -683,11 +685,7 @@ async def test_pipeline_failure_finalization_retries_without_rerunning_pipeline(
 
     try:
         assert await agent.add_fact(fact)
-        for _ in range(100):
-            if finalization_attempts > 0:
-                break
-            await asyncio.sleep(0.001)
-        assert finalization_attempts > 0
+        await asyncio.wait_for(first_finalization_failed.wait(), timeout=5)
         assert executions == 1
         assert agent.has_inflight_work() is True
         finalization_allowed.set()
