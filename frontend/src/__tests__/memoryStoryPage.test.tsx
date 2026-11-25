@@ -11,6 +11,9 @@ vi.mock('react-i18next', () => {
   const translation = {
     t: (key: string, opts?: Record<string, unknown>) => {
       const labels: Record<string, string> = {
+        'memory.nav.memories': '回忆与经历',
+        'memory.memoriesTabs.stories': '阶段总结',
+        'memory.memoriesTabs.episodes': '人生经历',
         'memory.stories.title': '总结',
         'memory.stories.subtitle': 'Magi 整理出的阶段总结和趋势观察。',
         'memory.stories.emptyTitle': '还没有 Magi 的总结',
@@ -432,5 +435,17 @@ describe('MemoryStoryPage', () => {
     expect(screen.queryByLabelText(/拒绝|Reject/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/备注|Add note/i)).not.toBeInTheDocument();
     expect(screen.getAllByLabelText(/收起|Archive/i).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders the Memories & Episodes mode switcher linking to summaries and experiences', async () => {
+    vi.mocked(memoryStoriesApi.list).mockResolvedValue(makePayload([], { limit: 20 }));
+    renderPage();
+    const tabs = await screen.findByTestId('memories-mode-tabs');
+    const storiesLink = within(tabs).getByRole('link', { name: '阶段总结' });
+    const episodesLink = within(tabs).getByRole('link', { name: '人生经历' });
+    expect(storiesLink).toHaveAttribute('href', '/memory/stories');
+    expect(storiesLink).toHaveAttribute('aria-current', 'page');
+    expect(episodesLink).toHaveAttribute('href', '/memory/episodes');
+    expect(episodesLink).not.toHaveAttribute('aria-current');
   });
 });

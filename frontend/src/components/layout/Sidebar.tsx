@@ -11,7 +11,6 @@ import {
   CalendarClock,
   Database,
   History,
-  Inbox,
   LayoutDashboard,
   ListChecks,
   MessageCircle,
@@ -60,24 +59,28 @@ interface SidebarProps {
 
 type ActivityPanel = Exclude<ChatPanelType, 'none'>;
 
-const MEMORY_DESTINATIONS = [
+const MEMORY_STANDARD_DESTINATIONS = [
   { key: 'overview', path: '/memory/overview', icon: LayoutDashboard },
-  { key: 'sources', path: '/memory/sources', icon: Database },
   { key: 'portrait', path: '/memory/portrait', icon: UserRound },
-  { key: 'pending', path: '/memory/pending', icon: Inbox },
-  { key: 'stories', path: '/memory/stories', icon: History },
-  { key: 'episodes', path: '/memory/episodes', icon: BookOpen },
+  { key: 'memories', path: '/memory/stories', icon: BookOpen },
   { key: 'recall', path: '/memory/recall', icon: Search },
+  { key: 'sources', path: '/memory/sources', icon: Database },
+] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
+
+const MEMORY_DEVELOPER_DESTINATIONS = [
   { key: 'governance', path: '/memory/governance', icon: SlidersHorizontal },
 ] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
 
-const TASKS_DESTINATIONS = [
+const TASKS_STANDARD_DESTINATIONS = [
   { key: 'personal', path: '/tasks/personal', icon: ListChecks },
   { key: 'watches', path: '/tasks/watches', icon: Search },
+] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
+
+const TASKS_DEVELOPER_DESTINATIONS = [
   { key: 'background', path: '/tasks/background', icon: ListChecks },
   { key: 'schedules', path: '/tasks/schedules', icon: CalendarClock },
   { key: 'activity', path: '/tasks/schedules/activity', icon: History },
-] as const;
+] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
 
 const isOpenProfileConflictNotification = (
   item: ReturnType<typeof useNotificationStore.getState>['items'][number],
@@ -679,6 +682,54 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     </div>
   );
 
+  const renderMemoryNavItem = (item: { key: string; path: string; icon: LucideIcon }) => {
+    const Icon = item.icon;
+    const destinationActive =
+      location.pathname === item.path ||
+      (item.key === 'portrait' && location.pathname === '/memory/pending') ||
+      (item.key === 'sources' && location.pathname.startsWith('/memory/sources/')) ||
+      (item.key === 'memories' && (
+        location.pathname === '/memory/stories' ||
+        location.pathname === '/memory/episodes' ||
+        location.pathname.startsWith('/memory/episodes/') ||
+        location.pathname.startsWith('/memory/episode-drafts/') ||
+        location.pathname === '/events'
+      ));
+    const pendingCount = item.key === 'portrait' ? pendingMemoryConflictCount : 0;
+    return (
+      <button
+        key={item.key}
+        type="button"
+        onClick={() => {
+          setActivePanel('memory');
+          navigate(item.path);
+        }}
+        aria-label={t(`memory.nav.${item.key}`)}
+        aria-current={destinationActive ? 'page' : undefined}
+        className={memoryNavButtonClass(destinationActive)}
+      >
+        <Icon
+          aria-hidden="true"
+          data-testid={`sidebar-memory-icon-${item.key}`}
+          className={cn(
+            'h-3.5 w-3.5 shrink-0 transition-colors duration-150',
+            destinationActive
+              ? 'text-[hsl(var(--sidebar-active-foreground))]'
+              : 'text-[hsl(var(--sidebar-muted))] group-hover/session:text-[hsl(var(--sidebar-active-foreground))]'
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {t(`memory.nav.${item.key}`)}
+        </span>
+        {pendingCount > 0 ? (
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--sidebar-badge-foreground))]">
+            {Math.min(pendingCount, 99)}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
+
   const renderMemoryPanel = () => (
     <div
       className="flex min-h-0 flex-1 flex-col pt-2"
@@ -686,47 +737,18 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5 pr-3 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
         <div className="space-y-0.5">
-          {MEMORY_DESTINATIONS.filter((item) => item.key !== 'governance' || developerMode === true).map((item) => {
-            const Icon = item.icon;
-            const destinationActive =
-              location.pathname === item.path ||
-              (item.path === '/memory/sources' && location.pathname.startsWith('/memory/sources/')) ||
-              (item.path === '/memory/stories' && location.pathname === '/events');
-            const pendingCount = item.key === 'pending' ? pendingMemoryConflictCount : 0;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setActivePanel('memory');
-                  navigate(item.path);
-                }}
-                aria-label={t(`memory.nav.${item.key}`)}
-                aria-current={destinationActive ? 'page' : undefined}
-                className={memoryNavButtonClass(destinationActive)}
-              >
-                <Icon
-                  aria-hidden="true"
-                  data-testid={`sidebar-memory-icon-${item.key}`}
-                  className={cn(
-                    'h-3.5 w-3.5 shrink-0 transition-colors duration-150',
-                    destinationActive
-                      ? 'text-[hsl(var(--sidebar-active-foreground))]'
-                      : 'text-[hsl(var(--sidebar-muted))] group-hover/session:text-[hsl(var(--sidebar-active-foreground))]'
-                  )}
-                />
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {t(`memory.nav.${item.key}`)}
-                </span>
-                {pendingCount > 0 ? (
-                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--sidebar-badge-foreground))]">
-                    {Math.min(pendingCount, 99)}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+          {MEMORY_STANDARD_DESTINATIONS.map(renderMemoryNavItem)}
         </div>
+        {developerMode === true ? (
+          <div className="mt-4 border-t border-[hsl(var(--sidebar-divider)/0.5)] pt-3">
+            <div className="mb-1.5 px-2.5 text-[10px] font-medium uppercase tracking-wider text-[hsl(var(--sidebar-muted))]">
+              {t('memory.nav.devSubtreeLabel')}
+            </div>
+            <div className="space-y-0.5">
+              {MEMORY_DEVELOPER_DESTINATIONS.map(renderMemoryNavItem)}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -749,38 +771,49 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
       schedules: 0,
       activity: runningSchedulesCount,
     };
+    const renderTaskNavItem = ({ key, path, icon: Icon }: { key: string; path: string; icon: LucideIcon }) => {
+      const active = activeMap[key];
+      const badge = badgeFor[key];
+      return (
+        <button
+          key={key}
+          type="button"
+          onClick={() => {
+            setActivePanel('tasks');
+            navigate(path);
+          }}
+          aria-label={t(`shell.tasks.${key}`)}
+          aria-current={active ? 'page' : undefined}
+          className={panelNavButtonClass(active)}
+        >
+          <Icon className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {t(`shell.tasks.${key}`)}
+          </span>
+          {badge > 0 ? (
+            <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1 text-[9px] font-medium leading-4 text-[hsl(var(--sidebar-badge-foreground))]">
+              {Math.min(badge, 99)}
+            </span>
+          ) : null}
+        </button>
+      );
+    };
     return (
       <div className="flex min-h-0 flex-1 flex-col pt-2" data-testid="sidebar-tasks-panel">
         <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5 pr-3 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
           <div className="space-y-0.5">
-            {TASKS_DESTINATIONS.map(({ key, path, icon: Icon }) => {
-              const active = activeMap[key];
-              const badge = badgeFor[key];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setActivePanel('tasks');
-                    navigate(path);
-                  }}
-                  aria-label={t(`shell.tasks.${key}`)}
-                  aria-current={active ? 'page' : undefined}
-                  className={panelNavButtonClass(active)}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {t(`shell.tasks.${key}`)}
-                  </span>
-                  {badge > 0 ? (
-                    <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1 text-[9px] font-medium leading-4 text-[hsl(var(--sidebar-badge-foreground))]">
-                      {Math.min(badge, 99)}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
+            {TASKS_STANDARD_DESTINATIONS.map(renderTaskNavItem)}
           </div>
+          {developerMode === true ? (
+            <div className="mt-4 border-t border-[hsl(var(--sidebar-divider)/0.5)] pt-3">
+              <div className="mb-1.5 px-2.5 text-[10px] font-medium uppercase tracking-wider text-[hsl(var(--sidebar-muted))]">
+                {t('settings.developerSectionLabel')}
+              </div>
+              <div className="space-y-0.5">
+                {TASKS_DEVELOPER_DESTINATIONS.map(renderTaskNavItem)}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     );

@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 
 import { MemoryRecallPage } from '@/pages/memory-pages/MemoryRecallPage';
 import { useMemory } from '@/hooks/useMemory';
+import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 
 vi.mock('react-i18next', () => {
   const labels: Record<string, string> = {
@@ -18,9 +19,16 @@ vi.mock('react-i18next', () => {
     'memory.recall.searchPlaceholder': '想找一段对话…',
     'memory.recall.emptyStateIntro': 'magi 对你的了解还很有限',
     'memory.recall.manualEntry': '手动添加一条记忆',
+    'memory.recall.rawLayersToggle': '按 14 层原始结构查看',
     'memory.recall.advancedToggle': '调试细节',
     'memory.recall.noResults': '没找到合适的记忆',
     'memory.recall.searching': '正在找相关记忆',
+    'memory.recall.groups.memories': '回忆与经历',
+    'memory.recall.groups.aboutYou': '关于你的事实与关系',
+    'memory.recall.groups.records': '原始轨迹记录',
+    'memory.recall.sections.events': '原始记忆',
+    'memory.recall.sections.procedures': '做事方式',
+    'memory.recall.sections.workbench': '当前上下文',
   };
   return {
     useTranslation: () => ({
@@ -31,6 +39,9 @@ vi.mock('react-i18next', () => {
 });
 
 vi.mock('@/hooks/useMemory');
+vi.mock('@/hooks/useDeveloperMode', () => ({
+  useDeveloperMode: vi.fn(() => false),
+}));
 vi.mock('@/components/empty-state/EmptyStateAvailableSources', () => ({
   EmptyStateAvailableSources: () => <div data-testid="available-sources" />,
 }));
@@ -42,6 +53,7 @@ const renderPage = () => render(
 );
 
 beforeEach(() => {
+  vi.mocked(useDeveloperMode).mockReturnValue(false);
   vi.mocked(useMemory).mockReturnValue({
     loading: false,
     stats: { stored_records: 0, l1: { event_count: 0 }, l2: { relation_count: 0, assertion_count: 0 }, l3: { summary_count: 0 }, l4: { skill_count: 0 } },
@@ -201,10 +213,72 @@ describe('MemoryRecallPage', () => {
     expect(screen.getByText('正在找相关记忆')).toBeInTheDocument();
   });
 
-  it('hides diagnostics panel until disclosure is toggled', async () => {
+  it('groups results into 3 human-readable buckets and hides developer controls in standard mode', () => {
+    vi.mocked(useMemory).mockReturnValue({
+      loading: false,
+      stats: { stored_records: 4, l1: { event_count: 1 }, l2: { relation_count: 1, assertion_count: 0 }, l3: { summary_count: 1 }, l4: { skill_count: 1 } },
+      searchQuery: '京都',
+      setSearchQuery: vi.fn(),
+      searchResults: {
+        l1_events: [{ event_id: 'evt-1', content: '傍晚走过鸭川', source_type: 'manual' }],
+        l2_relationships: [{ id: 'rel-1', title: '京都行程偏好' }],
+        l2_entity_cards: [],
+        l3_reflections: [{ summary_id: 'sum-1', title: '京都秋行总结' }],
+        l4_procedures: [{ skill_id: 'proc-1', skill_name: '内部工具策略' }],
+        l0_workbench: [{ id: 'wb-1', title: '临时上下文片段' }],
+        trace: { total_ms: 42 },
+      },
+      searching: false,
+      handleSearch: vi.fn(),
+      refreshAll: vi.fn(),
+    } as unknown as ReturnType<typeof useMemory>);
+
+    renderPage();
+
+    expect(screen.getByTestId('memory-recall-group-memories')).toBeInTheDocument();
+    expect(screen.getByTestId('memory-recall-group-aboutYou')).toBeInTheDocument();
+    expect(screen.getByTestId('memory-recall-group-records')).toBeInTheDocument();
+    expect(screen.getByText('京都秋行总结')).toBeInTheDocument();
+    expect(screen.getByText('京都行程偏好')).toBeInTheDocument();
+    expect(screen.getByText('傍晚走过鸭川')).toBeInTheDocument();
+    expect(screen.queryByText('内部工具策略')).not.toBeInTheDocument();
+    expect(screen.queryByText('临时上下文片段')).not.toBeInTheDocument();
+    expect(screen.queryByText('调试细节')).not.toBeInTheDocument();
+    expect(screen.queryByText('按 14 层原始结构查看')).not.toBeInTheDocument();
+  });
+
+  it('reveals 14-layer view and diagnostics toggles in developer mode', async () => {
+    vi.mocked(useDeveloperMode).mockReturnValue(true);
+    vi.mocked(useMemory).mockReturnValue({
+      loading: false,
+      stats: { stored_records: 2, l1: { event_count: 1 }, l2: { relation_count: 0, assertion_count: 0 }, l3: { summary_count: 0 }, l4: { skill_count: 1 } },
+      searchQuery: '京都',
+      setSearchQuery: vi.fn(),
+      searchResults: {
+        l1_events: [{ event_id: 'evt-1', content: '傍晚走过鸭川', source_type: 'manual' }],
+        l2_relationships: [],
+        l2_entity_cards: [],
+        l3_reflections: [],
+        l4_procedures: [{ skill_id: 'proc-1', skill_name: '内部工具策略' }],
+        l0_workbench: [{ id: 'wb-1', title: '临时上下文片段' }],
+        trace: { total_ms: 42 },
+      },
+      searching: false,
+      handleSearch: vi.fn(),
+      refreshAll: vi.fn(),
+    } as unknown as ReturnType<typeof useMemory>);
+
     const user = userEvent.setup();
     renderPage();
+
     expect(screen.queryByTestId('memory-recall-diagnostics')).not.toBeInTheDocument();
+    expect(screen.queryByText('内部工具策略')).not.toBeInTheDocument();
+
+    await user.click(screen.getByText('按 14 层原始结构查看'));
+    expect(screen.getByTestId('memory-recall-group-l1_events')).toBeInTheDocument();
+    expect(screen.getByText('内部工具策略')).toBeInTheDocument();
+    expect(screen.getByText('临时上下文片段')).toBeInTheDocument();
+
     await user.click(screen.getByText('调试细节'));
     expect(screen.getByTestId('memory-recall-diagnostics')).toBeInTheDocument();
   });

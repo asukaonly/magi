@@ -3561,6 +3561,7 @@
       "overview": "Overview",
       "sources": "Sources",
       "pending": "Pending",
+      "memories": "Memories & Episodes",
       "stories": "Summaries",
       "episodes": "Experiences",
       "knowledge": "Knowledge",
@@ -3575,6 +3576,10 @@
         "skills": "Procedural skills (L4)",
         "stats": "Storage stats"
       }
+    },
+    "memoriesTabs": {
+      "stories": "Summaries",
+      "episodes": "Experiences"
     },
     "overview": {
       "title": "Overview",
@@ -4268,6 +4273,10 @@
     "portrait": {
       "title": "About you",
       "subtitle": "How Magi sees you.",
+      "tabs": {
+        "about": "About you",
+        "pending": "Pending review"
+      },
       "loading": "Loading what Magi knows about you…",
       "loadFailed": {
         "title": "Could not load what Magi knows about you",
@@ -4384,6 +4393,7 @@
       "title": "Search memories",
       "subtitle": "Dig up the past in natural language.",
       "searchPlaceholder": "Find a conversation, a name, something you did...",
+      "rawLayersToggle": "View 14 raw memory layers",
       "advancedToggle": "Debug details",
       "searching": "Searching related memories...",
       "noResults": "No matching memories found. Try a more specific term.",
@@ -4391,6 +4401,11 @@
       "resultFallback": "Result {{index}}",
       "episodeFallback": "Memory segment with {{count}} events",
       "observationFallback": "Memory from {{count}} observations",
+      "groups": {
+        "memories": "Memories & summaries",
+        "aboutYou": "Facts & relationships",
+        "records": "Activity records"
+      },
       "sections": {
         "structured": "Complete results",
         "experiences": "Experiences",

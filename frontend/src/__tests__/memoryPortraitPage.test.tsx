@@ -12,6 +12,8 @@ vi.mock('react-i18next', async () => {
   const labels: Record<string, string> = {
     'memory.portrait.title': '画像',
     'memory.portrait.subtitle': 'Magi 眼中的你',
+    'memory.portrait.tabs.about': '关于你',
+    'memory.portrait.tabs.pending': '待确认',
     'memory.portrait.loading': '正在读取关于你的内容…',
     'memory.portrait.loadFailed.title': '暂时没能读取关于你的内容',
     'memory.portrait.loadFailed.body': '已有内容没有丢失，请稍后再试。',
@@ -104,6 +106,12 @@ vi.mock('@/api/modules/profile', () => ({
 
 vi.mock('@/api/modules/manualEntries', () => ({
   manualEntriesApi: { create: vi.fn() },
+}));
+
+vi.mock('@/pages/memory-pages/MemoryPendingPage', () => ({
+  MemoryPendingPage: ({ embedded }: { embedded?: boolean }) => (
+    <div data-testid="memory-pending-embedded-stub" data-embedded={String(Boolean(embedded))} />
+  ),
 }));
 
 const buildProfile = () => ({
@@ -583,6 +591,42 @@ describe('MemoryPortraitPage', () => {
     await waitFor(() => expect(manualEntriesApi.create).toHaveBeenCalledTimes(2));
     const [first, second] = vi.mocked(manualEntriesApi.create).mock.calls;
     expect(second[0].entry_id).toBe(first[0].entry_id);
+  });
+
+  it('switches to the embedded pending review tab via tab click or query param', async () => {
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue({
+      generated_at: 0,
+      self_view: emptySelfView(),
+      is_cold_start: true,
+      cold_start_line: null,
+      cold_start_reason: 'no_understanding',
+      is_stale: false,
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/memory/portrait']}>
+        <MemoryPortraitPage />
+      </MemoryRouter>,
+    );
+
+    const aboutTab = await screen.findByRole('tab', { name: '关于你' });
+    const pendingTab = screen.getByRole('tab', { name: '待确认' });
+    expect(aboutTab).toHaveAttribute('aria-selected', 'true');
+    expect(pendingTab).toHaveAttribute('aria-selected', 'false');
+    expect(screen.queryByTestId('memory-pending-embedded-stub')).not.toBeInTheDocument();
+
+    fireEvent.click(pendingTab);
+    expect(pendingTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('memory-pending-embedded-stub')).toHaveAttribute('data-embedded', 'true');
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/memory/portrait?tab=pending']}>
+        <MemoryPortraitPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('memory-pending-embedded-stub')).toHaveAttribute('data-embedded', 'true');
+    expect(screen.getByRole('tab', { name: '待确认' })).toHaveAttribute('aria-selected', 'true');
   });
 
 });

@@ -28,9 +28,6 @@ const MemorySourcesPage = React.lazy(() =>
 const MemorySourceDetailPage = React.lazy(() =>
   import('../pages/memory-pages').then((m) => ({ default: m.MemorySourceDetailPage }))
 );
-const MemoryPendingPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryPendingPage }))
-);
 const MemoryStoryPage = React.lazy(() =>
   import('../pages/memory-pages').then((m) => ({ default: m.MemoryStoryPage }))
 );
@@ -275,14 +272,7 @@ const router = createBrowserRouter([
               </React.Suspense>
             ),
           },
-          {
-            path: 'pending',
-            element: (
-              <React.Suspense fallback={<LoadingFallback />}>
-                <MemoryPendingPage />
-              </React.Suspense>
-            ),
-          },
+          { path: 'pending', element: <Navigate to="/memory/portrait?tab=pending" replace /> },
           { path: 'workbench', element: <Navigate to="/memory/recall" replace /> },
           { path: 'reflection', element: <Navigate to="/memory/stories" replace /> },
           {

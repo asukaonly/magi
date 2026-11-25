@@ -3560,6 +3560,7 @@
       "overview": "总览",
       "sources": "来源",
       "pending": "待确认",
+      "memories": "回忆与经历",
       "stories": "总结",
       "episodes": "经历",
       "knowledge": "知识图谱",
@@ -3574,6 +3575,10 @@
         "skills": "工具技能 (L4)",
         "stats": "存储统计"
       }
+    },
+    "memoriesTabs": {
+      "stories": "阶段总结",
+      "episodes": "人生经历"
     },
     "overview": {
       "title": "总览",
@@ -4266,6 +4271,10 @@
     "portrait": {
       "title": "关于你",
       "subtitle": "Magi 眼中的你。",
+      "tabs": {
+        "about": "关于你",
+        "pending": "待确认"
+      },
       "loading": "正在读取关于你的内容…",
       "loadFailed": {
         "title": "暂时没能读取关于你的内容",
@@ -4382,6 +4391,7 @@
       "title": "找记忆",
       "subtitle": "用自然语言把过去翻出来。",
       "searchPlaceholder": "想找一段对话、一个名字、一件做过的事…",
+      "rawLayersToggle": "按 14 层原始结构查看",
       "advancedToggle": "调试细节",
       "searching": "正在找相关记忆…",
       "noResults": "没找到合适的记忆，可以换一个更具体的词。",
@@ -4389,6 +4399,11 @@
       "resultFallback": "结果 {{index}}",
       "episodeFallback": "包含 {{count}} 条记忆的片段",
       "observationFallback": "来自 {{count}} 次观察的记忆",
+      "groups": {
+        "memories": "回忆与经历",
+        "aboutYou": "关于你的事实与关系",
+        "records": "原始轨迹记录"
+      },
       "sections": {
         "structured": "完整结果",
         "experiences": "体验",

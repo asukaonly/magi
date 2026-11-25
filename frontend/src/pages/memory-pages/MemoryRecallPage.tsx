@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useMemory } from '@/hooks/useMemory';
+import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { getAssertionDisplayText, getAssertionStatusLabel } from '@/utils/memory-assertion-copy';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import type { MemorySearchResultPayload } from '@/api/modules/memory';
@@ -21,24 +22,26 @@ import MemoryPageFrame, {
 
 type MemorySearchItem = Record<string, unknown>;
 
+type RecallResultField = keyof Pick<
+  MemorySearchResultPayload,
+  | 'l0_workbench'
+  | 'l1_events'
+  | 'l1_evidence_bundles'
+  | 'l1_timeline_summary'
+  | 'l2_entity_cards'
+  | 'l2_relationships'
+  | 'l2_assertions'
+  | 'l2_episodes'
+  | 'l2_experiences'
+  | 'l2_state_facts'
+  | 'l2_state_history'
+  | 'l3_reflections'
+  | 'l4_procedures'
+  | 'structured_results'
+>;
+
 const SEARCH_RESULT_SECTIONS: Array<{
-  field: keyof Pick<
-    MemorySearchResultPayload,
-    | 'l0_workbench'
-    | 'l1_events'
-    | 'l1_evidence_bundles'
-    | 'l1_timeline_summary'
-    | 'l2_entity_cards'
-    | 'l2_relationships'
-    | 'l2_assertions'
-    | 'l2_episodes'
-    | 'l2_experiences'
-    | 'l2_state_facts'
-    | 'l2_state_history'
-    | 'l3_reflections'
-    | 'l4_procedures'
-    | 'structured_results'
-  >;
+  field: RecallResultField;
   titleKey: string;
 }> = [
   { field: 'structured_results', titleKey: 'structured' },
@@ -55,6 +58,31 @@ const SEARCH_RESULT_SECTIONS: Array<{
   { field: 'l3_reflections', titleKey: 'summaries' },
   { field: 'l4_procedures', titleKey: 'procedures' },
   { field: 'l0_workbench', titleKey: 'workbench' },
+];
+
+const STANDARD_RESULT_GROUPS: Array<{
+  id: 'memories' | 'aboutYou' | 'records';
+  fields: RecallResultField[];
+}> = [
+  {
+    id: 'memories',
+    fields: ['l2_experiences', 'l2_episodes', 'l3_reflections'],
+  },
+  {
+    id: 'aboutYou',
+    fields: [
+      'structured_results',
+      'l2_state_facts',
+      'l2_state_history',
+      'l2_relationships',
+      'l2_assertions',
+      'l2_entity_cards',
+    ],
+  },
+  {
+    id: 'records',
+    fields: ['l1_events', 'l1_evidence_bundles', 'l1_timeline_summary'],
+  },
 ];
 
 const TITLE_FIELDS = [
@@ -104,6 +132,8 @@ const META_FIELDS = ['status', 'source_domain', 'source_type', 'source', 'memory
 
 export const MemoryRecallPage = () => {
   const { t } = useTranslation('app');
+  const developerMode = useDeveloperMode();
+  const [showRawLayers, setShowRawLayers] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
@@ -111,17 +141,37 @@ export const MemoryRecallPage = () => {
     loading, stats, searchQuery, setSearchQuery, searchResults, searching, searchError, handleSearch,
   } = useMemory({ initialLoadScope: 'overview' });
 
-  const resultSections = SEARCH_RESULT_SECTIONS.map((section) => ({
-    ...section,
-    items: getSearchItems(searchResults[section.field]),
-  })).filter((section) => section.items.length > 0);
+  const isDeveloper = developerMode === true;
+  const effectiveRawLayers = isDeveloper && showRawLayers;
+  const effectiveDiagnostics = isDeveloper && showDiagnostics;
+
+  const displaySections: Array<{
+    key: string;
+    label: string;
+    entries: Array<{ field: RecallResultField; item: MemorySearchItem }>;
+  }> = effectiveRawLayers
+    ? SEARCH_RESULT_SECTIONS.map((section) => ({
+      key: section.field,
+      label: t(`memory.recall.sections.${section.titleKey}`),
+      entries: getSearchItems(searchResults[section.field]).map((item) => ({
+        field: section.field,
+        item,
+      })),
+    })).filter((section) => section.entries.length > 0)
+    : STANDARD_RESULT_GROUPS.map((group) => ({
+      key: group.id,
+      label: t(`memory.recall.groups.${group.id}`),
+      entries: group.fields.flatMap((field) => (
+        getSearchItems(searchResults[field]).map((item) => ({ field, item }))
+      )),
+    })).filter((group) => group.entries.length > 0);
 
   const runSearch = () => {
     setHasSearched(true);
     void handleSearch();
   };
 
-  const noResults = resultSections.length === 0;
+  const noResults = displaySections.length === 0;
   const hasLoadedMemoryTotal = typeof stats.stored_records === 'number';
   const memoryTotal = stats.stored_records ?? 0;
   const showColdStartGuide = !loading && hasLoadedMemoryTotal && memoryTotal === 0 && !hasSearched && noResults;
@@ -191,29 +241,29 @@ export const MemoryRecallPage = () => {
           </div>
         ) : null}
 
-        {resultSections.length > 0 ? (
+        {displaySections.length > 0 ? (
           <div data-testid="memory-recall-results" className="space-y-5">
-            {resultSections.map((section) => (
-              <section key={section.field} className="space-y-2">
+            {displaySections.map((section) => (
+              <section key={section.key} data-testid={`memory-recall-group-${section.key}`} className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-sm font-semibold text-[hsl(var(--memory-title))]">
-                    {t(`memory.recall.sections.${section.titleKey}`)}
+                    {section.label}
                   </h2>
                   <span className="text-xs text-[hsl(var(--memory-muted))]">
-                    {t('memory.recall.resultCount', { count: section.items.length })}
+                    {t('memory.recall.resultCount', { count: section.entries.length })}
                   </span>
                 </div>
                 <div className="grid gap-2">
-                  {section.items.map((item, index) => {
-                    const assertion = section.field === 'l2_assertions' || typeof item.assertion_id === 'string';
+                  {section.entries.map(({ field, item }, index) => {
+                    const assertion = field === 'l2_assertions' || typeof item.assertion_id === 'string';
                     const title = assertion
                       ? getAssertionDisplayText(item)
-                      : getSearchItemTitle(item, getResultFallback(section.field, item, index, t));
+                      : getSearchItemTitle(item, getResultFallback(field, item, index, t));
                     const body = assertion ? null : getSearchItemBody(item, title);
                     const meta = getSearchItemMeta(item, t);
                     return (
                       <article
-                        key={`${section.field}-${getSearchItemKey(item, index)}`}
+                        key={`${field}-${getSearchItemKey(item, index)}`}
                         className="rounded-lg border border-[hsl(var(--memory-border)/0.46)] bg-[hsl(var(--memory-panel-elevated)/0.62)] px-4 py-3"
                       >
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -250,16 +300,31 @@ export const MemoryRecallPage = () => {
           </div>
         ) : null}
 
-        <button
-          type="button"
-          className="text-xs text-[hsl(var(--memory-muted))] underline-offset-2 hover:underline"
-          onClick={() => setShowDiagnostics((v) => !v)}
-        >
-          {t('memory.recall.advancedToggle')}
-        </button>
-        {showDiagnostics ? (
-          <div data-testid="memory-recall-diagnostics" className="rounded-xl border border-[hsl(var(--memory-border)/0.46)] bg-[hsl(var(--memory-panel-subtle)/0.36)] px-4 py-3 text-xs text-[hsl(var(--memory-muted))]">
-            <pre>{JSON.stringify(searchResults.trace ?? {}, null, 2)}</pre>
+        {isDeveloper ? (
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                aria-pressed={showRawLayers}
+                className="text-xs text-[hsl(var(--memory-muted))] underline-offset-2 hover:underline"
+                onClick={() => setShowRawLayers((v) => !v)}
+              >
+                {t('memory.recall.rawLayersToggle')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={showDiagnostics}
+                className="text-xs text-[hsl(var(--memory-muted))] underline-offset-2 hover:underline"
+                onClick={() => setShowDiagnostics((v) => !v)}
+              >
+                {t('memory.recall.advancedToggle')}
+              </button>
+            </div>
+            {effectiveDiagnostics ? (
+              <div data-testid="memory-recall-diagnostics" className="rounded-xl border border-[hsl(var(--memory-border)/0.46)] bg-[hsl(var(--memory-panel-subtle)/0.36)] px-4 py-3 text-xs text-[hsl(var(--memory-muted))]">
+                <pre>{JSON.stringify(searchResults.trace ?? {}, null, 2)}</pre>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </section>

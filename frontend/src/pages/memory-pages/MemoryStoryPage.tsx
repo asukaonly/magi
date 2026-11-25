@@ -12,6 +12,7 @@ import {
 } from '@/api/modules/memoryStories';
 import StoryCard from '@/components/memory/story/StoryCard';
 import StoryDetailRail from '@/components/memory/story/StoryDetailRail';
+import { MemoriesModeTabs } from './MemoriesModeTabs';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { cn } from '@/lib/utils';
@@ -206,6 +207,7 @@ export const MemoryStoryPage = () => {
       className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
       contentClassName="pb-6"
     >
+      <MemoriesModeTabs active="stories" />
       <section data-testid="memory-stories-feed" className="space-y-6">
         {loading ? (
           <div className={`${MEMORY_EMPTY_PANEL_CLASS} flex items-center gap-2`}>

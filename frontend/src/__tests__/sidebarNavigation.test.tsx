@@ -1057,21 +1057,22 @@ describe('sidebar navigation', () => {
     const sidebarRoot = document.querySelector('aside');
     expect(sidebarRoot).toHaveClass('w-[248px]');
 
-    await user.click(screen.getByRole('button', { name: 'memory.nav.episodes' }));
+    await user.click(screen.getByRole('button', { name: 'memory.nav.memories' }));
 
     expect(screen.getByTestId('sidebar-memory-panel')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.overview' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.pending' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.stories' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.episodes' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.portrait' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'memory.nav.memories' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.recall' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.governance' })).toBeInTheDocument();
-    expect(screen.getByTestId('sidebar-memory-icon-episodes')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.episodes' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('location')).toHaveTextContent('/memory/episodes');
+    expect(screen.getByTestId('sidebar-memory-icon-memories')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'memory.nav.memories' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('location')).toHaveTextContent('/memory/stories');
     expect(useChatShellStore.getState().activePanel).toBe('memory');
 
     await user.click(screen.getByRole('button', { name: 'memory.nav.sources' }));
@@ -1080,7 +1081,7 @@ describe('sidebar navigation', () => {
     expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('hides operator tools in quick mode and updates after a mode change', async () => {
+  it('hides developer tools in standard mode for memory and tasks and updates after a mode change', async () => {
     const user = userEvent.setup();
     vi.mocked(configApi.get).mockResolvedValue({
       data: {
@@ -1102,23 +1103,39 @@ describe('sidebar navigation', () => {
     expect(configApi.get).toHaveBeenCalled();
     expect(screen.getByTestId('sidebar-memory-panel')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.overview' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.pending' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.stories' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.episodes' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.portrait' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'memory.nav.memories' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'memory.nav.recall' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'shell.tasks.label' }));
+    expect(screen.getByTestId('sidebar-tasks-panel')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'shell.tasks.personal' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'shell.tasks.watches' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'shell.tasks.background' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'shell.tasks.schedules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'shell.tasks.activity' })).not.toBeInTheDocument();
+
     vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { developer_mode: true } } } as any);
     act(() => { dispatchAppEvent.settingsSaved(); });
+    expect(await screen.findByRole('button', { name: 'shell.tasks.background' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'shell.tasks.schedules' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'shell.tasks.activity' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'shell.memory' }));
     expect(await screen.findByRole('button', { name: 'memory.nav.governance' })).toBeInTheDocument();
+
     vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { developer_mode: false } } } as any);
     act(() => { dispatchAppEvent.settingsSaved(); });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument());
   });
 
-  it('shows a pending memory badge when profile conflicts need review', async () => {
+  it('shows a pending memory badge on portrait when profile conflicts need review', async () => {
     const user = userEvent.setup();
     useNotificationStore.setState({
       items: [
@@ -1150,8 +1167,8 @@ describe('sidebar navigation', () => {
 
     await user.click(await screen.findByRole('button', { name: 'shell.memory' }));
 
-    const pendingButton = screen.getByRole('button', { name: 'memory.nav.pending' });
-    expect(within(pendingButton).getByText('1')).toBeInTheDocument();
+    const portraitButton = screen.getByRole('button', { name: 'memory.nav.portrait' });
+    expect(within(portraitButton).getByText('1')).toBeInTheDocument();
   });
 
   it('renders unread badges for inactive chat sessions', async () => {

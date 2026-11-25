@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { MemoriesModeTabs } from './MemoriesModeTabs';
 import MemoryPageFrame, { MEMORY_INFO_PANEL_CLASS } from './MemoryPageFrame';
 import { ExperienceTimeline } from './episodes/ExperienceTimeline';
 import { PendingExperienceShelf } from './episodes/PendingExperienceShelf';
@@ -165,6 +166,7 @@ export const MemoryEpisodesPage = () => {
       className="max-w-[1180px] gap-5 px-4 py-5"
       contentClassName="pb-8"
     >
+      <MemoriesModeTabs active="episodes" />
       <MemoryConsolidationStatus onCompleted={refresh} />
       {loading ? (
         <div className={MEMORY_INFO_PANEL_CLASS}>{t('common.loading')}</div>
