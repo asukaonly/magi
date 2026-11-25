@@ -19,7 +19,8 @@ async def test_memory_coordinator_uses_injected_owners(tmp_path):
     assert memory.vector_indexes is indexes
     assert memory.asset_references is assets
     assert memory.daily_mood is mood
-    result = await memory.archives.search(query="retained", event_ids=("event",))
+    visible_to_caller = Mock(return_value=True)
+    result = await memory.archives.search(query="retained", event_ids=("event",), accept_l1=visible_to_caller)
     assert result == {"test": "archive-result"}
     archives.search.assert_awaited_once_with(
         query="retained",
@@ -30,5 +31,6 @@ async def test_memory_coordinator_uses_injected_owners(tmp_path):
         end_time=None,
         layer=None,
         source_filters=None,
+        accept_l1=visible_to_caller,
     )
     assert not list(tmp_path.rglob("*.db"))
