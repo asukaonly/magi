@@ -1548,6 +1548,7 @@
       "memoryKnowledge": "知识记忆",
       "memoryReflection": "摘要反思记忆",
       "memorySkills": "工具技能记忆",
+      "privacy": "隐私与安全",
       "timeline": "数据来源",
       "plugins": "插件",
       "pluginsInstalled": "已安装",
@@ -1654,6 +1655,75 @@
       "ipLocationDesc": "定期从服务主机请求 ipapi.co 获取城市级位置，用于时间轴背景信息。使用代理或远程部署时，结果可能反映网络出口或服务器位置而非你当前设备位置。",
       "manualEntryWeatherLabel": "为手动记录自动补充天气",
       "manualEntryWeatherDesc": "新建或修改手动时间轴记录时，基于已有坐标向 Open-Meteo 查询对应时段的天气标签。"
+    },
+    "privacy": {
+      "securityStatus": {
+        "title": "凭据与密钥保护",
+        "description": "API Key、代理密码和外部渠道密钥均通过系统安全存储托管，配置文件中仅保留不透明引用。",
+        "loading": "正在检测密钥存储状态…",
+        "loadFailed": "无法获取密钥存储状态",
+        "refresh": "刷新状态",
+        "badgeSecure": "系统级安全存储",
+        "badgeFallback": "本地文件回退",
+        "backends": {
+          "macos_keychain": "macOS 钥匙串",
+          "windows_credential_manager": "Windows 凭据管理器",
+          "linux_secret_service": "Linux Secret Service",
+          "protected_file_fallback": "受保护本地文件（降级）",
+          "memory": "内存密钥存储"
+        }
+      },
+      "filter": {
+        "title": "敏感数据拦截与云端脱敏",
+        "description": "在数据进入记忆库与发往云端大模型之前自动拦截敏感域名、本地路径和密钥凭据。",
+        "enabledLabel": "启用隐私过滤引擎",
+        "enabledDesc": "采集浏览器历史、终端命令、文件与外部数据源时按下方规则自动拦截敏感内容。",
+        "defaultActionLabel": "命中敏感规则后的处理方式",
+        "defaultActionDesc": "决定命中域名或路径黑名单的记录是仅留本地查询，还是直接丢弃不采集。",
+        "actions": {
+          "local_only": "仅保存在本地（不发云端）",
+          "drop": "直接丢弃（不采集）"
+        },
+        "redactCloudLabel": "发往云端模型前自动脱敏",
+        "redactCloudDesc": "在发送上下文至云端 LLM 前自动替换 API Key、Bearer Token、银行卡号及身份证号等敏感信息。",
+        "domainsTitle": "敏感域名与 URL 规则",
+        "domainsDesc": "支持通配符（如 *.bank、*/login*），命中后按上方策略处理。",
+        "domainsPlaceholder": "输入域名或 URL 规则，例如 *.internal.corp",
+        "pathsTitle": "敏感本地路径规则",
+        "pathsDesc": "支持通配符（如 */.ssh/*、*.env），防止私密文件与凭据进入云端上下文。",
+        "pathsPlaceholder": "输入文件路径规则，例如 */secrets/*",
+        "addPattern": "添加",
+        "restoreDefaults": "恢复默认规则",
+        "emptyPatterns": "当前未配置规则。",
+        "removePattern": "移除规则"
+      },
+      "tester": {
+        "title": "规则试跑器",
+        "description": "使用当前草稿规则即时验证任意网址、路径或文本会被如何拦截与脱敏。",
+        "urlLabel": "测试网址",
+        "urlPlaceholder": "网址（可选），例如 https://login.icbc.com.cn",
+        "pathLabel": "测试路径",
+        "pathPlaceholder": "路径（可选），例如 ~/.ssh/id_ed25519",
+        "textLabel": "测试文本",
+        "textPlaceholder": "示例内容（可选），例如使用 sk-live-1234567890abcdef",
+        "run": "测试匹配",
+        "running": "测试中…",
+        "failed": "规则试跑失败",
+        "matchedRule": "命中规则：{{rule}}",
+        "redactedPreview": "云端脱敏预览",
+        "actions": {
+          "allow": "正常放行",
+          "local_only": "仅本地保存",
+          "drop": "直接丢弃"
+        }
+      },
+      "contextSentHint": "透明审查：每次调用云端模型实际发送的记忆上下文，均可在聊天气泡的「发送给模型的上下文」抽屉中逐条查看。",
+      "dataControl": {
+        "title": "诊断日志与数据掌控",
+        "description": "控制诊断日志留存深度，或快速按数据源遗忘与备份个人数据。",
+        "forgetBySource": "前往记忆来源（按来源遗忘）",
+        "backupAndClear": "前往数据与备份"
+      }
     },
     "defaultChatWorkspaceDesc": "设置桌面端新对话默认使用的工作目录。进入具体会话后，仍然可以单独改成别的目录。",
     "control": {

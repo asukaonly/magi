@@ -431,6 +431,38 @@ export interface PrivacyFilterConfig {
   redact_cloud_egress: boolean;
 }
 
+export interface SecretStorageStatus {
+  backend: string;
+  secure: boolean;
+  detail: string;
+}
+
+export interface SecurityStatusData {
+  secret_storage: SecretStorageStatus;
+  privacy_filter_enabled: boolean;
+  default_action: 'local_only' | 'drop';
+  redact_cloud_egress: boolean;
+  blocked_domain_count: number;
+  blocked_path_count: number;
+  default_blocked_domain_patterns: string[];
+  default_blocked_path_patterns: string[];
+}
+
+export interface PrivacyFilterTestRequest {
+  sample_text?: string;
+  url?: string;
+  path?: string;
+  privacy_filter?: PrivacyFilterConfig;
+}
+
+export interface PrivacyFilterTestResult {
+  action: 'allow' | 'local_only' | 'drop';
+  matched_rule: string | null;
+  reason: string | null;
+  redacted_text: string;
+  was_redacted: boolean;
+}
+
 export interface MemoryConfig {
   db_path?: string;
   retention_days: number;
@@ -806,6 +838,10 @@ export const configApi = {
       '/config/channels/telegram/test',
       payload,
     ),
+  getSecurityStatus: async (): Promise<SecurityStatusData> =>
+    unwrapConfigResponse(await api.get<SecurityStatusData>('/config/security-status')),
+  testPrivacyFilter: async (payload: PrivacyFilterTestRequest): Promise<PrivacyFilterTestResult> =>
+    unwrapConfigResponse(await api.post<PrivacyFilterTestResult>('/config/privacy-filter/test', payload)),
 };
 
 export default configApi;

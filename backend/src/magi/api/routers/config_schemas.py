@@ -421,3 +421,51 @@ class TestTelegramConnectionResponse(BaseModel):
     message: str
     bot_username: str = ""
     bot_id: int = 0
+
+
+class SecretStorageStatusModel(BaseModel):
+    backend: str
+    secure: bool
+    detail: str
+
+
+class SecurityStatusDataModel(BaseModel):
+    secret_storage: SecretStorageStatusModel
+    privacy_filter_enabled: bool
+    default_action: Literal["local_only", "drop"]
+    redact_cloud_egress: bool
+    blocked_domain_count: int
+    blocked_path_count: int
+    default_blocked_domain_patterns: List[str] = Field(
+        default_factory=lambda: list(DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS)
+    )
+    default_blocked_path_patterns: List[str] = Field(
+        default_factory=lambda: list(DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS)
+    )
+
+
+class SecurityStatusResponse(BaseModel):
+    success: bool
+    message: str
+    data: SecurityStatusDataModel
+
+
+class PrivacyFilterTestRequest(BaseModel):
+    sample_text: str = Field(default="")
+    url: str = Field(default="")
+    path: str = Field(default="")
+    privacy_filter: Optional[PrivacyFilterConfigModel] = Field(default=None)
+
+
+class PrivacyFilterTestDataModel(BaseModel):
+    action: Literal["allow", "local_only", "drop"]
+    matched_rule: Optional[str] = None
+    reason: Optional[str] = None
+    redacted_text: str = ""
+    was_redacted: bool = False
+
+
+class PrivacyFilterTestResponse(BaseModel):
+    success: bool
+    message: str
+    data: PrivacyFilterTestDataModel

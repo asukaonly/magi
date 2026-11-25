@@ -1,9 +1,11 @@
 import { useCallback, useEffect } from 'react';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useChatShellStore } from '@/stores';
 import { registerDesktopOpenSettingsHandler } from '@/runtime/desktop';
 import SettingsCenterDialog from './SettingsCenterDialog';
 
 const ShellOverlays = () => {
+  const navigate = useAppNavigate();
   const activePanel = useChatShellStore((state) => state.activePanel);
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const clearSettingsNavigationIntent = useChatShellStore((state) => state.clearSettingsNavigationIntent);
@@ -16,6 +18,20 @@ const ShellOverlays = () => {
     setActivePanel('none');
     clearSettingsNavigationIntent();
   }, [clearSettingsNavigationIntent, setActivePanel]);
+
+  const handleNavigateToPath = useCallback((path: string) => {
+    clearSettingsNavigationIntent();
+    if (path.startsWith('/memory')) {
+      setActivePanel('memory');
+    } else if (path.startsWith('/tasks')) {
+      setActivePanel('tasks');
+    } else if (path === '/timeline') {
+      setActivePanel('timeline');
+    } else {
+      setActivePanel('none');
+    }
+    navigate(path);
+  }, [clearSettingsNavigationIntent, navigate, setActivePanel]);
 
   useEffect(() => {
     let dispose: (() => void | Promise<void>) | undefined;
@@ -45,6 +61,7 @@ const ShellOverlays = () => {
     <SettingsCenterDialog
       open={activePanel === 'settings'}
       onOpenChange={handleSettingsOpenChange}
+      onNavigateToPath={handleNavigateToPath}
     />
   );
 };

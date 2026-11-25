@@ -28,6 +28,7 @@ import { EmbeddingPreflightConfirmDialog } from '@/components/settings/Embedding
 import { SettingsNavigationSidebar } from '@/components/settings/SettingsNavigationSidebar';
 import { SettingsPersonalityRuntimeSection } from '@/components/settings/SettingsPersonalityRuntimeSection';
 import { SettingsPreferencesSection, type SettingsPreferencesSectionId } from '@/components/settings/SettingsPreferencesSection';
+import { SettingsPrivacySection } from '@/components/settings/SettingsPrivacySection';
 import { SettingsConnectionsSection } from '@/components/settings/SettingsConnectionsSection';
 import { SettingsToolsSection } from '@/components/settings/SettingsToolsSection';
 import { MCPServersSection } from '@/components/settings/MCPServersSection';
@@ -84,7 +85,7 @@ const PREFERENCE_SECTION_IDS = new Set<string>([
   'about',
 ]);
 
-export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({ onRequestClose }, ref) => {
+export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({ onRequestClose, onNavigateToPath }, ref) => {
   const { t, i18n } = useTranslation('app');
 
   const {
@@ -378,6 +379,21 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
             updateMemoryToggle={updateMemoryToggle}
             hasEmbeddingModel={hasEmbeddingModel}
             hasCrossEncoderModel={hasCrossEncoderModel}
+          />
+        );
+
+      case 'privacy':
+        return (
+          <SettingsPrivacySection
+            draftConfig={draftConfig}
+            patchDraftConfig={patchDraftConfig}
+            onNavigateToMemoryData={() => {
+              setGroupExpanded('memory', true);
+              handleNavItemClick('memoryData', false);
+            }}
+            onNavigateToMemorySources={onNavigateToPath ? () => {
+              onNavigateToPath('/memory/sources');
+            } : undefined}
           />
         );
 

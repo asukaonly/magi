@@ -1549,6 +1549,7 @@
       "memoryKnowledge": "Knowledge Memory",
       "memoryReflection": "Reflection Memory",
       "memorySkills": "Skill Memory",
+      "privacy": "Privacy & Security",
       "timeline": "Sources",
       "plugins": "Plugins",
       "pluginsInstalled": "Installed",
@@ -1655,6 +1656,75 @@
       "ipLocationDesc": "Periodically queries ipapi.co from the service host to estimate city-level location for Timeline context. May reflect your VPN or remote server exit rather than your physical device.",
       "manualEntryWeatherLabel": "Fetch weather for manual timeline notes",
       "manualEntryWeatherDesc": "Queries Open-Meteo using available coordinates to attach historical weather chips when you create or reschedule a manual timeline entry."
+    },
+    "privacy": {
+      "securityStatus": {
+        "title": "Credential & Secret Protection",
+        "description": "API keys, proxy passwords, and external channel credentials are stored in OS-backed secret storage with opaque references in config files.",
+        "loading": "Checking secret storage status…",
+        "loadFailed": "Could not load secret storage status",
+        "refresh": "Refresh",
+        "badgeSecure": "OS-backed storage",
+        "badgeFallback": "Protected file fallback",
+        "backends": {
+          "macos_keychain": "macOS Keychain",
+          "windows_credential_manager": "Windows Credential Manager",
+          "linux_secret_service": "Linux Secret Service",
+          "protected_file_fallback": "Protected Local File (Fallback)",
+          "memory": "In-Memory Secret Store"
+        }
+      },
+      "filter": {
+        "title": "Sensitive Data Filter & Cloud Redaction",
+        "description": "Intercept sensitive domains, local file paths, and credentials before storage or cloud LLM egress.",
+        "enabledLabel": "Enable privacy filter",
+        "enabledDesc": "Apply the domain, path, and secret rules below during source ingestion and cloud recall.",
+        "defaultActionLabel": "Action when a rule matches",
+        "defaultActionDesc": "Choose whether matching records remain searchable locally only or are dropped before ingestion.",
+        "actions": {
+          "local_only": "Local only (never sent to cloud)",
+          "drop": "Drop (do not ingest)"
+        },
+        "redactCloudLabel": "Redact secrets & PII before cloud egress",
+        "redactCloudDesc": "Deterministically mask API keys, bearer tokens, payment cards, and ID numbers before calling remote LLMs.",
+        "domainsTitle": "Blocked domain & URL patterns",
+        "domainsDesc": "Supports wildcards such as *.bank or */login*. Matches follow the action selected above.",
+        "domainsPlaceholder": "Add a domain or URL pattern, e.g. *.internal.corp",
+        "pathsTitle": "Blocked local path patterns",
+        "pathsDesc": "Supports wildcards such as */.ssh/* or *.env to keep private files out of cloud context.",
+        "pathsPlaceholder": "Add a path pattern, e.g. */secrets/*",
+        "addPattern": "Add",
+        "restoreDefaults": "Restore defaults",
+        "emptyPatterns": "No patterns configured.",
+        "removePattern": "Remove pattern"
+      },
+      "tester": {
+        "title": "Rule Dry-Run Tester",
+        "description": "Test any URL, path, or snippet against your current draft rules to verify interception and redaction.",
+        "urlLabel": "Sample URL",
+        "urlPlaceholder": "URL (optional), e.g. https://login.icbc.com.cn",
+        "pathLabel": "Sample path",
+        "pathPlaceholder": "Path (optional), e.g. ~/.ssh/id_ed25519",
+        "textLabel": "Sample text",
+        "textPlaceholder": "Text (optional), e.g. using sk-live-1234567890abcdef",
+        "run": "Test Rules",
+        "running": "Testing…",
+        "failed": "Rule test failed",
+        "matchedRule": "Matched rule: {{rule}}",
+        "redactedPreview": "Cloud egress redacted preview",
+        "actions": {
+          "allow": "Allowed",
+          "local_only": "Local Only",
+          "drop": "Dropped"
+        }
+      },
+      "contextSentHint": "Transparency: You can inspect the exact memory context sent to cloud models for every reply inside the Context Sent drawer on chat messages.",
+      "dataControl": {
+        "title": "Diagnostics & Data Control",
+        "description": "Control diagnostic log retention depth or jump straight to source-level forgetting and full backups.",
+        "forgetBySource": "Open Memory Sources (Forget by Source)",
+        "backupAndClear": "Open Data & Backup"
+      }
     },
     "defaultChatWorkspaceDesc": "Set the default working directory for new desktop conversations. You can still choose a different directory inside a specific conversation.",
     "control": {

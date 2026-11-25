@@ -1,0 +1,191 @@
+import { useState } from 'react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import {
+  configApi,
+  DEFAULT_SYSTEM_CONFIG,
+  type SystemConfig,
+} from '@/api/modules/config';
+import { SettingsPrivacySection } from '@/components/settings/SettingsPrivacySection';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, unknown>) =>
+      params && typeof params.rule === 'string' ? `${key}:${params.rule}` : key,
+  }),
+}));
+
+vi.mock('@/api/modules/config', async () => {
+  const actual = await vi.importActual<typeof import('@/api/modules/config')>('@/api/modules/config');
+  return {
+    ...actual,
+    configApi: {
+      ...actual.configApi,
+      getSecurityStatus: vi.fn(),
+      testPrivacyFilter: vi.fn(),
+    },
+  };
+});
+
+function PrivacySectionHarness({
+  initialConfig = structuredClone(DEFAULT_SYSTEM_CONFIG),
+  onNavigateToMemoryData,
+  onNavigateToMemorySources,
+}: {
+  initialConfig?: SystemConfig;
+  onNavigateToMemoryData?: () => void;
+  onNavigateToMemorySources?: () => void;
+}) {
+  const [draftConfig, setDraftConfig] = useState<SystemConfig>(initialConfig);
+  const patchDraftConfig = (updater: (draft: SystemConfig) => void) => {
+    setDraftConfig((previous) => {
+      const next = structuredClone(previous);
+      updater(next);
+      return next;
+    });
+  };
+  return (
+    <SettingsPrivacySection
+      draftConfig={draftConfig}
+      patchDraftConfig={patchDraftConfig}
+      onNavigateToMemoryData={onNavigateToMemoryData}
+      onNavigateToMemorySources={onNavigateToMemorySources}
+    />
+  );
+}
+
+describe('SettingsPrivacySection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(configApi.getSecurityStatus).mockResolvedValue({
+      secret_storage: {
+        backend: 'macos_keychain',
+        secure: true,
+        detail: 'macOS Keychain Services active',
+      },
+      privacy_filter_enabled: true,
+      default_action: 'local_only',
+      redact_cloud_egress: true,
+      blocked_domain_count: 2,
+      blocked_path_count: 2,
+      default_blocked_domain_patterns: ['*.bank', '*/login*'],
+      default_blocked_path_patterns: ['*.env', '*/.ssh/*'],
+    });
+    vi.mocked(configApi.testPrivacyFilter).mockResolvedValue({
+      action: 'local_only',
+      matched_rule: '*.bank',
+      reason: 'blocked_domain_pattern',
+      redacted_text: 'token [REDACTED]',
+      was_redacted: true,
+    });
+  });
+
+  it('displays credential storage status and allows editing, restoring, and testing privacy rules', async () => {
+    const user = userEvent.setup();
+    const initial = structuredClone(DEFAULT_SYSTEM_CONFIG);
+    initial.memory.privacy_filter = {
+      enabled: true,
+      default_action: 'local_only',
+      blocked_domain_patterns: ['custom.bank'],
+      blocked_path_patterns: ['*.secret'],
+      redact_cloud_egress: true,
+    };
+
+    render(<PrivacySectionHarness initialConfig={initial} />);
+
+    expect(
+      await screen.findByText('settings.privacy.securityStatus.backends.macos_keychain'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('settings.privacy.securityStatus.badgeSecure')).toBeInTheDocument();
+    expect(screen.getByText('custom.bank')).toBeInTheDocument();
+
+    const domainInput = screen.getByLabelText('settings.privacy.filter.domainsTitle');
+    await user.type(domainInput, '*.corp.internal{Enter}');
+    expect(screen.getByText('*.corp.internal')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'settings.privacy.filter.removePattern custom.bank' }),
+    );
+    expect(screen.queryByText('custom.bank')).not.toBeInTheDocument();
+
+    const restoreButtons = screen.getAllByRole('button', {
+      name: 'settings.privacy.filter.restoreDefaults',
+    });
+    await user.click(restoreButtons[0]);
+    expect(screen.getByText('*.bank')).toBeInTheDocument();
+    expect(screen.getByText('*/login*')).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText('settings.privacy.tester.urlLabel'),
+      'https://portal.my.bank/account',
+    );
+    await user.type(
+      screen.getByLabelText('settings.privacy.tester.textLabel'),
+      'token sk-live-1234567890abcdef',
+    );
+    await user.click(screen.getByRole('button', { name: 'settings.privacy.tester.run' }));
+
+    await waitFor(() =>
+      expect(configApi.testPrivacyFilter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://portal.my.bank/account',
+          sample_text: 'token sk-live-1234567890abcdef',
+          privacy_filter: expect.objectContaining({
+            blocked_domain_patterns: ['*.bank', '*/login*'],
+          }),
+        }),
+      ),
+    );
+
+    const resultBox = await screen.findByTestId('privacy-rule-tester-result');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.actions.local_only');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.matchedRule:*.bank');
+    expect(resultBox).toHaveTextContent('token [REDACTED]');
+  });
+
+  it('wires ambient lookup, diagnostic log toggles, and data-control navigation shortcuts', async () => {
+    const user = userEvent.setup();
+    const onMemoryData = vi.fn();
+    const onMemorySources = vi.fn();
+
+    render(
+      <PrivacySectionHarness
+        onNavigateToMemoryData={onMemoryData}
+        onNavigateToMemorySources={onMemorySources}
+      />,
+    );
+
+    await screen.findByTestId('privacy-secret-storage-card');
+
+    const ipToggle = screen.getByRole('switch', { name: 'settings.ambientLookups.ipLocationLabel' });
+    const weatherToggle = screen.getByRole('switch', {
+      name: 'settings.ambientLookups.manualEntryWeatherLabel',
+    });
+    const diagToggle = screen.getByRole('switch', {
+      name: 'settings.diagnostics.fullContentLoggingLabel',
+    });
+
+    expect(ipToggle).toHaveAttribute('aria-checked', 'false');
+    expect(weatherToggle).toHaveAttribute('aria-checked', 'false');
+    expect(diagToggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(ipToggle);
+    await user.click(weatherToggle);
+    await user.click(diagToggle);
+
+    expect(ipToggle).toHaveAttribute('aria-checked', 'true');
+    expect(weatherToggle).toHaveAttribute('aria-checked', 'true');
+    expect(diagToggle).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(
+      screen.getByRole('button', { name: 'settings.privacy.dataControl.forgetBySource' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'settings.privacy.dataControl.backupAndClear' }),
+    );
+    expect(onMemorySources).toHaveBeenCalledTimes(1);
+    expect(onMemoryData).toHaveBeenCalledTimes(1);
+  });
+});

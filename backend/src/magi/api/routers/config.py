@@ -15,6 +15,13 @@ from ...config.loader import config_write_guard, get_config, get_config_file_pat
 from magi.core.runtime_bindings import require_runtime_command_queue
 from ...events.contracts import RefreshLLMConfigCommand
 from ...core.logger import get_logger
+from ...core.secret_store import get_secret_store
+from ...config.memory_models import (
+    DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
+    DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
+    PrivacyFilterSettings,
+)
+from ...memory.privacy_filter import evaluate_source_privacy, redact_cloud_egress_text
 from ...config.embedding_coordination import (
     embedding_execution_signature,
     get_embedding_config_update_lock,
@@ -62,6 +69,12 @@ from .config_schemas import (
     OnboardingTemplateDataModel,
     OnboardingTemplateResponse,
     PersonalitySettingsModel,
+    PrivacyFilterTestDataModel,
+    PrivacyFilterTestRequest,
+    PrivacyFilterTestResponse,
+    SecretStorageStatusModel,
+    SecurityStatusDataModel,
+    SecurityStatusResponse,
     SystemConfigModel,
     TestTelegramConnectionRequest,
     TestTelegramConnectionResponse,
@@ -677,3 +690,81 @@ async def complete_onboarding(
     except Exception as exc:
         logger.exception("Failed to complete onboarding")
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@config_router.get("/security-status", response_model=SecurityStatusResponse)
+async def get_security_status():
+    """Return active OS secret-storage status and privacy filter summary."""
+    secret_status = get_secret_store().status()
+    privacy_cfg = _build_system_config().memory.privacy_filter
+    return SecurityStatusResponse(
+        success=True,
+        message="OK",
+        data=SecurityStatusDataModel(
+            secret_storage=SecretStorageStatusModel(
+                backend=secret_status.backend,
+                secure=secret_status.secure,
+                detail=secret_status.detail,
+            ),
+            privacy_filter_enabled=privacy_cfg.enabled,
+            default_action=privacy_cfg.default_action,
+            redact_cloud_egress=privacy_cfg.redact_cloud_egress,
+            blocked_domain_count=len(privacy_cfg.blocked_domain_patterns),
+            blocked_path_count=len(privacy_cfg.blocked_path_patterns),
+            default_blocked_domain_patterns=list(DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS),
+            default_blocked_path_patterns=list(DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS),
+        ),
+    )
+
+
+@config_router.post("/privacy-filter/test", response_model=PrivacyFilterTestResponse)
+async def test_privacy_filter(payload: PrivacyFilterTestRequest):
+    """Dry-run privacy filter rules and cloud egress redaction against a sample input."""
+    if payload.privacy_filter is not None:
+        settings = PrivacyFilterSettings(
+            enabled=payload.privacy_filter.enabled,
+            default_action=payload.privacy_filter.default_action,
+            blocked_domain_patterns=list(payload.privacy_filter.blocked_domain_patterns),
+            blocked_path_patterns=list(payload.privacy_filter.blocked_path_patterns),
+            redact_cloud_egress=payload.privacy_filter.redact_cloud_egress,
+        )
+    else:
+        active = _build_system_config().memory.privacy_filter
+        settings = PrivacyFilterSettings(
+            enabled=active.enabled,
+            default_action=active.default_action,
+            blocked_domain_patterns=list(active.blocked_domain_patterns),
+            blocked_path_patterns=list(active.blocked_path_patterns),
+            redact_cloud_egress=active.redact_cloud_egress,
+        )
+
+    metadata: Dict[str, Any] = {}
+    if payload.url.strip():
+        metadata["url"] = payload.url.strip()
+    if payload.path.strip():
+        metadata["path"] = payload.path.strip()
+
+    decision = evaluate_source_privacy(
+        source_name="privacy_test",
+        content=payload.sample_text,
+        metadata=metadata,
+        settings=settings,
+    )
+
+    sample_for_redaction = payload.sample_text or payload.url or payload.path
+    if settings.redact_cloud_egress and sample_for_redaction:
+        redacted_text, was_redacted = redact_cloud_egress_text(sample_for_redaction)
+    else:
+        redacted_text, was_redacted = sample_for_redaction, False
+
+    return PrivacyFilterTestResponse(
+        success=True,
+        message="OK",
+        data=PrivacyFilterTestDataModel(
+            action=decision.action,
+            matched_rule=decision.matched_rule,
+            reason=decision.reason,
+            redacted_text=redacted_text,
+            was_redacted=was_redacted,
+        ),
+    )

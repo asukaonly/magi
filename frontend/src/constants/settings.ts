@@ -17,6 +17,7 @@ import {
   Code2,
   Webhook,
   Mic,
+  ShieldCheck,
 } from 'lucide-react';
 
 import type { NavItem } from '@/types/settings';
@@ -63,6 +64,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'memorySkills' },
     ],
   },
+  { id: 'privacy', icon: ShieldCheck },
   { id: 'plugins', icon: PlugZap, children: [{ id: 'pluginsInstalled' }, { id: 'pluginsMarketplace' }] },
   { id: 'mcpServers', icon: Network },
   { id: 'timeline', icon: ScrollText },

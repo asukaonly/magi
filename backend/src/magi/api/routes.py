@@ -176,6 +176,8 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/": {"GET", "PUT"},
         "/template": {"GET"},
         "/preferences/language": {"PUT"},
+        "/security-status": {"GET"},
+        "/privacy-filter/test": {"POST"},
         "/test": {"POST"},
         "/embedding-preflight": {"POST"},
         "/channels/telegram/test": {"POST"},

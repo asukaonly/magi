@@ -296,29 +296,6 @@ export function SettingsPreferencesSection({
             />
           </div>
         </SettingsGroup>
-        <SettingsGroup
-          title={t('settings.ambientLookups.title')}
-          description={t('settings.ambientLookups.description')}
-        >
-          <div className="space-y-1.5">
-            <PreferenceToggleRow
-              label={t('settings.ambientLookups.ipLocationLabel')}
-              description={t('settings.ambientLookups.ipLocationDesc')}
-              checked={draftConfig.preferences.ambient_ip_location_enabled}
-              onCheckedChange={(checked) => patchDraftConfig((draft) => {
-                draft.preferences.ambient_ip_location_enabled = checked;
-              })}
-            />
-            <PreferenceToggleRow
-              label={t('settings.ambientLookups.manualEntryWeatherLabel')}
-              description={t('settings.ambientLookups.manualEntryWeatherDesc')}
-              checked={draftConfig.preferences.manual_entry_weather_enrichment_enabled}
-              onCheckedChange={(checked) => patchDraftConfig((draft) => {
-                draft.preferences.manual_entry_weather_enrichment_enabled = checked;
-              })}
-            />
-          </div>
-        </SettingsGroup>
       </> : null}
 
       {section === 'diagnostics' ? <><SettingsGroup

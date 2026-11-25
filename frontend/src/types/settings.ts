@@ -60,4 +60,5 @@ export interface SettingsPageHandle {
 
 export interface SettingsPageProps {
   onRequestClose?: () => void;
+  onNavigateToPath?: (path: string) => void;
 }

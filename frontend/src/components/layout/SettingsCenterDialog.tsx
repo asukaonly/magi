@@ -17,19 +17,36 @@ import type { SettingsPageHandle } from '@/types/settings';
 interface SettingsCenterDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onNavigateToPath?: (path: string) => void;
 }
 
-const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({ open, onOpenChange }) => {
+const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({
+  open,
+  onOpenChange,
+  onNavigateToPath,
+}) => {
   const { t } = useTranslation('app');
   const pageRef = useRef<SettingsPageHandle>(null);
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const pendingNavigatePathRef = useRef<string | null>(null);
 
   const requestClose = async () => {
     if (pageRef.current?.hasUnsavedChanges()) {
       setDiscardDialogOpen(true);
       return;
     }
+    pendingNavigatePathRef.current = null;
     onOpenChange(false);
+  };
+
+  const handleNavigateToPath = (path: string) => {
+    if (pageRef.current?.hasUnsavedChanges()) {
+      pendingNavigatePathRef.current = path;
+      setDiscardDialogOpen(true);
+      return;
+    }
+    onOpenChange(false);
+    onNavigateToPath?.(path);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -44,6 +61,11 @@ const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({ open, onOpe
     await pageRef.current?.discardChanges();
     setDiscardDialogOpen(false);
     onOpenChange(false);
+    const nextPath = pendingNavigatePathRef.current;
+    pendingNavigatePathRef.current = null;
+    if (nextPath) {
+      onNavigateToPath?.(nextPath);
+    }
   };
 
   const shouldIgnoreOutsideInteraction = (target: EventTarget | null): boolean =>
@@ -92,7 +114,11 @@ const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({ open, onOpe
                 </div>
               }
             >
-              <SettingsPage ref={pageRef} onRequestClose={() => void requestClose()} />
+              <SettingsPage
+                ref={pageRef}
+                onRequestClose={() => void requestClose()}
+                onNavigateToPath={onNavigateToPath ? handleNavigateToPath : undefined}
+              />
             </ErrorBoundary>
           </div>
         </DialogContent>
