@@ -14,6 +14,7 @@ from typing import Any
 from .entity_display import display_name_for
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+from .hybrid_retrieval.result_fusion import preserve_l1_rerank_window
 from .recall_rendering import is_echo_finding
 from .retrieval_projection_summary import split_relationship_statement
 
@@ -185,7 +186,14 @@ def build_findings(
     )
     _score_projected_findings(projected.candidates, payload=payload, request=request, mode=mode)
     candidates = projected.candidates if request.read_event_id else _drop_echo_findings(projected.candidates, request=request)
-    selected, quota_trace = _select_findings_by_layer_quota(candidates, mode=mode, limit=request.limit)
+    l1_backends = {
+        str(event["event_id"]): event["reranker_backend"]
+        for event in payload.l1_events
+        if isinstance(event, dict) and event.get("event_id") and event.get("reranker_backend")
+    }
+    selected, quota_trace = _select_findings_by_layer_quota(
+        candidates, mode=mode, limit=request.limit, l1_backends=l1_backends,
+    )
     payload.trace["projection_budget"] = {"candidates": len(candidates), "limit": request.limit, "selected": len(selected)}
     _attach_finding_topics(selected)
     _attach_conversation_evidence(selected, payload=payload, request=request, mode=mode)
@@ -282,14 +290,17 @@ def _select_findings_by_layer_quota(
     *,
     mode: str,
     limit: int,
+    l1_backends: dict[str, str],
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     quota = _resolve_layer_quota(mode)
     by_layer: dict[str, list[dict[str, Any]]] = {}
     for candidate in candidates:
         by_layer.setdefault(str(candidate.get("source_layer") or "L1"), []).append(candidate)
 
-    for items in by_layer.values():
+    for layer, items in by_layer.items():
         items.sort(key=lambda x: float(x.get("_score", 0.0)), reverse=True)
+        if layer == "L1" and l1_backends:
+            preserve_l1_rerank_window(items, lambda item: l1_backends.get(item.get("memory_ref", "")))
     quota_trace = {layer: 0 for layer in by_layer}
     for _ in range(max(0, min(limit, len(candidates)))):
         available = [layer for layer, items in by_layer.items() if quota_trace[layer] < len(items)]

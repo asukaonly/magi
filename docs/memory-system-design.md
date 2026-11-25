@@ -3145,6 +3145,10 @@ Candidate over-fetch and reranker work limits are independent of the requested
 answer limit. Projection uses the requested limit as the total finding budget;
 mode layer quotas are weights, not hard ceilings. Empty layers release their
 slots, and unused fusion token allocations can fund evidence in another layer.
+Within L1, token-budget selection and answer projection keep reranked hits
+ahead of candidates that only carry their original reciprocal-rank score.
+Session coverage can still reserve space for an event from another session.
+Archive and context supplements retain their own score-based positions.
 The tool-message character budget remains the final delivery cap. Projection
 trace records candidate/selected counts; the prompt reports delivery omissions.
 

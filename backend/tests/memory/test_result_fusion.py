@@ -4,12 +4,69 @@ from __future__ import annotations
 
 import pytest
 
-from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayload
+from magi.memory.hybrid_retrieval.heuristic_reranker import HeuristicRetrievalReranker
+from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayload, RetrievalQuery
 from magi.memory.hybrid_retrieval.result_fusion import (
     ResultFusion,
     estimate_tokens,
     truncate_to_budget,
 )
+from magi.memory.retrieval_projection import project_historical_recall
+
+
+@pytest.mark.asyncio
+async def test_l1_window_order_survives_token_and_answer_limits():
+    config = RetrievalConfig(l1_budget_ratio=1.0)
+    ids = [f"event-{index:02d}" for index in range(1, config.reranker_top_k + 2)]
+    raw = [
+        {
+            "event_id": key,
+            "content": f"Retained observation {key}",
+            "evidence_class": "external_observation",
+            "timestamp": 1_000_000_000,
+        }
+        for key in ids
+    ]
+    ranked = await HeuristicRetrievalReranker(config).rerank(
+        layer="L1",
+        results=raw,
+        query="换一种说法",
+        fused_scores={key: 1 / (config.rrf_k + index) for index, key in enumerate(ids, 1)},
+    )
+    head, tail = ranked[0], ranked[-1]
+    assert [item["event_id"] for item in ranked] == ids
+    assert tail["retrieval_score"] > head["retrieval_score"]
+    supplement = {
+        "event_id": "context", "content": "Additional source context",
+        "retrieval_score": (tail["retrieval_score"] + head["retrieval_score"]) / 2,
+    }
+    fusion = ResultFusion(config)
+    budget = estimate_tokens([head], config.char_per_token_ratio)
+    tight = fusion.apply(RetrievalPayload(l1_events=ranked), max_tokens=budget)
+    assert [event["event_id"] for event in tight.l1_events] == [ids[0]]
+    # Refill from multiple plans can encounter an earlier plan's tail first.
+    refill = ResultFusion(RetrievalConfig(l1_budget_ratio=0.0)).apply(
+        RetrievalPayload(l1_events=[tail, head]), max_tokens=budget,
+    )
+    assert [event["event_id"] for event in refill.l1_events] == [ids[0]]
+
+    payload = fusion.apply(RetrievalPayload(l1_events=[*ranked, supplement]), max_tokens=100_000)
+    expected = [ids[0], "context", *ids[1:]]
+    assert [event["event_id"] for event in payload.l1_events] == expected
+    recall = project_historical_recall(
+        payload=payload, request=RetrievalQuery(query="换一种说法", user_id="local_user", limit=3),
+    )
+    assert [finding["memory_ref"] for finding in recall.findings] == expected[:3]
+
+    # A separate session can still claim a budget slot using a tail candidate.
+    first_session = [{**item, "session_id": "first"} for item in ranked[:-1]]
+    second_session = {**tail, "session_id": "second"}
+    two_anchors = [first_session[0], second_session]
+    covered = fusion.apply(
+        RetrievalPayload(l1_events=[*first_session, second_session]),
+        max_tokens=estimate_tokens(two_anchors, config.char_per_token_ratio),
+    )
+    assert [item["event_id"] for item in covered.l1_events] == [ids[0], ids[-1]]
 
 
 # -----------------------------------------------------------------------

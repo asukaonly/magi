@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any, Dict, List
 
 from .models import RetrievalConfig, RetrievalPayload
@@ -36,6 +37,29 @@ def truncate_to_budget(
         result.append(item)
         used += item_tokens
     return result
+
+
+def preserve_l1_rerank_window(items: list[dict[str, Any]], backend_for: Callable[[dict[str, Any]], object]) -> None:
+    """Keep reviewed hits ahead of their raw-RRF tail in an ordered L1 list.
+
+    Only rearrange slots occupied by retrieval hits. Context and archive
+    supplements have independent scores and retain their positions.
+    """
+    slots: list[int] = []
+    reviewed: list[dict[str, Any]] = []
+    tail: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        backend = backend_for(item)
+        if backend == "noop":
+            tail.append(item)
+        elif backend:
+            reviewed.append(item)
+        else:
+            continue
+        slots.append(index)
+    if reviewed and tail:
+        for index, item in zip(slots, reviewed + tail):
+            items[index] = item
 
 
 class ResultFusion:
@@ -129,6 +153,8 @@ class ResultFusion:
             "l3_reflections", "l4_procedures",
         )
         candidates = {name: list(getattr(payload, name)) for name in refill_fields}
+        # Expanded query plans can append reviewed hits after an earlier plan's tail.
+        preserve_l1_rerank_window(candidates["l1_events"], lambda item: item.get("reranker_backend"))
         remaining = float(budget)
         remaining = ResultFusion._apply_l0_budget(
             payload,
@@ -281,7 +307,7 @@ class ResultFusion:
         used = 0.0
         selected_ids: set[str] = set()
 
-        for item in ResultFusion._rank_l1_items(list(best_by_session.values())):
+        for item in best_by_session.values():
             item_id = str(item.get("event_id") or "")
             item_tokens = estimate_tokens([item], char_per_token)
             if used + item_tokens > budget_tokens:
@@ -315,4 +341,6 @@ class ResultFusion:
             author_bonus = 1 if str(item.get("author_type") or "").strip().lower() == "user" else 0
             return (retrieval_score, timestamp, author_bonus)
 
-        return sorted(items, key=_sort_key, reverse=True)
+        ranked = sorted(items, key=_sort_key, reverse=True)
+        preserve_l1_rerank_window(ranked, lambda item: item.get("reranker_backend"))
+        return ranked
