@@ -556,6 +556,9 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
     )
 
     from dataclasses import replace
+    from functools import partial
+    from magi.bootstrap.context import RuntimeBootstrapContext
+    from magi.bootstrap.persona_reflection import forget_persona_and_task_derivatives
     from _shared.db_schema import apply_chain_schema
     from _shared.sqlite_privacy import assert_sqlite_fragment_absent
     from magi.context.assembler import PromptContextAssembler
@@ -568,6 +571,7 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
     paths = get_runtime_paths()
     apply_chain_schema("emotional", paths.emotional_db_path)
     apply_chain_schema("growth_memory", paths.growth_db_path)
+    apply_chain_schema("personal_tasks", paths.personal_tasks_db_path)
     memory_db = paths.memory_db_path
     await apply_memory_shared_schema(str(memory_db))
     memory = build_memory_store(
@@ -588,6 +592,9 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
             async_embeddings=False,
         ),
     )
+    context = RuntimeBootstrapContext()
+    context.core.runtime_paths = paths
+    memory.external_derivation_cleanup = partial(forget_persona_and_task_derivatives, context)
     await memory.initialize()
     try:
         assert memory.l1 is not None and memory.l2 is not None and memory.l4 is not None

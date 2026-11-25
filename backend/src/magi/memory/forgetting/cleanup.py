@@ -42,7 +42,6 @@ class ForgetLayerCleanup:
         cleanup_external = getattr(host, "external_derivation_cleanup", None)
         if cleanup_external is not None:
             await cleanup_external(list(normalized))
-        await _forget_persona_sources(host.memory_db_path, normalized)
 
         if host.l2 is not None:
             await host.l2.forget_source_events(
@@ -124,7 +123,6 @@ class ForgetLayerCleanup:
             cleanup_external = getattr(self._host, "external_derivation_cleanup", None)
             if cleanup_external is not None:
                 await cleanup_external(list(event_ids))
-            await _forget_persona_sources(self._host.memory_db_path, event_ids)
             if self._host.l3 is not None:
                 removed["l3_summaries"] += int(
                     await self._host.l3.forget_source_events(list(event_ids))
@@ -138,19 +136,6 @@ class ForgetLayerCleanup:
                     )
                 )
             after_event_id = event_ids[-1]
-
-
-async def _forget_persona_sources(
-    memory_db_path: Path | str,
-    references: tuple[str, ...] | list[str],
-) -> None:
-    from ...personality.growth_memory import forget_persona_growth_sources
-    from ...personality.session_state import forget_session_state_sources
-
-    root = Path(memory_db_path).expanduser().parent
-    await forget_persona_growth_sources(root / "growth_memory.db", tuple(references))
-    await forget_session_state_sources(root / "emotional_state.db", tuple(references))
-
 
 
 async def _forget_operation_archives(

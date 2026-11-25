@@ -152,6 +152,10 @@ Long-term relationship depth uses two complementary layers controlled by `state_
    - `turning_point` (optional): describes the kind of genuine moment that can accelerate progression via the `"closeness_turning_point"` milestone
    - A relationship turning point belongs to one (persona, user) pair. It stores source identities and a non-quoted description. Forgetting its last supporting source revokes the turning point in both chat and the relationship card.
    - The system automatically computes the active stage (`initial` → `familiar` → `close`) in `resolve_closeness_stage()` from persisted `trust_level`, `total_interactions`, active days, and optional turning-point milestone.
+   - Runtime bootstrap connects source forgetting to the persona and task stores before
+     memory recovery starts. A failed cleanup stays retryable under the same durable
+     forget operation.
+
 2. **Dynamic `relationship_norms`** (`growth_memory.db`, capped at 5 active items per `(persona_id, user_id)`):
    - Categories: `style` (communication preferences), `boundary` (topics/jokes to avoid), and `shared_moment` (recurring references or running context).
    - Durable norm content and evidence use the same complete user utterance, up to 160 characters. It must express a lasting request, preference, or shared convention. Ambiguous, truncated, incidental or rewritten candidates are skipped. Extracted opportunistically during post-turn batch understanding with explicit confidence thresholds and deduplication; each independent confirmation retains its source identities and wording. Forgetting a source reprojects the norm from surviving confirmations. Users can inspect and delete any learned norm via `GET /api/personas/{persona_id}/relationship` and `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}` or directly from the Persona page.

@@ -498,13 +498,20 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     ensure_db_schema,
 ) -> None:
     from _shared.sqlite_privacy import assert_sqlite_fragment_absent
-    from magi.memory.forgetting.cleanup import ForgetLayerCleanup
-    from magi.memory.source_event_governance import chat_session_source_reference
+    from unittest.mock import AsyncMock, Mock
+    from magi.bootstrap.context import RuntimeBootstrapContext
+    from magi.bootstrap.runtime_worker_builder import build_runtime_worker_modules
+    from magi.config.models import AppConfig
+    from magi.events.events import Event, EventTypes
+    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.memory.l1.storage.events import SqliteMemoryEventRepository
 
     paths = RuntimePaths(base_dir=tmp_path)
     ensure_db_schema("emotional", paths.emotional_db_path)
     ensure_db_schema("growth_memory", paths.growth_db_path)
     ensure_db_schema("memory_shared", paths.memory_db_path)
+    ensure_db_schema("l1", paths.l1_memory_db_path)
+    ensure_db_schema("personal_tasks", paths.personal_tasks_db_path)
     monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
 
     memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
@@ -560,31 +567,33 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
         source_event_ids=("evt-keep-1",),
     ) is True
 
-    class _FakeCleanupHost:
-        memory_db_path = str(paths.memory_db_path)
-        l0 = None
-        l2 = None
-        l2_entity_catalog = None
-        l3 = None
-        l4 = None
-        external_derivation_cleanup = None
+    context = RuntimeBootstrapContext()
+    context.core.runtime_paths = paths
+    context.core.config = AppConfig()
+    context.llm.scenario_llm_pool = Mock()
+    context.message_bus.message_bus = Mock(subscribe=AsyncMock(), unsubscribe=AsyncMock())
+    context.plugins.plugin_projection_service = Mock()
+    context.memory.event_repository = SqliteMemoryEventRepository(str(paths.l1_memory_db_path))
+    monkeypatch.setattr("magi.memory.lifecycle.get_llm_usage_store", lambda: AsyncMock())
+    module = next(m for m in build_runtime_worker_modules(context) if m.name == "runtime_memory")
+    await module.init()
+    try:
+        runtime_memory = context.memory.unified_memory
+        for key, quote in (("forget", secret_quote), ("keep", kept_quote)):
+            await runtime_memory.l1.store(normalize_runtime_event(Event(
+                type=EventTypes.USER_MESSAGE, source="chat", event_id=f"evt-{key}-1",
+                data={"user_id": "u1", "session_id": f"sess-{key}", "turn_id": f"turn-{key}-1",
+                      "content": quote},
+            )))
+        assert await runtime_memory.forget_source_event("evt-forget-1")
+        remaining = await memory.list_relationship_norms("u1")
+        assert [item["content"] for item in remaining] == [kept_quote]
+        assert_sqlite_fragment_absent(paths.growth_db_path, secret_quote)
 
-    cleanup = ForgetLayerCleanup(_FakeCleanupHost())
-    await cleanup.cleanup_references(
-        ["evt-forget-1", "turn-forget-1"],
-        reason="user_delete_event",
-    )
-
-    remaining = await memory.list_relationship_norms("u1")
-    assert [item["content"] for item in remaining] == [kept_quote]
-    assert_sqlite_fragment_absent(paths.growth_db_path, secret_quote)
-
-    # Forgetting the entire remaining chat session clears norms linked to that session
-    await cleanup.cleanup_references(
-        [chat_session_source_reference(user_id="u1", session_id="sess-keep")],
-        reason="user_delete_session",
-    )
-    assert await memory.list_relationship_norms("u1") == []
+        await runtime_memory.forget_chat_session_sources(user_id="u1", session_id="sess-keep")
+        assert await memory.list_relationship_norms("u1") == []
+    finally:
+        await module.shutdown()
 
 
 @pytest.mark.asyncio

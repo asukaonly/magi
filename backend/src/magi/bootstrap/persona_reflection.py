@@ -2,6 +2,8 @@
 
 from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..memory.reflection_evidence import ReflectionEvidenceReader
+from ..personality.growth_memory import forget_persona_growth_sources
+from ..personality.session_state import forget_session_state_sources
 from ..personality.persona_journal_service import PersonaJournalService, bind_persona_journal_service
 from ..personality.persona_repository import PersonaRepository
 from ..personality.reflection_store import ReflectionStore
@@ -11,10 +13,13 @@ from .context import RuntimeBootstrapContext, require_initialized
 from .lifecycle import LifecycleModule
 
 
-async def forget_proactive_derivatives(context: RuntimeBootstrapContext, event_ids: list[str]) -> None:
+async def forget_persona_and_task_derivatives(context: RuntimeBootstrapContext, event_ids: list[str]) -> None:
     paths = require_initialized(context.core.runtime_paths, "runtime paths")
     await ReflectionStore(str(paths.growth_db_path)).forget_events(event_ids)
     await PersonalTaskStore(str(paths.personal_tasks_db_path)).forget_watch_events(event_ids)
+    references = tuple(event_ids)
+    await forget_persona_growth_sources(paths.growth_db_path, references)
+    await forget_session_state_sources(paths.emotional_db_path, references)
 
 
 class PersonaReflectionModule(LifecycleModule):
