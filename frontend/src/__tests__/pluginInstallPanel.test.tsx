@@ -42,7 +42,7 @@ describe('PluginInstallPanel', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(['default', 'source_marketplace'] as const)(
+  it.each(['default', 'source_marketplace', 'manual_source'] as const)(
     'keeps setup help and validation without redundant headings in %s', async (context) => {
       const installed = await pluginsApi.list();
       const manifest = installed.plugins[0].manifest;
@@ -54,7 +54,8 @@ describe('PluginInstallPanel', () => {
         surface: 'timeline' as const, order: 0,
       };
       manifest.settings_fields = [field];
-      manifest.activation_flow!.fields = [field];
+      if (context === 'manual_source') manifest.activation_flow = null;
+      else manifest.activation_flow!.fields = [field];
       vi.mocked(pluginsApi.list).mockResolvedValue(installed);
 
       render(<PluginInstallPanel />);

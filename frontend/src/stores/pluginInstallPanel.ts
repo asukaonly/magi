@@ -17,7 +17,8 @@ export type PluginInstallPanelContext =
   | 'default'
   | 'first_context'
   | 'history_import'
-  | 'source_marketplace';
+  | 'source_marketplace'
+  | 'manual_source';
 
 export interface PluginInstallDoneInfo {
   connectionId: string | null;

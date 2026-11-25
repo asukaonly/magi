@@ -76,7 +76,7 @@ export function PluginInstallPanel(): JSX.Element | null {
   const onDone = usePluginInstallPanelStore((s) => s.onDone);
   const isFirstContext = panelContext === 'first_context';
   const isHistoryImport = panelContext === 'history_import';
-  const isSourceMarketplace = panelContext === 'source_marketplace';
+  const isSourceMarketplace = panelContext === 'source_marketplace' || panelContext === 'manual_source';
 
   const [consented, setConsented] = useState(false);
   const [registryRefreshKey, setRegistryRefreshKey] = useState(0);

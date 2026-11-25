@@ -38,7 +38,6 @@ import { localizedPluginText } from '@/utils/plugin-display-groups';
 interface AddSourceSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  connectedPluginIds?: string[];
   onConnected?: (info?: PluginInstallDoneInfo) => void;
   onOpenFullMarketplace?: () => void;
 }
@@ -64,7 +63,6 @@ function statusSortRank(item: SourceCatalogItem, isConnected: boolean): number {
 export function AddSourceSheet({
   open,
   onOpenChange,
-  connectedPluginIds = [],
   onConnected,
   onOpenFullMarketplace,
 }: AddSourceSheetProps) {
@@ -105,8 +103,6 @@ export function AddSourceSheet({
     void loadCatalog();
   }, [open, loadCatalog]);
 
-  const connectedSet = useMemo(() => new Set(connectedPluginIds), [connectedPluginIds]);
-
   const sortedItems = useMemo(() => {
     const rawItems = catalog?.items ?? [];
     const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
@@ -121,8 +117,8 @@ export function AddSourceSheet({
       : rawItems;
 
     return [...filtered].sort((left, right) => {
-      const leftConnected = connectedSet.has(left.plugin_id) || left.status === 'connected';
-      const rightConnected = connectedSet.has(right.plugin_id) || right.status === 'connected';
+      const leftConnected = left.status === 'connected';
+      const rightConnected = right.status === 'connected';
       const rankDiff = statusSortRank(left, leftConnected) - statusSortRank(right, rightConnected);
       if (rankDiff !== 0) {
         return rankDiff;
@@ -131,16 +127,16 @@ export function AddSourceSheet({
       const rightName = localizedPluginText(right.name, right.name_i18n, language);
       return leftName.localeCompare(rightName);
     });
-  }, [catalog?.items, connectedSet, language, searchQuery]);
+  }, [catalog?.items, language, searchQuery]);
 
-  const handleSelectDirectItem = (item: SourceCatalogItem) => {
+  const openSource = (item: SourceCatalogItem) => {
     const displayName = localizedPluginText(item.name, item.name_i18n, language);
     onOpenChange(false);
     openPanel(item.plugin_id, {
       install: !item.installed,
       pluginName: displayName,
       pluginIcon: item.icon,
-      context: 'source_marketplace',
+      context: MANUAL_SETUP_STATUSES.has(item.status) ? 'manual_source' : 'source_marketplace',
       sourceScope: item.scope ?? undefined,
       onDone: (info) => {
         onConnected?.(info);
@@ -220,7 +216,7 @@ export function AddSourceSheet({
               {sortedItems.map((item) => {
                 const displayName = localizedPluginText(item.name, item.name_i18n, language);
                 const displayDesc = localizedPluginText(item.description, item.description_i18n, language);
-                const isConnected = connectedSet.has(item.plugin_id) || item.status === 'connected';
+                const isConnected = item.status === 'connected';
                 const canDirectConnect = isConnected || DIRECT_CONNECT_STATUSES.has(item.status);
                 const needsManualSetup = !isConnected && MANUAL_SETUP_STATUSES.has(item.status);
 
@@ -267,7 +263,7 @@ export function AddSourceSheet({
                         size="sm"
                         variant={isConnected ? 'outline' : 'secondary'}
                         className="h-8 shrink-0 px-3 text-xs"
-                        onClick={() => handleSelectDirectItem(item)}
+                        onClick={() => openSource(item)}
                       >
                         {item.installed ? (
                           <>
@@ -283,16 +279,16 @@ export function AddSourceSheet({
                           </>
                         )}
                       </Button>
-                    ) : needsManualSetup && onOpenFullMarketplace ? (
+                    ) : needsManualSetup ? (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         className="h-8 shrink-0 px-3 text-xs"
-                        onClick={handleOpenMarketplace}
+                        onClick={() => openSource(item)}
                       >
                         <SlidersHorizontal className="mr-1 h-3.5 w-3.5" />
-                        {t('memory.sourcesPage.addSheet.openInMarketplace')}
+                        {t('memory.sourcesPage.addSheet.manualSetup')}
                       </Button>
                     ) : (
                       <Button

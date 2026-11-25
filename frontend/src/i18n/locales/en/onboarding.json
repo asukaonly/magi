@@ -713,7 +713,7 @@
     "closeBackground": "Finish for now",
     "viewSource": "View source",
     "description": "Magi will enable the source, read recent history, then prepare context for the first conversation.",
-    "sourceDescription": "After installation, continue by configuring, enabling, and syncing this source.",
+    "sourceDescription": "Review the settings and connect this source. Sources that support synchronization can start their first sync here.",
     "firstContextDescription": "Magi can refer to these records in conversations once connected.",
     "importerDescription": "After installation, you can select a platform export file. This is a one-time import and does not continuously sync platform data.",
     "importerInstalledDescription": "The importer is installed. Close this window, then select your platform export file to continue.",

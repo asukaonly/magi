@@ -181,8 +181,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  *     the first chat, so it finishes after the readiness count is available.
  *     Each poll refreshes the visible counts.
  *
- * A plugin with no activation_flow lands on `unsupported` instead of the
- * previous silent no-op.
+ * Manual source setup and importers use the installed manifest's field schema.
  */
 export function usePluginInstallFlow(
   pluginId: string | null,
@@ -352,7 +351,9 @@ export function usePluginInstallFlow(
       if (!isActive()) return;
 
       const manifest = installed.manifest;
-      const activationFlow = manifest.activation_flow ?? (panelContext === 'history_import' ? {
+      const manualSource = panelContext === 'manual_source'
+        || (panelContext === 'source_marketplace' && !manifest.activation_flow && manifest.contribution_types.includes('source'));
+      const activationFlow = manifest.activation_flow ?? (manualSource || panelContext === 'history_import' ? {
         title: manifest.name, description: manifest.description,
         confirm_label: t('pluginInstallPanel.connect'), cancel_label: t('pluginInstallPanel.close'),
         enabled_key: '', configured_key: '', fields: manifest.settings_fields,
@@ -371,7 +372,7 @@ export function usePluginInstallFlow(
         ...activationFlow,
         fields: manifest.settings_fields.filter((field) =>
           field.key !== activationFlow.enabled_key && field.key !== activationFlow.configured_key
-          && (fieldKeys.has(field.key) || field.required)),
+          && (manualSource || fieldKeys.has(field.key) || field.required)),
       };
       const visibleFlow = visibleFlowForPanelContext(canonicalFlow, panelContext);
       setFlow(visibleFlow);
@@ -379,7 +380,7 @@ export function usePluginInstallFlow(
 
       // fields gate
       let values: Record<string, unknown> = connectionValuesRef.current;
-      if (!connectionIdRef.current && (visibleFlow.fields.length > 0 || panelContext === 'first_context')) {
+      if (!connectionIdRef.current && (visibleFlow.fields.length > 0 || manualSource || panelContext === 'first_context')) {
         setPhase('awaiting_fields');
         values = await new Promise<Record<string, unknown>>((resolve) => {
           fieldsResolveRef.current = resolve;
@@ -449,6 +450,13 @@ export function usePluginInstallFlow(
       }
       if (!isActive()) return;
       setStep('enable', 'done');
+
+      if ((manualSource || panelContext === 'source_marketplace') && (src.supports_pull_sync === false || src.enabled === false)) {
+        setStep('sync', 'skipped');
+        setStep('memory', 'skipped');
+        setPhase('done');
+        return;
+      }
 
       // Follow the new job, ignoring a terminal failure from before this request.
       setStep('sync', 'running');

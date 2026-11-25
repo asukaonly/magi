@@ -3697,7 +3697,7 @@
         "connect": "连接",
         "addAnother": "添加连接",
         "installAndConnect": "安装并连接",
-        "openInMarketplace": "前往设置",
+        "manualSetup": "配置连接",
         "unavailableAction": "暂不可用",
         "statuses": {
           "available": "可连接",

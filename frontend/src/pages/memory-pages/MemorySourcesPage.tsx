@@ -1186,11 +1186,6 @@ export const MemorySourcesPage = () => {
     setAddSourceOpen(true);
   };
 
-  const connectedPluginIds = useMemo(
-    () => Array.from(new Set((sourceStatus?.sources ?? []).map((source) => source.plugin_id).filter(Boolean))),
-    [sourceStatus],
-  );
-
   const hasReadError = Object.values(readErrors).some(Boolean);
   const todayEventsKnown = todayEventSnapshot !== null && todayEventSnapshot.date === todaySummary?.date;
   const todayEvents = todayEventsKnown ? todayEventSnapshot.items : [];
@@ -1259,7 +1254,6 @@ export const MemorySourcesPage = () => {
         <AddSourceSheet
           open={addSourceOpen}
           onOpenChange={setAddSourceOpen}
-          connectedPluginIds={connectedPluginIds}
           onConnected={(info) => {
             setSourceRefreshVersion((version) => version + 1);
             if (info?.sourceName) {

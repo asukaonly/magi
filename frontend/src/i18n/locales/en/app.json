@@ -3698,7 +3698,7 @@
         "connect": "Connect",
         "addAnother": "Add connection",
         "installAndConnect": "Install & Connect",
-        "openInMarketplace": "Set up in Marketplace",
+        "manualSetup": "Set up connection",
         "unavailableAction": "Unavailable",
         "statuses": {
           "available": "Ready",

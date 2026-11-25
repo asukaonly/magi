@@ -180,7 +180,6 @@ describe('In-place source management sheets', () => {
       <AddSourceSheet
         open
         onOpenChange={onOpenChange}
-        connectedPluginIds={['chrome-history']}
         onOpenFullMarketplace={onOpenFullMarketplace}
       />,
     );
@@ -209,9 +208,12 @@ describe('In-place source management sheets', () => {
     });
 
     await user.click(
-      within(manualRow).getByRole('button', { name: 'memory.sourcesPage.addSheet.openInMarketplace' }),
+      within(manualRow).getByRole('button', { name: 'memory.sourcesPage.addSheet.manualSetup' }),
     );
-    expect(onOpenFullMarketplace).toHaveBeenCalled();
+    expect(usePluginInstallPanelStore.getState()).toMatchObject({
+      open: true, pluginId: 'custom-rss', installMode: true, context: 'manual_source',
+    });
+    expect(onOpenFullMarketplace).not.toHaveBeenCalled();
   });
 
   it('SourceConfigSheet targets the exact selected connection when multiple accounts exist', async () => {

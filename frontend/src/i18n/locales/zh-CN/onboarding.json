@@ -713,7 +713,7 @@
     "closeBackground": "先完成",
     "viewSource": "查看来源",
     "description": "我们会先启用来源，再读取最近历史，最后整理成第一次对话可用的上下文。",
-    "sourceDescription": "安装完成后继续配置、启用并同步这个来源。",
+    "sourceDescription": "确认设置后建立连接。支持主动同步的来源会开始首次同步。",
     "firstContextDescription": "连接后，Magi 可以在对话中参考这些记录。",
     "importerDescription": "安装后即可选择平台导出文件。这个入口只做一次性导入，不会持续同步平台数据。",
     "importerInstalledDescription": "导入插件已安装。关闭此窗口后，选择你的平台导出文件继续。",

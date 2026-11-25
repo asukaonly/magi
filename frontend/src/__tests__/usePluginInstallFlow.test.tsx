@@ -292,6 +292,39 @@ describe('usePluginInstallFlow', () => {
     expect(pluginsApi.createConnection).not.toHaveBeenCalled();
   });
 
+  it.each(['manual_source', 'source_marketplace'] as const)('uses manifest fields for a manual source in %s', async (context) => {
+    const pkg = installed(null);
+    pkg.manifest.settings_fields = [field('feed', { required: true }), field('token', { required: true, type: 'secret' })];
+    mockPackages(pkg);
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: [source({ supports_pull_sync: false })] });
+    const { result } = renderHook(() => usePluginInstallFlow('p', true, context, 'approved-plan'));
+    await advance();
+    expect(pluginsApi.installFromRegistryWithProgress).toHaveBeenCalledExactlyOnceWith('p', 'approved-plan', expect.any(Function));
+    expect(result.current.phase).toBe('awaiting_fields');
+    expect(result.current.flow?.fields).toEqual(pkg.manifest.settings_fields);
+    expect(pluginsApi.createConnection).not.toHaveBeenCalled();
+    act(() => result.current.submitFields({ feed: 'my-feed', token: 'private' }));
+    await advance();
+    expect(pluginsApi.createConnection).toHaveBeenCalledExactlyOnceWith('p', {
+      display_name: 'Plugin p', enabled: true, settings: { feed: 'my-feed' }, credentials: { token: 'private' },
+    });
+    expect(sourcesApi.requestSync).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ phase: 'done', sourceName: 's', connectionId: 'connection-p' });
+  });
+
+  it('requires confirmation even for an installed manual source with no fields and allows cancellation', async () => {
+    const pkg = installed(null);
+    pkg.manifest.settings_fields = [];
+    mockPackages(pkg);
+    const { result, unmount } = renderHook(() => usePluginInstallFlow('p', false, 'manual_source'));
+    await advance();
+    expect(result.current.phase).toBe('awaiting_fields');
+    unmount();
+    await advance();
+    expect(pluginsApi.createConnection).not.toHaveBeenCalled();
+    expect(sourcesApi.requestSync).not.toHaveBeenCalled();
+  });
+
   it('history import creates and returns an explicit connection without invoking source APIs', async () => {
     // Import-only packages can declare no source settings at all.
     const importer = installed(null, []);
