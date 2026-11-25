@@ -19,13 +19,17 @@ from ..l2.test_claim_text_pipeline import _open_store, _response
 async def test_manual_fact_reaches_self_portrait_and_recovery_is_idempotent(
     tmp_path, repair_missing_identity,
 ):
-    memory, adapter = await _open_store(tmp_path, '{}')
+    entry = ManualEntry(entry_id='manual-self-name', created_at=time.time(),
+                        event_at=time.time(), body='我叫明日香')
+    # E1 identifies the input event in each single-event extraction request.
+    response = _response(event_id='E1', object_ref='明日香', evidence=entry.body,
+                         entities=[], predicate='REAL_NAME', object_type='person',
+                         fact_kind='explicit_fact')
+    memory, _ = await _open_store(tmp_path, response)
     try:
         entries = ManualEntryStore(db_path=memory.memory_db_path)
         projector = ManualEntryL1Projector(memory=memory)
         workflow = ManualEntryWorkflow(store=entries, projector=projector, memory=memory)
-        entry = ManualEntry(entry_id='manual-self-name', created_at=time.time(),
-                            event_at=time.time(), body='我叫明日香')
         await entries.create(entry)
         if repair_missing_identity:
             await workflow.project_and_link(entry=entry, predecessor_event_id=None)
@@ -37,9 +41,6 @@ async def test_manual_fact_reaches_self_portrait_and_recovery_is_idempotent(
         else:
             original_id = None
             expected_id = projector.event_id_for(entry, predecessor_event_id=None)
-        adapter._responses = [_response(event_id=expected_id, object_ref='明日香',
-            evidence=entry.body, entities=[], predicate='REAL_NAME',
-            object_type='person', fact_kind='explicit_fact')]
         recovery = ManualEntryRecoveryService(store=entries, projector=projector,
             memory=memory, interval_seconds=0)
         result = await recovery.start()
@@ -58,6 +59,7 @@ async def test_manual_fact_reaches_self_portrait_and_recovery_is_idempotent(
                 break
             await asyncio.sleep(.01)
         assert [(item['trait_name'], item['trait_value']) for item in assertions] == [('identity.real_name', '明日香')]
+        assert assertions[0]['evidence_events'] == [expected_id]
         repeated = await recovery.start()
         await recovery.stop()
         assert repeated.recovered == 0 and repeated.failed == 0
