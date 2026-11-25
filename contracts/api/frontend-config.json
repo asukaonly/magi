@@ -4189,12 +4189,6 @@
             "title": "Onboarding Completed",
             "type": "boolean"
           },
-          "product_tour_completed": {
-            "default": false,
-            "description": "True once the user has completed (or skipped) the one-time main-page product tour shown on first visit after onboarding.",
-            "title": "Product Tour Completed",
-            "type": "boolean"
-          },
           "scenario": {
             "anyOf": [
               {
@@ -4225,7 +4219,6 @@
           "delivery_targets",
           "onboarding_completed",
           "first_conversation_completed",
-          "product_tour_completed",
           "suggestion_dismissals",
           "developer_mode",
           "scenario",

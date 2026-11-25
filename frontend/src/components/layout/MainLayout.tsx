@@ -16,8 +16,6 @@ import { PortraitFloater } from '@/components/chat/portrait/PortraitFloater';
 import { PermissionModalHost, AskDialog } from '@/components/control';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { ChatWorkspaceProvider } from '@/stores/chat-workspace-context';
-import { ProductTour } from '@/components/onboarding/ProductTour';
-import { useProductTourFlag } from '@/hooks/useProductTourFlag';
 import { PluginInstallPanel } from '@/components/plugins/PluginInstallPanel';
 import { useMemoryClearEpoch } from '@/hooks/useMemoryClearEpoch';
 
@@ -109,7 +107,6 @@ const MainLayout: React.FC = () => {
   const portraitRailOpen = useChatShellStore((state) => state.portraitRailOpen);
   const currentSessionId = useConversationStore((state) => state.currentSessionId);
   const memoryClearEpoch = useMemoryClearEpoch();
-  const { completed: tourCompleted, loaded: tourLoaded, markCompleted: markTour } = useProductTourFlag();
   useBackendHealth();
 
   useEffect(() => {
@@ -177,10 +174,6 @@ const MainLayout: React.FC = () => {
         {/* Control-plane hosts mirror pending interactions into the active chat. */}
         <PermissionModalHost sessionId={currentSessionId} intervalMs={0} />
         <AskDialog sessionId={currentSessionId} intervalMs={0} />
-      </ErrorBoundary>
-      {/* One-time post-onboarding first context prompt. Best-effort: never blocks chat. */}
-      <ErrorBoundary resetKey={String(tourCompleted)} fallback={null}>
-        {tourLoaded && !tourCompleted ? <ProductTour onComplete={() => void markTour()} /> : null}
       </ErrorBoundary>
       {/* Single mounted plugin-connect panel; opened from first-run prompt/empty-state/side-card
           via usePluginInstallPanelStore. Renders null until a plugin is selected. */}

@@ -27,46 +27,6 @@
       "load": "Load image"
     }
   },
-  "productTour": {
-    "next": "Next",
-    "back": "Back",
-    "skip": "Skip",
-    "done": "Done",
-    "connect": "Enable",
-    "installAndConnect": "Install & enable",
-    "connecting": "Connecting…",
-    "recommend": "Suggested: {{plugin}}",
-    "enterChat": "Enter chat",
-    "connectLater": "Connect later",
-    "firstContextKicker": "Optional context source",
-    "firstContextTitle": "Give Magi one starting point",
-    "firstContextBody": "Connect a daily source and Magi will build its first piece of context. You can skip this now and add sources later.",
-    "firstContextNote": "Magi only reads sources you enable. You can turn each plugin off or adjust it from Settings.",
-    "memoryModelTitle": "Set up a vector model now",
-    "memoryModelBody": "A vector model is important for Magi's long-term memory. As you connect more sources, Magi needs it to understand similar meaning instead of only matching keywords.",
-    "memoryModelImpact": "If you do not have a usable model yet, you can skip for now; after initial setup, we still recommend adding one from Settings soon.",
-    "memoryModelConfigure": "Configure vector model",
-    "memoryModelSkip": "Skip for now",
-    "chat": {
-      "cachedHistory": "Showing saved messages · last checked {{time}}",
-      "loadOlderHistory": "Load earlier messages",
-      "loadingOlderHistory": "Loading earlier messages…",
-      "title": "Chat with me",
-      "body": "Talk with your persona right here."
-    },
-    "timeline": {
-      "title": "Your life timeline",
-      "body": "The activity you let me see grows here. Connect a data source so I can start getting to know you."
-    },
-    "memory": {
-      "title": "What I remember",
-      "body": "Everything I remember about you lives here, and it gets better the more we talk."
-    },
-    "bell": {
-      "title": "Notifications",
-      "body": "Suggestions and task updates show up in this bell."
-    }
-  },
   "sourceBackfill": {
     "title": "Backfill history",
     "description": "Choose the range to backfill for {{source}}.",

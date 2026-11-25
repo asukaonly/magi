@@ -1962,12 +1962,6 @@ export interface components {
              */
             onboarding_completed: boolean;
             /**
-             * Product Tour Completed
-             * @description True once the user has completed (or skipped) the one-time main-page product tour shown on first visit after onboarding.
-             * @default false
-             */
-            product_tour_completed: boolean;
-            /**
              * Scenario
              * @default null
              */

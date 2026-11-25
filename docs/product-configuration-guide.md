@@ -405,7 +405,7 @@ evidence and correction controls remain the owners of source inspection and
 editing. Follow-up actions only append a question to the composer and preserve
 any existing draft; they never send a message automatically.
 
-After the user enters the main application for the first time, the post-onboarding first-context dialog is only a fallback for older installs, interrupted onboarding, or other states where `product_tour_completed` is still false. It should offer optional data-source connection cards, make skipping clear, and hand off to the shared plugin install/connect panel when the user chooses a source. Skipping the prompt or completing the connect flow should mark the prompt complete so the initial persona bootstrap can continue. It should not repeat vector-model setup; missing vector-model guidance belongs in first-run model setup and the first-context step as a non-blocking warning.
+After the user enters the main application for the first time, there is no blocking post-onboarding modal; initial persona bootstrap waits only for session history resolution, and users who skipped first-context setup can add sources anytime from Memory → Sources. Missing vector-model guidance remains a non-blocking warning in first-run model setup and the first-context step.
 
 Source connection errors must remain actionable. A permission denial ends the
 current sync attempt immediately instead of consuming the transient retry budget.

@@ -425,7 +425,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     if (!values.preferences) {
       values.preferences = { ...initialConfig.preferences };
     }
-    values.preferences.product_tour_completed = true;
     saveProgress(
       values,
       seedSlug,
@@ -602,7 +601,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     try {
       const values = readConfig();
       values.preferences.onboarding_completed = true;
-      values.preferences.product_tour_completed = true;
       // Ensure the latest LLM state and selected persona slug land in the payload.
       values.llm = llmValue;
       await withTimeout(

@@ -44,7 +44,6 @@ export type LLMScenario = 'auxiliary' | 'core' | 'memory_summarizer' | 'embeddin
 export interface UserPreferences extends DevicePreferences {
   onboarding_completed: boolean;
   first_conversation_completed: boolean;
-  product_tour_completed: boolean;
   developer_mode: boolean;
   scenario?: string | null;
   language: LanguageCode;
@@ -742,7 +741,6 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   preferences: {
     onboarding_completed: false,
     first_conversation_completed: false,
-    product_tour_completed: false,
     developer_mode: false,
     scenario: null,
     language: 'zh',

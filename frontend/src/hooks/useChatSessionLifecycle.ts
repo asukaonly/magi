@@ -10,7 +10,6 @@ import { normalizeHistoryMessages, type ChatTimelineMessage } from '@/domain/cha
 import {
   type PendingTurnHistoryResolution,
 } from '@/domain/chat/turn-completion';
-import { useProductTourFlag } from '@/hooks/useProductTourFlag';
 import {
   captureChatHistoryGuard,
   isChatHistoryGuardCurrent,
@@ -31,22 +30,17 @@ const HISTORY_BACKGROUND_RETRY_DELAYS_MS = [800, 2_000, 5_000] as const;
 /**
  * Pure gate deciding whether the persona's bootstrap opening may fire yet.
  *
- * The opening is deferred until both the one-time first-run context prompt and
- * the current session history are resolved. A persisted user message always
- * wins over the synthetic opening. Extracted as a pure helper so the gate is
- * unit-testable independently of the hook.
+ * The opening waits for the current session history to resolve so a persisted
+ * user message always wins over the synthetic opening. Extracted as a pure
+ * helper so the gate is unit-testable independently of the hook.
  */
 export function shouldFireBootstrap(args: {
   needsBootstrap: boolean;
-  tourLoaded: boolean;
-  tourCompleted: boolean;
   historyLoaded: boolean;
   hasUserMessage: boolean;
 }): boolean {
   return (
     args.needsBootstrap
-    && args.tourLoaded
-    && args.tourCompleted
     && args.historyLoaded
     && !args.hasUserMessage
   );
@@ -114,10 +108,6 @@ export function useChatSessionLifecycle({
     new Map<string, Promise<HistoryBootstrapState>>(),
   );
   const bootstrappedSessionIdRef = useRef<string | null>(null);
-  // Defer the persona's bootstrap opening until the one-time first-run context
-  // prompt is resolved. When it completes, the flag flips and the firing effect
-  // below re-runs, but session history is still checked first.
-  const { completed: tourCompleted, loaded: tourLoaded } = useProductTourFlag();
 
   const beginRead = useRequestOwner('chat-lifecycle');
   const loadCoreModelConfig = useCallback(async () => {
@@ -417,8 +407,6 @@ export function useChatSessionLifecycle({
       const needsBootstrap = Boolean(data.needs_bootstrap_init ?? data.needs_bootstrap);
       if (
         !needsBootstrap
-        || !tourLoaded
-        || !tourCompleted
         || !sessionId
         || bootstrappedSessionIdRef.current === sessionId
       ) {
@@ -433,8 +421,6 @@ export function useChatSessionLifecycle({
       if (
         !shouldFireBootstrap({
           needsBootstrap,
-          tourLoaded,
-          tourCompleted,
           historyLoaded: historyState.loaded,
           hasUserMessage,
         })
@@ -471,7 +457,7 @@ export function useChatSessionLifecycle({
     } catch {
       // Non-critical — keep default AI name.
     }
-  }, [loadPersonaSnapshot, removeMessage, requestHistory, translate, tourCompleted, tourLoaded, upsertMessage]);
+  }, [loadPersonaSnapshot, removeMessage, requestHistory, translate, upsertMessage]);
 
   const requestHistoryRef = useRef(requestHistory);
   const ensureSessionHistoryReadyRef = useRef(ensureSessionHistoryReady);
@@ -521,13 +507,11 @@ export function useChatSessionLifecycle({
         }
       }
     })();
-    // tourCompleted/tourLoaded are deps so this same effect also re-evaluates the
-    // deferred bootstrap opening once the first-run context prompt resolves.
-    // Every evaluation waits for history first to avoid racing a real user turn.
+    // Every bootstrap evaluation waits for history first to avoid racing a real user turn.
     return () => {
       cancelled = true;
     };
-  }, [currentSessionId, tourCompleted, tourLoaded]);
+  }, [currentSessionId]);
 
   const clearSessionLifecycleState = useCallback((sessionId?: string) => {
     const normalizedSessionId = String(sessionId || '').trim();

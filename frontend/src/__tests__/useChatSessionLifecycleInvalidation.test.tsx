@@ -41,13 +41,6 @@ vi.mock('@/api/modules/personas', () => ({
   },
 }));
 
-vi.mock('@/hooks/useProductTourFlag', () => ({
-  useProductTourFlag: () => ({
-    completed: false,
-    loaded: true,
-  }),
-}));
-
 vi.mock('sonner', () => ({
   toast: {
     error: vi.fn(),

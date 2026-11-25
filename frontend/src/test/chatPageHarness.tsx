@@ -189,14 +189,6 @@ vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: hoistedMocks.convertFileSrcMock,
 }));
 
-vi.mock('@/hooks/useProductTourFlag', () => ({
-  useProductTourFlag: () => ({
-    completed: true,
-    loaded: true,
-    markCompleted: vi.fn(),
-  }),
-}));
-
 vi.mock('@/api/modules/config', async () => {
   const actual = await vi.importActual<typeof import('@/api/modules/config')>('@/api/modules/config');
   return {

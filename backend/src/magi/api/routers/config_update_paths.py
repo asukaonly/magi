@@ -282,7 +282,6 @@ def build_onboarding_update_paths(
     updates["preferences.language"] = core_i18n.app_language_code(config.preferences.language)
     if complete:
         updates["preferences.onboarding_completed"] = True
-        updates["preferences.product_tour_completed"] = True
     return updates
 
 

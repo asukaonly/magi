@@ -243,7 +243,6 @@ def test_onboarding_completion_preserves_unrelated_settings(
     captured: dict[str, Any] = {}
     payload = SystemConfigModel()
     payload.preferences.language = "en"
-    payload.preferences.product_tour_completed = False
     payload.memory.retention_days = 777
     payload.network.host = "should-not-be-saved.example"
 
@@ -277,10 +276,8 @@ def test_onboarding_completion_preserves_unrelated_settings(
         "llm.model_runtime_overrides",
         "preferences.language",
         "preferences.onboarding_completed",
-        "preferences.product_tour_completed",
     }
     assert captured["preferences.onboarding_completed"] is True
-    assert captured["preferences.product_tour_completed"] is True
     assert build_calls and not any(build_calls)
     assert response.json()["data"]["llm"]["providers"]["openai"]["api_key"] == (
         "***"

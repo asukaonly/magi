@@ -10,7 +10,6 @@ import {
   shouldFireBootstrap,
   useChatSessionLifecycle,
 } from '@/hooks/useChatSessionLifecycle';
-import { useProductTourFlag } from '@/hooks/useProductTourFlag';
 import { useConversationStore } from '@/stores/conversation-store';
 
 vi.mock('sonner', () => ({
@@ -49,10 +48,6 @@ vi.mock('@/api/modules/personas', async () => {
   };
 });
 
-vi.mock('@/hooks/useProductTourFlag', () => ({
-  useProductTourFlag: vi.fn(),
-}));
-
 const createDeferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -72,41 +67,17 @@ const Harness = ({ sessionId }: { sessionId: string }) => {
 };
 
 describe('shouldFireBootstrap', () => {
-  it('fires only when bootstrap is needed AND the tour is loaded AND completed', () => {
+  it('fires when bootstrap is needed, history is loaded, and there is no user message', () => {
     expect(shouldFireBootstrap({
       needsBootstrap: true,
-      tourLoaded: true,
-      tourCompleted: true,
       historyLoaded: true,
       hasUserMessage: false,
     })).toBe(true);
   });
 
-  it('holds while the tour is still pending (loaded but not completed)', () => {
-    expect(shouldFireBootstrap({
-      needsBootstrap: true,
-      tourLoaded: true,
-      tourCompleted: false,
-      historyLoaded: true,
-      hasUserMessage: false,
-    })).toBe(false);
-  });
-
-  it('holds until the tour state is known (not yet loaded)', () => {
-    expect(shouldFireBootstrap({
-      needsBootstrap: true,
-      tourLoaded: false,
-      tourCompleted: true,
-      historyLoaded: true,
-      hasUserMessage: false,
-    })).toBe(false);
-  });
-
   it('never fires when bootstrap is not needed', () => {
     expect(shouldFireBootstrap({
       needsBootstrap: false,
-      tourLoaded: true,
-      tourCompleted: true,
       historyLoaded: true,
       hasUserMessage: false,
     })).toBe(false);
@@ -115,8 +86,6 @@ describe('shouldFireBootstrap', () => {
   it('holds until history is loaded', () => {
     expect(shouldFireBootstrap({
       needsBootstrap: true,
-      tourLoaded: true,
-      tourCompleted: true,
       historyLoaded: false,
       hasUserMessage: false,
     })).toBe(false);
@@ -125,15 +94,13 @@ describe('shouldFireBootstrap', () => {
   it('never fires when history already contains a user message', () => {
     expect(shouldFireBootstrap({
       needsBootstrap: true,
-      tourLoaded: true,
-      tourCompleted: true,
       historyLoaded: true,
       hasUserMessage: true,
     })).toBe(false);
   });
 });
 
-describe('bootstrap defer gate (hook integration)', () => {
+describe('bootstrap gate (hook integration)', () => {
   beforeEach(() => {
     resetChatReadMemory();
     useConversationStore.getState().reset();
@@ -154,7 +121,6 @@ describe('bootstrap defer gate (hook integration)', () => {
       count: 0,
       history_version: 1,
     } as any);
-    vi.mocked(useProductTourFlag).mockReset();
   });
 
   afterEach(() => {
@@ -162,53 +128,13 @@ describe('bootstrap defer gate (hook integration)', () => {
     useConversationStore.getState().reset();
   });
 
-  it('does not bootstrap while the product tour is pending', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: false,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
-
-    render(<Harness sessionId="session-a" />);
-
-    // Greeting is fetched (so needs_bootstrap is known) but bootstrapInit is gated.
-    await waitFor(() => expect(personasApi.getGreeting).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(personasApi.bootstrapInit).not.toHaveBeenCalled();
-  });
-
-  it('does not bootstrap until the tour state is loaded', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: false,
-      markCompleted: vi.fn(),
-    } as any);
-
-    render(<Harness sessionId="session-a" />);
-
-    await waitFor(() => expect(personasApi.getGreeting).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(personasApi.bootstrapInit).not.toHaveBeenCalled();
-  });
-
-  it('bootstraps once the tour is resolved (loaded + completed)', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
-
+  it('bootstraps once session history is resolved with no user message', async () => {
     render(<Harness sessionId="session-a" />);
 
     await waitFor(() => expect(personasApi.bootstrapInit).toHaveBeenCalledWith('session-a', DEFAULT_USER_ID));
   });
 
   it('keeps bootstrap evaluation alive during a center snapshot refresh', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
     const initialGreeting = createDeferred<Awaited<ReturnType<typeof personasApi.getGreeting>>>();
     vi.mocked(personasApi.getGreeting)
       .mockReturnValueOnce(initialGreeting.promise)
@@ -242,12 +168,6 @@ describe('bootstrap defer gate (hook integration)', () => {
   });
 
   it('waits for history and skips bootstrap when a user message already exists', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
-
     let resolveHistory: ((value: unknown) => void) | null = null;
     vi.mocked(messagesApi.getHistory).mockImplementationOnce(
       () => new Promise((resolve) => {
@@ -292,11 +212,6 @@ describe('bootstrap defer gate (hook integration)', () => {
   });
 
   it('does not risk bootstrap when history cannot be loaded', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
     vi.mocked(messagesApi.getHistory).mockRejectedValue(new Error('history unavailable'));
 
     render(<Harness sessionId="session-a" />);
@@ -310,11 +225,6 @@ describe('bootstrap defer gate (hook integration)', () => {
   });
 
   it('retries a transient history failure before deciding whether to bootstrap', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
     vi.mocked(messagesApi.getHistory)
       .mockRejectedValueOnce(new Error('temporary history failure'))
       .mockResolvedValueOnce({
@@ -338,11 +248,6 @@ describe('bootstrap defer gate (hook integration)', () => {
   });
 
   it('keeps recovering history in the background after the initial attempts fail', async () => {
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
     vi.mocked(messagesApi.getHistory)
       .mockRejectedValueOnce(new Error('history temporarily unavailable'))
       .mockRejectedValueOnce(new Error('history still unavailable'))
@@ -372,29 +277,5 @@ describe('bootstrap defer gate (hook integration)', () => {
     }, { timeout: 2_000 });
     expect(messagesApi.getHistory).toHaveBeenCalledTimes(3);
     expect(personasApi.bootstrapInit).not.toHaveBeenCalled();
-  });
-
-  it('re-fires the deferred bootstrap when the tour flips from pending to completed', async () => {
-    // First render: tour pending -> no bootstrap.
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: false,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
-
-    const { rerender } = render(<Harness sessionId="session-a" />);
-    await waitFor(() => expect(personasApi.getGreeting).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(personasApi.bootstrapInit).not.toHaveBeenCalled();
-
-    // Tour completes -> the gate opens and the bootstrap effect must re-fire.
-    vi.mocked(useProductTourFlag).mockReturnValue({
-      completed: true,
-      loaded: true,
-      markCompleted: vi.fn(),
-    } as any);
-    rerender(<Harness sessionId="session-a" />);
-
-    await waitFor(() => expect(personasApi.bootstrapInit).toHaveBeenCalledWith('session-a', DEFAULT_USER_ID));
   });
 });

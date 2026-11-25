@@ -472,7 +472,6 @@
         "language": "zh",
         "manual_entry_weather_enrichment_enabled": false,
         "onboarding_completed": false,
-        "product_tour_completed": false,
         "scenario": null,
         "streaming_chat_enabled": false,
         "suggestion_dismissals": {}
@@ -963,7 +962,6 @@
           "language": "zh",
           "manual_entry_weather_enrichment_enabled": false,
           "onboarding_completed": false,
-          "product_tour_completed": false,
           "scenario": null,
           "streaming_chat_enabled": false,
           "suggestion_dismissals": {}

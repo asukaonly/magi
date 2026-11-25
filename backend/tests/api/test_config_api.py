@@ -276,7 +276,7 @@ def test_public_configuration_defaults_preserve_policy_and_ownership(tmp_path, m
     }.intersection(payload["preferences"])
     assert config.preferences.allow_media_grounding_for_conversation is True
     assert config.preferences.default_chat_workspace_path == str(tmp_path / "chat-workspace")
-    assert config.preferences.product_tour_completed is False
+    assert "product_tour_completed" not in payload["preferences"]
     assert config.diagnostics.full_content_logging_enabled is False
     assert not {"enabled", "expert_mode_edge_override"}.intersection(payload["timeline"])
     assert not {"browser_history", "chat", "manual_journal"}.intersection(
