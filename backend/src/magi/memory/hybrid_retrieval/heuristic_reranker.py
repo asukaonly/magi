@@ -12,6 +12,7 @@ from .answerability import (
     extract_query_tokens,
     extract_quoted_spans,
 )
+from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .reranker_base import BaseRetrievalReranker, NoopRetrievalReranker
 from .reranker_utils import (
     _best_distance,
@@ -139,13 +140,16 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
     ) -> tuple[float, Dict[str, Any]]:
         query_tokens = extract_query_tokens(query)
         query_phrases = extract_query_phrases(query_tokens)
+        overlap_tokens = [
+            token for token in query_tokens if token not in CHINESE_GRAMMATICAL_PARTICLES
+        ]
         quoted_phrases = extract_quoted_spans(query)
         content = str(item.get("content") or "")
         lowered = content.lower()
         content_token_sequence = extract_query_tokens(content)
         content_tokens = set(content_token_sequence)
         normalized_content = " ".join(content_token_sequence)
-        matched_tokens = [token for token in query_tokens if token in content_tokens]
+        matched_tokens = [token for token in overlap_tokens if token in content_tokens]
         phrase_hits = [phrase for phrase in query_phrases if phrase and phrase in lowered]
         quoted_phrase_hits = [
             phrase for phrase in quoted_phrases if phrase and phrase in normalized_content
@@ -155,7 +159,7 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         base_rrf_score = float(fused_scores.get(item_id, 0.0))
         author_type = str(item.get("author_type") or "").strip().lower()
         role_bias = 0.35 if author_type == "user" else (-0.1 if author_type == "assistant" else 0.0)
-        token_overlap = (len(matched_tokens) / len(query_tokens)) if query_tokens else 0.0
+        token_overlap = (len(matched_tokens) / len(overlap_tokens)) if overlap_tokens else 0.0
         phrase_score = min(len(phrase_hits), 3) * 0.25
         quoted_phrase_weight = 0.45 if author_type == "user" else 0.15
         quoted_phrase_score = min(len(quoted_phrase_hits), 2) * quoted_phrase_weight

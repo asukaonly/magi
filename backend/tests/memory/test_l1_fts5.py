@@ -242,6 +242,26 @@ class TestFts5DeleteSync:
 
 @pytest.mark.asyncio
 class TestBm25Search:
+    async def test_chinese_or_fallback_requires_a_content_word(self, store: L1EventStore) -> None:
+        await store.store(_make_event(event_id="cat", content="猫躲进纸箱"))
+        await store.store(_make_event(event_id="chime", content="院子里的风铃"))
+
+        hits = await store.bm25_search("窗台的猫去了哪里")
+        assert [event_id for event_id, _ in hits] == ["cat"]
+
+    @pytest.mark.parametrize(
+        "query,strict",
+        [("猫的日记", False), ("猫的日记", True), ('帮我找找"猫的日记"', False)],
+    )
+    async def test_chinese_literal_matches_keep_particles(
+        self, store: L1EventStore, query: str, strict: bool
+    ) -> None:
+        await store.store(_make_event(event_id="title", content="猫的日记"))
+        await store.store(_make_event(event_id="other", content="日记记录猫"))
+
+        hits = await store.bm25_search(query, strict=strict)
+        assert [event_id for event_id, _ in hits] == ["title"]
+
     async def test_basic_bm25_search(self, store: L1EventStore) -> None:
         await store.store(_make_event(event_id="evt-ml", content="机器学习模型训练优化"))
         await store.store(_make_event(event_id="evt-web", content="前端网页开发React组件"))

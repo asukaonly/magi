@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 
 
+# These segmented tokens carry grammatical context in a phrase, but provide
+# little evidence on their own in OR retrieval or token-overlap scoring.
+CHINESE_GRAMMATICAL_PARTICLES = frozenset("的地得了着吗呢吧呀啊")
+
 # English stop words that add noise to FTS5 queries.
 _FTS_STOP_WORDS = frozenset({
     "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "could",
@@ -123,7 +127,7 @@ def build_or_fts_query(escaped_query: str) -> str:
     terms: list[str] = []
     for token in tokens:
         lowered = token.lower()
-        if lowered in _FTS_STOP_WORDS:
+        if lowered in _FTS_STOP_WORDS or lowered in CHINESE_GRAMMATICAL_PARTICLES:
             continue
         if _is_latin_token(lowered):
             stem = _stem_english_token(lowered)

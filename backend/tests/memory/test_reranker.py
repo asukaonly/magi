@@ -99,6 +99,27 @@ async def test_noop_reranker_preserves_order():
 
 
 @pytest.mark.asyncio
+async def test_l1_reranker_ignores_isolated_particles_but_preserves_quoted_titles():
+    items = [
+        {"event_id": "chime", "content": "院子里的风铃"},
+        {"event_id": "cat", "content": "日记记录猫"},
+        {"event_id": "title", "content": "猫的日记"},
+    ]
+    ranked = await HeuristicRetrievalReranker(RetrievalConfig()).rerank(
+        layer="L1", results=items, query='"猫的日记"', fused_scores={},
+    )
+
+    assert [item["event_id"] for item in ranked] == ["title", "cat", "chime"]
+    title, cat, chime = [item["retrieval_trace"] for item in ranked]
+    assert title["quoted_phrase_hits"] == ["猫 的 日记"]
+    assert cat["quoted_phrase_hits"] == []
+    assert cat["matched_tokens"] == ["猫", "日记"]
+    assert cat["token_overlap"] == 1
+    assert chime["matched_tokens"] == []
+    assert chime["token_overlap"] == 0
+
+
+@pytest.mark.asyncio
 async def test_heuristic_reranker_boosts_user_messages():
     """User-authored messages should rank higher than assistant messages."""
     config = RetrievalConfig(reranker_layers=("L1",), reranker_top_k=10)
