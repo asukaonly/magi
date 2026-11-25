@@ -1522,6 +1522,13 @@ reader factory and workspace preferences when it composes `ChatService`.
 The application owns attachment payload resolution and cross-store cleanup in
 `chat/read_ports.py` and `chat/service.py`. Database transactions and row
 mapping live in `magi_plugin_sdk.storage_chat.relational_read`.
+For a session summary field, start with [the SDK model and its wire serializer](../sdk/src/magi_plugin_sdk/storage_models/chat_reads.py)
+and [the shared row mapper](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/serialization.py).
+The SDK owns both the [detail query](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/session_operations.py)
+and [paged query](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/pagination.py).
+The matching host session module re-exports the SDK implementation.
+Verify the field through the [public SQLite reads](../backend/tests/api/test_chat_read_pages.py)
+and the [native MySQL reads](../backend/tests/chat/test_mysql_chat_repository.py).
 `ChatReadDatabase` owns connection creation and presence checks;
 `ChatReadConnection` owns read/write transaction boundaries and physical
 reclamation. The SQLite driver keeps secure-delete, vacuum, and WAL checkpoints
