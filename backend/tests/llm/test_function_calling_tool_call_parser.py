@@ -1012,7 +1012,8 @@ async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_c
     assert [call[0] for call in registry.calls] == ["grep", "glob"]
     assert len(llm_calls) == 3
     assert "Tool recovery rules:" not in llm_calls[0]["system_prompt"]
-    assert "Tool recovery rules:" in str(llm_calls[0]["messages"][0]["content"])
+    assert not any("Tool recovery rules:" in str(message.get("content")) for message in llm_calls[0]["messages"])
+    assert sum("Tool recovery rules:" in str(message.get("content")) for message in llm_calls[1]["messages"]) == 1
     assert result.tool_failures[0]["error_code"] == error_code
     observation = next(
         message for message in llm_calls[1]["messages"] if message.get("role") == "tool"
