@@ -61,7 +61,7 @@ If implementation must deviate from the active documentation, explain in commit 
 
 Magi is a local-first AI agent framework with:
 - Sense-Plan-Act-Reflect loop
-- Task-agent runtime centered on `ChatTaskAgent`, `ExploreTaskAgent`, `TaskOrchestrator`, and `WorkerAgentManager`
+- [ChatTaskAgent](backend/src/magi/chat/task_agent/chat_task_agent.py) handles chat turns. Chat, background work, and child runs share the execution loop described in [Task-Agent Runtime Architecture](docs/task-agent-runtime-architecture.md).
 - Tool registry + builtin/provider tools + skills integration
 - Lifecycle-based memory system (`L0`-`L4`)
 - Desktop client: `Tauri + React WebView`; local mode owns a `magi-server` process, remote mode owns no local service
@@ -76,7 +76,7 @@ Main code locations:
 - HTTP, native database access and Python IPC: `crates/magi-gateway/`
 - Shared launch contracts: `crates/magi-service-contract/`; native filesystem protection: `crates/magi-platform/`
 - Rust dependency direction is enforced by `scripts/check-rust-boundaries.py`; desktop must not depend on service implementation crates
-- Builtin plugins: `plugins/` (currently `core-tools`)
+- Bundled plugins: `plugins/core-tools/` and `plugins/storage-sqlite/`
 - External plugins repo: `github.com/asukaonly/magi-plugins` (marketplace registry + all non-builtin plugins)
 
 ---
@@ -105,7 +105,7 @@ magi/
 │   │   ├── runtime_trace/      # Execution observability persistence
 │   │   ├── scheduler/          # Persistent scheduler and target dispatch
 │   │   ├── skills/             # Skill loading/index/execution
-│   │   ├── tasks/              # User-facing task tracking
+│   │   ├── personal_tasks/     # User tasks, reminders and source proposals
 │   │   ├── timeline/           # Timeline domain and sync workflows
 │   │   ├── tools/              # Tool registry and builtin/providers
 │   │   └── transport/          # IPC transport app wiring and middleware
@@ -134,8 +134,8 @@ magi/
 │   ├── build-sidecar.ps1       # Build Python sidecar binary for Windows
 │   └── dev-tauri-hot.sh        # Start Tauri + backend with hot reload
 ├── plugins/
-│   └── core-tools/              # Builtin tools plugin (web search, file ops, etc.)
-├── configs/
+│   ├── core-tools/              # Builtin tools plugin
+│   └── storage-sqlite/          # Bundled structured-storage provider
 ├── docs/
 │   ├── project-overview.md
 │   ├── product-configuration-guide.md
@@ -148,16 +148,11 @@ magi/
 
 ```text
 magi-plugins/                     # github.com/asukaonly/magi-plugins
-├── registry.json                  # Marketplace index (plugin_id, version, path, platforms)
-├── calendar/                      # macOS calendar source
-├── chrome-history/                # Chrome browsing history source
-├── git-activity/                  # Git commit history source
-├── netease-music/                 # NetEase Cloud Music play history source
-├── photo-library/                 # Photo library EXIF source
-├── screen-time/                   # macOS app usage source
-├── system-media/                  # Cross-platform media playback source
-├── telegram/                      # Telegram bot channel adapter
-└── terminal-history/              # Terminal command history source
+├── registry.json                  # Marketplace releases and package metadata
+└── plugins/                       # Source, channel, storage and other packages
+    ├── chrome-history/            # Browser history source
+    ├── telegram/                  # Channel adapter
+    └── storage-mysql/             # External structured-storage provider
 ```
 
 ---
@@ -168,16 +163,16 @@ magi-plugins/                     # github.com/asukaonly/magi-plugins
 - Python 3.10+
 - FastAPI + Pydantic v2 + Uvicorn
 - Structlog
-- aiosqlite / redis / external Chroma via HTTPX / networkx
+- SQLite via aiosqlite, local sqlite-vec indexes, optional external Chroma via HTTPX
 - OpenAI + Anthropic SDKs
-- Socket.IO + aiohttp
+- Authenticated HTTP and server-sent events at the Rust gateway, IPC to the Python worker
 - PyInstaller --onedir (desktop sidecar packaging)
 
 ### Frontend
 - React 18 + TypeScript + Vite
 - TailwindCSS
 - Radix UI primitives + shadcn-style components
-- React Router 6
+- React Router 7
 - Zustand
 - TanStack Query
 - React Hook Form + Zod
