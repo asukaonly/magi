@@ -3715,6 +3715,7 @@
         "browseAllPlugins": "浏览全部插件"
       },
       "configSheet": {
+        "connectionUnavailable": "此来源连接已不可用。请关闭配置并重新选择账号。",
         "title": "配置 {{source}}",
         "description": "在此调整该数据来源的连接、同步方式与采集范围，无需跳转设置弹窗。",
         "saved": "来源配置已保存。",

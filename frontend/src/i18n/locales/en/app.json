@@ -3716,6 +3716,7 @@
         "browseAllPlugins": "Browse all plugins"
       },
       "configSheet": {
+        "connectionUnavailable": "This source connection is no longer available. Close settings and select an account.",
         "title": "Configure {{source}}",
         "description": "Manage connections, sync cadence, and collection scope for this source without leaving Memory.",
         "saved": "Source configuration saved.",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
@@ -29,7 +29,32 @@ interface SourceConfigSheetProps {
   onBrowseMarketplace?: () => void;
 }
 
-export function SourceConfigSheet({
+export function SourceConfigSheet(props: SourceConfigSheetProps) {
+  const { t } = useTranslation('app');
+  const { selectedSourceName, selectedConnectionId, statuses } = props;
+  const matches = useMemo(() => statuses.filter(source =>
+    source.source_name === selectedSourceName && (!selectedConnectionId || source.connection_id === selectedConnectionId)
+  ), [selectedSourceName, selectedConnectionId, statuses]);
+  if (matches.length !== 1) {
+    return (
+      <Sheet open={props.open} onOpenChange={props.onOpenChange}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>{t('memory.sourcesPage.configSheet.title', { source: props.sourceLabel })}</SheetTitle>
+            <SheetDescription>{t(selectedConnectionId
+              ? 'memory.sourcesPage.configSheet.connectionUnavailable'
+              : 'memory.sourcesPage.chooseConnection')}</SheetDescription>
+          </SheetHeader>
+        </SheetContent>
+      </Sheet>
+    );
+  }
+  const source = matches[0];
+  return <ConnectionConfigSheet key={JSON.stringify([source.source_name, source.connection_id])}
+    {...props} statuses={matches} selectedConnectionId={source.connection_id} />;
+}
+
+function ConnectionConfigSheet({
   open,
   onOpenChange,
   sourceLabel,
@@ -51,17 +76,18 @@ export function SourceConfigSheet({
     setActiveSelection(selectedSourceName);
   }, [selectedSourceName, open]);
 
+  const pluginId = statuses[0].plugin_id;
   const loadPlugins = useCallback(async () => {
     setPluginsLoading(true);
     try {
       const response = await pluginsApi.list();
-      setPlugins(response.plugins || []);
+      setPlugins(response.plugins.filter(plugin => plugin.manifest.plugin_id === pluginId));
     } catch {
       // Keep current plugins snapshot if refresh fails while sheet is open.
     } finally {
       setPluginsLoading(false);
     }
-  }, []);
+  }, [pluginId]);
 
   useEffect(() => {
     if (!open) {

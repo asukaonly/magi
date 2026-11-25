@@ -71,7 +71,6 @@ import {
 } from '@/api/modules/sources';
 import { useChatShellStore } from '@/stores';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
-import { buildTimelineCapabilities } from '@/utils/timeline-capabilities';
 import {
   getMemorySourceLabel,
   isHistoryImportMemorySource,
@@ -482,18 +481,6 @@ const sourceEnabledSettingKey = (
   source?.fields.find((field) => field.key.endsWith('.enabled'))?.key
   ?? `sources.${sourceName}.enabled`
 );
-
-const settingsSourceIdForSource = (
-  sourceName: string,
-  status: SourceStatusResponse | null,
-  t: OverviewTranslateFn,
-): string => {
-  const sources = status?.sources || [];
-  const capability = buildTimelineCapabilities(t, sources).find((item) => (
-    item.sources.some((source) => matchesSourceType(source, sourceName))
-  ));
-  return capability?.id || sourceName;
-};
 
 const PULSE_TIME_LABELS = ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00'];
 const PULSE_COLORS = ['#2f80d8', '#49b861', '#ef4b3f', '#9061d0', '#f39a2f', '#6f6a63'];
@@ -2259,7 +2246,7 @@ export const MemorySourceDetailPage = () => {
             open={configSheetOpen}
             onOpenChange={handleConfigSheetOpenChange}
             sourceLabel={selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label}
-            selectedSourceName={settingsSourceIdForSource(sourceName, sourceStatus, t)}
+            selectedSourceName={selectedSource?.source_name ?? sourceName}
             selectedConnectionId={selectedSource?.connection_id ?? selectedConnectionId}
             statuses={sourceStatus?.sources ?? []}
             onRefreshSources={async () => {

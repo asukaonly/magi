@@ -256,6 +256,21 @@ describe('In-place source management sheets', () => {
     expect(onRefreshSources).toHaveBeenCalled();
   });
 
+  it('removes editing controls when the requested connection disappears', async () => {
+    const user = userEvent.setup();
+    const props = {
+      open: true, sourceLabel: 'Work Chrome', selectedSourceName: 'chrome_history',
+      selectedConnectionId: 'chrome-work', onOpenChange: vi.fn(), onRefreshSources: vi.fn(),
+    };
+    const view = render(<SourceConfigSheet {...props} statuses={[chromePersonal, chromeWork]} />);
+    await user.click(await screen.findByRole('switch', { name: 'Fetch Page Content' }));
+    view.rerender(<SourceConfigSheet {...props} statuses={[chromePersonal]} />);
+    expect(await screen.findByText('memory.sourcesPage.configSheet.connectionUnavailable')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'settings.actions.save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
+  });
+
   it('SourceConfigSheet confirms discarding unsaved edits and offers reload on revision conflict', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
