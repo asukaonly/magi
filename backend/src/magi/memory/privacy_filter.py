@@ -12,6 +12,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 from ..config import get_config, get_loader
+from ..config.models import effective_service_base_url
 from ..config.memory_models import PrivacyFilterSettings
 from ..utils.log_redaction import MASKED_LOG_VALUE, redact_log_text
 
@@ -164,7 +165,7 @@ def is_active_chat_llm_local(config: Any | None = None) -> bool:
             return False
         provider_type = getattr(provider_cfg, "provider_type", None)
         provider_type_str = getattr(provider_type, "value", str(provider_type or ""))
-        base_url = getattr(provider_cfg, "base_url", None)
+        base_url = effective_service_base_url(provider_cfg, provider_cfg.services.chat)
         return is_local_llm_provider(provider=provider_type_str, base_url=base_url)
     except Exception:
         return False

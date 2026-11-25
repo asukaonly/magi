@@ -14,7 +14,7 @@ from ..config.llm_registry import (
 )
 from ..config.llm_registry_model_resolution import find_provider_plan
 from ..config.models import LLMProvider
-from ..config.models import LLMScenario
+from ..config.models import LLMScenario, effective_service_base_url
 from .model_context import ModelContextProfile, ResolvedModel
 
 AdapterFactory = Callable[..., object]
@@ -172,7 +172,7 @@ class ScenarioLLMPool:
             )
         provider_type = self._resolve_runtime_provider_type(provider, selection.model)
         api_key = str(service.api_key or provider.api_key or "").strip()
-        base_url = str(service.base_url or provider.base_url or "").strip()
+        base_url = effective_service_base_url(provider, service)
         plugin_provider = (
             self._plugin_provider_available is not None
             and self._plugin_provider_available(provider_type)

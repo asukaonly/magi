@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -188,6 +191,28 @@ class TestConfigPrivacyRoutes:
         assert data["cloud_egress_outcome"] == "sent_redacted"
         assert data["was_redacted"] is True
         assert "sk-live-1234567890abcdef" not in data["redacted_text"]
+
+    @pytest.mark.parametrize(("default_url", "chat_url", "expected"), [
+        ("http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
+        ("https://cloud.example/v1", "http://127.0.0.1:11434/v1", "local_chat_model"),
+    ])
+    def test_dry_run_uses_the_actual_chat_endpoint(self, monkeypatch, default_url, chat_url, expected):
+        from magi.config.models import AppConfig, LLMScenario
+        from magi.llm.scenario_pool import ScenarioLLMPool
+
+        cfg = AppConfig.model_validate({"llm": {
+            "selections": {"core": {"provider_id": "test", "model": "test-model"}},
+            "providers": {"test": {"provider_type": "openai", "api_key": "test",
+                                   "base_url": default_url, "services": {"chat": {"base_url": chat_url}}}},
+        }})
+        monkeypatch.setattr("magi.memory.privacy_filter.get_config", lambda: cfg)
+        adapter = ScenarioLLMPool(config=cfg, adapter_factory=lambda **kw: SimpleNamespace(**kw)).get(LLMScenario.CORE)
+        assert adapter.base_url == chat_url
+        response = _public_config_client().post("/api/config/privacy-filter/test", json={
+            "sample_text": "ordinary text", "privacy_filter": {"enabled": True},
+        })
+        assert response.status_code == 200
+        assert response.json()["data"]["cloud_egress_outcome"] == expected
 
     def test_omitting_draft_evaluates_saved_rules(self, monkeypatch) -> None:
         monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)

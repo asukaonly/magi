@@ -300,6 +300,11 @@ class LLMProviderSettings(BaseModel):
         return self
 
 
+def effective_service_base_url(provider: LLMProviderSettings, service: LLMProviderConnectionSettings) -> str:
+    """Resolve the endpoint used by a model service on this provider."""
+    return str(service.base_url or provider.base_url or "").strip()
+
+
 class LLMSelectionSettings(BaseModel):
     """Per-scenario model selection."""
 
