@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import json
 import sqlite3
-import struct
 import zipfile
 from pathlib import Path
 
@@ -186,6 +186,8 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     src_archive = src_paths.memory_dir / "archive"
     src_archive.mkdir(parents=True, exist_ok=True)
     seeded = _seed_full_vault(src_paths)
+    with closing(sqlite3.connect(src_paths.chat_db_path)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
 
     snapshot = await create_memory_snapshot(
         runtime_paths=src_paths,
@@ -232,6 +234,8 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     )
     assert inspection.candidate_id is not None
     assert inspection.counts == manifest.counts
+    with closing(sqlite3.connect(src_paths.chat_db_path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 
     candidate_root, metadata, loaded_manifest = load_restore_candidate(
         runtime_paths=dst_paths,

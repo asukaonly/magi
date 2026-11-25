@@ -333,7 +333,9 @@ or replacing chat. An external L1 owner uses its repository transfer contract.
 Cutover operates on individual owned databases and trees so the automatic safety
 backup under `data/memory/backups/` survives. Staged databases must pass
 manifest integrity, SQLite checks, and Alembic revision and schema validation
-before promotion.
+before promotion. Inspection switches the extracted database copies to rollback
+journaling before fingerprinting them. Each staged database can then be verified
+and restored as one file, including backups taken from a live WAL-mode store.
 
 A restore uses a singleton, owner-only, content-free journal at
 `runtime/memory-portability/memory-restore.pending.json`. The journal records

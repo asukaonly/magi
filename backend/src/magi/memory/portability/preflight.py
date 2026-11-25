@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -1420,6 +1422,8 @@ def _validate_dynamic_vector_schema(
 def _validate_database_integrity(path: Path) -> None:
     try:
         with _open_sqlite(path) as connection:
+            # The private candidate must remain a self-contained file after readers close.
+            connection.execute("PRAGMA journal_mode=DELETE").fetchone()
             integrity_rows = connection.execute("PRAGMA integrity_check").fetchall()
             foreign_key_row = connection.execute("PRAGMA foreign_key_check").fetchone()
     except (OSError, sqlite3.DatabaseError) as exc:
@@ -1434,15 +1438,17 @@ def _validate_database_integrity(path: Path) -> None:
         )
 
 
-def _open_sqlite(path: Path) -> sqlite3.Connection:
+@contextmanager
+def _open_sqlite(path: Path) -> Iterator[sqlite3.Connection]:
     absolute = Path(path).resolve(strict=True)
-    connection = sqlite3.connect(absolute)
-    try:
-        connection.enable_load_extension(True)
-        connection.load_extension(sqlite_vec.loadable_path())
-    finally:
-        connection.enable_load_extension(False)
-    return connection
+    with closing(sqlite3.connect(absolute)) as connection:
+        try:
+            connection.enable_load_extension(True)
+            connection.load_extension(sqlite_vec.loadable_path())
+        finally:
+            connection.enable_load_extension(False)
+        with connection:
+            yield connection
 
 
 def _validate_excluded_memory_rows(database_paths: dict[str, Path]) -> None:
