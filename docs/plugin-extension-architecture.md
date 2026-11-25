@@ -1674,13 +1674,13 @@ Magi.
    extracted packages. Coordinated upgrades also revalidate installed state
    after worker drain and immediately before replacement. Changed approval
    inputs return the user to review.
-7. `RegistryClient.clone_plugin()` downloads at most 64 MiB from the repository
-   tarball, with short-lived in-memory caching keyed by both tarball URL and
-   approved snapshot fingerprint
-8. Each requested subdirectory is extracted through the same safe archive
-   planner used for uploads, including path, link, type, collision, entry-count,
-   and expanded-size checks. Before dependency installation, its complete
-   contents must match the package digest in the approved registry snapshot
+7. `RegistryClient.clone_plugin()` downloads the per-plugin archive when the
+   entry supplies one and verifies its advertised archive digest. If download
+   fails and the entry supplies a repository path, the client can use the
+   snapshot's repository archive. A digest mismatch stops the installation.
+8. The host validates archive paths, links, types, collisions, entry counts and
+   expanded size before extracting the package. The extracted contents must
+   match the approved package digest before dependency installation.
 9. `PluginManager.install_plugin_from_directory()` stages the package and
    publishes it into `~/.magi/plugins/<plugin_id>/` only after the final
    lifecycle validation succeeds; the published tree is checked again before
@@ -1692,9 +1692,10 @@ Magi.
     The user creates a connection, completes setup and explicitly enables it.
     Updates preserve existing connection identities and settings, drain old
     workers and revalidate each enabled connection against the new package.
-13. Startup and reload recompute both the upstream package identity and local
-    installation seal. Changed managed packages or packages without both records
-    stay disabled until reinstalled
+13. Startup and reload validate the persisted ownership record, including the
+    managed manifest path and the presence of both digests. The full content
+    check belongs to install, update and rollback. Reload picks up local edits
+    within the capabilities already authorized for the connection.
 
 Packaged desktop builds stage two generated runtime resources under `frontend/src-tauri/`: `sidecar-dist/` for the backend sidecar and `plugin-python/` for plugin dependency installation. Release CI runs `scripts/prepare-plugin-python-runtime.py` to download a python-build-standalone runtime for the target platform, requires the SHA-256 digest published in the GitHub Release asset metadata, verifies it before extraction, and rejects archive traversal, unsafe links, special files, duplicate files, and expansion beyond the host-owned limits. The script writes the validated runtime to `MAGI_PLUGIN_PYTHON_SOURCE`, and sidecar staging requires that source. Local development builds may omit the variable and use a local venv fallback. macOS signing scripts sign Mach-O files in both runtime resource roots before notarization.
 
