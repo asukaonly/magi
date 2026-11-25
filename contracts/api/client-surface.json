@@ -187,6 +187,16 @@
       "surface": "management"
     },
     {
+      "method": "POST",
+      "path": "/api/config/privacy-filter/test",
+      "surface": "management"
+    },
+    {
+      "method": "GET",
+      "path": "/api/config/security-status",
+      "surface": "management"
+    },
+    {
       "method": "GET",
       "path": "/api/config/template",
       "surface": "management"
