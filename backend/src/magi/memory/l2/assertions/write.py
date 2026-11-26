@@ -57,6 +57,7 @@ from .settings import (
 )
 from .source_tier import source_tier
 from .state_machine import compute_confidence, derive_validation_state
+from .support import active_assertion_evidence, assertion_evidence_records, link_assertion_evidence
 
 logger = get_logger(__name__)
 
@@ -400,7 +401,7 @@ def _assertion_insert_values(
         trait_name,
         trait_value,
         confidence,
-        json.dumps(evidence_events, ensure_ascii=False),
+        json.dumps(evidence_events[-max_evidence_event_ids():], ensure_ascii=False),
         float(candidate["volatility_index"]),
         candidate["source_domain"],
         candidate["inference_depth"],
@@ -631,11 +632,12 @@ class L2StoreAssertionMixin:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 if post_turn_effect_key:
-                    receipt = await db.execute_fetchall(
+                    async with db.execute(
                         "SELECT result_json FROM post_turn_effect_receipts WHERE effect_key=?", (post_turn_effect_key,),
-                    )
-                    if receipt:
-                        saved = json.loads(receipt[0][0])
+                    ) as cursor:
+                        receipt = await cursor.fetchone()
+                    if receipt is not None:
+                        saved = json.loads(receipt[0])
                         saved["governance_action"] = CorrectionPolicyAction(saved["governance_action"])
                         return _AssertionWriteResult(**saved)
                 if lease_items:
@@ -720,18 +722,6 @@ class L2StoreAssertionMixin:
                     if current_occurrence is not None and current_occurrence[0] is not None:
                         normalized_candidate["valid_from"] = float(current_occurrence[0])
 
-                await append_claim_evidence_event_ids(
-                    db,
-                    target_kind=CorrectionTargetKind.ASSERTION,
-                    claim_fingerprint=str(normalized_candidate["claim_fingerprint"]),
-                    event_ids=normalized_candidate["evidence_events"],
-                    observed_at=filtered_evidence.fallback_observed_at,
-                    created_at=now,
-                    event_timestamps=filtered_evidence.resolved_timestamps,
-                    observed_from=filtered_evidence.fallback_observed_from,
-                    observed_to=filtered_evidence.fallback_observed_to,
-                    mark_missing_timestamps_approximate=True,
-                )
                 policy = await CorrectionPolicyEvaluator().evaluate_assertion(
                     db,
                     normalized_candidate,
@@ -796,6 +786,24 @@ class L2StoreAssertionMixin:
                                 db=db, existing=existing, candidate=normalized_candidate,
                                 trait_name=trait_name, now=now,
                             )
+                await append_claim_evidence_event_ids(
+                    db,
+                    target_kind=CorrectionTargetKind.ASSERTION,
+                    claim_fingerprint=str(normalized_candidate["claim_fingerprint"]),
+                    event_ids=normalized_candidate["evidence_events"],
+                    observed_at=filtered_evidence.fallback_observed_at,
+                    created_at=now,
+                    event_timestamps=filtered_evidence.resolved_timestamps,
+                    observed_from=filtered_evidence.fallback_observed_from,
+                    observed_to=filtered_evidence.fallback_observed_to,
+                    mark_missing_timestamps_approximate=True,
+                    admitted=result.persisted,
+                )
+                if result.persisted and not result.claim_outcomes_written:
+                    await link_assertion_evidence(
+                        db, result.assertion_id, normalized_candidate["claim_fingerprint"],
+                        normalized_candidate["evidence_events"],
+                    )
                 await self._append_atomic_claim_outcomes(
                     db,
                     context=claim_outcome_context,
@@ -1208,7 +1216,7 @@ class L2StoreAssertionMixin:
         validation_state, confidence = _merged_assertion_state(
             merge_context=merge_context,
             trait_name=trait_name,
-            evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(merge_context.merged_evidence),
+            evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(candidate["evidence_events"]),
             current_state="tentative",
             current_confidence=0.0,
             user_feedback=None,
@@ -1300,10 +1308,17 @@ class L2StoreAssertionMixin:
         now: float,
     ) -> _AssertionWriteResult:
         lifecycle_candidate = _same_value_lifecycle_candidate(existing, candidate)
+        identity = str(existing["assertion_id"])
+        previous_support = await assertion_evidence_records(db, [identity])
+        active = active_assertion_evidence(
+            previous_support.get(identity, ()), json.loads(existing["evidence_events"] or "[]")
+        )
+        complete_ids = sorted(set(active.event_ids).union(candidate["evidence_events"]))
+        merge_context.merged_evidence = complete_ids[-max_evidence_event_ids():]
         validation_state, confidence = _merged_assertion_state(
             merge_context=merge_context,
             trait_name=trait_name,
-            evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(merge_context.merged_evidence),
+            evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(complete_ids),
             current_state=str(existing["validation_state"] or "tentative"),
             current_confidence=float(existing["confidence_score"]),
             user_feedback=existing["user_feedback"],
@@ -1339,7 +1354,13 @@ class L2StoreAssertionMixin:
             else _UPDATE_SAME_VALUE_ASSERTION_SQL
         )
         assertion_id = str(existing["assertion_id"])
-        if not merge_context.value_changed:
+        if merge_context.value_changed:
+            # A volatile slot reuses its row ID when the user changes their mind.
+            await db.execute(
+                "DELETE FROM tom_assertion_evidence_memberships WHERE assertion_id = ?",
+                (assertion_id,),
+            )
+        else:
             await db.execute(
                 """UPDATE l2_preference_exclusion_effects SET applied_at = ?
                 WHERE target_kind = 'assertion' AND target_id = ?

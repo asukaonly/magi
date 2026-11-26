@@ -12,6 +12,7 @@ from magi.core.sqlite import sqlite_connection_async
 from magi.memory.l2.assertions.assertion_rekey_coordinator import (
     AssertionEntityRekeyCoordinator,
 )
+from magi.memory.l2.assertions.support import assertion_evidence_records
 from magi.memory.l2.corrections.fingerprints import relationship_triple_id
 from magi.memory.l2.graph.relationship_rekey_coordinator import (
     RelationshipIdentityRekeyCoordinator,
@@ -41,17 +42,19 @@ async def _relationship(store: L2CognitionStore) -> str:
     )
 
 
-async def _assertion(store: L2CognitionStore) -> str:
+async def _assertion(
+    store: L2CognitionStore, *, entity_id: str = "person:temporary", events: list[str] | None = None,
+) -> str:
     now = time.time()
     return await store.upsert_assertion_candidate(
         {
-            "entity_id": "person:temporary",
+            "entity_id": entity_id,
             "entity_type": "person",
             "trait_family": "preference_profile",
             "trait_name": "food.preference",
             "trait_value": "ramen",
             "confidence_score": 0.9,
-            "evidence_events": ["event-1"],
+            "evidence_events": ["event-1"] if events is None else events,
             "volatility_index": 0.2,
             "source_domain": "chat",
             "inference_depth": "direct",
@@ -201,6 +204,35 @@ async def test_assertion_rekey_rolls_back_and_retries_idempotently(
     assert row[0] == "person:canonical"
     assert json.loads(str(row[1])) == ["event-1"]
     assert count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collision", [False, True], ids=["renamed-entity", "same-preference"])
+async def test_assertion_rekey_preserves_out_of_snapshot_support(tmp_path: Path, collision: bool) -> None:
+    store = await _store(tmp_path)
+    event_ids = [f"event-{i:03}" for i in range(100)]
+    await _assertion(store, events=event_ids[:75] if collision else event_ids)
+    if collision:
+        # Both rows have 75 observations, with 50 in common.
+        await _assertion(store, entity_id="person:canonical", events=event_ids[25:])
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await AssertionEntityRekeyCoordinator(db).rekey(
+            source_entity_id="person:temporary", target_entity_id="person:canonical", now=time.time(),
+        )
+        await db.commit()
+    current = await store.list_current_assertions(entity_id="person:canonical")
+    assert len(current) == 1
+    winner = current[0]["assertion_id"]
+    assert len(current[0]["evidence_events"]) == 50
+    removed = next(event for event in event_ids if event not in current[0]["evidence_events"])
+    async with sqlite_connection_async(store.db_path) as db:
+        before = await assertion_evidence_records(db, [winner])
+        assert {e.event_id for e in before[winner]} == set(event_ids)
+    await store.forget_source_events([removed], reason="user_delete_event")
+    async with sqlite_connection_async(store.db_path) as db:
+        after = await assertion_evidence_records(db, [winner])
+        assert {e.event_id for e in after[winner] if e.support_withdrawn_at is None} == set(event_ids) - {removed}
 
 
 @pytest.mark.asyncio

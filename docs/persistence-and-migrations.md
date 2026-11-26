@@ -956,6 +956,16 @@ re-importable source can contribute again when the graph accepts a new write.
 Existing confidence scores carry forward. A deleted link with no surviving
 record of its withdrawal cannot be reconstructed during upgrade.
 
+Revision `v63` records the event IDs admitted by each assertion version.
+An event can predate materialization and a preference can recur across several
+periods. The migration recovers ownership from the stored evidence preview,
+a single owning assertion, or an unambiguous period in the ledger. Ambiguous
+historical links remain unassigned. Existing forget rules mark previously
+withdrawn support. An event index also covers IDs present only in a snapshot.
+On deletion the store can locate a preference, its grounded Claims, and the
+associated projection receipts without scanning the full preference history.
+The stored preview remains bounded independently of the evidence used to score it.
+
 The L2 Claim-ledger chain was introduced by `memory_shared` revisions `v38`
 through `v42`: grounded Claims and their evidence/projection outcomes, projection
 leases, the durable L2-to-L1 entity-link outbox, Claim-aware subject revisions,

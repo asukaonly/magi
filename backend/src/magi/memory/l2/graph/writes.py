@@ -23,8 +23,8 @@ from ..corrections.evidence_ledger import (
     append_claim_evidence_event_ids,
     claim_evidence_records,
     records_for_segment,
-    restore_relationship_evidence,
-    withdraw_relationship_evidence,
+    restore_claim_evidence,
+    withdraw_claim_evidence,
 )
 from ..corrections.fingerprints import (
     canonical_scope_json,
@@ -642,9 +642,9 @@ class L2StoreGraphWriteMixin:
         admitted = set(result.period_event_ids) if result.persisted else set()
         previous_ids = {record.event_id for record in prior}
         unadmitted = set(write.evidence_event_ids) - admitted - previous_ids
-        await withdraw_relationship_evidence(
+        await withdraw_claim_evidence(
             db,
-            claim_fingerprint=write.claim_fingerprint,
+            target_kind=CorrectionTargetKind.EDGE, claim_fingerprint=write.claim_fingerprint,
             event_ids=unadmitted,
             now=write.now,
         )
@@ -653,8 +653,11 @@ class L2StoreGraphWriteMixin:
             for record in prior
             if record.support_withdrawn_at is not None and record.event_id in admitted
         ]
-        await restore_relationship_evidence(
-            db, claim_fingerprint=write.claim_fingerprint, event_ids=restored,
+        await restore_claim_evidence(
+            db,
+            target_kind=CorrectionTargetKind.EDGE,
+            claim_fingerprint=write.claim_fingerprint,
+            event_ids=restored,
         )
         return result
 

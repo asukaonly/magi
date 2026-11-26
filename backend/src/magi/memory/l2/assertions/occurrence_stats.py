@@ -18,8 +18,9 @@ from ..temporal_trust import (
     trusted_event_timestamp,
 )
 from ..claims.route_selection import (
-    CURRENT_ENTITY_REF_VERSIONS_CTE,
-    LATEST_ROUTE_ORDER_SQL,
+    LATEST_REQUESTED_ROUTES_CTES,
+    REQUESTED_ROUTE_KEYS_CTE,
+    REQUESTED_VALUE_CLAIMS_CTE,
 )
 
 _SUSTAINED_ENGAGEMENT_PREDICATES = frozenset(
@@ -382,6 +383,51 @@ def summarize_occurrence_times(
     )
 
 
+async def materialized_assertion_stats(
+    db: aiosqlite.Connection,
+    assertion_ids: Iterable[str],
+) -> dict[str, ClaimOccurrenceStats]:
+    """Load current Claim support for assertions with a single materialized route."""
+    async with db.execute(
+        f"""
+        WITH requested_assertions(id) AS (SELECT value FROM json_each(?)),
+        requested_claims AS (
+            SELECT DISTINCT claim_id
+            FROM l2_claim_projection_outcomes INDEXED BY idx_l2_projected_assertion_target
+            WHERE target_id IN (SELECT id FROM requested_assertions)
+              AND target_kind = 'assertion' AND outcome = 'projected' AND invalidated_at IS NULL
+        ), {LATEST_REQUESTED_ROUTES_CTES}
+        SELECT DISTINCT receipts.target_id, route.target_slot_key, route.value_fingerprint,
+               claim.fact_valid_from, claim.fact_valid_to
+        FROM latest_routes AS route
+        CROSS JOIN l2_claim_projection_outcomes AS receipts INDEXED BY idx_l2_claim_outcomes_latest
+          ON receipts.claim_id = route.claim_id AND receipts.attempt_key = route.attempt_key
+         AND receipts.route_contract_version = route.route_contract_version
+        JOIN l2_grounded_claims AS claim ON claim.claim_id = route.claim_id
+        JOIN tom_trait_assertions AS assertion ON assertion.assertion_id = receipts.target_id
+         AND assertion.slot_key = route.target_slot_key
+        WHERE route.route_rank = 1 AND route.outcome = 'routed' AND route.value_fingerprint IS NOT NULL
+          AND claim.availability = 'active' AND receipts.target_kind = 'assertion'
+          AND receipts.outcome = 'projected' AND receipts.invalidated_at IS NULL
+          AND receipts.target_id IN (SELECT id FROM requested_assertions)
+        """,
+        (json.dumps(list(assertion_ids)),),
+    ) as cursor:
+        keys_by_assertion: dict[str, set[ClaimRouteValueKey]] = defaultdict(set)
+        for assertion_id, slot, value, start, end in await cursor.fetchall():
+            keys_by_assertion[assertion_id].add(ClaimRouteValueKey(slot, value, start, end))
+    stats = await load_routed_claim_occurrence_stats_on_connection(
+        db, keys=(key for keys in keys_by_assertion.values() for key in keys)
+    )
+    result: dict[str, ClaimOccurrenceStats] = {}
+    for assertion_id, keys in keys_by_assertion.items():
+        if len(keys) == 1:
+            support = stats.get(next(iter(keys)))
+            if support is not None:
+                result[assertion_id] = support
+    return result
+
+
 async def load_routed_claim_occurrence_stats(
     db_path: str,
     *,
@@ -442,36 +488,9 @@ async def load_routed_claim_occurrence_stats_on_connection(
     db.row_factory = aiosqlite.Row
     async with db.execute(
         f"""
-        WITH requested_keys AS (
-            SELECT
-                CAST(json_extract(value, '$.target_slot_key') AS TEXT)
-                    AS target_slot_key,
-                CAST(json_extract(value, '$.value_fingerprint') AS TEXT)
-                    AS value_fingerprint,
-                json_extract(value, '$.fact_valid_from') AS fact_valid_from,
-                json_extract(value, '$.fact_valid_to') AS fact_valid_to
-            FROM json_each(?)
-        ),
-        {CURRENT_ENTITY_REF_VERSIONS_CTE},
-        latest_route_outcomes AS (
-            SELECT
-                outcomes.claim_id,
-                outcomes.target_slot_key,
-                outcomes.outcome,
-                CAST(
-                    json_extract(outcomes.details_json, '$.value_fingerprint')
-                    AS TEXT
-                ) AS value_fingerprint,
-                ROW_NUMBER() OVER (
-                    PARTITION BY outcomes.claim_id
-                    ORDER BY {LATEST_ROUTE_ORDER_SQL}
-                ) AS row_number
-            FROM l2_claim_projection_outcomes AS outcomes
-            LEFT JOIN current_entity_ref_versions AS route_refs
-              ON route_refs.claim_id = outcomes.claim_id
-            WHERE outcomes.target_kind = 'route'
-              AND outcomes.invalidated_at IS NULL
-        )
+        WITH {REQUESTED_ROUTE_KEYS_CTE},
+        {REQUESTED_VALUE_CLAIMS_CTE},
+        {LATEST_REQUESTED_ROUTES_CTES}
         SELECT
             latest.target_slot_key,
             latest.value_fingerprint,
@@ -488,7 +507,7 @@ async def load_routed_claim_occurrence_stats_on_connection(
             evidence.source_domain,
             evidence.author_type,
             evidence.evidence_locator_json
-        FROM latest_route_outcomes AS latest
+        FROM latest_routes AS latest
         JOIN requested_keys AS requested
           ON requested.target_slot_key = latest.target_slot_key
          AND requested.value_fingerprint = latest.value_fingerprint
@@ -500,7 +519,7 @@ async def load_routed_claim_occurrence_stats_on_connection(
         JOIN l2_claim_evidence AS evidence
           ON evidence.claim_id = claims.claim_id
          AND evidence.link_role = 'supporting'
-        WHERE latest.row_number = 1
+        WHERE latest.route_rank = 1
           AND latest.outcome = 'routed'
           AND NOT EXISTS (
                 SELECT 1

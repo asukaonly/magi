@@ -33,8 +33,10 @@ async def _materialized_assertion(
     trait_value: str = "jazz",
     temporal_scope: str = "stable",
     decay_policy: str = "evidence_only",
+    observed_at: float | None = None,
 ) -> str:
-    observed_at = time.time() - 60
+    if observed_at is None:
+        observed_at = time.time() - 60
     return await store.upsert_assertion_candidate(
         {
             "entity_id": "user:u1",
@@ -83,6 +85,7 @@ async def _seed_routed_claim(
     raw_time_frame: dict[str, Any] | None = None,
     timestamp_quality: str = "exact",
     evidence_mode: str = "direct",
+    independent_key: str | None = None,
 ) -> None:
     attempt_key = f"attempt:{claim_id}"
     async with sqlite_connection_async(db_path) as db:
@@ -122,9 +125,9 @@ async def _seed_routed_claim(
                 claim_id, event_id, link_role, required_for_grounding,
                 event_time, timestamp_confidence, timestamp_quality,
                 evidence_rule_version, evidence_mode, source_type,
-                source_domain, author_type, evidence_class, created_at
+                source_domain, author_type, evidence_class, created_at, evidence_locator_json
             ) VALUES (?, ?, 'supporting', 1, ?, ?, ?,
-                      1, ?, ?, ?, ?, ?, ?)
+                      1, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 claim_id,
@@ -138,6 +141,9 @@ async def _seed_routed_claim(
                 author_type,
                 evidence_class,
                 created_at,
+                json.dumps({"independent_evidence_key": independent_key})
+                if independent_key
+                else None,
             ),
         )
         await db.execute(

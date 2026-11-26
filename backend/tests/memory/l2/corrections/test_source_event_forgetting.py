@@ -80,8 +80,11 @@ async def _insert_entity_projection_candidate(
         await db.commit()
 
 
-async def _assertion(store, *, value: str, event_ids: list[str]) -> str:  # type: ignore[no-untyped-def]
-    now = time.time() - 60
+async def _assertion(  # type: ignore[no-untyped-def]
+    store, *, value: str, event_ids: list[str], observed_at: float | None = None,
+    temporal_scope: str = "persistent",
+) -> str:
+    now = time.time() - 60 if observed_at is None else observed_at
     return await store.upsert_assertion_candidate(
         {
             "entity_id": "user:u1",
@@ -97,7 +100,7 @@ async def _assertion(store, *, value: str, event_ids: list[str]) -> str:  # type
             "validation_state": "stable",
             "first_inferred_at": now,
             "last_validated_at": now,
-            "temporal_scope": "persistent",
+            "temporal_scope": temporal_scope,
         }
     )
 
@@ -251,6 +254,101 @@ async def test_source_event_forget_removes_only_target_support(l2_store_with_sch
         "evt-keep"
     ]
     assert (await store.get_relationship(triple_id=edge_id))["evidence_event_ids"] == ["evt-keep"]
+
+
+@pytest.mark.asyncio
+async def test_only_explicit_reimport_can_restore_withdrawn_preference_support(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    original = await _assertion(store, value="Tokyo", event_ids=["a", "b", "c"])
+    for event, remaining in (("a", ["b", "c"]), ("b", ["c"]), ("c", [])):
+        await store.forget_source_events(
+            [event], reason="source_removed", persist_barrier=False, retain_replay_barriers=False,
+        )
+        row = await store.get_tom_assertion(assertion_id=original)
+        assert row is not None and row["evidence_events"] == remaining
+    assert await store.list_current_assertions(entity_id="user:u1") == []
+    restored = await _assertion(store, value="Tokyo", event_ids=["a"])
+    assert restored != original
+    row = await store.get_tom_assertion(assertion_id=restored)
+    assert row is not None and row["evidence_events"] == ["a"]
+    archived = await store.get_tom_assertion(assertion_id=original)
+    assert archived is not None and archived["status"] == "archived"
+    await store.forget_source_events(["a"], reason="user_delete_event")
+    assert await store.get_tom_assertion(assertion_id=original) == archived
+    assert await store.list_current_assertions(entity_id="user:u1") == []
+
+
+@pytest.mark.asyncio
+async def test_time_range_removal_ignores_previously_withdrawn_preference_source(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    at = time.time() - 3600
+    assertion_id = await _assertion(store, value="Tokyo", event_ids=["a"], observed_at=at)
+    assert await _assertion(store, value="Tokyo", event_ids=["b"], observed_at=at + 100) == assertion_id
+    await store.forget_source_events(
+        ["a"], reason="source_removed", persist_barrier=False, retain_replay_barriers=False,
+    )
+    await store.forget_time_range(start=at + 99, end=at + 101)
+    assert await store.list_current_assertions(entity_id="user:u1") == []
+    row = await store.get_tom_assertion(assertion_id=assertion_id)
+    assert row is not None and row["status"] == "archived"
+
+
+@pytest.mark.asyncio
+async def test_removing_evidence_from_a_past_preference_leaves_its_recurrence_unchanged(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    at = time.time() - 3600
+    past = await _assertion(store, value="Tokyo", event_ids=["first"], observed_at=at)
+    await _assertion(store, value="Osaka", event_ids=["second"], observed_at=at + 100)
+    current = await _assertion(store, value="Tokyo", event_ids=["third"], observed_at=at + 200)
+    assert past != current
+    before = await store.get_tom_assertion(assertion_id=current)
+    await store.forget_source_events(["first"], reason="user_delete_event")
+    assert await store.get_tom_assertion(assertion_id=current) == before
+    old = await store.get_tom_assertion(assertion_id=past)
+    assert old is not None and old["status"] == "archived" and old["evidence_events"] == []
+
+
+@pytest.mark.asyncio
+async def test_volatile_preference_recurrence_only_uses_the_new_observations(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    at = time.time() - 200
+    identities = []
+    for index, value in enumerate(("Tokyo", "Osaka", "Tokyo")):
+        identities.append(await _assertion(
+            store, value=value, event_ids=[f"visit-{index}"], observed_at=at + index,
+            temporal_scope="session",
+        ))
+    assert len(set(identities)) == 1
+    current = await store.get_tom_assertion(assertion_id=identities[0])
+    assert current is not None and current["evidence_events"] == ["visit-2"]
+    await store.forget_source_events(["visit-0"], reason="user_delete_event")
+    assert await store.get_tom_assertion(assertion_id=identities[0]) == current
+    await store.forget_source_events(["visit-2"], reason="user_delete_event")
+    assert await store.list_current_assertions(entity_id="user:u1") == []
+
+
+@pytest.mark.asyncio
+async def test_restored_display_snapshot_cannot_reinstate_a_withdrawn_preference_source(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    assertion_id = await _assertion(store, value="Tokyo", event_ids=["a", "b"])
+    await store.forget_source_events(["a"], reason="source_removed", persist_barrier=False, retain_replay_barriers=False)
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE tom_trait_assertions SET evidence_events = ? WHERE assertion_id = ?",
+                         ('["a", "b"]', assertion_id))
+        await db.commit()
+    await store.forget_source_events(["b"], reason="user_delete_event")
+    row = await store.get_tom_assertion(assertion_id=assertion_id)
+    assert row is not None and row["evidence_events"] == [] and row["status"] == "archived"
 
 
 @pytest.mark.asyncio

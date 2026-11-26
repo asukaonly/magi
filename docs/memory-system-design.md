@@ -2274,6 +2274,25 @@ last support archives the relationship. A repeated deletion leaves its version
 and confidence intact. [Graph retraction](../backend/src/magi/memory/l2/graph/source_event_forgetting.py)
 and [SQLite regressions](../backend/tests/memory/l2/test_relationship_evidence_retraction.py).
 
+For user preferences, the same operation starts with the deleted event IDs.
+It locates the assertion rows that admitted those events, their user corrections,
+and any grounded Claims that depended on them. Each affected preference is
+reevaluated using its surviving independent sources. Multiple imports of the
+same content contribute one group as long as any copy survives. A preference
+with 100 independent sources therefore retains 99 after one is removed, even
+when its evidence preview shows only 50 IDs. Directly written preferences use
+the active L1 evidence keys. Claim-backed preferences use the supporting
+evidence of active Claims for the same value and validity period. Periodic
+reconciliation reads the same support after restart.
+
+When the last source is deleted, an inferred preference is archived. A
+preference the user explicitly confirmed remains confirmed, with the deleted
+evidence removed. If the deleted event was itself the source of a user
+correction, the existing correction-withdrawal rules apply. Replaying a
+completed deletion preserves both the preference state and its update time.
+See the [retraction implementation](../backend/src/magi/memory/l2/assertions/source_event_forgetting.py)
+and [SQLite regressions](../backend/tests/memory/l2/test_preference_source_retraction.py).
+
 [Entity evidence reconciliation](../backend/src/magi/memory/l2/entities/source_event_forgetting.py)
 uses that same connection to remove unsupported mentions, names, aliases, and
 facets. If a canonical name loses its source, the entity keeps an independently

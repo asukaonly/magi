@@ -8,8 +8,12 @@ from typing import Any
 
 import aiosqlite
 
+from ..corrections.evidence_ledger import append_claim_evidence_event_ids
 from ..corrections.forget_governance import decode_evidence_event_ids
+from ..corrections.models import CorrectionTargetKind
 from ..corrections.ownership import has_correction_owner
+from ..storage.utils import max_evidence_event_ids
+from .support import active_assertion_evidence, assertion_evidence_records, link_assertion_evidence
 
 _UNIQUE_INDEX_EXCLUDED_STATUSES = frozenset(
     {
@@ -213,16 +217,29 @@ async def _merge_same_claim_evidence(
     loser_evidence, loser_invalid = decode_evidence_event_ids(loser.get("evidence_events"))
     if winner_invalid or loser_invalid:
         return
-    original_loser_evidence_count = len(loser_evidence)
-    winner_evidence = tuple(
-        event_id for event_id in winner_evidence if event_id not in forgotten_event_ids
-    )
-    loser_evidence = tuple(
-        event_id for event_id in loser_evidence if event_id not in forgotten_event_ids
-    )
-    merged = tuple(dict.fromkeys((*winner_evidence, *loser_evidence)))
-    merge_loser_metadata = bool(loser_evidence) and len(loser_evidence) == (
-        original_loser_evidence_count
+    records = await assertion_evidence_records(db, [winner["assertion_id"], loser["assertion_id"]])
+    merged_ids: dict[str, None] = {}
+    merge_loser_metadata = False
+    for row, raw in ((current_winner, winner_evidence), (loser, loser_evidence)):
+        row_id = row["assertion_id"]
+        support = active_assertion_evidence(records.get(row_id, ()), raw)
+        admitted = [event for event in support.event_ids if event not in forgotten_event_ids]
+        if row_id == loser["assertion_id"]:
+            original_count = len(records.get(row_id, ())) + len(support.raw_only_ids)
+            merge_loser_metadata = bool(admitted) and len(admitted) == original_count
+        if support.raw_only_ids:
+            fingerprint = row["claim_fingerprint"] or winner_identity["claim_fingerprint"]
+            await link_assertion_evidence(db, row_id, fingerprint, support.raw_only_ids)
+            await append_claim_evidence_event_ids(
+                db, target_kind=CorrectionTargetKind.ASSERTION,
+                claim_fingerprint=fingerprint, event_ids=support.raw_only_ids,
+                observed_at=row["last_validated_at"], observed_from=row["first_inferred_at"],
+                observed_to=row["last_validated_at"], created_at=now,
+                mark_missing_timestamps_approximate=True,
+            )
+        merged_ids.update(dict.fromkeys(admitted))
+    await link_assertion_evidence(
+        db, winner["assertion_id"], winner_identity["claim_fingerprint"], merged_ids,
     )
     winner_confidence = float(current_winner.get("confidence_score") or 0.0)
     winner_first_inferred_at = float(current_winner.get("first_inferred_at") or 0.0)
@@ -236,7 +253,7 @@ async def _merge_same_claim_evidence(
         WHERE assertion_id = ?
         """,
         (
-            json.dumps(merged, ensure_ascii=False),
+            json.dumps(list(merged_ids)[-max_evidence_event_ids():], ensure_ascii=False),
             (
                 float(loser.get("confidence_score") or 0.0)
                 if merge_loser_metadata

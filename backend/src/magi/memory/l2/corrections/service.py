@@ -20,6 +20,7 @@ from ..assertions.settings import (
     USER_REJECTED_CONFIDENCE,
     assertion_float_setting,
 )
+from ..assertions.support import link_assertion_evidence
 from ..graph_conflicts import GraphConflictRule
 from ..retrieval.assertion_targets import capture_assertion_target_on_connection
 from ..storage.utils import max_evidence_event_ids
@@ -338,6 +339,9 @@ class MemoryCorrectionService:
                         now=now,
                     )
                     if command.source_event_id is not None:
+                        await link_assertion_evidence(
+                            db, replacement_id, replacement_fingerprint, [command.source_event_id]
+                        )
                         await append_claim_evidence_event_ids(
                             db,
                             target_kind=CorrectionTargetKind.ASSERTION,
@@ -359,6 +363,7 @@ class MemoryCorrectionService:
                             observed_from=float(before["first_inferred_at"]),
                             observed_to=now,
                             mark_missing_timestamps_approximate=True,
+                            admitted=True,
                         )
                 for rule in _build_assertion_rules(
                     correction_id=correction_id,

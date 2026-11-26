@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import time
+from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
-from ..models import ReconciledTraitOutcome
 from ..assertion_display import FactCompleteness, decorate_assertion_display, render_assertion_fact
+from ..models import ReconciledTraitOutcome
+from .occurrence_stats import materialized_assertion_stats
 from .reconcile_state import L2ReconcileStateMixin, _MOMENTARY_TRAITS
 from .snapshot_evolution import L2SnapshotEvolutionMixin, _SNAPSHOT_HISTORY_LIMIT
+from .support import active_assertion_evidence, assertion_evidence_records
 
 logger = get_logger(__name__)
 
@@ -66,18 +68,42 @@ class L2StoreReconcileMixin(
         host = cast(_L2StoreReconcileHostProtocol, self)
         assertions = await decorate_assertion_display(host.db_path, assertions)
 
-        keys = await host.resolve_independent_evidence_keys([str(event_id) for assertion in assertions for event_id in assertion.get("evidence_events", [])])
-        normalized_entity_type = entity_type or assertions[0]["entity_type"]
-        writes = [
-            self._reconciled_assertion_write(
-                assertion,
-                entity_id=entity_id,
-                entity_type=normalized_entity_type,
-                evidence_timestamps=evidence_timestamps,
-                independent_keys=keys,
+        assertion_ids = [row["assertion_id"] for row in assertions]
+        async with sqlite_connection_async(host.db_path) as db:
+            await db.execute("BEGIN")
+            routed = await materialized_assertion_stats(db, assertion_ids)
+            direct = await assertion_evidence_records(
+                db, (identity for identity in assertion_ids if identity not in routed),
             )
-            for assertion in assertions
-        ]
+        direct_support = {
+            row["assertion_id"]: active_assertion_evidence(
+                direct.get(row["assertion_id"], ()), row["evidence_events"]
+            ).event_ids
+            for row in assertions
+            if row["assertion_id"] not in routed
+        }
+        source_ids = {event_id for ids in direct_support.values() for event_id in ids}
+        groups = await host.resolve_independent_evidence_keys(sorted(source_ids)) if source_ids else {}
+        normalized_entity_type = entity_type or assertions[0]["entity_type"]
+        writes = []
+        for assertion in assertions:
+            identity = assertion["assertion_id"]
+            if identity in routed:
+                support_ids = list(routed[identity].supporting_event_ids)
+                count = routed[identity].evidence_count
+            else:
+                support_ids = direct_support[identity]
+                count = len({groups[event_id] for event_id in support_ids if event_id in groups})
+            writes.append(
+                self._reconciled_assertion_write(
+                    assertion,
+                    entity_id=entity_id,
+                    entity_type=normalized_entity_type,
+                    evidence_timestamps=evidence_timestamps,
+                    support_event_ids=support_ids,
+                    evidence_count=count,
+                )
+            )
         outcomes = await self._write_reconciled_assertions(writes)
         _log_reconcile_outcomes(
             entity_id=entity_id,
@@ -112,19 +138,20 @@ class L2StoreReconcileMixin(
         entity_id: str,
         entity_type: str,
         evidence_timestamps: dict[str, float] | None,
-        independent_keys: dict[str, str],
+        support_event_ids: list[str],
+        evidence_count: int,
     ) -> _ReconciledAssertionWrite:
         evidence_events = [str(item) for item in assertion.get("evidence_events", [])]
         first_seen, last_seen = _assertion_seen_bounds(
             assertion,
-            evidence_events=evidence_events,
+            evidence_events=support_event_ids,
             evidence_timestamps=evidence_timestamps,
         )
         time_span_hours = max(0.0, (last_seen - first_seen) / 3600.0)
         status, confidence, stability_kind = self._derive_reconcile_state(
             current_state=str(assertion["validation_state"]),
             current_confidence=float(assertion["confidence_score"]),
-            evidence_count=len({independent_keys[event_id] for event_id in evidence_events if event_id in independent_keys}),
+            evidence_count=evidence_count,
             time_span_hours=time_span_hours,
             trait_name=str(assertion["trait_name"]),
             user_feedback=assertion.get("user_feedback"),

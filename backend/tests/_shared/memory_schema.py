@@ -83,6 +83,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v60_vector_projection_journal.py",
     "v61_source_records_forget_selector.py",
     "v62_graph_source_evidence.py",
+    "v63_assertion_source_evidence.py",
 )
 
 

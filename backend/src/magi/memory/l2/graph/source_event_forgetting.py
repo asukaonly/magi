@@ -14,7 +14,7 @@ from ..corrections.evidence_ledger import (
     claim_evidence_records_for_claims,
     records_for_segment,
     retained_bounds,
-    withdraw_relationship_evidence,
+    withdraw_claim_evidence,
 )
 from ..corrections.forget_governance import ForgottenClaim, decode_evidence_event_ids
 from ..corrections.models import CorrectionTargetKind
@@ -147,9 +147,9 @@ async def remove_relationship_evidence(
         affected += 1
 
     for fingerprint, withdrawn_ids in forgotten_by_fingerprint.items():
-        await withdraw_relationship_evidence(
+        await withdraw_claim_evidence(
             db,
-            claim_fingerprint=fingerprint,
+            target_kind=CorrectionTargetKind.EDGE, claim_fingerprint=fingerprint,
             event_ids=withdrawn_ids,
             now=now,
         )

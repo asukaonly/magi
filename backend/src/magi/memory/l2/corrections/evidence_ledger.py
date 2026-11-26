@@ -83,6 +83,7 @@ async def append_claim_evidence_event_ids(
     observed_from: float | None = None,
     observed_to: float | None = None,
     mark_missing_timestamps_approximate: bool = False,
+    admitted: bool | None = None,
 ) -> None:
     """Record every event ever linked to a claim without bloating the claim row."""
     normalized = list(
@@ -125,15 +126,18 @@ async def append_claim_evidence_event_ids(
                 event_observed_to,
                 int(is_approximate),
                 created_at,
+                created_at if admitted is False else None,
+                admitted is True,
             )
         )
     await db.executemany(
         """
         INSERT INTO memory_claim_evidence_events(
             target_kind, claim_fingerprint, event_id, observed_at,
-            observed_from, observed_to, observed_at_is_approximate, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            observed_from, observed_to, observed_at_is_approximate, created_at, support_withdrawn_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(target_kind, claim_fingerprint, event_id) DO UPDATE SET
+            support_withdrawn_at = CASE WHEN ? THEN NULL ELSE memory_claim_evidence_events.support_withdrawn_at END,
             observed_at = CASE
                 WHEN memory_claim_evidence_events.observed_at_is_approximate = 1
                      AND excluded.observed_at_is_approximate = 0
@@ -287,45 +291,47 @@ async def claim_evidence_records_for_claims(
     return grouped
 
 
-async def withdraw_relationship_evidence(
+async def withdraw_claim_evidence(
     db: aiosqlite.Connection,
     *,
+    target_kind: CorrectionTargetKind,
     claim_fingerprint: str,
     event_ids: Iterable[str],
     now: float,
 ) -> None:
-    """Retract graph support while preserving the evidence link for history."""
+    """Retract support while preserving the evidence link for history."""
     ids = tuple(event_ids)
     if ids:
         await db.execute(
             """
             UPDATE memory_claim_evidence_events
             SET support_withdrawn_at = ?
-            WHERE target_kind = 'edge' AND claim_fingerprint = ?
+            WHERE target_kind = ? AND claim_fingerprint = ?
               AND event_id IN (SELECT value FROM json_each(?))
               AND support_withdrawn_at IS NULL
             """,
-            (now, claim_fingerprint, json.dumps(ids)),
+            (now, target_kind.value, claim_fingerprint, json.dumps(ids)),
         )
 
 
-async def restore_relationship_evidence(
+async def restore_claim_evidence(
     db: aiosqlite.Connection,
     *,
+    target_kind: CorrectionTargetKind,
     claim_fingerprint: str,
     event_ids: Iterable[str],
 ) -> None:
-    """Restore support for the events admitted by a successful relationship projection."""
+    """Restore support for the events admitted by a successful projection."""
     ids = tuple(event_ids)
     if ids:
         await db.execute(
             """
             UPDATE memory_claim_evidence_events SET support_withdrawn_at = NULL
-            WHERE target_kind = 'edge' AND claim_fingerprint = ?
+            WHERE target_kind = ? AND claim_fingerprint = ?
               AND event_id IN (SELECT value FROM json_each(?))
               AND support_withdrawn_at IS NOT NULL
             """,
-            (claim_fingerprint, json.dumps(ids)),
+            (target_kind.value, claim_fingerprint, json.dumps(ids)),
         )
 
 
@@ -380,5 +386,6 @@ __all__ = [
     "records_for_segment",
     "refresh_claim_evidence_timestamps",
     "retained_bounds",
-    "withdraw_relationship_evidence",
+    "restore_claim_evidence",
+    "withdraw_claim_evidence",
 ]

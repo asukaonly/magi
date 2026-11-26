@@ -1107,12 +1107,11 @@ async def _apply_time_range_to_claim_rows(
         forgotten_records = [record for record in records if record.overlaps(start, end)]
         if records and not forgotten_records:
             continue
-        retained_records = [record for record in records if not record.overlaps(start, end)]
-        current_records = records
-        if target_kind == CorrectionTargetKind.EDGE:
-            current_records = [record for record in records if record.support_withdrawn_at is None]
-        elif not current_evidence_fail_closed:
-            current_records = [record for record in records if record.event_id in current_evidence]
+        active_records = [record for record in records if record.support_withdrawn_at is None]
+        retained_records = [record for record in active_records if not record.overlaps(start, end)]
+        current_records = active_records
+        if target_kind == CorrectionTargetKind.ASSERTION and not current_evidence_fail_closed:
+            current_records = [record for record in active_records if record.event_id in current_evidence]
         current_forgotten_records = [
             record for record in current_records if record.overlaps(start, end)
         ]

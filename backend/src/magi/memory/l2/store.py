@@ -148,10 +148,10 @@ class L2CognitionStore(
     async def resolve_independent_evidence_keys(self, event_ids: List[str]) -> Dict[str, str]:
         """Resolve evidence groups from L1; standalone callers own their event identity contract."""
         from ..evidence.independence import independent_evidence_key
-        ids = list(dict.fromkeys(str(value) for value in event_ids if value))
+        ids = dict.fromkeys(str(value) for value in event_ids if value)
         if self._evidence_record_resolver is None:
             return {identity: identity for identity in ids}
-        records = await self._evidence_record_resolver(ids)
+        records = await self._evidence_record_resolver(list(ids))
         return {identity: independent_evidence_key(record) for identity, record in records.items() if identity in ids}
 
     async def count_independent_evidence(self, event_ids: List[str]) -> int:

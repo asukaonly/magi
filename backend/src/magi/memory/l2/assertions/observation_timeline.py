@@ -11,7 +11,11 @@ import aiosqlite
 
 from ..claims.outcomes import ClaimTargetOutcomeContext, append_claim_target_outcomes_on_connection
 from ..claims.route_selection import CURRENT_ENTITY_REF_VERSIONS_CTE, LATEST_ROUTE_ORDER_SQL
+from ..corrections.evidence_ledger import restore_claim_evidence
+from ..corrections.models import CorrectionTargetKind
 from ..projection.governance import active_projection_event_predicate
+from ..storage.utils import max_evidence_event_ids
+from .support import active_assertion_evidence, assertion_evidence_records, link_assertion_evidence
 
 
 @dataclass(frozen=True)
@@ -149,6 +153,13 @@ async def rebuild_observation_timeline(
     # Retire current positions before assigning the rebuilt nonoverlapping runs.
     # Readers cannot observe this intermediate state inside the fenced transaction.
     existing_ids = [row["assertion_id"] for row in existing]
+    prior_evidence = await assertion_evidence_records(db, existing_ids)
+    prior_event_ids = {
+        row["assertion_id"]: set(active_assertion_evidence(
+            prior_evidence.get(row["assertion_id"], ()), json.loads(row["evidence_events"] or "[]")
+        ).event_ids)
+        for row in existing
+    }
     if existing_ids:
         await db.execute(
             "UPDATE tom_trait_assertions SET status = 'superseded' WHERE assertion_id IN (SELECT value FROM json_each(?))",
@@ -160,10 +171,10 @@ async def rebuild_observation_timeline(
         event_ids = sorted({item.event_id for item in segment.observations})
         matching = [row for row in existing if row["assertion_id"] not in used
                     and _canonicalize_trait_value(row["trait_value"]) == segment.value
-                    and set(json.loads(row["evidence_events"] or "[]")).intersection(event_ids)]
+                    and prior_event_ids[row["assertion_id"]].intersection(event_ids)]
         # Preserve the identifier most strongly associated with this segment.
         match = max(matching, key=lambda row: (
-            len(set(json.loads(row["evidence_events"] or "[]")).intersection(event_ids)),
+            len(prior_event_ids[row["assertion_id"]].intersection(event_ids)),
             row["valid_from"] == segment.start,
             row["assertion_id"],
         )) if matching else None
@@ -193,7 +204,7 @@ async def rebuild_observation_timeline(
             (json.dumps(sorted({item.claim_id for item in segment.observations})),),
         ) as cursor:
             confidence_row = await cursor.fetchone()
-        material["confidence_score"] = float(confidence_row[0] or 0.0)
+        material["confidence_score"] = float(confidence_row[0] or 0.0) if confidence_row else 0.0
         segment_context = build_assertion_merge_context(
             {**material, "evidence_events": json.dumps(event_ids), "user_feedback": None}, material,
         )
@@ -219,11 +230,24 @@ async def rebuild_observation_timeline(
                 first_inferred_at = ?, last_validated_at = ?, validation_state = ?, confidence_score = ?,
                 status = ?, natural_summary = ?, updated_at = ?, superseded_by = NULL, superseded_at = NULL
                 WHERE assertion_id = ?""",
-                (json.dumps(event_ids), segment.start, segment.end, segment.start,
+                (json.dumps(event_ids[-max_evidence_event_ids():]), segment.start, segment.end, segment.start,
                  material["last_validated_at"], state, confidence,
                  "superseded" if segment.end is not None else state,
                  material["natural_summary"], now, identity),
             )
+        if match is not None:
+            await db.execute(
+                """DELETE FROM tom_assertion_evidence_memberships
+                   WHERE assertion_id = ? AND claim_fingerprint = ?
+                     AND event_id NOT IN (SELECT value FROM json_each(?))""",
+                (identity, material["claim_fingerprint"], json.dumps(event_ids)),
+            )
+        await link_assertion_evidence(db, identity, material["claim_fingerprint"], event_ids)
+        # A previously ambiguous observation may now have an admitted segment.
+        await restore_claim_evidence(
+            db, target_kind=CorrectionTargetKind.ASSERTION,
+            claim_fingerprint=material["claim_fingerprint"], event_ids=event_ids,
+        )
         used.add(identity)
         assigned.append((segment, identity))
     unused = set(existing_ids) - used
@@ -387,7 +411,7 @@ async def _independent_count(db: aiosqlite.Connection, event_ids: list[str]) -> 
           AND event_id IN (SELECT value FROM json_each(?))""", (json.dumps(event_ids),),
     ) as cursor:
         row = await cursor.fetchone()
-    return int(row[0])
+    return int(row[0]) if row is not None else 0
 
 
 async def rebuild_preference_observation_timelines(
@@ -485,7 +509,7 @@ async def _receipt_revision(
         ORDER BY created_at DESC, outcome_id DESC""",
         (context.claim_ids[0], target_id, base, len(base + ':revision:'), base + ':revision:'),
     ) as cursor:
-        previous = await cursor.fetchall()
+        previous = list(await cursor.fetchall())
     active = next((row[0] for row in previous if row[1] is None), None)
     attempt = active or (f"{base}:revision:{len(previous)}" if previous else base)
     return ClaimTargetOutcomeContext(

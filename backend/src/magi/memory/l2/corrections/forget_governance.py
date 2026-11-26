@@ -13,7 +13,7 @@ import aiosqlite
 from .evidence_ledger import (
     claim_evidence_event_ids,
     normalize_evidence_timestamp,
-    withdraw_relationship_evidence,
+    withdraw_claim_evidence,
 )
 from .models import CorrectionTargetKind
 from ...source_event_governance import (
@@ -379,7 +379,7 @@ async def record_forget_claim_rules(
                 created_at=created_at,
             )
         if forget_kind == "event":
-            ledger_event_ids = tuple((event_ids_by_record or {}).get(str(record_id), ()))
+            ledger_event_ids = list((event_ids_by_record or {}).get(str(record_id), ()))
         else:
             ledger_event_ids = await claim_evidence_event_ids(
                 db,
@@ -394,9 +394,13 @@ async def record_forget_claim_rules(
             event_ids=ledger_event_ids,
             created_at=created_at,
         )
-        if target_kind == CorrectionTargetKind.EDGE and forget_kind in {"time_range", "entity"}:
-            await withdraw_relationship_evidence(
-                db, claim_fingerprint=fingerprint, event_ids=ledger_event_ids, now=created_at
+        if forget_kind in {"time_range", "entity"}:
+            await withdraw_claim_evidence(
+                db,
+                target_kind=target_kind,
+                claim_fingerprint=fingerprint,
+                event_ids=ledger_event_ids,
+                now=created_at,
             )
         rule_ids[str(record_id)] = rule_id
     return rule_ids
@@ -816,6 +820,19 @@ async def _rewrite_claim_evidence_ledger(
             rewrite.old_claim_fingerprint,
         ),
     )
+    if target_kind == CorrectionTargetKind.ASSERTION:
+        # The row coordinator has already assigned the destination fingerprints.
+        destination_rows = "SELECT assertion_id FROM tom_trait_assertions WHERE claim_fingerprint = ?"
+        await db.execute(
+            f"""UPDATE OR IGNORE tom_assertion_evidence_memberships SET claim_fingerprint = ?
+                WHERE assertion_id IN ({destination_rows}) AND claim_fingerprint = ?""",
+            (rewrite.new_claim_fingerprint, rewrite.new_claim_fingerprint, rewrite.old_claim_fingerprint),
+        )
+        await db.execute(
+            f"""DELETE FROM tom_assertion_evidence_memberships
+                WHERE assertion_id IN ({destination_rows}) AND claim_fingerprint = ?""",
+            (rewrite.new_claim_fingerprint, rewrite.old_claim_fingerprint),
+        )
     await db.execute(
         """
         DELETE FROM memory_claim_evidence_events
