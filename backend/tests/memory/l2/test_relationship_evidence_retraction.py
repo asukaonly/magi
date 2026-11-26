@@ -4,6 +4,7 @@ import aiosqlite
 import pytest
 
 from magi.memory.l2.store import L2CognitionStore
+from magi.memory.source_event_governance import source_event_tombstone_ids
 
 
 async def _observe(
@@ -130,3 +131,84 @@ async def test_reimportable_events_return_only_after_an_explicit_observation(
     assert [row["triple_id"] for row in current] == [reimported_id]
     assert current[0]["evidence_event_ids"] == [events[0]]
     assert current[0]["observation_count"] == 1
+
+
+async def _active_ledger_and_version_count(db_path: str) -> tuple[set[str], int]:
+    async with aiosqlite.connect(db_path) as db:
+        async with db.execute(
+            """SELECT event_id FROM memory_claim_evidence_events
+               WHERE target_kind = 'edge' AND support_withdrawn_at IS NULL"""
+        ) as cursor:
+            event_ids = {row[0] async for row in cursor}
+        async with db.execute("SELECT COUNT(*) FROM knowledge_graph_versions") as cursor:
+            row = await cursor.fetchone()
+            assert row is not None
+    return event_ids, int(row[0])
+
+
+@pytest.mark.asyncio
+async def test_batch_snapshot_failure_rolls_back_relationships_and_evidence(
+    l2_store_with_schema: L2CognitionStore,
+) -> None:
+    store = l2_store_with_schema
+    batch = [
+        {
+            "subject_id": subject, "subject_type": "user", "predicate": "CURRENT_LIVES_IN",
+            "object_id": "place:osaka", "object_type": "place", "evidence_event_ids": [event],
+            "confidence": 0.7, "observed_at": 1_700_000_000, "source_type": "conversation",
+        }
+        for subject, event in [("user:reader", "first"), ("user:neighbor", "second")]
+    ]
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute(
+            """CREATE TRIGGER fail_second_version BEFORE INSERT ON knowledge_graph_versions
+               WHEN NEW.subject_id = 'user:neighbor'
+               BEGIN SELECT RAISE(ABORT, 'unavailable snapshot'); END"""
+        )
+    with pytest.raises(aiosqlite.IntegrityError, match="unavailable snapshot"):
+        await store.upsert_knowledge_edges(batch)
+
+    reopened = L2CognitionStore(db_path=store.db_path)
+    assert await reopened.list_current_relationships(subject_id="user:reader") == []
+    assert await reopened.list_current_relationships(subject_id="user:neighbor") == []
+    assert await _active_ledger_and_version_count(store.db_path) == (set(), 0)
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("DROP TRIGGER fail_second_version")
+
+    first, second = await store.upsert_knowledge_edges(batch)
+    assert await _active_ledger_and_version_count(store.db_path) == ({"first", "second"}, 2)
+    for triple_id in [first, second]:
+        relationship = await reopened.get_relationship(triple_id=triple_id)
+        assert relationship is not None and relationship["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_retraction_snapshot_failure_leaves_support_for_retry(
+    l2_store_with_schema: L2CognitionStore,
+) -> None:
+    store = l2_store_with_schema
+    edge_id = await _observe(store, ["kept", "removed"])
+    before = await store.get_relationship(triple_id=edge_id)
+    assert before is not None
+    ledger, version_count = await _active_ledger_and_version_count(store.db_path)
+    assert ledger == {"kept", "removed"}
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute(
+            """CREATE TRIGGER fail_next_version BEFORE INSERT ON knowledge_graph_versions
+               BEGIN SELECT RAISE(ABORT, 'unavailable snapshot'); END"""
+        )
+    with pytest.raises(aiosqlite.IntegrityError, match="unavailable snapshot"):
+        await store.forget_source_events(["removed"], reason="user_delete_event")
+
+    reopened = L2CognitionStore(db_path=store.db_path)
+    assert await reopened.get_relationship(triple_id=edge_id) == before
+    assert await _active_ledger_and_version_count(store.db_path) == (ledger, version_count)
+    async with aiosqlite.connect(store.db_path) as db:
+        assert await source_event_tombstone_ids(db, ["removed"]) == set()
+        await db.execute("DROP TRIGGER fail_next_version")
+    await reopened.forget_source_events(["removed"], reason="user_delete_event")
+    after = await store.get_relationship(triple_id=edge_id)
+    assert after is not None and after["evidence_event_ids"] == ["kept"]
+    assert await _active_ledger_and_version_count(store.db_path) == ({"kept"}, version_count + 1)
+    async with aiosqlite.connect(store.db_path) as db:
+        assert await source_event_tombstone_ids(db, ["removed"]) == {"removed"}

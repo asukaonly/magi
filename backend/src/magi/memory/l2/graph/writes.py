@@ -3,33 +3,26 @@
 from __future__ import annotations
 
 import json
-import math
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, List, Literal, Mapping, Protocol, cast
 
 import aiosqlite
 
 from ....core.logger import get_logger
-from ....core.sqlite import sqlite_connection_async
+from ....core.sqlite import sqlite_transaction_async
 from ...context_scope import normalize_context_scope
 from ..batch_models import L2ProjectionLease
 from ..claims.outcomes import (
     ClaimTargetOutcomeContext,
     append_claim_target_outcomes_on_connection,
 )
-from ..corrections.evidence_ledger import (
-    ClaimEvidenceRecord,
-    append_claim_evidence_event_ids,
-    claim_evidence_records,
-    records_for_segment,
-    restore_claim_evidence,
-    withdraw_claim_evidence,
-)
+from ..corrections.evidence_ledger import ClaimEvidenceRecord
 from ..corrections.fingerprints import (
     canonical_scope_json,
     relationship_claim_fingerprint,
-    relationship_slot_key,
     relationship_triple_id,
     scope_key,
 )
@@ -47,21 +40,25 @@ from ..corrections.relationship_conflict_effects import (
     record_relationship_shadow_conflict_effect,
 )
 from ..corrections.repository import MemoryCorrectionRepository
-from ..graph_conflicts import GraphConflictRule, relationship_predicate_slot
 from ..projection.fencing import (
     assert_current_projection_attempt,
     assert_projection_attempt_key,
     normalize_projection_leases,
 )
-from .versions import append_knowledge_graph_version
 from ..ontology import are_predicates_synonymous
 from ..storage.utils import (
     DEFAULT_FUTURE_INTENT_TTL_SECONDS,
-    accumulate_confidence,
-    max_evidence_event_ids,
     normalize_store_entity_ref,
     normalize_store_entity_type,
 )
+from .fact_kind import validate_fact_kind
+from .support import (
+    apply_projection_admission,
+    bounded_evidence_ids,
+    merge_evidence,
+    record_candidate_evidence,
+)
+from .versions import append_knowledge_graph_version
 
 logger = get_logger(__name__)
 
@@ -115,7 +112,9 @@ class _KnowledgeEdgeWrite:
 
 
 @dataclass(frozen=True)
-class _KnowledgeEdgeInput:
+class RelationshipObservation:
+    """Source observation as supplied, before governance and period selection."""
+
     subject_id: str
     subject_type: str
     predicate: str
@@ -143,15 +142,6 @@ class _KnowledgeEdgeWriteResult:
     persisted: bool
     reason_code: str | None = None
     period_event_ids: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class _MergedEdgeEvidence:
-    event_ids: list[str]
-    observation_count: int
-    confidence: float
-    first_observed_at: float
-    last_observed_at: float
 
 
 def _normalize_evidence_class(evidence_class: str | None) -> str | None:
@@ -186,60 +176,6 @@ def _edge_natural_summary(
         return ""
     effective_evidence_text = write.evidence_text if evidence_text is None else evidence_text
     return effective_evidence_text or f"{write.subject_id} {write.predicate} {write.object_id}"
-
-
-def _bounded_evidence_ids(evidence_ids: set[str]) -> list[str]:
-    merged_evidence = sorted(evidence_ids)
-    evidence_cap = max_evidence_event_ids()
-    if len(merged_evidence) > evidence_cap:
-        return merged_evidence[-evidence_cap:]
-    return merged_evidence
-
-
-def _merge_edge_evidence(
-    *,
-    existing: Mapping[str, Any],
-    new_event_ids: list[str],
-    prior_support: tuple[ClaimEvidenceRecord, ...],
-    new_confidence: float,
-    observed_at: float,
-) -> _MergedEdgeEvidence:
-    existing_evidence = set(json.loads(existing["evidence_event_ids"] or "[]"))
-    merged_set = existing_evidence.union(new_event_ids)
-    event_ids = _bounded_evidence_ids(merged_set)
-
-    # Only count corroboration when genuinely new evidence arrived. Replays
-    # (requeue, stale-job retry, overlapping windows) re-apply identical
-    # evidence; bumping unconditionally inflates confidence/observation_count
-    # without new support and is irreversible (#137).
-    segment_start = existing["valid_from"]
-    if segment_start is None:
-        segment_start = existing["first_observed_at"]
-    period_records = records_for_segment(
-        prior_support,
-        raw_event_ids=existing_evidence,
-        segment_start=float(segment_start),
-        segment_end=float(existing["valid_to"]) if existing["valid_to"] is not None else math.inf,
-    )
-    known_support = existing_evidence.union(
-        record.event_id for record in period_records if record.support_withdrawn_at is None
-    )
-    evidence_grew = not known_support.issuperset(new_event_ids)
-    old_confidence = float(existing["confidence"])
-    if evidence_grew:
-        observation_count = int(existing["observation_count"]) + 1
-        accumulated_confidence = accumulate_confidence(old_confidence, new_confidence)
-    else:
-        observation_count = int(existing["observation_count"])
-        accumulated_confidence = old_confidence
-
-    return _MergedEdgeEvidence(
-        event_ids=event_ids,
-        observation_count=observation_count,
-        confidence=accumulated_confidence,
-        first_observed_at=min(float(existing["first_observed_at"]), observed_at),
-        last_observed_at=max(float(existing["last_observed_at"]), observed_at),
-    )
 
 
 def _prefer_longer_evidence_text(*, existing: str, new: str) -> str:
@@ -334,25 +270,14 @@ def _relationship_covers_observed_at(
     )
 
 
-class _GraphWriteHostProtocol(Protocol):
-    db_path: str
+class RelationshipRules(Protocol):
+    """Rule operations needed by the writer on the caller's database connection."""
 
-    async def initialize(self) -> None: ...
-
-    async def resolve_evidence_timestamps(
-        self,
-        event_ids: list[str],
-    ) -> dict[str, float]: ...
-
-    def _validate_fact_kind(
-        self,
-        fact_kind: str,
-        extraction_method: str,
-        confidence: float,
-        evidence_class: str | None = None,
+    def relationship_slot_key_for(
+        self, *, subject_id: str, predicate: str, object_id: str,
     ) -> str: ...
 
-    async def _resolve_graph_conflicts(
+    async def resolve_graph_conflicts(
         self,
         *,
         db: aiosqlite.Connection,
@@ -366,70 +291,37 @@ class _GraphWriteHostProtocol(Protocol):
     ) -> None: ...
 
 
-class L2StoreGraphWriteMixin:
-    """Insert, refresh, and corroborate knowledge-graph edges."""
+class RelationshipWriter:
+    """Commit a relationship observation, its evidence and any projection receipt together."""
 
-    _graph_conflict_rules: Mapping[str, GraphConflictRule]
-
-    async def upsert_knowledge_edge(
+    def __init__(
         self,
+        db_path: str,
         *,
-        subject_id: str,
-        subject_type: str,
-        predicate: str,
-        object_id: str,
-        object_type: str,
-        fact_kind: str | None = None,
-        evidence_event_ids: List[str],
-        confidence: float,
-        observed_at: float,
-        source_type: str,
-        extraction_method: str = "rule",
-        evidence_text: str = "",
-        expires_at: float | None = None,
-        valid_from: float | None = None,
-        valid_to: float | None = None,
-        evidence_class: str | None = None,
-        scope: Mapping[str, Any] | None = None,
-        projection_leases: Iterable[L2ProjectionLease] = (),
-    ) -> str:
-        """Insert or refresh a knowledge-graph edge."""
-        host = cast(_GraphWriteHostProtocol, self)
-        await host.initialize()
-        lease_items = normalize_projection_leases(projection_leases, required=False)
+        rules: RelationshipRules,
+        evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
+    ) -> None:
+        self._db_path = db_path
+        self._rules = rules
+        self._evidence_timestamps = evidence_timestamps
 
-        async with sqlite_connection_async(host.db_path) as db:
-            db.row_factory = aiosqlite.Row
+    @asynccontextmanager
+    async def _transaction(
+        self, leases: tuple[L2ProjectionLease, ...] = (),
+    ) -> AsyncIterator[aiosqlite.Connection]:
+        """Acquire the write transaction before checking the projection fence."""
+        async with sqlite_transaction_async(self._db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            try:
-                if lease_items:
-                    await assert_current_projection_attempt(db, lease_items)
-                result = await self._upsert_knowledge_edge_on_connection(
-                    db=db,
-                    edge=_KnowledgeEdgeInput(
-                        subject_id=subject_id,
-                        subject_type=subject_type,
-                        predicate=predicate,
-                        object_id=object_id,
-                        object_type=object_type,
-                        fact_kind=fact_kind,
-                        evidence_event_ids=evidence_event_ids,
-                        confidence=confidence,
-                        observed_at=observed_at,
-                        source_type=source_type,
-                        extraction_method=extraction_method,
-                        evidence_text=evidence_text,
-                        expires_at=expires_at,
-                        valid_from=valid_from,
-                        valid_to=valid_to,
-                        evidence_class=evidence_class,
-                        scope=scope,
-                    ),
-                )
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                raise
+            if leases:
+                await assert_current_projection_attempt(db, leases)
+            yield db
+
+    async def upsert(
+        self, observation: RelationshipObservation, *, projection_leases: Iterable[L2ProjectionLease],
+    ) -> str:
+        lease_items = normalize_projection_leases(projection_leases, required=False)
+        async with self._transaction(lease_items) as db:
+            result = await self._upsert_knowledge_edge_on_connection(db=db, edge=observation)
         return result.triple_id
 
     async def upsert_knowledge_edge_with_receipt(
@@ -441,38 +333,28 @@ class L2StoreGraphWriteMixin:
     ) -> dict[str, Any]:
         """Atomically persist one edge, its Claim outcome, and a receipt."""
 
-        host = cast(_GraphWriteHostProtocol, self)
-        await host.initialize()
         lease_items = normalize_projection_leases(projection_leases, required=True)
         assert_projection_attempt_key(claim_outcome_context.attempt_key, lease_items)
         if len(claim_outcome_context.claim_ids) != 1:
             raise ValueError("graph receipts require exactly one supporting Claim")
-        async with sqlite_connection_async(host.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                await assert_current_projection_attempt(db, lease_items)
-                result = await self._upsert_knowledge_edge_on_connection(
-                    db=db,
-                    edge=self._knowledge_edge_input_from_mapping(edge_write),
-                )
-                persisted = bool(result.persisted)
-                reason_code = (
-                    None if persisted else result.reason_code or result.governance_action.value
-                )
-                await append_claim_target_outcomes_on_connection(
-                    db,
-                    context=claim_outcome_context,
-                    target_kind="relationship",
-                    target_id=result.triple_id,
-                    target_slot_key=result.slot_key,
-                    outcome="projected" if persisted else "skipped",
-                    reason_code=reason_code,
-                )
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                raise
+        async with self._transaction(lease_items) as db:
+            result = await self._upsert_knowledge_edge_on_connection(
+                db=db,
+                edge=self._knowledge_edge_input_from_mapping(edge_write),
+            )
+            persisted = bool(result.persisted)
+            reason_code = (
+                None if persisted else result.reason_code or result.governance_action.value
+            )
+            await append_claim_target_outcomes_on_connection(
+                db,
+                context=claim_outcome_context,
+                target_kind="relationship",
+                target_id=result.triple_id,
+                target_slot_key=result.slot_key,
+                outcome="projected" if persisted else "skipped",
+                reason_code=reason_code,
+            )
         return {
             "triple_id": result.triple_id,
             "slot_key": result.slot_key,
@@ -488,32 +370,21 @@ class L2StoreGraphWriteMixin:
         projection_leases: Iterable[L2ProjectionLease] = (),
     ) -> list[str]:
         """Insert or refresh multiple knowledge-graph edges in one transaction."""
-        host = cast(_GraphWriteHostProtocol, self)
-        await host.initialize()
         lease_items = normalize_projection_leases(projection_leases, required=False)
 
         triple_ids: list[str] = []
-        async with sqlite_connection_async(host.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                if lease_items:
-                    await assert_current_projection_attempt(db, lease_items)
-                for edge_write in edge_writes:
-                    result = await self._upsert_knowledge_edge_on_connection(
-                        db=db,
-                        edge=self._knowledge_edge_input_from_mapping(edge_write),
-                    )
-                    triple_ids.append(result.triple_id)
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                raise
+        async with self._transaction(lease_items) as db:
+            for edge_write in edge_writes:
+                result = await self._upsert_knowledge_edge_on_connection(
+                    db=db,
+                    edge=self._knowledge_edge_input_from_mapping(edge_write),
+                )
+                triple_ids.append(result.triple_id)
         return triple_ids
 
     @staticmethod
-    def _knowledge_edge_input_from_mapping(edge_write: Mapping[str, Any]) -> _KnowledgeEdgeInput:
-        return _KnowledgeEdgeInput(
+    def _knowledge_edge_input_from_mapping(edge_write: Mapping[str, Any]) -> RelationshipObservation:
+        return RelationshipObservation(
             subject_id=str(edge_write["subject_id"]),
             subject_type=str(edge_write["subject_type"]),
             predicate=str(edge_write["predicate"]),
@@ -537,17 +408,15 @@ class L2StoreGraphWriteMixin:
         self,
         *,
         db: aiosqlite.Connection,
-        edge: _KnowledgeEdgeInput,
+        edge: RelationshipObservation,
     ) -> _KnowledgeEdgeWriteResult:
-        host = cast(_GraphWriteHostProtocol, self)
         write = self._build_knowledge_edge_write(
-            host=host,
             edge=edge,
         )
         write = await self._canonicalize_edge_predicate(db=db, write=write)
         write = self._with_edge_governance_identity(write)
         triple_id = write.triple_id
-        evidence_timestamps = await host.resolve_evidence_timestamps(write.evidence_event_ids)
+        evidence_timestamps = await self._evidence_timestamps(write.evidence_event_ids)
 
         original_evidence = list(write.evidence_event_ids)
         semantic_fingerprint = relationship_claim_fingerprint(
@@ -615,49 +484,16 @@ class L2StoreGraphWriteMixin:
                 ),
             )
 
-        prior = await claim_evidence_records(
-            db,
-            target_kind=CorrectionTargetKind.EDGE,
-            claim_fingerprint=write.claim_fingerprint,
-            event_ids=write.evidence_event_ids,
+        prior = await record_candidate_evidence(
+            db, fingerprint=write.claim_fingerprint, filtered=filtered_evidence, now=write.now,
         )
-        write = replace(write, prior_support=tuple(prior))
-        await append_claim_evidence_event_ids(
-            db,
-            target_kind=CorrectionTargetKind.EDGE,
-            claim_fingerprint=write.claim_fingerprint,
-            event_ids=write.evidence_event_ids,
-            observed_at=filtered_evidence.fallback_observed_at,
-            created_at=write.now,
-            event_timestamps=filtered_evidence.resolved_timestamps,
-            observed_from=filtered_evidence.fallback_observed_from,
-            observed_to=filtered_evidence.fallback_observed_to,
-            mark_missing_timestamps_approximate=True,
-        )
+        write = replace(write, prior_support=prior)
         result = await self._project_relationship_evidence(
             db=db, write=write, evidence_timestamps=evidence_timestamps,
         )
-        # The ledger also preserves rejected observations for correction history. Only
-        # a successful projection may restore support from an explicit new import.
-        admitted = set(result.period_event_ids) if result.persisted else set()
-        previous_ids = {record.event_id for record in prior}
-        unadmitted = set(write.evidence_event_ids) - admitted - previous_ids
-        await withdraw_claim_evidence(
-            db,
-            target_kind=CorrectionTargetKind.EDGE, claim_fingerprint=write.claim_fingerprint,
-            event_ids=unadmitted,
-            now=write.now,
-        )
-        restored = [
-            record.event_id
-            for record in prior
-            if record.support_withdrawn_at is not None and record.event_id in admitted
-        ]
-        await restore_claim_evidence(
-            db,
-            target_kind=CorrectionTargetKind.EDGE,
-            claim_fingerprint=write.claim_fingerprint,
-            event_ids=restored,
+        await apply_projection_admission(
+            db, fingerprint=write.claim_fingerprint, offered=write.evidence_event_ids,
+            admitted=result.period_event_ids if result.persisted else (), prior=prior, now=write.now,
         )
         return result
 
@@ -668,7 +504,6 @@ class L2StoreGraphWriteMixin:
         write: _KnowledgeEdgeWrite,
         evidence_timestamps: Mapping[str, float],
     ) -> _KnowledgeEdgeWriteResult:
-        host = cast(_GraphWriteHostProtocol, self)
         triple_id = write.triple_id
         policy = await CorrectionPolicyEvaluator().evaluate_relationship(
             db,
@@ -698,7 +533,7 @@ class L2StoreGraphWriteMixin:
         if policy.action in CORRECTION_GOVERNED_EVIDENCE_ACTIONS:
             if not policy.correction_id:
                 raise RuntimeError("Governed relationship write has no correction identity")
-            await MemoryCorrectionRepository(host.db_path).append_evidence_event_ids(
+            await MemoryCorrectionRepository(self._db_path).append_evidence_event_ids(
                 db,
                 correction_id=policy.correction_id,
                 target_kind=CorrectionTargetKind.EDGE,
@@ -853,7 +688,7 @@ class L2StoreGraphWriteMixin:
                 )
                 # The stable head already holds the new period; only conflict
                 # closure remains. Its old period is retained in immutable history.
-                await host._resolve_graph_conflicts(
+                await self._rules.resolve_graph_conflicts(
                     db=db, triple_id=triple_id, subject_id=write.subject_id,
                     predicate=write.predicate, object_id=write.object_id,
                     scope_key=write.scope_key, observed_at=write.insert_valid_from,
@@ -912,7 +747,7 @@ class L2StoreGraphWriteMixin:
                 triple_id=triple_id,
                 created_at=write.now,
             )
-        await host._resolve_graph_conflicts(
+        await self._rules.resolve_graph_conflicts(
             db=db,
             triple_id=triple_id,
             subject_id=write.subject_id,
@@ -1044,7 +879,7 @@ class L2StoreGraphWriteMixin:
         status: Literal["active", "deprecated"] = "active",
     ) -> None:
         start = write.insert_valid_from
-        display_ids = _bounded_evidence_ids(set(write.evidence_event_ids))
+        display_ids = bounded_evidence_ids(set(write.evidence_event_ids))
         await db.execute(
             """UPDATE knowledge_graph
                SET fact_kind = ?, confidence = ?, evidence_event_ids = ?, observation_count = 1,
@@ -1076,33 +911,11 @@ class L2StoreGraphWriteMixin:
         )
         await append_knowledge_graph_version(db, triple_id=triple_id, created_at=recorded_at)
 
-    def relationship_slot_key_for(
-        self,
-        *,
-        subject_id: str,
-        predicate: str,
-        object_id: str,
-    ) -> str:
-        """Return the governed slot for a relationship candidate."""
-        normalized_predicate = str(predicate).strip().upper()
-        return str(
-            relationship_slot_key(
-                subject_id=subject_id,
-                predicate=normalized_predicate,
-                object_id=object_id,
-                predicate_slot=relationship_predicate_slot(
-                    self._graph_conflict_rules,
-                    predicate=normalized_predicate,
-                    object_id=object_id,
-                ),
-            )
-        )
-
     def _with_edge_governance_identity(
         self,
         write: _KnowledgeEdgeWrite,
     ) -> _KnowledgeEdgeWrite:
-        slot_key_value = self.relationship_slot_key_for(
+        slot_key_value = self._rules.relationship_slot_key_for(
             subject_id=write.subject_id,
             predicate=write.predicate,
             object_id=write.object_id,
@@ -1119,16 +932,15 @@ class L2StoreGraphWriteMixin:
             ),
         )
 
+    @staticmethod
     def _build_knowledge_edge_write(
-        self,
         *,
-        host: _GraphWriteHostProtocol,
-        edge: _KnowledgeEdgeInput,
+        edge: RelationshipObservation,
     ) -> _KnowledgeEdgeWrite:
         observed_at_float = float(edge.observed_at)
         confidence_float = float(edge.confidence)
         normalized_fact_kind = str(edge.fact_kind).strip() if edge.fact_kind is not None else ""
-        normalized_fact_kind = host._validate_fact_kind(
+        normalized_fact_kind = validate_fact_kind(
             normalized_fact_kind,
             edge.extraction_method,
             confidence_float,
@@ -1208,11 +1020,11 @@ class L2StoreGraphWriteMixin:
 
     @staticmethod
     def _first_synonymous_edge(
-        same_pair_edges: list[Mapping[str, Any]],
+        same_pair_edges: Iterable[aiosqlite.Row],
         *,
         requested_predicate: str,
-    ) -> Mapping[str, Any] | None:
-        synonym_match: Mapping[str, Any] | None = None
+    ) -> aiosqlite.Row | None:
+        synonym_match: aiosqlite.Row | None = None
         for row in same_pair_edges:
             existing_predicate = str(row["predicate"])
             if existing_predicate == requested_predicate:
@@ -1244,7 +1056,7 @@ class L2StoreGraphWriteMixin:
         write: _KnowledgeEdgeWrite,
         existing: Mapping[str, Any],
     ) -> None:
-        merged = _merge_edge_evidence(
+        merged = merge_evidence(
             existing=existing,
             new_event_ids=write.evidence_event_ids,
             prior_support=write.prior_support,
@@ -1318,7 +1130,7 @@ class L2StoreGraphWriteMixin:
         write: _KnowledgeEdgeWrite,
         status: str = "active",
     ) -> None:
-        display_ids = _bounded_evidence_ids(set(write.evidence_event_ids))
+        display_ids = bounded_evidence_ids(set(write.evidence_event_ids))
         await db.execute(
             """
             INSERT INTO knowledge_graph(
@@ -1381,7 +1193,7 @@ class L2StoreGraphWriteMixin:
                 observed_at=write.observed_at,
             )
             return False
-        merged = _merge_edge_evidence(
+        merged = merge_evidence(
             existing=existing,
             new_event_ids=write.evidence_event_ids,
             prior_support=write.prior_support,
@@ -1439,7 +1251,7 @@ class L2StoreGraphWriteMixin:
                 observed_at=write.observed_at,
             )
             return False
-        merged = _merge_edge_evidence(
+        merged = merge_evidence(
             existing=existing,
             new_event_ids=write.evidence_event_ids,
             prior_support=write.prior_support,
@@ -1570,67 +1382,57 @@ class L2StoreGraphWriteMixin:
         evidence_text: str = "",
     ) -> bool:
         """Corroborate an edge through the same governed write path as every upsert."""
-        host = cast(_GraphWriteHostProtocol, self)
-        await host.initialize()
-        async with sqlite_connection_async(host.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                existing = await self._fetch_existing_knowledge_edge(
-                    db=db,
-                    triple_id=triple_id,
-                )
-                if existing is None or str(existing["status"]) != "active":
-                    await db.commit()
-                    return False
-                raw_scope = existing["scope_json"] or "{}"
-                scope = json.loads(raw_scope) if isinstance(raw_scope, str) else raw_scope
-                await self._upsert_knowledge_edge_on_connection(
-                    db=db,
-                    edge=_KnowledgeEdgeInput(
-                        subject_id=str(existing["subject_id"]),
-                        subject_type=str(existing["subject_type"]),
-                        predicate=str(existing["predicate"]),
-                        object_id=str(existing["object_id"]),
-                        object_type=str(existing["object_type"]),
-                        fact_kind=str(existing["fact_kind"] or "explicit_fact"),
-                        evidence_event_ids=evidence_event_ids,
-                        confidence=float(new_confidence),
-                        observed_at=float(observed_at),
-                        source_type=str(existing["source_type"] or "corroboration"),
-                        extraction_method=str(existing["extraction_method"] or "rule"),
-                        evidence_text=str(evidence_text or ""),
-                        expires_at=(
-                            float(existing["expires_at"])
-                            if existing["expires_at"] is not None
-                            else None
-                        ),
-                        valid_from=(
-                            float(existing["valid_from"])
-                            if existing["valid_from"] is not None
-                            else None
-                        ),
-                        valid_to=(
-                            float(existing["valid_to"])
-                            if existing["valid_to"] is not None
-                            else None
-                        ),
-                        evidence_class=(
-                            str(existing["evidence_class"])
-                            if existing["evidence_class"] is not None
-                            else None
-                        ),
-                        scope=scope,
+        async with self._transaction() as db:
+            existing = await self._fetch_existing_knowledge_edge(
+                db=db,
+                triple_id=triple_id,
+            )
+            if existing is None or str(existing["status"]) != "active":
+                return False
+            raw_scope = existing["scope_json"] or "{}"
+            scope = json.loads(raw_scope) if isinstance(raw_scope, str) else raw_scope
+            await self._upsert_knowledge_edge_on_connection(
+                db=db,
+                edge=RelationshipObservation(
+                    subject_id=str(existing["subject_id"]),
+                    subject_type=str(existing["subject_type"]),
+                    predicate=str(existing["predicate"]),
+                    object_id=str(existing["object_id"]),
+                    object_type=str(existing["object_type"]),
+                    fact_kind=str(existing["fact_kind"] or "explicit_fact"),
+                    evidence_event_ids=evidence_event_ids,
+                    confidence=float(new_confidence),
+                    observed_at=float(observed_at),
+                    source_type=str(existing["source_type"] or "corroboration"),
+                    extraction_method=str(existing["extraction_method"] or "rule"),
+                    evidence_text=str(evidence_text or ""),
+                    expires_at=(
+                        float(existing["expires_at"])
+                        if existing["expires_at"] is not None
+                        else None
                     ),
-                )
-                updated = await self._fetch_existing_knowledge_edge(
-                    db=db,
-                    triple_id=triple_id,
-                )
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                raise
+                    valid_from=(
+                        float(existing["valid_from"])
+                        if existing["valid_from"] is not None
+                        else None
+                    ),
+                    valid_to=(
+                        float(existing["valid_to"])
+                        if existing["valid_to"] is not None
+                        else None
+                    ),
+                    evidence_class=(
+                        str(existing["evidence_class"])
+                        if existing["evidence_class"] is not None
+                        else None
+                    ),
+                    scope=scope,
+                ),
+            )
+            updated = await self._fetch_existing_knowledge_edge(
+                db=db,
+                triple_id=triple_id,
+            )
 
         logger.debug(
             "L2 knowledge edge corroborated",

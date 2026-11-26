@@ -25,7 +25,7 @@ class L2StoreGraphConflictMixin:
     _graph_conflict_rules: dict[str, GraphConflictRule]
     _seed_graph_conflict_rules: Mapping[str, GraphConflictRule | Mapping[str, Any]] | None
 
-    async def _resolve_graph_conflicts(
+    async def resolve_graph_conflicts(
         self,
         *,
         db: aiosqlite.Connection,

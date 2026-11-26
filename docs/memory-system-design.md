@@ -25,6 +25,8 @@ If this document conflicts with the above, they should be revised together. This
 | Connects a source or writes a note | [Ingestion](#how-data-enters-the-memory-system) and [manual entry ownership](#manual-entry-ownership-and-recovery) | [Manual entry projection journey](../backend/tests/memory/manual_entries/test_projection_journey.py) |
 | Finds an old event or opens its evidence | [Personal retrieval and live evidence](#personal-retrieval-and-live-evidence) and [retained history](#reading-retained-history) | [Original evidence after archival](../backend/tests/memory/test_cold_archive_retrieval.py) and [Chinese memory journey](../backend/tests/memory/journeys/test_chinese_memory_journey.py) |
 | Corrects a relationship | [User agency](#user-agency-and-privacy) | [Retained evidence](../backend/tests/memory/l2/corrections/test_source_event_forgetting.py) and [edge vectors](../backend/tests/memory/l2/test_edge_vector_forgetting.py) |
+| Adds evidence to a relationship, or deletes one of its sources | [Relationship writer](../backend/src/magi/memory/l2/graph/writes.py) and [evidence for a validity period](../backend/src/magi/memory/l2/graph/support.py) | [Relationship support after source deletion](../backend/tests/memory/l2/test_relationship_evidence_retraction.py) |
+| Removes evidence behind a user preference | [Assertion evidence withdrawal](../backend/src/magi/memory/l2/assertions/source_event_forgetting.py) | [Independent support, user confirmation and replay in a fresh process](../backend/tests/memory/l2/test_preference_source_retraction.py) |
 | Deletes a source or chat message | [Canonical source deletion](#canonical-source-deletion) and the [forgetting runner](../backend/src/magi/memory/forgetting/runner.py) | [Durable deletion and replay barriers](../backend/tests/memory/test_durable_forgetting.py) |
 | Downloads readable records after deleting a source | [Readable export visibility](./memory-data-portability.md#readable-export-visibility) and the [JSONL writer](../backend/src/magi/memory/portability/export.py) | [Exported records, lineage, and assets](../backend/tests/memory/portability/test_export_contract.py) |
 | Restores a backup or restarts during replacement | [Vault contents](./memory-data-portability.md#package-contents) and [restore transaction and recovery](./memory-data-portability.md#vault-restore-transaction-and-recovery) | [Encrypted vault round trip](../backend/tests/memory/portability/test_vault_v2_roundtrip.py) and [interrupted restore](../backend/tests/memory/portability/test_restore_recovery.py) |
@@ -2204,9 +2206,19 @@ Entity forgetting also waits for the current L2 projection batch to finish and
 holds that boundary through selection and cleanup; queued unrelated jobs resume
 afterward under the narrower candidate rules.
 
+For normal observations, the [L2 store](../backend/src/magi/memory/l2/store.py)
+delegates single writes, batches and corroboration to the
+[relationship writer](../backend/src/magi/memory/l2/graph/writes.py).
+The writer receives the conflict rules and evidence timestamp reader from the store.
+It commits the relationship, evidence and version history together. A batch
+uses one transaction. A failure while writing a later version rolls back the
+earlier observations in that batch.
+
 The [L2 source-forget operation](../backend/src/magi/memory/l2/governance/source_event_forgetting.py)
 owns the transaction across graph, assertion, entity, and experience updates.
-The graph looks up deleted event IDs in the evidence ledger and includes links
+Both paths use the [graph support rules](../backend/src/magi/memory/l2/graph/support.py)
+to distinguish the full evidence for a validity period from the IDs shown on
+the relationship. The graph looks up deleted event IDs in the evidence ledger and includes links
 from relationship snapshots and user corrections. For each affected relationship
 period it counts distinct supporting event IDs before and after removal.
 If confidence was `p` and `r` of `n` events remain, confidence becomes

@@ -60,13 +60,12 @@ from .governance.forgetting import L2StoreForgettingMixin
 from .governance.source_event_forgetting import L2StoreSourceEventForgettingMixin
 from .graph.conflicts import L2StoreGraphConflictMixin
 from .graph.edge_embeddings import L2StoreEdgeEmbeddingMixin
-from .graph.fact_kind import L2StoreFactKindMixin
 from .graph.relationship_rekey_coordinator import RelationshipIdentityRekeyCoordinator
 from .graph.relationship_rekey_history import (
     refresh_relationship_governance_history_for_predicate,
 )
 from .graph.rule_convergence import converge_existing_graph_conflicts
-from .graph.writes import L2StoreGraphWriteMixin
+from .graph.writes import RelationshipObservation, RelationshipWriter
 from .projection.jobs import L2ProjectionJobStoreMixin
 from .projection.entity_links import (
     L2EventEntityLinkOutboxMixin,
@@ -94,7 +93,6 @@ class L2CognitionStore(
     L2ProjectionJobStoreMixin,
     L2StoreReconcileMixin,
     L2StoreRowMappingMixin,
-    L2StoreFactKindMixin,
     L2StoreCandidateExtractionMixin,
     L2StoreContradictionMixin,
     L2StoreSnapshotMixin,
@@ -104,7 +102,6 @@ class L2CognitionStore(
     L2StoreFeedbackMixin,
     L2StoreQueryMixin,
     L2StoreEdgeEmbeddingMixin,
-    L2StoreGraphWriteMixin,
 ):
     """Persists structured cognition artifacts derived from L1 events."""
 
@@ -127,6 +124,9 @@ class L2CognitionStore(
         )
         self._initialized = False
         self._projection_queue = ProjectionJobQueue(db_path=self.db_path)
+        self._relationship_writer = RelationshipWriter(
+            self.db_path, rules=self, evidence_timestamps=self.resolve_evidence_timestamps,
+        )
         self._seed_graph_conflict_rules = build_graph_conflict_matrix(graph_conflict_rules)
         self._graph_conflict_rules = dict(self._seed_graph_conflict_rules)
         self._exclusive_group_index = build_exclusive_group_index(self._graph_conflict_rules)
@@ -322,6 +322,117 @@ class L2CognitionStore(
         for subject_key in sorted(affected_subjects):
             mark_subject_changed(self.db_path, subject_key)
         return normalized.to_record()
+
+    def relationship_slot_key_for(
+        self,
+        *,
+        subject_id: str,
+        predicate: str,
+        object_id: str,
+    ) -> str:
+        """Return the governed slot for a relationship candidate."""
+        normalized_predicate = str(predicate).strip().upper()
+        return str(
+            relationship_slot_key(
+                subject_id=subject_id,
+                predicate=normalized_predicate,
+                object_id=object_id,
+                predicate_slot=relationship_predicate_slot(
+                    self._graph_conflict_rules,
+                    predicate=normalized_predicate,
+                    object_id=object_id,
+                ),
+            )
+        )
+
+    async def upsert_knowledge_edge(
+        self,
+        *,
+        subject_id: str,
+        subject_type: str,
+        predicate: str,
+        object_id: str,
+        object_type: str,
+        fact_kind: str | None = None,
+        evidence_event_ids: List[str],
+        confidence: float,
+        observed_at: float,
+        source_type: str,
+        extraction_method: str = "rule",
+        evidence_text: str = "",
+        expires_at: float | None = None,
+        valid_from: float | None = None,
+        valid_to: float | None = None,
+        evidence_class: str | None = None,
+        scope: Mapping[str, Any] | None = None,
+        projection_leases: Iterable[L2ProjectionLease] = (),
+    ) -> str:
+        """Insert or refresh a knowledge-graph edge."""
+        await self.initialize()
+        return await self._relationship_writer.upsert(
+            RelationshipObservation(
+                subject_id=subject_id,
+                subject_type=subject_type,
+                predicate=predicate,
+                object_id=object_id,
+                object_type=object_type,
+                fact_kind=fact_kind,
+                evidence_event_ids=evidence_event_ids,
+                confidence=confidence,
+                observed_at=observed_at,
+                source_type=source_type,
+                extraction_method=extraction_method,
+                evidence_text=evidence_text,
+                expires_at=expires_at,
+                valid_from=valid_from,
+                valid_to=valid_to,
+                evidence_class=evidence_class,
+                scope=scope,
+            ),
+            projection_leases=projection_leases,
+        )
+
+    async def upsert_knowledge_edge_with_receipt(
+        self,
+        edge_write: Mapping[str, Any],
+        *,
+        claim_outcome_context: ClaimTargetOutcomeContext,
+        projection_leases: Iterable[L2ProjectionLease] = (),
+    ) -> dict[str, Any]:
+        """Atomically persist one edge, its Claim outcome, and a receipt."""
+
+        await self.initialize()
+        return await self._relationship_writer.upsert_knowledge_edge_with_receipt(
+            edge_write, claim_outcome_context=claim_outcome_context, projection_leases=projection_leases,
+        )
+
+    async def upsert_knowledge_edges(
+        self,
+        edge_writes: Iterable[Mapping[str, Any]],
+        *,
+        projection_leases: Iterable[L2ProjectionLease] = (),
+    ) -> list[str]:
+        """Insert or refresh multiple knowledge-graph edges in one transaction."""
+        await self.initialize()
+        return await self._relationship_writer.upsert_knowledge_edges(
+            edge_writes, projection_leases=projection_leases,
+        )
+
+    async def corroborate_edge(
+        self,
+        *,
+        triple_id: str,
+        evidence_event_ids: List[str],
+        new_confidence: float,
+        observed_at: float,
+        evidence_text: str = "",
+    ) -> bool:
+        """Corroborate an edge through the same governed write path as every upsert."""
+        await self.initialize()
+        return await self._relationship_writer.corroborate_edge(
+            triple_id=triple_id, evidence_event_ids=evidence_event_ids,
+            new_confidence=new_confidence, observed_at=observed_at, evidence_text=evidence_text,
+        )
 
     def build_rule_graph_candidates(self, event: MemoryEvent) -> list[L2KnowledgeEdgeWrite]:
         """Build deterministic graph candidates from lightweight rules."""

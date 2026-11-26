@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from collections import defaultdict
 from collections.abc import Mapping
 
@@ -12,13 +11,13 @@ import aiosqlite
 from ..corrections.evidence_ledger import (
     append_claim_evidence_event_ids,
     claim_evidence_records_for_claims,
-    records_for_segment,
     retained_bounds,
     withdraw_claim_evidence,
 )
 from ..corrections.forget_governance import ForgottenClaim, decode_evidence_event_ids
 from ..corrections.models import CorrectionTargetKind
 from ..storage.utils import confidence_after_evidence_removal, max_evidence_event_ids
+from .support import active_period_evidence
 from .versions import append_knowledge_graph_version
 
 
@@ -57,28 +56,22 @@ async def remove_relationship_evidence(
             row = await cursor.fetchone()
         if row is None:
             continue
-        raw, first_observed, last_observed, old_confidence, observations, valid_from, valid_to = row
+        raw = row["evidence_event_ids"]
+        first_observed, last_observed = row["first_observed_at"], row["last_observed_at"]
+        old_confidence, observations = row["confidence"], row["observation_count"]
         raw_ids, malformed = decode_evidence_event_ids(raw)
-        records = records_for_segment(
-            evidence_by_claim.get(claim.claim_fingerprint, ()),
-            raw_event_ids=set(raw_ids),
-            segment_start=float(valid_from) if valid_from is not None else float(first_observed),
-            segment_end=float(valid_to) if valid_to is not None else math.inf,
-        )
-        active_records = [record for record in records if record.support_withdrawn_at is None]
-        tracked_ids = {record.event_id for record in records}
-        raw_only_ids = [event_id for event_id in raw_ids if event_id not in tracked_ids]
-        active_ids = [record.event_id for record in active_records] + raw_only_ids
+        support = active_period_evidence(row, raw_ids, evidence_by_claim.get(claim.claim_fingerprint, ()))
+        active_ids = support.event_ids
         if not malformed and forgotten.isdisjoint(active_ids) and forgotten.isdisjoint(raw_ids):
             continue
-        if raw_only_ids:
+        if support.untracked_event_ids:
             # A direct snapshot may have no ledger entries. Preserve the full set
             # before trimming its display so that a later retraction can find it.
             await append_claim_evidence_event_ids(
                 db,
                 target_kind=CorrectionTargetKind.EDGE,
                 claim_fingerprint=claim.claim_fingerprint,
-                event_ids=raw_only_ids,
+                event_ids=support.untracked_event_ids,
                 created_at=now,
                 observed_at=float(last_observed),
                 observed_from=float(first_observed),
@@ -107,14 +100,14 @@ async def remove_relationship_evidence(
             )
         else:
             retained_records = [
-                record for record in active_records if record.event_id not in forgotten
+                record for record in support.active_records if record.event_id not in forgotten
             ]
             first_at, last_at = retained_bounds(
                 retained_records,
                 fallback_from=float(first_observed),
                 fallback_to=float(last_observed),
             )
-            if any(event_id not in forgotten for event_id in raw_only_ids):
+            if any(event_id not in forgotten for event_id in support.untracked_event_ids):
                 first_at = min(first_at, float(first_observed))
                 last_at = max(last_at, float(last_observed))
             confidence = confidence_after_evidence_removal(
