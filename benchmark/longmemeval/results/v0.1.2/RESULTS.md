@@ -4,6 +4,8 @@ Raw outputs backing the historical **87.2%** LongMemEval figure recorded on **Ma
 
 > **Status note**: This directory archives the v0.1.2 evaluation snapshot. Subsequent memory/retrieval refactors on `main` have not yet been re-scored on LongMemEval `_s`, and the exact generation/embedding model identifiers used during the v0.1.2 run were not recorded inside `summary.json`.
 
+The v0.1.2 answer prompt displayed original session and turn IDs. LongMemEval uses an `answer_` prefix on answer-bearing sessions. The effect of this signal on the published predictions is unknown. The current adapter masks these identifiers before replay and restores the original IDs for scoring.
+
 ## Setup
 
 | Item | Value |

@@ -32,6 +32,13 @@ Responsibilities:
 - run those records through `backend/src/magi/memory/eval_support/`
 - export predictions and retrieval traces
 
+Replay uses opaque question namespaces and session identifiers. The adapter keeps
+gold answers, answer-bearing turn flags, and original session names on the
+scoring side. Ranked session and turn IDs are translated back to dataset IDs
+for the offline scorer. Model-facing prompts and raw runtime traces retain the
+opaque IDs. Replay the dataset into a fresh run before querying it with this
+adapter. Existing published prediction files can still be scored directly.
+
 Phase 1 scope:
 
 - replay LongMemEval history into isolated benchmark namespaces
@@ -50,16 +57,6 @@ Out of scope for this directory:
 - changes to Magi runtime memory behavior
 - chat-integrated evaluation
 
-Example:
-
-```bash
-python benchmark/longmemeval/runner.py \
-  --dataset data/longmemeval_oracle.json \
-  --output-root benchmark/outputs \
-  --run-id oracle-smoke \
-  --limit 5
-```
-
 Replay-only flow:
 
 ```bash
@@ -73,7 +70,7 @@ python benchmark/longmemeval/replay_dataset.py \
 This writes `replay_manifest.jsonl` under `benchmark/outputs/longmemeval/<run-id>/`.
 It also writes `post_replay.json`, triggers temporal L3 summaries for `hour/day/week/month`, and prints current L2 pipeline stats to the console.
 During replay it prints per-question L1 write progress in the form `[L1 replay] current/total ...`.
-By default this local mode is an L1-focused harness. For full backend-configured memory runtime, pass `--backend-url`.
+Replay and query use the running gateway. Use `--backend-url` to select a specific isolated instance.
 
 Query-only flow:
 
@@ -85,7 +82,7 @@ python benchmark/longmemeval/query_dataset.py \
   --limit 10
 ```
 
-This reopens the same persisted memory state under `benchmark/outputs/longmemeval/<run-id>/state/` and writes:
+Use the same service data directory and run ID as replay. Query writes the following files under `benchmark/outputs/longmemeval/<run-id>/`:
 
 - `predictions.jsonl`
 - `predictions_with_trace.jsonl`

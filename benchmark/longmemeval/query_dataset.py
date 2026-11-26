@@ -20,12 +20,11 @@ for candidate in (REPO_ROOT, BACKEND_SRC):
 
 from benchmark.common.io import write_jsonl
 from benchmark.common.paths import build_run_output_dir, resolve_backend_url
-from benchmark.longmemeval.adapter import adapt_longmemeval_entry
+from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
 from benchmark.longmemeval.backend_client import BackendEvalService
 from benchmark.longmemeval.report import compute_session_recall_summary, export_official_predictions
 from benchmark.longmemeval.runner import load_longmemeval_rows, synthesize_hypothesis_from_hits
 from magi.memory.eval_support.contracts import EvalMemoryQueryResult
-from magi.memory.eval_support.namespace import build_eval_namespace
 
 MAX_QUERY_RETRIES = 3
 ERROR_HYPOTHESIS = "__error__"
@@ -82,7 +81,7 @@ async def query_longmemeval_rows(
     total_questions = len(rows)
     for question_index, row in enumerate(rows, start=1):
         question_id = str(row.get("question_id") or "")
-        namespace = build_eval_namespace(
+        namespace = longmemeval_namespace(
             benchmark_name=benchmark_name,
             run_id=run_id,
             question_id=question_id,
@@ -156,8 +155,7 @@ async def query_longmemeval_rows(
                 "haystack_total_chars": haystack_total_chars,
                 "retrieved_chars": retrieved_chars,
                 "retrieval_ratio": round(retrieval_ratio, 4),
-                "retrieved_session_ids": query_result.retrieved_session_ids,
-                "retrieved_turn_ids": query_result.retrieved_turn_ids,
+                **adapted.scoring_ids(query_result.retrieved_session_ids, query_result.retrieved_turn_ids),
                 "retrieved_event_ids": query_result.retrieved_event_ids,
                 "trace": query_result.trace,
                 "answer_trace": query_result.answer_trace,

@@ -19,10 +19,9 @@ for candidate in (REPO_ROOT, BACKEND_SRC):
         sys.path.insert(0, candidate_text)
 
 from benchmark.common.paths import resolve_backend_url
-from benchmark.longmemeval.adapter import adapt_longmemeval_entry
+from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
 from benchmark.longmemeval.backend_client import BackendEvalService
 from benchmark.longmemeval.runner import load_longmemeval_rows, synthesize_hypothesis_from_hits
-from magi.memory.eval_support.namespace import build_eval_namespace
 
 
 class SupportsQueryService(Protocol):
@@ -52,7 +51,7 @@ async def build_single_query_payload(
 ) -> dict[str, Any]:
     """Query one replayed LongMemEval item and return a JSON-friendly debug payload."""
     question_id = str(row.get("question_id") or "")
-    namespace = build_eval_namespace(
+    namespace = longmemeval_namespace(
         benchmark_name=benchmark_name,
         run_id=run_id,
         question_id=question_id,
@@ -77,8 +76,7 @@ async def build_single_query_payload(
         "hits": [asdict(hit) for hit in query_result.hits],
         "evidence_bundles": query_result.evidence_bundles,
         "timeline_summary": query_result.timeline_summary,
-        "retrieved_session_ids": query_result.retrieved_session_ids,
-        "retrieved_turn_ids": query_result.retrieved_turn_ids,
+        **adapted.scoring_ids(query_result.retrieved_session_ids, query_result.retrieved_turn_ids),
         "retrieved_event_ids": query_result.retrieved_event_ids,
         "trace": query_result.trace,
         "answer_trace": query_result.answer_trace,
@@ -121,7 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rows = load_longmemeval_rows(args.dataset)
     row = select_question_row(rows, args.question_id)
     question_id = str(row.get("question_id") or "")
-    namespace = build_eval_namespace(
+    namespace = longmemeval_namespace(
         benchmark_name="longmemeval",
         run_id=args.run_id,
         question_id=question_id,

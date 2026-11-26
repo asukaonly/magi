@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
+from magi.memory.eval_support.namespace import build_eval_namespace
+
+
+def longmemeval_namespace(*, benchmark_name: str, run_id: str, question_id: str) -> str:
+    """Scope a question without exposing its abstention label to the runtime."""
+    return build_eval_namespace(
+        benchmark_name=benchmark_name, run_id=run_id,
+        question_id=uuid5(NAMESPACE_URL, question_id).hex,
+    )
 
 
 @dataclass(slots=True)
@@ -19,18 +29,33 @@ class AdaptedLongMemEvalEntry:
     answer_session_ids: list[str]
     replay_records: list[EvalMemoryWriteRecord]
     query: EvalMemoryQuery
+    dataset_sessions: dict[str, str]
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def scoring_ids(self, sessions: list[str], turns: list[str]) -> dict[str, list[str]]:
+        """Restore dataset references for scoring after the model has answered."""
+        turn_ids = []
+        for turn in turns:
+            session, suffix, number = turn.rpartition(":turn-")
+            original = self.dataset_sessions.get(session)
+            turn_ids.append(f"{original}{suffix}{number}" if original is not None else turn)
+        return {
+            "retrieved_session_ids": [self.dataset_sessions.get(session, session) for session in sessions],
+            "retrieved_turn_ids": turn_ids,
+        }
 
 
 def adapt_longmemeval_entry(entry: dict[str, Any], *, namespace: str) -> AdaptedLongMemEvalEntry:
     replay_records: list[EvalMemoryWriteRecord] = []
+    dataset_sessions: dict[str, str] = {}
     haystack_session_ids = list(entry.get("haystack_session_ids") or [])
     haystack_dates = list(entry.get("haystack_dates") or [])
     haystack_sessions = list(entry.get("haystack_sessions") or [])
 
     synthetic_timestamp_counter = 0.0
     for session_index, turns in enumerate(haystack_sessions):
-        session_id = str(
+        session_id = uuid5(NAMESPACE_URL, f"{namespace}/session/{session_index}").hex
+        dataset_sessions[session_id] = str(
             haystack_session_ids[session_index]
             if session_index < len(haystack_session_ids)
             else f"session-{session_index + 1}"
@@ -57,7 +82,6 @@ def adapt_longmemeval_entry(entry: dict[str, Any], *, namespace: str) -> Adapted
                     metadata={
                         "source_dataset": "longmemeval",
                         "session_date": session_date,
-                        "has_answer": bool(turn.get("has_answer", False)),
                     },
                 )
             )
@@ -82,6 +106,7 @@ def adapt_longmemeval_entry(entry: dict[str, Any], *, namespace: str) -> Adapted
         answer_session_ids=[str(item) for item in entry.get("answer_session_ids") or []],
         replay_records=replay_records,
         query=query,
+        dataset_sessions=dataset_sessions,
         metadata=metadata,
     )
 

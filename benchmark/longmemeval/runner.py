@@ -15,11 +15,10 @@ for candidate in (REPO_ROOT, BACKEND_SRC):
     if candidate_text not in sys.path:
         sys.path.insert(0, candidate_text)
 
-from magi.memory.eval_support.namespace import build_eval_namespace
 
 from benchmark.common.io import write_jsonl
 from benchmark.common.paths import build_run_output_dir
-from benchmark.longmemeval.adapter import adapt_longmemeval_entry
+from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
 
 
 class SupportsLongMemEvalService(Protocol):
@@ -78,7 +77,7 @@ async def run_longmemeval_rows(
 
     for row in rows:
         question_id = str(row.get("question_id") or "")
-        namespace = build_eval_namespace(
+        namespace = longmemeval_namespace(
             benchmark_name=benchmark_name,
             run_id=run_id,
             question_id=question_id,
@@ -105,8 +104,7 @@ async def run_longmemeval_rows(
                 "answer_session_ids": adapted.answer_session_ids,
                 "namespace": namespace,
                 "hypothesis": hypothesis,
-                "retrieved_session_ids": query_result.retrieved_session_ids,
-                "retrieved_turn_ids": query_result.retrieved_turn_ids,
+                **adapted.scoring_ids(query_result.retrieved_session_ids, query_result.retrieved_turn_ids),
                 "retrieved_event_ids": query_result.retrieved_event_ids,
                 "trace": query_result.trace,
                 "metadata": adapted.metadata,

@@ -21,10 +21,9 @@ for candidate in (REPO_ROOT, BACKEND_SRC):
 
 from benchmark.common.io import write_jsonl
 from benchmark.common.paths import build_run_output_dir, resolve_backend_url
-from benchmark.longmemeval.adapter import adapt_longmemeval_entry
+from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
 from benchmark.longmemeval.backend_client import BackendEvalService
 from benchmark.longmemeval.runner import load_longmemeval_rows
-from magi.memory.eval_support.namespace import build_eval_namespace
 
 
 class SupportsReplayService(Protocol):
@@ -91,7 +90,7 @@ async def replay_longmemeval_rows(
     total_questions = len(rows)
     for question_index, row in enumerate(rows, start=1):
         question_id = str(row.get("question_id") or "")
-        namespace = build_eval_namespace(
+        namespace = longmemeval_namespace(
             benchmark_name=benchmark_name,
             run_id=run_id,
             question_id=question_id,

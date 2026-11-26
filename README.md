@@ -171,7 +171,7 @@ A reproducible offline journey imports 57 synthetic browser, calendar and photo 
 
 ### Benchmark (Historical v0.1.2 Snapshot)
 
-On **Magi v0.1.2** (2026-05-14), the memory and retrieval pipeline reached **87.2% accuracy** on LongMemEval `_s` (500 questions, LLM answer synthesis over retrieved hits, judged by `glm-5`; a second judge `bailian` scored 87.6%). Because the memory architecture has since evolved significantly, treat these numbers as a historical baseline until the current pipeline is re-evaluated:
+On **Magi v0.1.2** (2026-05-14), the memory and retrieval pipeline reached **87.2% accuracy** on LongMemEval `_s` (500 questions, LLM answer synthesis over retrieved hits, judged by `glm-5`; a second judge `bailian` scored 87.6%). The v0.1.2 answer prompt included dataset session IDs that could identify answer-bearing sessions. The effect on the score is unknown. The table records that historical run.
 
 | LongMemEval category | Accuracy | Count |
 | -------------------- | -------: | ----: |

@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 
 from magi.memory.eval_support.contracts import EvalMemoryHit, EvalMemoryQueryResult
 
+from benchmark.longmemeval.adapter import longmemeval_namespace
 from benchmark.common.io import read_jsonl
 from benchmark.longmemeval.query_dataset import ERROR_HYPOTHESIS, query_longmemeval_rows
 
@@ -44,7 +45,7 @@ def _build_sample_row(question_id: str = "q-1") -> dict[str, object]:
 
 
 def test_query_script_reads_existing_namespaces_and_writes_outputs(tmp_path) -> None:
-    namespace = "benchmark/longmemeval/run-1/q-1"
+    namespace = longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-1")
     progress_events: list[dict[str, object]] = []
     service = FakeQueryService(
         results_by_namespace={
@@ -79,7 +80,7 @@ def test_query_script_reads_existing_namespaces_and_writes_outputs(tmp_path) -> 
             "question_index": 1,
             "total_questions": 1,
             "question_id": "q-1",
-            "namespace": "benchmark/longmemeval/run-1/q-1",
+            "namespace": longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-1"),
             "hit_count": 1,
             "total_hit_count": 1,
         }
@@ -99,7 +100,7 @@ def test_query_script_reads_existing_namespaces_and_writes_outputs(tmp_path) -> 
 
 
 def test_query_script_marks_unknown_when_memory_returns_no_hits(tmp_path) -> None:
-    namespace = "benchmark/longmemeval/run-1/q-2_abs"
+    namespace = longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-2_abs")
     service = FakeQueryService(
         results_by_namespace={
             namespace: EvalMemoryQueryResult(
@@ -124,7 +125,7 @@ def test_query_script_marks_unknown_when_memory_returns_no_hits(tmp_path) -> Non
 
 
 def test_query_script_prefers_llm_answer_when_present(tmp_path) -> None:
-    namespace = "benchmark/longmemeval/run-1/q-3"
+    namespace = longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-3")
     service = FakeQueryService(
         results_by_namespace={
             namespace: EvalMemoryQueryResult(
@@ -164,7 +165,7 @@ def test_query_script_prefers_llm_answer_when_present(tmp_path) -> None:
 
 
 def test_query_script_propagates_explicit_mode(tmp_path) -> None:
-    namespace = "benchmark/longmemeval/run-1/q-4"
+    namespace = longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-4")
     service = FakeQueryService(
         results_by_namespace={
             namespace: EvalMemoryQueryResult(

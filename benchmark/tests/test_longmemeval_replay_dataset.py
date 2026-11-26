@@ -6,6 +6,7 @@ import asyncio
 import json
 from dataclasses import asdict, dataclass
 
+from benchmark.longmemeval.adapter import longmemeval_namespace
 from benchmark.common.io import read_jsonl
 from benchmark.longmemeval.replay_dataset import parse_args, replay_longmemeval_rows
 
@@ -192,14 +193,14 @@ def test_replay_script_writes_records_and_manifest(tmp_path) -> None:
         )
     )
 
-    assert service.write_calls == [("benchmark/longmemeval/run-1/q-1", 2)]
+    assert service.write_calls == [(longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-1"), 2)]
     assert service.finalize_calls == 2
     assert progress_events == [
         {
             "question_index": 1,
             "total_questions": 1,
             "question_id": "q-1",
-            "namespace": "benchmark/longmemeval/run-1/q-1",
+            "namespace": longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-1"),
             "question_record_count": 2,
             "total_record_count": 2,
         }
@@ -209,7 +210,7 @@ def test_replay_script_writes_records_and_manifest(tmp_path) -> None:
         {
             "question_id": "q-1",
             "question_type": "multi-session",
-            "namespace": "benchmark/longmemeval/run-1/q-1",
+            "namespace": longmemeval_namespace(benchmark_name="longmemeval", run_id="run-1", question_id="q-1"),
             "replay_record_count": 2,
             "answer_session_ids": ["sess-2"],
             "metadata": {

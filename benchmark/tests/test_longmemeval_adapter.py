@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timezone
 
-from benchmark.longmemeval.adapter import adapt_longmemeval_entry
+from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
 
 
 def test_adapter_converts_entry_into_replay_records_and_query() -> None:
@@ -39,10 +40,10 @@ def test_adapter_converts_entry_into_replay_records_and_query() -> None:
     assert adapted.answer_session_ids == ["sess-2"]
     assert adapted.query.namespace == "benchmark/longmemeval/run-1/q-1"
     assert adapted.query.query == "What food do I prefer?"
-    assert [record.session_id for record in adapted.replay_records] == ["sess-1", "sess-1", "sess-2"]
+    assert [adapted.dataset_sessions[record.session_id] for record in adapted.replay_records] == ["sess-1", "sess-1", "sess-2"]
     assert adapted.replay_records[0].role == "user"
     assert adapted.replay_records[1].role == "assistant"
-    assert adapted.replay_records[2].metadata["has_answer"] is True
+    assert all("has_answer" not in record.metadata for record in adapted.replay_records)
 
 
 def test_adapter_marks_abstention_questions() -> None:
@@ -64,6 +65,24 @@ def test_adapter_marks_abstention_questions() -> None:
     )
 
     assert adapted.metadata["is_abstention"] is True
+
+
+def test_gold_annotations_cannot_change_runtime_replay_or_query() -> None:
+    row = {
+        "question_id": "q-2_abs", "question": "Where did we meet?", "answer": "Pier",
+        "answer_session_ids": ["answer_123"], "haystack_session_ids": ["answer_123"],
+        "haystack_sessions": [[{"role": "user", "content": "We met at the pier.", "has_answer": True}]],
+    }
+    namespace = longmemeval_namespace(benchmark_name="longmemeval", run_id="blind", question_id="q-2_abs")
+    assert "_abs" not in namespace
+    original = adapt_longmemeval_entry(row, namespace=namespace)
+    relabeled = deepcopy(row)
+    relabeled.update(answer="unknown", answer_session_ids=[], haystack_session_ids=["distractor"])
+    relabeled["haystack_sessions"][0][0]["has_answer"] = False
+    changed = adapt_longmemeval_entry(relabeled, namespace=namespace)
+    assert original.replay_records == changed.replay_records
+    assert original.query == changed.query
+    assert original.dataset_sessions != changed.dataset_sessions
 
 
 def test_adapter_parses_session_dates_into_real_timestamps() -> None:

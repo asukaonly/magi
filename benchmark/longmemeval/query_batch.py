@@ -21,10 +21,10 @@ for candidate in (REPO_ROOT, BACKEND_SRC):
         sys.path.insert(0, candidate_text)
 
 from benchmark.common.paths import resolve_backend_url
+from benchmark.longmemeval.adapter import longmemeval_namespace
 from benchmark.longmemeval.backend_client import BackendEvalService
 from benchmark.longmemeval.query_one import build_single_query_payload, select_question_row
 from benchmark.longmemeval.runner import load_longmemeval_rows
-from magi.memory.eval_support.namespace import build_eval_namespace
 
 DEFAULT_LOG_PATH = Path.home() / ".magi" / "logs" / "magi.log"
 
@@ -154,7 +154,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 failed += 1
                 continue
 
-            namespace = build_eval_namespace(
+            namespace = longmemeval_namespace(
                 benchmark_name="longmemeval",
                 run_id=args.run_id,
                 question_id=qid,
