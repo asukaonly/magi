@@ -38,7 +38,8 @@ Design contract:
     or similar) injected by the caller. The grounding pass is short
     (sub-3s).
 
-  - **The filter sees the same content the answer LLM will see.**
+  - Candidate visibility is checked for the actual filter adapter. A cloud filter
+    cannot judge local-only evidence and leaves the local ranking in place.
     Per-candidate content is NOT truncated for prompt-size reasons —
     only by a defensive 4KB cap against pathological inputs. The
     earlier "snippet=content[:80]" design caused silent recall
@@ -71,6 +72,7 @@ from .grounding_filter_trace import (
     compat_l2_trace as _compat_l2_trace,
     degraded_trace as _degraded_trace,
 )
+from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .models import RetrievalPayload, RetrievalQuery
 
 logger = logging.getLogger(__name__)
@@ -179,7 +181,15 @@ class GroundingFilter:
             )
             return payload
 
-        prompt_payload = self._build_logged_prompt(window)
+        prompt_payload = prepare_model_prompt(
+            self._bridge, self._build_logged_prompt(window),
+            records=(*window.sliced_events, *window.sliced_rels),
+        )
+        if prompt_payload is None:
+            self._write_skip_trace(
+                payload, query=window.query, reason="recipient_privacy", input_count=window.total,
+            )
+            return payload
         raw, elapsed_ms = await self._call_grounding_llm(
             payload=payload,
             prompt_payload=prompt_payload,
@@ -236,6 +246,7 @@ class GroundingFilter:
             window.sliced_events,
             window.sliced_rels,
             latest_observation=window.latest_observation,
+            mask_truncated_values=should_mask_model_previews(self._bridge),
         )
         self._log_input_detail(
             query=window.query,

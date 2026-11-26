@@ -186,6 +186,18 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
             summary_overrides={"period_start": now - 3600 * 14, "period_end": now - 3600 * 2},
         )
 
+        private_summary = "Private rehearsal location"
+        await store.l3.upsert_candidate(
+            candidate=L3Candidate(
+                summary_type="temporal",
+                summary_category="day",
+                content=private_summary,
+                source_event_ids=["ev-music-1", "ev-private-1"],
+                insight_key="mixed-visibility-day",
+            ),
+            summary_overrides={"period_start": now - 3600 * 24, "period_end": now - 3600},
+        )
+
         # 3. Cold miss assembly must succeed fast (<50ms is expected in normal env) with 0 LLM calls.
         t0 = time.perf_counter()
         pkg = await service.build_prompt_package(
@@ -204,6 +216,11 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
         assert "[manual | ev-note-1]" in section
         assert "[l3 |" in section
         assert "SECRET_SHOULD_NOT_APPEAR" not in pkg.working_context
+        assert private_summary not in pkg.working_context
+        local_brief = await service._prompt_context_assembler.recent_life_brief_service.build_brief(
+            user_id=user_id, is_local_provider=True,
+        )
+        assert private_summary in "\n".join(local_brief.entries)
         assert "* (empty)" not in pkg.working_context
         assert "# Memory Library" not in pkg.working_context
         # Restrained 24h cue from low-mood manual note is attached to turn steer.

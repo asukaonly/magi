@@ -10,6 +10,7 @@ from typing import Any
 
 from .assertion_query import assertion_slot_candidates
 from .assertion_relevance import _answer_text
+from .model_egress import prepare_model_prompt
 from .models import AssertionQuery
 
 MAX_CANDIDATES = 64
@@ -113,12 +114,25 @@ class AssertionSemanticSelector:
             candidates[start : start + BATCH_SIZE]
             for start in range(0, len(candidates), BATCH_SIZE)
         ]
+        prompts = []
+        for batch in batches:
+            body = {"query": query, "candidates": [
+                {"index": index, **fact} for index, (_, fact, _) in enumerate(batch)
+            ]}
+            prompt = prepare_model_prompt(
+                self._bridge, json.dumps(body, ensure_ascii=False),
+                records=(row for row, _, _ in batch),
+            )
+            if prompt is None:
+                trace.update(complete=False, reason="recipient_privacy")
+                return None
+            prompts.append(prompt)
         started = time.monotonic()
         trace["sent_count"] = len(candidates)
         try:
             selected = await asyncio.wait_for(
                 asyncio.gather(
-                    *(self._select_batch(query, batch) for batch in batches), return_exceptions=True
+                    *(self._select_batch(prompt, batch) for prompt, batch in zip(prompts, batches)), return_exceptions=True
                 ),
                 timeout=self._timeout,
             )
@@ -140,25 +154,12 @@ class AssertionSemanticSelector:
 
     async def _select_batch(
         self,
-        query: str,
+        prompt: str,
         batch: list[tuple[dict[str, Any], dict[str, str], float]],
     ) -> list[dict[str, Any]]:
         raw = await self._bridge.chat(
             system_prompt=_SYSTEM_PROMPT,
-            messages=[
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "query": query,
-                            "candidates": [
-                                {"index": index, **fact} for index, (_, fact, _) in enumerate(batch)
-                            ],
-                        },
-                        ensure_ascii=False,
-                    ),
-                }
-            ],
+            messages=[{"role": "user", "content": prompt}],
             max_tokens=512,
             temperature=0,
             disable_thinking=True,

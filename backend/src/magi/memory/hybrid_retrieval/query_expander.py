@@ -9,6 +9,8 @@ from typing import Any
 
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
+from .model_egress import prepare_model_prompt
+
 logger = logging.getLogger(__name__)
 
 _EXPANSION_SYSTEM_PROMPT = """\
@@ -94,13 +96,16 @@ class QueryExpander:
         if not self._bridge:
             return []
 
+        safe_query = prepare_model_prompt(self._bridge, query)
+        if safe_query is None:
+            return []
         t0 = time.monotonic()
         try:
             raw = await self._bridge.chat(
                 system_prompt=_EXPANSION_SYSTEM_PROMPT.format(
                     max_expansions=self._max_expansions,
                 ),
-                messages=[{"role": "user", "content": query}],
+                messages=[{"role": "user", "content": safe_query}],
                 max_tokens=256,
                 temperature=0.7,
                 disable_thinking=True,

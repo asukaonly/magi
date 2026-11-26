@@ -55,6 +55,7 @@ async def expand_photo_structured_recall(
     events = await exclude_governed_events(
         events,
         event_id_blocklist=event_id_blocklist,
+        is_local_llm=request.is_local_llm,
     )
     if not events:
         return None

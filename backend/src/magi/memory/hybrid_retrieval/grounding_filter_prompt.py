@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from magi.memory.dialogue_transcripts import extract_dialogue_speaker
+from magi.memory.privacy_filter import redact_cloud_egress_text
 
 CONTENT_CAP_CHARS = 4000
 
@@ -99,12 +100,15 @@ def build_unified_prompt_payload(
     rels: list[dict[str, Any]],
     *,
     latest_observation: bool = False,
+    mask_truncated_values: bool = False,
 ) -> str:
     """Build the user-message JSON for the unified grounding filter."""
     candidates: list[dict[str, Any]] = []
     for i, event in enumerate(events, start=1):
         content = str(event.get("content") or "")
         if len(content) > CONTENT_CAP_CHARS:
+            if mask_truncated_values:
+                content, _ = redact_cloud_egress_text(content)
             content = content[:CONTENT_CAP_CHARS].rstrip() + "…[truncated]"
         when_ts = event.get("timestamp") or event.get("occurred_at")
         candidate = {
@@ -128,6 +132,8 @@ def build_unified_prompt_payload(
             obj = rel.get("object_name") or rel.get("object_id") or ""
             natural = f"{subj} --{pred}--> {obj}"
         if len(natural) > CONTENT_CAP_CHARS:
+            if mask_truncated_values:
+                natural, _ = redact_cloud_egress_text(natural)
             natural = natural[:CONTENT_CAP_CHARS].rstrip() + "…[truncated]"
         candidate = {
             "idx": offset + j,

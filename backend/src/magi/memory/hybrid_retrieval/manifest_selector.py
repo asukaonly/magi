@@ -20,6 +20,7 @@ from .manifest_candidates import (
     apply_manifest_selection,
     build_manifest_candidates,
 )
+from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .models import RetrievalConfig, RetrievalPayload
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ class ManifestSelector:
         manifest = build_manifest_candidates(
             payload,
             max_chars=self._config.manifest_selector_candidate_max_chars,
+            mask_truncated_values=should_mask_model_previews(llm_bridge),
         )
         if not manifest.candidates:
             payload.trace["manifest_selector"] = "skipped_empty"
@@ -83,7 +85,16 @@ class ManifestSelector:
         manifest: ManifestCandidates,
     ) -> RetrievalPayload:
         candidates_for_llm = self._llm_candidates(manifest.candidates)
-        user_prompt = self._build_user_prompt(query, candidates_for_llm)
+        records = (
+            getattr(payload, field)[index]
+            for field, index in manifest.index_map[:len(candidates_for_llm)]
+        )
+        user_prompt = prepare_model_prompt(
+            llm_bridge, self._build_user_prompt(query, candidates_for_llm), records=records,
+        )
+        if user_prompt is None:
+            payload.trace["manifest_selector"] = "skipped_recipient_privacy"
+            return payload
 
         t0 = time.monotonic()
         try:

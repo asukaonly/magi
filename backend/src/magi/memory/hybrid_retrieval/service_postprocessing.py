@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 from typing import Any, Dict, List, Protocol, cast
 
@@ -10,6 +10,7 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
 from .correction_evidence_governance import decide_l1_correction_evidence
 from .debug_detail import DETAIL_LIMIT, event_records, log_detail
+from .model_egress import is_local_retrieval_model
 from .models import RetrievalPayload, RetrievalQuery
 from .service_policy import count_payload_results
 from .timeline_condense import build_timeline_summary
@@ -339,6 +340,19 @@ class HybridRetrievalPostProcessingMixin:
     ) -> RetrievalPayload:
         if not host._config.manifest_selector_enabled:
             return payload
+        if payload.l3_reflections and not is_local_retrieval_model(host._llm_provider_bridge):
+            answer_local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
+            if answer_local:
+                from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+                from ..recall_events import govern_summary_evidence
+
+                eligible = await govern_summary_evidence(
+                    host._memory, payload.l3_reflections, replace(request, is_local_llm=False),
+                    payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
+                )
+                if len(eligible) != len(payload.l3_reflections):
+                    payload.trace["manifest_selector"] = "skipped_recipient_privacy"
+                    return payload
         return await host._manifest_selector.select(
             payload,
             query=request.query,

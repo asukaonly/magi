@@ -29,6 +29,7 @@ from .l2_intent import (
     predicate_family_from_query_family,
     subject_hint_from_semantic_frame,
 )
+from .model_egress import prepare_model_prompt
 from .models import (
     IntentDeciderInput,
     IntentDecision,
@@ -391,7 +392,9 @@ class LLMIntentDecider:
             prompt_lines.append(
                 f"domain_filters_hint: {json.dumps(inp.domain_filters, ensure_ascii=False)}"
             )
-        user_prompt = "\n".join(prompt_lines)
+        user_prompt = prepare_model_prompt(self._bridge, "\n".join(prompt_lines))
+        if user_prompt is None:
+            return None
         model = getattr(getattr(self._bridge, "llm", None), "model_name", "unknown")
         base_url = str(getattr(getattr(self._bridge, "llm", None), "base_url", "unknown"))
         t0 = time.monotonic()

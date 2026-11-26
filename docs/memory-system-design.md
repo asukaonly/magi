@@ -2166,6 +2166,14 @@ not exist; chat queries each unsupported requested personal detail before answer
 
 #### User Agency and Privacy
 
+Retrieval treats the answer model and each auxiliary adapter as separate recipients.
+Cloud-bound intent, query expansion, assertion selection, manifest ranking and grounding
+apply egress policy before the provider call. When a ranker cannot see a candidate,
+retrieval keeps its local ranking. The answer model still receives only the evidence
+permitted for its own endpoint. Recent-activity summaries require readable original
+evidence for the current user and recipient. Structured statistics filter source rows
+before counting or rendering details.
+
 Users can interact with L2 artifacts directly:
 
 - **Pending-memory decision**: confirm, reject, or confirm with a literal-value/summary edit through the versioned review command; the host creates any resulting authoritative Assertion atomically.

@@ -17,6 +17,8 @@ from ..memory.l2.corrections.repository import (
     MemoryCorrectionRepository,
     get_subject_revision_generation,
 )
+from ..memory.hybrid_retrieval.models import RetrievalQuery
+from ..memory.recall_events import govern_summary_evidence
 from ..memory.privacy_filter import (
     is_active_chat_llm_local,
     redact_cloud_egress_text,
@@ -400,6 +402,11 @@ class RecentLifeBriefService:
             end_time=now,
         )
 
+        day_summaries = await govern_summary_evidence(
+            self._memory, day_summaries, RetrievalQuery(
+                query="", user_id=user_id, is_local_llm=is_local_provider,
+            ), USER_VISIBLE_L1_RETRIEVAL_SCOPES,
+        )
         candidate_lines: list[str] = []
         for summary in day_summaries[:2]:
             summary_id = str(summary.get("summary_id") or "").strip()

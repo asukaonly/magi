@@ -23,6 +23,7 @@ from .recall_shape import RecallShape
 from .router import normalize_query_mode
 from ..privacy_filter import (
     is_active_chat_llm_local,
+    is_excluded_from_llm,
     redact_structured_for_cloud,
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
@@ -576,32 +577,26 @@ class HybridRetrievalService(
             payload.l1_timeline_summary = filtered_timeline
 
         privacy_cfg = resolve_privacy_filter_settings()
+        mask = privacy_cfg.enabled and privacy_cfg.redact_cloud_egress
         any_redacted = False
-        if privacy_cfg.enabled and privacy_cfg.redact_cloud_egress:
-            for attr in (
-                "l1_events",
-                "l1_evidence_bundles",
-                "l1_timeline_summary",
-                "l2_entity_cards",
-                "l2_relationships",
-                "l2_assertions",
-                "l2_episodes",
-                "l2_experiences",
-                "l2_state_facts",
-                "l2_state_history",
-                "l3_reflections",
-                "l4_procedures",
-                "structured_results",
-            ):
-                current = getattr(payload, attr, None)
-                if current:
-                    redacted_value, changed = redact_structured_for_cloud(current)
-                    setattr(payload, attr, redacted_value)
-                    any_redacted = any_redacted or changed
-            if payload.trace:
-                redacted_trace, trace_changed = redact_structured_for_cloud(payload.trace)
-                payload.trace = redacted_trace
-                any_redacted = any_redacted or trace_changed
+        for attr in (
+            "l0_workbench", "l1_events", "l1_evidence_bundles", "l1_timeline_summary",
+            "l2_entity_cards", "l2_relationships", "l2_assertions", "l2_episodes",
+            "l2_experiences", "l2_state_facts", "l2_state_history", "l3_reflections",
+            "l4_procedures", "structured_results",
+        ):
+            rows = getattr(payload, attr)
+            if not rows:
+                continue
+            permitted = [row for row in rows if not is_excluded_from_llm(row)]
+            excluded_count += len(rows) - len(permitted)
+            if mask:
+                permitted, changed = redact_structured_for_cloud(permitted)
+                any_redacted = any_redacted or changed
+            setattr(payload, attr, permitted)
+        if mask and payload.trace:
+            payload.trace, trace_changed = redact_structured_for_cloud(payload.trace)
+            any_redacted = any_redacted or trace_changed
 
         pre_dropped = int(payload.trace.get("l1_egress_privacy_dropped_count") or 0)
         payload.trace["egress_privacy"] = {

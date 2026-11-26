@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
+from ..privacy_filter import redact_cloud_egress_text
 from .models import RetrievalPayload
 
 ManifestCandidate = Tuple[str, str]
@@ -34,19 +36,25 @@ def build_manifest_candidates(
     payload: RetrievalPayload,
     *,
     max_chars: int,
+    mask_truncated_values: bool = False,
 ) -> ManifestCandidates:
     """Build flat, numbered selector candidates across memory layers."""
     safe_max_chars = max(50, max_chars)
     candidates: List[ManifestCandidate] = []
     index_map: List[ManifestIndex] = []
 
-    _append_l1_event_candidates(payload, candidates, index_map, safe_max_chars)
-    _append_l2_entity_card_candidates(payload, candidates, index_map, safe_max_chars)
-    _append_l2_relationship_candidates(payload, candidates, index_map, safe_max_chars)
-    _append_l2_assertion_candidates(payload, candidates, index_map, safe_max_chars)
-    _append_l2_experience_candidates(payload, candidates, index_map, safe_max_chars)
-    _append_l3_reflection_candidates(payload, candidates, index_map, safe_max_chars)
-    _append_l4_procedure_candidates(payload, candidates, index_map, safe_max_chars)
+    def clip(text: str) -> str:
+        if mask_truncated_values and len(text) > safe_max_chars:
+            text, _ = redact_cloud_egress_text(text)
+        return truncate_manifest_text(text, safe_max_chars)
+
+    _append_l1_event_candidates(payload, candidates, index_map, clip)
+    _append_l2_entity_card_candidates(payload, candidates, index_map, clip)
+    _append_l2_relationship_candidates(payload, candidates, index_map, clip)
+    _append_l2_assertion_candidates(payload, candidates, index_map, clip)
+    _append_l2_experience_candidates(payload, candidates, index_map, clip)
+    _append_l3_reflection_candidates(payload, candidates, index_map, clip)
+    _append_l4_procedure_candidates(payload, candidates, index_map, clip)
     return ManifestCandidates(candidates=candidates, index_map=index_map)
 
 
@@ -102,10 +110,10 @@ def _append_l1_event_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, ev in enumerate(payload.l1_events):
-        text = truncate_manifest_text(str(ev.get("content") or ""), max_chars)
+        text = clip(str(ev.get("content") or ""))
         ts = ev.get("timestamp") or ""
         snippet = f"[{ts}] {text}" if ts else text
         _append_candidate(
@@ -122,16 +130,13 @@ def _append_l2_entity_card_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, card in enumerate(payload.l2_entity_cards):
         name = card.get("name") or card.get("entity_id") or ""
         entity_type = card.get("entity_type") or ""
         attrs = card.get("attributes") or {}
-        text = truncate_manifest_text(
-            f"{name} ({entity_type}): {json.dumps(attrs, ensure_ascii=False)}",
-            max_chars,
-        )
+        text = clip(f"{name} ({entity_type}): {json.dumps(attrs, ensure_ascii=False)}")
         _append_candidate(
             candidates,
             index_map,
@@ -146,13 +151,13 @@ def _append_l2_relationship_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, rel in enumerate(payload.l2_relationships):
         subj = rel.get("subject_name") or rel.get("subject_id") or ""
         pred = rel.get("predicate") or ""
         obj = rel.get("object_name") or rel.get("object_id") or ""
-        text = truncate_manifest_text(f"{subj} --{pred}--> {obj}", max_chars)
+        text = clip(f"{subj} --{pred}--> {obj}")
         _append_candidate(
             candidates,
             index_map,
@@ -167,13 +172,13 @@ def _append_l2_assertion_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, assertion in enumerate(payload.l2_assertions):
         entity = assertion.get("entity_name") or assertion.get("entity_id") or ""
         trait = assertion.get("trait_family") or ""
         value = assertion.get("value") or assertion.get("content") or ""
-        text = truncate_manifest_text(f"{entity} [{trait}]: {value}", max_chars)
+        text = clip(f"{entity} [{trait}]: {value}")
         _append_candidate(
             candidates,
             index_map,
@@ -188,12 +193,12 @@ def _append_l2_experience_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, experience in enumerate(payload.l2_experiences):
         title = experience.get("user_label") or experience.get("title") or ""
         interpretation = experience.get("magi_interpretation") or experience.get("user_note") or ""
-        text = truncate_manifest_text(f"{title}: {interpretation}", max_chars)
+        text = clip(f"{title}: {interpretation}")
         _append_candidate(
             candidates,
             index_map,
@@ -208,13 +213,10 @@ def _append_l3_reflection_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, refl in enumerate(payload.l3_reflections):
-        text = truncate_manifest_text(
-            str(refl.get("content") or refl.get("summary") or ""),
-            max_chars,
-        )
+        text = clip(str(refl.get("content") or refl.get("summary") or ""))
         period = refl.get("period") or ""
         snippet = f"[{period}] {text}" if period else text
         _append_candidate(
@@ -231,13 +233,10 @@ def _append_l4_procedure_candidates(
     payload: RetrievalPayload,
     candidates: List[ManifestCandidate],
     index_map: List[ManifestIndex],
-    max_chars: int,
+    clip: Callable[[str], str],
 ) -> None:
     for i, proc in enumerate(payload.l4_procedures):
-        text = truncate_manifest_text(
-            str(proc.get("optimized_prompt") or proc.get("content") or ""),
-            max_chars,
-        )
+        text = clip(str(proc.get("optimized_prompt") or proc.get("content") or ""))
         _append_candidate(
             candidates,
             index_map,
