@@ -3,16 +3,19 @@ Curl Fetch Provider
 
 Fallback fetch provider using curl command.
 """
-import asyncio
 import os
 from typing import Any, Dict
 
-from magi_plugin_sdk.subprocess import hidden_process_kwargs
+from magi_plugin_sdk.subprocess import run_bounded_subprocess
+
+from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target
 from ..base import Provider, ProviderConfig
 
 
 class CurlFetchProvider(Provider):
     """Fallback provider using curl."""
+
+    MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 
     @property
     def name(self) -> str:
@@ -29,6 +32,7 @@ class CurlFetchProvider(Provider):
     async def execute(self, params: Dict[str, Any], config: ProviderConfig) -> Dict[str, Any]:
         """Execute curl-based web fetch."""
         url = str(params["url"]).strip()
+        target = await resolve_web_fetch_target(url, WebFetchTargetPolicy.from_params(params))
         timeout_ms = int(params.get("timeout_ms", 15000))
         timeout_sec = max(1, timeout_ms // 1000)
         proxy_url = str(params.get("proxy_url") or "").strip()
@@ -42,17 +46,27 @@ class CurlFetchProvider(Provider):
 
         command = [
             "curl",
+            "--disable",  # Must be first to suppress the user's curl config.
+            "--globoff",
+            "--proto", "=http,https",
             "-sS",
             "--max-time",
             str(timeout_sec),
+            "--max-filesize",
+            str(self.MAX_RESPONSE_BYTES),
             "-A",
             user_agent,
         ]
         if proxy_url:
+            # The configured proxy owns the upstream connection and its DNS resolution.
             command.extend(["--proxy", proxy_url])
         else:
             command.extend(["--noproxy", "*"])
-        command.append(url)
+            # An IPv6 literal in the URL already names the approved address.
+            if ":" not in target.host:
+                addresses = ",".join(f"[{ip}]" if ":" in ip else ip for ip in target.addresses)
+                command.extend(["--resolve", f"{target.host}:{target.port}:{addresses}"])
+        command.extend(["--url", str(target.url)])
 
         env = os.environ.copy()
         for key in (
@@ -67,20 +81,23 @@ class CurlFetchProvider(Provider):
         ):
             env.pop(key, None)
 
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        result = await run_bounded_subprocess(
+            command,
+            shell=False,
+            timeout=timeout_sec,
             env=env,
-            **hidden_process_kwargs(),
+            max_output_bytes=self.MAX_RESPONSE_BYTES,
+            max_spill_bytes=0,
         )
-        stdout, stderr = await process.communicate()
+        if result.timed_out:
+            raise RuntimeError("curl fetch timed out")
+        if result.stdout.truncated or result.returncode == 63:
+            raise RuntimeError(f"curl fetch exceeds the {self.MAX_RESPONSE_BYTES}-byte response limit")
+        if result.returncode != 0:
+            error_text = result.stderr.tail[-8192:].decode("utf-8", errors="ignore").strip()
+            raise RuntimeError(f"curl fetch failed (exit={result.returncode}): {error_text}")
 
-        if process.returncode != 0:
-            error_text = stderr.decode("utf-8", errors="ignore").strip()
-            raise RuntimeError(f"curl fetch failed (exit={process.returncode}): {error_text}")
-
-        html = stdout.decode("utf-8", errors="ignore")
+        html = result.stdout.tail.decode("utf-8", errors="ignore")
         if not html.strip():
             raise RuntimeError("curl fetch returned empty content")
 

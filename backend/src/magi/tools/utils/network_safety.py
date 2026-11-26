@@ -5,7 +5,13 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlparse
+
+from magi_plugin_sdk.tools import ProviderPolicyError
+from yarl import URL
 
 RFC2544_BENCHMARK_NETWORK = ipaddress.ip_network("198.18.0.0/15")
 RFC2544_FAKE_IP_COMPATIBILITY_REQUIRED = "FAKE_IP_COMPATIBILITY_REQUIRED"
@@ -85,9 +91,80 @@ def blocked_ip_reason(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str 
     """Return a policy reason when an IP is not safe for generic web fetch."""
     if is_rfc2544_benchmark_address(ip):
         return "address is in the RFC 2544 benchmark range used by TUN fake-IP proxies"
-    if not ip.is_global:
+    if ip.is_multicast or not ip.is_global:
         return "address is not globally routable"
     return None
+
+
+@dataclass(frozen=True)
+class WebFetchTargetPolicy:
+    allow_private_network: bool = False
+    private_network_allowlist: tuple[str, ...] = ()
+    allow_rfc2544_benchmark_range: bool = False
+
+    @classmethod
+    def from_params(cls, params: Mapping[str, Any]) -> WebFetchTargetPolicy:
+        return cls(
+            allow_private_network=bool(params.get("allow_private_network")),
+            private_network_allowlist=tuple(params.get("private_network_allowlist") or ()),
+            allow_rfc2544_benchmark_range=bool(params.get("allow_rfc2544_benchmark_range")),
+        )
+
+
+@dataclass(frozen=True)
+class ApprovedWebFetchTarget:
+    url: str
+    host: str
+    port: int
+    addresses: tuple[str, ...]
+
+
+class WebFetchPolicyError(ProviderPolicyError):
+    """The requested destination could not be authorized for web fetch."""
+
+
+async def resolve_web_fetch_target(url: str, policy: WebFetchTargetPolicy) -> ApprovedWebFetchTarget:
+    """Resolve and validate the exact addresses that a direct transport may use."""
+    try:
+        parsed = URL(url)
+        host = (parsed.raw_host or "").rstrip(".")
+        port = parsed.port
+    except (ValueError, UnicodeError) as exc:
+        raise WebFetchPolicyError("Invalid web-fetch URL.") from exc
+    if parsed.scheme not in {"http", "https"} or not host or not port:
+        raise WebFetchPolicyError("Web fetch requires an HTTP or HTTPS URL with a host and port.")
+    allowed_host = policy.allow_private_network and _allowlist_matches_host(
+        host=host, port=port, allowlist=policy.private_network_allowlist,
+    )
+    if not allowed_host and (host == "localhost" or host.endswith((".localhost", ".local"))):
+        raise WebFetchPolicyError(f"host '{host}' resolves to a local-only name.")
+
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is None:
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            addresses = tuple(dict.fromkeys(ipaddress.ip_address(row[4][0]) for row in infos))
+        except (OSError, ValueError, UnicodeError) as exc:
+            raise WebFetchPolicyError(f"host '{host}' could not be resolved (dns_unresolvable_blocked).") from exc
+        if not addresses:
+            raise WebFetchPolicyError(f"host '{host}' resolved to no addresses (dns_unresolvable_blocked).")
+    else:
+        addresses = (literal,)
+    if not allowed_host:
+        for ip in addresses:
+            if policy.allow_private_network and _allowlist_matches_ip(
+                ip=ip, port=port, allowlist=policy.private_network_allowlist,
+            ):
+                continue
+            if literal is None and policy.allow_rfc2544_benchmark_range and is_rfc2544_benchmark_address(ip):
+                continue
+            reason = blocked_ip_reason(ip)
+            if reason:
+                raise WebFetchPolicyError(f"host '{host}' resolved to blocked address {ip} ({reason}).")
+    return ApprovedWebFetchTarget(str(parsed), parsed.raw_host or host, port, tuple(map(str, addresses)))
 
 
 async def blocked_url_target_reason(
@@ -96,73 +173,13 @@ async def blocked_url_target_reason(
     allow_private_network: bool = False,
     private_network_allowlist: list[str] | tuple[str, ...] | None = None,
     allow_rfc2544_benchmark_range: bool = False,
-    fail_closed_on_dns_error: bool = False,
 ) -> str | None:
-    """Return a policy reason when a URL targets local/private networks."""
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").strip().strip("[]").lower().rstrip(".")
-    port = parsed.port
-    if not host:
-        return "URL must include a host."
-
-    if allow_private_network and _allowlist_matches_host(
-        host=host,
-        port=port,
-        allowlist=private_network_allowlist,
-    ):
-        return None
-
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
-        return f"host '{host}' resolves to a local-only name."
-
+    """Return the same policy denial used by transports and cached reads."""
+    policy = WebFetchTargetPolicy(
+        allow_private_network, tuple(private_network_allowlist or ()), allow_rfc2544_benchmark_range,
+    )
     try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-
-    if ip is not None:
-        if allow_private_network and _allowlist_matches_ip(
-            ip=ip,
-            port=port,
-            allowlist=private_network_allowlist,
-        ):
-            return None
-        return blocked_ip_reason(ip)
-
-    loop = asyncio.get_running_loop()
-    try:
-        addr_info = await loop.getaddrinfo(
-            host,
-            parsed.port or (443 if parsed.scheme == "https" else 80),
-            type=socket.SOCK_STREAM,
-        )
-    except socket.gaierror:
-        if fail_closed_on_dns_error:
-            return (
-                f"host '{host}' could not be resolved locally while proxy/strict SSRF "
-                "validation is active (dns_unresolvable_blocked)."
-            )
-        return None
-
-    seen: set[str] = set()
-    for *_, sockaddr in addr_info:
-        address = str(sockaddr[0])
-        if address in seen:
-            continue
-        seen.add(address)
-        try:
-            resolved_ip = ipaddress.ip_address(address)
-        except ValueError:
-            continue
-        if allow_private_network and _allowlist_matches_ip(
-            ip=resolved_ip,
-            port=port,
-            allowlist=private_network_allowlist,
-        ):
-            continue
-        if allow_rfc2544_benchmark_range and is_rfc2544_benchmark_address(resolved_ip):
-            continue
-        reason = blocked_ip_reason(resolved_ip)
-        if reason:
-            return f"host '{host}' resolved to blocked address {resolved_ip} ({reason})."
+        await resolve_web_fetch_target(url, policy)
+    except WebFetchPolicyError as exc:
+        return str(exc)
     return None

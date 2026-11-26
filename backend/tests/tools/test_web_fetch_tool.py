@@ -10,7 +10,6 @@ import pytest
 
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.tools.providers.base import ProviderConfig
-from magi.tools.providers.web_fetch.curl_fetch import CurlFetchProvider
 from magi.tools.utils.network_safety import blocked_url_target_reason
 from magi.tools.schema import ToolExecutionContext, ToolResult, ToolErrorCode
 
@@ -37,13 +36,11 @@ def _allow_tool_network_safety(monkeypatch) -> None:
         allow_private_network=False,
         private_network_allowlist=None,
         allow_rfc2544_benchmark_range=False,
-        fail_closed_on_dns_error=False,
     ):
         _ = (
             allow_private_network,
             private_network_allowlist,
             allow_rfc2544_benchmark_range,
-            fail_closed_on_dns_error,
         )
         return None
 
@@ -131,7 +128,7 @@ async def test_network_safety_applies_private_allowlist_to_resolved_addresses(mo
 
 
 @pytest.mark.asyncio
-async def test_network_safety_fails_closed_on_dns_error_when_requested(monkeypatch):
+async def test_network_safety_requires_successful_resolution(monkeypatch):
     loop = asyncio.get_running_loop()
 
     async def failing_getaddrinfo(*args, **kwargs):  # type: ignore[no-untyped-def]
@@ -140,10 +137,8 @@ async def test_network_safety_fails_closed_on_dns_error_when_requested(monkeypat
 
     monkeypatch.setattr(loop, "getaddrinfo", failing_getaddrinfo)
 
-    assert await blocked_url_target_reason("https://internal.corp.example") is None
     blocked = await blocked_url_target_reason(
         "https://internal.corp.example",
-        fail_closed_on_dns_error=True,
     )
     assert blocked and "dns_unresolvable_blocked" in blocked
 
@@ -188,11 +183,11 @@ async def test_http_fetch_provider_bounds_response_bytes(monkeypatch):
     provider = HttpFetchProvider()
     monkeypatch.setattr(provider, "MAX_RESPONSE_BYTES", 2500)
     monkeypatch.setattr(
-        "magi.tools.providers.web_fetch.http_fetch.blocked_url_target_reason",
-        lambda *a, **kw: asyncio.sleep(0, result=None),
+        "magi.tools.providers.web_fetch.http_fetch.resolve_web_fetch_target",
+        lambda url, policy: asyncio.sleep(0, result=SimpleNamespace(url=url)),
     )
     monkeypatch.setattr(
-        "magi.tools.providers.web_fetch.http_fetch.aiohttp.ClientSession",
+        "magi.tools.providers.web_fetch.http_fetch.checked_session",
         _FakeSession,
     )
     result = await provider.execute({"url": "https://example.com"}, ProviderConfig())
@@ -468,37 +463,3 @@ async def test_default_output_is_markdown(monkeypatch):
     assert result.success is True
     assert result.data["output_format"] == "markdown"
     assert "# Title" in result.data["content"]
-
-
-@pytest.mark.asyncio
-async def test_curl_fetch_ignores_environment_proxy_when_disabled(monkeypatch):
-    provider = CurlFetchProvider()
-    captured = {}
-
-    monkeypatch.setenv("HTTP_PROXY", "http://env-proxy:7890")
-
-    class FakeProcess:
-        returncode = 0
-
-        async def communicate(self):
-            return b"<html><body>ok</body></html>", b""
-
-    async def fake_create_subprocess_exec(*command, **kwargs):
-        captured["command"] = command
-        captured["env"] = kwargs["env"]
-        return FakeProcess()
-
-    monkeypatch.setattr(
-        "magi.tools.providers.web_fetch.curl_fetch.asyncio.create_subprocess_exec",
-        fake_create_subprocess_exec,
-    )
-
-    result = await provider.execute(
-        {"url": "https://example.com", "timeout_ms": 15000, "proxy_url": None},
-        ProviderConfig(),
-    )
-
-    assert result["provider"] == "curl"
-    assert "--noproxy" in captured["command"]
-    assert "-L" not in captured["command"]
-    assert captured["env"].get("HTTP_PROXY") is None

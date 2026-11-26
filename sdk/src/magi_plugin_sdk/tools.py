@@ -496,6 +496,10 @@ class Tool(ABC):
         )
 
 
+class ProviderPolicyError(RuntimeError):
+    """A provider rejected an operation under an enforced policy."""
+
+
 class MultiProviderTool(Tool):
     """Base class for tools that can execute through multiple providers."""
 
@@ -605,6 +609,8 @@ class MultiProviderTool(Tool):
         try:
             result = await provider.execute(params, config)
             return ToolResult(success=True, data=result)
+        except ProviderPolicyError as e:
+            return ToolResult(success=False, error=str(e), error_code=ToolErrorCode.POLICY_BLOCKED.value)
         except ValueError as e:
             return ToolResult(
                 success=False,
@@ -640,6 +646,7 @@ class MultiProviderTool(Tool):
 
 __all__ = [
     "MultiProviderTool",
+    "ProviderPolicyError",
     "ParameterType",
     "Tool",
     "ToolConfigSpec",

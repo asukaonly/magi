@@ -3,10 +3,11 @@ Web Fetch Tool - Fetch and extract web page content
 """
 
 import copy
+import hashlib
 import ipaddress
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from html import unescape
 from typing import Any, Dict, List
 from urllib.parse import urlparse
@@ -43,8 +44,13 @@ class _FetchRequest:
     include_metadata: bool
     allow_rfc2544_benchmark_range: bool
     allow_private_network: bool
-    private_network_allowlist: list[str]
-    proxy_url: str | None
+    private_network_allowlist: tuple[str, ...]
+    proxy_url: str | None = field(repr=False)
+
+    def cache_key(self) -> tuple['_FetchRequest', bytes | None]:
+        # Credential changes select a different upstream without storing the secret in the cache.
+        upstream = hashlib.sha256(self.proxy_url.encode()).digest() if self.proxy_url else None
+        return (replace(self, proxy_url=None), upstream)
 
 
 class WebFetchTool(MultiProviderTool):
@@ -52,7 +58,7 @@ class WebFetchTool(MultiProviderTool):
 
     def __init__(self) -> None:
         self._fetch_cache: dict[
-            tuple[str, str, str, str, int, int, bool], tuple[float, dict[str, Any]]
+            tuple[_FetchRequest, bytes | None], tuple[float, dict[str, Any]]
         ] = {}
         super().__init__()
 
@@ -285,11 +291,6 @@ class WebFetchTool(MultiProviderTool):
             allow_private_network=request.allow_private_network,
             private_network_allowlist=request.private_network_allowlist,
             allow_rfc2544_benchmark_range=request.allow_rfc2544_benchmark_range,
-            **(
-                {"fail_closed_on_dns_error": True}
-                if request.proxy_url
-                else {}
-            ),
         )
         if block_reason:
             return self._blocked_url_result(request.url, block_reason)
@@ -322,9 +323,7 @@ class WebFetchTool(MultiProviderTool):
                 getattr(web_fetch_config, "allow_rfc2544_benchmark_range", True)
             ),
             allow_private_network=bool(getattr(web_fetch_config, "allow_private_network", False)),
-            private_network_allowlist=list(
-                getattr(web_fetch_config, "private_network_allowlist", []) or []
-            ),
+            private_network_allowlist=tuple(getattr(web_fetch_config, "private_network_allowlist", []) or ()),
             proxy_url=config.network.proxy_url(),
         )
 
@@ -372,7 +371,7 @@ class WebFetchTool(MultiProviderTool):
             "proxy_url": request.proxy_url,
             "allow_rfc2544_benchmark_range": request.allow_rfc2544_benchmark_range,
             "allow_private_network": request.allow_private_network,
-            "private_network_allowlist": request.private_network_allowlist,
+            "private_network_allowlist": list(request.private_network_allowlist),
         }
 
     async def _handle_direct_fetch(
@@ -400,6 +399,8 @@ class WebFetchTool(MultiProviderTool):
 
         http_result = await self.execute_with_provider("http", fetch_params)
         attempts.append("http")
+        if http_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
+            return http_result
         if http_result.success and http_result.data:
             html = str(http_result.data.get("html", ""))
             text = self._to_text(html)
@@ -413,6 +414,8 @@ class WebFetchTool(MultiProviderTool):
 
         browser_result = await self.execute_with_provider("browser", fetch_params)
         attempts.append("browser")
+        if browser_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
+            return browser_result
         if browser_result.success and browser_result.data:
             return self._build_and_record_output(
                 request,
@@ -423,6 +426,8 @@ class WebFetchTool(MultiProviderTool):
 
         curl_result = await self.execute_with_provider("curl", fetch_params)
         attempts.append("curl")
+        if curl_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
+            return curl_result
         if curl_result.success and curl_result.data:
             return self._build_and_record_output(
                 request,
@@ -487,58 +492,8 @@ class WebFetchTool(MultiProviderTool):
         )
 
     def _build_cached_fetch_result_for_request(self, request: _FetchRequest) -> ToolResult | None:
-        return self._build_cached_fetch_result(
-            url=request.url,
-            mode=request.mode,
-            output_format=request.output_format,
-            wait_until=request.wait_until,
-            timeout_ms=request.timeout_ms,
-            max_chars=request.max_chars,
-            include_metadata=request.include_metadata,
-        )
-
-    def _record_fetch_result_for_request(
-        self,
-        request: _FetchRequest,
-        result: ToolResult,
-    ) -> None:
-        self._record_fetch_result(
-            url=request.url,
-            mode=request.mode,
-            output_format=request.output_format,
-            wait_until=request.wait_until,
-            timeout_ms=request.timeout_ms,
-            max_chars=request.max_chars,
-            include_metadata=request.include_metadata,
-            result=result,
-        )
-
-    def _is_valid_url(self, url: str) -> bool:
-        parsed = urlparse(url)
-        return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
-
-    def _build_cached_fetch_result(
-        self,
-        *,
-        url: str,
-        mode: str,
-        output_format: str,
-        wait_until: str,
-        timeout_ms: int,
-        max_chars: int,
-        include_metadata: bool,
-    ) -> ToolResult | None:
         self._prune_fetch_cache()
-        cache_key = self._fetch_cache_key(
-            url=url,
-            mode=mode,
-            output_format=output_format,
-            wait_until=wait_until,
-            timeout_ms=timeout_ms,
-            max_chars=max_chars,
-            include_metadata=include_metadata,
-        )
-        cached = self._fetch_cache.get(cache_key)
+        cached = self._fetch_cache.get(request.cache_key())
         if cached is None:
             return None
         _, data = cached
@@ -547,59 +502,22 @@ class WebFetchTool(MultiProviderTool):
         payload["cache_ttl_seconds"] = int(_FETCH_CACHE_TTL_SECONDS)
         return ToolResult(success=True, data=payload)
 
-    def _record_fetch_result(
-        self,
-        *,
-        url: str,
-        mode: str,
-        output_format: str,
-        wait_until: str,
-        timeout_ms: int,
-        max_chars: int,
-        include_metadata: bool,
-        result: ToolResult,
-    ) -> None:
-        if not result.success or not isinstance(result.data, dict):
-            return
-        cache_key = self._fetch_cache_key(
-            url=url,
-            mode=mode,
-            output_format=output_format,
-            wait_until=wait_until,
-            timeout_ms=timeout_ms,
-            max_chars=max_chars,
-            include_metadata=include_metadata,
-        )
-        payload = copy.deepcopy(result.data)
-        payload.pop("cached", None)
-        self._fetch_cache[cache_key] = (time.time(), payload)
+    def _record_fetch_result_for_request(self, request: _FetchRequest, result: ToolResult) -> None:
+        if result.success and isinstance(result.data, dict):
+            self._fetch_cache[request.cache_key()] = (time.time(), copy.deepcopy(result.data))
+
+    def _is_valid_url(self, url: str) -> bool:
+        try:
+            parsed = urlparse(url)
+            return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+        except ValueError:
+            return False
 
     def _prune_fetch_cache(self) -> None:
         cutoff = time.time() - _FETCH_CACHE_TTL_SECONDS
         stale_keys = [key for key, (seen_at, _) in self._fetch_cache.items() if seen_at < cutoff]
         for key in stale_keys:
             self._fetch_cache.pop(key, None)
-
-    @staticmethod
-    def _fetch_cache_key(
-        *,
-        url: str,
-        mode: str,
-        output_format: str,
-        wait_until: str,
-        timeout_ms: int,
-        max_chars: int,
-        include_metadata: bool,
-    ) -> tuple[str, str, str, str, int, int, bool]:
-        return (
-            str(url).strip(),
-            str(mode).strip().lower(),
-            str(output_format).strip().lower(),
-            str(wait_until).strip().lower(),
-            int(timeout_ms),
-            int(max_chars),
-            bool(include_metadata),
-        )
 
     def _build_output(
         self,

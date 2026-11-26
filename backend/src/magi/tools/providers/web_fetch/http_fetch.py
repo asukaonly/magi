@@ -9,7 +9,8 @@ from urllib.parse import urljoin
 import aiohttp
 
 from ..base import Provider, ProviderConfig
-from ...utils.network_safety import blocked_url_target_reason
+from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target
+from .transport import checked_session
 
 
 class HttpFetchProvider(Provider):
@@ -35,11 +36,7 @@ class HttpFetchProvider(Provider):
         url = str(params["url"]).strip()
         timeout_ms = int(params.get("timeout_ms", 15000))
         proxy_url = str(params.get("proxy_url") or "").strip() or None
-        allow_rfc2544_benchmark_range = bool(
-            params.get("allow_rfc2544_benchmark_range", False)
-        )
-        allow_private_network = bool(params.get("allow_private_network", False))
-        private_network_allowlist = list(params.get("private_network_allowlist") or [])
+        policy = WebFetchTargetPolicy.from_params(params)
         user_agent = str(
             params.get(
                 "user_agent",
@@ -56,20 +53,12 @@ class HttpFetchProvider(Provider):
         }
 
         current_url = url
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=False) as session:
-            for _ in range(self.MAX_REDIRECTS + 1):
-                block_reason = await blocked_url_target_reason(
-                    current_url,
-                    allow_private_network=allow_private_network,
-                    private_network_allowlist=private_network_allowlist,
-                    allow_rfc2544_benchmark_range=allow_rfc2544_benchmark_range,
-                    fail_closed_on_dns_error=bool(proxy_url),
-                )
-                if block_reason:
-                    raise RuntimeError(f"Blocked web-fetch redirect target: {block_reason}")
-
+        cookies = aiohttp.CookieJar()
+        for _ in range(self.MAX_REDIRECTS + 1):
+            target = await resolve_web_fetch_target(current_url, policy)
+            async with checked_session(target, proxy_url=proxy_url, timeout=timeout, cookie_jar=cookies) as session:
                 async with session.get(
-                    current_url,
+                    target.url,
                     headers=headers,
                     allow_redirects=False,
                     proxy=proxy_url,
@@ -92,8 +81,8 @@ class HttpFetchProvider(Provider):
                     final_url = str(response.url)
                     status_code = response.status
                     break
-            else:
-                raise RuntimeError(f"Too many redirects while fetching {url}")
+        else:
+            raise RuntimeError(f"Too many redirects while fetching {url}")
 
         return {
             "provider": self.name,
