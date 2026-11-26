@@ -1,5 +1,6 @@
 """Archive search and governance contracts independent of archive storage."""
 
+from collections.abc import Callable
 from typing import Literal, Protocol
 
 from .models import ArchiveEventFilter, ArchiveSearchResult
@@ -22,4 +23,5 @@ class ArchiveSearchRepository(Protocol):
         layer: Literal["l1", "l3"] | None = None,
         source_filters: tuple[str, ...] | None = None,
         accept_l1: ArchiveEventFilter | None = None,
+        match_l1_text: Callable[[str], bool] | None = None,
     ) -> ArchiveSearchResult: ...

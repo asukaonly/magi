@@ -7,6 +7,8 @@ from typing import Any, Optional, cast
 from ..archives.models import ArchivedL1Evidence
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
+from .answerability import extract_query_tokens
+from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .handlers import L1Handler
 from .models import (
     IntentDeciderInput,
@@ -17,6 +19,16 @@ from .models import (
 )
 from .service_plan_augmentation import _apply_request_constraints
 from .service_policy import comparison_backstop_queries, rule_backstop_reason
+
+
+_ARCHIVE_CANDIDATE_WINDOW = 20
+
+
+def _covers_terms(content: str, terms: set[str]) -> bool:
+    # Normalization only changes English suffixes. Reject missing stems before
+    # segmenting the body, especially for unrelated retained records.
+    lowered = content.lower()
+    return all(term[:2] in lowered for term in terms) and terms.issubset(extract_query_tokens(content))
 
 
 class HybridRetrievalBackstopMixin:
@@ -145,8 +157,9 @@ class HybridRetrievalBackstopMixin:
         *,
         request: RetrievalQuery,
         payload: RetrievalPayload,
+        l1: L1Handler | None,
     ) -> None:
-        """Supplement retrieval from cold archives when hot hits are sparse or historical."""
+        """Consult retained originals when active records only cover part of a fact query."""
         host = cast(Any, self)
         memory = getattr(host, "_memory", None)
         archives = getattr(memory, "archives", None) if memory is not None else None
@@ -161,24 +174,39 @@ class HybridRetrievalBackstopMixin:
         if end_time is None and request.time_range:
             end_time = request.time_range.get("end")
 
-        has_historical_range = start_time is not None
-        hot_sparse = len(payload.l1_events) < max(1, int(host._config.fallback_trigger_threshold))
-        if not has_historical_range and not hot_sparse:
-            return
-
-        limit = max(1, min(int(request.limit or 10), 20))
-        source_filters = tuple(request.source_filters) if request.source_filters else None
+        has_historical_range = start_time is not None or end_time is not None
         accept_l1 = recall_event_filter(
             request, payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
         )
+        visible_hits = [event for event in payload.l1_events if accept_l1(event)]
+        hot_sparse = len(visible_hits) < max(1, int(host._config.fallback_trigger_threshold))
+        check_originals = not has_historical_range and not hot_sparse
+        terms: set[str] = set()
+        if check_originals:
+            shape = payload.trace.get("recall_shape", {})
+            if shape.get("operation", "search") != "search" or shape.get("freshness") == "current":
+                return
+            if l1 is None or not any(plan.layer == "L1" for plan in decision.plans):
+                return
+            terms = set(extract_query_tokens(request.query)) - CHINESE_GRAMMATICAL_PARTICLES
+            if len(terms) < 2:
+                return
+            if any(_covers_terms(hit.get("content") or "", terms) for hit in visible_hits):
+                return
+
+        limit = max(1, min(int(request.limit or 10), _ARCHIVE_CANDIDATE_WINDOW))
+        source_filters = tuple(request.source_filters) if request.source_filters else None
+
         try:
             result = await archives.search(
-                query=request.query or "",
+                query="" if check_originals else request.query or "",
+                layer="l1" if check_originals else None,
                 start_time=float(start_time) if start_time is not None else None,
                 end_time=float(end_time) if end_time is not None else None,
                 source_filters=source_filters,
                 accept_l1=accept_l1,
-                limit=limit,
+                match_l1_text=(lambda content: _covers_terms(content, terms)) if check_originals else None,
+                limit=_ARCHIVE_CANDIDATE_WINDOW if check_originals else limit,
             )
             # If a time-bounded query found no lexical matches in archive, retry time-only
             # so historical questions ("what did I do on Oct 3?") still recover archived details.
@@ -200,11 +228,12 @@ class HybridRetrievalBackstopMixin:
         existing_l1_ids = {str(item.get("event_id") or "") for item in payload.l1_events}
         existing_l3_ids = {str(item.get("summary_id") or "") for item in payload.l3_reflections}
         added = 0
+        originals = []
         for record in result.items:
             if isinstance(record, ArchivedL1Evidence):
                 if record.record_id in existing_l1_ids:
                     continue
-                payload.l1_events.append(
+                originals.append(
                     {
                         **record.event,
                         "archived": True,
@@ -213,7 +242,6 @@ class HybridRetrievalBackstopMixin:
                     }
                 )
                 existing_l1_ids.add(record.record_id)
-                added += 1
             elif record.layer == "l3":
                 if record.record_id in existing_l3_ids:
                     continue
@@ -231,6 +259,11 @@ class HybridRetrievalBackstopMixin:
                 )
                 existing_l3_ids.add(record.record_id)
                 added += 1
+        if originals and check_originals and l1 is not None:
+            ranked = await l1.rank_archived_originals(originals, query=request.query)
+            originals = ranked[:limit]
+        payload.l1_events.extend(originals)
+        added += len(originals)
         if added:
             payload.trace["cold_archive_hits"] = added
 

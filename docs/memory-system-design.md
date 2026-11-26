@@ -3350,6 +3350,17 @@ owner, session, evidence scope, source identity and egress policy. Recall filter
 these before selecting the archive page. The archive browsing response exposes
 only its historical display fields.
 
+For an undated L1 search, a recent hit that mentions only part of the question
+can leave the original fact unanswered. When no eligible active hit covers all
+the query's substantive terms, recall also looks for a retained original that
+covers them. This supplementary lookup checks up to 1,024 L1 rows across the
+eight most recent archive batch files. The budget uses archival order, so an old
+event archived recently can still be found. The archive reader screens the text
+in its SQLite worker. The normal L1 ranker scores authorized matches
+alongside active results. An active hit with full term coverage avoids this
+additional read. A date window or an explicit event reference still works
+independently of this lexical fallback.
+
 Before ranking an active or archived L3 summary for chat, retrieval verifies
 every original named by its lineage. The lookup checks active events by ID
 and uses indexed exact-ID reads for retained originals. Each event must pass

@@ -96,6 +96,92 @@ async def test_real_retention_archive_is_readable_without_restoring_active_layer
 
 
 @pytest.mark.asyncio
+async def test_recall_skips_unrelated_payloads_and_keeps_newest_copy(archive_memory, monkeypatch):
+    from magi.memory.archives import reader
+
+    store = archive_memory
+    old_body = "The night ferry bicycle boarding gate is at the south pier."
+    original = await _archive_event(store, "changed", content=old_body)
+    now = time.time()
+    await store._archive_l1_event(original, archived_at=now - 86400)
+    await store._archive_l1_event({**original, "content": "An unrelated visit."}, archived_at=now)
+    await _archive_event(store, "allowed", content=old_body)
+    calls = []
+    parse = reader._record
+
+    def track_parse(layer, row, key, **kwargs):
+        calls.append(row[key])
+        return parse(layer, row, key, **kwargs)
+
+    monkeypatch.setattr(reader, "_record", track_parse)
+    result = await _reader(store).search(
+        layer="l1", accept_l1=lambda event: True,
+        match_l1_text=lambda text: "ferry" in text and "bicycle" in text,
+    )
+    assert [item.record_id for item in result.items] == ["allowed"]
+    assert calls == ["allowed"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("max_files", "max_rows", "expected_reads", "expected_ids"),
+    [
+        (3, 4, ["replacement", "match:new", "match:stale", "match:middle"], {"new", "middle"}),
+        (2, 20, ["replacement", "match:new", "match:stale", "match:middle", "match:tail"], {"new", "middle", "tail"}),
+    ],
+)
+async def test_supplemental_recall_respects_newest_file_and_row_budgets(
+    archive_memory, monkeypatch, max_files, max_rows, expected_reads, expected_ids
+):
+    from magi.memory.archives import reader
+
+    store = archive_memory
+    at = 1_700_000_000.0
+    await store.l1.store(_event("template", timestamp=at))
+    template = await store.l1.get_event("template")
+    for days_ago, event_id, content in (
+        (2, "oldest", "match:oldest"),
+        (1, "tail", "match:tail"),
+        (1, "middle", "match:middle"),
+        (1, "changed", "match:stale"),
+        (0, "new", "match:new"),
+        (0, "changed", "replacement"),
+    ):
+        await store._archive_l1_event(
+            {**template, "event_id": event_id, "content": content},
+            archived_at=at - days_ago * 86400,
+        )
+
+    monkeypatch.setattr(reader, "_RECALL_MAX_FILES", max_files)
+    monkeypatch.setattr(reader, "_RECALL_MAX_L1_ROWS", max_rows)
+    monkeypatch.setattr(reader, "_PAGE_SIZE", 2)
+    opened_archives = []
+    readonly = reader._readonly
+
+    def track_open(path):
+        if path.parent == store._archive_dir:
+            opened_archives.append(path)
+        return readonly(path)
+
+    monkeypatch.setattr(reader, "_readonly", track_open)
+    reads = []
+
+    def matches(text):
+        reads.append(text)
+        return text.startswith("match:")
+
+    repo = _reader(store)
+    result = await repo.search(layer="l1", match_l1_text=matches)
+    assert reads == expected_reads
+    assert opened_archives == sorted(store._archive_dir.glob("*.db"), reverse=True)[:2]
+    assert {item.record_id for item in result.items} == expected_ids
+    assert result.total == len(expected_ids)
+
+    assert (await repo.search(layer="l1", start_time=at, end_time=at)).total == 5
+    assert [item.record_id for item in (await repo.search(event_ids=("oldest",))).items] == ["oldest"]
+
+
+@pytest.mark.asyncio
 async def test_exact_evidence_filter_does_not_match_text_or_partial_identifiers(archive_memory):
     store = archive_memory
     await _archive_event(store, "one", content="Original one")

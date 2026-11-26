@@ -85,6 +85,7 @@ class HybridRetrievalExecutionMixin(
             decision,
             request=request,
             payload=payload,
+            l1=l1,
         )
         await self._maybe_supplement_activity_summary(
             host,

@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
 from typing import Any, Iterator
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from magi_plugin_sdk.context import PluginContext
@@ -265,10 +265,17 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
             cleanup = await memory.cleanup_l1_data()
             assert cleanup["archived_events"] == 1
             assert await memory.l1.get_active_event(old_id) is None
+            with patch.object(memory.archives, "search", wraps=memory.archives.search) as search:
+                active = await query("Foxglove quartet rehearsal")
+                assert any(item.get("memory_ref") == event_ids["string-rehearsal"] for item in active)
+                assert not any(call.kwargs.get("match_l1_text") for call in search.await_args_list)
             question = "Where do cyclists board the night ferry?"
             window = {"start": timestamp - 600, "end": timestamp + 600}
             undated = await query(question)
             undated_match = any(item.get("memory_ref") == old_id for item in undated[:LIMIT])
+            assert undated_match, "Recent partial matches must not hide an archived original"
+            original = next(item for item in undated[:LIMIT] if item.get("memory_ref") == old_id)
+            assert_source(original, "browser", "rail-guide", old_id, "Juniper Pier")
             lexical = await memory.l1.bm25_search(question, user_id="local_user", limit=LIMIT)
             assert old_id not in {event_id for event_id, _ in lexical}
             for params in ({"time_range": window}, {"read_event_id": old_id}):
@@ -285,6 +292,8 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
             after_forget = await query(question, time_range=window)
             assert all(item.get("memory_ref") != old_id and "Juniper Pier" not in item["statement"]
                        for item in after_forget)
+            assert all(item.get("memory_ref") != old_id and "Juniper Pier" not in item["statement"]
+                       for item in await query(question))
             control_id = event_ids["kiln-class"]
             control = await query("青陶烧制工作坊在哪间教室？", read_event_id=control_id)
             assert_source(control[0], "calendar", "kiln-class", control_id, "北仓教室")

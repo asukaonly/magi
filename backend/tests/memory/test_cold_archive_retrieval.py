@@ -26,6 +26,7 @@ from magi.memory.l3.models import L3Candidate
 from magi.memory.unified_store import MemoryStoreTuning
 from magi.timeline.viewport_builder import TimelineViewportBuilder
 from _shared.memory_stores import build_memory_store
+from .test_durable_forgetting import _build_memory, _event
 
 
 def test_default_memory_settings_preserve_history_via_archive():
@@ -33,6 +34,34 @@ def test_default_memory_settings_preserve_history_via_archive():
     assert settings.history_behavior == MemoryHistoryBehavior.ARCHIVE
     assert settings.l1.retention_days == 90
     assert settings.l3.retention_days == 365
+
+
+@pytest.mark.asyncio
+async def test_limit_one_ranks_retained_originals_before_truncation(tmp_path):
+    store = _build_memory(tmp_path)
+    await store.initialize()
+    try:
+        now = time.time()
+        await store.l1.store(_event("active", content="A ferry timetable at the station.", timestamp=now))
+        template = await store.l1.get_event("active")
+        for event_id, days_ago, content in (
+            ("exact", 110, "The night ferry bicycle gate is at Juniper Pier."),
+            ("scattered", 100, "A bicycle passed the south gate one night after the ferry left."),
+        ):
+            await store._archive_l1_event(
+                {**template, "event_id": event_id, "content": content, "timestamp": now - days_ago * 86400},
+                archived_at=now,
+            )
+        retrieval = HybridRetrievalService(
+            store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
+        result = await retrieval.query(
+            RetrievalQuery(query="night ferry bicycle gate", query_mode="detail", user_id="u1", limit=1)
+        )
+        assert [item["event_id"] for item in result.l1_events if item.get("archived")] == ["exact"]
+        assert result.trace["cold_archive_hits"] == 1
+    finally:
+        await store.shutdown()
 
 
 @pytest.mark.asyncio

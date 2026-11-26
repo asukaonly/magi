@@ -45,6 +45,12 @@ class L1Handler(
             l1_retrieval_scopes=self._l1_retrieval_scopes,
         )
 
+    async def rank_archived_originals(
+        self, events: list[dict[str, Any]], *, query: str,
+    ) -> list[dict[str, Any]]:
+        """Score retained originals with the L1 ranker used for active evidence."""
+        return await self._reranker.rerank(layer=self.layer_name, results=events, query=query, fused_scores={})
+
     def with_l1_retrieval_scopes(self, scopes: list[str] | None) -> "L1Handler":
         """Return a new L1Handler that constrains L1 evidence scopes."""
         return L1Handler(

@@ -34,6 +34,7 @@ class MemoryArchiveSearch:
         layer: Literal["l1", "l3"] | None = None,
         source_filters: tuple[str, ...] | None = None,
         accept_l1: ArchiveEventFilter | None = None,
+        match_l1_text: Callable[[str], bool] | None = None,
     ) -> ArchiveSearchResult:
         epoch = self._operation_epoch()
         self._check_epoch(epoch)
@@ -49,6 +50,7 @@ class MemoryArchiveSearch:
                 layer=layer,
                 source_filters=source_filters,
                 accept_l1=accept_l1,
+                match_l1_text=match_l1_text,
             )
             self._check_epoch(epoch)
             return result

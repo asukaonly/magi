@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 import heapq
 import json
@@ -20,6 +21,8 @@ from .ports import ArchiveGovernanceUnavailable
 _ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.db$")
 _PAGE_SIZE = 64
 _MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
+_RECALL_MAX_FILES = 8
+_RECALL_MAX_L1_ROWS = 1024
 
 
 @asynccontextmanager
@@ -49,6 +52,7 @@ class ArchiveReader:
         layer: Literal["l1", "l3"] | None = None,
         source_filters: tuple[str, ...] | None = None,
         accept_l1: ArchiveEventFilter | None = None,
+        match_l1_text: Callable[[str], bool] | None = None,
     ) -> ArchiveSearchResult:
         if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
             raise ValueError("Archive pagination is out of bounds")
@@ -60,6 +64,11 @@ class ArchiveReader:
         normalized_event_ids = tuple(dict.fromkeys(event_ids)) if event_ids is not None else None
         normalized_query = query.casefold().strip()
         query_tokens = _query_tokens(normalized_query)
+
+        def matches_text(content: object) -> bool:
+            # Malformed rows are passed through for the normal validation report.
+            return not isinstance(content, str) or match_l1_text is None or match_l1_text(content)
+
         normalized_sources = (
             {str(src).strip().casefold() for src in source_filters if str(src).strip()}
             if source_filters
@@ -69,6 +78,7 @@ class ArchiveReader:
         retained: list[tuple[float, str, str, ArchiveRecord]] = []
         seen: set[tuple[str, str]] = set()
         total = 0
+        remaining_rows = _RECALL_MAX_L1_ROWS if match_l1_text is not None else None
         try:
             async with _readonly(self._memory_db_path) as governance:
                 await governance.execute("BEGIN")
@@ -76,10 +86,14 @@ class ArchiveReader:
                 await _blocked_references(governance, ())
                 ranges = await _forget_ranges(governance)
                 try:
-                    paths = sorted(
-                        (path for path in self._archive_dir.iterdir() if path.suffix == ".db"),
-                        reverse=True,
-                    )
+                    files = (path for path in self._archive_dir.iterdir() if path.suffix == ".db")
+                    if remaining_rows is None:
+                        paths = sorted(files, reverse=True)
+                    else:
+                        paths = heapq.nlargest(
+                            _RECALL_MAX_FILES,
+                            (path for path in files if _ARCHIVE_NAME.fullmatch(path.name)),
+                        )
                 except FileNotFoundError:
                     paths = []
                 except OSError:
@@ -87,6 +101,8 @@ class ArchiveReader:
                     issues["archive_unreadable"] += 1
                 root = self._archive_dir.resolve()
                 for path in paths:
+                    if remaining_rows == 0:
+                        break
                     if (
                         not _ARCHIVE_NAME.fullmatch(path.name)
                         or path.is_symlink()
@@ -97,6 +113,8 @@ class ArchiveReader:
                         continue
                     try:
                         async with _readonly(path) as archive:
+                            if match_l1_text is not None:
+                                await archive.create_function("matches_recall_text", 1, matches_text, deterministic=True)
                             async with archive.execute(
                                 "SELECT name FROM sqlite_master WHERE type = 'table'"
                             ) as cursor:
@@ -112,25 +130,45 @@ class ArchiveReader:
                             ):
                                 if layer is not None and candidate_layer != layer:
                                     continue
-                                if table not in tables or (normalized_event_ids is not None and candidate_layer != "l1"):
+                                if table not in tables:
+                                    continue
+                                if candidate_layer != "l1" and (
+                                    normalized_event_ids is not None or match_l1_text is not None
+                                ):
                                     continue
                                 event_filter = (
                                     f" WHERE {key} IN (SELECT value FROM json_each(?))"
                                     if normalized_event_ids is not None else ""
                                 )
+                                parameters: list[Any] = [_MAX_PAYLOAD_BYTES]
+                                if normalized_event_ids is not None:
+                                    parameters.append(json.dumps(normalized_event_ids))
+                                projection = "CASE WHEN length(payload_json) <= ? THEN payload_json END"
+                                scan_order = ""
+                                if remaining_rows is not None:
+                                    # Keep each ID so a newer, nonmatching revision still masks an older copy.
+                                    projection = """CASE WHEN length(payload_json) > ? THEN NULL
+                                        WHEN NOT json_valid(payload_json) THEN payload_json
+                                        WHEN matches_recall_text(json_extract(payload_json, '$.content')) THEN payload_json
+                                        ELSE 0 END"""
+                                    scan_order = " ORDER BY rowid DESC LIMIT ?"
+                                    parameters.append(remaining_rows)
                                 async with archive.execute(
-                                    f"SELECT {key}, archived_at, CASE WHEN length(payload_json) <= ? "
-                                    f"THEN payload_json ELSE NULL END AS payload_json FROM {table}{event_filter}",
-                                    (_MAX_PAYLOAD_BYTES, json.dumps(normalized_event_ids))
-                                    if normalized_event_ids is not None else (_MAX_PAYLOAD_BYTES,),
+                                    f"SELECT {key}, archived_at, {projection} AS payload_json "
+                                    f"FROM {table}{event_filter}{scan_order}",
+                                    parameters,
                                 ) as cursor:
                                     while rows := await cursor.fetchmany(_PAGE_SIZE):
+                                        if remaining_rows is not None:
+                                            remaining_rows -= len(rows)
                                         candidates: list[tuple[ArchiveRecord, tuple[str, ...]]] = []
                                         for row in rows:
                                             identity = (candidate_layer, str(row[key]))
                                             if identity in seen:
                                                 continue
                                             seen.add(identity)
+                                            if row["payload_json"] == 0:
+                                                continue
                                             try:
                                                 parsed = _record(candidate_layer, row, key, for_recall=accept_l1 is not None)
                                             except (ValueError, TypeError, KeyError, OverflowError):
@@ -188,6 +226,9 @@ class ArchiveReader:
                                                 heapq.heapreplace(retained, entry)
                     except (aiosqlite.Error, OSError):
                         issues["archive_unreadable"] += 1
+                        if remaining_rows is not None:
+                            # Unread rows could mask revisions in an older batch.
+                            break
                 await governance.rollback()
         except ArchiveGovernanceUnavailable:
             raise
