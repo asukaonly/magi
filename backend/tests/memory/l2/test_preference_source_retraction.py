@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import multiprocessing
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -31,6 +34,25 @@ _FOOD = ClaimRouteValueKey(
     target_slot_key="assertion:user:u1:preference_profile:food_preference",
     value_fingerprint="value:rice",
 )
+
+
+def _replay_preference_deletion(directory: Path, event_id: str, expected: dict[str, Any]) -> None:
+    async def replay() -> None:
+        memory = _build_memory(directory)
+        await memory.initialize(start_workers=False)
+        try:
+            store = memory.l2
+            assert store is not None
+            assertion_id = expected["assertion_id"]
+            assert await memory.forget_source_event(event_id)
+            assert await store.get_tom_assertion(assertion_id=assertion_id) == expected
+            repeated = await store.forget_source_events([event_id], reason="user_delete_event")
+            assert repeated["tom_trait_assertions"] == 0
+            assert await store.get_tom_assertion(assertion_id=assertion_id) == expected
+        finally:
+            await memory.shutdown()
+
+    asyncio.run(replay())
 
 
 @pytest.fixture
@@ -102,6 +124,7 @@ async def test_retracting_one_of_100_independent_preference_sources(
         assert await memory.forget_source_event(events[0])
         after = await store.get_tom_assertion(assertion_id=assertion_id)
         assert after is not None
+        assert after["assertion_id"] == assertion_id and after["updated_at"] >= before["updated_at"]
         assert len(after["evidence_events"]) == 50
         assert after["confidence_score"] == pytest.approx(0.70 + 0.002 * 98)
         assert after["status"] in {"corroborated", "stable"}
@@ -114,15 +137,24 @@ async def test_retracting_one_of_100_independent_preference_sources(
     finally:
         await memory.shutdown()
 
+    child = multiprocessing.get_context("spawn").Process(
+        target=_replay_preference_deletion, args=(tmp_path, events[0], after),
+    )
+    child.start()
+    try:
+        await asyncio.to_thread(child.join, 45)
+        assert child.exitcode == 0, f"Preference deletion replay did not finish successfully: {child.exitcode}"
+    finally:
+        if child.is_alive():
+            child.kill()
+            await asyncio.to_thread(child.join)
+        child.close()
+
     reopened = _build_memory(tmp_path)
     await reopened.initialize(start_workers=False)
     try:
         store = reopened.l2
         assert store is not None
-        assert await reopened.forget_source_event(events[0])
-        assert await store.get_tom_assertion(assertion_id=assertion_id) == after
-        repeated = await store.forget_source_events([events[0]], reason="user_delete_event")
-        assert repeated["tom_trait_assertions"] == 0
         assert await store.get_tom_assertion(assertion_id=assertion_id) == after
 
         await store.reconcile_entity(entity_id="user:u1", entity_type="user")
