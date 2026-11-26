@@ -24,7 +24,10 @@ If this document conflicts with the above, they should be revised together. This
 | --- | --- | --- |
 | Connects a source or writes a note | [Ingestion](#how-data-enters-the-memory-system) and [manual entry ownership](#manual-entry-ownership-and-recovery) | [Manual entry projection journey](../backend/tests/memory/manual_entries/test_projection_journey.py) |
 | Finds an old event or opens its evidence | [Personal retrieval and live evidence](#personal-retrieval-and-live-evidence) and [retained history](#reading-retained-history) | [Original evidence after archival](../backend/tests/memory/test_cold_archive_retrieval.py) and [Chinese memory journey](../backend/tests/memory/journeys/test_chinese_memory_journey.py) |
-| Corrects a relationship or deletes its source | [User agency](#user-agency-and-privacy) and [canonical source deletion](#canonical-source-deletion) | [Retained evidence](../backend/tests/memory/l2/corrections/test_source_event_forgetting.py), [edge vectors](../backend/tests/memory/l2/test_edge_vector_forgetting.py) and [crash recovery](../backend/tests/memory/test_durable_forgetting.py) |
+| Corrects a relationship | [User agency](#user-agency-and-privacy) | [Retained evidence](../backend/tests/memory/l2/corrections/test_source_event_forgetting.py) and [edge vectors](../backend/tests/memory/l2/test_edge_vector_forgetting.py) |
+| Deletes a source or chat message | [Canonical source deletion](#canonical-source-deletion) and the [forgetting runner](../backend/src/magi/memory/forgetting/runner.py) | [Durable deletion and replay barriers](../backend/tests/memory/test_durable_forgetting.py) |
+| Downloads readable records after deleting a source | [Readable export visibility](#readable-export-visibility) and the [JSONL writer](../backend/src/magi/memory/portability/export.py) | [Exported records, lineage, and assets](../backend/tests/memory/portability/test_export_contract.py) |
+| Restores a backup or restarts during replacement | [Vault contents](#memory-data-portability) and [restore transaction and recovery](./persistence-and-migrations.md#vault-restore-transaction-and-recovery) | [Encrypted vault round trip](../backend/tests/memory/portability/test_vault_v2_roundtrip.py) and [interrupted restore](../backend/tests/memory/portability/test_restore_recovery.py) |
 | Changes how long history is kept | [Retention, compression, and deletion](#retention-compression-and-deletion) | [Cold archive retrieval and deletion](../backend/tests/memory/test_cold_archive_retrieval.py) |
 
 See [Developer Entry Points](#developer-entry-points) for layer owners and [the contribution guide](../CONTRIBUTING.md#backend-development) for the local test setup.
@@ -177,6 +180,8 @@ Memory backup and readable export are separate product contracts:
   omits vector indexes, full-text indexes, worker leases, and background-job
   state. L0 may be included only when the user explicitly requests it.
 
+#### Readable export visibility
+
 Readable export version 1 is a public DTO contract, not a serialization of the
 SQLite schema. Its JSONL files are grouped by product meaning under `l0/`,
 `l1/`, `l2/`, `l3/`, `l4/`, `governance/`, and `archives/<date>/`. Every record
@@ -222,6 +227,8 @@ database. A restorable backup preserves that persisted row and its governance
 state. The readable export applies these rules when writing JSONL, including
 for rows invalidated before the export was created.
 
+#### Storage bindings and snapshots
+
 Full-vault backup and restore require the active local SQLite chat binding.
 The readable memory export also works with externally stored chat. Device
 credentials, configuration, plugins, model caches, in-flight execution and
@@ -238,8 +245,7 @@ retains persisted lifecycle rows, including invalidated experience records.
 The readable exporter applies product visibility while writing JSONL, reserves
 space for expansion, and reports `insufficient_space` if the destination fills.
 Restoring replaces the vault contents in scope, including categories absent
-from the incoming backup. See [Persistence & Migrations](./persistence-and-migrations.md)
-for storage bindings and the recovery procedure.
+from the incoming backup. See the [restore transaction and recovery procedure](./persistence-and-migrations.md#vault-restore-transaction-and-recovery).
 
 ---
 

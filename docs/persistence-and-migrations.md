@@ -299,6 +299,10 @@ never creates schema objects at startup. This keeps production snapshots equal
 to the schema used by restore validation; an index outside that contract can
 otherwise make a newly created backup impossible to restore.
 
+### Vault restore transaction and recovery
+
+See [Memory Data Portability](./memory-system-design.md#memory-data-portability) for package contents and readable export visibility.
+
 A confirmed restore uses its inspected candidate UUID as the operation UUID.
 Repeated confirmations return the existing operation while it runs or after its
 receipt is reloaded; they do not launch a second replacement. A new restore
@@ -359,6 +363,8 @@ registered same-process transaction while the caller initializes and validates
 the newly restored runtime. The caller commits only after runtime validation
 and durable index-rebuild admission succeed. A crash after that commit keeps
 the new files and finishes removing plaintext rollback artifacts.
+
+### Database file ownership
 
 | File | Owner | Holds |
 |------|-------|-------|

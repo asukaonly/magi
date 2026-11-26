@@ -96,7 +96,7 @@ and rationale, but new temporary plans should still start in local-only
   Read [Persona Runtime Architecture](./persona-runtime-architecture.md), then [Product Configuration Guide](./product-configuration-guide.md) for user-facing configuration behavior.
 
 - Memory maintainers
-  Read [Task-Agent Runtime Architecture](./task-agent-runtime-architecture.md), then [Memory System Design](./memory-system-design.md).
+  Use the [memory change and test index](./memory-system-design.md#find-the-owner-of-a-change) for source deletion, readable export, vault restore, retrieval, and retention. See [Task-Agent Runtime Architecture](./task-agent-runtime-architecture.md) for runtime wiring.
 
 - Schema and storage maintainers
   Read [Persistence & Migrations](./persistence-and-migrations.md) before touching any SQLite DDL or migration file.
