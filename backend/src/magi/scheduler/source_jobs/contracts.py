@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Any, Optional, Protocol
+from typing import Optional, Protocol
+
+import aiosqlite
 
 
 class _SourceJobRepositoryHost(Protocol):
-    def _connect(self) -> Any: ...
+    def _connect(self, *, profile: str = "default") -> AbstractAsyncContextManager[aiosqlite.Connection]: ...
 
     async def get_source_sync_job(self, job_id: str) -> Optional[dict[str, object]]: ...
 

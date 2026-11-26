@@ -1,14 +1,16 @@
 """SQLite-backed persistence for the unified scheduler runtime."""
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager
 import json
 import math
 import time
 from pathlib import Path
 from typing import Optional
 
-from ..core.sqlite import connect_aiosqlite
+import aiosqlite
+
+from ..core.sqlite import sqlite_connection_async
 
 from .contracts import (
     ScheduleDefinition,
@@ -34,13 +36,8 @@ class ScheduleRepository(
     def __init__(self, db_path: str | Path) -> None:
         self._db_path = str(Path(db_path).expanduser())
 
-    @asynccontextmanager
-    async def _connect(self):
-        db = await connect_aiosqlite(self._db_path)
-        try:
-            yield db
-        finally:
-            await db.close()
+    def _connect(self, *, profile: str = "default") -> AbstractAsyncContextManager[aiosqlite.Connection]:
+        return sqlite_connection_async(self._db_path, profile=profile)
 
     async def initialize(self) -> None:
         valid_target_types = tuple(target.value for target in ScheduledTargetType)
@@ -233,13 +230,13 @@ class ScheduleRepository(
 
     async def get_creation_fingerprint(self, schedule_id: str) -> str | None:
         """Read the durable create receipt, including after execution or deletion."""
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             cursor = await db.execute("SELECT fingerprint FROM schedule_creation_receipts WHERE schedule_id = ?", (schedule_id,))
             row = await cursor.fetchone()
         return str(row[0]) if row else None
 
     async def get_schedule(self, schedule_id: str) -> Optional[ScheduleDefinition]:
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             cursor = await db.execute(
                 """
                 SELECT schedule_id, target_type, target_key, trigger_type, trigger_config,
@@ -261,7 +258,7 @@ class ScheduleRepository(
     ) -> Optional[tuple[str, float | None]]:
         """Return the active recurring job binding for a target, if any."""
 
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             jobs_table_cursor = await db.execute(
                 """
                 SELECT 1
@@ -306,7 +303,7 @@ class ScheduleRepository(
         params: tuple[object, ...] = ()
         if enabled_only:
             query += " WHERE enabled = 1"
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             cursor = await db.execute(query, params)
             rows = await cursor.fetchall()
         return [self._row_to_schedule(row) for row in rows]
@@ -355,7 +352,7 @@ class ScheduleRepository(
 
     async def get_schedule_next_run_at(self, schedule: ScheduleDefinition) -> float | None:
         job_id = schedule.job_id or schedule.schedule_id
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             jobs_table_cursor = await db.execute(
                 """
                 SELECT 1

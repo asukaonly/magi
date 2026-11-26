@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
+from contextlib import closing
 
 import pytest
 
@@ -51,6 +52,36 @@ async def _enqueue_source_sync(
     )
     assert admitted is not None
     return admitted
+
+
+@pytest.mark.asyncio
+async def test_source_job_poll_reads_committed_status_during_settlement(tmp_path):
+    db_path = tmp_path / "scheduler.db"
+    repository = ScheduleRepository(db_path)
+    await repository.initialize()
+    schedule = _build_source_schedule()
+    admitted = await _enqueue_source_sync(repository, schedule)
+
+    with closing(sqlite3.connect(db_path)) as writer:
+        assert writer.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute(
+            "UPDATE source_sync_jobs SET status = 'success' WHERE job_id = ?",
+            (admitted.job_id,),
+        )
+        detail = await repository.get_source_sync_job(admitted.job_id)
+        latest = await repository.get_latest_source_sync_job(schedule.target_type, schedule.target_key)
+        outstanding = await repository.get_outstanding_source_sync_job(schedule.target_type, schedule.target_key)
+        history, total = await repository.list_source_sync_jobs(schedule.target_key)
+        runtime_state = await repository.get_schedule_runtime_state(schedule)
+        assert runtime_state.target_key == schedule.target_key
+        assert total == 1
+        assert detail is not None and detail["status"] == "queued"
+        assert latest == outstanding == history[0] == detail
+        writer.commit()
+        settled = await repository.get_source_sync_job(admitted.job_id)
+        assert settled is not None and settled["status"] == "success"
+        assert writer.execute("PRAGMA journal_mode").fetchone() == ("delete",)
 
 
 @pytest.mark.asyncio

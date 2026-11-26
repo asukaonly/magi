@@ -94,8 +94,8 @@ for the connection result and closes it; context exit waits for pending work and
 closure, including repeated cancellation. Shutdown must not report completion
 while these operations can still create or update database files.
 
-History-import progress, preview details and job listings use the shared
-`readonly` profile. Reads retain the database's existing journal mode and use
+History-import progress, preview details, scheduler status and job-history queries
+use the shared `readonly` profile. Reads retain the database's existing journal mode and use
 the workload's busy timeout during a final WAL checkpoint. Write profiles own
 journal-mode changes and apply a separate bounded retry policy to that operation.
 

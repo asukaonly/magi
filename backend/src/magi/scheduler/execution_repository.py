@@ -147,7 +147,7 @@ class SchedulerExecutionRepositoryMixin:
                 params[column] = json.dumps(values)
                 filters.append(f"{column} IN (SELECT value FROM json_each(:{column}))")
         where = " WHERE " + " AND ".join(filters) if filters else ""
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             await db.execute("BEGIN")
             counts = await db.execute_fetchall(
                 base + "SELECT target_type, display_status, count(*) FROM activity GROUP BY 1, 2", params,
@@ -210,7 +210,7 @@ class SchedulerExecutionRepositoryMixin:
                 "FROM schedule_executions ORDER BY started_at DESC LIMIT ?"
             )
             params = (limit,)
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             cursor = await db.execute(query, params)
             rows = await cursor.fetchall()
         results: list[dict[str, object]] = []

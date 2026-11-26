@@ -14,7 +14,7 @@ class SchedulerTargetStateRepositoryMixin:
 
     async def get_runtime_metrics(self) -> dict[str, object]:
         """Read scheduler counters, using the job store for next-run times."""
-        async with self._connect() as db:
+        async with self._connect(profile="readonly") as db:
             cursor = await db.execute("SELECT COUNT(*) FROM schedules WHERE enabled=1")
             enabled = int((await cursor.fetchone())[0])
             cursor = await db.execute(
@@ -51,32 +51,27 @@ class SchedulerTargetStateRepositoryMixin:
         target_type: ScheduledTargetType,
         target_key: str,
     ) -> ScheduledTargetState:
-        async with self._connect() as db:
-            cursor = await db.execute(
-                """
-                SELECT running, last_run_at, last_success_at, last_error, last_cursor,
-                       watermark_ts, scheduler_job_id, stats_json, updated_at
-                FROM target_state
-                WHERE target_type = ? AND target_key = ?
-                """,
-                (target_type.value, target_key),
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                now = time.time()
+        key = (target_type.value, target_key)
+        query = """
+            SELECT running, last_run_at, last_success_at, last_error, last_cursor,
+                   watermark_ts, scheduler_job_id, stats_json, updated_at
+            FROM target_state
+            WHERE target_type = ? AND target_key = ?
+        """
+        async with self._connect(profile="readonly") as db:
+            rows = await db.execute_fetchall(query, key)
+        if not rows:
+            async with self._connect() as db:
                 await db.execute(
                     """
                     INSERT INTO target_state (target_type, target_key, updated_at)
-                    VALUES (?, ?, ?)
+                    VALUES (?, ?, ?) ON CONFLICT(target_type, target_key) DO NOTHING
                     """,
-                    (target_type.value, target_key, now),
+                    (*key, time.time()),
                 )
+                rows = await db.execute_fetchall(query, key)
                 await db.commit()
-                return ScheduledTargetState(
-                    target_type=target_type,
-                    target_key=target_key,
-                    updated_at=now,
-                )
+        row = rows[0]
         # Column mapping (next_run_at column dropped from SELECT — jobstore is authoritative):
         # row[0] = running
         # row[1] = last_run_at

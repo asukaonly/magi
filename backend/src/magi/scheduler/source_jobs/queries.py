@@ -17,7 +17,7 @@ class _SourceSyncJobQueriesMixin:
     ) -> tuple[list[dict[str, object]], int]:
         """Read bounded, connection-scoped sync history from its existing ledger."""
         host = cast(_SourceJobRepositoryHost, self)
-        async with host._connect() as db:
+        async with host._connect(profile="readonly") as db:
             params = (ScheduledTargetType.SOURCE_SYNC.value, target_key)
             count = await db.execute(
                 "SELECT COUNT(*) FROM source_sync_jobs WHERE target_type = ? AND target_key = ?", params,
@@ -33,7 +33,7 @@ class _SourceSyncJobQueriesMixin:
 
     async def get_source_sync_job(self, job_id: str) -> Optional[dict[str, object]]:
         host = cast(_SourceJobRepositoryHost, self)
-        async with host._connect() as db:
+        async with host._connect(profile="readonly") as db:
             cursor = await db.execute(
                 """
                 SELECT *
@@ -53,7 +53,7 @@ class _SourceSyncJobQueriesMixin:
         target_key: str,
     ) -> Optional[dict[str, object]]:
         host = cast(_SourceJobRepositoryHost, self)
-        async with host._connect() as db:
+        async with host._connect(profile="readonly") as db:
             cursor = await db.execute(
                 """
                 SELECT *
@@ -79,7 +79,7 @@ class _SourceSyncJobQueriesMixin:
         """Return the most recently created sync job for one source target."""
 
         host = cast(_SourceJobRepositoryHost, self)
-        async with host._connect() as db:
+        async with host._connect(profile="readonly") as db:
             cursor = await db.execute(
                 """
                 SELECT *
