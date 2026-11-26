@@ -10,7 +10,11 @@ from typing import Any, Iterable, Mapping
 
 import aiosqlite
 
-from .evidence_ledger import claim_evidence_event_ids, normalize_evidence_timestamp
+from .evidence_ledger import (
+    claim_evidence_event_ids,
+    normalize_evidence_timestamp,
+    withdraw_relationship_evidence,
+)
 from .models import CorrectionTargetKind
 from ...source_event_governance import (
     govern_source_events_by_time_range,
@@ -390,6 +394,10 @@ async def record_forget_claim_rules(
             event_ids=ledger_event_ids,
             created_at=created_at,
         )
+        if target_kind == CorrectionTargetKind.EDGE and forget_kind in {"time_range", "entity"}:
+            await withdraw_relationship_evidence(
+                db, claim_fingerprint=fingerprint, event_ids=ledger_event_ids, now=created_at
+            )
         rule_ids[str(record_id)] = rule_id
     return rule_ids
 
@@ -753,13 +761,19 @@ async def _rewrite_claim_evidence_ledger(
         """
         INSERT INTO memory_claim_evidence_events(
             target_kind, claim_fingerprint, event_id, observed_at,
-            observed_from, observed_to, observed_at_is_approximate, created_at
+            observed_from, observed_to, observed_at_is_approximate, created_at,
+            support_withdrawn_at
         )
         SELECT target_kind, ?, event_id, observed_at,
-               observed_from, observed_to, observed_at_is_approximate, created_at
+               observed_from, observed_to, observed_at_is_approximate, created_at,
+               support_withdrawn_at
         FROM memory_claim_evidence_events
         WHERE target_kind = ? AND claim_fingerprint = ?
         ON CONFLICT(target_kind, claim_fingerprint, event_id) DO UPDATE SET
+            support_withdrawn_at = COALESCE(
+                MAX(memory_claim_evidence_events.support_withdrawn_at, excluded.support_withdrawn_at),
+                memory_claim_evidence_events.support_withdrawn_at, excluded.support_withdrawn_at
+            ),
             observed_at = CASE
                 WHEN memory_claim_evidence_events.observed_at_is_approximate = 1
                      AND excluded.observed_at_is_approximate = 0

@@ -18,7 +18,7 @@ from ..graph_conflicts import GraphConflictRule, relationship_predicate_slot
 from ..storage.utils import normalize_store_entity_ref, normalize_store_entity_type
 from .cache_signals import mark_subject_changed
 from .current_claim import resolve_current_claim
-from .evidence_ledger import append_claim_evidence_event_ids
+from .evidence_ledger import append_claim_evidence_event_ids, restore_relationship_evidence
 from .fingerprints import (
     SUPPORTED_SCOPE_FIELDS,
     canonical_scope_json,
@@ -258,11 +258,13 @@ class RelationshipCorrectionService:
                         now=now,
                     )
                     if command.source_event_id is not None:
+                        fingerprint = str(replacement["claim_fingerprint"])
+                        source_ids = [command.source_event_id]
                         await append_claim_evidence_event_ids(
                             db,
                             target_kind=CorrectionTargetKind.EDGE,
-                            claim_fingerprint=str(replacement["claim_fingerprint"]),
-                            event_ids=[command.source_event_id],
+                            claim_fingerprint=fingerprint,
+                            event_ids=source_ids,
                             observed_at=(
                                 command.source_event_observed_at
                                 if command.source_event_observed_at is not None
@@ -279,6 +281,9 @@ class RelationshipCorrectionService:
                             observed_from=float(before["first_observed_at"]),
                             observed_to=now,
                             mark_missing_timestamps_approximate=True,
+                        )
+                        await restore_relationship_evidence(
+                            db, claim_fingerprint=fingerprint, event_ids=source_ids,
                         )
                     await append_knowledge_graph_version(
                         db,

@@ -2262,6 +2262,18 @@ afterward under the narrower candidate rules.
 
 The [L2 source-forget operation](../backend/src/magi/memory/l2/governance/source_event_forgetting.py)
 owns the transaction across graph, assertion, entity, and experience updates.
+The graph looks up deleted event IDs in the evidence ledger and includes links
+from relationship snapshots and user corrections. For each affected relationship
+period it counts distinct supporting event IDs before and after removal.
+If confidence was `p` and `r` of `n` events remain, confidence becomes
+`1 - (1 - p) ** (r / n)`. A relationship supported by 100 events therefore
+uses 99/100 after one is removed, even when its displayed evidence list holds
+only 50 IDs. Multiple IDs can come from one observation. The observation count
+can decrease on withdrawal and is capped by the remaining support. Removing the
+last support archives the relationship. A repeated deletion leaves its version
+and confidence intact. [Graph retraction](../backend/src/magi/memory/l2/graph/source_event_forgetting.py)
+and [SQLite regressions](../backend/tests/memory/l2/test_relationship_evidence_retraction.py).
+
 [Entity evidence reconciliation](../backend/src/magi/memory/l2/entities/source_event_forgetting.py)
 uses that same connection to remove unsupported mentions, names, aliases, and
 facets. If a canonical name loses its source, the entity keeps an independently

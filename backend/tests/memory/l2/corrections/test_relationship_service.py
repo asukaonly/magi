@@ -717,6 +717,55 @@ async def test_correction_source_evidence_is_governed_on_replacement_relationshi
 
 
 @pytest.mark.asyncio
+async def test_replacement_correction_restores_its_reimported_source_support(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    start = time.time() - 1_000
+    tokyo = "place:tokyo"
+    reimported = "evt-reimported"
+    withdrawal = {
+        "reason": "history_import_deleted",
+        "persist_barrier": False,
+        "retain_replay_barriers": False,
+    }
+    tokyo_id = await _edge(store, object_id=tokyo, event_id=reimported, observed_at=start)
+    await _edge(store, object_id=tokyo, event_id="evt-first-period", observed_at=start + 10)
+    await store.forget_source_events([reimported], **withdrawal)
+    initial = await store.get_relationship(triple_id=tokyo_id)
+    assert initial is not None
+    assert initial["evidence_event_ids"] == ["evt-first-period"]
+
+    moved = await store.apply_relationship_correction(
+        triple_id=tokyo_id,
+        request_id="move-to-shanghai",
+        actor_id="user:u1",
+        correction_kind=CorrectionKind.SITUATION_CHANGED,
+        replacement={"object_id": "place:shanghai", "object_type": "place"},
+        effective_at=start + 100,
+    )
+    assert moved is not None
+    returned = await store.apply_relationship_correction(
+        triple_id=moved["current_relationship"]["triple_id"],
+        request_id="return-to-tokyo",
+        actor_id="user:u1",
+        correction_kind=CorrectionKind.SITUATION_CHANGED,
+        replacement={"object_id": tokyo, "object_type": "place"},
+        effective_at=start + 200,
+        source_event_id=reimported,
+    )
+    assert returned is not None
+    assert returned["current_relationship"]["evidence_event_ids"] == [reimported]
+    await _edge(store, object_id=tokyo, event_id="evt-later", observed_at=start + 250)
+    await store.forget_source_events(["evt-later"], **withdrawal)
+
+    current = await store.list_current_relationships(subject_id="user:u1")
+    assert [(row["triple_id"], row["evidence_event_ids"]) for row in current] == [
+        (tokyo_id, [reimported])
+    ]
+
+
+@pytest.mark.asyncio
 async def test_due_chained_relationship_changes_keep_latest_value(
     l2_store_with_schema,
 ) -> None:

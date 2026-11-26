@@ -15,7 +15,7 @@ from magi.db.runner import MIGRATION_TARGETS, _build_config
 
 V18_REVISION = "v18_persistent_forget_governance"
 V19_REVISION = "v19_claim_evidence_ledger"
-MEMORY_HEAD_REVISION = "v61_source_records_forget_selector"
+MEMORY_HEAD_REVISION = "v62_graph_source_evidence"
 
 
 def _memory_config(db_path: Path):
@@ -399,6 +399,7 @@ def test_fresh_memory_schema_includes_claim_evidence_ledger(tmp_path: Path) -> N
         "observed_to": ("REAL", 1, 0, None),
         "observed_at_is_approximate": ("INTEGER", 1, 0, "1"),
         "created_at": ("REAL", 1, 0, None),
+        "support_withdrawn_at": ("REAL", 0, 0, None),
     }
     assert {
         "idx_memory_claim_evidence_claim_observed",

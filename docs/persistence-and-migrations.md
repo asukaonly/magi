@@ -945,6 +945,17 @@ only policies that prove replay safety may pass an unresolved matching row.
 Conversation-scoped deletion removes matching effect rows, and global clear
 removes and compacts the complete ledger under the background admission seal.
 
+Shared-memory revision `v62` indexes relationship provenance by source event
+ID. The evidence ledger covers ordinary graph writes. Two small lookup tables
+store IDs found only in current or historical relationship snapshots, and
+SQLite triggers maintain these links in the same transaction as their owner.
+The upgrade builds the lookup tables once and marks withdrawals recorded by
+existing forget rules. The ledger keeps each withdrawn link and its withdrawal
+time so retries can distinguish prior cleanup from pending work. An explicitly
+re-importable source can contribute again when the graph accepts a new write.
+Existing confidence scores carry forward. A deleted link with no surviving
+record of its withdrawal cannot be reconstructed during upgrade.
+
 The L2 Claim-ledger chain was introduced by `memory_shared` revisions `v38`
 through `v42`: grounded Claims and their evidence/projection outcomes, projection
 leases, the durable L2-to-L1 entity-link outbox, Claim-aware subject revisions,

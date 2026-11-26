@@ -76,7 +76,7 @@ async def append_knowledge_graph_version(
             correction_id,
             float(created_at if created_at is not None else time.time()),
             str(row["natural_summary"] or ""),
-            int(row["observation_count"] or 1),
+            int(row["observation_count"]) if row["observation_count"] is not None else 1,
             row["first_observed_at"],
             row["last_observed_at"],
             row["last_confirmed_at"],

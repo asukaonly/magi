@@ -473,6 +473,38 @@ async def test_forget_time_range_removes_only_matching_relationship_evidence(
 
 
 @pytest.mark.asyncio
+async def test_source_cleanup_after_time_range_forgetting_counts_only_surviving_support(
+    store: L2CognitionStore,
+) -> None:
+    start = time.time() - 300
+    for offset, event_id in enumerate(("old", "middle", "new")):
+        edge_id = await store.upsert_knowledge_edge(
+            subject_id="person:owner",
+            subject_type="person",
+            predicate="KNOWS",
+            object_id="person:friend",
+            object_type="person",
+            evidence_event_ids=[event_id],
+            confidence=0.5,
+            observed_at=start + 60 * offset,
+            source_type="conversation",
+        )
+    before = await store.get_relationship(triple_id=edge_id)
+    await store.forget_time_range(start=start - 1, end=start + 1)
+    partial = await store.get_relationship(triple_id=edge_id)
+    assert set(partial["evidence_event_ids"]) == {"middle", "new"}
+    assert partial["confidence"] == pytest.approx(1 - (1 - before["confidence"]) ** (2 / 3))
+
+    await store.tombstone_source_events(["middle"], reason="user_delete_event")
+    for _ in range(2):
+        await store.forget_source_events(["middle"], reason="user_delete_event", persist_barrier=False)
+        retained = await store.get_relationship(triple_id=edge_id)
+        assert retained["evidence_event_ids"] == ["new"]
+        assert retained["observation_count"] == 1
+        assert retained["confidence"] == pytest.approx(1 - (1 - partial["confidence"]) ** 0.5)
+
+
+@pytest.mark.asyncio
 async def test_forget_time_range_uses_each_l1_evidence_timestamp(
     store: L2CognitionStore,
 ):

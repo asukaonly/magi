@@ -22,10 +22,41 @@ class ClaimEvidenceRecord:
     observed_from: float
     observed_to: float
     observed_at_is_approximate: bool
+    support_withdrawn_at: float | None = None
 
     def overlaps(self, start: float, end: float) -> bool:
         """Return whether this evidence can fall inside a closed interval."""
         return self.observed_from <= end and self.observed_to >= start
+
+
+def records_for_segment(
+    records: Iterable[ClaimEvidenceRecord],
+    *,
+    raw_event_ids: set[str],
+    segment_start: float,
+    segment_end: float,
+) -> list[ClaimEvidenceRecord]:
+    """Select explicit snapshot evidence and ledger evidence in the same validity period."""
+    return [
+        record
+        for record in records
+        if record.event_id in raw_event_ids or record.overlaps(segment_start, segment_end)
+    ]
+
+
+def retained_bounds(
+    records: list[ClaimEvidenceRecord],
+    *,
+    fallback_from: float,
+    fallback_to: float,
+) -> tuple[float, float]:
+    """Recover the observation interval from surviving evidence."""
+    if not records:
+        return min(fallback_from, fallback_to), max(fallback_from, fallback_to)
+    return (
+        min(record.observed_from for record in records),
+        max(record.observed_to for record in records),
+    )
 
 
 def normalize_evidence_timestamp(value: Any, *, fallback: float) -> float:
@@ -167,12 +198,19 @@ async def claim_evidence_records(
     *,
     target_kind: CorrectionTargetKind,
     claim_fingerprint: str,
+    event_ids: Iterable[str] | None = None,
     observed_from: float | None = None,
     observed_to: float | None = None,
 ) -> list[ClaimEvidenceRecord]:
     """Return complete evidence identities and observation times for one claim."""
     clauses = ["target_kind = ?", "claim_fingerprint = ?"]
     args: list[object] = [target_kind.value, claim_fingerprint]
+    if event_ids is not None:
+        ids = tuple(event_ids)
+        if not ids:
+            return []
+        clauses.append("event_id IN (SELECT value FROM json_each(?))")
+        args.append(json.dumps(ids))
     if observed_from is not None:
         clauses.append("observed_to >= ?")
         args.append(float(observed_from))
@@ -182,7 +220,7 @@ async def claim_evidence_records(
     async with db.execute(
         f"""
         SELECT event_id, observed_at, observed_from, observed_to,
-               observed_at_is_approximate
+               observed_at_is_approximate, support_withdrawn_at
         FROM memory_claim_evidence_events
         WHERE {' AND '.join(clauses)}
         ORDER BY observed_at, event_id
@@ -197,6 +235,7 @@ async def claim_evidence_records(
             observed_from=float(row[2]),
             observed_to=float(row[3]),
             observed_at_is_approximate=bool(row[4]),
+            support_withdrawn_at=row[5],
         )
         for row in rows
     ]
@@ -222,7 +261,7 @@ async def claim_evidence_records_for_claims(
     async with db.execute(
         """
         SELECT claim_fingerprint, event_id, observed_at, observed_from, observed_to,
-               observed_at_is_approximate
+               observed_at_is_approximate, support_withdrawn_at
         FROM memory_claim_evidence_events
         WHERE target_kind = ?
           AND claim_fingerprint IN (
@@ -234,7 +273,7 @@ async def claim_evidence_records_for_claims(
     ) as cursor:
         rows = await cursor.fetchall()
     grouped: dict[str, list[ClaimEvidenceRecord]] = {}
-    for fingerprint, event_id, observed_at, observed_from, observed_to, approximate in rows:
+    for fingerprint, event_id, observed_at, observed_from, observed_to, approximate, withdrawn_at in rows:
         grouped.setdefault(str(fingerprint), []).append(
             ClaimEvidenceRecord(
                 event_id=str(event_id),
@@ -242,9 +281,52 @@ async def claim_evidence_records_for_claims(
                 observed_from=float(observed_from),
                 observed_to=float(observed_to),
                 observed_at_is_approximate=bool(approximate),
+                support_withdrawn_at=withdrawn_at,
             )
         )
     return grouped
+
+
+async def withdraw_relationship_evidence(
+    db: aiosqlite.Connection,
+    *,
+    claim_fingerprint: str,
+    event_ids: Iterable[str],
+    now: float,
+) -> None:
+    """Retract graph support while preserving the evidence link for history."""
+    ids = tuple(event_ids)
+    if ids:
+        await db.execute(
+            """
+            UPDATE memory_claim_evidence_events
+            SET support_withdrawn_at = ?
+            WHERE target_kind = 'edge' AND claim_fingerprint = ?
+              AND event_id IN (SELECT value FROM json_each(?))
+              AND support_withdrawn_at IS NULL
+            """,
+            (now, claim_fingerprint, json.dumps(ids)),
+        )
+
+
+async def restore_relationship_evidence(
+    db: aiosqlite.Connection,
+    *,
+    claim_fingerprint: str,
+    event_ids: Iterable[str],
+) -> None:
+    """Restore support for the events admitted by a successful relationship projection."""
+    ids = tuple(event_ids)
+    if ids:
+        await db.execute(
+            """
+            UPDATE memory_claim_evidence_events SET support_withdrawn_at = NULL
+            WHERE target_kind = 'edge' AND claim_fingerprint = ?
+              AND event_id IN (SELECT value FROM json_each(?))
+              AND support_withdrawn_at IS NOT NULL
+            """,
+            (claim_fingerprint, json.dumps(ids)),
+        )
 
 
 async def refresh_claim_evidence_timestamps(
@@ -295,5 +377,8 @@ __all__ = [
     "claim_evidence_records",
     "claim_evidence_records_for_claims",
     "normalize_evidence_timestamp",
+    "records_for_segment",
     "refresh_claim_evidence_timestamps",
+    "retained_bounds",
+    "withdraw_relationship_evidence",
 ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, List, Literal, Mapping, Protocol, cast
@@ -17,7 +18,14 @@ from ..claims.outcomes import (
     ClaimTargetOutcomeContext,
     append_claim_target_outcomes_on_connection,
 )
-from ..corrections.evidence_ledger import append_claim_evidence_event_ids
+from ..corrections.evidence_ledger import (
+    ClaimEvidenceRecord,
+    append_claim_evidence_event_ids,
+    claim_evidence_records,
+    records_for_segment,
+    restore_relationship_evidence,
+    withdraw_relationship_evidence,
+)
 from ..corrections.fingerprints import (
     canonical_scope_json,
     relationship_claim_fingerprint,
@@ -84,6 +92,7 @@ class _KnowledgeEdgeWrite:
     slot_key: str
     claim_fingerprint: str
     now: float
+    prior_support: tuple[ClaimEvidenceRecord, ...] = ()
 
     @property
     def triple_id(self) -> str:
@@ -133,6 +142,7 @@ class _KnowledgeEdgeWriteResult:
     governance_action: CorrectionPolicyAction
     persisted: bool
     reason_code: str | None = None
+    period_event_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -190,6 +200,7 @@ def _merge_edge_evidence(
     *,
     existing: Mapping[str, Any],
     new_event_ids: list[str],
+    prior_support: tuple[ClaimEvidenceRecord, ...],
     new_confidence: float,
     observed_at: float,
 ) -> _MergedEdgeEvidence:
@@ -201,7 +212,19 @@ def _merge_edge_evidence(
     # (requeue, stale-job retry, overlapping windows) re-apply identical
     # evidence; bumping unconditionally inflates confidence/observation_count
     # without new support and is irreversible (#137).
-    evidence_grew = len(merged_set) > len(existing_evidence)
+    segment_start = existing["valid_from"]
+    if segment_start is None:
+        segment_start = existing["first_observed_at"]
+    period_records = records_for_segment(
+        prior_support,
+        raw_event_ids=existing_evidence,
+        segment_start=float(segment_start),
+        segment_end=float(existing["valid_to"]) if existing["valid_to"] is not None else math.inf,
+    )
+    known_support = existing_evidence.union(
+        record.event_id for record in period_records if record.support_withdrawn_at is None
+    )
+    evidence_grew = not known_support.issuperset(new_event_ids)
     old_confidence = float(existing["confidence"])
     if evidence_grew:
         observation_count = int(existing["observation_count"]) + 1
@@ -221,6 +244,65 @@ def _merge_edge_evidence(
 
 def _prefer_longer_evidence_text(*, existing: str, new: str) -> str:
     return new if len(new) > len(existing) else existing
+
+
+def _relationship_period_end(relationship: Mapping[str, Any]) -> float | None:
+    ends = [
+        float(relationship[field])
+        for field in ("valid_to", "expires_at", "deprecated_at")
+        if relationship[field] is not None
+    ]
+    return min(ends, default=None)
+
+
+def _evidence_in_period(
+    write: _KnowledgeEdgeWrite,
+    evidence_timestamps: Mapping[str, float],
+    *,
+    start: float,
+    end: float | None,
+) -> _KnowledgeEdgeWrite | None:
+    """Keep only support attributable to the selected half-open factual period."""
+    retained: list[str] = []
+    starts: list[float] = []
+    stops: list[float] = []
+    prior = {record.event_id: record for record in write.prior_support}
+    for event_id in write.evidence_event_ids:
+        occurred = evidence_timestamps.get(event_id)
+        if occurred is not None:
+            first = last = occurred
+        elif event_id in prior:
+            first = prior[event_id].observed_from
+            last = prior[event_id].observed_to
+        else:
+            first = last = write.observed_at
+        if first >= start and (end is None or last < end):
+            retained.append(event_id)
+            starts.append(first)
+            stops.append(last)
+    if len(retained) == len(write.evidence_event_ids):
+        return write
+    if not retained:
+        return None
+    # A combined quotation cannot be attributed to the selected subset.
+    return replace(
+        write,
+        evidence_event_ids=retained,
+        observed_at=max(stops),
+        evidence_started_at=min(starts),
+        evidence_text="",
+        evidence_text_attributable=False,
+    )
+
+
+async def _has_closed_relationship_period(db: aiosqlite.Connection, triple_id: str) -> bool:
+    async with db.execute(
+        """SELECT EXISTS(SELECT 1 FROM knowledge_graph_versions
+           WHERE triple_id = ? AND status != 'active' AND valid_to IS NOT NULL)""",
+        (triple_id,),
+    ) as cursor:
+        row = await cursor.fetchone()
+    return bool(row and row[0])
 
 
 def _relationship_covers_observed_at(
@@ -533,6 +615,13 @@ class L2StoreGraphWriteMixin:
                 ),
             )
 
+        prior = await claim_evidence_records(
+            db,
+            target_kind=CorrectionTargetKind.EDGE,
+            claim_fingerprint=write.claim_fingerprint,
+            event_ids=write.evidence_event_ids,
+        )
+        write = replace(write, prior_support=tuple(prior))
         await append_claim_evidence_event_ids(
             db,
             target_kind=CorrectionTargetKind.EDGE,
@@ -545,6 +634,39 @@ class L2StoreGraphWriteMixin:
             observed_to=filtered_evidence.fallback_observed_to,
             mark_missing_timestamps_approximate=True,
         )
+        result = await self._project_relationship_evidence(
+            db=db, write=write, evidence_timestamps=evidence_timestamps,
+        )
+        # The ledger also preserves rejected observations for correction history. Only
+        # a successful projection may restore support from an explicit new import.
+        admitted = set(result.period_event_ids) if result.persisted else set()
+        previous_ids = {record.event_id for record in prior}
+        unadmitted = set(write.evidence_event_ids) - admitted - previous_ids
+        await withdraw_relationship_evidence(
+            db,
+            claim_fingerprint=write.claim_fingerprint,
+            event_ids=unadmitted,
+            now=write.now,
+        )
+        restored = [
+            record.event_id
+            for record in prior
+            if record.support_withdrawn_at is not None and record.event_id in admitted
+        ]
+        await restore_relationship_evidence(
+            db, claim_fingerprint=write.claim_fingerprint, event_ids=restored,
+        )
+        return result
+
+    async def _project_relationship_evidence(
+        self,
+        *,
+        db: aiosqlite.Connection,
+        write: _KnowledgeEdgeWrite,
+        evidence_timestamps: Mapping[str, float],
+    ) -> _KnowledgeEdgeWriteResult:
+        host = cast(_GraphWriteHostProtocol, self)
+        triple_id = write.triple_id
         policy = await CorrectionPolicyEvaluator().evaluate_relationship(
             db,
             {
@@ -558,7 +680,7 @@ class L2StoreGraphWriteMixin:
                 ),
                 "scope_key": write.scope_key,
                 "last_validated_at": write.observed_at,
-                "forget_prechecked": bool(original_evidence),
+                "forget_prechecked": bool(write.evidence_event_ids),
             },
         )
         if policy.action == CorrectionPolicyAction.BLOCKED_BY_FORGET:
@@ -598,11 +720,42 @@ class L2StoreGraphWriteMixin:
                 persisted=False,
                 reason_code=policy.action.value,
             )
+        target_id = triple_id
+        if policy.action == CorrectionPolicyAction.ACCEPT_HISTORICAL and policy.target_id:
+            target_id = policy.target_id
+        existing = await self._fetch_existing_knowledge_edge(db=db, triple_id=target_id)
+        if existing is not None and write.evidence_event_ids:
+            start = existing["valid_from"]
+            if start is None:
+                start = existing["first_observed_at"]
+            prior_end = _relationship_period_end(existing)
+            end = prior_end
+            if end is not None and write.observed_at >= end:
+                # A recurrence must not pull evidence out of the closed period.
+                start, end = end, None
+            selected = _evidence_in_period(
+                write, evidence_timestamps, start=float(start), end=end,
+            )
+            if selected is not write and (
+                existing["authority_ref"]
+                or prior_end is not None
+                or await _has_closed_relationship_period(db, triple_id)
+            ):
+                if selected is None:
+                    return _KnowledgeEdgeWriteResult(
+                        triple_id=target_id or triple_id,
+                        slot_key=write.slot_key,
+                        governance_action=policy.action,
+                        persisted=False,
+                        reason_code="historical_graph_projection_deferred",
+                    )
+                write = selected
         if policy.action == CorrectionPolicyAction.ACCEPT_HISTORICAL:
             persisted = await self._merge_historical_relationship_version(
                 db=db,
                 triple_id=policy.target_id,
                 write=write,
+                existing=existing,
             )
             return _KnowledgeEdgeWriteResult(
                 triple_id=policy.target_id or triple_id,
@@ -610,27 +763,64 @@ class L2StoreGraphWriteMixin:
                 governance_action=policy.action,
                 persisted=persisted,
                 reason_code=None if persisted else "historical_target_unavailable",
+                period_event_ids=tuple(write.evidence_event_ids),
             )
         if policy.action == CorrectionPolicyAction.CREATE_SHADOW:
             assert policy.correction_id is not None
-            await self._upsert_conflicted_relationship(
+            persisted = await self._upsert_conflicted_relationship(
                 db=db,
                 triple_id=triple_id,
                 write=write,
                 correction_id=policy.correction_id,
                 authoritative_triple_id=policy.authoritative_target_id,
+                existing=existing,
             )
             return _KnowledgeEdgeWriteResult(
                 triple_id=triple_id,
                 slot_key=write.slot_key,
                 governance_action=policy.action,
-                persisted=True,
+                persisted=persisted,
+                reason_code=None if persisted else "authoritative_shadow_unchanged",
+                period_event_ids=tuple(write.evidence_event_ids),
             )
 
-        existing = await self._fetch_existing_knowledge_edge(db=db, triple_id=triple_id)
-        if existing is None or not existing["authority_ref"]:
+        # A source-event withdrawal archives an empty edge. A permitted observation
+        # can establish a new period once the ordinary temporal checks admit it.
+        reopen = (
+            existing is not None
+            and existing["authority_ref"] == "forget:event"
+            and existing["status"] == "archived"
+            and bool(write.evidence_event_ids)
+        )
+        if reopen and existing is not None:
+            prior_start = existing["valid_from"]
+            if prior_start is not None and write.observed_at < float(prior_start):
+                return _KnowledgeEdgeWriteResult(
+                    triple_id=triple_id,
+                    slot_key=write.slot_key,
+                    governance_action=policy.action,
+                    persisted=False,
+                    reason_code="historical_graph_projection_deferred",
+                )
+            prior_end = _relationship_period_end(existing)
+            if prior_end is not None and write.observed_at < prior_end:
+                # Reimport inside a bounded period must preserve its known end,
+                # even if this observation omitted the original validity fields.
+                end = min(prior_end, write.valid_to) if write.valid_to is not None else prior_end
+                write = replace(write, valid_to=end)
+                if end <= write.now:
+                    await self._write_new_relationship_period(
+                        db=db, triple_id=triple_id, write=write, recorded_at=write.now,
+                        status="deprecated",
+                    )
+                    return _KnowledgeEdgeWriteResult(
+                        triple_id=triple_id, slot_key=write.slot_key,
+                        governance_action=policy.action, persisted=True,
+                        period_event_ids=tuple(write.evidence_event_ids),
+                    )
+        if existing is None or not existing["authority_ref"] or reopen:
             temporal_action = await self._ordinary_relationship_temporal_action(
-                db=db, write=write, existing=existing,
+                db=db, write=write, existing=None if reopen else existing,
             )
             if temporal_action == "defer":
                 return _KnowledgeEdgeWriteResult(
@@ -642,7 +832,7 @@ class L2StoreGraphWriteMixin:
                 )
             if temporal_action == "historical":
                 persisted = await self._merge_historical_relationship_version(
-                    db=db, triple_id=triple_id, write=write,
+                    db=db, triple_id=triple_id, write=write, existing=existing,
                 )
                 return _KnowledgeEdgeWriteResult(
                     triple_id=triple_id,
@@ -650,6 +840,7 @@ class L2StoreGraphWriteMixin:
                     governance_action=policy.action,
                     persisted=persisted,
                     reason_code=None if persisted else "historical_graph_projection_deferred",
+                    period_event_ids=tuple(write.evidence_event_ids),
                 )
             if temporal_action == "recur":
                 assert existing is not None
@@ -668,8 +859,13 @@ class L2StoreGraphWriteMixin:
                 return _KnowledgeEdgeWriteResult(
                     triple_id=triple_id, slot_key=write.slot_key,
                     governance_action=policy.action, persisted=True,
+                    period_event_ids=tuple(write.evidence_event_ids),
                 )
-        if existing:
+        if reopen:
+            await self._write_new_relationship_period(
+                db=db, triple_id=triple_id, write=write, recorded_at=write.now,
+            )
+        elif existing:
             if existing["authority_ref"]:
                 if str(existing["scope_key"] or "global") != write.scope_key:
                     logger.info(
@@ -685,12 +881,20 @@ class L2StoreGraphWriteMixin:
                         persisted=False,
                         reason_code="authority_scope_mismatch",
                     )
-                await self._merge_authoritative_relationship_evidence(
+                persisted = await self._merge_authoritative_relationship_evidence(
                     db=db,
                     triple_id=triple_id,
                     write=write,
                     existing=existing,
                 )
+                if not persisted:
+                    return _KnowledgeEdgeWriteResult(
+                        triple_id=triple_id,
+                        slot_key=write.slot_key,
+                        governance_action=policy.action,
+                        persisted=False,
+                        reason_code="authority_segment_mismatch",
+                    )
             else:
                 await self._update_existing_knowledge_edge(
                     db=db,
@@ -730,6 +934,7 @@ class L2StoreGraphWriteMixin:
             slot_key=write.slot_key,
             governance_action=policy.action,
             persisted=True,
+            period_event_ids=tuple(write.evidence_event_ids),
         )
 
     @staticmethod
@@ -744,15 +949,7 @@ class L2StoreGraphWriteMixin:
             if (str(existing["status"]) != "active"
                     and _relationship_covers_observed_at(existing, write.observed_at, require_closed=True)):
                 return "historical"
-        has_closed_period = False
-        if existing is not None:
-            async with db.execute(
-                """SELECT EXISTS(SELECT 1 FROM knowledge_graph_versions
-                   WHERE triple_id = ? AND status != 'active' AND valid_to IS NOT NULL)""",
-                (write.triple_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-            has_closed_period = bool(row and row[0])
+        has_closed_period = existing is not None and await _has_closed_relationship_period(db, write.triple_id)
         async with db.execute(
             """SELECT predicate, object_id, status, valid_from, valid_to, last_observed_at
                FROM knowledge_graph WHERE slot_key = ? AND scope_key = ?
@@ -780,11 +977,7 @@ class L2StoreGraphWriteMixin:
                 return "defer"
         if existing is None:
             return "merge"
-        closure = min(
-            (float(existing[field]) for field in ("valid_to", "expires_at", "deprecated_at")
-             if existing[field] is not None),
-            default=None,
-        )
+        closure = _relationship_period_end(existing)
         # Retention archival changes availability, not the factual period.
         # Admission above still enforces governance and observation ordering.
         if (str(existing["status"]) == "archived" and closure is None
@@ -801,8 +994,8 @@ class L2StoreGraphWriteMixin:
             return "defer"
         return "recur"
 
-    @staticmethod
     async def _start_relationship_period(
+        self,
         *,
         db: aiosqlite.Connection,
         triple_id: str,
@@ -825,28 +1018,60 @@ class L2StoreGraphWriteMixin:
             event_id for event_id in write.evidence_event_ids
             if float(evidence_timestamps.get(event_id, write.observed_at)) >= write.observed_at
         ]
+        if len(event_ids) < len(write.evidence_event_ids):
+            write = replace(write, evidence_text="", evidence_text_attributable=False)
         write = replace(write, evidence_event_ids=event_ids, evidence_started_at=start, valid_from=start)
-        period_recorded_at = max(time.time(), write.now + 1e-6)
+        # Keep the immutable closure before the new active state even when both
+        # are recorded by one transaction; the reader orders snapshots by time.
+        await self._write_new_relationship_period(
+            db=db,
+            triple_id=triple_id,
+            write=write,
+            recorded_at=max(time.time(), write.now + 1e-6),
+        )
+        return write
+
+    @staticmethod
+    async def _write_new_relationship_period(
+        *,
+        db: aiosqlite.Connection,
+        triple_id: str,
+        write: _KnowledgeEdgeWrite,
+        recorded_at: float,
+        status: Literal["active", "deprecated"] = "active",
+    ) -> None:
+        start = write.insert_valid_from
+        display_ids = _bounded_evidence_ids(set(write.evidence_event_ids))
         await db.execute(
             """UPDATE knowledge_graph
                SET fact_kind = ?, confidence = ?, evidence_event_ids = ?, observation_count = 1,
                    first_observed_at = ?, last_observed_at = ?, last_confirmed_at = ?,
                    source_type = ?, extraction_method = ?, evidence_text = ?, natural_summary = ?,
                    embedding_status = 'pending', expires_at = ?, valid_from = ?, valid_to = ?,
-                   evidence_class = ?, status = 'active', status_reason = NULL,
-                   deprecated_by = NULL, deprecated_at = NULL, updated_at = ?
+                   evidence_class = ?, status = ?, status_reason = NULL,
+                   deprecated_by = NULL, deprecated_at = NULL, authority_ref = NULL, updated_at = ?
                WHERE triple_id = ?""",
             (
-                write.fact_kind, write.confidence, json.dumps(event_ids, ensure_ascii=False),
-                start, write.observed_at, write.observed_at, write.source_type,
-                write.extraction_method, write.evidence_text, write.natural_summary,
-                write.expires_at, start, write.valid_to, write.evidence_class, period_recorded_at, triple_id,
+                write.fact_kind,
+                write.confidence,
+                json.dumps(display_ids, ensure_ascii=False),
+                start,
+                write.observed_at,
+                write.observed_at,
+                write.source_type,
+                write.extraction_method,
+                write.evidence_text,
+                write.natural_summary,
+                write.expires_at,
+                start,
+                write.valid_to,
+                write.evidence_class,
+                status,
+                recorded_at,
+                triple_id,
             ),
         )
-        # Keep the immutable closure before the new active state even when both
-        # are recorded by one transaction; the reader orders snapshots by time.
-        await append_knowledge_graph_version(db, triple_id=triple_id, created_at=period_recorded_at)
-        return write
+        await append_knowledge_graph_version(db, triple_id=triple_id, created_at=recorded_at)
 
     def relationship_slot_key_for(
         self,
@@ -1019,6 +1244,7 @@ class L2StoreGraphWriteMixin:
         merged = _merge_edge_evidence(
             existing=existing,
             new_event_ids=write.evidence_event_ids,
+            prior_support=write.prior_support,
             new_confidence=write.confidence,
             observed_at=write.observed_at,
         )
@@ -1089,6 +1315,7 @@ class L2StoreGraphWriteMixin:
         write: _KnowledgeEdgeWrite,
         status: str = "active",
     ) -> None:
+        display_ids = _bounded_evidence_ids(set(write.evidence_event_ids))
         await db.execute(
             """
             INSERT INTO knowledge_graph(
@@ -1110,7 +1337,7 @@ class L2StoreGraphWriteMixin:
                 write.object_type,
                 write.fact_kind or "explicit_fact",
                 write.confidence,
-                json.dumps(sorted(set(write.evidence_event_ids)), ensure_ascii=False),
+                json.dumps(display_ids, ensure_ascii=False),
                 1,
                 write.observed_at,
                 write.observed_at,
@@ -1140,7 +1367,7 @@ class L2StoreGraphWriteMixin:
         triple_id: str,
         write: _KnowledgeEdgeWrite,
         existing: Mapping[str, Any],
-    ) -> None:
+    ) -> bool:
         if str(existing["status"] or "") != "active" or not _relationship_covers_observed_at(
             existing,
             write.observed_at,
@@ -1150,10 +1377,11 @@ class L2StoreGraphWriteMixin:
                 triple_id=triple_id,
                 observed_at=write.observed_at,
             )
-            return
+            return False
         merged = _merge_edge_evidence(
             existing=existing,
             new_event_ids=write.evidence_event_ids,
+            prior_support=write.prior_support,
             new_confidence=write.confidence,
             observed_at=write.observed_at,
         )
@@ -1181,6 +1409,7 @@ class L2StoreGraphWriteMixin:
                 triple_id,
             ),
         )
+        return True
 
     async def _merge_historical_relationship_version(
         self,
@@ -1188,10 +1417,10 @@ class L2StoreGraphWriteMixin:
         db: aiosqlite.Connection,
         triple_id: str | None,
         write: _KnowledgeEdgeWrite,
+        existing: Mapping[str, Any] | None,
     ) -> bool:
         if not triple_id:
             return False
-        existing = await self._fetch_existing_knowledge_edge(db=db, triple_id=triple_id)
         if (
             existing is None
             or str(existing["status"]) == "active"
@@ -1210,6 +1439,7 @@ class L2StoreGraphWriteMixin:
         merged = _merge_edge_evidence(
             existing=existing,
             new_event_ids=write.evidence_event_ids,
+            prior_support=write.prior_support,
             new_confidence=write.confidence,
             observed_at=write.observed_at,
         )
@@ -1255,10 +1485,10 @@ class L2StoreGraphWriteMixin:
         write: _KnowledgeEdgeWrite,
         correction_id: str,
         authoritative_triple_id: str | None,
-    ) -> None:
+        existing: Mapping[str, Any] | None,
+    ) -> bool:
         if not authoritative_triple_id:
             raise ValueError("Authoritative relationship id is required for a shadow")
-        existing = await self._fetch_existing_knowledge_edge(db=db, triple_id=triple_id)
         if existing is None:
             await self._insert_knowledge_edge(
                 db=db,
@@ -1273,7 +1503,7 @@ class L2StoreGraphWriteMixin:
                     authoritative_triple_id=authoritative_triple_id,
                     observed_at=write.observed_at,
                 )
-                return
+                return False
             await self._update_existing_knowledge_edge(
                 db=db,
                 triple_id=triple_id,
@@ -1325,6 +1555,7 @@ class L2StoreGraphWriteMixin:
             correction_id=correction_id,
             created_at=preimage_created_at + 0.000001,
         )
+        return True
 
     async def corroborate_edge(
         self,

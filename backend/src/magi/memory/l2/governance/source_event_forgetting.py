@@ -48,12 +48,14 @@ from ..claims.outcomes import (
 )
 from ..corrections.cache_signals import mark_subject_changed
 from ..claims.repository import redact_grounded_claims_for_source_events
-from ..corrections.evidence_ledger import claim_evidence_records_for_claims
+from ..corrections.evidence_ledger import (
+    claim_evidence_records_for_claims,
+    records_for_segment,
+    retained_bounds,
+)
 from ..corrections.fingerprints import (
     assertion_claim_fingerprint,
     assertion_slot_key,
-    relationship_claim_fingerprint,
-    relationship_slot_key,
 )
 from ..corrections.forget_governance import (
     ForgottenClaim,
@@ -68,8 +70,9 @@ from ..corrections.repository import MemoryCorrectionRepository
 from ..entities.source_event_forgetting import forget_entity_evidence
 from ..experiences.source_event_forgetting import forget_experience_evidence
 from ..graph.edge_vector_cleanup import clean_invalidated_edge_vectors, stage_edge_vector_cleanup
-from ..graph.versions import append_knowledge_graph_version
-from ..storage.utils import confidence_after_evidence_removal, max_evidence_event_ids
+from ..graph.source_event_claims import relationship_claims_for_events
+from ..graph.source_event_forgetting import remove_relationship_evidence
+from ..storage.utils import max_evidence_event_ids
 from .derivation_refresh import (
     invalidate_forgotten_derivations,
     rebuild_forgotten_subject_views,
@@ -234,7 +237,7 @@ class L2StoreSourceEventForgettingMixin:
                         )
                     )
                     assertion_claims = await _assertion_claims_for_events(db, normalized)
-                    edge_claims = await _relationship_claims_for_events(db, normalized)
+                    edge_claims = await relationship_claims_for_events(db, normalized)
                     assertion_events = await _forgotten_events_by_claim(
                         db,
                         target_kind=CorrectionTargetKind.ASSERTION,
@@ -253,7 +256,7 @@ class L2StoreSourceEventForgettingMixin:
                         forgotten_by_claim=assertion_events,
                         now=now,
                     )
-                    result["knowledge_graph"] += await _remove_relationship_evidence(
+                    result["knowledge_graph"] += await remove_relationship_evidence(
                         db,
                         claims=edge_claims,
                         forgotten_by_claim=edge_events,
@@ -1326,136 +1329,6 @@ async def _assertion_claims_for_events(
     return claims
 
 
-async def _relationship_claims_for_events(
-    db: aiosqlite.Connection,
-    event_ids: tuple[str, ...],
-) -> dict[str, ForgottenClaim]:
-    event_json = _event_json(event_ids)
-    claims: dict[str, ForgottenClaim] = {}
-    async with db.execute(
-        """
-        SELECT triple_id, subject_id, predicate, object_id, slot_key, scope_key,
-               claim_fingerprint, evidence_event_ids
-        FROM knowledge_graph AS edge
-        WHERE EXISTS (
-            SELECT 1 FROM memory_claim_evidence_events AS evidence
-            WHERE evidence.target_kind = 'edge'
-              AND evidence.claim_fingerprint = edge.claim_fingerprint
-              AND evidence.event_id IN (
-                  SELECT CAST(value AS TEXT) FROM json_each(?)
-              )
-        ) OR EXISTS (
-            SELECT 1
-            FROM json_each(CASE
-                WHEN json_valid(edge.evidence_event_ids)
-                    THEN edge.evidence_event_ids
-                ELSE '[]'
-            END) AS raw
-            WHERE CAST(raw.value AS TEXT) IN (
-                SELECT CAST(value AS TEXT) FROM json_each(?)
-            )
-        ) OR EXISTS (
-            SELECT 1 FROM memory_corrections AS correction
-            WHERE edge.authority_ref = 'correction:' || correction.correction_id
-              AND correction.source_event_id IN (
-                  SELECT CAST(value AS TEXT) FROM json_each(?)
-              )
-        )
-        ORDER BY triple_id
-        """,
-        (event_json, event_json, event_json),
-    ) as cursor:
-        current_rows = await cursor.fetchall()
-    for row in current_rows:
-        _add_relationship_claim(claims, key=str(row["triple_id"]), row=row)
-
-    async with db.execute(
-        """
-        SELECT version_id, triple_id, subject_id, predicate, object_id, slot_key,
-               scope_key, claim_fingerprint, evidence_event_ids, correction_id
-        FROM knowledge_graph_versions AS version
-        WHERE version.governance_complete = 1 AND (
-            EXISTS (
-                SELECT 1 FROM memory_claim_evidence_events AS evidence
-                WHERE evidence.target_kind = 'edge'
-                  AND evidence.claim_fingerprint = version.claim_fingerprint
-                  AND evidence.event_id IN (
-                      SELECT CAST(value AS TEXT) FROM json_each(?)
-                  )
-            ) OR EXISTS (
-                SELECT 1
-                FROM json_each(CASE
-                    WHEN json_valid(version.evidence_event_ids)
-                        THEN version.evidence_event_ids
-                    ELSE '[]'
-                END) AS raw
-                WHERE CAST(raw.value AS TEXT) IN (
-                    SELECT CAST(value AS TEXT) FROM json_each(?)
-                )
-            ) OR EXISTS (
-                SELECT 1 FROM memory_corrections AS correction
-                WHERE version.correction_id = correction.correction_id
-                  AND correction.source_event_id IN (
-                      SELECT CAST(value AS TEXT) FROM json_each(?)
-                  )
-            )
-        )
-        ORDER BY version.created_at, version.version_id
-        """,
-        (event_json, event_json, event_json),
-    ) as cursor:
-        history_rows = await cursor.fetchall()
-    for row in history_rows:
-        _add_relationship_claim(
-            claims,
-            key=f"history:{row['version_id']}",
-            row=row,
-            correction_id=str(row["correction_id"] or ""),
-        )
-    return claims
-
-
-def _add_relationship_claim(
-    claims: dict[str, ForgottenClaim],
-    *,
-    key: str,
-    row: Mapping[str, Any],
-    correction_id: str = "",
-) -> None:
-    record_id = str(row["triple_id"])
-    slot = str(row["slot_key"] or "") or relationship_slot_key(
-        subject_id=str(row["subject_id"] or ""),
-        predicate=str(row["predicate"] or ""),
-        object_id=str(row["object_id"] or ""),
-    )
-    fingerprint = str(row["claim_fingerprint"] or "") or relationship_claim_fingerprint(
-        slot_key_value=slot,
-        subject_id=str(row["subject_id"] or ""),
-        predicate=str(row["predicate"] or ""),
-        object_id=str(row["object_id"] or ""),
-        scope_key_value=str(row["scope_key"] or "global"),
-    )
-    evidence_ids, _ = decode_evidence_event_ids(row["evidence_event_ids"])
-    subject_id = str(row["subject_id"] or "").strip()
-    object_id = str(row["object_id"] or "").strip()
-    claims[key] = ForgottenClaim(
-        record_id=record_id,
-        claim_fingerprint=fingerprint,
-        semantic_fingerprint=relationship_claim_fingerprint(
-            slot_key_value=slot,
-            subject_id=subject_id,
-            predicate=str(row["predicate"] or ""),
-            object_id=object_id,
-        ),
-        evidence_event_ids=evidence_ids,
-        evidence_fail_closed=False,
-        subject_keys=tuple(
-            key for key in (subject_id, object_id if ":" in object_id else "") if key
-        ),
-        correction_ids=((correction_id,) if correction_id else ()),
-    )
-
-
 async def _forgotten_events_by_claim(
     db: aiosqlite.Connection,
     *,
@@ -1465,42 +1338,48 @@ async def _forgotten_events_by_claim(
 ) -> dict[str, tuple[str, ...]]:
     if not claims:
         return {}
-    target_ids = set(event_ids)
-    evidence_by_claim = await claim_evidence_records_for_claims(
-        db,
-        target_kind=target_kind,
-        claim_fingerprints=(claim.claim_fingerprint for claim in claims.values()),
-    )
-    linked_by_claim: dict[str, set[str]] = {}
-    for key, claim in claims.items():
-        linked = {record.event_id for record in evidence_by_claim.get(claim.claim_fingerprint, ())}
-        linked.update(claim.evidence_event_ids)
-        if claim.correction_ids:
-            placeholders = ", ".join("?" for _ in claim.correction_ids)
-            async with db.execute(
-                f"""
-                SELECT source_event_id
-                FROM memory_corrections
-                WHERE correction_id IN ({placeholders})
-                  AND source_event_id IS NOT NULL
-                """,
-                claim.correction_ids,
-            ) as cursor:
-                linked.update(
-                    str(row[0]).strip()
-                    for row in await cursor.fetchall()
-                    if row[0] is not None and str(row[0]).strip()
-                )
-        linked_by_claim[key] = linked
+    fingerprints = sorted({claim.claim_fingerprint for claim in claims.values()})
+    ledger_hits: dict[str, set[str]] = {}
+    async with db.execute(
+        """
+        SELECT evidence.claim_fingerprint, evidence.event_id
+        FROM memory_claim_evidence_events AS evidence
+        WHERE evidence.target_kind = ?
+          AND evidence.claim_fingerprint IN (SELECT value FROM json_each(?))
+          AND (evidence.event_id IN (SELECT value FROM json_each(?))
+               OR EXISTS (SELECT 1 FROM memory_source_event_tombstones AS tombstone
+                          WHERE tombstone.event_id = evidence.event_id))
+        """,
+        (target_kind.value, json.dumps(fingerprints), _event_json(event_ids)),
+    ) as cursor:
+        for fingerprint, event_id in await cursor.fetchall():
+            ledger_hits.setdefault(fingerprint, set()).add(event_id)
 
-    tombstoned_event_ids = await source_event_tombstone_ids(
-        db,
-        (event_id for linked in linked_by_claim.values() for event_id in linked),
-    )
-    governed_event_ids = target_ids | tombstoned_event_ids
+    correction_ids = {identifier for claim in claims.values() for identifier in claim.correction_ids}
+    correction_sources: dict[str, str] = {}
+    if correction_ids:
+        async with db.execute(
+            """
+            SELECT correction_id, source_event_id FROM memory_corrections
+            WHERE correction_id IN (SELECT value FROM json_each(?))
+              AND source_event_id IS NOT NULL
+            """,
+            (json.dumps(sorted(correction_ids)),),
+        ) as cursor:
+            correction_sources = {
+                identifier: event.strip() for identifier, event in await cursor.fetchall()
+            }
+
+    direct_ids = {event_id for claim in claims.values() for event_id in claim.evidence_event_ids}
+    direct_ids.update(correction_sources.values())
+    governed = set(event_ids) | await source_event_tombstone_ids(db, direct_ids)
     result: dict[str, tuple[str, ...]] = {}
-    for key, linked in linked_by_claim.items():
-        forgotten = linked & governed_event_ids
+    for key, claim in claims.items():
+        direct = set(claim.evidence_event_ids)
+        direct.update(
+            correction_sources[cid] for cid in claim.correction_ids if cid in correction_sources
+        )
+        forgotten = (direct & governed).union(ledger_hits.get(claim.claim_fingerprint, ()))
         if forgotten:
             result[key] = tuple(sorted(forgotten))
     return result
@@ -1538,7 +1417,7 @@ async def _remove_assertion_evidence(
         if row is None:
             continue
         raw_ids, malformed = decode_evidence_event_ids(row[0])
-        records = _records_for_segment(
+        records = records_for_segment(
             evidence_by_claim.get(claim.claim_fingerprint, ()),
             raw_event_ids=set(raw_ids),
             segment_start=float(row[9]) if row[9] is not None else float(row[1]),
@@ -1579,7 +1458,7 @@ async def _remove_assertion_evidence(
                     (now, claim.record_id),
                 )
         else:
-            first_at, last_at = _retained_bounds(
+            first_at, last_at = retained_bounds(
                 retained_records,
                 fallback_from=float(row[1]),
                 fallback_to=float(row[2]),
@@ -1620,109 +1499,6 @@ async def _remove_assertion_evidence(
     return affected
 
 
-async def _remove_relationship_evidence(
-    db: aiosqlite.Connection,
-    *,
-    claims: Mapping[str, ForgottenClaim],
-    forgotten_by_claim: Mapping[str, tuple[str, ...]],
-    now: float,
-) -> int:
-    current_claims = {key: claim for key, claim in claims.items() if not key.startswith("history:")}
-    evidence_by_claim = await claim_evidence_records_for_claims(
-        db,
-        target_kind=CorrectionTargetKind.EDGE,
-        claim_fingerprints=(claim.claim_fingerprint for claim in current_claims.values()),
-    )
-    affected = 0
-    for key, claim in current_claims.items():
-        forgotten = set(forgotten_by_claim.get(key, ()))
-        if not forgotten:
-            continue
-        async with db.execute(
-            """
-            SELECT evidence_event_ids, first_observed_at, last_observed_at,
-                   confidence, observation_count, valid_from, valid_to
-            FROM knowledge_graph
-            WHERE triple_id = ? AND claim_fingerprint = ?
-            """,
-            (claim.record_id, claim.claim_fingerprint),
-        ) as cursor:
-            row = await cursor.fetchone()
-        if row is None:
-            continue
-        raw_ids, malformed = decode_evidence_event_ids(row[0])
-        records = _records_for_segment(
-            evidence_by_claim.get(claim.claim_fingerprint, ()),
-            raw_event_ids=set(raw_ids),
-            segment_start=float(row[5]) if row[5] is not None else float(row[1]),
-            segment_end=float(row[6]) if row[6] is not None else math.inf,
-        )
-        retained_records = [record for record in records if record.event_id not in forgotten]
-        retained_ids = _bounded_retained_ids(
-            [record.event_id for record in retained_records]
-            + [event_id for event_id in raw_ids if event_id not in forgotten]
-        )
-        if malformed or not retained_ids:
-            cursor = await db.execute(
-                """
-                UPDATE knowledge_graph
-                SET status = 'archived', status_reason = 'user_forget',
-                    evidence_event_ids = '[]', observation_count = 0,
-                    evidence_text = '', natural_summary = '',
-                    embedding_status = 'disabled',
-                    embedding_profile_id = NULL,
-                    last_embedded_at = NULL,
-                    authority_ref = CASE
-                        WHEN authority_ref = 'forget:entity' THEN authority_ref
-                        ELSE 'forget:event'
-                    END,
-                    updated_at = ?
-                WHERE triple_id = ?
-                """,
-                (now, claim.record_id),
-            )
-        else:
-            first_at, last_at = _retained_bounds(
-                retained_records,
-                fallback_from=float(row[1]),
-                fallback_to=float(row[2]),
-            )
-            original_count = max(int(row[4] or 0), len(raw_ids), 1)
-            retained_count = len(retained_ids)
-            confidence = confidence_after_evidence_removal(
-                float(row[3]),
-                retained_count=retained_count,
-                original_count=original_count,
-            )
-            cursor = await db.execute(
-                """
-                UPDATE knowledge_graph
-                SET evidence_event_ids = ?, observation_count = ?,
-                    confidence = ?, first_observed_at = ?, last_observed_at = ?,
-                    last_confirmed_at = ?, evidence_text = '', natural_summary = '',
-                    embedding_status = 'pending', updated_at = ?
-                WHERE triple_id = ?
-                """,
-                (
-                    json.dumps(retained_ids, ensure_ascii=False),
-                    retained_count,
-                    confidence,
-                    first_at,
-                    last_at,
-                    last_at,
-                    now,
-                    claim.record_id,
-                ),
-            )
-        affected += max(int(cursor.rowcount or 0), 0)
-        await append_knowledge_graph_version(
-            db,
-            triple_id=claim.record_id,
-            created_at=now,
-        )
-    return affected
-
-
 def _claims_by_record_id(
     claims: Mapping[str, ForgottenClaim],
 ) -> dict[str, ForgottenClaim]:
@@ -1732,39 +1508,9 @@ def _claims_by_record_id(
     return result
 
 
-def _records_for_segment(
-    records: Iterable[Any],
-    *,
-    raw_event_ids: set[str],
-    segment_start: float,
-    segment_end: float,
-) -> list[Any]:
-    return [
-        record
-        for record in records
-        if record.event_id in raw_event_ids
-        or (record.observed_from <= segment_end and record.observed_to >= segment_start)
-    ]
-
-
 def _bounded_retained_ids(event_ids: Iterable[str]) -> list[str]:
     normalized = list(dict.fromkeys(str(event_id) for event_id in event_ids if str(event_id)))
     return normalized[-max_evidence_event_ids() :]
-
-
-def _retained_bounds(
-    records: Iterable[Any],
-    *,
-    fallback_from: float,
-    fallback_to: float,
-) -> tuple[float, float]:
-    materialized = list(records)
-    if not materialized:
-        return min(fallback_from, fallback_to), max(fallback_from, fallback_to)
-    return (
-        min(record.observed_from for record in materialized),
-        max(record.observed_to for record in materialized),
-    )
 
 
 def _event_json(event_ids: tuple[str, ...]) -> str:

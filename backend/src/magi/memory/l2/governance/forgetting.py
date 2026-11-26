@@ -41,7 +41,7 @@ from ..experiences.episode_forgetting import (
 )
 from ..graph.edge_vector_cleanup import clean_invalidated_edge_vectors, stage_edge_vector_cleanup
 from ..graph_conflicts import GraphConflictRule
-from ..storage.utils import max_evidence_event_ids
+from ..storage.utils import confidence_after_evidence_removal, max_evidence_event_ids
 from .derivation_refresh import (
     invalidate_forgotten_derivations,
     rebuild_forgotten_subject_views,
@@ -1068,11 +1068,13 @@ async def _apply_time_range_to_claim_rows(
             identity_column = "assertion_id"
             evidence_column = "evidence_events"
             first_observed_column = "first_inferred_at"
+            edge_metrics = "NULL, NULL"
         else:
             table = "knowledge_graph"
             identity_column = "triple_id"
             evidence_column = "evidence_event_ids"
             first_observed_column = "first_observed_at"
+            edge_metrics = "confidence, observation_count"
         async with db.execute(
             f"""
             SELECT claim_fingerprint, {evidence_column}, valid_from, valid_to,
@@ -1081,7 +1083,7 @@ async def _apply_time_range_to_claim_rows(
                        FROM memory_corrections AS correction
                        WHERE {table}.authority_ref = 'correction:' || correction.correction_id
                        LIMIT 1
-                   ) AS correction_source_event_id
+                   ) AS correction_source_event_id, {edge_metrics}
             FROM {table}
             WHERE {identity_column} = ?
             """,
@@ -1106,9 +1108,11 @@ async def _apply_time_range_to_claim_rows(
         if records and not forgotten_records:
             continue
         retained_records = [record for record in records if not record.overlaps(start, end)]
-        current_records = [record for record in records if record.event_id in current_evidence]
-        if current_evidence_fail_closed:
-            current_records = records
+        current_records = records
+        if target_kind == CorrectionTargetKind.EDGE:
+            current_records = [record for record in records if record.support_withdrawn_at is None]
+        elif not current_evidence_fail_closed:
+            current_records = [record for record in records if record.event_id in current_evidence]
         current_forgotten_records = [
             record for record in current_records if record.overlaps(start, end)
         ]
@@ -1116,22 +1120,11 @@ async def _apply_time_range_to_claim_rows(
             record for record in current_records if not record.overlaps(start, end)
         ]
 
-        if records and not current_forgotten_records:
-            if target_kind == CorrectionTargetKind.EDGE and forgotten_records:
-                cursor = await db.execute(
-                    """
-                    UPDATE knowledge_graph
-                    SET evidence_text = '', natural_summary = '',
-                        embedding_status = 'pending', updated_at = ?
-                    WHERE triple_id = ?
-                    """,
-                    (now, record_id),
-                )
-                affected += int(cursor.rowcount or 0)
+        if target_kind == CorrectionTargetKind.ASSERTION and records and not current_forgotten_records:
             continue
 
         effective_retained_records = current_retained_records
-        if not effective_retained_records and retained_records:
+        if target_kind == CorrectionTargetKind.ASSERTION and not effective_retained_records:
             effective_retained_records = retained_records
 
         if effective_retained_records:
@@ -1159,7 +1152,7 @@ async def _apply_time_range_to_claim_rows(
                 cursor = await db.execute(
                     f"""
                     UPDATE {table}
-                    SET {evidence_column} = ?, observation_count = ?,
+                    SET {evidence_column} = ?, observation_count = ?, confidence = ?,
                         first_observed_at = ?, last_observed_at = ?,
                         last_confirmed_at = ?, evidence_text = '',
                         natural_summary = '', embedding_status = 'pending',
@@ -1168,7 +1161,12 @@ async def _apply_time_range_to_claim_rows(
                     """,
                     (
                         json.dumps(bounded_ids, ensure_ascii=False),
-                        len(effective_retained_records),
+                        min(int(current[7]), len(effective_retained_records)),
+                        confidence_after_evidence_removal(
+                            float(current[6]),
+                            retained_count=len(effective_retained_records),
+                            original_count=len(current_records),
+                        ),
                         first_at,
                         last_at,
                         last_at,
@@ -1195,7 +1193,7 @@ async def _apply_time_range_to_claim_rows(
                 """
                 UPDATE knowledge_graph
                 SET status = 'archived', status_reason = 'user_forget',
-                    evidence_event_ids = '[]', observation_count = 0,
+                    evidence_event_ids = '[]', observation_count = 0, confidence = 0,
                     evidence_text = '', natural_summary = '',
                     embedding_status = 'disabled',
                     embedding_profile_id = NULL,
