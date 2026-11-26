@@ -252,7 +252,7 @@ class TestL1HandlerEntityExpansion:
             return ["e1", "e2"]
 
         async def _vector(q, limit, *, user_id=None, l1_retrieval_scopes=None):
-            return ["e3"]
+            return ["e3"], {}
 
         async def _keyword(c, limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None):
             return []
@@ -261,7 +261,7 @@ class TestL1HandlerEntityExpansion:
             return [{"event_id": eid, "content": "c", "timestamp": 1000.0} for eid in event_ids]
 
         monkeypatch.setattr(handler, "_bm25_path", _bm25)
-        monkeypatch.setattr(handler, "_vector_path", _vector)
+        monkeypatch.setattr(handler, "_vector_path_with_details", _vector)
         monkeypatch.setattr(handler, "_keyword_path", _keyword)
         monkeypatch.setattr(handler, "_fetch_and_filter", _fetch)
 
@@ -285,7 +285,7 @@ class TestL1HandlerEntityExpansion:
             return ["e1"]
 
         async def _vector(q, limit, *, user_id=None, l1_retrieval_scopes=None):
-            return []
+            return [], {}
 
         async def _keyword(c, limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None):
             return []
@@ -298,7 +298,7 @@ class TestL1HandlerEntityExpansion:
             return [{"event_id": eid, "content": "c", "timestamp": 1000.0} for eid in event_ids]
 
         monkeypatch.setattr(handler, "_bm25_path", _bm25)
-        monkeypatch.setattr(handler, "_vector_path", _vector)
+        monkeypatch.setattr(handler, "_vector_path_with_details", _vector)
         monkeypatch.setattr(handler, "_keyword_path", _keyword)
         monkeypatch.setattr(handler, "_fetch_and_filter", _fetch)
 
@@ -317,7 +317,7 @@ class TestL1HandlerEntityExpansion:
             return ["e1"]
 
         async def _vector(q, limit, *, user_id=None, l1_retrieval_scopes=None):
-            return []
+            return [], {}
 
         async def _keyword(c, limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None):
             return []
@@ -330,7 +330,7 @@ class TestL1HandlerEntityExpansion:
             return [{"event_id": eid, "content": "c", "timestamp": 1000.0} for eid in event_ids]
 
         monkeypatch.setattr(handler, "_bm25_path", _bm25)
-        monkeypatch.setattr(handler, "_vector_path", _vector)
+        monkeypatch.setattr(handler, "_vector_path_with_details", _vector)
         monkeypatch.setattr(handler, "_keyword_path", _keyword)
         monkeypatch.setattr(handler, "_fetch_and_filter", _fetch)
 

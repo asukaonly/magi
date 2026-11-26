@@ -120,12 +120,14 @@ class CrossEncoderReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
+        l1_vector_distances: dict[str, float] | None = None,
     ) -> List[Dict[str, Any]]:
         heuristic_results = await self._heuristic.rerank(
             layer=layer,
             results=results,
             query=query,
             fused_scores=fused_scores,
+            l1_vector_distances=l1_vector_distances,
         )
         if not heuristic_results or not self._enabled_for_layer(layer):
             return heuristic_results

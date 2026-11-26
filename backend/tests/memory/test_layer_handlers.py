@@ -78,7 +78,7 @@ class TestL1Handler:
             return ["assistant-generic", "user-fact"]
 
         async def _vector_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
-            return []
+            return [], {}
 
         async def _keyword_path(
             _conditions, _limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None
@@ -113,7 +113,7 @@ class TestL1Handler:
             return [by_id[event_id] for event_id in event_ids if event_id in by_id]
 
         monkeypatch.setattr(handler, "_bm25_path", _bm25_path)
-        monkeypatch.setattr(handler, "_vector_path", _vector_path)
+        monkeypatch.setattr(handler, "_vector_path_with_details", _vector_path)
         monkeypatch.setattr(handler, "_keyword_path", _keyword_path)
         monkeypatch.setattr(handler, "_fetch_and_filter", _fetch_and_filter)
 
@@ -145,7 +145,7 @@ class TestL1Handler:
             return ["assistant-generic", "user-workshop", "user-webinar"]
 
         async def _vector_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
-            return []
+            return [], {}
 
         async def _keyword_path(
             _conditions, _limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None
@@ -187,7 +187,7 @@ class TestL1Handler:
             return [by_id[event_id] for event_id in event_ids if event_id in by_id]
 
         monkeypatch.setattr(handler, "_bm25_path", _bm25_path)
-        monkeypatch.setattr(handler, "_vector_path", _vector_path)
+        monkeypatch.setattr(handler, "_vector_path_with_details", _vector_path)
         monkeypatch.setattr(handler, "_keyword_path", _keyword_path)
         monkeypatch.setattr(handler, "_fetch_and_filter", _fetch_and_filter)
 
@@ -245,14 +245,14 @@ class TestL1Handler:
             return []
 
         async def _vector_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
-            return []
+            return [], {}
 
         async def _fetch_and_filter(*, event_ids, conditions, time_range, session_id, user_id, l1_retrieval_scopes=None):
             by_id = {event["event_id"]: event for event in store.query_events.return_value}
             return [by_id[event_id] for event_id in event_ids if event_id in by_id]
 
         monkeypatch.setattr(handler, "_bm25_path", _bm25_path)
-        monkeypatch.setattr(handler, "_vector_path", _vector_path)
+        monkeypatch.setattr(handler, "_vector_path_with_details", _vector_path)
         monkeypatch.setattr(handler, "_fetch_and_filter", _fetch_and_filter)
 
         results = await handler.execute(conds)

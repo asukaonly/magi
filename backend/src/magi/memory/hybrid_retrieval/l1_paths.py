@@ -110,24 +110,6 @@ class L1SearchPathMixin:
             logger.warning("Temporal BM25 path failed: %s", exc)
             return [], {}
 
-    async def _vector_path(
-        self,
-        query: str,
-        limit: int,
-        *,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> List[str]:
-        """Vector similarity search via sqlite-vec."""
-        ids, details = await self._vector_path_with_details(
-            query,
-            limit,
-            user_id=user_id,
-            l1_retrieval_scopes=l1_retrieval_scopes,
-        )
-        self._last_vector_path_details = details
-        return ids
-
     async def _vector_path_with_details(
         self,
         query: str,

@@ -285,6 +285,41 @@ async def test_heuristic_reranker_includes_recency_in_trace():
 
 
 @pytest.mark.asyncio
+async def test_l1_reranker_keeps_semantic_separation_without_promoting_fresh_noise():
+    now = time.time()
+    items = [
+        {"event_id": "old", "content": "She lowered the drawbridge", "timestamp": now - 90 * 86400},
+        {"event_id": "recent", "content": "The kettle boiled", "timestamp": now},
+        {"event_id": "tail", "content": "Rain fell", "timestamp": now},
+    ]
+    result = await HeuristicRetrievalReranker(RetrievalConfig(reranker_top_k=2)).rerank(
+        layer="L1", results=items, query="Who opened the crossing?",
+        fused_scores={"old": 1 / 61, "recent": 1 / 62, "tail": 1 / 63},
+        l1_vector_distances={"old": 0.5, "recent": 1.0, "tail": 5.0, "filtered-out": 10.0},
+    )
+    assert [row["event_id"] for row in result] == ["old", "recent", "tail"]
+    assert [row["retrieval_trace"]["vector_relevance"] for row in result[:2]] == [0.5, 0.0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("distances", [
+    {}, {"a": 0.7}, {"a": 1.0, "b": 1.0}, {"a": float("nan"), "b": -1.0},
+    {"a": 1.0, "b": 1.0000001},
+])
+async def test_weak_vector_evidence_leaves_lexical_matches_ahead(distances):
+    items = [
+        {"event_id": "a", "content": "Unread status updates"},
+        {"event_id": "b", "content": "Wheel bearing inspection"},
+    ]
+    ranked = await HeuristicRetrievalReranker(RetrievalConfig()).rerank(
+        layer="L1", results=items, query="wheel maintenance",
+        fused_scores={"a": 1 / 61, "b": 1 / 62}, l1_vector_distances=distances,
+    )
+    assert [row["event_id"] for row in ranked] == ["b", "a"]
+    assert all("vector_relevance" not in row["retrieval_trace"] for row in ranked)
+
+
+@pytest.mark.asyncio
 async def test_recency_boost_prefers_recent_over_old():
     """Given equal RRF scores, recent items should rank higher."""
     config = RetrievalConfig(reranker_layers=("L1",), reranker_top_k=10)

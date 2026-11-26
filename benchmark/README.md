@@ -29,9 +29,9 @@ Each question goes verbatim to the chat runtime's `memory_query` tool, with five
 | Questions | BM25 | Memory tool, embeddings off | Vector search alone | Memory tool, local embeddings on |
 | --- | ---: | ---: | ---: | ---: |
 | Named subjects, including one two-source question | 7/7 | 7/7 | 7/7 | 7/7 |
-| Paraphrases with little word overlap | 0/2 | 0/2 | 2/2 | 0/2 |
+| Paraphrases with little word overlap | 0/2 | 0/2 | 2/2 | 2/2 |
 
-The local BGE model retrieved the film guide at rank 1 and the sculpture photo at rank 3. Both originals still missed the tool's top five. An earlier trace at `be9322fe9` showed two causes. A recent entry matched the Chinese particle “的” in the film question. For the photo question only vectors contributed candidates, and the recency bonus moved a recent calendar entry from 8th to 1st. Both expected originals reached the reranker's 20-candidate window. L1 weak term matching now ignores isolated grammatical particles while preserving exact phrase matches.
+With local BGE, the tool returned the film guide at rank 1 and the sculpture photo at rank 3. Both previously reached the reranking window and fell out of the final five. The L1 ranker now uses separation between vector distances among eligible candidates, and weights recency by relevance when that semantic signal is available.
 
 A separate lifecycle check moves the 105-day-old ferry guide through default 90-day retention. The undated question about where cyclists board finds the original in the top five, alongside newer ferry-related distractions. The same boarding location and source version can be recovered with the time window or event reference. Active L1 BM25 no longer contains the guide. After forgetting it and reopening the stores, all three paths withhold the guide, and the tool still opens an unrelated calendar item.
 
@@ -50,7 +50,7 @@ MAGI_EVAL_LOCAL_EMBEDDING_DIR="/path/to/bge-small-zh-v1.5" \
   python -m pytest -qs backend/tests/memory/journeys/test_passive_recall.py
 ```
 
-One lexical-only run ingested 57 events in 1.74 s, with median tool latency of 131 ms and 11,996 UTF-8 bytes of compact JSON per result. A local-model run ingested the same events in 5.66 s, with medians of 449 ms and 12,380 bytes. These are individual local measurements under variable machine load. Both runs made zero external provider calls. Production chat latency, model-selected tool calls, answer quality, token usage and provider fees require a separate chat run. A same-data comparison with another product and an updated LongMemEval run remain open.
+One lexical-only run ingested 57 events in 2.31 s, with median tool latency of 102 ms and 8,429 UTF-8 bytes of compact JSON per result. A local-model run ingested the same events in 4.98 s, with medians of 395 ms and 12,429 bytes. These are individual local measurements under variable machine load. Both runs made zero external provider calls. Production chat latency, model-selected tool calls, answer quality, token usage and provider fees require a separate chat run. A same-data comparison with another product and an updated LongMemEval run remain open.
 
 ### Independent ranking holdout
 
@@ -64,12 +64,12 @@ The `PASSIVE_HOLDOUT` line reports the source rank for each question and counts 
 
 | Questions | Criterion | Embeddings off | Local BGE |
 | --- | --- | ---: | ---: |
-| Historical facts asked in different words | Original in top 5 | 5/8 | 4/8 |
+| Historical facts asked in different words | Original in top 5 | 5/8 | 6/8 |
 | Most recent record, asked without a supplied date | Correct revision first | 2/2 | 2/2 |
 | Recent record, explicitly restricted to seven days | Correct revision first | 2/2 | 2/2 |
 | Exact wording or named subject | Original first | 4/4 | 4/4 |
 
-Before the change to weak term matching, both historical scores were 3/8. Both configurations now retrieve the painting pigment. With embeddings disabled, the choir venue also reaches the top five.
+The previous local-model run found 4/8 historical originals. The choir venue and the moth record now also reach the top five. The violin and map records remain outside the first five in both configurations.
 
 The same run then ingests [four more observations](../backend/tests/memory/journeys/fixtures/passive_recall_updates.json) after scoring the frozen holdout. Two pairs describe the same library locker and the same studio electricity meter at different dates. The newer observation uses different wording in each pair. The other meter in the original corpus provides a check that the requested location still matters. `PASSIVE_UPDATES` reports where the newer original ranked among the 96 records.
 
@@ -79,4 +79,4 @@ The same run then ingests [four more observations](../backend/tests/memory/journ
 | Named object, asking for the latest observation | 2 / outside top 5 | 2 / 4 |
 | Same latest question with an explicit seven-day filter | 1 / outside top 5 | 1 / 2 |
 
-Adding “最近一次” or “latest” left the ranks unchanged in the offline tool path. A date filter improved the BGE result for the studio meter, but the first hit was a different meter. This measures source selection. The fixture makes no claim about which reading a chat model would use in its answer.
+Adding “最近一次” or “latest” left the ranks unchanged in this run with semantic intent and grounding unavailable. A date filter improved the BGE result for the studio meter, but the first hit was a different meter. A [separate test](../backend/tests/memory/journeys/test_latest_observation.py) provides scripted intent and grounding responses and exercises the same memory tool. For its English and Chinese station questions, the tool returns the newer observation of the requested property first. With only a different station available, it reports insufficient evidence. Live-model interpretation accuracy remains unmeasured.

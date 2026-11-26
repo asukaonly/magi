@@ -21,6 +21,7 @@ class BaseRetrievalReranker:
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
+        l1_vector_distances: dict[str, float] | None = None,
     ) -> List[Dict[str, Any]]:
         raise NotImplementedError
 
@@ -38,6 +39,7 @@ class NoopRetrievalReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
+        l1_vector_distances: dict[str, float] | None = None,
     ) -> List[Dict[str, Any]]:
         _ = query
         identifier_key = _identifier_key_for_layer(layer)

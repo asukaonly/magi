@@ -78,7 +78,7 @@ class L1ExecutionMixin:
         l1_retrieval_scopes = getattr(self, "_l1_retrieval_scopes", None)
         fetch_k = max(conditions.limit * cfg.rrf_over_fetch_multiplier, cfg.rrf_over_fetch_minimum)
 
-        ranked_lists, weights, path_debug = await self._collect_candidate_lists(
+        base_paths, expansion_paths = await self._collect_candidate_paths(
             conditions,
             time_range,
             fetch_k,
@@ -86,6 +86,7 @@ class L1ExecutionMixin:
             user_id=user_id,
             l1_retrieval_scopes=l1_retrieval_scopes,
         )
+        ranked_lists, weights, path_names = self._build_l1_ranked_lists(base_paths, expansion_paths)
         if not any(ids for ids in ranked_lists):
             return []
 
@@ -94,6 +95,9 @@ class L1ExecutionMixin:
         if not top_ids:
             return []
 
+        path_debug = self._build_l1_path_debug(
+            base_paths=base_paths, expansion_paths=expansion_paths, path_names=path_names, weights=weights,
+        )
         await self._log_l1_rrf_detail(
             conditions=conditions,
             time_range=time_range,
@@ -108,13 +112,16 @@ class L1ExecutionMixin:
             fused,
             conditions,
             time_range,
+            vector_distances={
+                event_id: detail["best_distance"] for event_id, detail in base_paths.vector_details.items()
+            } if cfg.rrf_weight_vector > 0 else {},
             session_id=session_id,
             user_id=user_id,
             l1_retrieval_scopes=l1_retrieval_scopes,
             path_debug=path_debug,
         )
 
-    async def _collect_candidate_lists(
+    async def _collect_candidate_paths(
         self,
         conditions: L1Conditions,
         time_range: Optional[TimeRange],
@@ -123,8 +130,8 @@ class L1ExecutionMixin:
         session_id: Optional[str] = None,
         user_id: Optional[str] = None,
         l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> Tuple[List[Sequence[str]], List[float], Dict[str, Any]]:
-        """Run all retrieval paths and return (ranked_lists, weights) for RRF fusion."""
+    ) -> tuple[_L1BasePathResults, _L1ExpansionPathResults]:
+        """Collect candidate ranks and their query-specific match details."""
         self._reset_l1_path_details()
         base_paths = await self._run_base_l1_paths(
             conditions,
@@ -151,24 +158,10 @@ class L1ExecutionMixin:
             time_range=time_range,
             context_scope=conditions.context_scope,
         )
-        ranked_lists, weights, path_names = self._build_l1_ranked_lists(
-            base_paths,
-            expansion_paths,
-        )
-        return (
-            ranked_lists,
-            weights,
-            self._build_l1_path_debug(
-                base_paths=base_paths,
-                expansion_paths=expansion_paths,
-                path_names=path_names,
-                weights=weights,
-            ),
-        )
+        return base_paths, expansion_paths
 
     def _reset_l1_path_details(self) -> None:
         self._last_bm25_path_details = {}
-        self._last_vector_path_details = {}
         self._last_temporal_bm25_path_details = {}
 
     async def _run_base_l1_paths(
@@ -222,7 +215,7 @@ class L1ExecutionMixin:
                 user_id=user_id,
                 l1_retrieval_scopes=l1_retrieval_scopes,
             ),
-            self._vector_path(
+            self._vector_path_with_details(
                 conditions.content_query,
                 fetch_k,
                 user_id=user_id,
@@ -260,13 +253,15 @@ class L1ExecutionMixin:
             temporal_bm25_ids = self._ids_from_path_result(results_or_errors[3])
             temporal_bm25_details = self._last_path_details("_last_temporal_bm25_path_details")
 
+        vector_result = results_or_errors[1]
+        vector_ids, vector_details = vector_result if isinstance(vector_result, tuple) else ([], {})
         return _L1BasePathResults(
             bm25_ids=self._ids_from_path_result(results_or_errors[0]),
-            vector_ids=self._ids_from_path_result(results_or_errors[1]),
+            vector_ids=vector_ids,
             keyword_ids=self._ids_from_path_result(results_or_errors[2]),
             temporal_bm25_ids=temporal_bm25_ids,
             bm25_details=self._last_path_details("_last_bm25_path_details"),
-            vector_details=self._last_path_details("_last_vector_path_details"),
+            vector_details=vector_details,
             temporal_bm25_details=temporal_bm25_details,
         )
 
@@ -488,6 +483,7 @@ class L1ExecutionMixin:
         conditions: L1Conditions,
         time_range: Optional[TimeRange],
         *,
+        vector_distances: dict[str, float],
         session_id: Optional[str] = None,
         user_id: Optional[str] = None,
         l1_retrieval_scopes: Optional[List[str]] = None,
@@ -533,6 +529,7 @@ class L1ExecutionMixin:
             results=results,
             query=conditions.content_query,
             fused_scores=dict(fused),
+            l1_vector_distances=vector_distances,
         )
         final = reranked[: conditions.limit]
         log_detail(

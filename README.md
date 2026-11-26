@@ -167,7 +167,7 @@ If you want to fully wipe Magi data, deleting the directory above is enough.
 
 ## Memory evaluation
 
-A reproducible offline journey imports 57 synthetic browser, calendar and photo records dated across 103 days. Both the chat memory tool and a BM25 baseline recovered all required sources for 7 of 7 questions that named the subject, and 0 of 2 low-overlap paraphrases. With local BGE embeddings, standalone vector search retrieved both paraphrased originals, while the chat tool still missed both after reranking. The journey also checks opening and forgetting archived originals. [Method, limitations and reproduction](./benchmark/README.md#passive-source-recall)
+A reproducible offline journey imports 57 synthetic browser, calendar and photo records dated across 103 days. The chat memory tool recovered every required source for all 7 questions that named the subject. On two questions phrased in different words, it recovered 0/2 with embeddings off and 2/2 with the local BGE model. On a separate set of 8 historical paraphrases, the corresponding results were 5/8 and 6/8. Each hit must include the original text and source revision. [Method, limitations and reproduction](./benchmark/README.md#passive-source-recall)
 
 ### Benchmark (Historical v0.1.2 Snapshot)
 

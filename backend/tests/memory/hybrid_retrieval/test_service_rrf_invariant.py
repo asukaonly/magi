@@ -22,7 +22,7 @@ async def test_only_authoritative_modes_change_executed_weights_and_ranking(
 ):
     # Search sources are deterministic; weighting, fusion, hydration and service routing are real.
     monkeypatch.setattr(L1Handler, "_bm25_path", AsyncMock(return_value=["lexical", "semantic"]))
-    monkeypatch.setattr(L1Handler, "_vector_path", AsyncMock(return_value=["semantic", "lexical"]))
+    monkeypatch.setattr(L1Handler, "_vector_path_with_details", AsyncMock(return_value=(["semantic", "lexical"], {})))
     for name in ["_keyword_path", "_temporal_bm25_path", "_entity_expansion_path"]:
         monkeypatch.setattr(L1Handler, name, AsyncMock(return_value=[]))
     observed = []
