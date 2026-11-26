@@ -192,27 +192,12 @@ class HybridRetrievalPostProcessingMixin:
         mode = str(getattr(mode_plan, "mode", "") or "")
         if mode not in _HISTORICAL_L1_EVENT_MODES or not payload.l1_events:
             return
-        corrected_event_ids: frozenset[str] = frozenset()
-        l2_store = getattr(host._memory, "l2", None)
-        db_path = getattr(l2_store, "db_path", None)
-        lookup = getattr(l2_store, "active_correction_evidence_event_ids", None)
-        if (
-            l2_store is not None
-            and isinstance(db_path, str)
-            and db_path.strip()
-            and callable(lookup)
-        ):
-            decision = await decide_l1_correction_evidence(
-                l2_store,
-                [str(event.get("event_id") or "") for event in payload.l1_events],
-            )
-            if not decision.drop_all:
-                corrected_event_ids = decision.blocked_event_ids
-                payload.trace["l1_historical_correction_annotation"] = "applied"
-            else:
-                payload.trace["l1_historical_correction_annotation"] = "unavailable"
-        else:
-            payload.trace["l1_historical_correction_annotation"] = "unavailable"
+        decision = await decide_l1_correction_evidence(
+            host._memory,
+            [str(event.get("event_id") or "") for event in payload.l1_events],
+        )
+        corrected_event_ids = frozenset() if decision.drop_all else decision.blocked_event_ids
+        payload.trace["l1_historical_correction_annotation"] = "unavailable" if decision.drop_all else "applied"
         payload.l1_events = [
             {
                 **event,
@@ -246,7 +231,7 @@ class HybridRetrievalPostProcessingMixin:
             return
         original_count = len(payload.l1_events)
         decision = await decide_l1_correction_evidence(
-            getattr(host._memory, "l2", None),
+            host._memory,
             [str(event.get("event_id") or "") for event in payload.l1_events],
         )
         payload.trace["l1_correction_governance"] = decision.status

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -786,6 +787,64 @@ async def test_real_service_hides_corrected_event_from_fact_but_keeps_history(
     assert [item["event_id"] for item in episode_result.l1_events] == [event_id]
     assert episode_result.l1_events[0]["evidence_semantics"] == "historical_record"
     assert episode_result.l1_events[0]["correction_status"] == "later_corrected"
+
+
+@pytest.mark.asyncio
+async def test_l1_recall_honors_persisted_corrections_after_restarting_without_l2(tmp_path):
+    from _shared.memory_schema import apply_memory_shared_schema
+    from _shared.memory_stores import build_memory_store
+    from magi.events.events import Event, EventTypes
+    from magi.memory.event_contracts import normalize_runtime_event
+    from magi.memory.unified_store import MemoryStoreTuning
+
+    shared_path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(shared_path)
+    options = dict(
+        persist_dir=str(tmp_path / "memory"), l1_db_path=str(tmp_path / "events.db"),
+        memory_db_path=shared_path, enable_l0=False, enable_l3=False, enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l1_vectors=False, enable_l2_vectors=False, async_embeddings=False),
+    )
+    old = "My address is Copper Pier."
+    current = "My address is Linden Plaza."
+    memory = build_memory_store(enable_l2=True, **options)
+    await memory.initialize()
+    try:
+        for event_id, statement in (("old-address", old), ("current-address", current)):
+            await memory.l1.store(normalize_runtime_event(Event(
+                type=EventTypes.USER_MESSAGE, source="chat", event_id=event_id,
+                data={"user_id": "u1", "session_id": "addresses", "content": statement,
+                      "author_type": "user", "content_type": "text"},
+            )))
+        triple_id = await _seed_location_relationship(
+            memory.l2, object_id="place:copper-pier", evidence_event="old-address",
+        )
+        correction = await memory.l2.apply_relationship_correction(
+            triple_id=triple_id, request_id="wrong-address", actor_id="user:u1",
+            correction_kind=CorrectionKind.RECORD_ERROR,
+        )
+        assert correction is not None
+    finally:
+        await memory.shutdown()
+
+    restarted = build_memory_store(enable_l2=False, **options)
+    await restarted.initialize()
+    try:
+        assert restarted.l2 is None and restarted.l2_pipeline is None
+        retrieval = HybridRetrievalService(
+            restarted, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
+        facts = RetrievalQuery(query="address", query_mode="exact_fact", user_id="u1", is_local_llm=True)
+        found = await retrieval.query(facts)
+        assert [(row["event_id"], row["content"]) for row in found.l1_events] == [("current-address", current)]
+        assert found.trace["l1_correction_governance"] == "applied"
+        assert not (await retrieval.query(replace(facts, read_event_id="old-address"))).l1_events
+
+        original = await retrieval.query(replace(facts, read_event_id="old-address", query_mode="event_stream"))
+        row = original.l1_events[0]
+        assert (row["event_id"], row["content"]) == ("old-address", old)
+        assert (row["evidence_semantics"], row["correction_status"]) == ("historical_record", "later_corrected")
+    finally:
+        await restarted.shutdown()
 
 
 @pytest.mark.asyncio

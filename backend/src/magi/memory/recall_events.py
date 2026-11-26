@@ -69,7 +69,7 @@ async def govern_summary_evidence(
             active_ids = {row["event_id"] for row in active}
             active_allowed = [row["event_id"] for row in active if accept(row)]
             if active_allowed:
-                decision = await decide_l1_correction_evidence(getattr(memory, "l2", None), active_allowed)
+                decision = await decide_l1_correction_evidence(memory, active_allowed)
                 if not decision.drop_all:
                     allowed.update(set(active_allowed) - decision.blocked_event_ids)
             missing = tuple(ref for ref in batch if ref not in active_ids)
@@ -93,7 +93,7 @@ async def govern_recall_events(
         and (time_range.get("end") is None or float(event.get("timestamp") or 0) <= time_range["end"])]
     if not selected:
         return []
-    decision = await decide_l1_correction_evidence(memory.l2, [str(event["event_id"]) for event in selected])
+    decision = await decide_l1_correction_evidence(memory, [str(event["event_id"]) for event in selected])
     if decision.drop_all:
         return []
     return [

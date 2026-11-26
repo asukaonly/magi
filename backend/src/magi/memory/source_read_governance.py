@@ -58,7 +58,7 @@ class SourceReadGovernance:
                 return False
         if event_ids:
             from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
-            decision = await decide_l1_correction_evidence(self.memory.l2, event_ids)
+            decision = await decide_l1_correction_evidence(self.memory, event_ids)
             if decision.drop_all or (decision.blocked_event_ids and not historical):
                 return False
         return True

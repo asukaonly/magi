@@ -655,11 +655,10 @@ class HybridRetrievalService(
         retrieval_scopes = set(getattr(mode_plan, "l1_retrieval_scopes", None) or [])
         if "fact_authoritative" not in retrieval_scopes:
             return None
-        l2_store = getattr(self._memory, "l2", None)
 
         async def blocklist(event_ids: list[str]) -> set[str]:
             decision = await decide_l1_correction_evidence(
-                l2_store,
+                self._memory,
                 event_ids,
             )
             payload.trace["structured_recall_correction_governance"] = decision.status
