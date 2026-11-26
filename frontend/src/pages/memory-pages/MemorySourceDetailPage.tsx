@@ -57,7 +57,6 @@ import {
   type SourceStatusResponse,
   type SourceTodaySummaryResponse,
 } from '@/api/modules/sources';
-import { useChatShellStore } from '@/stores';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import { cn } from '@/lib/utils';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS, MEMORY_FILTER_INPUT_CLASS } from './MemoryPageFrame';
@@ -542,8 +541,6 @@ export const MemorySourceDetailPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedConnectionId = searchParams.get('connection');
   const { t } = useTranslation('app');
-  const setActivePanel = useChatShellStore((state) => state.setActivePanel);
-  const setSettingsNavigationIntent = useChatShellStore((state) => state.setSettingsNavigationIntent);
   const sourceName = decodeURIComponent(params.sourceName || '');
   const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
@@ -1005,11 +1002,6 @@ export const MemorySourceDetailPage = () => {
             statuses={sourceStatus?.sources ?? []}
             onRefreshSources={async () => {
               await loadMetadata(undefined, true);
-            }}
-            onBrowseMarketplace={() => {
-              setConfigSheetOpen(false);
-              setSettingsNavigationIntent({ section: 'pluginsMarketplace' });
-              setActivePanel('settings');
             }}
           />
           <Dialog

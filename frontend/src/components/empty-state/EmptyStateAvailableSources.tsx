@@ -34,11 +34,6 @@ import { EmptyStateSourceCard } from "./EmptyStateSourceCard";
  *      so the panel downloads the plugin from the registry before the connect
  *      flow runs (install-then-connect). The panel owns the full honest flow
  *      (install → enable → sync → build-memory) and its own done state.
- *
- * The orchestrator is intentionally self-contained: unlike
- * `TimelineSourcesSection` it does NOT lift draft state up to a parent, and it
- * no longer renders its own dialog — the shared panel handles every entry
- * point.
  */
 
 export interface EmptyStateAvailableSourcesProps {

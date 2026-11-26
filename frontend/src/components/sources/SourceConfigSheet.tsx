@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { pluginsApi, type PluginPackageState } from '@/api/modules/plugins';
 import type { SourceStatusItem } from '@/api/modules/sources';
 import { ConnectionSettingsContext } from '@/components/settings/ConnectionSettingsContext';
-import TimelineSourcesSection from '@/components/settings/TimelineSourcesSection';
+import { SourceConnectionEditor } from '@/components/sources/SourceConnectionEditor';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -26,7 +25,6 @@ interface SourceConfigSheetProps {
   selectedConnectionId?: string | null;
   statuses: SourceStatusItem[];
   onRefreshSources: () => Promise<void>;
-  onBrowseMarketplace?: () => void;
 }
 
 export function SourceConfigSheet(props: SourceConfigSheetProps) {
@@ -51,56 +49,27 @@ export function SourceConfigSheet(props: SourceConfigSheetProps) {
   }
   const source = matches[0];
   return <ConnectionConfigSheet key={JSON.stringify([source.source_name, source.connection_id])}
-    {...props} statuses={matches} selectedConnectionId={source.connection_id} />;
+    {...props} source={source} />;
 }
 
 function ConnectionConfigSheet({
   open,
   onOpenChange,
   sourceLabel,
-  selectedSourceName,
-  selectedConnectionId = null,
-  statuses,
+  source,
   onRefreshSources,
-  onBrowseMarketplace,
-}: SourceConfigSheetProps) {
+}: Pick<SourceConfigSheetProps, 'open' | 'onOpenChange' | 'sourceLabel' | 'onRefreshSources'> & { source: SourceStatusItem }) {
   const { t } = useTranslation('app');
   const connectionSettings = useConnectionSettings();
-  const [plugins, setPlugins] = useState<PluginPackageState[]>([]);
-  const [pluginsLoading, setPluginsLoading] = useState(false);
-  const [activeSelection, setActiveSelection] = useState<string | null>(selectedSourceName);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
   useEffect(() => {
-    setActiveSelection(selectedSourceName);
-  }, [selectedSourceName, open]);
-
-  const pluginId = statuses[0].plugin_id;
-  const loadPlugins = useCallback(async () => {
-    setPluginsLoading(true);
-    try {
-      const response = await pluginsApi.list();
-      setPlugins(response.plugins.filter(plugin => plugin.manifest.plugin_id === pluginId));
-    } catch {
-      // Keep current plugins snapshot if refresh fails while sheet is open.
-    } finally {
-      setPluginsLoading(false);
+    if (open) {
+      setSaveError(null);
+      setConfirmingDiscard(false);
     }
-  }, [pluginId]);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    setSaveError(null);
-    setConfirmingDiscard(false);
-    void loadPlugins();
-  }, [open, loadPlugins]);
-
-  const handleRefreshAll = useCallback(async () => {
-    await Promise.all([loadPlugins(), onRefreshSources()]);
-  }, [loadPlugins, onRefreshSources]);
+  }, [open]);
 
   const handleDiscard = () => {
     connectionSettings.discard();
@@ -112,7 +81,7 @@ function ConnectionConfigSheet({
     connectionSettings.discard();
     setSaveError(null);
     setConfirmingDiscard(false);
-    await handleRefreshAll();
+    await onRefreshSources();
   };
 
   const handleSave = async () => {
@@ -126,7 +95,7 @@ function ConnectionConfigSheet({
     }
     try {
       await connectionSettings.save(snapshot);
-      await handleRefreshAll();
+      await onRefreshSources();
       toast.success(t('memory.sourcesPage.configSheet.saved'));
     } catch (error: unknown) {
       const message = getErrorMessage(error) || t('memory.sourcesPage.configSheet.saveFailed');
@@ -172,17 +141,7 @@ function ConnectionConfigSheet({
 
         <ConnectionSettingsContext.Provider value={connectionSettings}>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            <TimelineSourcesSection
-              installedPlugins={plugins}
-              statuses={statuses}
-              loadingStatus={pluginsLoading && statuses.length === 0}
-              selectedSourceName={activeSelection}
-              selectedConnectionId={selectedConnectionId}
-              onSelectSource={setActiveSelection}
-              onRefreshSources={handleRefreshAll}
-              onPluginInstalled={handleRefreshAll}
-              onBrowseMarketplace={onBrowseMarketplace}
-            />
+            <SourceConnectionEditor source={source} onRefreshSources={onRefreshSources} />
           </div>
         </ConnectionSettingsContext.Provider>
 

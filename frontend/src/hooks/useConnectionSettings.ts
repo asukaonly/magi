@@ -37,7 +37,8 @@ export const connectionSettingsSeed = (connection: PluginConnection, fields: Ext
 });
 export const sourceSettingsSeed = (source: SourceStatusItem): ConnectionSettingsSeed => ({
   pluginId: source.plugin_id, connectionId: source.connection_id, revision: source.connection_revision,
-  name: source.connection_display_name, enabled: true, fields: source.fields, values: source.current_settings,
+  name: source.connection_display_name, enabled: true, values: source.current_settings,
+  fields: [...source.fields, ...(source.activation_flow?.fields ?? [])],
 });
 
 /** Settings owns drafts across navigation; each connection retains its revision and write boundary. */

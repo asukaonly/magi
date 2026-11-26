@@ -20,5 +20,4 @@ export {
 export { LLMStatisticsSection } from './LLMStatisticsSection';
 export { RuntimeStatisticsSection } from './RuntimeStatisticsSection';
 export { StatisticsPageFrame } from './StatisticsPageFrame';
-export { TimelineSourcesSection } from './TimelineSourcesSection';
 export { PluginsSection } from './PluginsSection';

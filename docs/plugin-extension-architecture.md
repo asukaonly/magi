@@ -1272,7 +1272,7 @@ Frontend surfaces:
 
 - [Settings.tsx](../frontend/src/pages/Settings.tsx)
 - [PluginsSection.tsx](../frontend/src/components/settings/PluginsSection.tsx)
-- [TimelineSourcesSection.tsx](../frontend/src/components/settings/TimelineSourcesSection.tsx)
+- [SourceConnectionEditor.tsx](../frontend/src/components/sources/SourceConnectionEditor.tsx)
 - [ChannelsSection.tsx](../frontend/src/components/settings/ChannelsSection.tsx)
 
 ## Configuration Persistence

@@ -15,9 +15,7 @@ import {
 
 /**
  * Resolve a plugin-i18n translated label for a flow text field, with raw
- * fallback. Mirrors the resolution order used inside
- * ``TimelineSourcesSection.tsx`` so the extracted dialog stays behaviour-
- * compatible with the inline implementation it replaces.
+ * fallback.
  */
 const getActivationText = (
   flow: ActivationFlowSpec,

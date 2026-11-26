@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { pluginsApi } from '@/api/modules/plugins';
-import type { SourceStatusItem } from '@/api/modules/sources';
+import { sourcesApi, type SourceStatusItem } from '@/api/modules/sources';
 import { AddSourceSheet } from '@/components/sources/AddSourceSheet';
 import { SourceConfigSheet } from '@/components/sources/SourceConfigSheet';
 import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
@@ -33,6 +33,7 @@ vi.mock('@/api/modules/plugins', async () => {
       getSourceCatalog: vi.fn(),
       getConnection: vi.fn(),
       updateConnection: vi.fn(),
+      startSettingsAction: vi.fn(),
     },
   };
 });
@@ -152,7 +153,6 @@ describe('In-place source management sheets', () => {
         },
       ],
     });
-    vi.mocked(pluginsApi.list).mockResolvedValue({ plugins: [], total: 0 });
     vi.mocked(pluginsApi.getConnection).mockImplementation(async (_pluginId, connectionId) => ({
       connection_id: connectionId,
       plugin_id: 'chrome-history',
@@ -216,6 +216,32 @@ describe('In-place source management sheets', () => {
     expect(onOpenFullMarketplace).not.toHaveBeenCalled();
   });
 
+  it('opens setup for the installed browser chosen beside an already connected browser', async () => {
+    const user = userEvent.setup();
+    const browser = {
+      name_i18n: {}, description: '', description_i18n: {}, icon: 'globe', installed: true, scope: { mode: 'local' },
+    };
+    vi.mocked(pluginsApi.getSourceCatalog).mockResolvedValueOnce({
+      catalog_mode: 'full',
+      items: [
+        { ...browser, plugin_id: 'chrome-history', name: 'Chrome', status: 'connected' },
+        { ...browser, plugin_id: 'safari-history', name: 'Safari', status: 'available' },
+      ],
+    });
+
+    render(<AddSourceSheet open onOpenChange={vi.fn()} />);
+    const safari = await screen.findByTestId('add-source-item-safari-history');
+    expect(within(screen.getByTestId('add-source-item-chrome-history')).getByRole('button', {
+      name: 'memory.sourcesPage.addSheet.addAnother',
+    })).toBeEnabled();
+    await user.click(within(safari).getByRole('button', { name: 'memory.sourcesPage.addSheet.connect' }));
+
+    expect(usePluginInstallPanelStore.getState()).toMatchObject({
+      open: true, pluginId: 'safari-history', installMode: false, context: 'source_marketplace',
+    });
+    expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
+  });
+
   it('SourceConfigSheet targets the exact selected connection when multiple accounts exist', async () => {
     const user = userEvent.setup();
     const onRefreshSources = vi.fn().mockResolvedValue(undefined);
@@ -256,6 +282,96 @@ describe('In-place source management sheets', () => {
     );
     expect(pluginsApi.updateConnection).toHaveBeenCalledTimes(1);
     expect(onRefreshSources).toHaveBeenCalled();
+    expect(pluginsApi.list).not.toHaveBeenCalled();
+  });
+
+  it('authorizes only the selected account and sends activation secrets as credentials', async () => {
+    const user = userEvent.setup();
+    const enabledKey = 'sources.chrome_history.enabled';
+    const configuredKey = 'sources.chrome_history.configured';
+    const secretKey = 'sources.chrome_history.access_key';
+    const source: SourceStatusItem = {
+      ...chromeWork, enabled: false,
+      current_settings: { [enabledKey]: false, [configuredKey]: false },
+      activation_flow: {
+        title: 'Connect browser', description: 'Authorize this account', confirm_label: 'Authorize', cancel_label: 'Cancel',
+        enabled_key: enabledKey, configured_key: configuredKey, authorize_on_confirm: true,
+        fields: [{ ...chromeWork.fields[0], key: secretKey, type: 'secret', label: 'Access key', default: '', section: 'connection' }],
+      },
+    };
+    const authorize = vi.spyOn(sourcesApi, 'requestAuthorization').mockResolvedValue({
+      authorized: true, requested_types: [], granted_types: [], denied_types: [],
+    });
+    render(<SourceConfigSheet open onOpenChange={vi.fn()} sourceLabel="Work Chrome"
+      selectedSourceName={source.source_name} selectedConnectionId={source.connection_id}
+      statuses={[chromePersonal, source]} onRefreshSources={vi.fn()} />);
+
+    await user.click(screen.getByRole('switch', { name: 'settings.timeline.fields.enabled' }));
+    await user.type(await screen.findByLabelText('Access key'), 'sample-key');
+    await user.click(screen.getByRole('button', { name: 'Authorize' }));
+
+    expect(authorize).toHaveBeenCalledExactlyOnceWith('chrome_history', 'chrome-work', { [secretKey]: 'sample-key' });
+    await waitFor(() => expect(pluginsApi.updateConnection).toHaveBeenCalledExactlyOnceWith('chrome-history', 'chrome-work', {
+      expected_revision: 5, settings: { sources: { chrome_history: { enabled: true, configured: true } } },
+      credentials: { [secretKey]: 'sample-key' },
+    }));
+    expect(pluginsApi.list).not.toHaveBeenCalled();
+  });
+
+  it('saves a plugin action result for the selected account even when its setting has no form field', async () => {
+    const user = userEvent.setup();
+    const source: SourceStatusItem = {
+      ...chromeWork,
+      settings_actions: [{
+        action_id: 'connect', label: 'Account setup', description: '', button_label: 'Connect account',
+        presentation: 'inline', surface: 'timeline', contribution_id: chromeWork.contribution_id,
+        order: 1, destructive: false, requires_enabled: false, poll_interval_ms: 1000, timeout_ms: 1000,
+        persist_settings_on_success: false,
+      }],
+    };
+    vi.mocked(pluginsApi.startSettingsAction).mockResolvedValue({
+      action_id: 'connect', session_id: 'run', plugin_id: source.plugin_id, connection_id: source.connection_id,
+      status: 'succeeded', message: 'Connected', data: {}, settings_updates: { 'account.email': 'work@example.test' },
+    });
+    render(<SourceConfigSheet open onOpenChange={vi.fn()} sourceLabel="Work Chrome"
+      selectedSourceName={source.source_name} selectedConnectionId={source.connection_id}
+      statuses={[chromePersonal, source]} onRefreshSources={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Connect account' }));
+    expect(pluginsApi.startSettingsAction).toHaveBeenCalledWith('chrome-work', 'connect', expect.any(Object));
+    await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
+    await waitFor(() => expect(pluginsApi.updateConnection).toHaveBeenCalledExactlyOnceWith('chrome-history', 'chrome-work', {
+      expected_revision: 5, settings: { sources: { chrome_history: { enabled: true } }, account: { email: 'work@example.test' } },
+      credentials: {},
+    }));
+    expect(pluginsApi.list).not.toHaveBeenCalled();
+  });
+
+  it('requires a clean draft for sync work and submits flush and backfill for the selected account', async () => {
+    const user = userEvent.setup();
+    const source = { ...chromeWork, supports_state_flush: true };
+    const flush = vi.spyOn(sourcesApi, 'requestStateFlush').mockResolvedValue({ queued: true, source_name: source.source_name });
+    const sync = vi.spyOn(sourcesApi, 'requestSync').mockResolvedValue({
+      queued: true, source_name: source.source_name, connection_id: source.connection_id,
+    });
+    render(<SourceConfigSheet open onOpenChange={vi.fn()} sourceLabel="Work Chrome"
+      selectedSourceName={source.source_name} selectedConnectionId={source.connection_id}
+      statuses={[chromePersonal, source]} onRefreshSources={vi.fn()} />);
+
+    const flushButton = screen.getByRole('button', { name: 'settings.timeline.actions.flushStateNow' });
+    const backfillButton = screen.getByRole('button', { name: 'settings.timeline.actions.backfill' });
+    await user.click(screen.getByRole('switch', { name: 'Fetch Page Content' }));
+    expect(flushButton).toBeDisabled();
+    expect(backfillButton).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'settings.timeline.actions.syncNow' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'settings.actions.discard' }));
+    await user.click(flushButton);
+    expect(flush).toHaveBeenCalledExactlyOnceWith('chrome_history', 'chrome-work');
+    await user.click(backfillButton);
+    await user.click(screen.getByRole('button', { name: 'sourceBackfill.submit' }));
+    expect(sync).toHaveBeenCalledExactlyOnceWith('chrome_history', 'chrome-work',
+      expect.objectContaining({ mode: 'backfill', backfillScope: 'last_30_days' }));
+    expect(pluginsApi.list).not.toHaveBeenCalled();
   });
 
   it('removes editing controls when the requested connection disappears', async () => {

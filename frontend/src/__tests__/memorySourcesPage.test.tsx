@@ -1076,6 +1076,7 @@ describe('MemorySourcesPage', () => {
 
     expect(await screen.findByTestId('memory-source-config-sheet')).toBeInTheDocument();
     expect(useChatShellStore.getState().activePanel).not.toBe('settings');
+    expect(pluginsApi.list).not.toHaveBeenCalled();
     expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
   });
 
