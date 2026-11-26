@@ -1684,7 +1684,7 @@ Magi.
    publishes it into `~/.magi/plugins/<plugin_id>/` only after the final
    lifecycle validation succeeds; the published tree is checked again before
    it is activated
-10. Python dependencies declared by the plugin are installed from its hash-verified `requirements.lock` into the plugin-local `.deps/` directory; pip output is attached to the install job logs. Source/dev runs use the active backend Python. Packaged desktop runs pass `Contents/Resources/plugin-python/.../python` through `MAGI_PLUGIN_PYTHON`; the packaged `magi-backend` sidecar is never used as a pip executable.
+10. Python dependencies declared by the plugin are installed from its hash-verified `requirements.lock` into the plugin-local `.deps/` directory; pip output is attached to the install job logs. Source/dev runs use the active backend Python. In a packaged service, the supervisor passes the bundled interpreter to the worker through `MAGI_PLUGIN_PYTHON`. On macOS its path inside the desktop app is `Contents/Resources/server-dist/plugin-python/bin/python`.
 11. The host removes Python bytecode caches and seals the full platform-specific
     installation, including `.deps`, before publishing it
 12. Fresh installs publish package metadata without executing plugin code.
@@ -1696,7 +1696,7 @@ Magi.
     check belongs to install, update and rollback. Reload picks up local edits
     within the capabilities already authorized for the connection.
 
-Packaged desktop builds stage two generated runtime resources under `frontend/src-tauri/`: `sidecar-dist/` for the backend sidecar and `plugin-python/` for plugin dependency installation. Release CI runs `scripts/prepare-plugin-python-runtime.py` to download a python-build-standalone runtime for the target platform, requires the SHA-256 digest published in the GitHub Release asset metadata, verifies it before extraction, and rejects archive traversal, unsafe links, special files, duplicate files, and expansion beyond the host-owned limits. The script writes the validated runtime to `MAGI_PLUGIN_PYTHON_SOURCE`, and sidecar staging requires that source. Local development builds may omit the variable and use a local venv fallback. macOS signing scripts sign Mach-O files in both runtime resource roots before notarization.
+Desktop builds stage the [local service bundle](./project-overview.md#independent-service-development-entry) in `frontend/src-tauri/server-dist/`. It contains the `magi-server` executable, the worker in `sidecar-dist/`, and the interpreter for plugin installation in `plugin-python/`. Release CI runs `scripts/prepare-plugin-python-runtime.py` to download a python-build-standalone runtime for the target platform, requires the SHA-256 digest published in the GitHub Release asset metadata, verifies it before extraction, and rejects archive traversal, unsafe links, special files, duplicate files, and expansion beyond the host-owned limits. The script writes the validated runtime to `MAGI_PLUGIN_PYTHON_SOURCE`, and sidecar staging requires that source. Local development builds may omit the variable and use a local venv fallback. macOS signing scripts sign Mach-O files in both runtime resource roots before notarization.
 
 ### Frontend
 
