@@ -20,6 +20,9 @@ ownership changes.
 
 ## Local setup
 
+Start in the repository root for each path below. Backend tests and frontend
+component tests each run from a single checkout.
+
 ### Backend development
 
 For Python changes, install the SDK and backend from this checkout. The backend
@@ -27,7 +30,7 @@ CI uses Python 3.11 on Linux and the plugin worker CI uses Python 3.13. From
 the repository root on macOS or Linux:
 
 ```bash
-python3 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ./sdk -e './backend[dev]'
 cd backend
@@ -39,11 +42,38 @@ PowerShell, then run the same pip and pytest commands. The example exercises
 source deletion and relationship correction against a temporary SQLite vector
 index. It runs offline after installation, without starting the desktop app
 or configuring a model. For other changes, select the matching file or
-directory under `backend/tests/`.
+directory under `backend/tests/`. The install includes the native inference
+libraries. It does not download model weights. Tests that exercise an external
+package may skip when its companion checkout is absent.
 
-Plugin authors can run host tests from this checkout. The paired-worker CI
-also tests a pinned `magi-plugins` revision on Linux, macOS and Windows.
-Its checkout and exact invocation are in [the CI workflow](.github/workflows/ci.yml).
+### Frontend development
+
+Use Node.js 22.22.3 and npm 11.16.0 as pinned in [the frontend package](frontend/package.json).
+The quick-entry test exercises rendering, edits, and saving through a mocked API.
+
+```bash
+cd frontend
+npm ci
+npm test -- src/__tests__/timeline/QuickEntrySheet.test.tsx
+```
+
+### Testing an external plugin with the host
+
+Activate the Python 3.13 environment from [backend development](#backend-development).
+Clone the companion repository once, or supply the path to an existing checkout.
+
+```bash
+git clone https://github.com/asukaonly/magi-plugins.git ../magi-plugins
+python scripts/plugin_runtime_ci.py --plugins-repo ../magi-plugins --report-dir ../magi-runtime-results
+```
+
+The command records both revisions in `../magi-runtime-results/gate.json`,
+creates a separate worker environment, installs its dependencies, runs the SDK
+and host worker tests, and checks package registration on the current OS.
+To reproduce host CI, check out its pinned `MAGI_PLUGINS_SHA` in the companion
+repository. The companion CI selects its host via `scripts/registry-requirements.txt`.
+See the [host CI workflow](.github/workflows/ci.yml) and the companion's
+[paired release order](https://github.com/asukaonly/magi-plugins#native-paired-runtime-verification).
 
 ### Full desktop development
 
@@ -82,19 +112,18 @@ service. Model files are downloaded separately from Model Selection.
 
 ## Useful commands
 
+Run these from the repository root with the environment for the relevant path.
+
 ```bash
 # frontend
-cd frontend
-npm run check
-npm run check:full
-npm run tauri:dev
+npm --prefix frontend run check
+npm --prefix frontend run check:full
+npm --prefix frontend run tauri:dev
 
 # backend
-cd ../backend
-pytest
+./scripts/run-backend-smoke.sh
 
 # repo-level checks
-cd ..
 python scripts/check-api-contract.py
 ./scripts/run-backend-type-gate.sh
 cargo test -p magi-gateway
@@ -176,4 +205,4 @@ For plugin work, the repository boundary matters:
 - external plugins for local development usually live under `~/.magi/plugins/<your-plugin>/`
 - marketplace-distributed plugins are usually developed in `magi-plugins`
 
-If you are contributing a new external plugin, start with the plugin guide in `docs/plugin-development-guide.md` and then work in the companion repository.
+For a new external plugin, use the [plugin development guide](docs/plugin-development-guide.md), edit the package in the companion checkout, and verify host integration with the [paired-worker command](#testing-an-external-plugin-with-the-host).
