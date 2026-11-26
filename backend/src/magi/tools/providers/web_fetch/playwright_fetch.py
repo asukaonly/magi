@@ -1,12 +1,11 @@
-"""
-Playwright Fetch Provider
+"""Fetch web page content using a Chromium rendering engine."""
 
-Fetch web page content using a real browser rendering engine.
-"""
+import asyncio
 from typing import Any, Dict
 
+from ...utils.network_safety import WebFetchTargetPolicy, blocked_url_target_reason
 from ..base import Provider, ProviderConfig
-from ...utils.network_safety import blocked_url_target_reason
+from .browser_read import read_direct_page, read_page
 
 
 class PlaywrightFetchProvider(Provider):
@@ -21,32 +20,27 @@ class PlaywrightFetchProvider(Provider):
         return "Playwright Browser Fetch"
 
     def is_ready(self, config: ProviderConfig) -> bool:
-        """
-        Browser provider is considered available.
-
-        Runtime dependency checks are performed in execute() so auto mode can
-        gracefully fall back when Playwright runtime is not installed.
-        """
+        """Check the optional browser installation when the provider runs."""
         return True
 
     async def execute(self, params: Dict[str, Any], config: ProviderConfig) -> Dict[str, Any]:
-        """Execute browser-based web fetch."""
+        """Render a web page within the request deadline."""
+        timeout_ms = max(1, int(params.get("timeout_ms", 15000)))
+        result = await asyncio.wait_for(self._render(params, timeout_ms), timeout=timeout_ms / 1000)
+        return {"provider": self.name, **result}
+
+    async def _render(self, params: Dict[str, Any], timeout_ms: int) -> Dict[str, Any]:
         try:
             from playwright.async_api import async_playwright
-        except Exception as exc:
+        except ImportError as exc:
             raise RuntimeError(
                 "Playwright is not available. Install dependency 'playwright' and run "
                 "'playwright install' to enable browser mode."
             ) from exc
 
         url = str(params["url"]).strip()
-        timeout_ms = int(params.get("timeout_ms", 15000))
         proxy_url = str(params.get("proxy_url") or "").strip() or None
-        allow_rfc2544_benchmark_range = bool(
-            params.get("allow_rfc2544_benchmark_range", False)
-        )
-        allow_private_network = bool(params.get("allow_private_network", False))
-        private_network_allowlist = list(params.get("private_network_allowlist") or [])
+        policy = WebFetchTargetPolicy.from_params(params)
         wait_until = str(params.get("wait_until", "networkidle")).strip().lower()
         if wait_until not in {"domcontentloaded", "load", "networkidle"}:
             wait_until = "networkidle"
@@ -60,45 +54,30 @@ class PlaywrightFetchProvider(Provider):
         )
 
         async with async_playwright() as playwright:
-            launch_options: Dict[str, Any] = {"headless": True}
-            if proxy_url:
-                launch_options["proxy"] = {"server": proxy_url}
-            browser = await playwright.chromium.launch(**launch_options)
+            proxy = {"server": proxy_url} if proxy_url else None
+            browser = await playwright.chromium.launch(headless=True, proxy=proxy)
             try:
+                if not proxy_url:
+                    context = await browser.new_context(user_agent=user_agent, offline=True, service_workers="block")
+                    page = await context.new_page()
+                    return await read_direct_page(page, url, wait_until=wait_until, timeout_ms=timeout_ms, policy=policy)
+
+                # The configured proxy owns the upstream browser connection and its DNS.
                 page = await browser.new_page(user_agent=user_agent)
 
                 async def guard_route(route, request):
                     reason = await blocked_url_target_reason(
                         request.url,
-                        allow_private_network=allow_private_network,
-                        private_network_allowlist=private_network_allowlist,
-                        allow_rfc2544_benchmark_range=allow_rfc2544_benchmark_range,
+                        allow_private_network=policy.allow_private_network,
+                        private_network_allowlist=policy.private_network_allowlist,
+                        allow_rfc2544_benchmark_range=policy.allow_rfc2544_benchmark_range,
                     )
                     if reason:
                         await route.abort()
-                        return
-                    await route.continue_()
+                    else:
+                        await route.continue_()
 
                 await page.route("**/*", guard_route)
-                response = await page.goto(url, wait_until=wait_until, timeout=max(1, timeout_ms))
-                html = await page.content()
-                title = await page.title()
-                final_url = page.url
-                status_code = response.status if response else None
-                content_type = ""
-                if response:
-                    headers = await response.all_headers()
-                    content_type = headers.get("content-type", "")
+                return await read_page(page, url, wait_until=wait_until, timeout_ms=timeout_ms)
             finally:
                 await browser.close()
-
-        return {
-            "provider": self.name,
-            "url": url,
-            "final_url": final_url,
-            "status_code": status_code,
-            "content_type": content_type,
-            "title": title or "",
-            "html": html,
-            "rendered": True,
-        }
