@@ -36,9 +36,6 @@ lifecycle:
       success_retention_days: 30
       failed_retention_days: 60
 
-  source_state:
-    fingerprints_keep_latest: 10000
-
   chat_assets:
     delete_on_session_delete: true
     orphan_grace_hours: 24

@@ -710,12 +710,6 @@ class SchedulerLifecycleSettings(BaseModel):
     )
 
 
-class SourceStateLifecycleSettings(BaseModel):
-    """Lifecycle policy for source runtime state."""
-
-    fingerprints_keep_latest: int = Field(default=10000, ge=1)
-
-
 class ChatAssetsLifecycleSettings(BaseModel):
     """Lifecycle policy for managed chat attachment resources."""
 
@@ -740,7 +734,6 @@ class LifecycleSettings(BaseModel):
         default_factory=MessageQueueLifecycleSettings
     )
     scheduler: SchedulerLifecycleSettings = Field(default_factory=SchedulerLifecycleSettings)
-    source_state: SourceStateLifecycleSettings = Field(default_factory=SourceStateLifecycleSettings)
     chat_assets: ChatAssetsLifecycleSettings = Field(default_factory=ChatAssetsLifecycleSettings)
     ephemeral_jobs: EphemeralJobsLifecycleSettings = Field(
         default_factory=EphemeralJobsLifecycleSettings

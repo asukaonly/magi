@@ -1,7 +1,7 @@
 """Source ingestion publisher.
 
 Builds a SourceEventEmitted payload, commits it to L1 memory, then publishes the
-committed event for downstream timeline, graph, and source-state projections.
+committed event to the runtime event bus.
 """
 
 from __future__ import annotations

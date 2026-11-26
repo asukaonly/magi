@@ -62,7 +62,6 @@ EXPECTED_TABLES: dict[str, set[str]] = {
         "growth_statistics",
     },
     "scheduler": {"schedules", "schedule_executions", "source_sync_jobs"},
-    "source_state": {"source_cursors", "source_fingerprints", "source_stats"},
     "background_tasks": {
         "background_tasks",
         "background_task_events",
@@ -261,6 +260,7 @@ def test_migrations_build_runtime_schema_from_empty_directory(tmp_path: Path) ->
     runtime_paths = RuntimePaths(base_dir=tmp_path)
 
     run_upgrade_head(runtime_paths)
+    assert not (runtime_paths.runtime_dir / "source_state.db").exists()
 
     for target in MIGRATION_TARGETS:
         db_path = target.db_path(runtime_paths)

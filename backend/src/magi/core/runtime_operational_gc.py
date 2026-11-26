@@ -85,7 +85,6 @@ class RuntimeOperationalGC:
             ("llm_usage", self.cleanup_llm_usage),
             ("message_queue", self.cleanup_message_queue),
             ("scheduler", self.cleanup_scheduler),
-            ("source_state", self.cleanup_source_state),
         ):
             try:
                 results.update(await cleanup())
@@ -406,28 +405,6 @@ class RuntimeOperationalGC:
             await db.commit()
         return counts
 
-    async def cleanup_source_state(self) -> dict[str, int]:
-        """Prune old source fingerprints while retaining recent cursors and stats."""
-
-        db_path = self.runtime_paths.source_state_db_path
-        if not db_path.exists():
-            return {}
-
-        keep_latest = self.lifecycle.source_state.fingerprints_keep_latest
-        async with sqlite_connection_async(db_path, profile="mixed") as db:
-            if not await self._table_exists(db, "source_fingerprints"):
-                return {}
-            cursor = await db.execute("SELECT DISTINCT source_id FROM source_fingerprints")
-            rows = await cursor.fetchall()
-            deleted = 0
-            for row in rows:
-                source_id = str(row[0])
-                deleted += await self._prune_source_fingerprints(
-                    db, source_id, keep_latest=keep_latest
-                )
-            await db.commit()
-        return {"source_state_fingerprints_deleted": deleted}
-
     async def _rollup_llm_usage(self, db: aiosqlite.Connection, *, cutoff: float) -> int:
         cursor = await db.execute(
             "SELECT COUNT(*) FROM llm_usage WHERE created_at < ?",
@@ -529,37 +506,6 @@ class RuntimeOperationalGC:
             (granularity, self._now(), cutoff),
         )
         return row_count
-
-    async def _prune_source_fingerprints(
-        self,
-        db: aiosqlite.Connection,
-        source_id: str,
-        *,
-        keep_latest: int,
-    ) -> int:
-        cursor = await db.execute(
-            "SELECT COUNT(*) FROM source_fingerprints WHERE source_id = ?",
-            (source_id,),
-        )
-        row = await cursor.fetchone()
-        total = int(row[0] or 0) if row else 0
-        to_delete = max(0, total - int(keep_latest))
-        if to_delete <= 0:
-            return 0
-        cursor = await db.execute(
-            """
-            DELETE FROM source_fingerprints
-            WHERE rowid IN (
-                SELECT rowid
-                FROM source_fingerprints
-                WHERE source_id = ?
-                ORDER BY created_at ASC, fingerprint ASC
-                LIMIT ?
-            )
-            """,
-            (source_id, to_delete),
-        )
-        return int(cursor.rowcount or 0)
 
     def _cutoff_seconds(self, retention_days: int) -> float:
         return self._now() - (max(1, int(retention_days)) * 86400)

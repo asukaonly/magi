@@ -913,8 +913,8 @@ The durable design is documented in [Persona Runtime Architecture](./persona-run
 - `~/.magi/runtime/message_queue.db`
   Runtime command-queue persistence only
 
-- `~/.magi/runtime/source_state.db`
-  Source sync cursors, source-item fingerprints, and source sync statistics. The awareness layer owns this database; high-volume fingerprint writes flow through a bounded batch queue so source catch-up runs apply backpressure instead of opening one SQLite write per emitted event.
+- `~/.magi/runtime/plugin_sources.db`
+  The source journal records each connection’s checkpoint, object versions, accepted coverage and memory receipts. Synchronization reopens this journal after a restart to resume the cursor and deduplicate redelivered versions.
 
 - `~/.magi/data/chat/chat.db`
   Chat-domain source of truth for sessions, turns, messages, indexed
@@ -991,9 +991,8 @@ High-volume Python write paths must have a single owning service or bounded writ
 
 Source pull sync has one additional acceptance rule: the scheduler may report
 an item as ingested and advance its cursor only after the memory-owned commit
-boundary confirms the L1 result. After confirmation, the in-process event bus
-notifies subscribers such as the source-state writer. Timeline queries L1 for
-the selected period.
+boundary confirms the L1 result. The gateway publishes that committed event to
+the in-process bus. Timeline queries L1 for the selected period.
 
 | Database | Tables / state | Source of truth | Rust gateway access | Python access | Migration owner |
 |---|---|---|---|---|---|
@@ -1006,7 +1005,7 @@ the selected period.
 | `data/app/personal_tasks.db` | personal items and mutation/progress receipts | Durable user commitments and source review candidates | Authenticated proxy only | Owns item CRUD, versions, provenance, deletion and full-clear cleanup | Python personal_tasks migrations |
 | `channels.db` | session mappings, binding settings, receipts, notification cursors, proactive-outreach outbox and delivery log | External conversation routing and proactive-delivery state | No direct native writes currently | Owns channel mapping/preferences, delivery receipts, clear-time conversation cleanup, proactive-outreach claiming, and delivery convergence | Python channels/outreach schema |
 | `scheduler.db` | `schedules`, `target_state`, execution history, durable source-sync attempts and creation receipts | Unified scheduler configuration and execution bookkeeping | All schedule and execution reads and mutations proxy to Python | Owns conditional schedule CRUD, live job registration, run history, queued cancellation, bounded source-sync retry, and recovery of interrupted source jobs | Python scheduler migrations; gateway tests verify mutation forwarding |
-| `source_state.db` | `source_cursors`, `source_fingerprints`, `source_stats` | Source sync bookkeeping and source-item dedupe state | No direct native writes currently; product commands request state flushes through IPC/runtime command queue | Owns cursor/stat updates and fingerprint dedupe writes; high-volume fingerprint writes must use the awareness-owned bounded batch writer | Python source_state schema |
+| `plugin_sources.db` | `source_checkpoints`, `source_versions`, `source_coverage` | Source cursors, object versions, memory receipts and coverage | Forwards source commands to Python | SourceStore stages and accepts batches per connection and source | Python plugin_sources migrations |
 | `llm_usage.db` | `llm_usage`, `llm_usage_rollups` | LLM usage metrics | Delegates usage dashboards and execution metrics to the Python usage owner | Writes provider/runtime usage records for Python LLM execution and preserves cache token counts in rollups | Python LLM usage store schema and public-route tests; gateway tests verify forwarding |
 | `l1_events.db` | `fact_events`, L1 vector/index tables | Canonical lossy memory projection | Read-only for native memory list/stat endpoints | Owns all semantic writes, retention, archival, projection, and vector writes | Python L1 Alembic migrations own all schema and indexes |
 | `memory.db` | L0/L2/L3/L4 tables, graph, assertions, summaries, procedures | Lifecycle memory state beyond L1 | Reads selected L2-L4 inspection endpoints; L0 inspection, aggregate statistics, and all product mutations are forwarded to Python | Owns the live L0 attention projection, cognition, reflection, procedural extraction, conflict resolution, vector writes, user feedback, corrections, and deletion governance | Python shared-memory Alembic migrations own all schema and indexes |

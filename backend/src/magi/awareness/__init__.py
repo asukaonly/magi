@@ -22,12 +22,6 @@ from .kg_write_queue import (
     KnowledgeGraphWriteQueue,
     KnowledgeGraphWriteQueueStats,
 )
-from .source_state import (
-    SourceStateStore,
-    SourceStateWriteQueue,
-    SourceStateWriteQueueStats,
-    SqliteSourceStateStore,
-)
 from .source_sync import PluginRuntimePaths, PullSource, SourceSyncContext, SourceChangeBatch
 from .ingestion_gateway import SourceIngestionGateway, SourceIngestionResult
 from magi_plugin_sdk import UserContentClearContext, UserContentClearRequest
@@ -52,12 +46,8 @@ __all__ = [
     "SourceNarration",
     "SourceOutput",
     "SourceOutputMetadata",
-    "SourceStateStore",
-    "SourceStateWriteQueue",
-    "SourceStateWriteQueueStats",
     "SourceSyncContext",
     "SourceChangeBatch",
-    "SqliteSourceStateStore",
     "UserContentClearContext",
     "UserContentClearRequest",
 ]

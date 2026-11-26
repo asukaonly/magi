@@ -35,7 +35,6 @@ from ..chat.task_agent.factory import create_chat_agent_factory
 from ..awareness.lifecycle import (
     SourceModule,
     SourceScheduleRegistrationModule,
-    SourceStateUpdateSubscriberModule,
     SourceSyncExecutorModule,
 )
 from ..awareness.scheduler_contrib import request_source_schedule_refresh
@@ -305,7 +304,6 @@ def _build_processing_modules(context: RuntimeBootstrapContext) -> list[Lifecycl
             global_clear_pending=_is_global_conversation_clear_pending,
         ),
         TimelineModule(context),
-        SourceStateUpdateSubscriberModule(context),
         SchedulerModule(context, target_ready=schedule_target_ready),
         AgentScheduleRegistrationModule(context),
         SourceScheduleRegistrationModule(context),

@@ -20,7 +20,6 @@ runtime_trace_journal = import_module(
 )
 runtime_trace_plans = import_module("magi.db.migrations.runtime_trace.versions.v3_run_plans")
 scheduler_initial = import_module("magi.db.migrations.scheduler.versions.v1_initial")
-source_state_initial = import_module("magi.db.migrations.source_state.versions.v1_initial")
 
 
 def _gc(base_dir: Path, *, now: float = 2_000_000.0, lifecycle: LifecycleSettings | None = None) -> RuntimeOperationalGC:
@@ -343,11 +342,9 @@ async def test_message_queue_gc_rolls_up_completed_and_preserves_active_rows(tmp
 
 
 @pytest.mark.asyncio
-async def test_scheduler_and_source_state_gc_remove_only_expired_history(tmp_path: Path) -> None:
-    lifecycle = LifecycleSettings(source_state={"fingerprints_keep_latest": 3})
-    gc = _gc(tmp_path, lifecycle=lifecycle)
+async def test_scheduler_gc_removes_only_expired_history(tmp_path: Path) -> None:
+    gc = _gc(tmp_path)
     scheduler_db_path = gc.runtime_paths.scheduler_db_path
-    source_db_path = gc.runtime_paths.source_state_db_path
     old_success = 2_000_000.0 - (31 * 86400)
     old_failed = 2_000_000.0 - (61 * 86400)
     recent = 2_000_000.0 - 60
@@ -391,29 +388,12 @@ async def test_scheduler_and_source_state_gc_remove_only_expired_history(tmp_pat
         )
         await db.commit()
 
-    async with sqlite_connection_async(source_db_path) as db:
-        await db.executescript(source_state_initial.SCHEMA_SQL)
-        await db.executemany(
-            """
-            INSERT INTO source_fingerprints (source_id, fingerprint, created_at)
-            VALUES (?, ?, ?)
-            """,
-            tuple(
-                (source, f"fingerprint-{index}", float(offset + index))
-                for source, offset in [("calendar", 0), ("music", 100)]
-                for index in range(5)
-            ),
-        )
-        await db.commit()
-
-    scheduler_result = await gc.cleanup_scheduler()
-    source_result = await gc.cleanup_source_state()
+    scheduler_result = await gc.run()
 
     assert scheduler_result["scheduler_success_executions_deleted"] == 1
     assert scheduler_result["scheduler_failed_executions_deleted"] == 1
     assert scheduler_result["scheduler_success_source_jobs_deleted"] == 1
     assert scheduler_result["scheduler_failed_source_jobs_deleted"] == 1
-    assert source_result["source_state_fingerprints_deleted"] == 4
 
     async with sqlite_connection_async(scheduler_db_path) as db:
         cursor = await db.execute(
@@ -425,12 +405,3 @@ async def test_scheduler_and_source_state_gc_remove_only_expired_history(tmp_pat
         ]
         cursor = await db.execute("SELECT job_id,status FROM source_sync_jobs")
         assert [tuple(row) for row in await cursor.fetchall()] == [("job-queued-old", "queued")]
-    async with sqlite_connection_async(source_db_path) as db:
-        cursor = await db.execute(
-            "SELECT source_id,fingerprint FROM source_fingerprints ORDER BY source_id,created_at"
-        )
-        assert [tuple(row) for row in await cursor.fetchall()] == [
-            (source, f"fingerprint-{index}")
-            for source in ["calendar", "music"]
-            for index in [2, 3, 4]
-        ]

@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from ..bootstrap.lifecycle import LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..config import get_config
 from ..core.logger import get_logger
 from ..memory.source_ingestion import SourceEventCommitter
 from .ingestion_gateway import SourceIngestionGateway
-from .source_state import SourceStateWriteQueue, SqliteSourceStateStore
 from .source_hub import SourceHub
 from .event_emitter import RuntimeEventEmitter
 from .scheduler_contrib import SourceSchedulerContrib
@@ -182,34 +179,3 @@ class SourceSyncExecutorModule(LifecycleModule):
             await self._executor.stop()
         self._context.agent_runtime.source_sync_executor = None
         self._executor = None
-
-
-class SourceStateUpdateSubscriberModule(LifecycleModule):
-    """Wire SourceStateUpdateSubscriber to the runtime event bus."""
-
-    def __init__(self, context: RuntimeBootstrapContext) -> None:
-        super().__init__(
-            name="runtime_source_state_subscriber",
-            dependencies=("runtime_message_bus", "runtime_core_dependencies"),
-        )
-        self._context = context
-        self._subscriber: Any = None
-
-    async def init(self) -> None:
-        if self._context.runtime_commands.full_clear_recovery_pending:
-            logger.warning("Source state subscriber held for full-clear recovery")
-            return
-        from .subscribers.source_state_update_subscriber import SourceStateUpdateSubscriber
-
-        bus = require_initialized(self._context.message_bus.message_bus, "message bus")
-        runtime_paths = require_initialized(self._context.core.runtime_paths, "runtime paths")
-        store = SqliteSourceStateStore(runtime_paths.source_state_db_path)
-        writer = SourceStateWriteQueue(source_state_store=store)
-        self._subscriber = SourceStateUpdateSubscriber(event_bus=bus, source_state_writer=writer)
-        await self._subscriber.start()
-        logger.info("SourceStateUpdateSubscriber started")
-
-    async def shutdown(self) -> None:
-        if self._subscriber is not None:
-            await self._subscriber.stop()
-            self._subscriber = None

@@ -8,7 +8,7 @@ from _shared.db_schema import apply_chain_schema
 import sqlite3
 from contextlib import AsyncExitStack, closing
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -26,10 +26,6 @@ from magi.awareness.source_output import (
     SourceMemoryPolicy,
     SourceNarration,
     SourceOutput,
-)
-from magi.awareness.source_state import SourceStateWriteQueue
-from magi.awareness.subscribers.source_state_update_subscriber import (
-    SourceStateUpdateSubscriber,
 )
 from magi.timeline.subscribers.kg_subscriber import KGSubscriber
 from magi.timeline.service import TimelineService
@@ -103,13 +99,6 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
 
     bus.publish = publish
 
-    fake_state_store = MagicMock()
-    fake_state_store.add_fingerprint_groups = AsyncMock()
-    state_writer = SourceStateWriteQueue(source_state_store=fake_state_store)
-    state_sub = SourceStateUpdateSubscriber(event_bus=bus, source_state_writer=state_writer)
-    await state_sub.start()
-    cleanup.push_async_callback(state_sub.stop)
-
     kg_writer = KnowledgeGraphWriteQueue(unified_memory=store)
     kg_sub = KGSubscriber(event_bus=bus, kg_writer=kg_writer)
     await kg_sub.start()
@@ -148,10 +137,12 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
     )
     context = PluginContext(connection, base / "state", base / "resources", MagicMock())
     source.bind_plugin_context(connection=connection, context=context)
-    source_store = SourceStore(base / "sources.db")
-    checkpoint = await source_store.checkpoint(connection, source.source_id, source.source_type)
-    ingestor = SourceBatchIngestor(store=source_store, gateway=gateway)
-    for cursor in ("initial", "replay"):
+    for expected_cursor, cursor in ((None, "initial"), ("initial", "replay")):
+        # Reopen all source persistence for the repeated delivery, as after a worker restart.
+        source_store = SourceStore(base / "plugin_sources.db")
+        checkpoint = await source_store.checkpoint(connection, source.source_id, source.source_type)
+        assert checkpoint.cursor == expected_cursor
+        ingestor = SourceBatchIngestor(store=source_store, gateway=gateway)
         batch = source.build_change_batch(
             [{"id": "item-1", "output": output.to_dict()}], next_cursor=cursor
         )
@@ -167,7 +158,6 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
         assert checkpoint.cursor == cursor
 
     await bus.stop()
-    await state_sub.drain()
     await kg_sub.drain()
 
     version = await source_store.version(checkpoint, batch.changes[0])
@@ -183,10 +173,4 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
     assert cluster["source_event_ids"] == [envelope_event_id]
     assert "something happened" in cluster["summary"]
 
-    # SourceState: fingerprint is scoped to its host-issued connection and source.
-    fake_state_store.add_fingerprint_groups.assert_awaited_once()
-    groups = fake_state_store.add_fingerprint_groups.await_args.args[0]
-    source_key = f"{connection.connection_id}:{source.source_id}"
-    assert set(groups) == {source_key}
-    assert len(groups[source_key]) == 1
     assert kg_writer.get_stats().enqueued_count == 0

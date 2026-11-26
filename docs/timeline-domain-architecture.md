@@ -34,7 +34,6 @@ Source plugin
   → SourceIngestionGateway (L10)
   → memory-owned L1 commit
   → SourceEventEmitted publication with the committed event ID
-      └─ subscribers such as the source-state writer
 ```
 
 For a retained source item, the L1 commit supplies the event used by the
