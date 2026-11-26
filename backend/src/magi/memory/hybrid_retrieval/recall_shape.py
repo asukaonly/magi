@@ -29,10 +29,10 @@ def parse_recall_shape(raw: object) -> RecallShape:
         return RecallShape()
     domain = raw.get("domain_hint")
     operation = raw.get("operation")
-    if not isinstance(domain, str) or domain not in {"photo", "browser", "music", "mail", "calendar", "notes", "unknown"}:
-        return RecallShape()
     if not isinstance(operation, str) or operation not in {"search", "existence", "count", "enumerate", "aggregate", "latest_observation"}:
         return RecallShape()
+    if not isinstance(domain, str) or domain not in {"photo", "browser", "music", "mail", "calendar", "notes", "unknown"}:
+        domain = "unknown"
     raw_fields = raw.get("required_fields")
     requested_fields = raw_fields if isinstance(raw_fields, (list, tuple)) else ["content"]
     return RecallShape(
