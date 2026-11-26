@@ -177,6 +177,62 @@ async def test_cancelled_candidate_upload_cleans_slow_registration(
     assert upload.file.closed
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pause_phase", ["reserve", "write"])
+async def test_candidate_upload_keeps_loop_responsive_and_drains_cancelled_staging(
+    monkeypatch, tmp_path, pause_phase
+):
+    _, store = _client(monkeypatch, tmp_path)
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    upload = UploadFile(filename="demo.zip", file=io.BytesIO(_archive_bytes()))
+
+    def pause_disk_operation():
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5), "Request loop blocked while staging the archive"
+
+    if pause_phase == "reserve":
+        reserve = store.reserve_archive
+
+        def delayed_reservation(suffix):
+            reservation = reserve(suffix)
+            pause_disk_operation()
+            return reservation
+
+        monkeypatch.setattr(store, "reserve_archive", delayed_reservation)
+    else:
+        open_file = Path.open
+
+        def delayed_open(path, mode="r", *args, **kwargs):
+            if path.name == "archive.zip" and mode == "xb":
+                pause_disk_operation()
+            return open_file(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", delayed_open)
+
+    request = asyncio.create_task(plugins_install_routes.create_plugin_install_candidate(upload))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        assert not request.done()
+        request.cancel()
+        await asyncio.sleep(0)
+        request.cancel()
+        await asyncio.sleep(0)
+        assert not request.done()
+        assert not upload.file.closed
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+        assert upload.file.closed
+        assert not store._reserved_until
+        assert not store._records
+        assert list(store.root_dir.iterdir()) == []
+    finally:
+        release.set()
+        await asyncio.gather(request, return_exceptions=True)
+
+
 def test_candidate_upload_rejects_oversized_content_and_cleans_files(
     monkeypatch,
     tmp_path,

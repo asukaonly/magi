@@ -17,8 +17,14 @@ SOURCE_INGESTION_FILES=(
   magi/memory/source_ingestion.py
 )
 
+PLUGIN_INSTALL_FILES=(
+  magi/api/routers/plugins_install_routes.py
+  magi/plugins/install_candidates.py
+  magi/plugins/operation_execution.py
+)
+
 "$PYTHON_BIN" -m ruff check --config ../pyproject.toml --extend-select B,ASYNC \
-  "${SOURCE_INGESTION_FILES[@]}" magi/plugins/process_proxies.py \
+  "${SOURCE_INGESTION_FILES[@]}" "${PLUGIN_INSTALL_FILES[@]}" magi/plugins/process_proxies.py \
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
 
 # Load the real plugin and memory types across this boundary, while reporting
@@ -65,6 +71,7 @@ TYPE_GATE_DIRS=(
 )
 
 TYPE_GATE_FILES=(
+  "${PLUGIN_INSTALL_FILES[@]}"
   magi/chat/cleanup_plan.py
   magi/chat/service.py
   magi/chat/read_ports.py

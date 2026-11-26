@@ -6,13 +6,16 @@ import asyncio
 import hashlib
 import logging
 from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import APIRouter, HTTPException, UploadFile, status
 
 from ... import i18n as core_i18n
+from ...core.async_cleanup import finish_cleanup
 from ...plugins.operation_execution import (
     run_plugin_archive_operation,
     run_plugin_lifecycle_operation,
+    run_plugin_preparation_operation,
 )
 from ...plugins.dependency_installation import (
     DependencyInstallResourceLimitError,
@@ -89,12 +92,12 @@ def _display_filename(filename: str) -> str:
     return (normalized.rsplit("/", 1)[-1].strip() or "plugin-archive")[:255]
 
 
-async def _write_candidate_archive(file: UploadFile, archive_path: Path) -> tuple[str, int]:
+def _write_candidate_archive(source: BinaryIO, archive_path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     total_bytes = 0
     with archive_path.open("xb") as handle:
         archive_path.chmod(0o600)
-        while chunk := await file.read(PLUGIN_UPLOAD_CHUNK_BYTES):
+        while chunk := source.read(PLUGIN_UPLOAD_CHUNK_BYTES):
             total_bytes += len(chunk)
             if total_bytes > MAX_PLUGIN_ARCHIVE_UPLOAD_BYTES:
                 raise _PluginArchiveUploadTooLargeError
@@ -155,21 +158,22 @@ async def create_plugin_install_candidate(file: UploadFile):
             ),
         )
 
-    store = get_plugin_install_candidate_store()
-    try:
-        candidate_id, archive_path = store.reserve_archive(suffix)
-    except PluginInstallCandidateCapacityError as exc:
-        await file.close()
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=core_i18n.t(
-                "plugins.errors.install_candidate_capacity",
-                fallback="Too many plugin packages are already waiting for confirmation",
-            ),
-        ) from exc
     filename = _display_filename(file.filename)
+    pending_id: str | None = None
     try:
-        archive_sha256, total_bytes = await _write_candidate_archive(file, archive_path)
+        store = await asyncio.to_thread(get_plugin_install_candidate_store)
+
+        def reserve() -> tuple[str, Path]:
+            nonlocal pending_id
+            pending_id, path = store.reserve_archive(suffix)
+            return pending_id, path
+
+        # A cancelled request still owns any reservation its worker just created.
+        candidate_id, archive_path = await finish_cleanup(asyncio.to_thread(reserve))
+        archive_sha256, total_bytes = await run_plugin_preparation_operation(
+            lambda: _write_candidate_archive(file.file, archive_path)
+        )
+        await finish_cleanup(file.close())
         manager = _require_plugin_manager()
         inspection = await run_plugin_archive_operation(
             lambda: manager.inspect_plugin_archive(archive_path)
@@ -196,8 +200,8 @@ async def create_plugin_install_candidate(file: UploadFile):
             package_sha256=inspection.package_sha256,
             manifest=manifest,
         )
+        pending_id = None
     except _PluginArchiveUploadTooLargeError as exc:
-        store.discard(candidate_id)
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=core_i18n.t(
@@ -206,7 +210,6 @@ async def create_plugin_install_candidate(file: UploadFile):
             ),
         ) from exc
     except PluginInstallCandidateCapacityError as exc:
-        store.discard(candidate_id)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=core_i18n.t(
@@ -215,7 +218,6 @@ async def create_plugin_install_candidate(file: UploadFile):
             ),
         ) from exc
     except InvalidPluginArchiveError as exc:
-        store.discard(candidate_id)
         logger.warning(
             "Plugin candidate rejected because the archive is invalid",
             extra={"upload_filename": filename, "error": str(exc)},
@@ -228,7 +230,6 @@ async def create_plugin_install_candidate(file: UploadFile):
             ),
         ) from exc
     except PluginDependencyConflictError as exc:
-        store.discard(candidate_id)
         logger.warning(
             "Plugin candidate rejected because package dependencies require registry provenance",
             extra={"upload_filename": filename, "error": str(exc)},
@@ -244,20 +245,18 @@ async def create_plugin_install_candidate(file: UploadFile):
             ),
         ) from exc
     except (DirectLibraryInstallError, ValueError) as exc:
-        store.discard(candidate_id)
         logger.warning(
             "Plugin candidate rejected during manifest validation",
             extra={"upload_filename": filename, "error": str(exc)},
         )
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    except asyncio.CancelledError:
-        store.discard(candidate_id)
-        raise
-    except Exception:
-        store.discard(candidate_id)
-        raise
     finally:
-        await file.close()
+        try:
+            if pending_id is not None:
+                await finish_cleanup(asyncio.to_thread(store.discard, pending_id))
+        finally:
+            if not file.file.closed:
+                await finish_cleanup(file.close())
 
     logger.info(
         "Plugin install candidate created",
@@ -279,7 +278,7 @@ async def create_plugin_install_candidate(file: UploadFile):
 
 
 @plugins_install_router.delete("/install/candidates/{candidate_id}")
-async def discard_plugin_install_candidate(candidate_id: str):
+def discard_plugin_install_candidate(candidate_id: str) -> dict[str, str]:
     """Discard one unclaimed plugin install candidate."""
 
     store = get_plugin_install_candidate_store()
