@@ -1,91 +1,25 @@
 # Magi Frontend
 
-Magi AI Agent Framework的前端应用，基于React + TypeScript + Vite构建。
+Magi 的桌面界面使用 React、TypeScript 和 Vite，由 Tauri 加载。页面路由定义在[路由入口](src/router/index.tsx)，各页面的实现在[页面目录](src/pages/)，通用界面组件在 [components/ui](src/components/ui/)。
 
-## 技术栈
+## 开发与验证
 
-- **框架**: React 18 + TypeScript
-- **构建工具**: Vite 5
-- **UI库**: Ant Design 5
-- **样式**: TailwindCSS 3
-- **路由**: React Router 6
-- **状态管理**: Zustand 4
-- **HTTP客户端**: Axios
-- **图表**: Recharts 2
+首次开发请从[前端贡献指南](../CONTRIBUTING.md#frontend-development)开始。使用项目指定的 Node.js 和 npm 版本，按指南从锁文件安装依赖。依赖版本和构建、预览、静态检查、完整验证命令都可以在 [package.json](package.json) 中查到。
 
-## 项目结构
-
-```
-src/
-├── api/              # API客户端和模块
-│   ├── client.ts     # Axios配置
-│   ├── modules/      # API模块（agents、tasks、tools等）
-│   └── index.ts
-├── components/       # 组件
-│   ├── layout/       # 布局组件（Header、Sidebar、MainLayout）
-│   ├── agents/       # Agent相关组件
-│   ├── tasks/        # 任务相关组件
-│   └── ...
-├── pages/            # 页面组件
-│   ├── Dashboard.tsx
-│   ├── Agents.tsx
-│   ├── Tasks.tsx
-│   └── ...
-├── stores/           # Zustand状态管理
-│   ├── agentsStore.ts
-│   ├── tasksStore.ts
-│   └── index.ts
-├── router/           # 路由配置
-│   └── index.tsx
-├── hooks/            # 自定义Hooks
-├── utils/            # 工具函数
-├── types/            # TypeScript类型定义
-├── App.tsx           # 根组件
-├── main.tsx          # 应用入口
-└── index.css         # 全局样式
-```
-
-## 开发
-
-### 安装依赖
+修改快记界面时，可在 `frontend/` 目录运行组件测试。这个测试通过模拟 API 验证编辑、图片上传和保存。
 
 ```bash
-npm install
+npm test -- src/__tests__/timeline/QuickEntrySheet.test.tsx
 ```
 
-### 启动开发服务器
+跨页面状态、异步操作和类型检查规则见[前端状态与类型边界](../docs/project-overview.md#frontend-state-and-type-boundaries)。
+
+## 运行桌面应用
+
+按[完整桌面开发指南](../CONTRIBUTING.md#full-desktop-development)准备好环境后，在仓库根目录运行：
 
 ```bash
-cd ..
 ./scripts/dev-tauri-hot.sh
 ```
 
-这是完整的桌面开发入口，会同时启动桌面页面、本机网关和 Python
-进程。只运行 `npm run dev` 适合做纯页面开发，但不会获得桌面进程生成的
-临时访问凭证，因此不能作为完整产品运行方式。
-
-### 构建生产版本
-
-```bash
-npm run build
-```
-
-### 预览生产构建
-
-```bash
-npm run preview
-```
-
-## API 配置
-
-桌面应用会在每次启动时选择本机端口并把地址和临时访问凭证交给页面，
-不需要在 `.env.development` 中固定后端地址。无界面评测使用独立网关
-启动流程和同一次运行生成的临时凭证。
-
-## 可用脚本
-
-- `npm run dev` - 启动开发服务器
-- `npm run build` - 构建生产版本
-- `npm run preview` - 预览生产构建
-- `npm run lint` - 运行ESLint检查
-- `npm run type-check` - TypeScript类型检查
+本机连接由桌面启动网关和 Python 服务，远程连接使用已配置的服务。两种连接都由桌面把网关地址和本次会话的访问凭证交给页面。单独启动 Vite 或预览静态构建可检查前端资源，访问产品 API 需要桌面连接。连接过程见[运行时配置](src/runtime/config.ts)。
