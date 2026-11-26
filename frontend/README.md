@@ -12,7 +12,6 @@ Magi AI Agent Framework的前端应用，基于React + TypeScript + Vite构建�
 - **状态管理**: Zustand 4
 - **HTTP客户端**: Axios
 - **图表**: Recharts 2
-- **WebSocket**: Socket.IO Client
 
 ## 项目结构
 
