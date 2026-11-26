@@ -984,6 +984,12 @@ item limit, scoped runtime paths, and plugin settings. Return versioned
 changes for that connection and source type; only the host acknowledges
 cursor progress after durable ingestion.
 
+Changes to this boundary are checked by `scripts/run-backend-type-gate.sh`.
+It runs Ruff's bugbear and async checks on the source SDK, process proxy and
+host ingestion path, and strict mypy on the batch ingestor, projection, gateway
+and memory committer using their imported types. The paired Chrome worker
+check exercises English and Chinese projections from synthetic visits.
+
 
 ### Persistent Watch Collection
 

@@ -10,6 +10,23 @@ cd "$ROOT_DIR/backend/src"
 export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${PYTHONPATH:+:$PYTHONPATH}"
 export MYPYPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${MYPYPATH:+:$MYPYPATH}"
 
+SOURCE_INGESTION_FILES=(
+  magi/awareness/source_ingestion.py
+  magi/awareness/source_projection.py
+  magi/awareness/ingestion_gateway.py
+  magi/memory/source_ingestion.py
+)
+
+"$PYTHON_BIN" -m ruff check --config ../pyproject.toml --extend-select B,ASYNC \
+  "${SOURCE_INGESTION_FILES[@]}" magi/plugins/process_proxies.py \
+  "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
+
+# Load the real plugin and memory types across this boundary, while reporting
+# errors only in the ingestion modules that this stricter gate owns.
+"$PYTHON_BIN" -m mypy --config-file ../pyproject.toml --strict \
+  --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/source_ingestion" \
+  --explicit-package-bases --follow-imports=silent "${SOURCE_INGESTION_FILES[@]}"
+
 TYPE_GATE_DIRS=(
   magi/agent/execution/function_calling
   magi/chat/task_agent/postprocess

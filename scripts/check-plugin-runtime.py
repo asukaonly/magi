@@ -99,6 +99,7 @@ from magi.plugins.dependency_installation import (
     PluginDependencyWorkflowBudget,
 )
 from magi.plugins.history_importers import HistoryImporterRegistry
+from magi.plugins.i18n import language_context
 from magi.plugins.operations import PluginOperationRegistry
 from magi.plugins.process_runtime import ProcessLimits, ProcessPluginProxy
 from magi.plugins.providers import PluginProviderRegistry
@@ -111,6 +112,7 @@ from magi.skills.loader import SkillLoader
 from magi.tools.registry import ToolRegistry
 from magi_plugin_sdk import PluginManifest
 from magi_plugin_sdk.context import PluginContext
+from magi_plugin_sdk.i18n import PluginI18n
 from magi_plugin_sdk.runtime import (
     PluginConnection,
     SDK_VERSION,
@@ -245,6 +247,7 @@ async def check_chrome_history_promotion(sources: SourceRegistry, connection_id:
     _, _, source, _ = resolved
     gateway = SourceIngestionGateway(event_bus=None, memory_committer=None)
     counter = L2PromotionCounter(str(root / "chrome-promotion.db"))
+    translations = PluginI18n(source.plugin_id, source.plugin_dir)
     for visit, domain, expected in [
         (1, "a.example", False), (1, "a.example", False), (2, "b.example", False),
         (3, "a.example", False), (4, "a.example", True),
@@ -254,8 +257,14 @@ async def check_chrome_history_promotion(sources: SourceRegistry, connection_id:
             "visit_id": visit, "url": url, "canonical_url": url, "domain": domain,
             "title": "Test visit", "visit_time": 1_710_000_000 + visit,
         })
-        payload = await gateway._build_source_event_payload(
-            source=source, output=output, metadata=None, allowed_edge_whitelist=None,
+        language = "en" if visit % 2 else "zh-CN"
+        with language_context(language):
+            payload = await gateway._build_source_event_payload(
+                source=source, output=output, metadata=None, allowed_edge_whitelist=None,
+            )
+        action = translations.t(output.activity.action.i18n_key, language=language)
+        assert action and action in payload.projection_dict["title"], (
+            language, action, payload.projection_dict["title"],
         )
         event = build_source_memory_event(payload, event_id=f"visit-{visit}")
         assert event.metadata_json["promotion_key"] == domain

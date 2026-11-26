@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING
 
 from ..events.domain_payloads import SourceEventEmitted
 from ..events.events import Event, EventTypes
 from ..events.payload_helpers import expect_payload
 from .clear_generation import current_memory_clear_state
 from .source_event_projection import build_source_memory_event
+
+if TYPE_CHECKING:
+    from .unified_store import UnifiedMemoryStore
 
 
 class SourceCommitOutcome(str, Enum):
@@ -54,7 +57,7 @@ class SourceEventCommitter:
         }
     )
 
-    def __init__(self, *, unified_memory: Any) -> None:
+    def __init__(self, *, unified_memory: UnifiedMemoryStore) -> None:
         self._unified_memory = unified_memory
 
     async def capture_ingestion_boundary(self) -> SourceIngestionBoundary:

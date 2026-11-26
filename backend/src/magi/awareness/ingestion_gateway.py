@@ -11,9 +11,10 @@ from typing import Any, Protocol
 from ulid import ULID
 
 from ..core.logger import get_logger
+from ..events.backend import MessageBusBackend
 from ..events.events import Event, EventTypes
 from ..events.domain_payloads import SourceEventEmitted, TaskContext
-from ..memory.privacy_filter import evaluate_source_privacy
+from ..memory.privacy_filter import PrivacyDecision, evaluate_source_privacy
 from ..memory.source_ingestion import (
     SourceCommitOutcome,
     SourceCommitReceipt,
@@ -56,7 +57,7 @@ class SourceIngestionResult:
 class SourceIngestionGateway:
     """Commit source events to memory before publishing derived projections."""
 
-    def __init__(self, *, event_bus, memory_committer: SourceMemoryCommitter) -> None:
+    def __init__(self, *, event_bus: MessageBusBackend, memory_committer: SourceMemoryCommitter) -> None:
         self._event_bus = event_bus
         self._memory_committer = memory_committer
 
@@ -224,7 +225,7 @@ class SourceIngestionGateway:
         )
 
     @staticmethod
-    def _evaluate_payload_privacy(payload: SourceEventEmitted):
+    def _evaluate_payload_privacy(payload: SourceEventEmitted) -> PrivacyDecision:
         output_dict = dict(payload.output_dict or {})
         domain_payload = dict(output_dict.get("domain_payload") or {})
         projection = dict(payload.projection_dict or {})
