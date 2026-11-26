@@ -20,7 +20,7 @@ from magi_plugin_sdk.storage_models.chat_artifacts import WorkspaceSessionArtifa
 from logging import getLogger as get_logger
 from magi_plugin_sdk.storage_models.chat_sessions import ChatSessionRecord, create_chat_session_record
 from magi_plugin_sdk.storage_chat.relational_read.asset_ownership import assert_unambiguous_session_asset_scope, unshared_asset_references
-from magi_plugin_sdk.storage_chat.relational_read.deletion_phases import DELETION_TURN_IDS_TABLE, delete_code_delegation_artifact_records, delete_all_model_context, delete_session_model_context, delete_scoped_asset_references, delete_scoped_code_delegation_references, delete_scoped_message_tombstones, redact_scoped_messages, replace_deletion_scope
+from magi_plugin_sdk.storage_chat.relational_read.deletion_phases import DELETION_TURN_IDS_TABLE, REDACT_MESSAGES_SQL, TOMBSTONE_SESSIONS_SQL, delete_code_delegation_artifact_records, delete_all_model_context, delete_session_model_context, delete_scoped_asset_references, delete_scoped_code_delegation_references, delete_scoped_message_tombstones, redact_scoped_messages, replace_deletion_scope
 from magi_plugin_sdk.storage_chat.relational_read.code_delegation_ownership import unshared_code_delegation_references
 from magi_plugin_sdk.storage_models.chat_reads import ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
 from magi_plugin_sdk.storage_chat.relational_read.schema import CHAT_ASSISTANT_MEMORY_OUTBOX_TABLE, CHAT_ATTACHMENTS_TABLE, CHAT_CODE_DELEGATION_ARTIFACTS_TABLE, CHAT_CLEARED_SESSION_SCOPES_TABLE, CHAT_CLEARED_MESSAGE_SCOPES_TABLE, CHAT_CONTEXT_SUMMARIES_TABLE, CHAT_CONTEXT_USAGE_SNAPSHOTS_TABLE, CHAT_GLOBAL_CLEAR_INTENT_TABLE, CHAT_MESSAGE_ASSET_REFS_TABLE, CHAT_MESSAGE_CODE_DELEGATION_REFS_TABLE, CHAT_MESSAGES_TABLE, CHAT_MODEL_CONTEXT_BOUNDARIES_TABLE, CHAT_MODEL_CONTEXT_EPOCHS_TABLE, CHAT_MODEL_CONTEXT_EVENTS_TABLE, CHAT_MODEL_CONTEXT_HEADS_TABLE, CHAT_MODEL_CONTEXT_REVISIONS_TABLE, CHAT_MODEL_CONTEXT_RUN_HEADS_TABLE, CHAT_MODEL_CONTEXT_SURFACE_NODES_TABLE, CHAT_RUN_CONSUMED_EVENTS_TABLE, CHAT_SESSION_CREATION_REQUESTS_TABLE, CHAT_SESSIONS_TABLE, CHAT_TURNS_TABLE, CHAT_USER_TURN_DELIVERY_TABLE, CHAT_WORKSPACE_SESSION_CLEANUP_TABLE
@@ -966,50 +966,8 @@ class ChatSessionOperationsMixin:
                 (normalized_session_id,),
             )
             conn.execute(
-                statement("""
-                UPDATE {part0}
-                SET title = '',
-                    summary = '',
-                    last_message_at_ms = NULL,
-                    last_user_message_at_ms = NULL,
-                    last_message_preview = '',
-                    last_user_message_preview = '',
-                    message_count = 0,
-                    workspace_path = NULL,
-                    archived_at_ms = NULL,
-                    deleted_at_ms = COALESCE(
-                        deleted_at_ms,
-                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
-                    ),
-                    updated_at_ms = CAST(strftime('%s', 'now') AS INTEGER) * 1000,
-                    history_version = history_version + ?
-                WHERE user_id = ?
-                  AND session_id = ?
-                """, mysql="""
-                UPDATE {part0}
-                SET title = '',
-                    summary = '',
-                    last_message_at_ms = NULL,
-                    last_user_message_at_ms = NULL,
-                    last_message_preview = '',
-                    last_user_message_preview = '',
-                    message_count = 0,
-                    workspace_path = NULL,
-                    archived_at_ms = NULL,
-                    deleted_at_ms = COALESCE(
-                        deleted_at_ms,
-                        CAST(UNIX_TIMESTAMP() AS SIGNED) * 1000
-                    ),
-                    updated_at_ms = CAST(UNIX_TIMESTAMP() AS SIGNED) * 1000,
-                    history_version = history_version + ?
-                WHERE user_id = ?
-                  AND session_id = ?
-                """, part0=CHAT_SESSIONS_TABLE),
-                (
-                    1 if existing["deleted_at_ms"] is None else 0,
-                    normalized_user_id,
-                    normalized_session_id,
-                ),
+                TOMBSTONE_SESSIONS_SQL + " WHERE user_id = ? AND session_id = ?",
+                (normalized_user_id, normalized_session_id),
             )
             conn.commit()
         except BaseException:
@@ -1212,19 +1170,7 @@ class ChatSessionOperationsMixin:
             # Redact every public row first, but retain message rows and private
             # asset references so a failed filesystem cleanup has an exact,
             # idempotent retry path.
-            conn.execute(
-                statement("""
-                UPDATE {part0}
-                SET content_text = '',
-                    payload_json = '{{}}',
-                    is_visible = 0,
-                    replaces_message_id = NULL,
-                    replaced_by_message_id = NULL,
-                    persona_id = NULL,
-                    reply_to_message_id = NULL,
-                    label_json = NULL
-                """, part0=CHAT_MESSAGES_TABLE)
-            )
+            conn.execute(REDACT_MESSAGES_SQL)
             conn.execute(statement("""DELETE FROM {part0}""", part0=CHAT_ATTACHMENTS_TABLE))
             conn.execute(statement("""DELETE FROM {part0}""", part0=CHAT_ASSISTANT_MEMORY_OUTBOX_TABLE))
             conn.execute(statement("""DELETE FROM {part0}""", part0=CHAT_USER_TURN_DELIVERY_TABLE))
@@ -1232,47 +1178,7 @@ class ChatSessionOperationsMixin:
             conn.execute(statement("""DELETE FROM {part0}""", part0=CHAT_CONTEXT_USAGE_SNAPSHOTS_TABLE))
             conn.execute(statement("""DELETE FROM {part0}""", part0=CHAT_RUN_CONSUMED_EVENTS_TABLE))
             delete_all_model_context(conn)
-            conn.execute(
-                statement("""
-                UPDATE {part0}
-                SET title = '',
-                    summary = '',
-                    last_message_at_ms = NULL,
-                    last_user_message_at_ms = NULL,
-                    last_message_preview = '',
-                    last_user_message_preview = '',
-                    message_count = 0,
-                    workspace_path = NULL,
-                    archived_at_ms = NULL,
-                    deleted_at_ms = COALESCE(
-                        deleted_at_ms,
-                        CAST(strftime('%s', 'now') AS INTEGER) * 1000
-                    ),
-                    updated_at_ms = CAST(strftime('%s', 'now') AS INTEGER) * 1000,
-                    history_version = history_version + CASE
-                        WHEN deleted_at_ms IS NULL THEN 1 ELSE 0
-                    END
-                """, mysql="""
-                UPDATE {part0}
-                SET title = '',
-                    summary = '',
-                    last_message_at_ms = NULL,
-                    last_user_message_at_ms = NULL,
-                    last_message_preview = '',
-                    last_user_message_preview = '',
-                    message_count = 0,
-                    workspace_path = NULL,
-                    archived_at_ms = NULL,
-                    deleted_at_ms = COALESCE(
-                        deleted_at_ms,
-                        CAST(UNIX_TIMESTAMP() AS SIGNED) * 1000
-                    ),
-                    updated_at_ms = CAST(UNIX_TIMESTAMP() AS SIGNED) * 1000,
-                    history_version = history_version + CASE
-                        WHEN deleted_at_ms IS NULL THEN 1 ELSE 0
-                    END
-                """, part0=CHAT_SESSIONS_TABLE)
-            )
+            conn.execute(TOMBSTONE_SESSIONS_SQL)
             conn.commit()
         except BaseException:
             conn.rollback()

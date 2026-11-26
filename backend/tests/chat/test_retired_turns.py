@@ -1,4 +1,4 @@
-"""Deleted identities cannot be re-admitted through another device or writer."""
+"""Destructive chat operations retire scoped history and its identities."""
 
 from dataclasses import replace
 
@@ -71,3 +71,67 @@ async def test_sqlite_snapshot_preserves_new_turn(chat_owners):
 
 async def test_mysql_snapshot_preserves_new_turn(mysql_chat, mysql_chat_reader):
     await assert_snapshot_preserves_new_turn(mysql_chat[0], mysql_chat_reader)
+
+
+async def assert_session_cleanup_revisions(store, reader):
+    owners = {"selected": "alice", "sibling": "alice", "other": "bob"}
+    for session_id, user_id in owners.items():
+        await store.create_user_turn(
+            session_id=session_id,
+            user_id=user_id,
+            turn_id=f"turn-{session_id}",
+            message_text=f"Note from {session_id}",
+            message_payload={"description": f"Details from {session_id}"},
+            persona_id="persona",
+            created_at_ms=100,
+        )
+
+    def history_versions():
+        rows = reader.repository._get_conn().execute(
+            "SELECT session_id, history_version FROM chat_sessions"
+        ).fetchall()
+        return {row["session_id"]: row["history_version"] for row in rows}
+
+    def message_state(session_id):
+        row = reader.repository._get_conn().execute(
+            "SELECT content_text, payload_json, persona_id, is_visible "
+            "FROM chat_messages WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        return row["content_text"], row["payload_json"], row["persona_id"], row["is_visible"]
+
+    repo = reader.repository
+    before = history_versions()
+    messages = {session_id: message_state(session_id) for session_id in owners}
+    redacted = ("", "{}", None, 0)
+    for session_id, (content, payload, persona, visible) in messages.items():
+        assert content == f"Note from {session_id}"
+        assert f"Details from {session_id}" in payload
+        assert (persona, visible) == ("persona", 1)
+    assert repo.prepare_session_cleanup("alice", "selected") is not None
+    selected_only = {**before, "selected": before["selected"] + 1}
+    assert history_versions() == selected_only
+    assert reader.get_session_summary("alice", "selected") is None
+    assert reader.get_session_summary("alice", "sibling") is not None
+    assert reader.get_session_summary("bob", "other") is not None
+    assert message_state("selected") == redacted
+    assert message_state("sibling") == messages["sibling"]
+    assert message_state("other") == messages["other"]
+
+    assert repo.prepare_session_cleanup("alice", "selected") is not None
+    assert history_versions() == selected_only
+    assert repo.prepare_global_cleanup().removed_count == 2
+    fully_cleared = {session_id: version + 1 for session_id, version in before.items()}
+    assert history_versions() == fully_cleared
+    assert all(message_state(session_id) == redacted for session_id in owners)
+
+    assert repo.prepare_global_cleanup().removed_count == 2
+    assert history_versions() == fully_cleared
+
+
+async def test_sqlite_session_cleanup_revisions(chat_owners):
+    await assert_session_cleanup_revisions(*chat_owners)
+
+
+async def test_mysql_session_cleanup_revisions(mysql_chat, mysql_chat_reader):
+    await assert_session_cleanup_revisions(mysql_chat[0], mysql_chat_reader)

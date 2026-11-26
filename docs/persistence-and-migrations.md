@@ -785,6 +785,11 @@ deletion. A crash or cleanup failure therefore never leaves public transcript
 content pointing at an already removed file, and retry retains exact cleanup
 identities without retaining user-facing content.
 
+Session deletion and full chat clear use the same message and session redaction
+fields in the SDK's [deletion phases](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/deletion_phases.py).
+The first clear advances each affected session's history version once. Retrying
+a pending clear preserves that version.
+
 The same operation holds a matching background-task admission scope from before
 the memory delete snapshot until chat-surface cleanup returns. Enqueue and retry
 check that scope under the manager's admission lock, so newly submitted work
