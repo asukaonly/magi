@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
-import re
 import shutil
 import sqlite3
 import stat
@@ -18,7 +17,6 @@ import uuid
 import zipfile
 
 from pydantic import ValidationError
-import sqlite_vec
 
 from ...db.runner import (
     MigrationExecutionError,
@@ -53,7 +51,9 @@ from .models import (
     RestoreCandidateMetadata,
     utc_now_iso,
 )
+from .sqlite_schema import normalize_schema_sql, schema_inventory, validate_dynamic_vector_schema
 from .storage import (
+    _load_sqlite_vec,
     clear_portability_operational_state,
     count_snapshot_records,
     database_revision,
@@ -61,7 +61,7 @@ from .storage import (
     sha256_file,
     snapshot_file_record_count,
 )
-from .vector_snapshot import VAULT_VECTOR_SPECS, clear_snapshot_embedding_state
+from .vector_snapshot import clear_snapshot_embedding_state
 
 MAX_BACKUP_CONTAINER_BYTES = MAX_BACKUP_UNCOMPRESSED_BYTES
 MAX_MANIFEST_BYTES = MAX_BACKUP_MANIFEST_BYTES
@@ -131,24 +131,6 @@ _ARCHIVE_SCHEMA_SQL = {
         """,
     ),
 }
-_VECTOR_REGISTRY_COLUMNS = (
-    "vec_rowid",
-    "entity_column",
-    "embedding_model",
-    "embedding_dim",
-    "vec_table",
-    "metadata",
-    "created_at",
-    "updated_at",
-)
-_VECTOR_SHADOW_SUFFIXES = ("_chunks", "_info", "_rowids", "_vector_chunks00")
-_VECTOR_SHADOW_COLUMNS = {
-    "_chunks": ("chunk_id", "size", "validity", "rowids"),
-    "_info": ("key", "value"),
-    "_rowids": ("rowid", "id", "chunk_id", "chunk_offset"),
-    "_vector_chunks00": ("rowid", "vectors"),
-}
-_MAX_VECTOR_DIMENSION = 65_536
 
 
 def backup_requires_password(source_path: Path) -> bool:
@@ -1231,9 +1213,9 @@ def _validate_schema_against_revision(
     try:
         run_upgrade_database(target_name, reference_path, revision=revision)
         with _open_sqlite(reference_path) as reference, _open_sqlite(database_path) as candidate:
-            allowed_dynamic = _validate_dynamic_vector_schema(candidate, target_name=target_name)
-            expected = _schema_inventory(reference)
-            actual = _schema_inventory(candidate)
+            allowed_dynamic = validate_dynamic_vector_schema(candidate, target_name=target_name)
+            expected = schema_inventory(reference)
+            actual = schema_inventory(candidate)
             unexpected = set(actual) - set(expected) - allowed_dynamic
             missing = set(expected) - set(actual)
             if unexpected or missing:
@@ -1264,153 +1246,6 @@ def _validate_schema_against_revision(
             Path(f"{reference_path}{suffix}").unlink(missing_ok=True)
 
 
-def _schema_inventory(connection: sqlite3.Connection) -> dict[tuple[str, str], tuple[str, str]]:
-    inventory: dict[tuple[str, str], tuple[str, str]] = {}
-    rows = connection.execute(
-        """
-        SELECT type, name, tbl_name, sql
-        FROM sqlite_master
-        WHERE name NOT LIKE 'sqlite_autoindex_%'
-          AND name NOT IN ('sqlite_sequence', 'sqlite_stat1', 'sqlite_stat4')
-        ORDER BY type, name
-        """
-    ).fetchall()
-    for row in rows:
-        object_type = str(row[0])
-        name = str(row[1])
-        table_name = str(row[2])
-        sql = _normalize_schema_sql(str(row[3] or ""))
-        inventory[(object_type, name)] = (table_name, sql)
-    return inventory
-
-
-def _normalize_schema_sql(value: str) -> str:
-    return re.sub(r"\s+", " ", value.strip()).casefold()
-
-
-def _validate_dynamic_vector_schema(
-    connection: sqlite3.Connection,
-    *,
-    target_name: str,
-) -> set[tuple[str, str]]:
-    allowed: set[tuple[str, str]] = set()
-    objects = {
-        (str(row[0]), str(row[1])): (str(row[2]), str(row[3] or ""))
-        for row in connection.execute(
-            "SELECT type, name, tbl_name, sql FROM sqlite_master"
-        ).fetchall()
-    }
-    for registry, entity_column, vec_prefix, partitioned in VAULT_VECTOR_SPECS.get(target_name, ()):
-        registry_key = ("table", registry)
-        index_name = f"idx_{registry}_model"
-        root_pattern = re.compile(rf"{re.escape(vec_prefix)}_[0-9a-f]{{12}}")
-        root_names = {
-            name
-            for (object_type, name), (_table, sql) in objects.items()
-            if object_type == "table"
-            and root_pattern.fullmatch(name)
-            and _normalize_schema_sql(sql).startswith("create virtual table")
-        }
-        prefixed_names = {
-            name for (_object_type, name) in objects if name.startswith(f"{vec_prefix}_")
-        }
-        expected_prefixed = set(root_names)
-        for root_name in root_names:
-            expected_prefixed.update(f"{root_name}{suffix}" for suffix in _VECTOR_SHADOW_SUFFIXES)
-        if prefixed_names != expected_prefixed:
-            raise MemoryPortabilityError(
-                "database_schema_invalid",
-                "A memory vector index contains an unsupported schema.",
-            )
-        if registry_key not in objects:
-            if root_names:
-                raise MemoryPortabilityError(
-                    "database_schema_invalid",
-                    "A memory vector index is missing its registry.",
-                )
-            continue
-
-        columns = tuple(
-            str(row[1]) for row in connection.execute(f'PRAGMA table_info("{registry}")')
-        )
-        expected_columns = tuple(
-            entity_column if column == "entity_column" else column
-            for column in _VECTOR_REGISTRY_COLUMNS
-        )
-        if columns != expected_columns:
-            raise MemoryPortabilityError(
-                "database_schema_invalid",
-                "A memory vector registry contains an unsupported schema.",
-            )
-        if ("index", index_name) not in objects:
-            raise MemoryPortabilityError(
-                "database_schema_invalid",
-                "A memory vector registry is missing its model index.",
-            )
-        index_columns = tuple(
-            str(row[2]) for row in connection.execute(f'PRAGMA index_info("{index_name}")')
-        )
-        if index_columns != ("embedding_model",):
-            raise MemoryPortabilityError(
-                "database_schema_invalid",
-                "A memory vector registry contains an unsupported index.",
-            )
-        registry_rows = connection.execute(
-            f'SELECT embedding_dim, vec_table FROM "{registry}"'
-        ).fetchall()
-        registered_tables = {str(row[1]) for row in registry_rows}
-        if not registered_tables.issubset(root_names):
-            raise MemoryPortabilityError(
-                "database_schema_invalid",
-                "A memory vector registry references an invalid vector table.",
-            )
-        for root_name in root_names:
-            sql = _normalize_schema_sql(objects[("table", root_name)][1])
-            match = re.fullmatch(
-                rf'create virtual table "?{re.escape(root_name)}"? using vec0\('
-                rf"embedding float\[(?P<dimension>[0-9]{{1,5}})\]"
-                rf"(?P<partition>, user_id text partition key)?\)",
-                sql,
-            )
-            if match is None:
-                raise MemoryPortabilityError(
-                    "database_schema_invalid",
-                    "A memory vector table contains an unsupported schema.",
-                )
-            dimension = int(match.group("dimension"))
-            if dimension < 1 or dimension > _MAX_VECTOR_DIMENSION:
-                raise MemoryPortabilityError(
-                    "database_schema_invalid",
-                    "A memory vector table contains an unsupported dimension.",
-                )
-            has_partition = match.group("partition") is not None
-            if has_partition is not partitioned:
-                raise MemoryPortabilityError(
-                    "database_schema_invalid",
-                    "A memory vector table contains an unsupported partition schema.",
-                )
-            if any(str(row[1]) == root_name and int(row[0]) != dimension for row in registry_rows):
-                raise MemoryPortabilityError(
-                    "database_schema_invalid",
-                    "A memory vector registry dimension does not match its table.",
-                )
-            for suffix, expected_shadow_columns in _VECTOR_SHADOW_COLUMNS.items():
-                shadow_name = f"{root_name}{suffix}"
-                shadow_columns = tuple(
-                    str(row[1]) for row in connection.execute(f'PRAGMA table_info("{shadow_name}")')
-                )
-                if shadow_columns != expected_shadow_columns:
-                    raise MemoryPortabilityError(
-                        "database_schema_invalid",
-                        "A memory vector table contains an unsupported shadow schema.",
-                    )
-        allowed.add(registry_key)
-        allowed.add(("index", index_name))
-        for name in expected_prefixed:
-            allowed.add(("table", name))
-    return allowed
-
-
 def _validate_database_integrity(path: Path) -> None:
     try:
         with _open_sqlite(path) as connection:
@@ -1434,11 +1269,7 @@ def _validate_database_integrity(path: Path) -> None:
 def _open_sqlite(path: Path) -> Iterator[sqlite3.Connection]:
     absolute = Path(path).resolve(strict=True)
     with closing(sqlite3.connect(absolute)) as connection:
-        try:
-            connection.enable_load_extension(True)
-            connection.load_extension(sqlite_vec.loadable_path())
-        finally:
-            connection.enable_load_extension(False)
+        _load_sqlite_vec(connection)
         with connection:
             yield connection
 
@@ -1532,7 +1363,7 @@ def _invalidate_embedding_indexes(database_paths: dict[str, Path]) -> None:
         for target_name in ("l1", "memory_shared"):
             with _open_sqlite(database_paths[target_name]) as connection:
                 connection.execute("PRAGMA secure_delete = ON")
-                _validate_dynamic_vector_schema(connection, target_name=target_name)
+                validate_dynamic_vector_schema(connection, target_name=target_name)
                 if target_name == "memory_shared":
                     clear_portability_operational_state(connection)
                 clear_snapshot_embedding_state(connection, target_name=target_name)
@@ -1710,7 +1541,7 @@ def _archive_schema_signature(
             str(row[0]),
             str(row[1]),
             str(row[2]),
-            _normalize_schema_sql(str(row[3] or "")),
+            normalize_schema_sql(str(row[3] or "")),
         )
         for row in connection.execute(
             """

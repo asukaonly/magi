@@ -17,6 +17,8 @@ from magi.db.runner import (
     migration_head,
     run_upgrade_database,
 )
+from magi.memory.embedding.embedding_service import EmbeddingResult
+from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
 from magi.memory.portability import preflight as preflight_module
 from magi.memory.portability.backup import build_memory_backup
 from magi.memory.portability.errors import MemoryPortabilityError
@@ -1061,6 +1063,20 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
             connection.execute(
                 "UPDATE knowledge_graph SET embedding_status = 'pending' WHERE triple_id = 'retired-edge'"
             )
+        l1_snapshot = next(file for file in snapshot.files if file.archive_path == "databases/l1_events.db")
+        indexes = SqliteVectorIndexFactory(
+            l1_db_path=str(l1_snapshot.source_path), memory_db_path=str(memory_snapshot.source_path),
+        )
+        try:
+            # A restore candidate can contain the original writer's full local indexes.
+            for layer in ("l1", "l2_entities"):
+                await indexes.create(layer).upsert(
+                    entity_id="source-chunk",
+                    embedding=EmbeddingResult(model_name="test-model", dimension=2, vector=[1.0, 0.0]),
+                    metadata={"partition_value": "owner"},
+                )
+        finally:
+            await indexes.close()
         backup_path, manifest = build_memory_backup(
             snapshot=snapshot,
             output_directory=output_dir,
@@ -1086,6 +1102,9 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
     memory_path = candidate_root / "payload" / "databases" / "memory.db"
 
     with sqlite3.connect(l1_path) as connection:
+        assert not connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name GLOB 'l1_event_vec_*'"
+        ).fetchall()
         assert connection.execute(
             """
             SELECT embedding_status, embedding_profile_id, embedding_chunk_count,

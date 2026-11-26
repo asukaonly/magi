@@ -320,7 +320,11 @@ it never creates a missing job. Completed maintenance records use format 2 under
 A configuration-only runtime is a valid post-restore state: missing model selection
 must not make a portable data restore fail. Its vector rebuild is explicitly deferred.
 Vault creation and restore inspection clear local vector caches in the private
-database copy. Active relationships become eligible for embedding again.
+database copy. When a candidate contains a model-specific SQLite index,
+preflight validates its name, dimensions and partition against the host layout.
+It creates that layout in memory with the installed sqlite-vec extension and
+compares the generated objects with the candidate before clearing the index.
+Active relationships become eligible for embedding again.
 Archived and superseded relationships keep their history with embeddings disabled.
 The destination's remote collection cleanup uses its own generation journal.
 On normal runtime startup, the latest committed restore with pending/running/deferred
