@@ -865,11 +865,12 @@ startup does not rebuild a missed L0 analysis backlog.
 
 ### Tier 1 — Alembic-managed runtime DBs
 
-These have schema that evolves under load. They each have an
-independent Alembic environment with its own version chain:
+Each database registered in [`MIGRATION_TARGETS`](../backend/src/magi/db/runner.py)
+has its own Alembic revision chain.
 
 | env name | file |
 |----------|------|
+| `personal_tasks` | `personal_tasks.db` |
 | `chat` | `chat.db` |
 | `l1` | `l1_events.db` |
 | `memory_shared` | `memory.db` (L0/L2/L3/L4) |
@@ -888,9 +889,15 @@ independent Alembic environment with its own version chain:
 | `identity` | `identity.db` |
 | `batch` | `batch.db` |
 
-Current heads that matter to the chat-clear, memory-projection, and delivery boundaries:
+With the backend development environment active, run
+`python -m magi.db history memory_shared` to see the revisions shipped in the
+checkout. The first revision is marked `(head)`. Substitute any environment
+from the table above, or omit the name to see every chain. To check which
+revision the local database has applied, run `python -m magi.db current memory_shared`.
 
-| environment | head | Boundary added at head |
+The following revisions introduced the chat-clear, memory-projection and delivery boundaries.
+
+| Environment | Revision | Boundary introduced |
 |-------------|------|------------------------|
 | `chat` | `v21_outbound_redaction` | per-target delivery intents and content-scrubbing receipt retention |
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
@@ -898,7 +905,7 @@ Current heads that matter to the chat-clear, memory-projection, and delivery bou
 | `channels` | `v3` | connection and thread scoped session bindings |
 | `runtime_trace` | `v12` | durable questions, atomic answer arbitration and frozen notification intents |
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |
-| `memory_shared` | `v53_gateway_read_indexes` | own native query indexes in the portable schema; earlier heads include portrait prompt contracts and entity identity governance |
+| `memory_shared` | `v53_gateway_read_indexes` | own native query indexes in the portable schema, following earlier revisions for portrait prompt contracts and entity identity governance |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
 
 `chat_task_execution_budgets` is owned by the accepted root turn. Its
@@ -1111,10 +1118,8 @@ python -m magi.db revision <target> -m "describe change"
 against every env in order. `revision` and `downgrade` always require
 an explicit env.
 
-Use the raw `alembic -c alembic.ini -n <env>` CLI only when you need
-to point Alembic at a non-runtime DB file via `-x dburl=sqlite:///...`.
-The `alembic.ini` at repo root only exposes `script_location` per
-section; the wrapped CLI is what knows about runtime paths.
+For an isolated upgrade, point `MAGI_HOME` at a temporary directory.
+The wrapped CLI resolves the selected database path inside that directory.
 
 ## Adding a schema change
 
@@ -1174,15 +1179,16 @@ The workflow for any change to a Tier-1 DB:
 4. **Verify locally**
 
    ```sh
-   # apply against a fresh DB
-   rm -f /tmp/magi-fresh-chat.db
-   alembic -c backend/alembic.ini -n chat \
-     -x dburl=sqlite:////tmp/magi-fresh-chat.db upgrade head
+   # Apply against a fresh database.
+   fresh_home=$(mktemp -d)
+   MAGI_HOME="$fresh_home" python -m magi.db upgrade chat
 
-   # apply against a copy of an existing DB
-   cp ~/.magi/data/chat/chat.db /tmp/chat-existing.db
-   alembic -c backend/alembic.ini -n chat \
-     -x dburl=sqlite:////tmp/chat-existing.db upgrade head
+   # Apply against a consistent snapshot of a pre-change test database.
+   upgrade_home=$(mktemp -d)
+   mkdir -p "$upgrade_home/data/chat"
+   sqlite3 -readonly /path/to/pre-change/chat.db ".backup '$upgrade_home/data/chat/chat.db'"
+   MAGI_HOME="$upgrade_home" python -m magi.db upgrade chat
+   MAGI_HOME="$upgrade_home" python -m magi.db current chat
 
    # run the affected test surfaces
    cd backend && pytest tests/chat -q
