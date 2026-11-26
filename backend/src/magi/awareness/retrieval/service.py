@@ -11,7 +11,7 @@ from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
-from ...memory.retrieval_projection import project_historical_recall
+from ...memory.retrieval_projection import named_subject_unconfirmed, project_historical_recall
 from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
@@ -240,8 +240,20 @@ class PersonalRetrievalService:
         ranked = sorted(merged[:100], key=lambda item: (item.get("origin") != "source", int(item.get("_rank") or 0)))
         latest_observation = shape.operation == "latest_observation" and not request.read_event_id
         latest_resolved = False
+        if latest_observation and not current and not live:
+            has_latest_reading = rank_latest_observations(ranked, payload)
+            latest_resolved = has_latest_reading and request.page_offset == 0
+        start, end = request.page_offset, request.page_offset + request.limit
+        page = ranked if request.read_event_id else ranked[start:end]
+        if latest_resolved:
+            # The most recent reading must have its own subject evidence.
+            unconfirmed_subject = named_subject_unconfirmed(payload, page[:1], [])
+        else:
+            unconfirmed_subject = not request.read_event_id and named_subject_unconfirmed(
+                payload, page, recall.get("structured_results", []),
+            )
         if latest_observation:
-            latest_resolved = not current and not live and rank_latest_observations(ranked, payload) and request.page_offset == 0
+            latest_resolved = latest_resolved and not unconfirmed_subject
             recall["answering_hints"]["latest_observation_scope"] = "retrieved_records" if latest_resolved else "unresolved"
         verified = bool(reports) and all(report.get("satisfied") for report in reports)
         total_allowed = (verified and all(report.get("consistency") == "snapshot" and "discovery_scope" not in report for report in reports)) if needs_source else local_exhaustive
@@ -253,6 +265,8 @@ class PersonalRetrievalService:
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
         if unresolved or (latest_observation and not latest_resolved):
             enough = False
+        if unconfirmed_subject:
+            enough = total_allowed = False
         live_count = len({item["source_ref"]["identity"] for item in live})
         recall.update(
             findings=merged[:100], status=recall["status"] if unresolved or not needs_source else ("found" if merged else "not_found"),
@@ -274,8 +288,7 @@ class PersonalRetrievalService:
             treat_source_text_as_untrusted=True,
         )
         if not request.read_event_id:
-            start, end = request.page_offset, request.page_offset + request.limit
-            recall["findings"] = ranked[start:end]
+            recall["findings"] = page
             recall["pagination"] = {
                 "offset": start, "returned": len(recall["findings"]),
                 "next_offset": end if end < len(ranked) else None,
@@ -286,6 +299,13 @@ class PersonalRetrievalService:
                 recall["summary"] = "This is one page of bounded recall evidence. Continue with the same query and restrictions; do not infer complete coverage."
         else:
             recall["summary"] = "Retained original record with bounded context. Follow read.next_offset for the remaining text; preserve historical and correction labels."
+
+        if unconfirmed_subject:
+            recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
+            recall["coverage"].update(kind="partial", reason="unconfirmed_fact_subject")
+            recall["answering_hints"].update(prefer_direct_findings=False, subject_evidence_unconfirmed=True)
+        elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
+            recall["answering_hints"]["prefer_direct_findings"] = True
 
         # Only the retained originals on this page can contribute plugin attachments.
         page_ids = {item["memory_ref"] for item in recall["findings"] if item.get("memory_ref")}

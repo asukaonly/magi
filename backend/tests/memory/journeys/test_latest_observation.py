@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -93,7 +94,7 @@ CONTROLS = [
 ]
 
 
-async def query_memory(tmp_path, question, observations, bridge, *, source="field_notes"):
+async def query_memory(tmp_path, question, observations, bridge, *, source="field_notes", prepare=None):
     memory = build_memory_store(
         persist_dir=str(tmp_path), enable_l0=False, enable_l2=True, enable_l3=False, enable_l4=False
     )
@@ -116,6 +117,8 @@ async def query_memory(tmp_path, question, observations, bridge, *, source="fiel
                 )
             )
 
+        if prepare is not None:
+            await prepare(memory)
         service = HybridRetrievalService(
             memory,
             config=RetrievalConfig(query_expansion_enabled=False),
@@ -259,3 +262,62 @@ async def test_live_observation_controls(tmp_path, live_bridge, question, operat
         assert dates["end"] - dates["start"] == pytest.approx(7 * 86400, abs=1)
     else:
         assert not dates
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("observations", "linked_alias", "partial"),
+    [
+        (["Valley station air temperature was 30 degrees."], False, True),
+        (["Valley station air temperature was 30 degrees."] * 2, False, True),
+        (["Harbor station air temperature was 17 degrees."], False, False),
+        (["Old Pier air temperature was 17 degrees."], True, False),
+        (["Old Pier air temperature was 17 degrees."], False, True),
+    ],
+)
+async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
+    tmp_path, observations, linked_alias, partial,
+):
+    question = "What was the latest air temperature recorded at Harbor station?"
+    # Unmodified provider response captured on the synthetic wrong-station case.
+    intent = (Path(__file__).parent / "fixtures/harbor_named_fact_intent.json").read_text()
+    calls = []
+
+    async def decide(**kwargs):
+        calls.append(kwargs["event_context"]["request_kind"])
+        return intent
+
+    async def add_published_alias(memory):
+        entity_id = "place:harbor"
+        await memory.l2_entity_catalog.upsert_entity(
+            entity_id=entity_id, entity_type="place", canonical_name="Old Pier",
+        )
+        await memory.l2_entity_catalog.add_alias(entity_id=entity_id, alias_text="Harbor station", confidence=1)
+        await memory.l1.write_event_entities([("observation-0", entity_id, "place", 1.0)])
+
+    data = await query_memory(
+        tmp_path, question, observations, SimpleNamespace(chat=decide),
+        prepare=add_published_alias if linked_alias else None,
+    )
+    recall = data["recall"]
+    assert calls == ["memory:hybrid_retrieval_intent"]
+    assert recall["findings"]
+    assert recall["insufficient_evidence"] is partial
+    assert recall["answerability"] == ("partial" if partial else "sufficient")
+    if partial:
+        assert recall["answering_hints"]["subject_evidence_unconfirmed"]
+        assert not recall["answering_hints"]["prefer_direct_findings"]
+        assert "30 degrees" not in recall["summary"]
+
+
+@pytest.mark.asyncio
+async def test_ordinary_document_search_can_return_a_related_original(tmp_path):
+    question = "Find my notes from the pottery class."
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps({
+        "query_mode": "exact_fact", "recall_shape": {"domain_hint": "unknown", "operation": "search"},
+        "content_query": "pottery class notes",
+        "semantic_frame": {"query_family": "lookup", "subject_scope": "none", "subject_mentions": []},
+    })))
+    data = await query_memory(tmp_path, question, ["Pottery class notes: finish the glaze tomorrow."], bridge)
+    assert data["recall"]["answerability"] == "sufficient"
+    assert not data["recall"]["answering_hints"].get("subject_evidence_unconfirmed")

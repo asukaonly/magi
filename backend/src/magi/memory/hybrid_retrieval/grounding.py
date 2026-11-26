@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Any, List, Literal, Optional
 
@@ -12,7 +14,34 @@ from ..l2.predicate_catalog import (
     get_spec,
 )
 from .l2_semantic_utils import predicates_for_semantic_frame
-from .models import AssertionQuery, L2Conditions, TemporalContext
+from .models import AssertionQuery, IntentDecision, L2Conditions, TemporalContext
+
+
+def named_fact_subject(decision: IntentDecision, mode: str) -> str | None:
+    """Return an explicitly named fact subject when the query asks about its properties."""
+    if mode not in {"exact_fact", "current_state"}:
+        return None
+    for plan in decision.plans:
+        if not isinstance(plan.conditions, L2Conditions):
+            continue
+        frame = plan.conditions.semantic_frame
+        if frame is None or frame.subject_scope != "explicit" or frame.subject_mode != "single":
+            continue
+        if frame.relation_shape != "single_fact" or len(frame.subject_mentions) != 1:
+            continue
+        return frame.subject_mentions[0].strip() or None
+    return None
+
+
+def mentions_fact_subject(text: str, subject: str) -> bool:
+    """Look for a literal name without matching an ASCII name inside a longer word."""
+    name = " ".join(unicodedata.normalize("NFKC", subject).casefold().split())
+    if not name or not any(c.isalnum() for c in name):
+        return False
+    body = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    left = r"(?<![a-z0-9_])" if name[0].isascii() and name[0].isalnum() else ""
+    right = r"(?![a-z0-9_])" if name[-1].isascii() and name[-1].isalnum() else ""
+    return re.search(left + re.escape(name) + right, body) is not None
 
 
 @dataclass

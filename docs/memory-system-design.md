@@ -2084,6 +2084,17 @@ occurrence time. The answer is scoped to the retrieved records. Tied latest
 times, undated comparisons, or unavailable grounding leave the order unresolved.
 This operation does not require a date window or establish present live state.
 
+On a single named subject's fact lookup, an L1 original can anchor the subject
+through its name in the original or an event link to the uniquely resolved
+catalog entity. The answer projection checks only the records released on the
+current page. A latest value also requires subject evidence on the newest
+returned reading itself. When the required subject evidence is missing, it
+returns the originals as context with partial answerability and an explicit
+uncertainty summary. An unregistered alias or a pending entity projection can
+leave the subject unresolved. Evidence that names the subject still needs to
+address the property the user asked about.
+Historical reads by event ID retain their own scope and correction labels.
+
 **Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
 
 **Semantic frame**: The `L2SemanticFrame` expresses structured query slots:

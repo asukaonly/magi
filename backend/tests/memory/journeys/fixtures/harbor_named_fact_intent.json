@@ -1,0 +1,24 @@
+{
+  "query_mode": "exact_fact",
+  "recall_shape": {"domain_hint": "weather", "operation": "search"},
+  "query_temporal": {"kind": "calendar", "mode": "during", "raw_expression": "exact span", "expression": {"kind": "absolute", "unit": "day", "year": null, "month": null, "day": null}},
+  "content_query": "latest air temperature recorded at Harbor station",
+  "expanded_queries": ["air temperature at Harbor station", "temperature at Harbor station"],
+  "relation_intent": "observed",
+  "hop2_target_type": null,
+  "evidence_focus": "observed",
+  "semantic_frame": {
+    "query_family": "lookup",
+    "subject_scope": "explicit",
+    "subject_mode": "single",
+    "relation_direction": "unknown",
+    "relation_shape": "single_fact",
+    "subject_mentions": ["Harbor station"],
+    "object_mentions": [],
+    "entity_mentions": [],
+    "assertion_query": {"predicates": ["REAL_TEMPERATURE"], "value_scope": "constrained"},
+    "answer_kind": "weather",
+    "constraints": []
+  },
+  "reasoning": "Retrieve the latest recorded air temperature at Harbor station"
+}

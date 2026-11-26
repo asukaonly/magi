@@ -73,6 +73,16 @@ def project_historical_recall(
         if not parts.findings and not parts.structured_results:
             summary = "这次记忆检索尚未完成，暂时无法确认是否存在相关记录。"
 
+    hints = _answering_hints(coverage)
+    if named_subject_unconfirmed(normalized_payload, parts.findings, parts.structured_results):
+        incomplete = True
+        summary = "检索到相关原始记录，但无法确认这些记录指向问题中提到的对象。"
+        coverage.update(kind="partial", can_claim_total=False, reason="unconfirmed_fact_subject")
+        hints.update(
+            prefer_direct_findings=False, can_claim_total=False,
+            must_not_claim_absence=True, subject_evidence_unconfirmed=True,
+        )
+
     return HistoricalRecallPayload(
         status=status,
         query_mode=_projected_query_mode(normalized_payload, normalized_request),
@@ -81,10 +91,23 @@ def project_historical_recall(
         entity_refs=parts.entity_refs,
         asset_refs=parts.asset_refs,
         insufficient_evidence=status == "not_found" or incomplete,
-        answering_hints=_answering_hints(coverage),
+        answering_hints=hints,
         provenance=_provenance(normalized_payload, parts.findings, parts.source_layers),
         coverage=coverage,
         structured_results=parts.structured_results,
+    )
+
+
+def named_subject_unconfirmed(
+    payload: RetrievalPayload, findings: list[dict[str, Any]], structured: list[dict[str, Any]],
+) -> bool:
+    """Check the released findings, after source, visibility and pagination restrictions."""
+    subject_events = payload.trace.get("named_fact_subject_event_ids")
+    if not isinstance(subject_events, list) or structured or not findings:
+        return False
+    return all(
+        finding.get("kind") == "event" and finding.get("memory_ref") not in subject_events
+        for finding in findings
     )
 
 

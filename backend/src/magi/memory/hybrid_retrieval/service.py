@@ -14,6 +14,7 @@ from ..context_scope import (
 )
 from .correction_evidence_governance import decide_l1_correction_evidence
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
+from .grounding import mentions_fact_subject, named_fact_subject
 from .evidence.session_bundles import EvidenceBundleMixin
 from .indexical_resolver import resolve as resolve_indexical
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
@@ -217,7 +218,7 @@ class HybridRetrievalService(
             {"start": decision.time_range.start, "end": decision.time_range.end, "as_of": decision.time_range.as_of}
             if decision.time_range else {}
         )
-        _, mode_plan = self._apply_intent_decision(
+        resolved_mode, mode_plan = self._apply_intent_decision(
             decision=decision,
             mode_context=mode_context,
             payload=payload,
@@ -240,6 +241,7 @@ class HybridRetrievalService(
             request=request,
             recall_shape=recall_shape,
             payload=result,
+            fact_subject=named_fact_subject(decision, resolved_mode),
         )
 
     async def _resolve_context_scope(self, request: RetrievalQuery) -> RetrievalQuery:
@@ -449,6 +451,7 @@ class HybridRetrievalService(
         request: RetrievalQuery,
         recall_shape: RecallShape,
         payload: RetrievalPayload,
+        fact_subject: str | None = None,
     ) -> RetrievalPayload:
         payload = await self._grounding_filter.apply(payload, request)
         payload = await self._apply_structured_recall(
@@ -457,8 +460,29 @@ class HybridRetrievalService(
             payload=payload,
         )
         payload = self._apply_llm_egress_privacy(request=request, payload=payload)
+        if fact_subject and payload.l1_events and mentions_fact_subject(request.query, fact_subject):
+            await self._record_fact_subject_evidence(payload, fact_subject)
         _log_retrieval_trace(payload)
         return payload
+
+    async def _record_fact_subject_evidence(self, payload: RetrievalPayload, subject: str) -> None:
+        """Record original IDs mentioning the subject literally or through a published entity link."""
+        events = {str(event["event_id"]): event for event in payload.l1_events if event.get("event_id")}
+        supported = {
+            event_id for event_id, event in events.items()
+            if mentions_fact_subject(str(event.get("content") or ""), subject)
+        }
+        plan = payload.trace.get("l2_query_trace", {}).get("grounding_plan", {})
+        entity_ids = plan.get("subject_entity_ids") or []
+        remaining = [event_id for event_id in events if event_id not in supported]
+        if remaining and plan.get("subject_scope") == "explicit" and len(entity_ids) == 1:
+            try:
+                links = await self._memory.l1.get_event_entity_ids(remaining)
+            except Exception:
+                logger.warning("Could not verify named subject links for original evidence", exc_info=True)
+            else:
+                supported.update(event_id for event_id in remaining if entity_ids[0] in links.get(event_id, ()))
+        payload.trace["named_fact_subject_event_ids"] = sorted(supported)
 
     @staticmethod
     def _apply_llm_egress_privacy(

@@ -326,3 +326,82 @@ async def test_source_range_preserves_memory_inclusive_endpoint(tmp_path):
     scope = source.query_source.call_args.args[0].scope
     assert scope.start == 100 and scope.end > 100
     assert recall["answerability"] == "sufficient" and len(recall["findings"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_only_subject_support_on_the_visible_page_can_answer_a_named_fact(tmp_path):
+    rows = [local_event("a", "Nora's coat was blue."), local_event("b", "Mina's coat was red.")]
+    payload = local_payload(rows, domain_hint="unknown")
+    payload.trace["named_fact_subject_event_ids"] = ["event-a"]
+    service, _, _ = setup_service(tmp_path, payload)
+    for offset in (0, 1):
+        recall = (await service.retrieve(RetrievalQuery(query="Nora's coat color?", limit=1, page_offset=offset)))["recall"]
+        is_nora = recall["findings"][0]["memory_ref"] == "event-a"
+        assert recall["insufficient_evidence"] is not is_nora
+        assert recall["answerability"] == ("sufficient" if is_nora else "partial")
+        if not is_nora:
+            assert not recall["answering_hints"]["prefer_direct_findings"]
+            assert "red" not in recall["summary"]
+
+
+@pytest.mark.asyncio
+async def test_subject_support_in_another_account_cannot_answer_a_scoped_fact(tmp_path):
+    payload = local_payload([
+        local_event("work", "Nora's coat was blue."),
+        local_event("personal", "Mina's coat was red."),
+    ])
+    payload.trace["named_fact_subject_event_ids"] = ["event-work"]
+    service, registry, connections = setup_service(tmp_path, payload)
+    for name in ("work", "personal"):
+        make_source(registry, connections, name=name)
+    result = await service.retrieve(
+        RetrievalQuery(query="Nora's coat color?"),
+        source_scope={"account": "personal"},
+        retrieval_policy="memory_only",
+    )
+    recall = result["recall"]
+    assert [finding["memory_ref"] for finding in recall["findings"]] == ["event-personal"]
+    assert recall["answerability"] == "partial"
+    assert recall["answering_hints"]["subject_evidence_unconfirmed"]
+    assert "red" not in recall["summary"]
+
+
+@pytest.mark.asyncio
+async def test_governed_fact_can_answer_alongside_a_context_only_original(tmp_path):
+    payload = local_payload([local_event("b", "Mina's coat was red.")], domain_hint="unknown")
+    payload.trace["named_fact_subject_event_ids"] = []
+    payload.l2_assertions = [{
+        "assertion_id": "nora-coat", "entity_id": "person:nora", "entity_type": "person",
+        "canonical_name": "Nora", "trait_family": "profile", "trait_name": "coat",
+        "trait_value": "blue", "natural_summary": "Nora's coat was blue.", "confidence_score": 1.0,
+    }]
+    service, _, _ = setup_service(tmp_path, payload)
+    service.resolve_names = AsyncMock(return_value={"person:nora": "Nora"})
+    recall = (await service.retrieve(RetrievalQuery(query="Nora's coat color?")))["recall"]
+    assert any(item["kind"] == "assertion" for item in recall["findings"])
+    assert recall["answerability"] == "sufficient"
+    assert not recall["answering_hints"].get("subject_evidence_unconfirmed")
+
+
+@pytest.mark.asyncio
+async def test_latest_reading_cannot_borrow_subject_support_from_an_older_page_item(tmp_path):
+    payload = local_payload([
+        {"event_id": "nora", "content": "Nora's count was 8.", "timestamp": 100},
+        {"event_id": "mina", "content": "Mina's count was 20.", "timestamp": 200},
+    ], domain_hint="unknown", operation="latest_observation")
+    payload.trace.update(
+        grounding_filter={"applied": True, "kept_relationships": 0},
+        named_fact_subject_event_ids=["nora"],
+    )
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="Nora's latest count?")))["recall"]
+    assert [f["memory_ref"] for f in recall["findings"]] == ["mina", "nora"]
+    assert recall["answerability"] == "partial" and recall["insufficient_evidence"]
+    assert recall["answering_hints"]["latest_observation_scope"] == "unresolved"
+    assert not recall["answering_hints"]["prefer_direct_findings"]
+    assert not recall["coverage"]["can_claim_total"]
+    assert "20" not in recall["summary"]
+
+    second_page = await service.retrieve(RetrievalQuery(query="Nora's latest count?", limit=1, page_offset=1))
+    assert [item["memory_ref"] for item in second_page["recall"]["findings"]] == ["nora"]
+    assert second_page["recall"]["answering_hints"]["latest_observation_scope"] == "unresolved"
