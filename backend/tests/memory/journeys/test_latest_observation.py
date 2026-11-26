@@ -1,13 +1,15 @@
-"""Exercise the chat memory tool with scripted intent and evidence judgments."""
+"""Compare scripted and opt-in live judgments through the same chat memory tool."""
 
 from __future__ import annotations
 
 import json
+import os
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import pytest_asyncio
 
 from _shared.memory_stores import build_memory_store
 from _shared.personal_retrieval import personal_port
@@ -21,43 +23,77 @@ from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.schema import ToolExecutionContext
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("question", "subject", "observations", "comparable"),
-    [
-        (
-            "What was the latest air temperature recorded at Harbor station?",
-            "station",
-            [
-                "Harbor station air temperature was 17 degrees.",
-                "The outside thermometer at Harbor station registered 21 degrees.",
-                "Harbor station water temperature was 9 degrees.",
-                "Valley station air temperature was 30 degrees.",
-            ],
-            [0, 1],
-        ),
-        (
-            "西桥站最近一次记录的空气温度是多少？",
-            "测站",
-            [
-                "西桥测站记录的空气温度为十七度。",
-                "西桥测站的室外温度计显示二十一度。",
-                "西桥测站的水温为九度。",
-                "山顶测站的空气温度为三十度。",
-            ],
-            [0, 1],
-        ),
-        (
-            "What was the latest air temperature recorded at Harbor station?",
-            "station",
-            ["Valley station air temperature was 30 degrees."],
-            [],
-        ),
-    ],
-)
-async def test_latest_visible_observation_through_memory_query(
-    tmp_path, question, subject, observations, comparable
-):
+OBSERVATIONS = [
+    (
+        "What was the latest air temperature recorded at Harbor station?",
+        "station",
+        "weather_station",
+        [
+            "Harbor station air temperature was 17 degrees.",
+            "The outside thermometer at Harbor station registered 21 degrees.",
+            "Harbor station water temperature was 9 degrees.",
+            "Valley station air temperature was 30 degrees.",
+        ],
+        [0, 1],
+    ),
+    (
+        "西桥站最近一次记录的空气温度是多少？",
+        "测站",
+        "weather_station",
+        [
+            "西桥测站记录的空气温度为十七度。",
+            "西桥测站的室外温度计显示二十一度。",
+            "西桥测站的水温为九度。",
+            "山顶测站的空气温度为三十度。",
+        ],
+        [0, 1],
+    ),
+    (
+        "What was the latest air temperature recorded at Harbor station?",
+        "station",
+        "weather_station",
+        ["Valley station air temperature was 30 degrees."],
+        [],
+    ),
+    (
+        "What was the last page count recorded for the Reed catalogue?",
+        "catalogue",
+        "field_notes",
+        ["The Reed catalogue has a recorded page count of 64 pages."],
+        [0],
+    ),
+    (
+        "What was the last recorded string length for the Lyra harp?",
+        "harp",
+        "field_notes",
+        ["The string tension of the Lyra harp was measured at 45 newtons."],
+        [],
+    ),
+    (
+        "桦树苗最后一次记录的高度是多少？",
+        "树苗",
+        "field_notes",
+        [
+            "桦树苗的高度记录为八十厘米。",
+            "桦树苗已经长到九十五厘米。",
+            "桦树苗的树干直径是两厘米。",
+            "枫树苗的高度是一百厘米。",
+        ],
+        [0, 1],
+    ),
+]
+
+CONTROLS = [
+    ("Find my receipt for the raincoat.", "search", False),
+    ("查找标题叫《最近一次》的那篇笔记。", "search", False),
+    ("Find my note about the canal; I do not need its most recent condition.", "search", False),
+    ("How many invoices did I file?", "count", False),
+    ("过去七天我一共记下了几笔咖啡开销？", "count", True),
+    ("Find my notes about the pottery class from the past seven days.", "search", True),
+]
+
+
+async def query_memory(tmp_path, question, observations, bridge, *, source="field_notes"):
     memory = build_memory_store(
         persist_dir=str(tmp_path), enable_l0=False, enable_l2=True, enable_l3=False, enable_l4=False
     )
@@ -70,7 +106,7 @@ async def test_latest_visible_observation_through_memory_query(
                 normalize_runtime_event(
                     Event(
                         type="SOURCE_EVENT",
-                        source="weather_station",
+                        source=source,
                         event_id=event_id,
                         timestamp=now - (4 - position) * 86400,
                         correlation_id=event_id,
@@ -80,34 +116,10 @@ async def test_latest_visible_observation_through_memory_query(
                 )
             )
 
-        seen = []
-
-        async def decide(**kwargs):
-            kind = kwargs["event_context"]["request_kind"]
-            seen.append(kind)
-            if kind == "memory:hybrid_retrieval_intent":
-                return json.dumps(
-                    {
-                        "query_mode": "exact_fact",
-                        "content_query": subject,
-                        "recall_shape": {
-                            "domain_hint": "unknown",
-                            "operation": "latest_observation",
-                        },
-                    }
-                )
-            assert kind == "memory:grounding_filter"
-            prompt = json.loads(kwargs["messages"][0]["content"])
-            assert prompt["query"] == question and prompt["operation"] == "latest_observation"
-            candidates = {row["content"]: row["idx"] for row in prompt["candidates"]}
-            assert set(candidates) == set(observations)
-            # The judge decides comparability and deliberately returns older readings first.
-            return json.dumps({"keep": [candidates[observations[index]] for index in comparable]})
-
         service = HybridRetrievalService(
             memory,
             config=RetrievalConfig(query_expansion_enabled=False),
-            llm_provider_bridge=SimpleNamespace(chat=decide),
+            llm_provider_bridge=bridge,
         )
         port = SimpleNamespace(
             build_query=build_query,
@@ -123,18 +135,127 @@ async def test_latest_visible_observation_through_memory_query(
         )
         result = await MemoryQueryTool().execute({"query": question, "limit": 2}, context)
         assert result.success, result.error
-        recall = result.data["recall"]
-        assert seen == ["memory:hybrid_retrieval_intent", "memory:grounding_filter"]
-        refs = [item["memory_ref"] for item in recall["findings"]]
-        if comparable:
-            assert refs == ["observation-1", "observation-0"]
-            assert recall["answering_hints"]["latest_observation_scope"] == "retrieved_records"
-            assert not recall["insufficient_evidence"]
-        else:
-            assert refs == []
-            assert recall["answering_hints"]["latest_observation_scope"] == "unresolved"
-            assert recall["insufficient_evidence"]
-        assert recall["answering_hints"]["must_not_claim_current_state"]
-        assert not recall["coverage"]["can_claim_total"]
+        return result.data
     finally:
         await memory.shutdown()
+
+
+def assert_latest_result(data, comparable):
+    recall = data["recall"]
+    refs = [finding["memory_ref"] for finding in recall["findings"]]
+    assert refs == [f"observation-{index}" for index in reversed(comparable)]
+    assert recall["answering_hints"]["latest_observation_scope"] == (
+        "retrieved_records" if comparable else "unresolved"
+    )
+    assert recall["insufficient_evidence"] is (not comparable)
+    assert recall["answering_hints"]["must_not_claim_current_state"]
+    assert not recall["coverage"]["can_claim_total"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "subject", "source", "observations", "comparable"), OBSERVATIONS
+)
+async def test_latest_visible_observation_through_memory_query(
+    tmp_path, question, subject, source, observations, comparable
+):
+    calls = []
+
+    async def decide(**kwargs):
+        kind = kwargs["event_context"]["request_kind"]
+        calls.append(kind)
+        if kind == "memory:hybrid_retrieval_intent":
+            return json.dumps(
+                {
+                    "query_mode": "exact_fact",
+                    "content_query": subject,
+                    "recall_shape": {"domain_hint": "unknown", "operation": "latest_observation"},
+                }
+            )
+        prompt = json.loads(kwargs["messages"][0]["content"])
+        assert prompt["query"] == question and prompt["operation"] == "latest_observation"
+        candidates = {row["content"]: row["idx"] for row in prompt["candidates"]}
+        assert set(candidates) == set(observations)
+        return json.dumps({"keep": [candidates[observations[index]] for index in comparable]})
+
+    data = await query_memory(
+        tmp_path,
+        question,
+        observations,
+        SimpleNamespace(chat=decide),
+        source=source,
+    )
+    assert calls == ["memory:hybrid_retrieval_intent", "memory:grounding_filter"]
+    assert_latest_result(data, comparable)
+
+
+@pytest_asyncio.fixture
+async def live_bridge():
+    if os.environ.get("MAGI_LIVE_OBSERVATION_EVAL") != "1":
+        pytest.skip("Explicit live observation evaluation required")
+    from magi.llm.openai import OpenAIAdapter
+    from magi.llm.provider_bridge import LLMProviderBridge
+
+    base_url = os.environ.get("MAGI_EVAL_BASE_URL")
+    model = os.environ.get("MAGI_EVAL_MODEL")
+    assert base_url and model, "Set MAGI_EVAL_BASE_URL and MAGI_EVAL_MODEL for the live evaluation"
+    adapter = OpenAIAdapter(
+        api_key=os.environ.get("MAGI_EVAL_API_KEY", ""), model=model, base_url=base_url
+    )
+    try:
+        yield LLMProviderBridge(adapter)
+    finally:
+        await adapter._client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "subject", "source", "observations", "comparable"), OBSERVATIONS
+)
+async def test_live_latest_observation(
+    tmp_path, live_bridge, question, subject, source, observations, comparable
+):
+    data = await query_memory(
+        tmp_path,
+        question,
+        observations,
+        live_bridge,
+        source=source,
+    )
+    trace = data["debug"]["retrieval_trace"]
+    recall = data["recall"]
+    print(
+        "LATEST_OBSERVATION",
+        json.dumps(
+            {
+                "query": question,
+                "operation": trace.get("recall_shape", {}).get("operation"),
+                "grounding": trace.get("grounding_filter"),
+                "answerability": recall["answerability"],
+                "refs": [item["memory_ref"] for item in recall["findings"]],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    assert_latest_result(data, comparable)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "operation", "rolling_week"), CONTROLS)
+async def test_live_observation_controls(tmp_path, live_bridge, question, operation, rolling_week):
+    data = await query_memory(
+        tmp_path, question, ["I filed an invoice for the coffee shop."], live_bridge
+    )
+    trace = data["debug"]["retrieval_trace"]
+    actual = trace.get("recall_shape", {}).get("operation")
+    dates = trace.get("resolved_time_range") or {}
+    print(
+        "OBSERVATION_CONTROL",
+        json.dumps({"query": question, "operation": actual, "range": dates}, ensure_ascii=False),
+    )
+    assert actual == operation
+    if rolling_week:
+        assert dates.get("start") is not None and dates.get("end") is not None
+        assert dates["end"] - dates["start"] == pytest.approx(7 * 86400, abs=1)
+    else:
+        assert not dates

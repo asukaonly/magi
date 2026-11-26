@@ -81,4 +81,18 @@ The same run then ingests [four more observations](../backend/tests/memory/journ
 | Named object, asking for the latest observation | 2 / outside top 5 | 2 / 4 |
 | Same latest question with an explicit seven-day filter | 1 / outside top 5 | 1 / 2 |
 
-Adding “最近一次” or “latest” left the ranks unchanged in this run with semantic intent and grounding unavailable. A date filter improved the BGE result for the studio meter, but the first hit was a different meter. A [separate test](../backend/tests/memory/journeys/test_latest_observation.py) provides scripted intent and grounding responses and exercises the same memory tool. For its English and Chinese station questions, the tool returns the newer observation of the requested property first. With only a different station available, it reports insufficient evidence. Live-model interpretation accuracy remains unmeasured.
+Adding “最近一次” or “latest” left the ranks unchanged in this run with semantic intent and grounding unavailable. A date filter improved the BGE result for the studio meter, but the first hit was a different meter. A [separate test](../backend/tests/memory/journeys/test_latest_observation.py) provides scripted intent and grounding responses and exercises the same memory tool. For its English and Chinese station questions, the tool returns the newer observation of the requested property first. With only a different station available, it reports insufficient evidence. The same test file also provides an opt-in live evaluation through the production model bridge and memory tool. It checks six observation questions against the exact original references and answerability, plus six controls for search, counting and date windows.
+
+One run of the production prompts with the field-level recall-shape parser passed **0/6 observation cases and 3/6 controls** on local Ollama `llama3:latest` (8B Q4_0, digest `365c0bd3c000`). All 12 queries were classified as ordinary search. The English and Chinese station questions returned the older reading first. When only the other station was available, the tool marked its reading sufficient. It also accepted harp string tension for a length question. The sole correct catalogue original was found, but the tool never established it as the latest observation. The three plain, quoted and negated searches passed. Both count queries were classified as search, and neither seven-day query produced a time window.
+
+A separate experimental prompt recovered both newer station readings in one trial and still accepted the other station in the negative case. The production run above uses the original prompts.
+
+To reproduce, start a local OpenAI-compatible endpoint with the model already installed, then run from the repository root:
+
+```sh
+MAGI_LIVE_OBSERVATION_EVAL=1 MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1 \
+  MAGI_EVAL_MODEL=llama3:latest python -m pytest -qs \
+  backend/tests/memory/journeys/test_latest_observation.py -k test_live
+```
+
+The output includes applied operations, kept original references, evidence sufficiency and resolved date windows. The live cases run only with explicit opt-in.
