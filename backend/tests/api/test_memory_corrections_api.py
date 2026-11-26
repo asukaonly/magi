@@ -7,6 +7,7 @@ from _shared.user_projections import build_user_projection_repositories
 import asyncio
 import sqlite3
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,8 @@ _INTERNAL_VERSION_FIELDS = {
 }
 
 
-def _memory(tmp_path: Path) -> UnifiedMemoryStore:
+@pytest.fixture
+def memory(tmp_path: Path) -> Iterator[UnifiedMemoryStore]:
     memory_db = tmp_path / "memory.db"
     asyncio.run(apply_memory_shared_schema(str(memory_db)))
     memory = build_memory_store(
@@ -69,8 +71,13 @@ def _memory(tmp_path: Path) -> UnifiedMemoryStore:
             async_embeddings=False,
         ),
     )
-    register_user_profile_correction_derivation_handlers(memory, repositories=build_user_projection_repositories(memory.memory_db_path))
-    return memory
+    try:
+        register_user_profile_correction_derivation_handlers(
+            memory, repositories=build_user_projection_repositories(memory.memory_db_path),
+        )
+        yield memory
+    finally:
+        asyncio.run(memory.shutdown())
 
 
 def _client(monkeypatch, memory: UnifiedMemoryStore) -> TestClient:
@@ -166,10 +173,9 @@ def test_public_correction_schema_fails_closed_when_revert_decision_is_missing()
 
 
 def test_history_explains_when_identity_merge_makes_correction_unnecessary(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
 
@@ -225,8 +231,7 @@ def test_history_explains_when_identity_merge_makes_correction_unnecessary(
     assert ordinary_revert_history.json()["corrections"][0]["resolution_reason"] is None
 
 
-def test_assertion_correction_api_audits_blocks_replay_and_reverts(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_assertion_correction_api_audits_blocks_replay_and_reverts(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
 
@@ -300,8 +305,7 @@ def test_assertion_correction_api_audits_blocks_replay_and_reverts(tmp_path, mon
     assert reverted.json()["correction"]["can_revert"] is False
 
 
-def test_correction_api_returns_the_store_commit_snapshot(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_correction_api_returns_the_store_commit_snapshot(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     assert memory.l2 is not None
     original_apply = memory.l2.apply_assertion_correction
@@ -353,8 +357,7 @@ def test_correction_api_returns_the_store_commit_snapshot(tmp_path, monkeypatch)
     assert changed["trait_value"] == "Concurrent later value"
 
 
-def test_forgetting_claim_evidence_hides_its_l1_correction_audit(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_forgetting_claim_evidence_hides_its_l1_correction_audit(memory, monkeypatch):
     assertion_id = _seed_assertion(memory, event_id="evt-private-correction-source")
     client = _client(monkeypatch, memory)
 
@@ -389,8 +392,7 @@ def test_forgetting_claim_evidence_hides_its_l1_correction_audit(tmp_path, monke
     assert forgotten_audit["deleted_at"] is not None
 
 
-def test_relationship_correction_api_preserves_history_and_blocks_replay(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_relationship_correction_api_preserves_history_and_blocks_replay(memory, monkeypatch):
     triple_id = _seed_relationship(memory)
     client = _client(monkeypatch, memory)
 
@@ -458,8 +460,7 @@ def test_relationship_correction_api_preserves_history_and_blocks_replay(tmp_pat
     assert reverted.json()["current_claim"]["object_id"] == "place:hangzhou"
 
 
-def test_correction_history_marks_forgotten_target_non_revertible(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_correction_history_marks_forgotten_target_non_revertible(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
     correction_request = {
@@ -516,10 +517,9 @@ def test_correction_history_marks_forgotten_target_non_revertible(tmp_path, monk
 
 
 def test_history_hides_forgotten_correction_sources_without_replacements(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     assertion_id = _seed_assertion(memory)
     edge_id = _seed_relationship(memory)
     client = _client(monkeypatch, memory)
@@ -561,8 +561,7 @@ def test_history_hides_forgotten_correction_sources_without_replacements(
         assert "source_event_id" not in correction
 
 
-def test_public_inactive_lists_never_return_forgotten_claims(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_public_inactive_lists_never_return_forgotten_claims(memory, monkeypatch):
     _seed_assertion(
         memory,
         value="Private Forgotten Trait",
@@ -615,8 +614,7 @@ def test_public_inactive_lists_never_return_forgotten_claims(tmp_path, monkeypat
         assert searched.json()["total"] == 0
 
 
-def test_relationship_history_redacts_both_sides_after_entity_forget(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_relationship_history_redacts_both_sides_after_entity_forget(memory, monkeypatch):
     triple_id = _seed_relationship(memory)
     client = _client(monkeypatch, memory)
     correction_request = {
@@ -676,10 +674,9 @@ def test_relationship_history_redacts_both_sides_after_entity_forget(tmp_path, m
 
 
 def test_partial_evidence_forget_blocks_revert_without_marking_target_deleted(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     first_at = time.time() - 3600
     second_at = time.time() - 1800
     assertion_id = _seed_assertion(
@@ -737,8 +734,7 @@ def test_partial_evidence_forget_blocks_revert_without_marking_target_deleted(
     assert all(not (_INTERNAL_VERSION_FIELDS & set(version)) for version in body["versions"])
 
 
-def test_history_marks_only_latest_dependent_correction_revertible(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_history_marks_only_latest_dependent_correction_revertible(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
     first = client.post(
@@ -780,10 +776,9 @@ def test_history_marks_only_latest_dependent_correction_revertible(tmp_path, mon
 
 
 def test_history_exposes_durable_lineage_collision_without_offering_revert(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
     corrected = client.post(
@@ -827,10 +822,9 @@ def test_history_exposes_durable_lineage_collision_without_offering_revert(
 
 
 def test_record_error_without_replacement_returns_no_current_claim(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
 
@@ -848,10 +842,9 @@ def test_record_error_without_replacement_returns_no_current_claim(
 
 
 def test_relationship_correction_returns_replacement_from_its_new_slot(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     triple_id = _seed_relationship(memory, predicate="VISITED")
     client = _client(monkeypatch, memory)
 
@@ -874,10 +867,9 @@ def test_relationship_correction_returns_replacement_from_its_new_slot(
 
 
 def test_retried_relationship_correction_follows_later_cross_slot_changes(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     triple_id = _seed_relationship(memory, predicate="VISITED")
     client = _client(monkeypatch, memory)
     first_payload = {
@@ -917,10 +909,9 @@ def test_retried_relationship_correction_follows_later_cross_slot_changes(
 
 
 def test_retried_old_assertion_revert_returns_the_actual_current_claim(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
     first = client.post(
@@ -961,10 +952,9 @@ def test_retried_old_assertion_revert_returns_the_actual_current_claim(
 
 
 def test_retried_old_relationship_revert_returns_the_actual_current_claim(
-    tmp_path,
+    memory,
     monkeypatch,
 ):
-    memory = _memory(tmp_path)
     triple_id = _seed_relationship(memory)
     client = _client(monkeypatch, memory)
     first = client.post(
@@ -1024,8 +1014,7 @@ def test_retried_old_relationship_revert_returns_the_actual_current_claim(
     ],
     ids=["oversized-value", "free-text-scope", "oversized-scope", "invalid-time"],
 )
-def test_invalid_correction_input_does_not_change_durable_state(tmp_path, monkeypatch, invalid):
-    memory = _memory(tmp_path)
+def test_invalid_correction_input_does_not_change_durable_state(memory, monkeypatch, invalid):
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
     with sqlite3.connect(memory.l2.db_path) as db:
@@ -1044,8 +1033,7 @@ def test_invalid_correction_input_does_not_change_durable_state(tmp_path, monkey
         assert tuple(db.iterdump()) == before
 
 
-def test_assertion_correction_api_rejects_unknown_replacement_fields(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_assertion_correction_api_rejects_unknown_replacement_fields(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
 
@@ -1066,8 +1054,7 @@ def test_assertion_correction_api_rejects_unknown_replacement_fields(tmp_path, m
     assert "Unsupported assertion replacement fields" in str(response.json()["detail"])
 
 
-def test_memory_correction_api_returns_stable_time_boundary_code(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_memory_correction_api_returns_stable_time_boundary_code(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     assert memory.l2 is not None
     assertion = asyncio.run(memory.l2.get_tom_assertion(assertion_id=assertion_id))
@@ -1088,8 +1075,7 @@ def test_memory_correction_api_returns_stable_time_boundary_code(tmp_path, monke
     assert response.json()["detail"]["code"] == "effective_at_before_target"
 
 
-def test_memory_correction_api_binds_request_id_to_original_intent(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_memory_correction_api_binds_request_id_to_original_intent(memory, monkeypatch):
     assertion_id = _seed_assertion(memory)
     client = _client(monkeypatch, memory)
     request = {
@@ -1119,8 +1105,7 @@ def test_memory_correction_api_binds_request_id_to_original_intent(tmp_path, mon
     assert changed.json()["detail"] == "request_id was already used for a different correction"
 
 
-def test_affinity_correction_renders_new_semantics_and_complete_history(tmp_path, monkeypatch):
-    memory = _memory(tmp_path)
+def test_affinity_correction_renders_new_semantics_and_complete_history(memory, monkeypatch):
     assert memory.l2 is not None
     now = time.time() - 3600
     assertion_id = asyncio.run(memory.l2.upsert_assertion_candidate({
