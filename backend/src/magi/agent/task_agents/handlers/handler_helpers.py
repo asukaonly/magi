@@ -24,6 +24,8 @@ MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
     [
         "# Memory Query Guidance",
         "Use `memory_query` as the source of truth for personal facts, preferences, prior conversations, and historical activity before claiming any detail is unknown, unrecorded, or forgotten.",
+        "If the initial lookup does not answer a personal-fact question, call memory_query with query='explicitly saved memory', query_mode='exact_fact', and retrieval_policy='memory_only' to check what the user asked to remember. Use only relevant, current evidence.",
+        "Only a host-issued save receipt confirms an explicit memory. For a save and another action in the same message, ask for a separate standalone remember request for the detail.",
         "Prompt memory is selective; an omission is not proof that no record exists. If lookup fails or coverage is partial, state the limitation plainly.",
     ]
 )

@@ -11,8 +11,8 @@ import aiosqlite
 
 from .connection import event_connection
 from ....utils.diagnostic_logging import full_content_logging_enabled
-from ...event_contracts import author_type_label, content_type_label
-from ..retrieval.search_text import compose_search_text
+from .event_mapping import event_record_from_mapping
+from ..retrieval.search_text import get_search_text
 from ...evidence import L1RetrievalScope
 from ...hybrid_retrieval.fts_utils import (
     build_exact_fts_query,
@@ -295,25 +295,16 @@ class SqliteEventLexicalSearch:
         indexed = 0
         async with event_connection(self._db_path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
+            db.row_factory = aiosqlite.Row
             async with db.execute(f"""
-                SELECT event_id, content, author_type, content_type FROM {FACT_EVENTS_TABLE}
+                SELECT * FROM {FACT_EVENTS_TABLE}
                 WHERE deleted_at IS NULL
                 AND event_id NOT IN (SELECT event_id FROM l1_events_fts)
                 """) as cursor:
                 batch: list[tuple[str, str]] = []
                 async for row in cursor:
-                    event_id = str(row[0])
-                    content = str(row[1] or "")
-                    author_type = author_type_label(row[2])
-                    content_type = content_type_label(row[3])
-                    batch.append(
-                        (
-                            event_id,
-                            tokenize_for_fts(
-                                compose_search_text(content, author_type, content_type)
-                            ),
-                        )
-                    )
+                    event = event_record_from_mapping(dict(row)).event
+                    batch.append((event.event_id, tokenize_for_fts(get_search_text(event))))
                     if len(batch) >= batch_size:
                         await db.executemany(
                             "INSERT INTO l1_events_fts(event_id, content) VALUES (?, ?)",

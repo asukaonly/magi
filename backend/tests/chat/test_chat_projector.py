@@ -118,3 +118,22 @@ async def test_chat_projection_preserves_committed_time_against_metadata_overrid
     assert event.timestamp == 1234.0
     assert memory_event.timestamp == 1234.0
     assert memory_event.created_at == 1234.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "standalone", "interaction_kind"),
+    [
+        ("Do you remember me?", True, None),
+        ("记住我不吃香菜", False, None),
+        ("记住我不吃香菜", True, "recall_feedback"),
+    ],
+)
+async def test_only_plain_remember_commands_own_the_explicit_marker(text, standalone, interaction_kind):
+    bus = _FakeEventBus()
+    await ChatProjector(event_bus=bus).project_user_message(
+        message_id="user-message", session_id="session", turn_id="turn", user_id="user",
+        content=text, created_at_ms=1000, standalone_text=standalone, interaction_kind=interaction_kind,
+        metadata={"explicit_memory": True},
+    )
+    assert "explicit_memory" not in bus.events[0].data.metadata

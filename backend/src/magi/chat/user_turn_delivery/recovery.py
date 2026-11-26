@@ -294,6 +294,7 @@ class ChatUserTurnDeliveryRecoveryService:
                     if recall_feedback is not None
                     else envelope.interaction_kind
                 ),
+                standalone_text=not (envelope.attachments or envelope.metadata.get("skill_invocation")),
                 metadata=extract_chat_projection_metadata(envelope.metadata),
             )
             await self._clear_lifecycle.ensure_current(admission)

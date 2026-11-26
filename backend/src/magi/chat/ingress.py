@@ -18,6 +18,7 @@ from ..core.logger import get_logger
 from magi.chat.provider import get_chat_message_notifier
 from magi.core.runtime_bindings import require_runtime_command_queue
 from ..events.contracts import UserMessageCommand
+from ..events.explicit_memory import explicit_memory_request
 from ..events.first_context import (
     FIRST_CONTEXT_METADATA_KEY,
     FIRST_CONTEXT_STORY_INTERACTION_KIND,
@@ -1077,6 +1078,7 @@ async def _project_user_message(
                 if recall_feedback is not None
                 else submission.interaction_kind
             ),
+            standalone_text=not (submission.attachments or submission.metadata.get("skill_invocation")),
             metadata=extract_chat_projection_metadata(submission.metadata),
         )
         if submission.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND:
@@ -1092,7 +1094,9 @@ async def _project_user_message(
                 message_id=persisted.created_turn.message_id,
                 user_id=submission.user_id, session_id=submission.session_id,
                 turn_id=submission.turn_id, accepted_at=persisted.created_at_ms / 1000.0,
-                timeout_seconds=0.0,
+                timeout_seconds=(
+                    None if explicit_memory_request(submission.message) is not None else 0.0
+                ),
             )
         return confirmed, None
     except Exception as exc:

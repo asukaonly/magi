@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from ...events.explicit_memory import explicit_memory_request
 from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from ...events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from ..event_contracts import MemoryDomain, MemoryEvent
@@ -311,7 +312,12 @@ def _build_context(event: MemoryEvent) -> _ClassificationContext:
     author_role = _normalized(event.author_type)
     content_type = _normalized(event.content_type)
     metadata = event.metadata_json if isinstance(event.metadata_json, dict) else {}
-    user_intent = _detect_user_intent(event.content) if author_role == "user" else None
+    evidence_text = event.content
+    if event.source == "chat" and metadata.get("explicit_memory") is True and author_role == "user":
+        request = explicit_memory_request(event.content)
+        if request is not None and request.statement:
+            evidence_text = request.statement
+    user_intent = _detect_user_intent(evidence_text) if author_role == "user" else None
     interaction_kind = _normalized(metadata.get("interaction_kind"))
     is_first_context = interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND
     return _ClassificationContext(

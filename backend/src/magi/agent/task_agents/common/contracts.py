@@ -29,6 +29,7 @@ class ExecutionMode(str, Enum):
     """Deterministic domain-event handlers outside the ordinary agent run."""
 
     FACT_ONLY = "fact_only"
+    REMEMBER = "remember"
 
 
 @dataclass(slots=True)

@@ -23,7 +23,8 @@ Last reviewed against the implementation: 2026-08-25.
    step proposes a final response and passes the completion gate. It is not a
    separate execution mode or handler.
 2. **No ordinary-turn semantic pre-router.** `ChatTurnAdmissionService` only
-   separates user messages from non-user domain facts. `CapabilityResolver`
+   recognizes non-user domain facts and the standalone explicit-memory command.
+   All remaining user turns go to the model. `CapabilityResolver`
    builds an initial bounded capability surface deterministically.
 3. **Code governs invariants, not task semantics.** Permissions, destructive
    controls, effect replay, validation requirements, budgets, and repair bounds
@@ -548,7 +549,17 @@ responsibilities: `admit_context`, `resolve_capabilities`,
 - `ChatFactClassifier` normalizes fact envelopes into `USER_MESSAGE` or
   `OTHER_FACT` and extracts typed payloads;
 - `ChatTurnAdmissionService` routes non-user facts to `ExecutionMode.FACT_ONLY`;
-- every ordinary user message returns the `unified_agent_run` admission with no
+- a standalone Chinese or English “remember” request with stated content uses
+  the committed user chat message as its sole L1 source. The host confirms the
+  visible transcript identity and reads the source through local factual recall
+  before issuing a receipt with an original-record link. A local-only source
+  gets a separate acknowledgement when the active chat model is remote. An
+  unresolved “remember this” asks for the content. Search labels stay separate
+  from the quoted evidence. If an ordinary factual lookup comes up short,
+  chat can search the explicit-save label with the existing memory-only factual
+  query. L2 extraction remains asynchronous. Forgetting the source also retires
+  the saved memory;
+- other ordinary user messages return the `unified_agent_run` admission with no
   route-derived execution mode;
 - every ordinary model-facing run deterministically requests a collapsible trace
   entry, while fact-only domain events keep trace display disabled; this

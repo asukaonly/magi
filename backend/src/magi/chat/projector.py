@@ -7,6 +7,7 @@ from ..events.domain_payloads import (
     TaskContext,
     UserMessageReceived,
 )
+from ..events.explicit_memory import explicit_memory_request
 from ..events.events import (
     Event,
     EventLevel,
@@ -34,6 +35,7 @@ class ChatProjector:
         content: str,
         created_at_ms: int,
         interaction_kind: str | None = None,
+        standalone_text: bool = True,
         metadata: dict[str, object] | None = None,
     ) -> bool:
         normalized_content = str(content or "").strip()
@@ -48,6 +50,10 @@ class ChatProjector:
             "idempotency_key": message_id,
             **dict(metadata or {}),
         }
+        event_metadata.pop("explicit_memory", None)
+        command = explicit_memory_request(normalized_content) if standalone_text and not interaction_kind else None
+        if command is not None and command.statement:
+            event_metadata["explicit_memory"] = True
         payload = UserMessageReceived(
             content=normalized_content,
             context=TaskContext(

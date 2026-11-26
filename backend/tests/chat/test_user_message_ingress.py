@@ -1860,6 +1860,47 @@ def _confirmation_memory(*, l1, l2):
     return SimpleNamespace(l1=l1, l2=l2, _chat_projection_has_forget_receipt=AsyncMock(return_value=False))
 
 
+@pytest.mark.asyncio
+async def test_explicit_remember_waits_for_the_first_projection_before_queueing(monkeypatch, runtime_paths_with_schema):
+    from magi.chat.projector import ChatProjector
+    from magi.chat.storage.sqlite_store import SqliteChatRepository
+    from magi.memory.event_translation import translate
+
+    chat = SqliteChatRepository(db_path=str(runtime_paths_with_schema.chat_db_path))
+    l1 = build_l1_store(db_path=str(runtime_paths_with_schema.l1_memory_db_path), vector_enabled=False)
+    writes = []
+    async def delayed_projection(event):
+        await asyncio.sleep(0.03)
+        await l1.store(translate(event))
+
+    class Bus:
+        async def publish(self, event):
+            writes.append(asyncio.create_task(delayed_projection(event)))
+            return True
+
+    queue = _FakeRuntimeCommandQueue()
+    enqueue = queue.enqueue_user_message
+    async def enqueue_after_save(command):
+        assert len(writes) == 1 and writes[0].done()
+        return await enqueue(command)
+
+    monkeypatch.setattr(queue, "enqueue_user_message", enqueue_after_save)
+    monkeypatch.setattr(service, "get_chat_store", lambda: chat)
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_projector", lambda: ChatProjector(event_bus=Bus()))
+    monkeypatch.setattr(projection_confirmation, "_resolve_projection_memory", lambda: _confirmation_memory(l1=l1, l2=None))
+    monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: layer == "l1")
+    try:
+        response = await service.dispatch_user_message(source="api", user_id="u1",
+            session_id="session-save", message="记住我不吃香菜")
+        assert response.success
+        active = await l1.query_events(user_id="u1", source_item_id=response.message_id)
+        assert len(active) == 1 and active[0]["metadata_json"]["explicit_memory"] is True
+    finally:
+        await asyncio.gather(*writes)
+        await chat.shutdown()
+
+
 class _ProjectionConfirmationL1:
     def __init__(self, *, event_id: str | None, memory_event: object | None) -> None:
         self.event_id = event_id

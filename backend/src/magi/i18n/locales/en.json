@@ -10,6 +10,13 @@
     "internal_server_error": "Internal server error"
   },
   "chat": {
+    "remember": {
+      "local_only": "Saved on this device. Your current cloud chat model cannot access this memory.",
+      "saved": "Saved. You can ask me about it in another conversation.",
+      "unconfirmed": "I couldn't confirm that this memory was saved.",
+      "clarify": "What would you like me to remember? Please tell me the specific detail.",
+      "source": "Your original request"
+    },
     "image_vision_unsupported": "I received an image, but the current core model does not support image input. Please switch to a vision-capable core model or resend the message with a text description.",
     "context_window_exceeded": "This conversation is too long for the current core model. Please shorten the current message, start a new conversation, or choose a model with a larger context capacity.",
     "explore": {

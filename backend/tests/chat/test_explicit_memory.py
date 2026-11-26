@@ -1,0 +1,260 @@
+"""Explicit-memory receipts follow the actual chat source across retries and forgetting."""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from _shared.memory_schema import apply_memory_shared_schema
+from _shared.memory_stores import build_memory_store
+from magi.agent.task_agents.common import (
+    CapabilitySelection,
+    ExecutionMode,
+    ExecutionRequest,
+    IncomingFactKind,
+    UserMessagePayload,
+)
+from magi.chat.projector import ChatProjector
+from magi.config.memory_models import PrivacyFilterSettings
+from magi.i18n import t
+from magi.chat.task_agent.remember_handler import RememberHandler
+from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+from magi.events.explicit_memory import explicit_memory_request
+from magi.memory.event_translation import translate
+from magi.memory.l2.corrections.models import CorrectionKind
+from magi.memory.l2.store import L2CognitionStore
+from magi.memory.hybrid_retrieval.models import RetrievalQuery
+from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+from magi.memory.unified_store import MemoryStoreTuning
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "她说：记住我不吃香菜",
+        "假如我说记住我不吃香菜",
+        "你记住我不吃香菜了吗？",
+        "记住明天提醒我订票",
+        "记住我住在上海并帮我订票",
+        "Remember my parking spot and remind me tomorrow",
+        "记住如果我不吃香菜会怎么样？",
+        "记住了吗？",
+        "Please remember to call me",
+        "Remember when we went shopping?",
+        "例如“记住我住北京”",
+        "请记住我叫林，然后帮我查机票",
+    ],
+)
+def test_only_standalone_user_requests_are_admitted(text):
+    assert explicit_memory_request(text) is None
+
+
+def make_request(text, *, user="owner"):
+    turn = UserMessagePayload(user_id=user, session_id="session-a", turn_id="turn-a", content=text)
+    context = SimpleNamespace(
+        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+        planner_fact_kind=IncomingFactKind.OTHER_FACT,
+        planner_fact=None,
+        latest_payload=turn,
+        latest_user_message=text,
+        session_id="session-a",
+        user_id=user,
+    )
+    admission = ChatTurnAdmissionService().resolve(context)
+    assert admission.execution_mode == ExecutionMode.REMEMBER
+    return ExecutionRequest(
+        mode=admission.execution_mode,
+        admission=admission,
+        capabilities=CapabilitySelection(),
+        context=context,
+    )
+
+
+class ChatRows:
+    def __init__(self, text):
+        self.row = SimpleNamespace(
+            message_id="message-a",
+            session_id="session-a",
+            turn_id="turn-a",
+            user_id="owner",
+            role="user",
+            content_text=text,
+            is_visible=True,
+            replaced_by_message_id=None,
+        )
+
+    async def list_messages_for_turn(self, *, turn_id):
+        return [self.row] if self.row.turn_id == turn_id else []
+
+
+@pytest.mark.asyncio
+async def test_receipt_requires_a_concrete_subject_and_available_store():
+    handler = RememberHandler(None, None)
+    unclear = await handler.execute(make_request("记住这件事"))
+    absent = await handler.execute(make_request("记住我不吃香菜"))
+    assert not unclear.message_payload and not absent.message_payload
+    assert unclear.response_text != absent.response_text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text,term,local_only",
+    [
+        ("请记住我不吃香菜", "香菜", False),
+        ("Please remember that my parking spot is B27.", "parking", False),
+        ("Remember my portal is https://private.invalid/visit", "portal", True),
+    ],
+)
+async def test_chat_receipt_cross_session_read_and_retraction(
+    tmp_path, monkeypatch, text, term, local_only
+):
+    monkeypatch.setattr(
+        "magi.chat.task_agent.remember_handler.is_active_chat_llm_local", lambda: False
+    )
+    settings = PrivacyFilterSettings(enabled=True, blocked_domain_patterns=["private.invalid"])
+    monkeypatch.setattr(
+        "magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda value=None: settings
+    )
+    db_path = str(tmp_path / "memory.db")
+    l1_path = str(tmp_path / "events.db")
+    await apply_memory_shared_schema(db_path)
+
+    async def open_store():
+        store = build_memory_store(
+            persist_dir=str(tmp_path),
+            l1_db_path=l1_path,
+            memory_db_path=db_path,
+            enable_l0=False,
+            enable_l2=False,
+            enable_l3=False,
+            enable_l4=False,
+            tuning=MemoryStoreTuning(enable_l1_vectors=False, async_embeddings=False),
+        )
+        await store.initialize()
+        return store
+
+    chat = ChatRows(text)
+    memory = await open_store()
+
+    class Bus:
+        async def publish(self, event):
+            await memory.ingest_event(translate(event))
+            return True
+
+    async def project():
+        await ChatProjector(event_bus=Bus()).project_user_message(
+            message_id="message-a",
+            user_id="owner",
+            session_id="session-a",
+            turn_id="turn-a",
+            created_at_ms=1700000000000,
+            content=text,
+        )
+
+    try:
+        await project()
+        handler = RememberHandler(chat, memory)
+        result = await handler.execute(make_request(text))
+        assert result.response_text == t(
+            "chat.remember.local_only" if local_only else "chat.remember.saved"
+        )
+        assert text not in str((result.response_text, result.message_payload))
+        event_id = result.message_payload["recalled_memories"][0]["record_ref"]["id"]
+        assert not (await handler.execute(make_request(text, user="other"))).message_payload
+        chat.row.is_visible = False
+        assert not (await handler.execute(make_request(text))).message_payload
+        chat.row.is_visible = True
+        await memory.shutdown()
+        memory = await open_store()
+        handler = RememberHandler(chat, memory)
+        await project()
+        assert (await handler.execute(make_request(text))).message_payload == result.message_payload
+        assert await memory.l1.count_events(user_id="owner", event_type="UserMessage") == 1
+
+        # An index repair must preserve the same explicit-save search vocabulary.
+        with sqlite3.connect(l1_path) as db:
+            db.execute("DELETE FROM l1_events_fts WHERE event_id=?", (event_id,))
+        assert await memory.l1.backfill_fts() == 1
+
+        retrieval = HybridRetrievalService(memory)
+        for query in (term, "explicitly saved memory"):
+            answer = await retrieval.query(
+                RetrievalQuery(
+                    query=query, user_id="owner", query_mode="exact_fact", is_local_llm=True
+                )
+            )
+            assert [(item["event_id"], item["content"]) for item in answer.l1_events] == [
+                (event_id, text)
+            ]
+        if local_only:
+            cloud = await retrieval.query(
+                RetrievalQuery(
+                    query=term,
+                    user_id="owner",
+                    read_event_id=event_id,
+                    is_local_llm=False,
+                )
+            )
+            assert not cloud.l1_events
+        other = await retrieval.query(
+            RetrievalQuery(query="explicitly saved memory", user_id="other")
+        )
+        assert not other.l1_events
+        cognition = L2CognitionStore(db_path=db_path)
+        await cognition.initialize()
+        now = time.time()
+        assertion_id = await cognition.upsert_assertion_candidate(
+            {
+                "entity_id": "user:owner",
+                "entity_type": "user",
+                "trait_family": "preference_profile",
+                "trait_name": "saved_preference",
+                "trait_value": text,
+                "evidence_events": [event_id],
+                "confidence_score": 0.9,
+                "volatility_index": 0.1,
+                "source_domain": "conversation",
+                "inference_depth": "explicit",
+                "validation_state": "stable",
+                "first_inferred_at": now,
+                "last_validated_at": now,
+                "temporal_scope": "persistent",
+            }
+        )
+        assert await cognition.apply_assertion_correction(
+            assertion_id=assertion_id,
+            request_id="wrong-memory",
+            actor_id="user:owner",
+            correction_kind=CorrectionKind.RECORD_ERROR,
+        )
+        await memory.shutdown()
+        memory = await open_store()
+        handler = RememberHandler(chat, memory)
+        retrieval = HybridRetrievalService(memory)
+        assert not (await handler.execute(make_request(text))).message_payload
+        assert not (
+            await retrieval.query(
+                RetrievalQuery(
+                    query="explicitly saved memory",
+                    query_mode="exact_fact",
+                    user_id="owner",
+                )
+            )
+        ).l1_events
+
+        await memory.forget_chat_message_source(
+            user_id="owner",
+            session_id="session-a",
+            turn_id="turn-a",
+            message_id="message-a",
+            source="chat",
+            event_type="UserMessage",
+        )
+        await project()
+        assert not (await handler.execute(make_request(text))).message_payload
+        assert not (await retrieval.query(RetrievalQuery(query=term, user_id="owner"))).l1_events
+    finally:
+        await memory.shutdown()

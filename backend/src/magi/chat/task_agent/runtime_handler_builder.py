@@ -17,6 +17,7 @@ from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
 from magi.chat.task_agent.model_context_port import ChatModelContextPort
 from magi.tools.registry import tool_registry
 
+from .remember_handler import RememberHandler
 from .runtime_context_builder import ChatContextRuntimeParts
 from .runtime_contracts import (
     ChatTaskAgentRuntimeCallbacks,
@@ -44,7 +45,7 @@ def build_chat_handler_runtime_parts(
         execution_parts=execution_parts,
     )
     agent_run_handler = AgentRunHandler(handler_deps)
-    handler_registry = _build_handler_registry(handler_deps)
+    handler_registry = _build_handler_registry(handler_deps, config)
     coordinator = _build_coordinator(
         config,
         callbacks,
@@ -94,11 +95,12 @@ def _build_handler_dependencies(
 
 def _build_handler_registry(
     handler_deps: ChatHandlerDependencies,
+    config: ChatTaskAgentRuntimeConfig,
 ) -> ExecutionHandlerRegistry:
     handler_registry = ExecutionHandlerRegistry()
     common_handler_deps = build_common_handler_dependencies(handler_deps)
-    for handler in (FactOnlyHandler(common_handler_deps),):
-        handler_registry.register(handler)
+    handler_registry.register(FactOnlyHandler(common_handler_deps))
+    handler_registry.register(RememberHandler(config.chat_store, config.unified_memory))
     return handler_registry
 
 

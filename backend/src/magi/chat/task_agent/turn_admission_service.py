@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from magi.agent.task_agents.common import ExecutionMode, IncomingFactKind
+from magi.agent.task_agents.common import ExecutionMode, IncomingFactKind, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import (
     ChatRuntimeContext,
     TraceDisplayMode,
@@ -10,6 +10,7 @@ from magi.agent.task_agents.handlers.contracts import (
     TurnUXPlan,
 )
 from magi.agent.execution.reasoning import ReasoningPreference
+from magi.events.explicit_memory import explicit_memory_request
 
 
 class ChatTurnAdmissionService:
@@ -22,6 +23,16 @@ class ChatTurnAdmissionService:
                 "non_user_fact",
                 ExecutionMode.FACT_ONLY,
                 "Non-user fact does not start a model-facing run.",
+            )
+        payload = context.latest_payload
+        if (
+            isinstance(payload, UserMessagePayload)
+            and not any((payload.attachments, payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
+            and explicit_memory_request(payload.content) is not None
+        ):
+            return _decision(
+                "explicit_memory", ExecutionMode.REMEMBER,
+                "The user requested a receipt for an explicit memory.",
             )
         return _decision(
             "unified_agent_run",
