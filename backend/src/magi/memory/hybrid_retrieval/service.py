@@ -24,7 +24,6 @@ from .router import normalize_query_mode
 from ..privacy_filter import (
     is_active_chat_llm_local,
     is_excluded_from_llm,
-    redact_structured_for_cloud,
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
@@ -34,6 +33,7 @@ from .models import (
     RetrievalPayload,
     RetrievalQuery,
 )
+from .model_egress import redact_recall_record
 from .manifest_selector import ManifestSelector
 from .result_fusion import ResultFusion
 from .service_execution import HybridRetrievalExecutionMixin
@@ -578,6 +578,7 @@ class HybridRetrievalService(
 
         privacy_cfg = resolve_privacy_filter_settings()
         mask = privacy_cfg.enabled and privacy_cfg.redact_cloud_egress
+        resolved_conditions = normalize_context_scope(request.context_scope).get("all_of", []) if mask else []
         any_redacted = False
         for attr in (
             "l0_workbench", "l1_events", "l1_evidence_bundles", "l1_timeline_summary",
@@ -588,14 +589,23 @@ class HybridRetrievalService(
             rows = getattr(payload, attr)
             if not rows:
                 continue
-            permitted = [row for row in rows if not is_excluded_from_llm(row)]
-            excluded_count += len(rows) - len(permitted)
-            if mask:
-                permitted, changed = redact_structured_for_cloud(permitted)
-                any_redacted = any_redacted or changed
+            scope_field = "scope" if attr in {"l2_relationships", "l2_assertions"} else None
+            permitted = []
+            for row in rows:
+                if is_excluded_from_llm(row):
+                    excluded_count += 1
+                    continue
+                if mask:
+                    row, changed = redact_recall_record(
+                        row, scope_field=scope_field, resolved_conditions=resolved_conditions,
+                    )
+                    any_redacted = any_redacted or changed
+                permitted.append(row)
             setattr(payload, attr, permitted)
         if mask and payload.trace:
-            payload.trace, trace_changed = redact_structured_for_cloud(payload.trace)
+            payload.trace, trace_changed = redact_recall_record(
+                payload.trace, scope_field="context_scope", resolved_conditions=resolved_conditions,
+            )
             any_redacted = any_redacted or trace_changed
 
         pre_dropped = int(payload.trace.get("l1_egress_privacy_dropped_count") or 0)

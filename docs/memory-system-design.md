@@ -2172,7 +2172,9 @@ apply egress policy before the provider call. When a ranker cannot see a candida
 retrieval keeps its local ranking. The answer model still receives only the evidence
 permitted for its own endpoint. Recent-activity summaries require readable original
 evidence for the current user and recipient. Structured statistics filter source rows
-before counting or rendering details.
+before counting or rendering details. The retrieval trace and governed claim scopes
+retain the canonical context IDs resolved for the request. Free text and source
+metadata still pass through the normal cloud masking rules.
 
 Users can interact with L2 artifacts directly:
 

@@ -1,4 +1,4 @@
-"""Recipient-specific input policy for optional retrieval model calls."""
+"""Recipient-specific egress policy for retrieval model calls and answer payloads."""
 
 from collections.abc import Iterable
 from typing import Any
@@ -7,6 +7,7 @@ from ..privacy_filter import (
     evaluate_source_privacy,
     is_local_llm_endpoint,
     redact_cloud_egress_text,
+    redact_structured_for_cloud,
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
@@ -44,3 +45,21 @@ def prepare_model_prompt(
         text, _ = redact_cloud_egress_text(text)
     decision = evaluate_source_privacy(content=text, settings=settings)
     return text if decision.action == "allow" else None
+
+
+def redact_recall_record(
+    value: Any,
+    *,
+    scope_field: str | None,
+    resolved_conditions: list[dict[str, str]],
+) -> tuple[Any, bool]:
+    """Preserve only canonical host-resolved scope references in their typed output fields."""
+    scope = value.get(scope_field) if scope_field and isinstance(value, dict) else None
+    if isinstance(scope, dict) and isinstance(scope.get("all_of"), list):
+        verified = [condition for condition in resolved_conditions if condition in scope["all_of"]]
+        if verified and scope == {"all_of": verified}:
+            remaining = {key: item for key, item in value.items() if key != scope_field}
+            clean, changed = redact_structured_for_cloud(remaining)
+            clean[scope_field] = {"all_of": verified}
+            return clean, changed
+    return redact_structured_for_cloud(value)

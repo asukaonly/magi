@@ -261,3 +261,35 @@ async def test_final_answer_rechecks_private_derived_rows_even_when_ranking_is_s
     )
     assert (PRIVATE in str(result.l2_assertions)) is chat_local
     assert (TOKEN in str(result.l0_workbench)) is chat_local
+
+
+def test_cloud_preserves_governed_context_references_only_in_owned_fields():
+    from magi.memory.context_scope import context_id_for_builtin
+
+    # This real SHA-256 contains a 19-digit run that passes the Luhn check.
+    context_id = context_id_for_builtin("project", "rehearsal 677")
+    source_scope = {"all_of": [{"dimension": "project", "context_id": context_id}]}
+    masked = context_id.replace("3107302490470401165", "[REDACTED_CARD]")
+    unexpected_id = context_id.replace("db3", "ab3")
+    unbound_scope = {"all_of": [{"dimension": "project", "context_id": unexpected_id}]}
+    malformed_scope = {**source_scope, "label": TOKEN}
+    payload = RetrievalPayload(
+        trace={"context_scope": source_scope, "query": context_id},
+        l1_events=[{"event_id": "original", "metadata_json": {"scope": source_scope}}],
+        l2_assertions=[
+            {"scope": source_scope, "trait_value": context_id},
+            {"scope": unbound_scope},
+            {"scope": malformed_scope},
+        ],
+        l2_relationships=[{"scope": source_scope}],
+    )
+    request = RetrievalQuery(query="", context_scope=source_scope, is_local_llm=False)
+    result = HybridRetrievalService._apply_llm_egress_privacy(request=request, payload=payload)
+    assert result.trace["context_scope"] == source_scope
+    assert result.l2_assertions[0]["scope"] == source_scope
+    assert result.l2_relationships[0]["scope"] == source_scope
+    assert result.trace["query"] == masked
+    assert result.l2_assertions[0]["trait_value"] == masked
+    assert result.l1_events[0]["metadata_json"]["scope"]["all_of"][0]["context_id"] == masked
+    assert unexpected_id not in str(result.l2_assertions[1])
+    assert TOKEN not in str(result.l2_assertions[2])
