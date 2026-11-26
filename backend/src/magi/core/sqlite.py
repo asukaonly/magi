@@ -55,7 +55,7 @@ def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
 
 
 def _journal_mode_retry_delay(attempt: int) -> float:
-    return _JOURNAL_MODE_RETRY_BASE_SECONDS * (2**attempt)
+    return _JOURNAL_MODE_RETRY_BASE_SECONDS * float(2**attempt)
 
 
 async def _configure_async_journal_mode(
@@ -144,6 +144,17 @@ def configure_sqlite3(
     return conn
 
 
+def _open_database(db_path: str | Path, timeout_seconds: float) -> sqlite3.Connection:
+    path = Path(db_path).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(str(path), timeout=timeout_seconds)
+
+
+def _existing_database_path(db_path: str | Path) -> Path | None:
+    path = Path(db_path).expanduser()
+    return path if path.exists() else None
+
+
 async def connect_aiosqlite(
     db_path: str | Path,
     *,
@@ -152,9 +163,10 @@ async def connect_aiosqlite(
     use_row_factory: bool = True,
 ) -> aiosqlite.Connection:
     """Open an async SQLite connection with the shared policy applied."""
-    expanded = Path(db_path).expanduser()
-    expanded.parent.mkdir(parents=True, exist_ok=True)
-    opening = asyncio.ensure_future(aiosqlite.connect(str(expanded), timeout=timeout_seconds))
+    # Use the SQLite worker for path preparation and open in one dispatch.
+    opening = asyncio.ensure_future(
+        aiosqlite.Connection(lambda: _open_database(db_path, timeout_seconds), iter_chunk_size=64)
+    )
     try:
         db = await asyncio.shield(opening)
     except asyncio.CancelledError:
@@ -188,9 +200,7 @@ def connect_sqlite(
     use_row_factory: bool = True,
 ) -> sqlite3.Connection:
     """Open a sync SQLite connection with the shared policy applied."""
-    expanded = Path(db_path).expanduser()
-    expanded.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(expanded), timeout=timeout_seconds)
+    conn = _open_database(db_path, timeout_seconds)
     try:
         return configure_sqlite3(conn, profile=profile, use_row_factory=use_row_factory)
     except BaseException:
@@ -258,8 +268,8 @@ async def secure_compact_sqlite(
     checkpoint removes maintenance writes from the WAL sidecar.
     """
 
-    expanded = Path(db_path).expanduser()
-    if not expanded.exists():
+    expanded = await asyncio.to_thread(_existing_database_path, db_path)
+    if expanded is None:
         return
 
     async with sqlite_connection_async(

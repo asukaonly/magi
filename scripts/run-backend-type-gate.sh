@@ -10,11 +10,12 @@ cd "$ROOT_DIR/backend/src"
 export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${PYTHONPATH:+:$PYTHONPATH}"
 export MYPYPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${MYPYPATH:+:$MYPYPATH}"
 
-SOURCE_INGESTION_FILES=(
+STRICT_ASYNC_FILES=(
   magi/awareness/source_ingestion.py
   magi/awareness/source_projection.py
   magi/awareness/ingestion_gateway.py
   magi/memory/source_ingestion.py
+  magi/core/sqlite.py
 )
 
 PLUGIN_INSTALL_FILES=(
@@ -24,14 +25,13 @@ PLUGIN_INSTALL_FILES=(
 )
 
 "$PYTHON_BIN" -m ruff check --config ../pyproject.toml --extend-select B,ASYNC \
-  "${SOURCE_INGESTION_FILES[@]}" "${PLUGIN_INSTALL_FILES[@]}" magi/plugins/process_proxies.py \
+  "${STRICT_ASYNC_FILES[@]}" "${PLUGIN_INSTALL_FILES[@]}" magi/plugins/process_proxies.py \
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
 
-# Load the real plugin and memory types across this boundary, while reporting
-# errors only in the ingestion modules that this stricter gate owns.
+# Check the declared async boundaries against the actual types of their dependencies.
 "$PYTHON_BIN" -m mypy --config-file ../pyproject.toml --strict \
-  --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/source_ingestion" \
-  --explicit-package-bases --follow-imports=silent "${SOURCE_INGESTION_FILES[@]}"
+  --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/strict_async" \
+  --explicit-package-bases --follow-imports=silent "${STRICT_ASYNC_FILES[@]}"
 
 TYPE_GATE_DIRS=(
   magi/agent/execution/function_calling

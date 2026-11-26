@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
+from pathlib import Path
 from typing import Any
 
 import aiosqlite
@@ -17,6 +19,47 @@ from magi.core.sqlite import (
     sqlite_transaction,
     sqlite_transaction_async,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["open", "compact_missing"])
+async def test_sqlite_filesystem_preparation_leaves_loop_responsive(
+    tmp_path, monkeypatch, operation
+):
+    database = tmp_path / "nested" / "records.db"
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    method = "mkdir" if operation == "open" else "exists"
+    target = database.parent if operation == "open" else database
+    original = getattr(Path, method)
+
+    def slow_disk(path, *args, **kwargs):
+        if path == target:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5), "Request loop blocked during the filesystem operation"
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, method, slow_disk)
+    if operation == "open":
+        task = asyncio.create_task(connect_aiosqlite(database))
+    else:
+        task = asyncio.create_task(secure_compact_sqlite(database))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        assert not task.done()
+        release.set()
+        if operation == "open":
+            connection = await task
+            assert await connection.execute_fetchall("SELECT 1")
+        else:
+            await task
+            assert not database.is_file()
+    finally:
+        release.set()
+        result, = await asyncio.gather(task, return_exceptions=True)
+        if isinstance(result, aiosqlite.Connection):
+            await result.close()
 
 
 @pytest.mark.asyncio
@@ -243,25 +286,13 @@ async def test_connect_aiosqlite_closes_partial_connection_when_cancelled(
 ) -> None:
     configuration_started = asyncio.Event()
 
-    class PartialConnection:
-        def __init__(self) -> None:
-            self.closed = False
+    opened: list[aiosqlite.Connection] = []
 
-        async def close(self) -> None:
-            self.closed = True
-
-    connection = PartialConnection()
-
-    async def fake_connect(*args: Any, **kwargs: Any) -> PartialConnection:
-        del args, kwargs
-        return connection
-
-    async def blocked_configuration(*args: Any, **kwargs: Any) -> None:
-        del args, kwargs
+    async def blocked_configuration(db: aiosqlite.Connection, **kwargs: Any) -> None:
+        opened.append(db)
         configuration_started.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr("magi.core.sqlite.aiosqlite.connect", fake_connect)
     monkeypatch.setattr("magi.core.sqlite.configure_aiosqlite", blocked_configuration)
 
     task = asyncio.create_task(connect_aiosqlite(tmp_path / "cancelled.db"))
@@ -271,7 +302,8 @@ async def test_connect_aiosqlite_closes_partial_connection_when_cancelled(
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert connection.closed is True
+    with pytest.raises(ValueError, match="no active connection"):
+        await opened[0].execute("SELECT 1")
 
 
 @pytest.mark.asyncio
