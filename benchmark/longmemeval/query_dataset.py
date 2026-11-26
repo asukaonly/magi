@@ -6,10 +6,10 @@ import argparse
 import asyncio
 import json
 import sys
-import traceback
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Protocol, Sequence
+from typing import Any, Protocol
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_SRC = REPO_ROOT / "backend" / "src"
@@ -18,13 +18,20 @@ for candidate in (REPO_ROOT, BACKEND_SRC):
     if candidate_text not in sys.path:
         sys.path.insert(0, candidate_text)
 
+from magi.memory.eval_support.contracts import EvalMemoryQueryResult
+
 from benchmark.common.io import write_jsonl
 from benchmark.common.paths import build_run_output_dir, resolve_backend_url
 from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
 from benchmark.longmemeval.backend_client import BackendEvalService
-from benchmark.longmemeval.report import compute_session_recall_summary, export_official_predictions
-from benchmark.longmemeval.runner import load_longmemeval_rows, synthesize_hypothesis_from_hits
-from magi.memory.eval_support.contracts import EvalMemoryQueryResult
+from benchmark.longmemeval.report import (
+    compute_session_recall_summary,
+    export_official_predictions,
+)
+from benchmark.longmemeval.runner import (
+    load_longmemeval_rows,
+    synthesize_hypothesis_from_hits,
+)
 
 MAX_QUERY_RETRIES = 3
 ERROR_HYPOTHESIS = "__error__"
@@ -69,7 +76,10 @@ async def query_longmemeval_rows(
     progress_reporter: Callable[[QueryProgress], None] | None = None,
     answer_with_llm: bool = False,
     mode: str = "auto",
+    top_k: int | None = None,
 ) -> LongMemEvalQueryArtifacts:
+    if top_k is not None and not 1 <= top_k <= 200:
+        raise ValueError("top_k must be between 1 and 200")
     output_dir = build_run_output_dir(
         root_dir=output_root,
         benchmark_name=benchmark_name,
@@ -88,13 +98,15 @@ async def query_longmemeval_rows(
         )
         adapted = adapt_longmemeval_entry(row, namespace=namespace)
         query_obj = replace(adapted.query, mode=mode, answer_with_llm=answer_with_llm)
+        if top_k is not None:
+            query_obj = replace(query_obj, top_k=top_k)
         query_result: EvalMemoryQueryResult | None = None
         last_error: str | None = None
         for attempt in range(1, MAX_QUERY_RETRIES + 1):
             try:
                 query_result = await eval_service.query_memory(query_obj)
                 break
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - record failed questions and continue the run
                 last_error = f"{type(exc).__name__}: {exc}"
                 print(
                     f"[Query retry] question_id={question_id} attempt={attempt}/{MAX_QUERY_RETRIES} error={last_error}",
@@ -214,6 +226,7 @@ async def _run_cli(args: argparse.Namespace) -> LongMemEvalQueryArtifacts:
         progress_reporter=print_query_progress,
         answer_with_llm=args.answer_with_llm,
         mode=args.mode,
+        top_k=args.top_k,
     )
 
 
@@ -223,6 +236,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--output-root", default="benchmark/outputs", help="Directory for benchmark outputs.")
     parser.add_argument("--run-id", default="smoke", help="Logical run identifier.")
     parser.add_argument("--limit", type=int, default=None, help="Optional sample limit for quick runs.")
+    parser.add_argument("--top-k", type=int, help="Number of hits to request per question (1 to 200).")
     parser.add_argument("--backend-url", default=None, help="Optional Magi backend base URL for full-memory eval.")
     parser.add_argument(
         "--answer-with-llm",

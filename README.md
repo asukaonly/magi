@@ -169,6 +169,8 @@ If you want to fully wipe Magi data, deleting the directory above is enough.
 
 A reproducible offline journey imports 57 synthetic browser, calendar and photo records dated across 103 days. The chat memory tool recovered every required source for all 7 questions that named the subject. On two questions phrased in different words, it recovered 0/2 with embeddings off and 2/2 with the local BGE model. On a separate set of 8 historical paraphrases, the corresponding results were 5/8 and 6/8. Each hit must include the original text and source revision. [Method, limitations and reproduction](./benchmark/README.md#passive-source-recall)
 
+Magi and OpenClaw each recovered 6 of 8 independently phrased historical records on the same passive corpus. In a separate blind sample of 12 LongMemEval S questions about conversations, the first five original records contained all annotated answer turns for 6 questions. [Peer comparison](./benchmark/passive_recall/README.md) · [Conversation sample and scores](./benchmark/longmemeval/results/blind-l1-s/README.md)
+
 ### Benchmark (Historical v0.1.2 Snapshot)
 
 On **Magi v0.1.2** (2026-05-14), the memory and retrieval pipeline reached **87.2% accuracy** on LongMemEval `_s` (500 questions, LLM answer synthesis over retrieved hits, judged by `glm-5`; a second judge `bailian` scored 87.6%). The v0.1.2 answer prompt included dataset session IDs that could identify answer-bearing sessions. The effect on the score is unknown. The table records that historical run.

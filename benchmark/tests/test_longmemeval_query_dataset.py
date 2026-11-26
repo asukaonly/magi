@@ -8,8 +8,8 @@ from dataclasses import asdict, dataclass
 
 from magi.memory.eval_support.contracts import EvalMemoryHit, EvalMemoryQueryResult
 
-from benchmark.longmemeval.adapter import longmemeval_namespace
 from benchmark.common.io import read_jsonl
+from benchmark.longmemeval.adapter import longmemeval_namespace
 from benchmark.longmemeval.query_dataset import ERROR_HYPOTHESIS, query_longmemeval_rows
 
 
@@ -70,11 +70,13 @@ def test_query_script_reads_existing_namespaces_and_writes_outputs(tmp_path) -> 
             eval_service=service,
             run_id="run-1",
             output_root=tmp_path,
+            top_k=5,
             progress_reporter=lambda progress: progress_events.append(asdict(progress)),
         )
     )
 
     assert service.query_namespaces == [namespace]
+    assert service.queries[0].top_k == 5
     assert progress_events == [
         {
             "question_index": 1,

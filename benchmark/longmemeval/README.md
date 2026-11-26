@@ -2,6 +2,8 @@
 
 This directory contains the Magi-specific adapter and runner code for LongMemEval.
 
+In a 12-question blind retrieval sample, the first five original records contained at least one annotated answer turn for eight questions and every annotated turn for six. A repeat over the same questions differed on one preference. The run used retained conversations with local inference. [Per-category results, configuration and reproduction](results/blind-l1-s/README.md)
+
 Quick ops guide:
 
 - See [RUNBOOK.md](./RUNBOOK.md) for the backend-service workflow from startup to replay/query commands.
