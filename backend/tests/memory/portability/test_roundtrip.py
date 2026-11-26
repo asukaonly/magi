@@ -496,7 +496,7 @@ def _assert_complete_restored_state(
             "SELECT triple_id, status, embedding_status FROM knowledge_graph ORDER BY triple_id"
         ).fetchall() == [
             ("triple-active", "active", "pending"),
-            ("triple-superseded", "superseded", "pending"),
+            ("triple-superseded", "superseded", "disabled"),
         ]
         assert connection.execute(
             "SELECT assertion_id, status FROM tom_trait_assertions ORDER BY assertion_id"

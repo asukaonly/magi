@@ -61,6 +61,7 @@ from .storage import (
     sha256_file,
     snapshot_file_record_count,
 )
+from .vector_snapshot import VAULT_VECTOR_SPECS, clear_snapshot_embedding_state
 
 MAX_BACKUP_CONTAINER_BYTES = MAX_BACKUP_UNCOMPRESSED_BYTES
 MAX_MANIFEST_BYTES = MAX_BACKUP_MANIFEST_BYTES
@@ -128,15 +129,6 @@ _ARCHIVE_SCHEMA_SQL = {
         CREATE INDEX idx_archived_l3_summaries_date
         ON archived_l3_summaries(archived_date, period_end)
         """,
-    ),
-}
-_VECTOR_SPECS = {
-    "l1": (("l1_event_chunk_vectors", "chunk_id", "l1_event_vec", True),),
-    "memory_shared": (
-        ("l2_entity_vectors", "entity_id", "l2_entity_vec", False),
-        ("l2_edge_vectors", "entity_id", "l2_edge_vec", False),
-        ("l3_summary_chunk_vectors", "chunk_id", "l3_summary_chunk_vec", False),
-        ("l4_skill_chunk_vectors", "chunk_id", "l4_skill_chunk_vec", False),
     ),
 }
 _VECTOR_REGISTRY_COLUMNS = (
@@ -1308,7 +1300,7 @@ def _validate_dynamic_vector_schema(
             "SELECT type, name, tbl_name, sql FROM sqlite_master"
         ).fetchall()
     }
-    for registry, entity_column, vec_prefix, partitioned in _VECTOR_SPECS.get(target_name, ()):
+    for registry, entity_column, vec_prefix, partitioned in VAULT_VECTOR_SPECS.get(target_name, ()):
         registry_key = ("table", registry)
         index_name = f"idx_{registry}_model"
         root_pattern = re.compile(rf"{re.escape(vec_prefix)}_[0-9a-f]{{12}}")
@@ -1536,86 +1528,19 @@ def _validate_redacted_history_imports(memory_path: Path) -> None:
 
 
 def _invalidate_embedding_indexes(database_paths: dict[str, Path]) -> None:
-    l1_path = database_paths["l1"]
-    memory_path = database_paths["memory_shared"]
     try:
-        with _open_sqlite(l1_path) as connection:
-            connection.execute("PRAGMA secure_delete = ON")
-            _drop_vector_tables(connection, target_name="l1")
-            connection.execute("DELETE FROM l1_event_chunks")
-            connection.execute("DELETE FROM embedding_profiles")
-            connection.execute(
-                """
-                UPDATE l1_event_embedding_state
-                SET embedding_status = 2, embedding_profile_id = NULL,
-                    embedding_chunk_count = 0, last_embedded_at = NULL
-                """
-            )
-            connection.commit()
-        with _open_sqlite(memory_path) as connection:
-            connection.execute("PRAGMA secure_delete = ON")
-            clear_portability_operational_state(connection)
-            _drop_vector_tables(connection, target_name="memory_shared")
-            connection.execute("DELETE FROM l3_summary_chunks")
-            connection.execute("DELETE FROM l4_skill_chunks")
-            connection.execute("DELETE FROM embedding_rebuild_job_layers")
-            connection.execute("DELETE FROM embedding_rebuild_jobs")
-            connection.execute(
-                """
-                UPDATE entity_catalog
-                SET embedding_status = 'pending', embedding_profile_id = NULL,
-                    last_embedded_at = NULL
-                """
-            )
-            connection.execute(
-                """
-                UPDATE knowledge_graph
-                SET embedding_status = 'pending', embedding_profile_id = NULL,
-                    last_embedded_at = NULL
-                """
-            )
-            connection.execute(
-                """
-                UPDATE episodes
-                SET embedding_status = 'pending', embedding_profile_id = NULL,
-                    last_embedded_at = NULL
-                """
-            )
-            connection.execute(
-                """
-                UPDATE summaries
-                SET embedding_status = 'pending', embedding_profile_id = NULL,
-                    embedding_chunk_count = 0, last_embedded_at = NULL
-                """
-            )
-            connection.execute(
-                """
-                UPDATE procedural_skills
-                SET embedding_status = 'pending', embedding_profile_id = NULL,
-                    embedding_chunk_count = 0, last_embedded_at = NULL
-                """
-            )
-            connection.commit()
+        for target_name in ("l1", "memory_shared"):
+            with _open_sqlite(database_paths[target_name]) as connection:
+                connection.execute("PRAGMA secure_delete = ON")
+                _validate_dynamic_vector_schema(connection, target_name=target_name)
+                if target_name == "memory_shared":
+                    clear_portability_operational_state(connection)
+                clear_snapshot_embedding_state(connection, target_name=target_name)
     except sqlite3.DatabaseError as exc:
         raise MemoryPortabilityError(
             "index_invalidation_failed",
             "Stale memory indexes could not be invalidated safely.",
         ) from exc
-
-
-def _drop_vector_tables(connection: sqlite3.Connection, *, target_name: str) -> None:
-    allowed = _validate_dynamic_vector_schema(connection, target_name=target_name)
-    table_names = {name for object_type, name in allowed if object_type == "table"}
-    for registry, _entity_column, vec_prefix, _partitioned in _VECTOR_SPECS[target_name]:
-        roots = sorted(
-            name
-            for name in table_names
-            if re.fullmatch(rf"{re.escape(vec_prefix)}_[0-9a-f]{{12}}", name)
-        )
-        for table_name in roots:
-            connection.execute(f'DROP TABLE "{table_name}"')
-        if ("table", registry) in allowed:
-            connection.execute(f'DELETE FROM "{registry}"')
 
 
 def _rebuild_full_text_indexes(database_paths: dict[str, Path]) -> None:

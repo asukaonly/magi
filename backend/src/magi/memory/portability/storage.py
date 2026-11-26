@@ -31,6 +31,7 @@ from .models import (
     SnapshotBundle,
     SnapshotFile,
 )
+from .vector_snapshot import clear_snapshot_embedding_state
 
 _MAX_CHAT_ATTACHMENT_BYTES = 50 * 1024 * 1024
 _MAX_USER_AVATAR_BYTES = 20 * 1024 * 1024
@@ -80,15 +81,7 @@ _DISPOSABLE_L0_TABLES = (
     "l0_active_entities",
     "l0_temporary_tactics",
 )
-_VECTOR_CACHE_SPECS = {
-    "l1": (("l1_event_chunk_vectors", "l1_event_vec"),),
-    "memory_shared": (
-        ("l2_entity_vectors", "l2_entity_vec"),
-        ("l2_edge_vectors", "l2_edge_vec"),
-        ("l3_summary_chunk_vectors", "l3_summary_chunk_vec"),
-        ("l4_skill_chunk_vectors", "l4_skill_chunk_vec"),
-    ),
-}
+
 
 
 async def create_memory_snapshot(
@@ -526,7 +519,7 @@ def _sanitize_l1_snapshot(path: Path) -> None:
         connection.execute("PRAGMA secure_delete = ON")
         for table in _BACKUP_EXCLUDED_L1_TABLES:
             _delete_table_if_present(connection, table)
-        _clear_snapshot_embedding_state(connection, target_name="l1")
+        clear_snapshot_embedding_state(connection, target_name="l1")
         connection.commit()
         connection.execute("VACUUM")
     sqlite_quick_check(path)
@@ -540,7 +533,7 @@ def _sanitize_memory_snapshot(path: Path, *, include_l0: bool) -> None:
             for table in _DISPOSABLE_L0_TABLES:
                 _delete_table_if_present(connection, table)
         clear_portability_operational_state(connection)
-        _clear_snapshot_embedding_state(connection, target_name="memory_shared")
+        clear_snapshot_embedding_state(connection, target_name="memory_shared")
         _redact_history_import_provenance(connection)
         connection.commit()
         connection.execute("VACUUM")
@@ -563,60 +556,6 @@ def clear_portability_operational_state(connection: sqlite3.Connection) -> None:
 
     for table in PORTABILITY_OPERATIONAL_TABLES:
         _delete_table_if_present(connection, table)
-
-
-def _clear_snapshot_embedding_state(
-    connection: sqlite3.Connection,
-    *,
-    target_name: str,
-) -> None:
-    tables = {
-        str(row[0])
-        for row in connection.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table'"
-        ).fetchall()
-    }
-    for registry, vec_prefix in _VECTOR_CACHE_SPECS[target_name]:
-        roots = sorted(
-            table
-            for table in tables
-            if re.fullmatch(rf"{re.escape(vec_prefix)}_[0-9a-f]{{12}}", table)
-        )
-        for table in roots:
-            connection.execute(f'DROP TABLE "{table}"')
-        if registry in tables:
-            connection.execute(f'DELETE FROM "{registry}"')
-
-    if target_name == "l1":
-        _delete_table_if_present(connection, "l1_event_chunks")
-        _delete_table_if_present(connection, "embedding_profiles")
-        connection.execute(
-            """
-            UPDATE l1_event_embedding_state
-            SET embedding_status = 2, embedding_profile_id = NULL,
-                embedding_chunk_count = 0, last_embedded_at = NULL
-            """
-        )
-        return
-
-    _delete_table_if_present(connection, "l3_summary_chunks")
-    _delete_table_if_present(connection, "l4_skill_chunks")
-    for table in ("entity_catalog", "knowledge_graph", "episodes"):
-        connection.execute(
-            f"""
-            UPDATE "{table}"
-            SET embedding_status = 'pending', embedding_profile_id = NULL,
-                last_embedded_at = NULL
-            """
-        )
-    for table in ("summaries", "procedural_skills"):
-        connection.execute(
-            f"""
-            UPDATE "{table}"
-            SET embedding_status = 'pending', embedding_profile_id = NULL,
-                embedding_chunk_count = 0, last_embedded_at = NULL
-            """
-        )
 
 
 def _redact_history_import_provenance(connection: sqlite3.Connection) -> None:

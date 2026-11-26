@@ -319,6 +319,10 @@ it never creates a missing job. Completed maintenance records use format 2 under
 
 A configuration-only runtime is a valid post-restore state: missing model selection
 must not make a portable data restore fail. Its vector rebuild is explicitly deferred.
+Vault creation and restore inspection clear local vector caches in the private
+database copy. Active relationships become eligible for embedding again.
+Archived and superseded relationships keep their history with embeddings disabled.
+The destination's remote collection cleanup uses its own generation journal.
 On normal runtime startup, the latest committed restore with pending/running/deferred
 index work resumes a rebuild covering every layer, independently of newer backup or
 export jobs. Index completion updates only the indexing field of the committed receipt;

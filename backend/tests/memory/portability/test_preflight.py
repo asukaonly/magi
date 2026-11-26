@@ -923,6 +923,16 @@ def _seed_stale_search_indexes(paths: RuntimePaths) -> None:
         )
         connection.execute(
             """
+            INSERT INTO knowledge_graph(
+                triple_id, subject_id, subject_type, predicate, object_id, object_type,
+                evidence_event_ids, first_observed_at, last_observed_at,
+                status, status_reason, observation_count, embedding_status, created_at, updated_at
+            ) VALUES ('retired-edge', 'entity-1', 'person', 'knows', 'entity-3', 'person',
+                      '[]', 1, 1, 'archived', 'user_forget', 0, 'disabled', 1, 1)
+            """
+        )
+        connection.execute(
+            """
             INSERT INTO episodes(
                 episode_id, time_start, time_end, summary, label,
                 embedding_status, embedding_profile_id, last_embedded_at,
@@ -1040,6 +1050,17 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
     output_dir = tmp_path / "output"
     output_dir.mkdir()
     try:
+        memory_snapshot = next(
+            file for file in snapshot.files if file.archive_path == "databases/memory.db"
+        )
+        with sqlite3.connect(memory_snapshot.source_path) as connection:
+            assert connection.execute(
+                "SELECT status, embedding_status FROM knowledge_graph WHERE triple_id = 'retired-edge'"
+            ).fetchone() == ("archived", "disabled")
+            # Earlier v2 writers also queued archived edges for rebuild.
+            connection.execute(
+                "UPDATE knowledge_graph SET embedding_status = 'pending' WHERE triple_id = 'retired-edge'"
+            )
         backup_path, manifest = build_memory_backup(
             snapshot=snapshot,
             output_directory=output_dir,
@@ -1094,6 +1115,9 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
             "SELECT embedding_status, embedding_profile_id, last_embedded_at "
             "FROM knowledge_graph WHERE triple_id = 'edge-1'"
         ).fetchone() == ("pending", None, None)
+        assert connection.execute(
+            "SELECT status, embedding_status FROM knowledge_graph WHERE triple_id = 'retired-edge'"
+        ).fetchone() == ("archived", "disabled")
         assert connection.execute(
             "SELECT embedding_status, embedding_profile_id, last_embedded_at "
             "FROM episodes WHERE episode_id = 'episode-1'"
