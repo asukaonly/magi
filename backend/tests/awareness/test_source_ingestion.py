@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from pathlib import Path
 from _shared.memory_stores import build_memory_store
 
 from types import SimpleNamespace
@@ -227,7 +229,7 @@ async def test_invalid_source_collection_cannot_commit_or_advance_checkpoint(
 
 
 @pytest.mark.asyncio
-async def test_scoped_output_resource_is_imported_and_revoked_with_source_delete(tmp_path):
+async def test_scoped_output_resource_is_imported_and_revoked_with_source_delete(tmp_path, monkeypatch):
     source = NotesSource(owner(), tmp_path)
     source.batch = SourceChangeBatch(changes=[source.batch.changes[0]], next_cursor="one")
     thumbnail = source.context.resources_dir / "thumbnail.txt"
@@ -242,6 +244,15 @@ async def test_scoped_output_resource_is_imported_and_revoked_with_source_delete
     source.build_output = with_resource
     memory, contrib, bus = await setup_runtime(tmp_path, {"account-a": source})
     try:
+        loop_thread = threading.get_ident()
+        resolve = Path.resolve
+
+        def resolve_off_loop(path, *args, **kwargs):
+            if path in {thumbnail, source.context.resources_dir}:
+                assert threading.get_ident() != loop_thread
+            return resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve_off_loop)
         await sync(contrib)
         from magi_plugin_sdk.runtime import ResourceRef
         output = bus.publish.await_args.args[0].data.output_dict

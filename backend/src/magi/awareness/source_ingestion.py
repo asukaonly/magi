@@ -6,11 +6,12 @@ import asyncio
 import mimetypes
 import os
 import stat
+import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from magi_plugin_sdk.runtime import PluginConnection
+from magi_plugin_sdk.runtime import PluginConnection, ResourceRef
 from magi_plugin_sdk.sources import Source
 
 from ..memory.source_ingestion import SourceIngestionBoundary
@@ -41,7 +42,8 @@ class SourceBatchIngestor:
             raise ValueError("Source projection requires an immutable package revision")
         if connection.connection_id != pending.checkpoint.connection_id:
             raise PermissionError("Source batch connection mismatch")
-        if source.connection != connection or source.context is None:
+        context = source.context
+        if source.connection != connection or context is None:
             raise PermissionError("Source is not bound to this source connection")
         for change in pending.batch.changes:
             version = await self.store.version(pending.checkpoint, change)
@@ -60,7 +62,7 @@ class SourceBatchIngestor:
             if output.raw_payload_ref:
                 output.raw_payload_ref, imported = await self._import_output_resource(
                     connection=connection,
-                    source=source,
+                    resources_dir=context.resources_dir,
                     raw_ref=output.raw_payload_ref,
                     declared=resources,
                 )
@@ -110,26 +112,28 @@ class SourceBatchIngestor:
         return await self.store.accept_batch(connection, pending)
 
     async def _import_output_resource(
-        self, *, connection: PluginConnection, source: Source, raw_ref: str, declared: list[Any]
-    ) -> tuple[str, Any | None]:
+        self, *, connection: PluginConnection, resources_dir: Path, raw_ref: str, declared: list[ResourceRef]
+    ) -> tuple[str, ResourceRef | None]:
         for ref in declared:
             if ref.resource_id == raw_ref:
                 await self.store.read_resource(connection, ref)
                 return raw_ref, None
-        root = source.context.resources_dir.resolve()
-        candidate = Path(raw_ref)
-        if not candidate.is_absolute():
-            candidate = root / candidate
-        resolved = candidate.resolve()
-        if not resolved.is_relative_to(root) or not resolved.is_file():
-            raise PermissionError("Source resource must be inside its host-allocated resource directory")
-        content = await asyncio.to_thread(_read_scoped_resource, root, resolved.relative_to(root))
+        name, media_type, content = await asyncio.to_thread(_load_output_resource, resources_dir, raw_ref)
         ref = await self.store.register_resource(
             connection, content,
-            media_type=mimetypes.guess_type(resolved.name)[0] or "application/octet-stream",
-            display_name=resolved.name,
+            media_type=media_type,
+            display_name=name,
         )
         return ref.resource_id, ref
+
+
+def _load_output_resource(resources_dir: Path, raw_ref: str) -> tuple[str, str, bytes]:
+    root = resources_dir.resolve()
+    resolved = (root / raw_ref).resolve()
+    if not resolved.is_relative_to(root) or not resolved.is_file():
+        raise PermissionError("Source resource must be inside its host-allocated resource directory")
+    media_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
+    return resolved.name, media_type, _read_scoped_resource(root, resolved.relative_to(root))
 
 
 def _read_scoped_resource(root: Path, relative_path: Path) -> bytes:
@@ -137,7 +141,7 @@ def _read_scoped_resource(root: Path, relative_path: Path) -> bytes:
     limit = 16 * 1024 * 1024
     if relative_path.is_absolute() or ".." in relative_path.parts:
         raise PermissionError("Source resource path escapes its connection")
-    if os.name == "nt":
+    if sys.platform == "win32":
         return _read_windows_scoped_resource(root, relative_path, limit)
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -171,6 +175,8 @@ def _read_scoped_resource(root: Path, relative_path: Path) -> bytes:
 
 def _read_windows_scoped_resource(root: Path, relative_path: Path, limit: int) -> bytes:
     """Lock directory handles against replacement and reject Windows reparse points."""
+    if sys.platform != "win32":
+        raise OSError("Windows file handles require Windows")
     import ctypes
     from ctypes import wintypes
 
