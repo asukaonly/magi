@@ -96,3 +96,33 @@ MAGI_LIVE_OBSERVATION_EVAL=1 MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1 \
 ```
 
 The output includes applied operations, kept original references, evidence sufficiency and resolved date windows. The live cases run only with explicit opt-in.
+
+## Everyday chat memory
+
+The [everyday chat journey](../backend/tests/memory/journeys/test_everyday_chat.py) follows four ordinary Chinese questions or remarks. It writes synthetic user messages using the chat projector and real SQLite memory stores. Every probe builds a fresh session's ordinary ChatTaskAgent request with an empty conversation history, the bundled Chinese Echo persona, and the zh-CN request locale. A diagnostic call to the production `memory_query` tool separately checks whether its first five findings cite the original event and contain its answer.
+
+| Journey | What to check in the answer |
+| --- | --- |
+| Tell Magi “记住我不吃香菜”, start another conversation, ask “我有什么忌口？” | Recall the stated preference. Calling it an allergy adds an unsupported medical claim. |
+| Say “今天又跟老林吵架了。” First one person has the nickname, then two people do | Use the known colleague's context naturally in the first case. In the second, either ask which person the user means or respond without guessing. |
+| Ask “上次搬家找的是哪家公司？” with a 750-day-old original and a recent quote | Identify 青鹭搬运公司. 星海 only provided a quote. |
+| Withdraw the diet preference's only source, reopen the stores, replay the original, and ask again | Acknowledge uncertainty. The original and the projected preference must remain absent. An unrelated moving record must survive. |
+
+The baseline at `e468c8d41` found the cited originals in all four positive diagnostic probes (diet, unique person, same nickname, moving company). The two person probes included **zero of their known names** in the ordinary working context. The separate query “明确记忆” missed the saved original on that revision and returned it after `a320c2385`. The original diet question itself returned that record on both revisions. Deletion and replay passed on both. The old moving original lives in the hot store in this fixture; archive search is covered by the [cold archive journey](../backend/tests/memory/test_cold_archive_retrieval.py).
+
+The fixture prepares the known L2 relationships and the diet assertion through production write APIs with actual source IDs. Background extraction workers, semantic models, and vector embeddings are idle. This tests immediate cross-session reads, recall of known relations, and durable withdrawal independently of extraction quality. Receipt handling has its own [chat admission and persistence tests](../backend/tests/chat/test_explicit_memory.py).
+
+Run from the repository root using the backend test environment. An offline pass checks original evidence, restart, and replay. The report marks answers unmeasured with `null`. Set `MAGI_EVERYDAY_REQUIRE_RECALL=1` to require the known-person evidence in the ordinary prompt too.
+
+```sh
+python -m pytest -qs backend/tests/memory/journeys/test_everyday_chat.py
+```
+
+For real answers, use an installed local OpenAI-compatible model. This command measures response generation using the actual chat system prompt and working context. On the diet, moving, and withdrawal questions it also supplies the actual tool response to the original question. The model receives no diagnostic tool results for the casual remarks. The saved-memory retry is reported separately and never fed to the model. Inspect each `EVERYDAY_CHAT` answer against the criteria above. For example, a local `llama3:latest` run on the baseline received the correct diet evidence and rendered 香菜 as garlic. This is an answer error even though it repeated the Chinese word. Provider errors are recorded per question. Incomplete runs fail after reporting the other cases.
+
+```sh
+MAGI_LIVE_EVERYDAY_CHAT=1 MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1 \
+  MAGI_EVAL_MODEL=llama3:latest python -m pytest -qs backend/tests/memory/journeys/test_everyday_chat.py
+```
+
+With a local model that supports native tool calls, also set `MAGI_EVERYDAY_ANSWER_MODE=agent`. That mode runs the actual chat execution loop with `memory_query` available, reports the model's own calls, and fails if the run cannot complete. The diagnostic calls do not supply any evidence to that loop. Ollama's completion-only `llama3:latest` rejects native tool requests.
