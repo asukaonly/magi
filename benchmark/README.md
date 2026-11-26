@@ -50,7 +50,9 @@ MAGI_EVAL_LOCAL_EMBEDDING_DIR="/path/to/bge-small-zh-v1.5" \
   python -m pytest -qs backend/tests/memory/journeys/test_passive_recall.py
 ```
 
-One lexical-only run ingested 57 events in 2.31 s, with median tool latency of 102 ms and 8,429 UTF-8 bytes of compact JSON per result. A local-model run ingested the same events in 4.98 s, with medians of 395 ms and 12,429 bytes. These are individual local measurements under variable machine load. Both runs made zero external provider calls. Production chat latency, model-selected tool calls, answer quality, token usage and provider fees require a separate chat run. A same-data comparison with another product and an updated LongMemEval run remain open.
+One lexical-only run ingested 57 events in 2.31 s, with median tool latency of 102 ms and 8,429 UTF-8 bytes of compact JSON per result. A local-model run ingested the same events in 4.98 s, with medians of 395 ms and 12,429 bytes. These are individual local measurements under variable machine load. Both runs made zero external provider calls. Production chat latency, model-selected tool calls, answer quality, token usage and provider fees require a separate chat run.
+
+Magi and OpenClaw each recovered six of eight independent historical paraphrases using the same records and local embeddings. They recovered different originals. [Peer comparison and reproduction](passive_recall/README.md)
 
 ### Independent ranking holdout
 
