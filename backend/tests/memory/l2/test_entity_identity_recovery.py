@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import aiosqlite
 import pytest
+import pytest_asyncio
 
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.entities.identity import scoped_entity_id
@@ -17,6 +18,15 @@ from magi.memory.l2.pipeline import L2Pipeline
 from magi.memory.l2.projection.errors import ProjectionAttemptFencedError
 from magi.memory.l2.projection.entity_links import begin_event_entity_link_projection_clear
 from magi.memory.shared_clear import clear_shared_structured_memory
+
+
+@pytest_asyncio.fixture
+async def catalog(l2_store_with_schema):
+    entity_catalog = L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False)
+    try:
+        yield entity_catalog
+    finally:
+        await entity_catalog.close()
 
 
 async def _lease(store, event_id="event-1"):
@@ -57,9 +67,8 @@ async def _operation(db, entity_id):
 
 
 @pytest.mark.asyncio
-async def test_maintenance_preserves_bound_identity_and_replay(l2_store_with_schema):
+async def test_maintenance_preserves_bound_identity_and_replay(catalog, l2_store_with_schema):
     store = l2_store_with_schema
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     values = _values()
     lease = await _lease(store)
     await catalog.upsert_entity(**values, projection_leases=[lease])
@@ -73,14 +82,15 @@ async def test_maintenance_preserves_bound_identity_and_replay(l2_store_with_sch
 
 
 @pytest.mark.asyncio
-async def test_legacy_damage_restores_original_id_idempotently_after_reopen(l2_store_with_schema):
+async def test_legacy_damage_restores_original_id_idempotently_after_reopen(catalog, l2_store_with_schema):
     store = l2_store_with_schema
     values = _values()
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
-    await catalog.upsert_entity(**values)
-    await _damage(catalog, values["entity_id"])
-    await catalog.close()
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
+    initial_catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
+    try:
+        await initial_catalog.upsert_entity(**values)
+        await _damage(initial_catalog, values["entity_id"])
+    finally:
+        await initial_catalog.close()
     lease = await _lease(store)
     for _ in range(2):
         assert (
@@ -115,13 +125,12 @@ async def test_legacy_damage_restores_original_id_idempotently_after_reopen(l2_s
     ],
 )
 async def test_missing_identity_requires_proven_source_and_no_governance(
-    l2_store_with_schema, case
+    catalog, l2_store_with_schema, case
 ):
     store = l2_store_with_schema
     values = _values()
     if case == "unknown_allocation":
         values["entity_id"] = "opaque:allocation"
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     await catalog.upsert_entity(**values)
     await _damage(catalog, values["entity_id"])
     lease = await _lease(store)
@@ -165,9 +174,8 @@ async def test_missing_identity_requires_proven_source_and_no_governance(
 
 
 @pytest.mark.asyncio
-async def test_stale_attempt_and_full_clear_fence_recovery(l2_store_with_schema):
+async def test_stale_attempt_and_full_clear_fence_recovery(catalog, l2_store_with_schema):
     store = l2_store_with_schema
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     values = _values()
     await catalog.upsert_entity(**values)
     await _damage(catalog, values["entity_id"])
@@ -190,10 +198,9 @@ async def test_stale_attempt_and_full_clear_fence_recovery(l2_store_with_schema)
 @pytest.mark.parametrize(
     "barrier", ["entity_projection", "episode_formation", "surface", "event_tombstone"]
 )
-async def test_source_barriers_prevent_reconstruction(l2_store_with_schema, barrier):
+async def test_source_barriers_prevent_reconstruction(catalog, l2_store_with_schema, barrier):
     store = l2_store_with_schema
     values = _values()
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     await catalog.upsert_entity(**values)
     await _damage(catalog, values["entity_id"])
     lease = await _lease(store)
@@ -223,9 +230,8 @@ async def test_source_barriers_prevent_reconstruction(l2_store_with_schema, barr
 @pytest.mark.parametrize(
     "anchor", ["pending", "rejected", "applied", "operation", "redirect", "publication", "none"]
 )
-async def test_pruning_preserves_governance_anchors_and_true_orphans(l2_store_with_schema, anchor):
+async def test_pruning_preserves_governance_anchors_and_true_orphans(catalog, l2_store_with_schema, anchor):
     store = l2_store_with_schema
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     entity_id = "synthetic-id"
     await catalog.upsert_entity(
         entity_id=entity_id,
@@ -266,10 +272,9 @@ async def test_pruning_preserves_governance_anchors_and_true_orphans(l2_store_wi
 @pytest.mark.asyncio
 @pytest.mark.parametrize("clear", ["catalog", "shared"])
 async def test_direct_forget_retains_private_free_barrier_until_full_clear(
-    l2_store_with_schema, clear
+    catalog, l2_store_with_schema, clear
 ):
     store = l2_store_with_schema
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     values = _values()
     await catalog.upsert_entity(**values)
     await catalog.forget_entity_catalog(values["entity_id"])
@@ -325,10 +330,9 @@ async def test_unavailable_identity_stops_automatic_retries_but_can_be_requeued(
 
 @pytest.mark.asyncio
 async def test_new_evidence_can_relearn_source_identity_after_event_forgetting(
-    l2_store_with_schema,
+    catalog, l2_store_with_schema,
 ):
     store = l2_store_with_schema
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     values = _values()
     values.update(source_namespace="source", source_key="stable-object")
     values["entity_id"] = scoped_entity_id("software", "source", "stable-object")
@@ -347,10 +351,9 @@ async def test_new_evidence_can_relearn_source_identity_after_event_forgetting(
 
 @pytest.mark.asyncio
 async def test_redirect_chain_resolves_live_target_but_never_recreates_missing_target(
-    l2_store_with_schema,
+    catalog, l2_store_with_schema,
 ):
     store = l2_store_with_schema
-    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
     values = _values()
     await catalog.upsert_entity(**values)
     await catalog.upsert_entity(
@@ -376,8 +379,7 @@ async def test_redirect_chain_resolves_live_target_but_never_recreates_missing_t
 
 
 @pytest.mark.asyncio
-async def test_direct_forget_of_unbound_identity_also_prevents_recreation(l2_store_with_schema):
-    catalog = L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False)
+async def test_direct_forget_of_unbound_identity_also_prevents_recreation(catalog):
     values = dict(
         entity_id="independent", canonical_name="Private independent", entity_type="software"
     )
@@ -391,9 +393,8 @@ async def test_direct_forget_of_unbound_identity_also_prevents_recreation(l2_sto
 @pytest.mark.asyncio
 @pytest.mark.parametrize("governance", ["operation", "redirect_target"])
 async def test_missing_governed_identity_cannot_be_inserted_without_binding(
-    l2_store_with_schema, governance
+    catalog, governance
 ):
-    catalog = L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False)
     async with aiosqlite.connect(catalog.db_path) as db:
         if governance == "operation":
             await _operation(db, "missing-governed")
@@ -412,9 +413,8 @@ async def test_missing_governed_identity_cannot_be_inserted_without_binding(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("evidence", [["event-1"], ["event-1", "event-2"], [], None])
 async def test_erased_identity_only_acknowledges_already_blocked_evidence(
-    l2_store_with_schema, evidence
+    catalog, evidence
 ):
-    catalog = L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False)
     values = _values()
     await catalog.upsert_entity(**values)
     await catalog.forget_entity_catalog(values["entity_id"])
