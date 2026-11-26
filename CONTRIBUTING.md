@@ -21,7 +21,8 @@ ownership changes.
 ## Local setup
 
 Start in the repository root for each path below. Backend tests and frontend
-component tests each run from a single checkout.
+component tests each run from a single checkout. Once your dependencies are
+installed, use the [checks for your change](#checking-your-change).
 
 ### Backend development
 
@@ -110,30 +111,34 @@ partial install or a different Python environment. Desktop and standalone dev
 services use this same `.venv`. After dependency updates, fully restart a running
 service. Model files are downloaded separately from Model Selection.
 
-## Useful commands
+## Checking your change
 
-Run these from the repository root with the environment for the relevant path.
+Run the command for the part you changed from the repository root. If a change
+spans the Python API and its frontend consumer, run both.
 
-```bash
-# frontend
-npm --prefix frontend run check
-npm --prefix frontend run check:full
-npm --prefix frontend run tauri:dev
+| Change | Local validation |
+| --- | --- |
+| Backend | `./scripts/run-backend-smoke.sh --check tests/memory/l2/test_edge_vector_forgetting.py` |
+| Frontend | `npm --prefix frontend run check:full` |
 
-# backend
-./scripts/run-backend-smoke.sh
+For the backend, activate the Python environment from [backend development](#backend-development).
+In Git Bash on Windows, use `source .venv/Scripts/activate`. Replace the
+example test with the file, directory, or pytest node ID for your change.
+Paths are relative to `backend/`, for example `tests/timeline`.
+The command runs Ruff, the CI type gate, import
+layer checks, the standard smoke suite and your selected tests. During iteration,
+omitting `--check` runs just the tests. CI uses the [complete change set](scripts/ci_scope.py)
+to select broader suites.
 
-# repo-level checks
-python scripts/check-api-contract.py
-./scripts/run-backend-type-gate.sh
-cargo test -p magi-gateway
-```
+The frontend command runs type checks, lint, module boundaries, generated
+contracts, translation consistency, tests and the production build. Use
+`npm --prefix frontend run check` for static checks. For faster feedback on
+one component, use `npm --prefix frontend test -- src/__tests__/timeline/QuickEntrySheet.test.tsx`
+with its test path. CI uses `check:full` before delivery.
 
-`npm run check` covers type checks, lint, module boundaries, generated contracts,
-and translation consistency. `npm run check:full` also runs the frontend tests
-and production build; CI uses this same gate. Run focused tests while iterating,
-then the full gate before delivering frontend changes. Packaged desktop runtime
-verification remains separate.
+For changes to gateway routes or the native gateway, run `python scripts/check-api-contract.py`
+or `cargo test -p magi-gateway` respectively. To start the desktop app after
+[full desktop setup](#full-desktop-development), use `npm --prefix frontend run tauri:dev`.
 
 Production code must pass the type-aware rules in `frontend/eslint.config.mjs`,
 including the explicit `any` and unsafe-operation prohibitions. Test helpers and
