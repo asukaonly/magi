@@ -12,19 +12,14 @@ It is intended for:
 
 ## Configuration Areas
 
-Magi currently exposes these major configuration areas:
-
-- language and localization
-- onboarding flow
-- LLM provider and model settings
-- AI personality and tone
-- memory system
-- tool management
-- plugin management
-- data source management
-- settings page structure
-
-These areas are closely related. Onboarding determines the first-run experience, while the settings page is the long-term place where users revisit the same configuration families.
+| When you need to… | Start here |
+| --- | --- |
+| Set up Magi for the first time | [Onboarding](#onboarding-flow) and [language](#language-and-localization) |
+| Change model, persona or chat behavior | [LLM configuration](#llm-configuration), [personality](#ai-personality) and [conversation settings](#conversation-settings) |
+| Inspect a memory, correct it or forget its source | [Memory system](#memory-system) |
+| Download readable records or restore a backup | [Memory data management](#memory-data-management) |
+| Enable a tool, install a plugin or connect a data source | [Tools and plugins](#tool-and-plugin-management) and [timeline sources](#timeline-source-management) |
+| Locate a setting or change device behavior | [Settings page](#settings-page) and [preferences](#preferences) |
 
 ## Alpha Product Focus
 
@@ -1281,59 +1276,33 @@ The current settings surface should support at least:
 
 ### Memory data management
 
-Settings exposes one **Data Management** section under Memory in both Quick and
-Expert mode. Backup, readable export, and restore are deliberately separate
-actions with different guarantees:
+Open **Settings → Memory → Data Management** in Quick or Expert mode.
 
-- **Create backup** writes a format-v2 `.magibackup` with persisted L0–L4,
-  archives, correction and forgetting records, and managed manual-entry assets.
-  It also includes locally stored chats and attachments, personas, growth and
-  emotional state, personal tasks, and user avatars when present. The package
-  excludes device credentials, configuration, downloaded models and original
-  plugin source data. Password protection is enabled by default.
-- **Export readable data** writes a versioned, documented JSONL ZIP for people
-  and external tools. It may include persisted L0 only when explicitly selected,
-  excludes indexes and runtime jobs, and is never accepted by the restore flow.
-  The export dialog resets its separate short-term-attention checkbox to off on
-  every opening; the API also defaults to excluding L0 when the field is omitted.
-- **Restore backup** first inspects an existing `.magibackup` and shows its
-  creation time, Magi and format versions, encrypted state, scope, record counts,
-  compatibility, and warnings. A password is requested only for an encrypted
-  package. Confirmation replaces every category in the reviewed scope. An empty
-  or absent category in the backup clears its current contents on the center.
-  Magi first saves an unencrypted safety backup of the current data in the
-  center’s private backups directory.
+| Action | What the user sees |
+| --- | --- |
+| Create backup | Writes a version 2 `.magibackup` for restoring the center. Password protection starts enabled. |
+| Export readable data | Writes a documented JSONL ZIP with records and referenced assets. The optional short-term attention (L0) checkbox starts unchecked every time the dialog opens. The API also defaults to excluding L0. |
+| Restore backup | Inspect the package first. Settings shows the creation time, versions, encryption, scope, counts, compatibility and warnings. Encrypted packages prompt for a password. Confirmation replaces every reviewed category, including clearing categories absent from the backup. The center first saves an unencrypted safety backup in its private backups directory. |
 
-Full backup and restore require the center's active chat store to be the
-bundled SQLite store. They stop if chat uses an external storage provider or
-its storage transfer is pending. Readable memory export remains available
-with external chat storage. All three operations use the selected L1 event store.
+Backup and restore require the active bundled SQLite chat store and a completed
+storage transfer. Readable memory export also works with external chat storage.
+All three actions use the selected L1 store. After changing the archive directory,
+restart the center before starting an operation.
 
-The ZIP64 format supports up to 16 GiB per member and 64 GiB total
-uncompressed data, subject to free disk space and per-asset limits. The
-Settings uploader and desktop download each accept files up to 2 GiB. A larger
-backup remains in its destination directory on the center. Settings cannot
-restore it through the file picker.
+One operation runs at a time. Settings reconnects to its persisted progress
+after navigation, loss of a start response, or restart, including when a restore
+restarts the memory runtime. The package allows ZIP64 members up to 16 GiB and
+64 GiB total uncompressed, subject to free space and per-asset limits. The
+Settings uploader and desktop download each support up to 2 GiB. Larger backups
+stay at the selected destination on the center.
 
-All three actions run as one mutually exclusive background operation with
-persisted progress. Leaving and returning to Settings, losing a start response,
-or restarting after an interruption must reconnect to the latest operation and
-show its real terminal outcome. Restore may temporarily restart the memory
-runtime; successful cutover queues a rebuild for every vector layer before it is
-reported complete. A crash during replacement is resolved from the durable
-restore journal on the next startup, either committing the validated replacement
-or rolling back to the safety copy. Changing the configured archive directory
-while Magi is running requires a restart before backup, export, or restore, so a
-package can never silently use a different archive location from the live memory
-store.
+**Clear All Memory** runs exclusively and removes private candidates, operation
+records, abandoned snapshots, restore journals and automatic safety backups.
+Files the user saved in an external directory remain there. For the exact vault
+inventory, readable fields, and recovery behavior, see
+[Memory data portability](./memory-data-portability.md).
 
-The destructive **Clear All Memory** boundary is exclusive with these actions and
-also removes private inspection candidates, operation records, abandoned
-snapshots, restore journals, and automatically created pre-restore safety
-backups. It does not delete `.magibackup` or readable-export files that the user
-saved in an external directory.
-
-Important behavioral rules:
+### Memory layer behavior
 
 - `L1` is the long-term foundation
 - `L2`, `L3`, and `L4` depend on `L1`

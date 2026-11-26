@@ -1,0 +1,137 @@
+# Memory data portability
+
+Settings offers a restorable vault and a readable export. Restoring a vault replaces the data in its manifest scope. A readable export lets the user inspect records that remain visible after corrections and deletions.
+
+## Find the code and its test
+
+| Change | Implementation | Focused test |
+| --- | --- | --- |
+| Add data to a restorable backup | [Vault manifest](../backend/src/magi/memory/portability/models.py) and [snapshot selection](../backend/src/magi/memory/portability/storage.py) | [Encrypted vault round trip in a fresh home](../backend/tests/memory/portability/test_vault_v2_roundtrip.py) |
+| Change which records or assets a readable export includes | [JSONL writer and public fields](../backend/src/magi/memory/portability/export.py) | [Export contract and removal of retracted content](../backend/tests/memory/portability/test_export_contract.py) |
+| Accept a new database layout at inspection | [Backup preflight](../backend/src/magi/memory/portability/preflight.py) and [SQLite schema comparison](../backend/src/magi/memory/portability/sqlite_schema.py) | [Preflight](../backend/tests/memory/portability/test_preflight.py) and [vector schema](../backend/tests/memory/portability/test_vector_schema.py) |
+| Change replacement or recovery after a restart | [Restore](../backend/src/magi/memory/portability/restore.py) and [recovery journal](../backend/src/magi/memory/portability/recovery.py) | [Interrupted restore](../backend/tests/memory/portability/test_restore_recovery.py) |
+| Change what Settings displays or confirms | [Data Management](../frontend/src/components/settings/memory-data/MemoryDataManagementSection.tsx) and [operation state](../frontend/src/hooks/useMemoryPortabilityOperation.ts) | [Settings actions and progress](../frontend/src/__tests__/memoryDataManagementSection.test.tsx) |
+
+## Package contents
+
+The version 2 vault (`.magibackup`) includes persisted L0–L4 memory, date
+archives, correction and forgetting records, managed memory assets, local chat
+and attachments, personas and their growth and emotional state, personal tasks,
+and uploaded avatars. The manifest records each payload's purpose, size and
+SHA-256 digest. Password protection uses Argon2id and AES-256-GCM. Device
+credentials, configuration, plugins, downloaded models, in-flight execution
+and original external source files stay on their respective devices. A restored
+record can refer to an unavailable source.
+
+The version 1 readable ZIP contains documented JSONL records and their
+referenced managed assets. The user must explicitly select L0 to include
+persisted attention. Restore accepts the version 2 vault format.
+
+## Readable export visibility
+
+The writer groups records under `l0/`, `l1/`, `l2/`, `l3/`, `l4/`,
+`governance/`, and `archives/<date>/`. Each record carries `record_type`,
+`schema_version` and `layer`. The same field definitions drive serialization,
+`schema.json` and `README.txt`. Both the manifest and `schema.json` report
+the number of records actually emitted in each file. Exposing a new database
+field requires an explicit export contract and version decision.
+
+- L1–L4 records include public source, category, time and status fields, source
+  evidence and correction or forgetting lineage. Stable IDs link L2 aliases,
+  mentions, claim references, location samples, place labels, experience
+  members, seeds, seed evidence and chapters. L3 includes the field-sourced
+  profile and evidence-backed self portrait. Scopes, selectors and event ID
+  lists are JSON values. Archived payloads have explicit field lists.
+- The writer omits soft-deleted L1 events, manual entries and L4 procedures
+  with their source payloads, facets and traces. Manual entries and managed
+  assets observe pending deletion, replacement and time-range barriers.
+  Deleted archived L1 records are omitted. Governance files retain content-free
+  forgetting markers.
+- An invalidated L2 episode or experience loses its exported membership,
+  evidence, chapters and cover. Stale seeds and their evidence are omitted,
+  including user-created seeds with titles derived from an episode.
+  L3 summaries and their evidence must pass source governance. Independent
+  summaries retain their review decisions. Archived stale or retired summaries
+  are omitted. Only emitted records can contribute assets and totals.
+- Indexes, caches, projection progress, drafts, leases and background jobs
+  stay outside the readable format. A private database may retain historical
+  prose on an invalidated row. A vault preserves the row with its governance
+  state. Readable export applies current visibility even to older rows and
+  reserves space for JSONL expansion, reporting `insufficient_space` if the
+  destination fills.
+
+## Storage bindings and snapshots
+
+Full backup and restore require the active local SQLite chat binding. Readable
+memory export can run with external chat storage. All three operations use the
+selected L1 event store. An external L1 owner supplies its repository transfer
+contract.
+
+Snapshot creation holds the unified memory maintenance boundary, drains writers
+and uses SQLite's online backup API. It checkpoints persisted L0 for a vault
+and for an explicitly selected L0 export. It omits WAL, shared-memory and
+journal sidecars. Raw history-import content, speaker and message identifiers,
+and source-file lists are redacted from the snapshot. Opaque batch-to-event
+lineage supports later batch deletion.
+
+## Vault restore transaction and recovery
+
+### Inspect the package
+
+Inspection verifies manifest integrity, SQLite consistency, and Alembic
+revision and schema in private staging. It switches the extracted databases
+to rollback journaling before fingerprinting, so each staged database can
+be verified as a single file even when the original ran in WAL mode.
+
+Vault creation and inspection clear local vector caches in the private
+database copy. For a model-specific SQLite index, preflight creates the named
+layout in memory with the installed sqlite-vec extension and compares the
+generated objects, including dimensions and partition. Active relationships
+become eligible for embedding again. Archived and superseded relationships
+keep their history with embedding disabled. Remote collection cleanup uses
+the destination's generation journal.
+
+### Confirm and replace
+
+Confirmation accepts a canonical inspected candidate UUID, which becomes the
+operation UUID. Repeated confirmations return the running operation or its
+persisted receipt. A separate replacement starts with a fresh inspection.
+
+The service writes the UUID and a `run` or `verify` stage to the content-free
+ownership marker `service/memory-restore.pending.json`. The marker fences native
+readers and HTTP work before Python replaces files. Both restricted worker
+startups recover the Python journal before loading agents or plugins.
+Verification requires the existing operation.
+
+The engine creates an unencrypted owner-only safety vault under
+`data/memory/backups/`, logical SQLite rollback copies and incoming sibling
+stages on every target filesystem. User-selected backups and readable exports
+can live outside the runtime root. Private snapshots, inspection candidates
+and crash-recovery state live under `runtime/memory-portability/`.
+
+The Python journal at `runtime/memory-portability/memory-restore.pending.json`
+has a single owner. It stores the transaction ID, process owner, phase, target
+identities, private artifact paths and integrity digests. Passwords, input
+package paths, prompts and memory content stay out of this journal.
+The engine syncs the journal before each cutover phase and removes SQLite
+sidecars at the database boundary. An absent optional
+category clears its target. Cutover leaves the automatic safety vault available.
+
+### Recover and rebuild
+
+An exception during replacement rolls back immediately. At startup,
+`runtime_memory_restore_recovery` rolls back an uncommitted cutover before
+`runtime_database_migrations` opens the databases. A registered transaction
+can initialize and validate its own replacement in the same process.
+Commit requires runtime validation and durable admission of index rebuild work.
+After commit, recovery keeps the new files and removes plaintext rollback
+artifacts. Completed receipts use format 2 under `service/operations/`,
+omit backup paths and private content, and publish `data_epoch` separately
+from the full-clear `content_epoch`.
+
+A configuration-only runtime can restore data before a model is selected. Its
+index work is deferred. At normal startup, the latest committed restore with
+pending, running or deferred index work resumes rebuilding every layer,
+independently of newer backup or export jobs. The restricted verification
+worker leaves this work to normal startup. Completion updates the indexing
+field of the committed receipt without reopening the replacement.

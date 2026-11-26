@@ -26,8 +26,8 @@ If this document conflicts with the above, they should be revised together. This
 | Finds an old event or opens its evidence | [Personal retrieval and live evidence](#personal-retrieval-and-live-evidence) and [retained history](#reading-retained-history) | [Original evidence after archival](../backend/tests/memory/test_cold_archive_retrieval.py) and [Chinese memory journey](../backend/tests/memory/journeys/test_chinese_memory_journey.py) |
 | Corrects a relationship | [User agency](#user-agency-and-privacy) | [Retained evidence](../backend/tests/memory/l2/corrections/test_source_event_forgetting.py) and [edge vectors](../backend/tests/memory/l2/test_edge_vector_forgetting.py) |
 | Deletes a source or chat message | [Canonical source deletion](#canonical-source-deletion) and the [forgetting runner](../backend/src/magi/memory/forgetting/runner.py) | [Durable deletion and replay barriers](../backend/tests/memory/test_durable_forgetting.py) |
-| Downloads readable records after deleting a source | [Readable export visibility](#readable-export-visibility) and the [JSONL writer](../backend/src/magi/memory/portability/export.py) | [Exported records, lineage, and assets](../backend/tests/memory/portability/test_export_contract.py) |
-| Restores a backup or restarts during replacement | [Vault contents](#memory-data-portability) and [restore transaction and recovery](./persistence-and-migrations.md#vault-restore-transaction-and-recovery) | [Encrypted vault round trip](../backend/tests/memory/portability/test_vault_v2_roundtrip.py) and [interrupted restore](../backend/tests/memory/portability/test_restore_recovery.py) |
+| Downloads readable records after deleting a source | [Readable export visibility](./memory-data-portability.md#readable-export-visibility) and the [JSONL writer](../backend/src/magi/memory/portability/export.py) | [Exported records, lineage, and assets](../backend/tests/memory/portability/test_export_contract.py) |
+| Restores a backup or restarts during replacement | [Vault contents](./memory-data-portability.md#package-contents) and [restore transaction and recovery](./memory-data-portability.md#vault-restore-transaction-and-recovery) | [Encrypted vault round trip](../backend/tests/memory/portability/test_vault_v2_roundtrip.py) and [interrupted restore](../backend/tests/memory/portability/test_restore_recovery.py) |
 | Changes how long history is kept | [Retention, compression, and deletion](#retention-compression-and-deletion) | [Cold archive retrieval and deletion](../backend/tests/memory/test_cold_archive_retrieval.py) |
 
 See [Developer Entry Points](#developer-entry-points) for layer owners and [the contribution guide](../CONTRIBUTING.md#backend-development) for the local test setup.
@@ -167,85 +167,10 @@ Workspace overlays may also hold project instructions, rules, skills, and gitign
 
 ### Memory Data Portability
 
-Memory backup and readable export are separate product contracts:
-
-- The current `.magibackup` restore format is version 2. Its local vault covers
-  persisted L0-L4 memory, archives, owned memory assets, chat and attachments,
-  personas and their growth and emotional state, personal tasks, and user avatars.
-  Every payload file has a size, purpose, and SHA-256 digest in the manifest.
-  Optional password protection uses Argon2id and AES-256-GCM.
-  [The vault manifest](../backend/src/magi/memory/portability/models.py) defines the exact scope.
-- A readable export is a non-restorable ZIP of versioned JSONL records, a
-  manifest, field guidance, and referenced managed assets. It intentionally
-  omits vector indexes, full-text indexes, worker leases, and background-job
-  state. L0 may be included only when the user explicitly requests it.
-
-#### Readable export visibility
-
-Readable export version 1 is a public DTO contract, not a serialization of the
-SQLite schema. Its JSONL files are grouped by product meaning under `l0/`,
-`l1/`, `l2/`, `l3/`, `l4/`, `governance/`, and `archives/<date>/`. Every record
-has `record_type`, `schema_version`, and `layer`, followed only by the explicit
-fields listed for that file in `schema.json` and `README.txt`. Those generated
-field lists come from the same contract used to write each record. Storage
-columns, tables, or archived-payload keys added later do not enter an existing
-export version automatically; exposing new data requires a deliberate DTO and
-version decision. Each file contract also records its exact emitted record
-count in both `schema.json` and the manifest.
-
-The stable DTOs cover source/category/time/status fields for L1-L4, optional
-runtime L0 attention, source-event evidence, and durable correction and
-forgetting lineage. L2 entity aliases, mentions, claim-to-entity references,
-location samples, place labels, experience membership, seeds, seed evidence,
-and chapters remain linked by their stable public IDs. L3 exports both the
-field-sourced user profile and the evidence-backed self portrait. Structured
-product values such as scopes, selectors, and source-event ID lists are decoded
-into JSON values rather than leaking their SQLite text representation. Archived
-payload blobs are projected through fixed field allowlists as well. Projection
-highwaters, cache tables, experience drafts, indexes, leases, and jobs are not
-public memory DTOs and remain excluded. The readable export cannot be restored
-into Magi; `.magibackup` is the only restore artifact.
-
-Readable export excludes soft-deleted L1 events, manual entries, and L4
-procedures, including their owned source payloads, facets, and procedure traces.
-Manual entries must also pass the same pending-deletion, replacement, and
-time-range visibility barriers as their managed assets. Archived L1 payloads
-marked deleted are omitted. Content-free forgetting markers remain in the
-governance files; retaining a tombstone never permits exporting deleted text.
-
-An invalidated L2 episode or experience is omitted with its membership, evidence,
-chapters, and cover. Stale experience seeds and their evidence are omitted even
-when a user created the seed, since its title can come from an episode. L3
-summaries and their evidence must still pass source governance. An independent
-current summary retains the user's review decision in the export. Archived
-summaries explicitly marked stale or retired are also omitted. Only asset
-references on emitted records add files to the ZIP. The corresponding episode,
-experience, summary, and asset totals in the completed export count what it wrote.
-
-Source retraction can leave earlier prose on an invalidated row in the private
-database. A restorable backup preserves that persisted row and its governance
-state. The readable export applies these rules when writing JSONL, including
-for rows invalidated before the export was created.
-
-#### Storage bindings and snapshots
-
-Full-vault backup and restore require the active local SQLite chat binding.
-The readable memory export also works with externally stored chat. Device
-credentials, configuration, plugins, model caches, in-flight execution and
-external source files stay outside the vault. Restored memory can retain a
-reference to an unavailable source. The snapshot redacts raw history-import
-content, speaker and message identifiers, and source-file lists while preserving
-opaque batch-to-event lineage for later batch deletion.
-
-Snapshot creation holds the unified memory maintenance boundary, drains memory
-writers, checkpoints persisted L0 for backup and for an explicitly requested L0
-readable export, and uses SQLite's online backup API for every database. WAL,
-shared-memory, and journal sidecars are never packaged. A recovery snapshot
-retains persisted lifecycle rows, including invalidated experience records.
-The readable exporter applies product visibility while writing JSONL, reserves
-space for expansion, and reports `insufficient_space` if the destination fills.
-Restoring replaces the vault contents in scope, including categories absent
-from the incoming backup. See the [restore transaction and recovery procedure](./persistence-and-migrations.md#vault-restore-transaction-and-recovery).
+A restorable vault captures the persisted memory and governance state. Readable
+export applies current visibility when writing records and assets. Package
+contents, snapshot rules and implementation tests live in
+[Memory data portability](./memory-data-portability.md).
 
 ---
 

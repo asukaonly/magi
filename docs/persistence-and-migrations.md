@@ -301,76 +301,10 @@ otherwise make a newly created backup impossible to restore.
 
 ### Vault restore transaction and recovery
 
-See [Memory Data Portability](./memory-system-design.md#memory-data-portability) for package contents and readable export visibility.
-
-A confirmed restore uses its inspected candidate UUID as the operation UUID.
-Repeated confirmations return the existing operation while it runs or after its
-receipt is reloaded; they do not launch a second replacement. A new restore
-requires a new inspection. Admission rejects non-canonical candidate identities.
-
-The service writes a separate content-free ownership marker at
-`service/memory-restore.pending.json` with a candidate/operation UUID and a
-`run` or `verify` stage. This marker fences native readers and HTTP work before
-Python replacement starts. Both restricted worker startups recover the Python
-journal before loading agents or plugins. Verification reads the existing operation;
-it never creates a missing job. Completed maintenance records use format 2 under
-`service/operations/`, retain no backup paths or private content, and publish
-`data_epoch` separately from the full-clear-only `content_epoch`.
-
-A configuration-only runtime is a valid post-restore state: missing model selection
-must not make a portable data restore fail. Its vector rebuild is explicitly deferred.
-Vault creation and restore inspection clear local vector caches in the private
-database copy. When a candidate contains a model-specific SQLite index,
-preflight validates its name, dimensions and partition against the host layout.
-It creates that layout in memory with the installed sqlite-vec extension and
-compares the generated objects with the candidate before clearing the index.
-Active relationships become eligible for embedding again.
-Archived and superseded relationships keep their history with embeddings disabled.
-The destination's remote collection cleanup uses its own generation journal.
-On normal runtime startup, the latest committed restore with pending/running/deferred
-index work resumes a rebuild covering every layer, independently of newer backup or
-export jobs. Index completion updates only the indexing field of the committed receipt;
-it never reopens or reruns the replacement transaction. Restricted verification workers
-cannot start this post-restore work.
-
-Memory portability uses `runtime/memory-portability/` only for private,
-short-lived snapshot, inspection-candidate, and crash-recovery state. Automatic
-pre-restore safety backups are durable `.magibackup` files under
-`data/memory/backups/`; they are not SQLite owners and are never opened by normal
-memory reads. User-requested backup and readable-export destinations may be
-outside the runtime root.
-
-A format-v2 restore replaces selected L1 event storage, shared memory,
-configured date archives and managed manual-entry assets. It also replaces the
-local chat, persona registry, growth, emotional-state and personal-task SQLite
-databases, managed chat attachments and uploaded avatars. An optional database
-or asset tree absent from the package clears the corresponding target.
-Full vault operations verify the active local SQLite chat binding before reading
-or replacing chat. An external L1 owner uses its repository transfer contract.
-Cutover operates on individual owned databases and trees so the automatic safety
-backup under `data/memory/backups/` survives. Staged databases must pass
-manifest integrity, SQLite checks, and Alembic revision and schema validation
-before promotion. Inspection switches the extracted database copies to rollback
-journaling before fingerprinting them. Each staged database can then be verified
-and restored as one file, including backups taken from a live WAL-mode store.
-
-A restore uses a singleton, owner-only, content-free journal at
-`runtime/memory-portability/memory-restore.pending.json`. The journal records
-only its transaction ID, process owner, phase, target identities, private
-artifact paths, and file/tree integrity digests; it never records a password,
-source package path, prompt, or memory payload. Before live mutation, the
-engine creates an unencrypted but owner-only safety `.magibackup`, complete
-logical SQLite rollback copies, and incoming sibling stages on every target
-filesystem. It synchronizes the journal before replacing L1, shared memory,
-the managed date-archive set, or the manual-entry asset directory, and removes
-SQLite sidecars at each database boundary. A normal exception rolls back
-immediately. On process startup, `runtime_memory_restore_recovery` runs before
-`runtime_database_migrations`; any uncommitted cutover is rolled back
-idempotently before Alembic opens the databases. The only skip is an explicitly
-registered same-process transaction while the caller initializes and validates
-the newly restored runtime. The caller commits only after runtime validation
-and durable index-rebuild admission succeed. A crash after that commit keeps
-the new files and finishes removing plaintext rollback artifacts.
+Restore recovery runs before database migrations. The service ownership marker
+fences other readers during replacement. The Python journal controls rollback
+and commit of the staged databases and managed files. See the
+[vault restore procedure and recovery tests](./memory-data-portability.md#vault-restore-transaction-and-recovery).
 
 ### Database file ownership
 

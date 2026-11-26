@@ -61,6 +61,9 @@ but they are narrower than the core source-of-truth set.
 - [MCP Client Integration](./mcp-integration.md)
   Reference for connecting Magi to external Model Context Protocol servers: config format, transports, permission model, and troubleshooting.
 
+- [Memory Data Portability](./memory-data-portability.md)
+  Backup contents, readable export visibility, restore recovery, and their implementation and test owners.
+
 - [Persistence & Migrations](./persistence-and-migrations.md)
   Read this when working on SQLite schema, runtime DB layout, Alembic environments, or migration workflow.
 
