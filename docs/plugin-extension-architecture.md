@@ -1355,6 +1355,14 @@ These are authenticated product routes registered through the public-router
 allowlist. Connection updates and deletion require the current
 `expected_revision`.
 
+The connection panel reads two distinct counts from memory readiness. First-context
+onboarding can start a conversation when the source has visible L1 records.
+The memory organization step reports the selected connection's L2 projection
+jobs across all syncs. Its total is the sum of completed, outstanding and failed
+jobs. L1 records without a projection job do not count as organized. When the
+queue drains with failures, the panel shows the outcome and keeps the source
+connected. Projection failures use the memory failure-management workflow.
+
 Operational status is owned by the [Sources API](../backend/src/magi/api/routers/sources.py);
 the [Timeline API](../backend/src/magi/api/routers/timeline.py) serves downstream read models.
 

@@ -774,6 +774,8 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
     async def get_backlog_stats(self, *, source_filter: str | None = None, event_ids: list[str] | None = None) -> Dict[str, int]:
         """Return counts for durable projection jobs by status."""
         async with sqlite_connection_async(self.db_path) as db:
+            # Count each job in the same snapshot even if a worker finishes it mid-read.
+            await db.execute("BEGIN")
             pending = await self._count_by_status(db, "pending", source_filter=source_filter, event_ids=event_ids)
             queued = await self._count_by_status(db, "queued", source_filter=source_filter, event_ids=event_ids)
             running = await self._count_by_status(db, "running", source_filter=source_filter, event_ids=event_ids)

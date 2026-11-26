@@ -508,6 +508,7 @@ class MemoryReadinessResponse(BaseModel):
     l2_total_count: int = 0
     l2_processed_count: int = 0
     l2_remaining_count: int = 0
+    l2_failed_count: int = 0
 
 
 @sources_router.get("/{source_name}/memory-readiness", response_model=MemoryReadinessResponse)
@@ -547,36 +548,22 @@ async def get_source_memory_readiness(
         logger.exception("memory-readiness: L2 flush failed for %s", source_name)
 
     deadline = time.monotonic() + (max_wait_ms / 1000.0)
-    l2_ready = False
     while True:
         backlog = await source_projection_backlog(unified_memory, event_ids)
-        pending = int((backlog or {}).get("pending", 0))
-        claimed = int((backlog or {}).get("claimed", 0))
-        if pending == 0 and claimed == 0:
-            l2_ready = True
-            break
-        if time.monotonic() >= deadline:
+        remaining = backlog["pending"] + backlog["claimed"]
+        if remaining == 0 or time.monotonic() >= deadline:
             break
         await asyncio.sleep(0.5)
 
-    progress = _build_memory_readiness_progress(l1_count=l1_count, backlog=backlog)
+    processed = backlog["completed"]
+    failed = backlog["failed"]
     return MemoryReadinessResponse(
         connection_id=connection_id,
         source_name=source_name,
         l1_event_count=l1_count,
-        l2_ready=l2_ready,
-        l2_total_count=progress["total"],
-        l2_processed_count=progress["processed"],
-        l2_remaining_count=progress["remaining"],
+        l2_ready=remaining == 0 and failed == 0,
+        l2_total_count=remaining + processed + failed,
+        l2_processed_count=processed,
+        l2_remaining_count=remaining,
+        l2_failed_count=failed,
     )
-
-
-def _build_memory_readiness_progress(*, l1_count: int, backlog: dict[str, Any] | None) -> dict[str, int]:
-    pending = int((backlog or {}).get("pending", 0) or 0)
-    claimed = int((backlog or {}).get("claimed", 0) or 0)
-    completed = int((backlog or {}).get("completed", 0) or 0)
-    failed = int((backlog or {}).get("failed", 0) or 0)
-    remaining = max(0, pending + claimed)
-    total = max(0, l1_count, remaining + completed + failed)
-    processed = max(0, min(total, total - remaining))
-    return {"total": total, "processed": processed, "remaining": remaining}

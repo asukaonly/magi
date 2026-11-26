@@ -188,7 +188,7 @@ export function PluginInstallPanel(): JSX.Element | null {
   const scope = sourceScope ? localizedPluginText(sourceScope.en ?? '', sourceScope, i18n.language) : '';
   const syncStep = flow.steps.find((step) => step.id === 'sync');
   const memoryStep = flow.steps.find((step) => step.id === 'memory');
-  const memoryInputCount = flow.memoryTotalCount ?? flow.memoryCount;
+  const memoryInputCount = isFirstContext ? flow.memoryCount : flow.memoryTotalCount;
   const memoryHasNoNewRecords = memoryStep?.status === 'done' && memoryInputCount === 0;
   const syncedRawCount = flow.syncedRawCount ?? 0;
   const rawRecordsRead = syncedRawCount > 0;
@@ -225,45 +225,21 @@ export function PluginInstallPanel(): JSX.Element | null {
       return undefined;
     }
 
-    const processed = flow.memoryProcessedCount ?? (flow.memoryReady ? flow.memoryCount : null);
-    const total = flow.memoryTotalCount ?? flow.syncedCount ?? flow.memoryCount;
-    const remaining =
-      flow.memoryRemainingCount ??
-      (processed != null && total != null ? Math.max(0, total - processed) : null);
-    const latestSyncCount = flow.syncedCount;
-    const displayTotal =
-      latestSyncCount != null && latestSyncCount > 0 && total != null && total > latestSyncCount
-        ? latestSyncCount
-        : total;
-    const displayProcessed =
-      processed != null && displayTotal != null ? Math.min(processed, displayTotal) : processed;
-    const displayRemaining =
-      displayProcessed != null && displayTotal != null
-        ? Math.max(0, displayTotal - displayProcessed)
-        : remaining;
-
-    if (displayProcessed != null && displayTotal != null) {
-      if (displayTotal === 0) {
-        return rawRecordsRead
-          ? t('pluginInstallPanel.memoryEmptyAfterRaw')
-          : t('pluginInstallPanel.memoryEmpty');
-      }
-      return t('pluginInstallPanel.memoryProgress', {
-        processed: displayProcessed,
-        total: displayTotal,
-        remaining: displayRemaining ?? Math.max(0, displayTotal - displayProcessed),
-      });
+    const processed = flow.memoryProcessedCount;
+    const total = flow.memoryTotalCount;
+    if (total === 0) {
+      return rawRecordsRead
+        ? t('pluginInstallPanel.memoryEmptyAfterRaw')
+        : t('pluginInstallPanel.memoryEmpty');
     }
-    if (displayProcessed != null) {
-      return t('pluginInstallPanel.memoryProcessed', { count: displayProcessed });
+    if (processed != null && total != null) {
+      const counts = { processed, total, remaining: flow.memoryRemainingCount, failed: flow.memoryFailedCount };
+      return flow.memoryFailedCount > 0
+        ? t('pluginInstallPanel.memoryProgressWithFailures', counts)
+        : t('pluginInstallPanel.memoryProgress', counts);
     }
-    if (displayTotal != null) {
-      if (displayTotal === 0) {
-        return rawRecordsRead
-          ? t('pluginInstallPanel.memoryEmptyAfterRaw')
-          : t('pluginInstallPanel.memoryEmpty');
-      }
-      return t('pluginInstallPanel.memoryTotal', { count: displayTotal });
+    if (flow.syncedCount != null && flow.syncedCount > 0) {
+      return t('pluginInstallPanel.memoryTotal', { count: flow.syncedCount });
     }
     if (memoryStep?.status === 'running') {
       return t('pluginInstallPanel.memoryChecking');
@@ -271,7 +247,7 @@ export function PluginInstallPanel(): JSX.Element | null {
     return undefined;
   }, [
     flow.memoryProcessedCount,
-    flow.memoryReady,
+    flow.memoryFailedCount,
     flow.memoryCount,
     flow.memoryTotalCount,
     flow.syncedCount,
@@ -298,6 +274,8 @@ export function PluginInstallPanel(): JSX.Element | null {
         ? t('pluginInstallPanel.memoryWaitingForSync')
         : memoryHasNoNewRecords
           ? t('pluginInstallPanel.memoryNoNewTitle')
+          : memoryStep?.status === 'error' && flow.memoryFailedCount > 0
+            ? t(flow.memoryProcessedCount ? 'pluginInstallPanel.memoryPartiallyFailed' : 'pluginInstallPanel.memoryFailed')
           : flow.memoryReady
             ? t('pluginInstallPanel.readyTitle')
             : flow.backfillNote

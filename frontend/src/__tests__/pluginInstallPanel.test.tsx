@@ -9,7 +9,7 @@ import { planFor } from './fixtures/pluginInstallPlan';
 
 // Mirror the repo convention (see systemSuggestionSideCard.test.tsx): t() echoes
 // the key, so assertions target the i18n key strings rather than translations.
-const { translate } = vi.hoisted(() => ({ translate: (key: string) => key }));
+const { translate } = vi.hoisted(() => ({ translate: vi.fn((key: string) => key) }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: translate, i18n: { language: 'zh-CN' } }),
 }));
@@ -132,6 +132,7 @@ describe('PluginInstallPanel', () => {
       l2_total_count: 9,
       l2_processed_count: 9,
       l2_remaining_count: 0,
+      l2_failed_count: 0,
     } as any);
 
     let pluginsChangedFired = false;
@@ -298,6 +299,7 @@ describe('PluginInstallPanel', () => {
       l2_total_count: 9,
       l2_processed_count: 9,
       l2_remaining_count: 0,
+      l2_failed_count: 0,
     } as any);
 
     const firstDone = vi.fn();
@@ -325,7 +327,9 @@ describe('PluginInstallPanel', () => {
     expect(screen.queryByText('pluginInstallPanel.readyTitle')).not.toBeInTheDocument();
   }, 12000);
 
-  it('keeps first-context memory progress scoped to the latest sync count', async () => {
+  it.each([
+    [0, 'readyTitle'], [2, 'memoryPartiallyFailed'], [122, 'memoryFailed'],
+  ] as const)('shows organization outcomes for the whole connection with %i failures', async (failed, title) => {
     vi.spyOn(sourcesApi, 'getStatus')
       .mockResolvedValueOnce({
         sources: [
@@ -361,9 +365,10 @@ describe('PluginInstallPanel', () => {
       connection_id: 'chrome-history-connection',
       source_name: 'chrome_history',
       l1_event_count: 122,
-      l2_ready: true,
+      l2_ready: failed === 0,
       l2_total_count: 122,
-      l2_processed_count: 122,
+      l2_processed_count: 122 - failed,
+      l2_failed_count: failed,
       l2_remaining_count: 0,
     } as any);
 
@@ -372,15 +377,13 @@ describe('PluginInstallPanel', () => {
       usePluginInstallPanelStore.getState().openPanel('chrome-history');
     });
 
-    await waitFor(
-      () => {
-        expect(screen.getAllByText('pluginInstallPanel.memoryProgress').length).toBeGreaterThan(0);
-        expect(
-          screen.queryByText('pluginInstallPanel.memoryProgressWithSourceTotal'),
-        ).not.toBeInTheDocument();
-      },
-      { timeout: 8000 },
-    );
+    await screen.findAllByText(`pluginInstallPanel.${title}`, undefined, { timeout: 8000 });
+    const detail = failed ? 'pluginInstallPanel.memoryProgressWithFailures' : 'pluginInstallPanel.memoryProgress';
+    expect(screen.getAllByText(detail)[0]).toBeVisible();
+    expect(translate).toHaveBeenCalledWith(detail, { processed: 122 - failed, total: 122, failed, remaining: 0 });
+    expect(screen.getByTestId('step-memory-status')).toHaveAttribute('data-status', failed ? 'error' : 'done');
+    expect(screen.getByRole('button', { name: 'pluginInstallPanel.close' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'pluginInstallPanel.errorRetry' })).not.toBeInTheDocument();
   }, 12000);
 
   it('uses first-context copy when onboarding only prepares initial context', async () => {
@@ -423,6 +426,7 @@ describe('PluginInstallPanel', () => {
       l2_total_count: 125,
       l2_processed_count: 101,
       l2_remaining_count: 24,
+      l2_failed_count: 0,
     } as any);
 
     const onDone = vi.fn();
@@ -495,6 +499,7 @@ describe('PluginInstallPanel', () => {
       l2_total_count: 0,
       l2_processed_count: 0,
       l2_remaining_count: 0,
+      l2_failed_count: 0,
     } as any);
 
     render(<PluginInstallPanel />);

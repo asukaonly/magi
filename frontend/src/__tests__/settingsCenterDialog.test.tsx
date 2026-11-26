@@ -33,7 +33,7 @@ const awaitingFlow: ReturnType<typeof usePluginInstallFlow> = {
   sourceName: null, connectionId: null, description: 'Connect your calendar.',
   installProgress: null, syncedCount: null, syncedRawCount: null,
   syncDeferred: false, memoryReady: false, memoryCount: null, memoryTotalCount: null,
-  memoryProcessedCount: null, memoryRemainingCount: null, backfillNote: false,
+  memoryProcessedCount: null, memoryRemainingCount: null, memoryFailedCount: 0, backfillNote: false,
   error: null, syncFailure: null, submitFields: vi.fn(), retry: vi.fn(),
 };
 

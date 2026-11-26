@@ -600,7 +600,8 @@ def _bind_readiness_memory(monkeypatch, fake):
     asyncio.run(seed_accepted_source_receipts())
 
 
-def test_memory_readiness_flushes_then_polls_real_connection_jobs(monkeypatch, tmp_path):
+@pytest.mark.parametrize("failed_count", [0, 1, 2])
+def test_memory_readiness_reports_real_connection_outcomes(monkeypatch, tmp_path, failed_count):
     from magi.awareness.source_readiness import source_projection_backlog
     from magi.memory.l2.store import L2CognitionStore
     from magi.memory.l2.models import L2ProjectionLease
@@ -656,12 +657,12 @@ def test_memory_readiness_flushes_then_polls_real_connection_jobs(monkeypatch, t
             if row["event_id"] in event_ids
         )
         assert len(leases) == 2
-        assert await l2.bind_projection_job_batch(leases, consumer_name="readiness-test") == 2
-        assert await l2.mark_projection_jobs_running(leases, consumer_name="readiness-test") == 2
-        await l2.stage_event_entity_link_projections(
-            desired_links_by_event={event_id: [] for event_id in event_ids},
-            projection_leases=leases,
-        )
+        for lease in leases:
+            assert await l2.bind_projection_job_batch([lease], consumer_name="readiness-test") == 1
+            assert await l2.mark_projection_jobs_running([lease], consumer_name="readiness-test") == 1
+            await l2.stage_event_entity_link_projections(
+                desired_links_by_event={lease.event_id: []}, projection_leases=[lease],
+            )
         return len(claimed)
 
     async def backlog(selected_memory, selected_ids):
@@ -674,7 +675,11 @@ def test_memory_readiness_flushes_then_polls_real_connection_jobs(monkeypatch, t
     async def complete_on_poll(delay):
         assert delay == 0.5
         observations.append("wait")
-        assert await l2.complete_projection_jobs(leases) == 2
+        for index, lease in enumerate(leases):
+            if index < failed_count:
+                assert await l2.fail_projection_jobs([lease], requeue=False, error_text="Projection failed") == 1
+            else:
+                assert await l2.complete_projection_jobs([lease]) == 1
 
     memory.flush_l2_projection_jobs = flush
     memory.projection_backlog = backlog
@@ -690,12 +695,13 @@ def test_memory_readiness_flushes_then_polls_real_connection_jobs(monkeypatch, t
             "connection_id": CONNECTION_ID,
             "source_name": "screen_time",
             "l1_event_count": 2,
-            "l2_ready": True,
+            "l2_ready": failed_count == 0,
             "l2_total_count": 2,
-            "l2_processed_count": 2,
+            "l2_processed_count": 2 - failed_count,
             "l2_remaining_count": 0,
+            "l2_failed_count": failed_count,
         }
-        assert observations == ["flush", ("backlog", 0, 2, 0), "wait", ("backlog", 0, 0, 2)]
+        assert observations == ["flush", ("backlog", 0, 2, 0), "wait", ("backlog", 0, 0, 2 - failed_count)]
         assert (
             asyncio.run(source_projection_backlog(memory, ["another-connection"]))["claimed"] == 1
         )
@@ -707,8 +713,8 @@ def test_memory_readiness_flushes_then_polls_real_connection_jobs(monkeypatch, t
 def test_memory_readiness_not_ready_on_timeout(monkeypatch):
     client, _, _ = _build_client(monkeypatch)
     fake = _FakeReadinessMemory(
-        rows=[{"source": "screen_time", "event_count": 3}],
-        backlog_sequence=[{"pending": 2, "claimed": 0, "completed": 1, "failed": 0}],
+        rows=[{"source": "screen_time", "event_count": 5}],
+        backlog_sequence=[{"pending": 1, "claimed": 0, "completed": 1, "failed": 1}],
     )
     _bind_readiness_memory(monkeypatch, fake)
 
@@ -718,11 +724,12 @@ def test_memory_readiness_not_ready_on_timeout(monkeypatch):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["l1_event_count"] == 3
+    assert body["l1_event_count"] == 5
     assert body["l2_ready"] is False
     assert body["l2_total_count"] == 3
     assert body["l2_processed_count"] == 1
-    assert body["l2_remaining_count"] == 2
+    assert body["l2_remaining_count"] == 1
+    assert body["l2_failed_count"] == 1
 
 
 def test_memory_readiness_no_events_skips_flush(monkeypatch):

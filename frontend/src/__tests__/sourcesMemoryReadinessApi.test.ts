@@ -2,12 +2,17 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { api } from '@/api/client';
 import { sourcesApi } from '@/api/modules/sources';
 
+const emptyReadiness = (connection_id: string, source_name: string) => ({
+  connection_id, source_name, l1_event_count: 0, l2_ready: false,
+  l2_total_count: 0, l2_processed_count: 0, l2_remaining_count: 0, l2_failed_count: 0,
+});
+
 describe('sources api - getMemoryReadiness', () => {
   beforeEach(() => vi.restoreAllMocks());
 
   it('GETs the source readiness path with max_wait_ms and unwraps the payload', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
-      source_name: 'photo_library',
+      ...emptyReadiness('photos-a', 'photo_library'),
       l1_event_count: 5,
       l2_ready: true,
       l2_total_count: 5,
@@ -26,11 +31,23 @@ describe('sources api - getMemoryReadiness', () => {
     expect(res.l2_remaining_count).toBe(0);
   });
 
+  it('rejects inconsistent or missing failure counts from the gateway', async () => {
+    const data = emptyReadiness('photos-a', 'photo_library');
+    const get = vi.spyOn(api, 'get');
+    for (const invalid of [
+      { ...data, l2_failed_count: undefined },
+      { ...data, l2_failed_count: -1 },
+      { ...data, l2_failed_count: 1 },
+      { ...data, l2_total_count: 1, l2_failed_count: 1, l2_ready: true },
+    ]) {
+      get.mockResolvedValueOnce({ success: true, message: 'ok', data: invalid });
+      await expect(sourcesApi.getMemoryReadiness('photo_library', 'photos-a')).rejects.toThrow();
+    }
+  });
+
   it('keeps the connection selector when maxWaitMs is not provided', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
-      source_name: 'photo_library',
-      l1_event_count: 0,
-      l2_ready: false,
+      ...emptyReadiness('photos-b', 'photo_library'),
     } as any);
 
     await sourcesApi.getMemoryReadiness('photo_library', 'photos-b');
@@ -40,9 +57,7 @@ describe('sources api - getMemoryReadiness', () => {
 
   it('url-encodes the source name', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
-      source_name: 'odd/name',
-      l1_event_count: 0,
-      l2_ready: false,
+      ...emptyReadiness('photos-c', 'odd/name'),
     } as any);
 
     await sourcesApi.getMemoryReadiness('odd/name', 'photos-c', { maxWaitMs: 100 });

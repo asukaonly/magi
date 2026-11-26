@@ -35,25 +35,14 @@ const MEMORY_POLL_PAUSE_MS = 250;
 const MEMORY_BACKGROUND_POLL_MS = 3_000;
 const FIRST_CONTEXT_MAX_ITEMS_PER_SYNC = 200;
 
-const finiteNumberOrNull = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
-
-const readinessInputCount = (readiness: MemoryReadinessResponse | null): number | null => {
-  if (!readiness) return null;
-  return finiteNumberOrNull(readiness.l1_event_count) ?? finiteNumberOrNull(readiness.l2_total_count);
-};
-
-const memoryReadinessComplete = (
-  readiness: MemoryReadinessResponse | null,
-  panelContext: PluginInstallPanelContext = 'default',
-): boolean => {
-  if (!readiness) return false;
-  const inputCount = readinessInputCount(readiness);
-  if (panelContext === 'first_context') {
-    return inputCount !== null;
-  }
-  return !!readiness.l2_ready || inputCount === 0;
-};
+function memoryStepStatus(
+  readiness: MemoryReadinessResponse,
+  context: PluginInstallPanelContext,
+): 'done' | 'error' | 'background' {
+  if (context === 'first_context' || readiness.l1_event_count === 0 || readiness.l2_ready) return 'done';
+  if (readiness.l2_failed_count > 0 && readiness.l2_remaining_count === 0) return 'error';
+  return 'background';
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -154,6 +143,7 @@ export interface UsePluginInstallFlowResult {
   memoryTotalCount: number | null;
   memoryProcessedCount: number | null;
   memoryRemainingCount: number | null;
+  memoryFailedCount: number;
   backfillNote: boolean;
   error: string | null;
   syncFailure: SourceSyncActivity | null;
@@ -200,11 +190,7 @@ export function usePluginInstallFlow(
   const [syncedCount, setSyncedCount] = useState<number | null>(null);
   const [syncedRawCount, setSyncedRawCount] = useState<number | null>(null);
   const [syncDeferred, setSyncDeferred] = useState(false);
-  const [memoryReady, setMemoryReady] = useState(false);
-  const [memoryCount, setMemoryCount] = useState<number | null>(null);
-  const [memoryTotalCount, setMemoryTotalCount] = useState<number | null>(null);
-  const [memoryProcessedCount, setMemoryProcessedCount] = useState<number | null>(null);
-  const [memoryRemainingCount, setMemoryRemainingCount] = useState<number | null>(null);
+  const [readiness, setReadiness] = useState<MemoryReadinessResponse | null>(null);
   const [backfillNote, setBackfillNote] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncFailure, setSyncFailure] = useState<SourceSyncActivity | null>(null);
@@ -232,11 +218,7 @@ export function usePluginInstallFlow(
     setSyncedCount(null);
     setSyncedRawCount(null);
     setSyncDeferred(false);
-    setMemoryReady(false);
-    setMemoryCount(null);
-    setMemoryTotalCount(null);
-    setMemoryProcessedCount(null);
-    setMemoryRemainingCount(null);
+    setReadiness(null);
     setBackfillNote(false);
     setError(null);
     setSteps([]);
@@ -254,25 +236,6 @@ export function usePluginInstallFlow(
     },
     [pluginId],
   );
-
-  const applyMemoryReadiness = useCallback((readiness: MemoryReadinessResponse) => {
-    const l1Count = finiteNumberOrNull(readiness.l1_event_count);
-    const total = finiteNumberOrNull(readiness.l2_total_count) ?? l1Count;
-    const remaining = finiteNumberOrNull(readiness.l2_remaining_count);
-    const processed =
-      finiteNumberOrNull(readiness.l2_processed_count) ??
-      (total != null && remaining != null
-        ? Math.max(0, total - remaining)
-        : readiness.l2_ready
-          ? total
-          : l1Count);
-
-    setMemoryReady(!!readiness.l2_ready);
-    setMemoryCount(l1Count);
-    setMemoryTotalCount(total);
-    setMemoryProcessedCount(processed);
-    setMemoryRemainingCount(remaining);
-  }, []);
 
   useEffect(() => {
     runTokenRef.current += 1;
@@ -321,11 +284,7 @@ export function usePluginInstallFlow(
     setSyncedCount(null);
     setSyncedRawCount(null);
     setSyncDeferred(false);
-    setMemoryReady(false);
-    setMemoryCount(null);
-    setMemoryTotalCount(null);
-    setMemoryProcessedCount(null);
-    setMemoryRemainingCount(null);
+    setReadiness(null);
     setBackfillNote(false);
 
     try {
@@ -508,9 +467,8 @@ export function usePluginInstallFlow(
       setStep('memory', 'running');
       const memoryDeadline = Date.now() + MEMORY_TIMEOUT_MS;
       const isFirstContext = panelContext === 'first_context';
-      let latestReadiness: MemoryReadinessResponse | null = null;
-      let pollingMemory = true;
-      while (pollingMemory) {
+      let status: 'done' | 'error' | 'background';
+      while (true) {
         const remainingWait = Math.max(0, memoryDeadline - Date.now());
         const readiness = await sourcesApi.getMemoryReadiness(src.source_name, src.connection_id, {
           maxWaitMs: isFirstContext ? 0 : Math.min(MEMORY_POLL_WAIT_MS, remainingWait),
@@ -519,31 +477,16 @@ export function usePluginInstallFlow(
         if (readiness.connection_id !== src.connection_id || readiness.source_name !== src.source_name) {
           throw new Error('Memory readiness response identity mismatch');
         }
-        latestReadiness = readiness;
-        applyMemoryReadiness(readiness);
-        const inputCount = readinessInputCount(readiness);
-        if (
-          memoryReadinessComplete(readiness, panelContext) ||
-          inputCount === 0 ||
-          Date.now() >= memoryDeadline
-        ) {
-          pollingMemory = false;
-        } else {
-          await sleep(MEMORY_POLL_PAUSE_MS);
-          if (!isActive()) return;
-        }
+        setReadiness(readiness);
+        status = memoryStepStatus(readiness, panelContext);
+        if (status !== 'background' || Date.now() >= memoryDeadline) break;
+        await sleep(MEMORY_POLL_PAUSE_MS);
+        if (!isActive()) return;
       }
-      const latestInputCount = readinessInputCount(latestReadiness);
-      const memoryIsReady = memoryReadinessComplete(latestReadiness, panelContext);
-      if (!isFirstContext && !latestReadiness?.l2_ready && latestInputCount !== 0) {
-        setBackfillNote(true);
-      }
-      // When the bounded wait expires, the source is connected but memory is
-      // still being organized by the background worker. Keep the visual step
-      // honest instead of rendering a fake 100% completion.
-      setStep('memory', memoryIsReady ? 'done' : 'background');
+      setBackfillNote(status === 'background');
+      setStep('memory', status);
       setPhase('done');
-      while (!memoryIsReady && isActive()) {
+      while (status === 'background' && isActive()) {
         await sleep(MEMORY_BACKGROUND_POLL_MS);
         if (!isActive()) return;
         try {
@@ -552,10 +495,11 @@ export function usePluginInstallFlow(
           });
           if (!isActive()) return;
           if (readiness.connection_id !== src.connection_id || readiness.source_name !== src.source_name) return;
-          applyMemoryReadiness(readiness);
-          if (memoryReadinessComplete(readiness)) {
+          setReadiness(readiness);
+          status = memoryStepStatus(readiness, panelContext);
+          if (status !== 'background') {
             setBackfillNote(false);
-            setStep('memory', 'done');
+            setStep('memory', status);
             return;
           }
         } catch {
@@ -590,7 +534,6 @@ export function usePluginInstallFlow(
     resetTransientState,
     setStep,
     findSource,
-    applyMemoryReadiness,
   ]);
 
   useEffect(() => {
@@ -626,11 +569,7 @@ export function usePluginInstallFlow(
     setSyncedCount(null);
     setSyncedRawCount(null);
     setSyncDeferred(false);
-    setMemoryReady(false);
-    setMemoryCount(null);
-    setMemoryTotalCount(null);
-    setMemoryProcessedCount(null);
-    setMemoryRemainingCount(null);
+    setReadiness(null);
     setBackfillNote(false);
     startedRef.current = true;
     runTokenRef.current += 1;
@@ -650,11 +589,12 @@ export function usePluginInstallFlow(
     syncedCount: stateMatchesRequest ? syncedCount : null,
     syncedRawCount: stateMatchesRequest ? syncedRawCount : null,
     syncDeferred: stateMatchesRequest ? syncDeferred : false,
-    memoryReady: stateMatchesRequest ? memoryReady : false,
-    memoryCount: stateMatchesRequest ? memoryCount : null,
-    memoryTotalCount: stateMatchesRequest ? memoryTotalCount : null,
-    memoryProcessedCount: stateMatchesRequest ? memoryProcessedCount : null,
-    memoryRemainingCount: stateMatchesRequest ? memoryRemainingCount : null,
+    memoryReady: stateMatchesRequest && readiness?.l2_ready === true,
+    memoryCount: stateMatchesRequest ? readiness?.l1_event_count ?? null : null,
+    memoryTotalCount: stateMatchesRequest ? readiness?.l2_total_count ?? null : null,
+    memoryProcessedCount: stateMatchesRequest ? readiness?.l2_processed_count ?? null : null,
+    memoryRemainingCount: stateMatchesRequest ? readiness?.l2_remaining_count ?? null : null,
+    memoryFailedCount: stateMatchesRequest ? readiness?.l2_failed_count ?? 0 : 0,
     backfillNote: stateMatchesRequest ? backfillNote : false,
     error: stateMatchesRequest ? error : null,
     syncFailure: stateMatchesRequest ? syncFailure : null,

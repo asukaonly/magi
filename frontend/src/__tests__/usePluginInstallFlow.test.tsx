@@ -60,7 +60,7 @@ const source = (overrides: Partial<SourceStatusItem> = {}): SourceStatusItem => 
 });
 const readiness = (overrides: Partial<MemoryReadinessResponse> = {}): MemoryReadinessResponse => ({
   source_name: 's', connection_id: 'connection-p', l1_event_count: 12, l2_ready: true,
-  l2_total_count: 12, l2_processed_count: 12, l2_remaining_count: 0, ...overrides,
+  l2_total_count: 12, l2_processed_count: 12, l2_remaining_count: 0, l2_failed_count: 0, ...overrides,
 });
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
@@ -208,8 +208,8 @@ describe('usePluginInstallFlow', () => {
     expect(result.current.phase).toBe('done');
   });
 
-  it('first context completes when L1 input is known without waiting for L2', async () => {
-    vi.mocked(sourcesApi.getMemoryReadiness).mockResolvedValue(readiness({ l2_ready: false, l2_processed_count: 0, l2_remaining_count: 12 }));
+  it.each([0, 12])('first context can use visible L1 input with %i failed projections', async (failed) => {
+    vi.mocked(sourcesApi.getMemoryReadiness).mockResolvedValue(readiness({ l2_ready: false, l2_processed_count: 0, l2_remaining_count: 12 - failed, l2_failed_count: failed }));
     const { result } = renderHook(() => usePluginInstallFlow('p', false, 'first_context'));
     await advance();
     expect(result.current.phase).toBe('awaiting_fields');
@@ -245,17 +245,20 @@ describe('usePluginInstallFlow', () => {
     expect(sourcesApi.getMemoryReadiness).not.toHaveBeenCalled();
   });
 
-  it('polls bounded memory progress and refreshes completion in the background', async () => {
+  it.each([0, 1, 3])('finishes background polling with %i failed records', async (failed) => {
     vi.mocked(sourcesApi.getMemoryReadiness).mockResolvedValue(readiness({ l1_event_count: 3, l2_ready: false, l2_total_count: 3, l2_processed_count: 1, l2_remaining_count: 2 }));
     const { result } = renderHook(() => usePluginInstallFlow('p', false));
     await advance(22_000);
     expect(result.current).toMatchObject({ phase: 'done', memoryProcessedCount: 1, memoryTotalCount: 3, backfillNote: true });
     expect(result.current.steps.find((step) => step.id === 'memory')?.status).toBe('background');
-    vi.mocked(sourcesApi.getMemoryReadiness).mockResolvedValue(readiness({ l1_event_count: 3, l2_total_count: 3, l2_processed_count: 3 }));
+    vi.mocked(sourcesApi.getMemoryReadiness).mockResolvedValue(readiness({ l1_event_count: 3, l2_total_count: 3, l2_processed_count: 3 - failed, l2_failed_count: failed, l2_ready: failed === 0 }));
     await advance(3000);
-    expect(result.current.memoryReady).toBe(true);
+    expect(result.current.memoryReady).toBe(failed === 0);
     expect(result.current.backfillNote).toBe(false);
-    expect(result.current.steps.find((step) => step.id === 'memory')?.status).toBe('done');
+    expect(result.current.steps.find((step) => step.id === 'memory')?.status).toBe(failed ? 'error' : 'done');
+    const calls = vi.mocked(sourcesApi.getMemoryReadiness).mock.calls.length;
+    await advance(6000);
+    expect(sourcesApi.getMemoryReadiness).toHaveBeenCalledTimes(calls);
   });
 
   it('rejects readiness for a different connection without showing its counts', async () => {

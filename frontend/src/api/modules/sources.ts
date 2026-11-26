@@ -9,15 +9,19 @@ import type {
 } from './plugins';
 
 /** Honest memory-readiness signal for one source (see backend GET /sources/{source}/memory-readiness). */
-export interface MemoryReadinessResponse {
-  connection_id: string;
-  source_name: string;
-  l1_event_count: number;
-  l2_ready: boolean;
-  l2_total_count: number;
-  l2_processed_count: number;
-  l2_remaining_count: number;
-}
+const count = z.number().int().nonnegative();
+const memoryReadinessSchema = z.object({
+  connection_id: z.string().min(1),
+  source_name: z.string().min(1),
+  l1_event_count: count,
+  l2_ready: z.boolean(),
+  l2_total_count: count,
+  l2_processed_count: count,
+  l2_remaining_count: count,
+  l2_failed_count: count,
+}).refine(row => row.l2_total_count === row.l2_processed_count + row.l2_remaining_count + row.l2_failed_count
+  && (!row.l2_ready || (row.l2_remaining_count === 0 && row.l2_failed_count === 0)));
+export type MemoryReadinessResponse = z.infer<typeof memoryReadinessSchema>;
 
 export interface SourceSyncActivity {
   job_id: string;
@@ -194,11 +198,11 @@ export const sourcesApi = {
     connectionId: string,
     opts?: { maxWaitMs?: number },
   ): Promise<MemoryReadinessResponse> => {
-    const response = await api.get<MemoryReadinessResponse>(
+    const response = await api.get<unknown>(
       `/sources/${encodeURIComponent(sourceName)}/memory-readiness`,
       { params: { connection_id: connectionId, ...(opts?.maxWaitMs != null ? { max_wait_ms: opts.maxWaitMs } : {}) } },
     );
-    return unwrapGatewayPayload(response);
+    return memoryReadinessSchema.parse(unwrapGatewayPayload(response));
   },
 
   requestSync: async (
