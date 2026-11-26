@@ -58,8 +58,11 @@ a caller-provided query_mode_hint is authoritative and must be preserved.
   cross_session (facts grouped across conversations), or null
   if uncertain. A mentioned mode word is not a request to use that mode.
 - ``recall_shape``: {"domain_hint": "photo" | "browser" | "music" | "mail" | "calendar" | "notes" | "unknown",
-  "operation": "search" | "existence" | "count" | "enumerate" | "aggregate"}.
+  "operation": "search" | "existence" | "count" | "enumerate" | "aggregate" | "latest_observation"}.
   Classify the requested operation, not quoted or explicitly rejected operations.
+  Use latest_observation for the last recorded observation of a specific subject
+  and property. It is an exact_fact about retained evidence. It does not imply
+  a rolling date window or a request to check the present state of a live source.
   This expresses requested coverage, not a claim that the database is complete.
   Optional recall_shape fields: freshness="retained" for historical content or
   "current" for latest messages, present unread/label/reply state or changes;

@@ -19,6 +19,7 @@ Design contract:
     JSON, no bridge wired up, candidates too trivial to compare (combined
     total of 0 or 1 items across l1_events + l2_relationships)) degrades
     silently to "no filtering" — the raw payload flows through unchanged.
+    A latest-observation request also checks a single candidate for comparability.
 
   - ONE unified pass: ``l1_events`` and ``l2_relationships`` are judged
     together in a single LLM call with a single keep-set and a single
@@ -103,6 +104,7 @@ class _GroundingCandidateWindow:
     sliced_events: list[dict[str, Any]]
     sliced_rels: list[dict[str, Any]]
     total: int
+    latest_observation: bool
 
 
 @dataclass(slots=True)
@@ -217,10 +219,12 @@ class GroundingFilter:
             sliced_events=sliced_events,
             sliced_rels=sliced_rels,
             total=len(sliced_events) + len(sliced_rels),
+            latest_observation=payload.trace.get("recall_shape", {}).get("operation") == "latest_observation",
         )
 
     def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
-        if window.total < self._min_candidates:
+        minimum = 1 if window.latest_observation else self._min_candidates
+        if window.total < minimum:
             return "trivial_count" if window.total < MIN_CANDIDATES_TO_FILTER else "below_candidate_threshold"
         if not window.query:
             return "empty_query"
@@ -231,6 +235,7 @@ class GroundingFilter:
             window.query,
             window.sliced_events,
             window.sliced_rels,
+            latest_observation=window.latest_observation,
         )
         self._log_input_detail(
             query=window.query,

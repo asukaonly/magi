@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from ...memory.hybrid_retrieval.models import RetrievalPayload
@@ -71,3 +72,31 @@ def merge_findings(retained: list[dict[str, Any]], live: list[dict[str, Any]]) -
         elif ref.get("version") != current["source_ref"]["version"]:
             current.setdefault("prior_versions", []).append(ref)
     return [*live, *result]
+
+
+def rank_latest_observations(
+    ranked: list[dict[str, Any]], payload: RetrievalPayload,
+) -> bool:
+    """Order comparable, visible observations by their occurrence time."""
+    grounding = payload.trace.get("grounding_filter") or {}
+    if not grounding.get("applied") or grounding.get("kept_relationships"):
+        return False
+    approved_ids = {event["event_id"] for event in payload.l1_events if event.get("event_id")}
+    dated: list[tuple[float, dict[str, Any]]] = []
+    remaining = []
+    undated = False
+    for item in ranked:
+        if item.get("origin") != "memory" or item.get("kind") != "event" or item.get("memory_ref") not in approved_ids:
+            remaining.append(item)
+            continue
+        timestamp = item.get("occurred_at")
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool) or not math.isfinite(timestamp):
+            remaining.append(item)
+            undated = True
+        else:
+            dated.append((timestamp, item))
+    if not dated:
+        return False
+    dated.sort(key=lambda pair: pair[0], reverse=True)
+    ranked[:] = [item for _, item in dated] + remaining
+    return not undated and (len(dated) == 1 or dated[0][0] > dated[1][0])

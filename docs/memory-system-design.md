@@ -2076,6 +2076,13 @@ take precedence; malformed caller constraints cannot trigger a prose fallback.
 Unknown meaning remains unresolved rather than inventing a date. Calendar
 exclusive endpoints are translated explicitly to the inclusive retrieval API.
 
+A request for the last recorded observation of a specific subject and property
+uses the `latest_observation` recall shape. The existing grounding pass selects
+comparable observations, and the memory tool orders visible originals by their
+occurrence time. The answer is scoped to the retrieved records. Tied latest
+times, undated comparisons, or unavailable grounding leave the order unresolved.
+This operation does not require a date window or establish present live state.
+
 **Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
 
 **Semantic frame**: The `L2SemanticFrame` expresses structured query slots:

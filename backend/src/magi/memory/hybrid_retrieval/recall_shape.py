@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from typing import Literal, cast
 
 RecallDomain = Literal["photo", "browser", "music", "mail", "calendar", "notes", "unknown"]
-RecallOperation = Literal["search", "existence", "count", "enumerate", "aggregate"]
+RecallOperation = Literal["search", "existence", "count", "enumerate", "aggregate", "latest_observation"]
 RecallCoverage = Literal["sample", "exhaustive", "unknown"]
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ def parse_recall_shape(raw: object) -> RecallShape:
     operation = raw.get("operation")
     if not isinstance(domain, str) or domain not in {"photo", "browser", "music", "mail", "calendar", "notes", "unknown"}:
         return RecallShape()
-    if not isinstance(operation, str) or operation not in {"search", "existence", "count", "enumerate", "aggregate"}:
+    if not isinstance(operation, str) or operation not in {"search", "existence", "count", "enumerate", "aggregate", "latest_observation"}:
         return RecallShape()
     raw_fields = raw.get("required_fields")
     requested_fields = raw_fields if isinstance(raw_fields, (list, tuple)) else ["content"]

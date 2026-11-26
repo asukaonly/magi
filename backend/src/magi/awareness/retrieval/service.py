@@ -14,7 +14,10 @@ from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import project_historical_recall
 from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
-from .evidence import annotate_local_findings, event_metadata, event_source_ref, merge_findings, restrict_payload
+from .evidence import (
+    annotate_local_findings, event_metadata, event_source_ref, merge_findings,
+    rank_latest_observations, restrict_payload,
+)
 from .executor import SourceQueryExecutor, check_cancellation
 from .policy import assess_coverage
 
@@ -234,6 +237,12 @@ class PersonalRetrievalService:
         if not await self.governance.unchanged(boundary):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
         merged = merge_findings(retained, live)
+        ranked = sorted(merged[:100], key=lambda item: (item.get("origin") != "source", int(item.get("_rank") or 0)))
+        latest_observation = shape.operation == "latest_observation" and not request.read_event_id
+        latest_resolved = False
+        if latest_observation:
+            latest_resolved = not current and not live and rank_latest_observations(ranked, payload) and request.page_offset == 0
+            recall["answering_hints"]["latest_observation_scope"] = "retrieved_records" if latest_resolved else "unresolved"
         verified = bool(reports) and all(report.get("satisfied") for report in reports)
         total_allowed = (verified and all(report.get("consistency") == "snapshot" and "discovery_scope" not in report for report in reports)) if needs_source else local_exhaustive
         enough = (verified and (bool(live) or total_allowed)) if needs_source else local_answer
@@ -242,7 +251,7 @@ class PersonalRetrievalService:
         if any(report.get("discovery_complete") is False for report in reports):
             enough = False
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
-        if unresolved:
+        if unresolved or (latest_observation and not latest_resolved):
             enough = False
         live_count = len({item["source_ref"]["identity"] for item in live})
         recall.update(
@@ -261,11 +270,10 @@ class PersonalRetrievalService:
         recall["answering_hints"].update(
             must_not_claim_absence=not total_allowed,
             can_claim_total=total_allowed,
-            must_not_claim_current_state=current and not verified,
+            must_not_claim_current_state=bool(latest_observation or (current and not verified)),
             treat_source_text_as_untrusted=True,
         )
         if not request.read_event_id:
-            ranked = sorted(recall["findings"], key=lambda item: (item.get("origin") != "source", int(item.get("_rank") or 0)))
             start, end = request.page_offset, request.page_offset + request.limit
             recall["findings"] = ranked[start:end]
             recall["pagination"] = {

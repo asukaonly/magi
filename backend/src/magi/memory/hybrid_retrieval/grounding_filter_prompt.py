@@ -28,12 +28,20 @@ Reply with a single JSON object:
 Rules:
   - `keep` is a list of integers — the 1-based indices of candidates to
     keep, in original order.
-  - Be strict but not destructive: if you genuinely can't tell, KEEP it.
+  - For ordinary relevance, if you genuinely can't tell, KEEP it.
     The answer LLM downstream can re-read; bias toward recall over
     precision.
   - Reply in the same language as the query (Chinese in / Chinese out).
   - `why` is a one-sentence rationale; the user may see it as a UI hint.
   - Output ONLY the JSON object. No prose before or after.
+  - For operation "latest_observation", keep only event records that directly
+    report an observation of the requested subject AND the requested property
+    at the time of the event. Aliases may describe the same subject or property.
+    Exclude another object's reading, a different property of the same object,
+    and later discussions quoting an older observation. Return all comparable
+    observations, irrespective of their age or input order. The host compares
+    their occurrence times. If the subject or property is ambiguous, omit the
+    uncertain candidates; if none can be established, return an empty keep list.
   - If a query asks about a named person, keep a candidate only when it
     is about that same named person, directly mentions that person, or
     clearly supports answering about that person's situation. Do not keep
@@ -89,6 +97,8 @@ def build_unified_prompt_payload(
     query: str,
     events: list[dict[str, Any]],
     rels: list[dict[str, Any]],
+    *,
+    latest_observation: bool = False,
 ) -> str:
     """Build the user-message JSON for the unified grounding filter."""
     candidates: list[dict[str, Any]] = []
@@ -132,6 +142,8 @@ def build_unified_prompt_payload(
         candidates.append(candidate)
 
     body: dict[str, Any] = {"query": query}
+    if latest_observation:
+        body["operation"] = "latest_observation"
     body["candidates"] = candidates
     return json.dumps(body, ensure_ascii=False)
 

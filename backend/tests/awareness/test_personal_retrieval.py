@@ -112,6 +112,56 @@ async def test_stable_historical_mail_uses_memory_without_network(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("second_time", "grounding", "page_offset"), [
+    (100, {"applied": True, "kept_relationships": 0}, 0),
+    (None, {"applied": True, "kept_relationships": 0}, 0),
+    (200, {"applied": False, "skipped_reason": "bad_response_shape"}, 0),
+    (200, {"applied": True, "kept_relationships": 1}, 0),
+    (200, {"applied": True, "kept_relationships": 0}, 1),
+])
+async def test_latest_requires_a_unique_grounded_occurrence_on_this_page(
+    tmp_path, second_time, grounding, page_offset,
+):
+    payload = local_payload([
+        {"event_id": "a", "content": "The studio reading was 18.", "timestamp": 100},
+        {"event_id": "b", "content": "The studio reading was 20.", "timestamp": second_time},
+    ], domain_hint="unknown", operation="latest_observation")
+    payload.trace["grounding_filter"] = grounding
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="Last studio reading?", page_offset=page_offset)))["recall"]
+    assert recall["findings"]
+    assert recall["answering_hints"]["latest_observation_scope"] == "unresolved"
+    assert recall["answerability"] == "partial"
+    assert recall["insufficient_evidence"]
+
+
+@pytest.mark.asyncio
+async def test_latest_rechecks_visibility_before_returning_an_observation(tmp_path):
+    payload = local_payload([
+        {"event_id": "forgotten", "content": "The latest private reading was 20.", "timestamp": 300},
+    ], domain_hint="unknown", operation="latest_observation")
+    payload.trace["grounding_filter"] = {"applied": True, "kept_relationships": 0}
+    service, _, _ = setup_service(tmp_path, payload)
+    service.governance.visible.return_value = False
+    recall = (await service.retrieve(RetrievalQuery(query="Last private reading?")))["recall"]
+    assert recall["findings"] == []
+    assert recall["insufficient_evidence"]
+    assert "private reading was" not in str(recall)
+
+
+@pytest.mark.asyncio
+async def test_verified_source_response_alone_cannot_resolve_the_latest_retained_observation(tmp_path):
+    payload = local_payload([local_event()], operation="latest_observation")
+    payload.trace["grounding_filter"] = {"applied": True, "kept_relationships": 0}
+    service, registry, connections = setup_service(tmp_path, payload)
+    make_source(registry, connections, query=AsyncMock(side_effect=source_result))
+    recall = (await service.retrieve(RetrievalQuery(query="Latest recorded value?"), retrieval_policy="verify_source"))["recall"]
+    assert recall["source_checks"][0]["satisfied"]
+    assert recall["answering_hints"]["latest_observation_scope"] == "unresolved"
+    assert recall["insufficient_evidence"]
+
+
+@pytest.mark.asyncio
 async def test_current_reply_targets_thread_and_deduplicates_stored_message(tmp_path):
     service, registry, connections = setup_service(tmp_path, local_payload([local_event()], freshness="current", required_fields=["thread"]))
     source = make_source(registry, connections, query=AsyncMock(side_effect=source_result))
