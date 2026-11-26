@@ -156,17 +156,25 @@ def memory_at(path, adapter):
     )
 
 
-async def wait_for_projection(memory):
-    for _ in range(1000):
-        backlog = await memory.l2.get_projection_backlog_stats()
-        if backlog.get("failed"):
-            pytest.fail(f"Projection failed: {backlog}")
-        if not backlog.get("pending") and not backlog.get("claimed"):
-            await memory.l2_pipeline._reconcile_queue.join()
-            await memory.l2_pipeline._snapshot_queue.join()
-            return
-        await asyncio.sleep(0.02)
-    pytest.fail("Memory projection did not settle")
+async def wait_for_projection(memory, *, timeout: float, poll_interval: float):
+    backlog = {}
+
+    async def settle():
+        nonlocal backlog
+        while True:
+            backlog = await memory.l2.get_projection_backlog_stats()
+            if backlog.get("failed"):
+                pytest.fail(f"Projection failed: {backlog}")
+            if not backlog.get("pending") and not backlog.get("claimed"):
+                await memory.l2_pipeline._reconcile_queue.join()
+                await memory.l2_pipeline._snapshot_queue.join()
+                return
+            await asyncio.sleep(poll_interval)
+
+    try:
+        await asyncio.wait_for(settle(), timeout=timeout)
+    except asyncio.TimeoutError:
+        pytest.fail(f"Memory projection did not settle in {timeout:g}s: {backlog}")
 
 
 def event_for(case, timestamp):
@@ -222,7 +230,7 @@ async def prompt_for(memory, repositories):
     return PromptContextRenderer().render_prompt_layers(assembled).working_context
 
 
-async def run_journey(tmp_path, monkeypatch, adapter):
+async def run_journey(tmp_path, monkeypatch, adapter, *, projection_timeout=20, poll_interval=0.02):
     from magi.api.routers.memory import dependencies, portrait_self_routes, stories_routes
     from magi.memory.l3.models import L3Candidate
     from magi.llm import LLMProviderBridge
@@ -246,7 +254,7 @@ async def run_journey(tmp_path, monkeypatch, adapter):
     try:
         for event in events:
             await memory.ingest_event(event)
-        await wait_for_projection(memory)
+        await wait_for_projection(memory, timeout=projection_timeout, poll_interval=poll_interval)
         claims = await memory.l2.list_grounded_claims(user_id="local_user")
         assertions = await memory.l2.list_current_assertions(
             entity_id="user:local_user", committed_only=False
@@ -363,7 +371,7 @@ async def run_journey(tmp_path, monkeypatch, adapter):
             await asyncio.sleep(0.02)
         else:
             pytest.fail("History import did not complete")
-        await wait_for_projection(memory)
+        await wait_for_projection(memory, timeout=projection_timeout, poll_interval=poll_interval)
         imported = await memory.l1.query_events(source_filters=["history_import"])
         assert len(imported) == 1
         import_id = imported[0]["event_id"]
@@ -384,7 +392,7 @@ async def run_journey(tmp_path, monkeypatch, adapter):
             replay_result = await memory.ingest_event(event)
             if event["id"] in forgotten:
                 assert replay_result["skip_reason"] == "source_event_forgotten"
-        await wait_for_projection(memory)
+        await wait_for_projection(memory, timeout=projection_timeout, poll_interval=poll_interval)
         assert await memory.l1.get_user_visible_event("journey-stable_preference") is None
         assert await memory.l1.get_user_visible_event(import_id) is None
         assert await memory.l3.get_summary_by_id(summary["summary_id"]) is None
@@ -438,9 +446,9 @@ async def test_live_chinese_memory_journey(tmp_path, monkeypatch):
     key, model = os.environ.get("MAGI_EVAL_API_KEY"), os.environ.get("MAGI_EVAL_MODEL")
     assert key and model, "MAGI_EVAL_API_KEY and MAGI_EVAL_MODEL are required"
     adapter = OpenAIAdapter(
-        api_key=key, model=model, base_url=os.environ.get("MAGI_EVAL_BASE_URL"), timeout=30
+        api_key=key, model=model, base_url=os.environ.get("MAGI_EVAL_BASE_URL"), timeout=120
     )
     try:
-        await run_journey(tmp_path, monkeypatch, adapter)
+        await run_journey(tmp_path, monkeypatch, adapter, projection_timeout=600, poll_interval=0.5)
     finally:
         await adapter._client.close()

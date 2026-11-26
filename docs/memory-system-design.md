@@ -4009,6 +4009,11 @@ MAGI_LIVE_MEMORY_EVAL=1 PYTHONPATH=src:../sdk/src python -m pytest \
   -k live -q --junitxml=/tmp/magi-live-memory-journey.xml
 ```
 
+The scripted fixture allows 20 seconds per projection stage. A live provider can
+make several sequential requests per batch, so the opt-in test allows 120 seconds
+per provider request and 10 minutes for each projection stage. Both variants
+report terminal projection failures as soon as the queue exposes them.
+
 The live variant uses default retrieval intent, expansion, and grounding settings
 with the configured provider; it does not force `episode_recall` or a session
 restriction, and it does not require an exact model confidence value. The scripted
