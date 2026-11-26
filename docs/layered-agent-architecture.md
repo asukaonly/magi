@@ -55,7 +55,7 @@ existing two-entry ignore list must not be expanded.
 Outcome of the layering cleanup (ADRs 0001–0004):
 
 - **`plugin-isolation` baseline = 0** — capability tools are fully SDK-isolated (Framework A). Runtime-control tools (`agent_tool`, batch tools, plan/todo) live in host layers and are composition-root-registered, never in the plugin surface (ADR-0002).
-- **`layers` baseline: 115 → 2.** Retired: the `agent → chat` task-agent cluster (the chat-driver descent, ADR-0003/0004 P2), `agent → timeline`, `runtime_trace → events` (layer repositioned above events), `awareness → timeline` (subscribers inverted into timeline), the `tools ↔ skills` cycle (ordered + `ToolRegistryPort`), `chat.workspace` / `chat_trace` (lowered), the old `chat → channels` delivery-router reach-through (now injected as a channel-owned delivery dispatcher), the API/messages surface-to-chat reach-through, the command transcript-write reach-through, and the wrong-direction tail (permission-shim repoint, plus `core→config` / `memory→api` / `skills→engine` / `plugins→tools/awareness` injected, and the `message_text` util lowered).
+- **`layers` baseline: 115 → 2.** Retired: the `agent → chat` task-agent cluster (the chat-driver descent, ADR-0003/0004 P2), `agent → timeline`, `runtime_trace → events` (layer repositioned above events), `awareness → timeline` (timeline owns presentation of retained source events), the `tools ↔ skills` cycle (ordered + `ToolRegistryPort`), `chat.workspace` / `chat_trace` (lowered), the old `chat → channels` delivery-router reach-through (now injected as a channel-owned delivery dispatcher), the API/messages surface-to-chat reach-through, the command transcript-write reach-through, and the wrong-direction tail (permission-shim repoint, plus `core→config` / `memory→api` / `skills→engine` / `plugins→tools/awareness` injected, and the `message_text` util lowered).
 - **Root runtime modules retired.** Runtime entrypoints and process-role constants live under `bootstrap/`; the runtime namespace default lives under `core/`; the canonical local user lives under `identity/`. `backend/tests/architecture/test_root_module_boundaries.py` keeps the `magi/` root free of runtime modules.
 - **Remaining 2 edges are intentionally left** — `api.routers.commands → commands` for the product command endpoint and `api.routers.memory.dependencies → chat` for the memory read-side facade. The high-churn ingress and transcript-write work now enters through chat-owned services: user-message persistence/attachment preparation/queueing live in `chat.ingress`, command/background/bootstrap transcript rows live behind `chat.surface_writes`, external channel session creation lives behind a chat-owned provisioner, and channel inbound attachments are stored by a chat-owned attachment service. Revisit the remaining carry only if a concrete need makes the coupling bite.
 
@@ -411,7 +411,7 @@ Responsibilities:
 
 - timeline read models (`TimelineEvent` is L13-internal, not exported)
 - scale-aware viewport and context-bundle read models
-- timeline adapter (`TimelineAdapter`) stores host-rendered `TimelineEvent` objects
+- time-window queries for visible L1 source events and their period aggregates
 - timeline normalization and insight extraction
 - scheduled source sync policy
 
@@ -423,7 +423,7 @@ Notes:
 
 - `TimelineEvent` is an L13-internal view model; sources produce `SourceOutput` (L10)
 - host projection is the sole owner of timeline display rendering from `SourceOutput.activity` + `SourceOutput.narration`
-- `TimelineAdapter` is the sole entry point for rendered timeline events into the timeline read model
+- timeline reads the persisted activity snapshot when presenting a retained L1 source event
 
 ### L14. External Services
 
@@ -611,13 +611,13 @@ When placing new code, use this sequence:
 - the memory layer owns neutral or traceable event retention, cognition extraction, reflection, and retrieval
 - the two layers may both describe the user, but they should not collapse into one undifferentiated profile store
 
-### Source → Timeline → Memory Contract
+### Source ingestion and timeline reads
 
 - sources (L10) produce domain-neutral `SourceOutput` with per-source `SourceMemoryPolicy`
-- `SourceIngestionGateway` (L10) routes each output to memory (L7) and optionally to timeline (L13)
-- timeline is a downstream consumer that builds its own read model (`TimelineEvent`) from source outputs
+- `SourceIngestionGateway` (L10) commits accepted source facts through memory (L7) and publishes `SourceEventEmitted` with the confirmed event ID
+- timeline (L13) queries retained events for the requested period when building its read model
 - memory is the lifecycle system that retains, derives, summarizes, and retrieves durable knowledge from runtime and source inputs
-- raw behavioral facts enter memory via `SOURCE_EVENT` classification and enter timeline via `TimelineAdapter`
+- raw behavioral facts enter memory under the `SOURCE_EVENT` classification
 
 ### Context Assembly Contract
 

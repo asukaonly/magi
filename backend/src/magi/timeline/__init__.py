@@ -1,7 +1,6 @@
 """Timeline domain exports."""
 
 from ..awareness.source_sync import PullSource, SourceSyncContext, SourceChangeBatch
-from .adapter import TimelineAdapter
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
 from .state_band_builder import TimelineStateBandBuilder
@@ -14,7 +13,6 @@ __all__ = [
     "PullSource",
     "SourceSyncContext",
     "SourceChangeBatch",
-    "TimelineAdapter",
     "TimelineClusterBuilder",
     "TimelineContextBundleBuilder",
     "TimelineStateBandBuilder",

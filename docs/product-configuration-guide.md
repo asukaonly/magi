@@ -1651,7 +1651,7 @@ Expected product behavior:
   and enablement, including the real state of existing disabled or failed connections.
 - active source settings render backend-registered Source contributions with `domain="timeline"`
 - the frontend should not assume a fixed source list when the backend can provide dynamic source contributions
-- timeline ingestion stays on by default, while per-source controls live on the source itself
+- per-source controls govern collection, and the timeline displays retained events for the selected period
 - per-source behavior such as sync mode, retention, and source-specific fields should be persisted through plugin settings
 
 This split is intentional:

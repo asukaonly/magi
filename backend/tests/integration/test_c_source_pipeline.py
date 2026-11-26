@@ -5,9 +5,8 @@ from __future__ import annotations
 from _shared.memory_stores import build_memory_store
 from _shared.db_schema import apply_chain_schema
 
-import asyncio
 import sqlite3
-import tempfile
+from contextlib import AsyncExitStack, closing
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -33,7 +32,7 @@ from magi.awareness.subscribers.source_state_update_subscriber import (
     SourceStateUpdateSubscriber,
 )
 from magi.timeline.subscribers.kg_subscriber import KGSubscriber
-from magi.timeline.subscribers.timeline_subscriber import TimelineSubscriber
+from magi.timeline.service import TimelineService
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.memory import SourceEventCommitter
 
@@ -57,14 +56,20 @@ class _PipelineSource(Source):
         return SourceOutput.from_dict(item["output"])
 
 
+@pytest.fixture
+async def cleanup():
+    async with AsyncExitStack() as stack:
+        yield stack
+
+
 @pytest.mark.asyncio
-async def test_source_ingest_commits_memory_before_derived_subscribers():
-    """Commit L1 synchronously, then publish timeline, graph, and state projections."""
+async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path: Path, cleanup):
+    """Publish committed events and read the same evidence through the day viewport."""
     bus = InMemoryMessageBusBackend()
     await bus.start()
+    cleanup.push_async_callback(bus.stop)
 
-    tmp = tempfile.TemporaryDirectory()
-    base = Path(tmp.name)
+    base = tmp_path
     apply_chain_schema("l1", str(base / "l1_events.db"))
     store = build_memory_store(
         l1_db_path=str(base / "l1_events.db"),
@@ -77,14 +82,14 @@ async def test_source_ingest_commits_memory_before_derived_subscribers():
         l2_batch_flush_interval_seconds=0,
     )
     await store.initialize()
+    cleanup.push_async_callback(store.shutdown)
     bus.bind_memory_operation_epoch(store.memory_operation_epoch)
 
     committed_at_publish = []
-    committed_at_timeline = []
     original_publish = bus.publish
 
     def persisted(event_id):
-        with sqlite3.connect(str(base / "l1_events.db")) as connection:
+        with closing(sqlite3.connect(base / "l1_events.db")) as connection:
             return connection.execute(
                 "SELECT event_id FROM fact_events WHERE event_id=?", (event_id,)
             ).fetchone()
@@ -98,23 +103,17 @@ async def test_source_ingest_commits_memory_before_derived_subscribers():
 
     bus.publish = publish
 
-    async def observe_timeline(event):
-        committed_at_timeline.append((event.event_id, persisted(event.event_id)))
-
-    fake_timeline_adapter = MagicMock()
-    fake_timeline_adapter.on_timeline_event = AsyncMock(side_effect=observe_timeline)
-    timeline_sub = TimelineSubscriber(event_bus=bus, timeline_adapter=fake_timeline_adapter)
-    await timeline_sub.start()
-
     fake_state_store = MagicMock()
     fake_state_store.add_fingerprint_groups = AsyncMock()
     state_writer = SourceStateWriteQueue(source_state_store=fake_state_store)
     state_sub = SourceStateUpdateSubscriber(event_bus=bus, source_state_writer=state_writer)
     await state_sub.start()
+    cleanup.push_async_callback(state_sub.stop)
 
     kg_writer = KnowledgeGraphWriteQueue(unified_memory=store)
     kg_sub = KGSubscriber(event_bus=bus, kg_writer=kg_writer)
     await kg_sub.start()
+    cleanup.push_async_callback(kg_sub.stop)
 
     source = _PipelineSource()
     output = SourceOutput(
@@ -151,46 +150,38 @@ async def test_source_ingest_commits_memory_before_derived_subscribers():
     source.bind_plugin_context(connection=connection, context=context)
     source_store = SourceStore(base / "sources.db")
     checkpoint = await source_store.checkpoint(connection, source.source_id, source.source_type)
-    batch = source.build_change_batch(
-        [{"id": "item-1", "output": output.to_dict()}], next_cursor="next"
-    )
-    pending = await source_store.stage_batch(connection, checkpoint, batch)
     ingestor = SourceBatchIngestor(store=source_store, gateway=gateway)
-    checkpoint = await ingestor.ingest(
-        connection=connection,
-        source=source,
-        pending=pending,
-        boundary=await gateway.capture_ingestion_boundary(),
-        rule_revision="test-package-revision",
-        allowed_edge_whitelist=[],
-    )
-    version = await source_store.version(checkpoint, batch.changes[0])
-    envelope_event_id = version["receipt"]["event_id"]
-    assert checkpoint.cursor == "next"
+    for cursor in ("initial", "replay"):
+        batch = source.build_change_batch(
+            [{"id": "item-1", "output": output.to_dict()}], next_cursor=cursor
+        )
+        pending = await source_store.stage_batch(connection, checkpoint, batch)
+        checkpoint = await ingestor.ingest(
+            connection=connection,
+            source=source,
+            pending=pending,
+            boundary=await gateway.capture_ingestion_boundary(),
+            rule_revision="test-package-revision",
+            allowed_edge_whitelist=[],
+        )
+        assert checkpoint.cursor == cursor
 
-    await asyncio.sleep(0.1)
-    await timeline_sub.drain()
+    await bus.stop()
     await state_sub.drain()
     await kg_sub.drain()
 
-    # Memory: a row landed in fact_events with envelope id
-    conn = sqlite3.connect(str(base / "l1_events.db"))
-    try:
-        row = conn.execute(
-            "SELECT event_id FROM fact_events WHERE event_id = ?",
-            (envelope_event_id,),
-        ).fetchone()
-    finally:
-        conn.close()
-    assert row is not None
-    assert row[0] == envelope_event_id
+    version = await source_store.version(checkpoint, batch.changes[0])
+    envelope_event_id = version["receipt"]["event_id"]
+    assert await store.l1.count_events() == 1
     assert committed_at_publish == [(envelope_event_id, (envelope_event_id,))]
-    assert committed_at_timeline == [(envelope_event_id, (envelope_event_id,))]
 
-    # Timeline: adapter called once with envelope id
-    fake_timeline_adapter.on_timeline_event.assert_awaited_once()
-    timeline_event = fake_timeline_adapter.on_timeline_event.await_args.args[0]
-    assert timeline_event.event_id == envelope_event_id
+    timeline = TimelineService(store)
+    viewport = await timeline.get_viewport(
+        scale="day", start=1699920000.0, end=1700006400.0, timezone="UTC",
+    )
+    cluster, = viewport["clusters"]
+    assert cluster["source_event_ids"] == [envelope_event_id]
+    assert "something happened" in cluster["summary"]
 
     # SourceState: fingerprint is scoped to its host-issued connection and source.
     fake_state_store.add_fingerprint_groups.assert_awaited_once()
@@ -198,14 +189,4 @@ async def test_source_ingest_commits_memory_before_derived_subscribers():
     source_key = f"{connection.connection_id}:{source.source_id}"
     assert set(groups) == {source_key}
     assert len(groups[source_key]) == 1
-
-    # KG: dormant — no relation_candidates supplied, so no graph writes occurred.
-    # We can't easily assert "not called" against UnifiedMemoryStore, but the
-    # subscriber's early-exit path in _enqueue_relations covers this.
-
-    await timeline_sub.stop()
-    await state_sub.stop()
-    await kg_sub.stop()
-    await store.shutdown()
-    await bus.stop()
-    tmp.cleanup()
+    assert kg_writer.get_stats().enqueued_count == 0

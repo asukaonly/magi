@@ -43,8 +43,44 @@ def test_source_projection_keeps_envelope_and_defaults_only_missing_type(
     assert me.user_id == "user-1"
     assert me.idempotency_key == "source:screen_time:win-app-foo-1234:1700.0"
     assert me.metadata_json["activity_snapshot"]["event_id"] == "evt-7"
+    assert me.metadata_json["activity_snapshot"]["retention_mode"] == "analyze_only"
     assert me.metadata_json["memory_owner_user_id"] == "user-1"
     assert "timeline" not in me.metadata_json
+
+
+@pytest.mark.parametrize("with_metadata", [False, True])
+def test_source_activity_snapshot_preserves_display_fields(with_metadata: bool) -> None:
+    base = make_source_event_payload()
+    output = {
+        **base.output_dict,
+        "domain_payload": {"privacy_labels": ["pii"], "retention_mode": "retain_raw"},
+        "entities": [{"name": "Chrome"}],
+        "content_blocks": [{"kind": "text", "value": "Reviewed a design"}],
+    }
+    metadata = {}
+    if with_metadata:
+        metadata = {
+            "entities": [{"name": "Design"}],
+            "tags": ["work", "review"],
+            "relation_candidates": [{"predicate": "USES"}],
+        }
+    payload = make_source_event_payload(output_dict=output, payload=output, metadata_dict=metadata)
+
+    event = build_source_memory_event(payload, event_id="event-1")
+    snapshot = event.metadata_json["activity_snapshot"]
+
+    assert snapshot["event_id"] == "event-1"
+    assert snapshot["occurred_at"] == 1700.0
+    assert snapshot["captured_at"] == 1700.5
+    assert snapshot["title"] == "Used Chrome"
+    assert event.content == "Used Chrome on Mac"
+    assert "summary" not in snapshot
+    assert snapshot["retention_mode"] == "retain_raw"
+    assert snapshot["privacy_labels"] == ["pii"]
+    assert snapshot["content_blocks"] == [{"kind": "text", "value": "Reviewed a design"}]
+    assert snapshot["entities"] == output["entities"] + metadata.get("entities", [])
+    assert snapshot["tags"] == (["work", "review"] if with_metadata else ["work"])
+    assert snapshot["processing_status"] == {"stored": True, "analyzed": with_metadata}
 
 
 def test_build_source_memory_event_carries_pinned_payload_off_the_row() -> None:
@@ -157,9 +193,6 @@ def test_source_projection_carries_only_explicit_extraction_restriction(allow_ex
 
 @pytest.mark.asyncio
 async def test_source_identity_survives_l1_and_timeline_round_trip(tmp_path: Path) -> None:
-    from magi.timeline.contracts import TimelineEvent
-    from magi.timeline.source_event_projection import build_timeline_event_dict
-
     store = build_l1_store(db_path=str(tmp_path / "l1.db"), vector_enabled=False)
     await store.initialize()
     try:
@@ -199,15 +232,13 @@ async def test_source_identity_survives_l1_and_timeline_round_trip(tmp_path: Pat
             assert stored["metadata_json"]["source_connection_id"] == connection_id
             snapshot = stored["metadata_json"]["activity_snapshot"]
             assert snapshot["provenance"] == source_identity
-            timeline = TimelineEvent.from_dict(
-                build_timeline_event_dict(payload, event_id=event_id)
-            )
-            assert timeline.event_id == event_id
-            assert timeline.title == "Used Chrome"
-            assert timeline.summary == "Used Chrome on Mac"
-            assert timeline.provenance == source_identity
-            assert timeline.source_type == "calendar_event"
-            assert timeline.source_item_id == stored["source_item_id"]
+            timeline = await store.get_timeline_event(event_id)
+            assert timeline is not None
+            assert timeline["event_id"] == event_id
+            assert timeline["title"] == "Used Chrome"
+            assert timeline["summary"] == "Used Chrome on Mac"
+            assert timeline["source_type"] == "calendar_event"
+            assert timeline["source_item_id"] == stored["source_item_id"]
         assert await store.count_events() == 2
     finally:
         await store.shutdown()

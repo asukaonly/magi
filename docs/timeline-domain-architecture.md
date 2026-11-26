@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document describes the timeline domain (L13) — a reactive read-model layer that projects source outputs into scale-aware temporal views for the frontend.
+This document describes how the timeline domain (L13) reads retained memory to build time-based views for the frontend.
 
 Read together with [Layered Agent Architecture](./layered-agent-architecture.md), [Unified Plugin Architecture](./plugin-extension-architecture.md), and [Memory System Design](./memory-system-design.md).
 
@@ -12,7 +12,7 @@ The timeline domain is a downstream consumer of source ingestion. It does not ow
 
 Timeline owns:
 
-- the `TimelineEvent` read model and its persistence
+- presentation of retained events and the internal `TimelineEvent` model
 - scale-aware viewport assembly (hour, day, week, month)
 - transient event clustering and episode-backed cluster fallback
 - state band derivation (valence, stress, engagement) from L2/L3 data
@@ -32,19 +32,14 @@ Timeline does not own:
 ```
 Source plugin
   → SourceIngestionGateway (L10)
-  → memory-owned L1 commit confirmation
-  → committed SourceEventEmitted publication
-  → TimelineSubscriber
-  → timeline-owned SourceEventEmitted projection
-  → TimelineEvent (L13 read model)
-  → TimelineService.upsert_event()
-      ├─ TimelineInsightPipeline (relation → L2 graph)
-      └─ Timeline read model persistence
+  → memory-owned L1 commit
+  → SourceEventEmitted publication with the committed event ID
+      └─ subscribers such as the source-state writer
 ```
 
-Timeline projection failure does not revoke an already confirmed source-memory
-commit. The canonical L1 event remains the source from which downstream read
-models can be rebuilt.
+For a retained source item, the L1 commit supplies the event used by the
+timeline. Publication failure leaves that commit intact. The viewport reads
+visible events or their aggregates for the requested period when opened.
 
 The frontend reads the timeline through viewport and context-bundle APIs:
 
@@ -69,7 +64,7 @@ POST /timeline/context {event_ids}
 
 ### TimelineEvent
 
-The canonical timeline fact. Created by the host projection pipeline from `SourceOutput` truth:
+Timeline's internal event model carries these fields when a caller supplies an event:
 
 - `event_id`, `source_type`, `source_item_id`
 - `occurred_at`, `captured_at` — when the event happened vs. when it was captured
@@ -80,12 +75,9 @@ The canonical timeline fact. Created by the host projection pipeline from `Sourc
 - `raw_payload_ref` — reference to the original source payload
 - `processing_status`, `provenance` — metadata and audit trail
 
-`TimelineEvent` is L13-internal. Sources produce `SourceOutput` truth (L10), the
-host renders display text, and the timeline layer owns the final
-`SourceEventEmitted` → `TimelineEvent` projection. Awareness does not construct
-timeline read-model records. When timeline reads events that already live in
-memory, it uses the neutral `activity_snapshot` metadata block rather than a
-timeline-owned structure persisted by memory.
+Sources produce `SourceOutput` (L10). The host renders the source text and
+persists its neutral `activity_snapshot` with the L1 event. Timeline uses
+that metadata to present retained events in the viewport.
 
 The host projection layer also enforces each source output's
 `timeline_presentation` policy. Default `full` events keep the historical
@@ -241,15 +233,11 @@ document.
 
 ## Module Responsibilities
 
-### `adapter.py` — TimelineAdapter
-
-Stores pre-rendered `TimelineEvent` objects. Called post-ingestion by the timeline handler after the host projection layer has rendered title/summary from `SourceOutput.activity`, `SourceOutput.narration`, and `SourceOutput.timeline_presentation`. Does not re-ingest into memory.
-
 ### `service.py` — TimelineService
 
 Service facade coordinating the domain:
 
-- `upsert_event()` — processes event, runs insight pipeline, persists
+- `upsert_event()` — sends explicitly supplied relation candidates to the insight pipeline with the caller's edge allowlist
 - `get_viewport()` — assembles scale-aware viewport response
 - `get_context_bundle()` — assembles cross-layer detail payload
 
@@ -407,8 +395,9 @@ Timeline must not depend on:
 - external services (L14)
 - transport (L15)
 
-Sources (L10) must not depend on timeline. Source ingestion publishes neutral
-events; timeline subscribers own the source → timeline read-model projection.
+Sources (L10) must not depend on timeline. Source ingestion publishes
+committed event notifications. Timeline obtains the events shown in a viewport
+through memory's read interfaces.
 
 ### Storage ownership
 

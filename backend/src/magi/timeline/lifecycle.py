@@ -10,7 +10,6 @@ from ..bootstrap.lifecycle import LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..config import get_user_preference
 from ..core.logger import get_logger
-from .adapter import TimelineAdapter
 from .service import TimelineService
 from .persistence.sqlite_cover import SqliteTimelineCoverRepository
 
@@ -264,39 +263,6 @@ class TimelineSchedulersModule(LifecycleModule):
                     "Failed to unregister contrib %s: %s", type(contrib).__name__, exc
                 )
         self._contribs = []
-
-
-class TimelineSubscriberModule(LifecycleModule):
-    """Wire TimelineSubscriber to the runtime event bus."""
-
-    def __init__(self, context: RuntimeBootstrapContext) -> None:
-        super().__init__(
-            name="runtime_timeline_subscriber",
-            dependencies=("runtime_message_bus", "runtime_timeline"),
-        )
-        self._context = context
-        self._subscriber: Any = None
-
-    async def init(self) -> None:
-        if self._context.runtime_commands.full_clear_recovery_pending:
-            logger.warning("Timeline subscriber held for full-clear recovery")
-            return
-        from .subscribers.timeline_subscriber import TimelineSubscriber
-
-        bus = require_initialized(self._context.message_bus.message_bus, "message bus")
-        timeline = self._context.timeline.timeline_service
-        if timeline is None:
-            logger.info("Timeline service not available; TimelineSubscriber idle")
-            return
-        adapter = TimelineAdapter(timeline)
-        self._subscriber = TimelineSubscriber(event_bus=bus, timeline_adapter=adapter)
-        await self._subscriber.start()
-        logger.info("TimelineSubscriber started")
-
-    async def shutdown(self) -> None:
-        if self._subscriber is not None:
-            await self._subscriber.stop()
-            self._subscriber = None
 
 
 class KGSubscriberModule(LifecycleModule):

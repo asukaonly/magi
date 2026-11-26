@@ -587,9 +587,8 @@ tuples. Sources are registered into `SourceRegistry` with:
 - `SourceSpec`
 - owning `plugin_id` and explicit `connection_id`
 
-The most important current consumers are the generic source status/scheduler flow and downstream timeline ingestion.
-
-Timeline no longer owns the settings surface or operational status API for sources. The host resolves contributions from `SourceRegistry`, while timeline remains a downstream read model that consumes ingested source outputs.
+The host resolves contributions from `SourceRegistry` for source status and
+scheduling. Timeline builds its views from retained memory events.
 
 An enabled connection publishes its source catalog even when an individual source's `enabled` switch is off. Connection enablement controls all registered contributions; a source switch controls only that source, preserving sibling sources in the same connection.
 
@@ -1382,7 +1381,7 @@ The plugin runtime directly affects timeline behavior.
 
 Current rules:
 
-- timeline event projections are derived from ingested source outputs
+- timeline reads the L1 source events for the requested viewport
 - source definitions and source settings cards are derived from `SourceRegistry`
 - sources may still declare `domain="timeline"` when their outputs should participate in timeline-oriented downstream projections
 - per-source settings belong to the explicit connection; semantic source type does not identify an account

@@ -89,11 +89,7 @@ from ..scheduler.lifecycle import SchedulerActivationModule, SchedulerModule
 from ..hooks.lifecycle import HooksModule
 from ..skills.lifecycle import SkillsModule
 from ..timeline.handler import build_timeline_handler
-from ..timeline.lifecycle import (
-    TimelineModule,
-    TimelineSchedulersModule,
-    TimelineSubscriberModule,
-)
+from ..timeline.lifecycle import TimelineModule, TimelineSchedulersModule
 from .user_projections import configure_user_projection_runtime
 from ..tools import tool_registry
 from ..tools.lifecycle import ToolsModule
@@ -309,7 +305,6 @@ def _build_processing_modules(context: RuntimeBootstrapContext) -> list[Lifecycl
             global_clear_pending=_is_global_conversation_clear_pending,
         ),
         TimelineModule(context),
-        TimelineSubscriberModule(context),
         SourceStateUpdateSubscriberModule(context),
         SchedulerModule(context, target_ready=schedule_target_ready),
         AgentScheduleRegistrationModule(context),

@@ -820,8 +820,8 @@ conversation never rolls those edits back.
 ### Unified plugin runtime
 
 A Source is a data-collection contribution that supplies ongoing data to the
-host. Source outputs can feed memory and timeline projections; collection
-does not belong to the timeline UI. `source_id` identifies the contribution,
+host. Memory retains accepted source events in L1. Timeline reads those events
+for the period selected in the UI. `source_id` identifies the contribution,
 `source_type` describes its semantic data category, and `connection_id`
 identifies the account, folder, or independently configured instance.
 
@@ -991,9 +991,9 @@ High-volume Python write paths must have a single owning service or bounded writ
 
 Source pull sync has one additional acceptance rule: the scheduler may report
 an item as ingested and advance its cursor only after the memory-owned commit
-boundary confirms the L1 result. The in-process event bus is used afterward for
-rebuildable timeline, graph, and fingerprint projections; queue admission is
-not a substitute for durable-memory confirmation.
+boundary confirms the L1 result. After confirmation, the in-process event bus
+notifies subscribers such as the source-state writer. Timeline queries L1 for
+the selected period.
 
 | Database | Tables / state | Source of truth | Rust gateway access | Python access | Migration owner |
 |---|---|---|---|---|---|
