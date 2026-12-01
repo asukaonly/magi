@@ -66,57 +66,6 @@ def decode_page_cursor(
     return key[0], key[1], key[2]
 
 
-def session_page(
-    host: Any, user_id: str, limit: int, before: str | None, known_revision: str | None
-) -> dict[str, Any]:
-    if not host.database.is_present():
-        raise RuntimeError("Chat storage is unavailable")
-    conn = host._get_conn()
-    conn.begin_read()
-    try:
-        revision = read_revision(conn, user_id, "")
-        scope = ["sessions", user_id]
-        boundary = decode_page_cursor(before, scope=scope, revision=revision)
-        result: dict[str, Any] = {
-            "user_id": user_id,
-            "sessions": [],
-            "count": 0,
-            "revision": revision,
-            "not_modified": False,
-            "has_more": False,
-            "next_before": None,
-        }
-        if before is None and known_revision == revision:
-            result["not_modified"] = True
-            return result
-        query = """
-            SELECT session_id, title, title_overridden, last_message_preview,
-                   last_user_message_preview, workspace_path, updated_at_ms,
-                   created_at_ms, last_message_at_ms, message_count, history_version
-            FROM chat_sessions
-            WHERE user_id = ? AND deleted_at_ms IS NULL AND archived_at_ms IS NULL
-        """
-        params: list[Any] = [user_id]
-        if boundary is not None:
-            query += " AND (updated_at_ms, created_at_ms, session_id) < (?, ?, ?)"
-            params.extend(boundary)
-        query += " ORDER BY updated_at_ms DESC, created_at_ms DESC, session_id DESC LIMIT ?"
-        params.append(limit + 1)
-        rows = conn.execute(query, params).fetchall()
-        result["has_more"] = len(rows) > limit
-        rows = rows[:limit]
-        result["sessions"] = [host._row_to_session_summary(row).to_dict() for row in rows]
-        result["count"] = len(rows)
-        if result["has_more"]:
-            row = rows[-1]
-            result["next_before"] = encode_page_cursor(
-                scope, revision, [row["updated_at_ms"], row["created_at_ms"], row["session_id"]]
-            )
-        return result
-    finally:
-        conn.rollback()
-
-
 class _TraceSnapshotChanged(RuntimeError):
     """Trace enrichment changed while the transcript snapshot was projected."""
 

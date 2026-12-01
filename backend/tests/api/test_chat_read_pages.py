@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers import messages, messages_content, messages_sessions
-from magi_chat_storage.relational_read import pagination
+from magi_chat_storage.relational_read import pagination, session_summaries
 from magi.core.chat_read_models import InvalidPageCursor, StalePageCursor
 from test_messages_sessions import (
     _build_service,
@@ -245,6 +245,26 @@ def test_synthetic_status_appears_once_and_active_turns_bypass_conditional_hit(r
         statuses += sum(m["kind"] == "status" for m in page["messages"])
     assert statuses == 1
     assert reader.get_history_page("user", "chat", known_revision=revision)["not_modified"] is False
+
+
+def test_session_page_revision_and_rows_share_a_snapshot(reader, monkeypatch):
+    original = session_summaries.read_revision
+
+    def insert_after_revision(connection, user_id, scope):
+        revision = original(connection, user_id, scope)
+        _insert_session(
+            reader.repository.database.path,
+            user_id="user", session_id="newer", created_at=2, updated_at=2,
+        )
+        return revision
+
+    with monkeypatch.context() as patch:
+        patch.setattr(session_summaries, "read_revision", insert_after_revision)
+        first = reader.list_session_page("user")
+    assert [row["session_id"] for row in first["sessions"]] == ["chat"]
+    second = reader.list_session_page("user", known_revision=first["revision"])
+    assert [row["session_id"] for row in second["sessions"]] == ["newer", "chat"]
+    assert second["revision"] != first["revision"]
 
 
 def test_revision_and_page_share_a_database_snapshot(reader, monkeypatch):

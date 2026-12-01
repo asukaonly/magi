@@ -22,7 +22,7 @@ from magi_plugin_sdk.storage_models.chat_sessions import ChatSessionRecord, crea
 from magi_chat_storage.relational_read.asset_ownership import assert_unambiguous_session_asset_scope, unshared_asset_references
 from magi_chat_storage.relational_read.deletion_phases import DELETION_TURN_IDS_TABLE, REDACT_MESSAGES_SQL, TOMBSTONE_SESSIONS_SQL, delete_code_delegation_artifact_records, delete_all_model_context, delete_session_model_context, delete_scoped_asset_references, delete_scoped_code_delegation_references, delete_scoped_message_tombstones, redact_scoped_messages, replace_deletion_scope
 from magi_chat_storage.relational_read.code_delegation_ownership import unshared_code_delegation_references
-from magi_plugin_sdk.storage_models.chat_reads import ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
+from magi_plugin_sdk.storage_models.chat_reads import ChatMessageSourceIdentity, ChatSessionRenameResult, SessionWorkspaceUpdateResult
 from magi_chat_storage.relational_read.schema import CHAT_ASSISTANT_MEMORY_OUTBOX_TABLE, CHAT_ATTACHMENTS_TABLE, CHAT_CODE_DELEGATION_ARTIFACTS_TABLE, CHAT_CLEARED_SESSION_SCOPES_TABLE, CHAT_CLEARED_MESSAGE_SCOPES_TABLE, CHAT_CONTEXT_SUMMARIES_TABLE, CHAT_CONTEXT_USAGE_SNAPSHOTS_TABLE, CHAT_GLOBAL_CLEAR_INTENT_TABLE, CHAT_MESSAGE_ASSET_REFS_TABLE, CHAT_MESSAGE_CODE_DELEGATION_REFS_TABLE, CHAT_MESSAGES_TABLE, CHAT_MODEL_CONTEXT_BOUNDARIES_TABLE, CHAT_MODEL_CONTEXT_EPOCHS_TABLE, CHAT_MODEL_CONTEXT_EVENTS_TABLE, CHAT_MODEL_CONTEXT_HEADS_TABLE, CHAT_MODEL_CONTEXT_REVISIONS_TABLE, CHAT_MODEL_CONTEXT_RUN_HEADS_TABLE, CHAT_MODEL_CONTEXT_SURFACE_NODES_TABLE, CHAT_RUN_CONSUMED_EVENTS_TABLE, CHAT_SESSION_CREATION_REQUESTS_TABLE, CHAT_SESSIONS_TABLE, CHAT_TURNS_TABLE, CHAT_USER_TURN_DELIVERY_TABLE, CHAT_WORKSPACE_SESSION_CLEANUP_TABLE
 
 logger = get_logger(__name__)
@@ -143,12 +143,6 @@ class _ChatSessionOperationsHost(Protocol):
     def _get_conn(self) -> ChatReadConnection: ...
 
     def _normalize_workspace_path(self, workspace_path: str | None) -> str | None: ...
-
-    def _row_to_session_summary(self, row: ChatRow) -> ChatSessionSummary: ...
-
-
-
-
 
     def _list_chat_snapshot_asset_references(
         self,
@@ -592,120 +586,6 @@ class ChatSessionOperationsMixin:
         if created:
             host.host.claim_workspace_identity(record.workspace_path)
         return session_id
-
-    def get_session_summary(self, user_id: str, session_id: str) -> ChatSessionSummary | None:
-        host = cast(_ChatSessionOperationsHost, self)
-        normalized_user_id = str(user_id).strip()
-        normalized_session_id = str(session_id).strip()
-        if not normalized_user_id or not normalized_session_id:
-            raise ValueError("User ID and session ID are required")
-        if not host.database.is_present():
-            return None
-        row = (
-            host._get_conn()
-            .execute(
-                statement("""
-            SELECT
-                session_id,
-                title,
-                title_overridden,
-                last_message_preview,
-                last_user_message_preview,
-                workspace_path,
-                updated_at_ms,
-                last_message_at_ms,
-                message_count,
-                history_version
-            FROM {part0}
-            WHERE user_id = ?
-              AND session_id = ?
-              AND deleted_at_ms IS NULL
-              AND archived_at_ms IS NULL
-            """, part0=CHAT_SESSIONS_TABLE),
-                (normalized_user_id, normalized_session_id),
-            )
-            .fetchone()
-        )
-        return host._row_to_session_summary(row) if row is not None else None
-
-    def get_session_summaries_batch(
-        self,
-        user_id: str,
-        session_ids: list[str],
-    ) -> dict[str, ChatSessionSummary]:
-        """Fetch multiple session summaries in one query."""
-        host = cast(_ChatSessionOperationsHost, self)
-        normalized_user_id = str(user_id).strip()
-        if not normalized_user_id or not session_ids:
-            return {}
-        if not host.database.is_present():
-            return {}
-        clean_ids = [str(sid).strip() for sid in session_ids if str(sid).strip()]
-        if not clean_ids:
-            return {}
-        placeholders = ", ".join("?" for _ in clean_ids)
-        rows = (
-            host._get_conn()
-            .execute(
-                statement("""
-            SELECT
-                session_id,
-                title,
-                title_overridden,
-                last_message_preview,
-                last_user_message_preview,
-                workspace_path,
-                updated_at_ms,
-                last_message_at_ms,
-                message_count,
-                history_version
-            FROM {part0}
-            WHERE user_id = ?
-              AND session_id IN ({part1})
-              AND deleted_at_ms IS NULL
-              AND archived_at_ms IS NULL
-            """, part0=CHAT_SESSIONS_TABLE, part1=placeholders),
-                (normalized_user_id, *clean_ids),
-            )
-            .fetchall()
-        )
-        return {str(row["session_id"]): host._row_to_session_summary(row) for row in rows}
-
-    def list_sessions(self, user_id: str, limit: int = 30) -> list[ChatSessionSummary]:
-        """List recent chat sessions for a user."""
-        host = cast(_ChatSessionOperationsHost, self)
-        safe_limit = max(1, min(limit, 200))
-        if not host.database.is_present():
-            return []
-        try:
-            conn = host._get_conn()
-            rows = conn.execute(
-                statement("""
-                SELECT
-                    session_id,
-                    title,
-                    title_overridden,
-                    last_message_preview,
-                    last_user_message_preview,
-                    workspace_path,
-                    updated_at_ms,
-                    last_message_at_ms,
-                    message_count,
-                    history_version
-                FROM {part0}
-                WHERE user_id = ?
-                  AND deleted_at_ms IS NULL
-                  AND archived_at_ms IS NULL
-                ORDER BY updated_at_ms DESC, created_at_ms DESC
-                LIMIT ?
-                """, part0=CHAT_SESSIONS_TABLE),
-                (user_id, safe_limit),
-            ).fetchall()
-        except Exception as exc:
-            logger.exception(f"Failed to query session list: {exc}")
-            raise
-
-        return [host._row_to_session_summary(row) for row in rows]
 
     def list_workspace_paths(self, user_id: str) -> list[str]:
         """List every distinct workspace used by non-deleted sessions."""

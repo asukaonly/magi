@@ -1508,9 +1508,10 @@ The application owns attachment payload resolution and cross-store cleanup in
 mapping live in `magi_chat_storage.relational_read`.
 For a session summary field, start with [the SDK model and its wire serializer](../sdk/src/magi_plugin_sdk/storage_models/chat_reads.py)
 and [the shared row mapper](../chat-storage/src/magi_chat_storage/relational_read/serialization.py).
-The shared relational package owns both the [detail query](../chat-storage/src/magi_chat_storage/relational_read/session_operations.py)
-and [paged query](../chat-storage/src/magi_chat_storage/relational_read/pagination.py).
-The matching host session module re-exports the shared storage implementation.
+The [session summary reader](../chat-storage/src/magi_chat_storage/relational_read/session_summaries.py)
+owns the visible-session projection for detail, batch, recent-list and paged queries
+on both drivers. It uses the calling reader's connection so pagination reads
+the revision and rows in one snapshot.
 Verify the field through the [public SQLite reads](../backend/tests/api/test_chat_read_pages.py)
 and the [native MySQL reads](../backend/tests/chat/test_mysql_chat_repository.py).
 `ChatReadDatabase` owns connection creation and presence checks;

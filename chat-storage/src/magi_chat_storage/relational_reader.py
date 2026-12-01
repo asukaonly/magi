@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Optional, Callable, TypeVar
 from logging import getLogger as get_logger
 
 
-from magi_plugin_sdk.storage_models.chat_cleanup import ChatAssetInventory
 from .host import ChatStorageHost
 from magi_plugin_sdk.storage_models.chat_frontier import MESSAGE_FRONTIER_SELECT_SQL, MESSAGE_ORDER_SQL, build_inclusive_frontier_filter
 from magi_plugin_sdk.storage_models.chat_reads import ChatDisplayMessage, ChatAttachmentLocation, ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
@@ -25,7 +24,8 @@ from magi_chat_storage.relational_read.delivery_operations import ChatDeliveryOp
 from magi_chat_storage.relational_read.history_operations import ChatHistoryOperationsMixin
 from magi_chat_storage.relational_read.session_operations import ChatSessionOperationsMixin
 from magi_chat_storage.relational_read.schema import CHAT_MESSAGES_TABLE, CHAT_TURNS_TABLE
-from magi_chat_storage.relational_read.serialization import apply_turn_ux_preferences, build_reply_preview, normalize_workspace_path, parse_label_payload, parse_message_payload_json, parse_turn_ux_preferences, row_to_display_message, row_to_session_summary
+from magi_chat_storage.relational_read.serialization import apply_turn_ux_preferences, build_reply_preview, normalize_workspace_path, parse_label_payload, parse_message_payload_json, parse_turn_ux_preferences, row_to_display_message
+from magi_chat_storage.relational_read.session_summaries import SessionSummaryReader
 
 if TYPE_CHECKING:
     from magi_plugin_sdk.storage_models.chat import ChatContextUsageSnapshot, ChatMessageLabel, ChatUserTurnDeliveryRecord
@@ -53,6 +53,10 @@ class RelationalChatReadRepository(
             self._conn = self.database.open()
         return self._conn
 
+    @property
+    def _session_summaries(self) -> SessionSummaryReader:
+        return SessionSummaryReader(self.database.is_present, self._get_conn)
+
     def get_active_asset_ownership(self) -> ChatAssetOwnership | None:
         return read_asset_ownership(self.database)
 
@@ -73,6 +77,17 @@ class RelationalChatReadRepository(
     ) -> str:
         """Create a session without blocking the event loop."""
         return await self._run_threaded(lambda reader: reader.create_new_session(user_id, workspace_path, idempotency_key))
+
+    def get_session_summary(self, user_id: str, session_id: str) -> ChatSessionSummary | None:
+        return self._session_summaries.get(user_id, session_id)
+
+    def get_session_summaries_batch(
+        self, user_id: str, session_ids: list[str],
+    ) -> dict[str, ChatSessionSummary]:
+        return self._session_summaries.get_batch(user_id, session_ids)
+
+    def list_sessions(self, user_id: str, limit: int = 30) -> list[ChatSessionSummary]:
+        return self._session_summaries.list_recent(user_id, limit)
 
     async def aget_session_summary(
         self,
@@ -105,9 +120,7 @@ class RelationalChatReadRepository(
         self, user_id: str, limit: int = 50, before: str | None = None,
         known_revision: str | None = None,
     ) -> dict[str, Any]:
-        from magi_chat_storage.relational_read.pagination import session_page
-
-        return session_page(self, user_id, max(1, min(limit, 200)), before, known_revision)
+        return self._session_summaries.page(user_id, limit, before, known_revision)
 
     async def aget_turn_snapshot(self, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot:
         from magi_chat_storage.relational_read.turn_snapshot import turn_snapshot
@@ -412,10 +425,6 @@ class RelationalChatReadRepository(
                     .fetchone()
                 )
             message.reply_to = self._build_reply_preview(target_row)
-
-    @staticmethod
-    def _row_to_session_summary(row: ChatRow) -> ChatSessionSummary:
-        return row_to_session_summary(row)
 
     @staticmethod
     def _parse_message_payload_json(raw_payload_json: str | None) -> dict[str, Any]:
