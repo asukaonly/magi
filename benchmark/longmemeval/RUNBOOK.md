@@ -273,6 +273,49 @@ python benchmark/longmemeval/query_dataset.py \
   intended mainly for L1-focused testing.
 - If results come back as many `"unknown"` predictions, inspect backend logs and `predictions_with_trace.jsonl` first. That usually means retrieval is missing evidence, not that the benchmark scripts failed.
 
+## Frozen paired cloud run
+
+Build the development gateway with `cargo build -p magi-server` and install the
+backend's local embedding dependencies. Generate the twelve-question public
+`sample.json` from the [frozen selection](results/blind-l1-s/README.md#reproduce).
+Set `LONGMEM_OUT` to a dedicated working directory containing that file.
+
+```bash
+export PYTHONPATH=".:backend/src:sdk/src:chat-storage/src"
+for arm in l1 full; do
+  .venv/bin/python -m benchmark.longmemeval.paired_cloud \
+    --dataset "$LONGMEM_OUT/sample.json" --work "$LONGMEM_OUT" --arm "$arm" --stage ingest
+done
+for arm in l1 full; do
+  .venv/bin/python -m benchmark.longmemeval.paired_cloud \
+    --dataset "$LONGMEM_OUT/sample.json" --work "$LONGMEM_OUT" --arm "$arm" --stage query
+done
+```
+
+The runner verifies the frozen dataset hash before opening a service. Each
+arm and question gets a separate Magi home. Both arms use the same locally
+installed BGE-small-zh-v1.5 FP16 vectors, OpenAI-compatible cloud model and
+five-hit automatic query. The full arm drains L2 extraction and generates
+L3 summaries at the last historical event plus one second. The L1 arm keeps
+L2, L3 and L4 disabled. The selected model comes from the `auxiliary` selection
+in `~/.magi/config/llm.yaml`. Use `--config`, `--selection`, `--embedding`
+or `--server` to select the corresponding input explicitly.
+
+For a formal comparison, pass the same detached product checkout with `--product-root`
+to both query arms. A separate `--stage probe` exercises the answer window and
+provider meter without adding a formal prediction. Official queries use the
+original provider identity, resolved capabilities, context and output limits.
+Historical extraction uses the OpenAI-compatible relay identity for every case.
+
+Use `--jobs` to limit concurrent cases and `--case` to resume a single
+question. A retry compares the existing source rows with the frozen case and
+replays any missing turns. Under `out/<arm>/<question_id>/`, `ingest.json`
+records physical storage counts, `query.json` contains the prediction with
+its original retrieval trace, and `usage.jsonl` records each upstream call's
+stage, model, HTTP status, timing and provider-reported tokens. Missing provider
+usage stays unknown. The worker's loopback credential is generated for that run.
+The relay resolves the configured cloud credential in memory.
+
 ## Blindly grade two completed runs
 
 Use the same frozen dataset, requested top five, retrieval mode, answering model
