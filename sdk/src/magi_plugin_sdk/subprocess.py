@@ -705,14 +705,21 @@ def _validate_bounded_subprocess_arguments(
         raise ValueError("terminate_grace_seconds must be non-negative")
 
 
-async def _wait_for_root_exit(process: asyncio.subprocess.Process) -> None:
-    """Observe root exit independently of descendants holding output pipes."""
-    while process.returncode is None:
-        await asyncio.sleep(0.02)
+class _BoundedProcessProtocol(asyncio.subprocess.SubprocessStreamProtocol):
+    """Signal root exit even while descendants still hold the stream pipes."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        super().__init__(limit=64 * 1024, loop=loop)
+        self.root_exited = asyncio.Event()
+
+    def process_exited(self) -> None:
+        super().process_exited()
+        self.root_exited.set()
 
 
 async def _collect_bounded_subprocess(
     process: asyncio.subprocess.Process,
+    root_exited: asyncio.Event,
     *,
     max_output_bytes: int,
     max_spill_bytes: int,
@@ -739,7 +746,7 @@ async def _collect_bounded_subprocess(
         spill_directory=spill_directory,
         on_output=on_output,
     )
-    wait_task = asyncio.create_task(_wait_for_root_exit(process))
+    wait_task = asyncio.create_task(root_exited.wait())
     stdout_task = asyncio.create_task(_drain_stream(process.stdout, stdout_capture))
     stderr_task = asyncio.create_task(_drain_stream(process.stderr, stderr_capture))
     component_tasks = (wait_task, stdout_task, stderr_task)
@@ -865,10 +872,13 @@ async def run_bounded_subprocess(
     else:
         spawn_kwargs["start_new_session"] = True
 
+    loop = asyncio.get_running_loop()
+    protocol = _BoundedProcessProtocol(loop)
     if shell:
-        process = await asyncio.create_subprocess_shell(str(command), **spawn_kwargs)
+        transport, _ = await loop.subprocess_shell(lambda: protocol, str(command), stdin=None, **spawn_kwargs)
     else:
-        process = await asyncio.create_subprocess_exec(*command, **spawn_kwargs)
+        transport, _ = await loop.subprocess_exec(lambda: protocol, *command, stdin=None, **spawn_kwargs)
+    process = asyncio.subprocess.Process(transport, protocol, loop)
 
     windows_job: _WindowsJob | None = None
     if os.name == "nt":
@@ -896,7 +906,7 @@ async def run_bounded_subprocess(
             logger.exception("bounded_subprocess.register_failed label=%s pid=%d", label, process.pid)
     try:
         return await _collect_bounded_subprocess(
-            process,
+            process, protocol.root_exited,
             max_output_bytes=max_output_bytes,
             max_spill_bytes=max_spill_bytes,
             timeout=timeout,
