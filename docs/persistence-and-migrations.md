@@ -710,6 +710,12 @@ outreach pass, so a live delivery failure does not require a process restart.
 Successful acknowledgement scrubs the private snapshot and removes it from
 pending work; retries retain the same task-attempt identity and wording.
 
+The relational reader delegates message and transcript deletion to
+[history cleanup](../chat-storage/src/magi_chat_storage/relational_read/history_cleanup.py)
+and session and full-store deletion to
+[session cleanup](../chat-storage/src/magi_chat_storage/relational_read/session_cleanup.py).
+Both use the selected reader's connection and asset snapshot.
+
 Destructive chat operations use two database phases around external cleanup.
 The first phase validates the exact message or transcript snapshot, removes all
 public content and attachment metadata, and retains only private ownership

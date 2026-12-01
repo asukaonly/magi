@@ -1,7 +1,6 @@
 {
   "backend/src/magi/agent/background/manager.py": 962,
   "backend/src/magi/agent/execution/function_calling/step_tool_batch.py": 807,
-  "backend/src/magi/agent/post_turn_understanding.py": 1546,
   "backend/src/magi/agent/workers/worker_launch.py": 1016,
   "backend/src/magi/api/services/l2_episode_review_service.py": 841,
   "backend/src/magi/channels/lifecycle.py": 842,
@@ -67,8 +66,6 @@
   "backend/src/magi/tools/builtin/web_search_tool.py": 987,
   "chat-storage/src/magi_chat_storage/delivery_outcomes.py": 825,
   "chat-storage/src/magi_chat_storage/model_context.py": 1224,
-  "chat-storage/src/magi_chat_storage/relational_read/history_operations.py": 1306,
-  "chat-storage/src/magi_chat_storage/relational_read/session_operations.py": 1216,
   "chat-storage/src/magi_chat_storage/schema.py": 812,
   "crates/magi-server-runtime/src/maintenance.rs": 890,
   "crates/magi-server-runtime/src/supervisor.rs": 873,

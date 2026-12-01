@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.storage_models.chat_cleanup import ChatCleanupPlan
 from magi_plugin_sdk.storage_models.chat_client import TurnSnapshot
 from magi_plugin_sdk.storage_models.chat_ownership import ChatAssetOwnership
 from magi_chat_storage.ownership import read_asset_ownership
@@ -21,7 +22,9 @@ from .host import ChatStorageHost
 from magi_plugin_sdk.storage_models.chat_frontier import MESSAGE_FRONTIER_SELECT_SQL, MESSAGE_ORDER_SQL, build_inclusive_frontier_filter
 from magi_plugin_sdk.storage_models.chat_reads import ChatDisplayMessage, ChatAttachmentLocation, ChatMessageSourceIdentity, ChatSessionRenameResult, ChatSessionSummary, SessionWorkspaceUpdateResult
 from magi_chat_storage.relational_read.delivery_operations import ChatDeliveryOperationsMixin
+from magi_chat_storage.relational_read.history_cleanup import HistoryCleanup
 from magi_chat_storage.relational_read.history_operations import ChatHistoryOperationsMixin
+from magi_chat_storage.relational_read.session_cleanup import SessionCleanup
 from magi_chat_storage.relational_read.session_operations import ChatSessionOperationsMixin
 from magi_chat_storage.relational_read.schema import CHAT_MESSAGES_TABLE, CHAT_TURNS_TABLE
 from magi_chat_storage.relational_read.serialization import apply_turn_ux_preferences, build_reply_preview, normalize_workspace_path, parse_label_payload, parse_message_payload_json, parse_turn_ux_preferences, row_to_display_message
@@ -56,6 +59,42 @@ class RelationalChatReadRepository(
     @property
     def _session_summaries(self) -> SessionSummaryReader:
         return SessionSummaryReader(self.database.is_present, self._get_conn)
+
+    def prepare_message_cleanup(self, user_id: str, session_id: str, message_id: str) -> ChatCleanupPlan | None:
+        return HistoryCleanup(self).prepare_message_cleanup(user_id, session_id, message_id)
+
+    def finish_message_cleanup(self, plan: ChatCleanupPlan) -> None:
+        return HistoryCleanup(self).finish_message_cleanup(plan)
+
+    def history_cleanup_scope(self, user_id: str, session_id: str) -> tuple[list[str], list[str]]:
+        return HistoryCleanup(self).history_cleanup_scope(user_id, session_id)
+
+    def prepare_history_cleanup(self, user_id: str, session_id: str, message_ids: list[str], turn_ids: list[str]) -> ChatCleanupPlan | None:
+        return HistoryCleanup(self).prepare_history_cleanup(user_id, session_id, message_ids, turn_ids)
+
+    def finish_history_cleanup(self, plan: ChatCleanupPlan) -> None:
+        return HistoryCleanup(self).finish_history_cleanup(plan)
+
+    def prepare_session_cleanup(self, user_id: str, session_id: str) -> ChatCleanupPlan | None:
+        return SessionCleanup(self).prepare_session_cleanup(user_id, session_id)
+
+    def finish_session_cleanup(self, plan: ChatCleanupPlan) -> None:
+        return SessionCleanup(self).finish_session_cleanup(plan)
+
+    def prepare_global_cleanup(self) -> ChatCleanupPlan:
+        return SessionCleanup(self).prepare_global_cleanup()
+
+    def finish_global_cleanup(self, plan: ChatCleanupPlan) -> None:
+        return SessionCleanup(self).finish_global_cleanup(plan)
+
+    def complete_global_clear(self) -> bool:
+        return SessionCleanup(self).complete_global_clear()
+
+    def get_interrupted_global_clear_count(self) -> int | None:
+        return SessionCleanup(self).get_interrupted_global_clear_count()
+
+    def reset_user_turn_delivery_after_failed_clear(self) -> int:
+        return SessionCleanup(self).reset_user_turn_delivery_after_failed_clear()
 
     def get_active_asset_ownership(self) -> ChatAssetOwnership | None:
         return read_asset_ownership(self.database)
