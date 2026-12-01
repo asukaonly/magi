@@ -2,7 +2,27 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement, mysql_ascii_lower
+import json
+from typing import Any, Iterable, Mapping
+
+from magi_plugin_sdk.storage_models.chat_model_context import (
+    ModelContextBoundary,
+    ModelContextCallSnapshot,
+    ModelContextEpoch,
+    ModelContextItem,
+    ModelContextItemKind,
+    ModelContextRevisionConflictError,
+    ModelContextRunClosedError,
+    ModelContextScope,
+    ModelContextSnapshot,
+)
+from magi_plugin_sdk.storage_models.model_message_protocol import (
+    protocol_complete_message_indexes,
+)
+
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.relational import AsyncChatConnection
+from magi_chat_storage.statements import mysql_ascii_lower, statement
 
 from .model_context_revisions import (
     _boundary_from_row,
@@ -19,24 +39,13 @@ from .model_context_revisions import (
     record_boundary,
     write_revision,
 )
-from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase
-
-import json
-from typing import Any, Iterable, Mapping
 
 
-
-from magi_plugin_sdk.storage_models.model_message_protocol import protocol_complete_message_indexes
-from magi_plugin_sdk.storage_models.chat_model_context import ModelContextBoundary, ModelContextCallSnapshot, ModelContextEpoch, ModelContextItem, ModelContextItemKind, ModelContextRevisionConflictError, ModelContextRunClosedError, ModelContextScope, ModelContextSnapshot
-
-
-class ChatModelContextPersistenceMixin:
+class ChatModelContextStore:
     """Persist immutable model-context revisions and isolated run branches."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections) -> None:
+        self._connections = connections
 
     async def load_model_context(
         self,
@@ -53,8 +62,8 @@ class ChatModelContextPersistenceMixin:
             raise ValueError("Model-context revision cannot be negative")
         if revision is not None and normalized_run_id is not None:
             raise ValueError("Run ID and explicit revision are mutually exclusive")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             return await load_context(
                 db,
@@ -83,8 +92,8 @@ class ChatModelContextPersistenceMixin:
         normalized_items = tuple(items)
         if not normalized_items:
             return await self.load_model_context(session_id=normalized_session_id)
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -127,8 +136,8 @@ class ChatModelContextPersistenceMixin:
         """Replace the accepted surface with a new immutable revision."""
 
         normalized_session_id = _require_identifier(session_id, "Session ID")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -172,8 +181,8 @@ class ChatModelContextPersistenceMixin:
 
         normalized_session_id = _require_identifier(session_id, "Session ID")
         normalized_run_id = _require_identifier(run_id, "Run ID")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -210,8 +219,8 @@ class ChatModelContextPersistenceMixin:
 
         normalized_session_id = _require_identifier(session_id, "Session ID")
         normalized_run_id = _require_identifier(run_id, "Run ID")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -258,8 +267,8 @@ class ChatModelContextPersistenceMixin:
         """Record a boundary for an already durable immutable revision."""
 
         normalized_session_id = _require_identifier(session_id, "Session ID")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -289,8 +298,8 @@ class ChatModelContextPersistenceMixin:
         """Reconstruct the exact provider-neutral input of one model call."""
 
         normalized_boundary_id = _require_identifier(boundary_id, "Boundary ID")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             cursor = await db.execute(
                 """
@@ -328,8 +337,8 @@ class ChatModelContextPersistenceMixin:
         """Physically remove all model-context rows for one session."""
 
         normalized_session_id = _require_identifier(session_id, "Session ID")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 for table in (
@@ -350,7 +359,7 @@ class ChatModelContextPersistenceMixin:
                 await db.rollback()
                 raise
 
-    async def _promote_model_context_run_with_connection(
+    async def promote_run_in_transaction(
         self,
         db: AsyncChatConnection,
         *,
@@ -673,4 +682,4 @@ def _accepted_outcome_items(
     return (*filtered, item)
 
 
-__all__ = ["ChatModelContextPersistenceMixin"]
+__all__ = ["ChatModelContextStore"]

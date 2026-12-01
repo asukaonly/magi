@@ -1,6 +1,8 @@
 """Default storage publication and selection fencing precede domain consumers."""
 
 from types import SimpleNamespace
+
+from magi_chat_storage.relational_store import RelationalChatRepository
 import pytest
 from _shared.storage_plugins import start, stop
 from magi.bootstrap.context import RuntimeBootstrapContext
@@ -9,6 +11,10 @@ from magi.bootstrap.storage_selection import binding_file
 from magi.bootstrap.structured_storage import StructuredStorageModule
 from magi.config.storage_models import StructuredStorageSettings, StorageSelection
 from magi.utils.runtime import RuntimePaths
+
+
+def test_shared_write_repository_uses_composition():
+    assert RelationalChatRepository.__bases__ == (object,)
 
 
 async def test_sqlite_selection_publishes_all_domains_and_reopens(tmp_path):

@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.relational import ChatDatabase
-
-from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_ADMITTED, CHAT_DELIVERY_STATE_QUEUED, CHAT_DELIVERY_STATE_READY, CHAT_DELIVERY_STATE_TERMINAL, ChatUserTurnDeliveryRecord
+from magi_plugin_sdk.storage_models.chat import (
+    CHAT_DELIVERY_STATE_ADMITTED,
+    CHAT_DELIVERY_STATE_QUEUED,
+    CHAT_DELIVERY_STATE_READY,
+    CHAT_DELIVERY_STATE_TERMINAL,
+    ChatUserTurnDeliveryRecord,
+)
 from magi_plugin_sdk.storage_models.chat_errors import ChatTurnConflictError
-from magi_chat_storage.user_turn_delivery_rows import fetch_user_turn_delivery_record_row, normalize_command_id, normalize_delivery_attempt_no, row_to_user_turn_delivery_record
+
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.user_turn_delivery_rows import (
+    fetch_user_turn_delivery_record_row,
+    normalize_command_id,
+    normalize_delivery_attempt_no,
+    row_to_user_turn_delivery_record,
+)
 
 
-class ChatUserTurnDeliveryLedgerPersistenceMixin:
+class UserTurnDeliveryLedger:
     """Own exact delivery attempts and their compare-and-set transitions."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections) -> None:
+        self._connections = connections
 
     async def mark_user_turn_projection_completed(
         self,
@@ -25,8 +34,8 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
     ) -> None:
         """Mark the L1 projection stage complete for one persisted user turn."""
 
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 cursor = await db.execute(
@@ -54,8 +63,8 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             raise ValueError("Turn ID is required")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             row = await fetch_user_turn_delivery_record_row(
                 db,
                 turn_id=normalized_turn_id,
@@ -75,8 +84,8 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
         if not normalized_turn_id:
             raise ValueError("Turn ID is required")
         normalized_attempt_no = normalize_delivery_attempt_no(expected_attempt_no)
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 cursor = await db.execute(
@@ -154,8 +163,8 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
             raise ValueError("Turn ID is required")
         normalized_attempt_no = normalize_delivery_attempt_no(delivery_attempt_no)
         normalized_command_id = normalize_command_id(command_id)
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 cursor = await db.execute(
@@ -231,7 +240,7 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
             raise ValueError("Turn ID is required")
         normalized_attempt_no = normalize_delivery_attempt_no(delivery_attempt_no)
         normalized_command_id = normalize_command_id(command_id)
-        await self.initialize()
+        await self._connections.initialize()
         if attach_command:
             statement = """
                 UPDATE chat_user_turn_delivery
@@ -269,7 +278,7 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
                 expected_state,
                 normalized_command_id,
             )
-        async with self.database.session() as db:
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 cursor = await db.execute(statement, params)
@@ -281,4 +290,4 @@ class ChatUserTurnDeliveryLedgerPersistenceMixin:
         return changed
 
 
-__all__ = ["ChatUserTurnDeliveryLedgerPersistenceMixin"]
+__all__ = ["UserTurnDeliveryLedger"]

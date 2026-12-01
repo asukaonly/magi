@@ -3,11 +3,16 @@
 import time
 
 from magi_plugin_sdk.storage_models.chat_artifacts import CodeAgentDelegationReference
-from magi_plugin_sdk.storage_models.chat_ownership import ChatAssetOwnership
 from magi_plugin_sdk.storage_models.chat_errors import ChatTurnConflictError
-from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase, ChatReadDatabase
+from magi_plugin_sdk.storage_models.chat_ownership import ChatAssetOwnership
+
+from magi_chat_storage.relational import (
+    AsyncChatConnection,
+    ChatDatabase,
+    ChatReadDatabase,
+)
 from magi_chat_storage.retired_turns import require_active_turn
-from magi_chat_storage.statements import statement, mysql_ascii_lower
+from magi_chat_storage.statements import mysql_ascii_lower, statement
 
 
 async def require_open_scope(db: AsyncChatConnection, session_id: str) -> None:
@@ -32,8 +37,9 @@ async def require_open_scope(db: AsyncChatConnection, session_id: str) -> None:
         raise ChatTurnConflictError("Chat scope is unavailable")
 
 
-class ChatOwnershipPersistenceMixin:
-    database: ChatDatabase
+class ChatArtifactOwnershipStore:
+    def __init__(self, database: ChatDatabase) -> None:
+        self.database = database
 
     async def record_consumed(self, *, session_id: str, run_id: str, revision: int, message_ids: list[str]) -> None:
         if not message_ids:

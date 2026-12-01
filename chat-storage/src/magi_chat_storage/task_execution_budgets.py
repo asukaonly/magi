@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
 import time
 
-
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.relational import AsyncChatConnection, ChatRow
+from magi_chat_storage.statements import statement
 
 _RESOURCE_COLUMNS = {
     "llm_calls": ("llm_calls_used", "max_llm_calls"),
@@ -16,13 +14,11 @@ _RESOURCE_COLUMNS = {
 }
 
 
-class ChatTaskExecutionBudgetPersistenceMixin:
+class TaskExecutionBudgets:
     """Atomically reserve execution capacity across processes and retries."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections) -> None:
+        self._connections = connections
 
     async def ensure_task_execution_budget(
         self,
@@ -37,8 +33,8 @@ class ChatTaskExecutionBudgetPersistenceMixin:
             max_llm_calls=max_llm_calls,
             max_worker_launches=max_worker_launches,
         )
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -76,8 +72,8 @@ class ChatTaskExecutionBudgetPersistenceMixin:
             raise ValueError(f"Unknown task budget resource: {resource}")
         used_column, limit_column = columns
 
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -118,8 +114,8 @@ class ChatTaskExecutionBudgetPersistenceMixin:
             raise ValueError("Task budget root_turn_id is required")
         if count < 1:
             raise ValueError("Task budget releases must be positive")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -243,4 +239,4 @@ class ChatTaskExecutionBudgetPersistenceMixin:
             raise ValueError("Task budget limits must be positive")
 
 
-__all__ = ["ChatTaskExecutionBudgetPersistenceMixin"]
+__all__ = ["TaskExecutionBudgets"]

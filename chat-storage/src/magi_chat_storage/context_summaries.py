@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
-
 from magi_plugin_sdk.storage_models.chat import ChatContextSummaryRecord
+
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.relational import AsyncChatConnection, ChatRow
+from magi_chat_storage.statements import statement
 
 SUMMARY_SELECT_COLUMNS = """
     summary_id, session_id, parent_summary_id, status, summary_kind,
@@ -128,13 +127,11 @@ WHERE session_id = ?
 """
 
 
-class ChatContextSummaryPersistenceMixin:
+class ChatContextSummaries:
     """Persist and query explicitly named session-boundary summaries."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections) -> None:
+        self._connections = connections
 
     async def get_active_context_summary(
         self,
@@ -144,9 +141,9 @@ class ChatContextSummaryPersistenceMixin:
         persona_scope: str | None = None,
     ) -> ChatContextSummaryRecord | None:
         """Return the active named summary for one session/scope."""
-        await self.initialize()
+        await self._connections.initialize()
         normalized_scope = str(persona_scope or "").strip()
-        async with self.database.session() as db:
+        async with self._connections.session() as db:
 
             cur = await db.execute(
                 statement("""
@@ -166,9 +163,9 @@ class ChatContextSummaryPersistenceMixin:
 
     async def activate_context_summary(self, record: ChatContextSummaryRecord) -> None:
         """Store a summary and supersede the previous active summary in the same scope."""
-        await self.initialize()
+        await self._connections.initialize()
         normalized_scope = str(record.persona_scope or "").strip()
-        async with self.database.session() as db:
+        async with self._connections.session() as db:
             await self._supersede_active_context_summaries(
                 db,
                 record,
@@ -185,9 +182,9 @@ class ChatContextSummaryPersistenceMixin:
         expected_history_version: int,
     ) -> bool:
         """Activate a summary only if its source transcript is still current."""
-        await self.initialize()
+        await self._connections.initialize()
         normalized_scope = str(record.persona_scope or "").strip()
-        async with self.database.session() as db:
+        async with self._connections.session() as db:
             cursor = await db.execute(
                 _CLAIM_SESSION_HISTORY_VERSION_SQL,
                 (record.session_id, expected_history_version),

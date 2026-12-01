@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
+import asyncio
+
+from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
+from magi_plugin_sdk.storage_models.chat_asset_keys import is_safe_chat_asset_component
 
 from magi_chat_storage.relational import AsyncChatConnection
+from magi_chat_storage.statements import statement
 
-import asyncio
 from .host import ChatStorageHost
 
 
-from magi_plugin_sdk.storage_models.chat_asset_keys import is_safe_chat_asset_component
-from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
-
-
-
-class ChatAttachmentPersistenceMixin:
+class ChatAttachments:
     """Persist chat message attachment metadata."""
 
-    host: ChatStorageHost
+    def __init__(self, host: ChatStorageHost) -> None:
+        self.host = host
 
-    async def _replace_message_attachments(
+    async def replace_for_message(
         self,
         db: AsyncChatConnection,
         *,

@@ -1,21 +1,27 @@
 """Shared relational implementation of the per-endpoint delivery ledger."""
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement, mysql_ascii_lower
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
 import hashlib
 import json
 import uuid
 
+from magi_plugin_sdk.audio import AudioPlaybackState
 from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.endpoints import EndpointRef
-from magi_plugin_sdk.audio import AudioPlaybackState
-
-from magi_plugin_sdk.storage_models.delivery_policy import LEASE_MS, LIFETIME_MS, MAX_ATTEMPTS
-from magi_plugin_sdk.storage_models.delivery_outbox import DeliveryState, DeliveryStatus, OutboundDelivery
+from magi_plugin_sdk.storage_models.delivery_outbox import (
+    DeliveryState,
+    DeliveryStatus,
+    OutboundDelivery,
+)
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
+from magi_plugin_sdk.storage_models.delivery_policy import (
+    LEASE_MS,
+    LIFETIME_MS,
+    MAX_ATTEMPTS,
+)
+
+from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase, ChatRow
+from magi_chat_storage.statements import mysql_ascii_lower, statement
 
 _LIVE = statement("""NOT EXISTS (SELECT 1 FROM chat_global_clear_intent)
 AND EXISTS (SELECT 1 FROM chat_sessions s WHERE s.session_id=chat_outbound_deliveries.session_id
@@ -88,9 +94,11 @@ def _decode(row: ChatRow) -> OutboundDelivery:
     )
 
 
-class ChatOutboundDeliveryMixin:
+class OutboundDeliveries:
     """Lease arbitration and evidence-preserving recovery within one logical center."""
-    database: ChatDatabase
+
+    def __init__(self, database: ChatDatabase) -> None:
+        self.database = database
 
     async def claim_outbound_delivery(self, *, now_ms: int, message_id: str | None = None,
                                      lease_ms: int = LEASE_MS) -> OutboundDelivery | None:

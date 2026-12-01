@@ -2,25 +2,44 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-from magi_chat_storage.assistant_memory_outbox import AssistantMemoryOutbox
-
 import json
 from dataclasses import replace
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal
 
 from magi_plugin_sdk.delivery import DeliveryContent
-from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
-from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
-
-from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_ADMITTED, CHAT_DELIVERY_STATE_QUEUED, CHAT_DELIVERY_STATE_READY, CHAT_DELIVERY_STATE_TERMINAL, ChatAssistantMemoryProjection, ChatMessageRecord
+from magi_plugin_sdk.storage_models.chat import (
+    CHAT_DELIVERY_STATE_ADMITTED,
+    CHAT_DELIVERY_STATE_QUEUED,
+    CHAT_DELIVERY_STATE_READY,
+    CHAT_DELIVERY_STATE_TERMINAL,
+    ChatAssistantMemoryProjection,
+    ChatMessageRecord,
+)
 from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
-from magi_chat_storage.context_usage import insert_context_usage_snapshot, normalize_context_usage_snapshot
+from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
+
+from magi_chat_storage.assistant_memory_outbox import AssistantMemoryOutbox
+from magi_chat_storage.attachments import ChatAttachments
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.context_usage import (
+    insert_context_usage_snapshot,
+    normalize_context_usage_snapshot,
+)
+from magi_chat_storage.model_context import ChatModelContextStore
+from magi_chat_storage.outbound_delivery import insert_outbound_deliveries
+from magi_chat_storage.outcome_ownership import (
+    ACTIVE_TURN_STATUSES,
+    fetch_outcome_owner,
+    fetch_unmanaged_outcome_owner,
+    has_visible_final,
+    outcome_owner_matches,
+    run_identity_matches,
+    unmanaged_outcome_owner_matches,
+)
 from magi_chat_storage.post_turn_outbox import insert_post_turn_intent
+from magi_chat_storage.relational import AsyncChatConnection
 from magi_chat_storage.retired_turns import require_active_turn
 
-
-_ACTIVE_TURN_STATUSES = ("queued", "running")
 _NONTERMINAL_DELIVERY_STATES = (
     CHAT_DELIVERY_STATE_READY,
     CHAT_DELIVERY_STATE_QUEUED,
@@ -28,36 +47,17 @@ _NONTERMINAL_DELIVERY_STATES = (
 )
 
 
-class _ChatAssistantOutcomeHost(Protocol):
-    database: ChatDatabase
-    assistant_memory_outbox: AssistantMemoryOutbox
-
-    async def initialize(self) -> None: ...
-
-    async def _replace_message_attachments(
-        self,
-        db: AsyncChatConnection,
-        *,
-        message: ChatMessageRecord,
-        attachment_payloads: list[dict[str, object]] | None,
-    ) -> None: ...
-
-    async def _promote_model_context_run_with_connection(
-        self,
-        db: AsyncChatConnection,
-        *,
-        session_id: str,
-        run_id: str,
-        turn_id: str,
-        outcome_text: str,
-        outcome_kind: str,
-        persona_id: str | None,
-        completed_at_ms: int,
-    ) -> Any: ...
-
-
-class ChatDeliveryOutcomePersistenceMixin:
+class AssistantOutcomes:
     """Linearize assistant completion and cancellation in ``chat.db``."""
+
+    def __init__(
+        self, connections: ChatWriteConnections, attachments: ChatAttachments,
+        model_context: ChatModelContextStore, assistant_memory_outbox: AssistantMemoryOutbox,
+    ) -> None:
+        self._connections = connections
+        self._attachments = attachments
+        self._model_context = model_context
+        self._assistant_memory_outbox = assistant_memory_outbox
 
     async def commit_user_turn_assistant_outcome(
         self,
@@ -186,7 +186,6 @@ class ChatDeliveryOutcomePersistenceMixin:
         post_turn_source: Literal["conversation", "bootstrap"],
         delivery_plan: DeliveryPlan | None = None,
     ) -> list[ChatMessageRecord] | None:
-        host = cast(_ChatAssistantOutcomeHost, self)
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             raise ValueError("Turn ID is required")
@@ -215,23 +214,23 @@ class ChatDeliveryOutcomePersistenceMixin:
                 "Assistant outcome messages must be visible final rows for their turn"
             )
 
-        await host.initialize()
+        await self._connections.initialize()
         should_notify_projection = False
         committed_messages: list[ChatMessageRecord] = []
-        async with host.database.session() as db:
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
                 owner = (
-                    await self._fetch_outcome_owner(db, turn_id=normalized_turn_id)
+                    await fetch_outcome_owner(db, turn_id=normalized_turn_id)
                     if delivery_attempt_no is not None
-                    else await self._fetch_unmanaged_outcome_owner(
+                    else await fetch_unmanaged_outcome_owner(
                         db,
                         turn_id=normalized_turn_id,
                     )
                 )
                 if delivery_attempt_no is not None:
-                    owner_matches = self._outcome_owner_matches(
+                    owner_matches = outcome_owner_matches(
                         owner,
                         delivery_attempt_no=delivery_attempt_no,
                         command_id=int(command_id or 0),
@@ -239,7 +238,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                         run_revision=run_revision,
                     )
                 else:
-                    owner_matches = self._unmanaged_outcome_owner_matches(
+                    owner_matches = unmanaged_outcome_owner_matches(
                         owner,
                         run_id=run_id,
                         run_revision=run_revision,
@@ -257,7 +256,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                     raise ValueError(
                         "Assistant outcome messages do not match their session owner"
                     )
-                if await self._has_visible_final(db, turn_id=normalized_turn_id):
+                if await has_visible_final(db, turn_id=normalized_turn_id):
                     await db.rollback()
                     return None
 
@@ -280,7 +279,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                     transcript_changed = int(hidden.rowcount or 0) > 0
 
                 committed_messages = await self._insert_outcome_messages(
-                    host,
+                    self._attachments,
                     db,
                     session_id=session_id,
                     messages=messages,
@@ -331,7 +330,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                     else None
                 )
                 if assistant_memory_projection is not None:
-                    await host.assistant_memory_outbox.enqueue(
+                    await self._assistant_memory_outbox.enqueue(
                         db,
                         assistant_memory_projection,
                         updated_at_ms=int(completed_at_ms),
@@ -352,7 +351,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                         visible_text=visible_outcome_text,
                         error_text=normalized_terminal_error,
                     )
-                    await host._promote_model_context_run_with_connection(
+                    await self._model_context.promote_run_in_transaction(
                         db,
                         session_id=session_id,
                         run_id=effective_run_id,
@@ -462,7 +461,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                 await db.rollback()
                 raise
         if should_notify_projection:
-            host.assistant_memory_outbox.notify_after_commit()
+            self._assistant_memory_outbox.notify_after_commit()
         return committed_messages
 
     async def cancel_user_turn_delivery_if_active(
@@ -484,22 +483,21 @@ class ChatDeliveryOutcomePersistenceMixin:
         a caller-supplied turn ID on its own.
         """
 
-        host = cast(_ChatAssistantOutcomeHost, self)
         normalized_turn_id = str(turn_id or "").strip()
         normalized_session_id = str(expected_session_id or "").strip()
         normalized_user_id = str(expected_user_id or "").strip()
         if not normalized_turn_id:
             return False
-        await host.initialize()
-        async with host.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
-                owner = await self._fetch_outcome_owner(
+                owner = await fetch_outcome_owner(
                     db,
                     turn_id=normalized_turn_id,
                 )
-                if owner is None or str(owner["status"]) not in _ACTIVE_TURN_STATUSES:
+                if owner is None or str(owner["status"]) not in ACTIVE_TURN_STATUSES:
                     await db.rollback()
                     return False
                 if (
@@ -514,7 +512,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                 if str(owner["delivery_state"]) not in _NONTERMINAL_DELIVERY_STATES:
                     await db.rollback()
                     return False
-                if not self._run_identity_matches(
+                if not run_identity_matches(
                     owner,
                     run_id=run_id,
                     run_revision=run_revision,
@@ -568,7 +566,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                         status="cancelled",
                         error_text=reason,
                     )
-                    await host._promote_model_context_run_with_connection(
+                    await self._model_context.promote_run_in_transaction(
                         db,
                         session_id=str(owner["session_id"]),
                         run_id=effective_run_id,
@@ -583,94 +581,6 @@ class ChatDeliveryOutcomePersistenceMixin:
             except BaseException:
                 await db.rollback()
                 raise
-
-    @staticmethod
-    async def _fetch_outcome_owner(
-        db: AsyncChatConnection,
-        *,
-        turn_id: str,
-    ) -> ChatRow | None:
-        cursor = await db.execute(
-            """
-            SELECT turns.session_id,
-                   turns.user_id,
-                   turns.status,
-                   turns.run_id,
-                   turns.run_revision,
-                   delivery.delivery_attempt_no,
-                   delivery.delivery_state,
-                   delivery.current_command_id
-            FROM chat_turns AS turns
-            JOIN chat_user_turn_delivery AS delivery
-              ON delivery.turn_id = turns.turn_id
-            WHERE turns.turn_id = ?
-            """,
-            (turn_id,),
-        )
-        return await cursor.fetchone()
-
-    @staticmethod
-    async def _fetch_unmanaged_outcome_owner(
-        db: AsyncChatConnection,
-        *,
-        turn_id: str,
-    ) -> ChatRow | None:
-        cursor = await db.execute(
-            """
-            SELECT session_id, user_id, status, run_id, run_revision
-            FROM chat_turns
-            WHERE turn_id = ?
-            """,
-            (turn_id,),
-        )
-        return await cursor.fetchone()
-
-    @classmethod
-    def _outcome_owner_matches(
-        cls,
-        owner: ChatRow | None,
-        *,
-        delivery_attempt_no: int,
-        command_id: int,
-        run_id: str | None,
-        run_revision: int,
-    ) -> bool:
-        if owner is None:
-            return False
-        return (
-            str(owner["status"]) in _ACTIVE_TURN_STATUSES
-            and str(owner["delivery_state"]) == CHAT_DELIVERY_STATE_ADMITTED
-            and int(owner["delivery_attempt_no"] or 0) == delivery_attempt_no
-            and (
-                int(owner["current_command_id"])
-                if owner["current_command_id"] is not None
-                else None
-            )
-            == command_id
-            and cls._run_identity_matches(
-                owner,
-                run_id=run_id,
-                run_revision=run_revision,
-            )
-        )
-
-    @classmethod
-    def _unmanaged_outcome_owner_matches(
-        cls,
-        owner: ChatRow | None,
-        *,
-        run_id: str | None,
-        run_revision: int,
-    ) -> bool:
-        return bool(
-            owner is not None
-            and str(owner["status"]) in _ACTIVE_TURN_STATUSES
-            and cls._run_identity_matches(
-                owner,
-                run_id=run_id,
-                run_revision=run_revision,
-            )
-        )
 
     @staticmethod
     def _derive_assistant_memory_projection(
@@ -694,46 +604,8 @@ class ChatDeliveryOutcomePersistenceMixin:
         )
 
     @staticmethod
-    def _run_identity_matches(
-        owner: ChatRow,
-        *,
-        run_id: str | None,
-        run_revision: int,
-    ) -> bool:
-        persisted_run_id = str(owner["run_id"] or "").strip()
-        normalized_run_id = str(run_id or "").strip()
-        if persisted_run_id and normalized_run_id and persisted_run_id != normalized_run_id:
-            return False
-        return not (
-            persisted_run_id
-            and normalized_run_id
-            and int(owner["run_revision"] or 0) != int(run_revision)
-        )
-
-    @staticmethod
-    async def _has_visible_final(
-        db: AsyncChatConnection,
-        *,
-        turn_id: str,
-    ) -> bool:
-        cursor = await db.execute(
-            """
-            SELECT 1
-            FROM chat_messages
-            WHERE turn_id = ?
-              AND role = 'assistant'
-              AND message_kind = 'assistant_final'
-              AND is_visible = 1
-              AND is_final = 1
-            LIMIT 1
-            """,
-            (turn_id,),
-        )
-        return await cursor.fetchone() is not None
-
-    @staticmethod
     async def _insert_outcome_messages(
-        host: _ChatAssistantOutcomeHost,
+        attachments: ChatAttachments,
         db: AsyncChatConnection,
         *,
         session_id: str,
@@ -802,7 +674,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                     message.reply_to_message_id,
                 ),
             )
-            await host._replace_message_attachments(
+            await attachments.replace_for_message(
                 db,
                 message=message,
                 attachment_payloads=attachment_payloads_by_message_id.get(
@@ -822,4 +694,4 @@ class ChatDeliveryOutcomePersistenceMixin:
         return committed
 
 
-__all__ = ["ChatDeliveryOutcomePersistenceMixin"]
+__all__ = ["AssistantOutcomes"]

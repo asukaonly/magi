@@ -677,6 +677,12 @@ reply uses the first segment ID as the stable identity and the ordered segment
 texts joined with newlines as the canonical content. Reaction-only and other
 legal no-message outcomes create no projection work.
 
+The shared [chat repository](../chat-storage/src/magi_chat_storage/relational_store.py)
+assembles the SQLite and MySQL write path. Sessions, turns, messages, context,
+attachment ownership and delivery each have an explicit store. Acceptance, failure
+recovery and completion pass their open transaction into the stores that update
+related rows. The provider supplies the database and the host asset operations.
+
 The [assistant outcome writer](../chat-storage/src/magi_chat_storage/delivery_outcomes.py)
 passes its open transaction to the repository's
 [assistant-memory outbox](../chat-storage/src/magi_chat_storage/assistant_memory_outbox.py).

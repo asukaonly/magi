@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import ChatSql, statement
-from magi_chat_storage.retired_turns import require_active_turn
-
-from magi_chat_storage.relational import ChatRow, ChatDatabase
-
-
 from magi_plugin_sdk.storage_models.chat import ChatTurnRecord
 
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.relational import ChatRow
+from magi_chat_storage.retired_turns import require_active_turn
+from magi_chat_storage.statements import statement
 
 TURN_SELECT_COLUMNS = """
     turn_id, session_id, user_id, trace_id, status,
@@ -20,21 +18,16 @@ TURN_SELECT_COLUMNS = """
 """
 
 
-class ChatTurnPersistenceMixin:
+class ChatTurns:
     """Persist chat turn records and supersession lookups."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
-
-    async def _fetchone(self, sql: str | ChatSql, params: tuple[object, ...]) -> ChatRow | None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections) -> None:
+        self._connections = connections
 
     async def upsert_turn(self, record: ChatTurnRecord) -> None:
         """Insert or update one chat turn row."""
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await require_active_turn(db, record.turn_id)
             await db.execute(
                 statement("""
@@ -141,7 +134,7 @@ class ChatTurnPersistenceMixin:
 
     async def get_turn(self, turn_id: str) -> ChatTurnRecord | None:
         """Return one chat turn by ID."""
-        row = await self._fetchone(
+        row = await self._connections.fetchone(
             statement("""
             SELECT {part0}
             FROM chat_turns
@@ -155,7 +148,7 @@ class ChatTurnPersistenceMixin:
 
     async def get_latest_superseded_turn(self, *, anchor_turn_id: str) -> ChatTurnRecord | None:
         """Return the most recent turn superseded by one anchor turn."""
-        row = await self._fetchone(
+        row = await self._connections.fetchone(
             statement("""
             SELECT {part0}
             FROM chat_turns

@@ -82,7 +82,7 @@ async def test_full_clear_rejects_retried_old_turn_after_restart(
             request_fingerprint="retry",
         )
 
-    assert await store._fetchone(  # noqa: SLF001 - persistence invariant check
+    assert await store._connections.fetchone(  # noqa: SLF001 - persistence invariant check
         "SELECT 1 FROM chat_sessions WHERE session_id = ?",
         (old_session_id,),
     ) is None
@@ -116,7 +116,7 @@ async def test_full_clear_rejects_retried_old_turn_after_restart(
         },
         request_fingerprint="new",
     )
-    assert await store._fetchone(  # noqa: SLF001 - persistence invariant check
+    assert await store._connections.fetchone(  # noqa: SLF001 - persistence invariant check
         "SELECT 1 FROM chat_sessions WHERE session_id = ?",
         (new_session_id,),
     ) is not None
@@ -219,7 +219,7 @@ async def test_late_completion_cannot_recreate_a_cleared_session(
             )
         )
 
-    assert await store._fetchone(  # noqa: SLF001 - persistence invariant check
+    assert await store._connections.fetchone(  # noqa: SLF001 - persistence invariant check
         "SELECT 1 FROM chat_messages WHERE message_id = ?",
         ("message-late-completion",),
     ) is None

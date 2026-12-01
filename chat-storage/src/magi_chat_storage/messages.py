@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import ChatSql, statement
-from magi_chat_storage.retired_turns import require_active_turn
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
 import json
 
-
-from magi_plugin_sdk.storage_models.chat_artifacts import normalize_code_agent_delegation_references
-from magi_plugin_sdk.storage_models.chat_errors import ChatMessageConflictError
 from magi_plugin_sdk.storage_models.chat import ChatMessageLabel, ChatMessageRecord
-from magi_plugin_sdk.storage_models.chat_frontier import MESSAGE_FRONTIER_SELECT_SQL, MESSAGE_ORDER_SQL, build_inclusive_frontier_filter
-from magi_chat_storage.serialization import normalize_message_label, parse_message_label, row_to_message, serialize_message_label
+from magi_plugin_sdk.storage_models.chat_artifacts import (
+    normalize_code_agent_delegation_references,
+)
+from magi_plugin_sdk.storage_models.chat_errors import ChatMessageConflictError
+from magi_plugin_sdk.storage_models.chat_frontier import (
+    MESSAGE_FRONTIER_SELECT_SQL,
+    MESSAGE_ORDER_SQL,
+    build_inclusive_frontier_filter,
+)
 
+from magi_chat_storage.attachments import ChatAttachments
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.relational import AsyncChatConnection, ChatRow
+from magi_chat_storage.retired_turns import require_active_turn
+from magi_chat_storage.serialization import (
+    normalize_message_label,
+    parse_message_label,
+    row_to_message,
+    serialize_message_label,
+)
+from magi_chat_storage.statements import statement
 
 MESSAGE_SELECT_COLUMNS = """
     message_id, session_id, turn_id, user_id, role, message_kind,
@@ -25,25 +35,12 @@ MESSAGE_SELECT_COLUMNS = """
 """
 
 
-class ChatMessagePersistenceMixin:
+class ChatMessages:
     """Persist chat transcript message records."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
-
-    async def _fetchone(self, sql: str | ChatSql, params: tuple[object, ...]) -> ChatRow | None:
-        raise NotImplementedError
-
-    async def _replace_message_attachments(
-        self,
-        db: AsyncChatConnection,
-        *,
-        message: ChatMessageRecord,
-        attachment_payloads: list[dict[str, object]] | None,
-    ) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections, attachments: ChatAttachments) -> None:
+        self._connections = connections
+        self._attachments = attachments
 
     async def append_message(
         self,
@@ -52,15 +49,15 @@ class ChatMessagePersistenceMixin:
         attachment_payloads: list[dict[str, object]] | None = None,
     ) -> None:
         """Insert or replace one transcript message row."""
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await self._insert_message_with_connection(
                 db,
                 record=record,
                 or_ignore=False,
             )
             if attachment_payloads is not None:
-                await self._replace_message_attachments(
+                await self._attachments.replace_for_message(
                     db,
                     message=record,
                     attachment_payloads=attachment_payloads,
@@ -73,8 +70,8 @@ class ChatMessagePersistenceMixin:
     ) -> tuple[ChatMessageRecord, bool]:
         """Atomically append one stable completion row and update its session."""
 
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             cur = await db.execute(
@@ -325,8 +322,8 @@ class ChatMessagePersistenceMixin:
 
     async def mark_message_replaced(self, *, message_id: str, replaced_by_message_id: str) -> None:
         """Mark one message as replaced by another message."""
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.execute(
                 """
                 UPDATE chat_messages
@@ -356,7 +353,7 @@ class ChatMessagePersistenceMixin:
         else:
             params = (turn_id,)
         sql += " ORDER BY created_at_ms DESC, sequence_no DESC LIMIT 1"
-        row = await self._fetchone(sql, params)
+        row = await self._connections.fetchone(sql, params)
         if row is None:
             return None
         return self._row_to_message(row)
@@ -387,14 +384,14 @@ class ChatMessagePersistenceMixin:
             sql += " AND (turn_id IS NULL OR turn_id != ?)"
             params.append(exclude_turn_id)
         sql += " ORDER BY created_at_ms DESC, sequence_no DESC LIMIT 1"
-        row = await self._fetchone(sql, tuple(params))
+        row = await self._connections.fetchone(sql, tuple(params))
         if row is None:
             return None
         return self._row_to_message(row)
 
     async def next_sequence_no(self, *, session_id: str) -> int:
         """Return the next display sequence number for one session."""
-        row = await self._fetchone(
+        row = await self._connections.fetchone(
             """
             SELECT COALESCE(MAX(sequence_no), 0) AS max_sequence_no
             FROM chat_messages
@@ -408,7 +405,7 @@ class ChatMessagePersistenceMixin:
 
     async def get_message(self, message_id: str) -> ChatMessageRecord | None:
         """Return one transcript message by ID."""
-        row = await self._fetchone(
+        row = await self._connections.fetchone(
             statement("""
             SELECT {part0}
             FROM chat_messages
@@ -427,8 +424,8 @@ class ChatMessagePersistenceMixin:
         start_message_id: str | None = None,
     ) -> list[ChatMessageRecord]:
         """List transcript messages from an optional inclusive frontier."""
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             where_sql = "session_id = ?"
             params: list[object] = [session_id]
@@ -468,8 +465,8 @@ class ChatMessagePersistenceMixin:
         normalized_turn_id = str(turn_id or "").strip()
         if not normalized_turn_id:
             raise ValueError("Turn ID is required")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             cursor = await db.execute(
                 statement("""
@@ -504,9 +501,9 @@ class ChatMessagePersistenceMixin:
         label: dict[str, object] | ChatMessageLabel | None,
     ) -> ChatMessageRecord | None:
         """Replace the durable label payload for one message and return the updated row."""
-        await self.initialize()
+        await self._connections.initialize()
         normalized_label = self._normalize_message_label(label)
-        async with self.database.session() as db:
+        async with self._connections.session() as db:
             await db.execute(
                 """
                 UPDATE chat_messages
@@ -538,8 +535,8 @@ class ChatMessagePersistenceMixin:
         message_id: str,
     ) -> ChatMessageRecord | None:
         """Soft-delete one transcript message from display history."""
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             cur = await db.execute(
                 """
                 UPDATE chat_messages

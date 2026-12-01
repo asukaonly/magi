@@ -2,33 +2,32 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
 import hashlib
 import json
-from typing import TYPE_CHECKING, cast
 
-
-from magi_plugin_sdk.storage_models.chat import ChatDeliveryFailureFinalization, CHAT_DELIVERY_STATE_ADMITTED, CHAT_DELIVERY_STATE_TERMINAL, ChatMessageRecord
+from magi_plugin_sdk.storage_models.chat import (
+    CHAT_DELIVERY_STATE_ADMITTED,
+    CHAT_DELIVERY_STATE_TERMINAL,
+    ChatDeliveryFailureFinalization,
+    ChatMessageRecord,
+)
 from magi_plugin_sdk.storage_models.chat_rhythm import complete_visible_rhythm_segments
 from magi_plugin_sdk.storage_models.chat_terminal import model_context_terminal_outcome
+
+from magi_chat_storage.connections import ChatWriteConnections
 from magi_chat_storage.messages import MESSAGE_SELECT_COLUMNS
+from magi_chat_storage.model_context import ChatModelContextStore
+from magi_chat_storage.relational import AsyncChatConnection, ChatRow
 from magi_chat_storage.serialization import row_to_message
+from magi_chat_storage.statements import statement
 
 
-if TYPE_CHECKING:
-    from magi_chat_storage.model_context import ChatModelContextPersistenceMixin
-
-
-class ChatDeliveryFailurePersistenceMixin:
+class DeliveryFailures:
     """Persist a visible retry surface and exact delivery terminal atomically."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections, model_context: ChatModelContextStore) -> None:
+        self._connections = connections
+        self._model_context = model_context
 
     async def finalize_user_turn_delivery_failure(
         self,
@@ -59,8 +58,8 @@ class ChatDeliveryFailurePersistenceMixin:
         normalized_command_id = int(command_id)
         now_ms = int(updated_at_ms)
 
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
 
             await db.begin_write()
             try:
@@ -220,7 +219,7 @@ class ChatDeliveryFailurePersistenceMixin:
                         visible_text=visible_text,
                         error_text=terminal_error,
                     )
-                    await cast("ChatModelContextPersistenceMixin", self)._promote_model_context_run_with_connection(
+                    await self._model_context.promote_run_in_transaction(
                         db,
                         session_id=str(delivery_row["session_id"]),
                         run_id=effective_run_id,
@@ -414,5 +413,5 @@ class ChatDeliveryFailurePersistenceMixin:
 
 __all__ = [
     "ChatDeliveryFailureFinalization",
-    "ChatDeliveryFailurePersistenceMixin",
+    "DeliveryFailures",
 ]

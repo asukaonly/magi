@@ -2,32 +2,34 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
-
-from magi_chat_storage.relational import ChatDatabase
-
 import hashlib
 import json
-from typing import TYPE_CHECKING, cast
 
-from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_ADMITTED, CHAT_DELIVERY_STATE_QUEUED, CHAT_DELIVERY_STATE_READY, CHAT_DELIVERY_STATE_TERMINAL
-from magi_plugin_sdk.storage_models.chat_rhythm import complete_rhythm_payloads
-from magi_plugin_sdk.storage_models.chat_terminal import PRE_SUCCESS_TERMINAL_CHAT_STATUSES, model_context_terminal_outcome
+from magi_plugin_sdk.storage_models.chat import (
+    CHAT_DELIVERY_STATE_ADMITTED,
+    CHAT_DELIVERY_STATE_QUEUED,
+    CHAT_DELIVERY_STATE_READY,
+    CHAT_DELIVERY_STATE_TERMINAL,
+)
 from magi_plugin_sdk.storage_models.chat_errors import ChatTurnConflictError
+from magi_plugin_sdk.storage_models.chat_rhythm import complete_rhythm_payloads
+from magi_plugin_sdk.storage_models.chat_terminal import (
+    PRE_SUCCESS_TERMINAL_CHAT_STATUSES,
+    model_context_terminal_outcome,
+)
+
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.model_context import ChatModelContextStore
+from magi_chat_storage.statements import statement
 from magi_chat_storage.user_turn_delivery_rows import normalize_delivery_attempt_no
 
 
-if TYPE_CHECKING:
-    from magi_chat_storage.model_context import ChatModelContextPersistenceMixin
-
-
-class ChatUserTurnDeliveryRecoveryPersistenceMixin:
+class UserTurnDeliveryRecovery:
     """Reconcile durable outcomes and quarantine unreplayable accepted turns."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, connections: ChatWriteConnections, model_context: ChatModelContextStore) -> None:
+        self._connections = connections
+        self._model_context = model_context
 
     async def reconcile_user_turn_terminal_surface(
         self,
@@ -42,8 +44,8 @@ class ChatUserTurnDeliveryRecoveryPersistenceMixin:
         if not normalized_turn_id:
             raise ValueError("Turn ID is required")
         normalized_attempt_no = normalize_delivery_attempt_no(expected_attempt_no)
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 owner_rows = list(
@@ -196,7 +198,7 @@ class ChatUserTurnDeliveryRecoveryPersistenceMixin:
                         visible_text=visible_text,
                         error_text=str(owner["error_text"] or "").strip() or None,
                     )
-                    await cast("ChatModelContextPersistenceMixin", self)._promote_model_context_run_with_connection(
+                    await self._model_context.promote_run_in_transaction(
                         db,
                         session_id=str(owner["session_id"]),
                         run_id=effective_run_id,
@@ -236,8 +238,8 @@ class ChatUserTurnDeliveryRecoveryPersistenceMixin:
         normalized_user_message = str(user_message or "").strip()
         if not normalized_user_message:
             raise ValueError("Recovery failure message is required")
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 delivery = list(
@@ -414,7 +416,7 @@ class ChatUserTurnDeliveryRecoveryPersistenceMixin:
                         status="failed",
                         error_text="Accepted user turn could not be recovered",
                     )
-                    await cast("ChatModelContextPersistenceMixin", self)._promote_model_context_run_with_connection(
+                    await self._model_context.promote_run_in_transaction(
                         db,
                         session_id=session_id,
                         run_id=effective_run_id,
@@ -431,4 +433,4 @@ class ChatUserTurnDeliveryRecoveryPersistenceMixin:
                 raise
 
 
-__all__ = ["ChatUserTurnDeliveryRecoveryPersistenceMixin"]
+__all__ = ["UserTurnDeliveryRecovery"]

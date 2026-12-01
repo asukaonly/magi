@@ -172,14 +172,14 @@ async def test_owner_commit_wins_before_gc_and_preserves_asset(
     gc = ChatAssetGC(runtime_paths=paths, now=lambda: 10**12)
     owner_write_entered = asyncio.Event()
     release_owner_write = asyncio.Event()
-    original_replace = store._replace_message_attachments
+    original_replace = store._attachments.replace_for_message
 
     async def blocked_replace(*args, **kwargs) -> None:
         owner_write_entered.set()
         await release_owner_write.wait()
         await original_replace(*args, **kwargs)
 
-    monkeypatch.setattr(store, "_replace_message_attachments", blocked_replace)
+    monkeypatch.setattr(store._attachments, "replace_for_message", blocked_replace)
     send = asyncio.create_task(
         store.create_user_turn(
             session_id="session-send-first",

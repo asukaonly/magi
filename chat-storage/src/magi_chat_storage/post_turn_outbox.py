@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import ChatSql, statement, join_sql, mysql_ascii_lower
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase
-
 import hashlib
 import json
 import time
-from typing import Any
 import uuid
+from typing import Any
 
-
-from magi_plugin_sdk.storage_models.post_turn import PostTurnBatchLease, PostTurnLeaseLost
 from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
+from magi_plugin_sdk.storage_models.post_turn import (
+    PostTurnBatchLease,
+    PostTurnLeaseLost,
+)
 
+from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase
+from magi_chat_storage.statements import ChatSql, join_sql, mysql_ascii_lower, statement
 
 _LIVE_SOURCE_PREDICATE = statement("""NOT EXISTS (SELECT 1 FROM chat_global_clear_intent)
 AND NOT EXISTS (
@@ -82,10 +82,11 @@ async def insert_post_turn_intent(
     )
 
 
-class ChatPostTurnOutboxMixin:
+class PostTurnOutbox:
     """Bounded recovery, fenced ownership and settlement for post-turn batches."""
 
-    database: ChatDatabase
+    def __init__(self, database: ChatDatabase) -> None:
+        self.database = database
 
     async def list_ready_post_turn_outcomes(self) -> list[dict[str, Any]]:
         """Load up to two complete frozen batches and twenty unbatched outcomes."""

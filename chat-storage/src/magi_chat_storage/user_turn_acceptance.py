@@ -2,89 +2,49 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
 import asyncio
+
+from magi_plugin_sdk.storage_models.chat import (
+    CHAT_DELIVERY_STATE_READY,
+    CreateUserTurnResult,
+)
 from magi_plugin_sdk.storage_models.chat_attachments import has_managed_asset_payloads
-
-
-from magi_plugin_sdk.storage_models.chat import CHAT_DELIVERY_STATE_READY, ChatMessageRecord, ChatSessionRecord, CreateUserTurnResult
-from magi_plugin_sdk.storage_models.chat_envelope import normalize_runtime_envelope, runtime_workspace_path, serialize_runtime_envelope
-from magi_chat_storage.user_turn_acceptance_rows import build_user_turn_message, build_user_turn_session_record, existing_session_workspace_path, fetch_existing_user_turn_message, insert_user_message_row, insert_user_turn_row, validate_user_turn_retry, validate_user_turn_session
+from magi_plugin_sdk.storage_models.chat_envelope import (
+    normalize_runtime_envelope,
+    runtime_workspace_path,
+    serialize_runtime_envelope,
+)
 from magi_plugin_sdk.storage_models.chat_errors import ChatTurnConflictError
-from magi_chat_storage.user_turn_delivery_rows import fetch_user_turn_delivery_state
+
+from magi_chat_storage.attachments import ChatAttachments
+from magi_chat_storage.connections import ChatWriteConnections
+from magi_chat_storage.host import ChatStorageHost
 from magi_chat_storage.retired_turns import require_active_turn
+from magi_chat_storage.sessions import ChatSessions
+from magi_chat_storage.user_turn_acceptance_rows import (
+    build_user_turn_message,
+    build_user_turn_session_record,
+    existing_session_workspace_path,
+    fetch_existing_user_turn_message,
+    insert_user_message_row,
+    insert_user_turn_row,
+    validate_user_turn_retry,
+    validate_user_turn_session,
+)
+from magi_chat_storage.user_turn_delivery_rows import fetch_user_turn_delivery_state
 
 
-class ChatUserTurnAcceptancePersistenceMixin:
+class UserTurnAcceptance:
     """Persist one accepted user turn as a single chat transaction."""
 
-    database: ChatDatabase
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
-
-    async def _fetch_session_row(
-        self,
-        db: AsyncChatConnection,
-        *,
-        session_id: str,
-    ) -> ChatRow | None:
-        raise NotImplementedError
-
-    async def _upsert_session_with_connection(
-        self,
-        db: AsyncChatConnection,
-        record: ChatSessionRecord,
+    def __init__(
+        self, connections: ChatWriteConnections, sessions: ChatSessions, attachments: ChatAttachments,
+        host: ChatStorageHost,
     ) -> None:
-        raise NotImplementedError
-
-    async def _replace_message_attachments(
-        self,
-        db: AsyncChatConnection,
-        *,
-        message: ChatMessageRecord,
-        attachment_payloads: list[dict[str, object]] | None,
-    ) -> None:
-        raise NotImplementedError
-
-    async def create_user_turn(
-        self,
-        *,
-        session_id: str,
-        user_id: str,
-        turn_id: str,
-        message_text: str,
-        attachment_payloads: list[dict[str, object]] | None = None,
-        message_payload: dict[str, object] | None = None,
-        created_at_ms: int,
-        reply_to_message_id: str | None = None,
-        run_id: str | None = None,
-        run_revision: int = 0,
-        run_disposition: str | None = None,
-        persona_id: str | None = None,
-        runtime_envelope: dict[str, object] | None = None,
-        request_fingerprint: str = "",
-    ) -> ChatMessageRecord:
-        """Create a user turn and its first transcript message transactionally."""
-
-        result = await self.create_user_turn_once(
-            session_id=session_id,
-            user_id=user_id,
-            turn_id=turn_id,
-            message_text=message_text,
-            attachment_payloads=attachment_payloads,
-            message_payload=message_payload,
-            created_at_ms=created_at_ms,
-            reply_to_message_id=reply_to_message_id,
-            run_id=run_id,
-            run_revision=run_revision,
-            run_disposition=run_disposition,
-            persona_id=persona_id,
-            runtime_envelope=runtime_envelope,
-            request_fingerprint=request_fingerprint,
-        )
-        return result.message
+        self._connections = connections
+        self._sessions = sessions
+        self._attachments = attachments
+        self.host = host
 
     async def create_user_turn_once(
         self,
@@ -106,7 +66,7 @@ class ChatUserTurnAcceptancePersistenceMixin:
     ) -> CreateUserTurnResult:
         """Create one user turn or return the matching committed retry."""
 
-        await self.initialize()
+        await self._connections.initialize()
         session_preview = str(message_text or "").strip()[:120]
         message = build_user_turn_message(
             session_id=session_id,
@@ -123,7 +83,7 @@ class ChatUserTurnAcceptancePersistenceMixin:
         runtime_envelope_json = serialize_runtime_envelope(normalized_runtime_envelope)
         normalized_request_fingerprint = str(request_fingerprint or "").strip()
         committed_workspace_path: str | None = None
-        async with self.database.session() as db:
+        async with self._connections.session() as db:
             await db.begin_write()
             try:
                 existing_message = await fetch_existing_user_turn_message(
@@ -162,7 +122,7 @@ class ChatUserTurnAcceptancePersistenceMixin:
                     )
 
                 await require_active_turn(db, turn_id)
-                existing_session = await self._fetch_session_row(
+                existing_session = await self._sessions.find_in_transaction(
                     db,
                     session_id=session_id,
                 )
@@ -174,7 +134,7 @@ class ChatUserTurnAcceptancePersistenceMixin:
                 committed_workspace_path = runtime_workspace_path(
                     normalized_runtime_envelope
                 ) or existing_session_workspace_path(existing_session)
-                await self._upsert_session_with_connection(
+                await self._sessions.upsert_in_transaction(
                     db,
                     build_user_turn_session_record(
                         existing_session=existing_session,
@@ -197,7 +157,7 @@ class ChatUserTurnAcceptancePersistenceMixin:
                 )
                 await insert_user_message_row(db, message)
                 if has_managed_asset_payloads(attachment_payloads):
-                    await self._replace_message_attachments(
+                    await self._attachments.replace_for_message(
                         db,
                         message=message,
                         attachment_payloads=attachment_payloads,
@@ -252,8 +212,8 @@ class ChatUserTurnAcceptancePersistenceMixin:
     ) -> CreateUserTurnResult | None:
         """Load a committed user turn before repeating preparation side effects."""
 
-        await self.initialize()
-        async with self.database.session() as db:
+        await self._connections.initialize()
+        async with self._connections.session() as db:
             existing_message = await fetch_existing_user_turn_message(
                 db,
                 turn_id=turn_id,
@@ -281,4 +241,4 @@ class ChatUserTurnAcceptancePersistenceMixin:
         )
 
 
-__all__ = ["ChatUserTurnAcceptancePersistenceMixin"]
+__all__ = ["UserTurnAcceptance"]

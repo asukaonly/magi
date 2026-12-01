@@ -165,14 +165,14 @@ async def test_native_opaque_identities_and_dedup_are_lossless(mysql_chat):
 async def test_native_side_effect_failure_rolls_back_acceptance(mysql_chat, monkeypatch, interruption):
     store, _, _ = mysql_chat
     ready = asyncio.Event()
-    original = store._upsert_session_with_connection
+    original = store._sessions.upsert_in_transaction
     async def fail(connection, record):
         await original(connection, record)
         ready.set()
         if interruption == "failure":
             raise RuntimeError("Injected transaction failure")
         await asyncio.Event().wait()
-    monkeypatch.setattr(store, "_upsert_session_with_connection", fail)
+    monkeypatch.setattr(store._sessions, "upsert_in_transaction", fail)
     task = asyncio.create_task(create_turn(store))
     await asyncio.wait_for(ready.wait(), 10)
     if interruption == "cancel":
@@ -183,7 +183,7 @@ async def test_native_side_effect_failure_rolls_back_acceptance(mysql_chat, monk
         with pytest.raises(RuntimeError, match="Injected"):
             await task
     assert await store.is_empty()
-    monkeypatch.setattr(store, "_upsert_session_with_connection", original)
+    monkeypatch.setattr(store._sessions, "upsert_in_transaction", original)
     assert (await create_turn(store)).created
 
 
