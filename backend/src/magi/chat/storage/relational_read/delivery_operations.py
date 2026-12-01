@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.delivery_operations import (
+from magi_chat_storage.relational_read.delivery_operations import (
     _BUMP_TARGETS_TABLE as _BUMP_TARGETS_TABLE,
     _BUMP_EXCLUSIONS_TABLE as _BUMP_EXCLUSIONS_TABLE,
     _BUMP_TERMINAL_RHYTHMS_TABLE as _BUMP_TERMINAL_RHYTHMS_TABLE,

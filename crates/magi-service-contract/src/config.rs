@@ -134,7 +134,11 @@ impl ServerConfig {
                     .to_string_lossy()
                     .into_owned()],
                 working_directory: Some(project.join("backend")),
-                python_path: vec![project.join("backend/src"), project.join("sdk/src")],
+                python_path: vec![
+                    project.join("backend/src"),
+                    project.join("sdk/src"),
+                    project.join("chat-storage/src"),
+                ],
             },
         }
     }

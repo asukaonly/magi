@@ -63,6 +63,13 @@ def test_probe_executes_against_installed_source_and_metadata(
     (sdk / "pyproject.toml").write_text("[project]\nname='magi-plugin-sdk'\nversion='0.9.8'\n")
     (package / "runtime.py").write_text('SDK_VERSION = "0.9.8"\n')
     (package / "versioning.py").write_text("PLUGIN_PROTOCOL_VERSION = 7\n")
+    library = tmp_path / "chat-storage"
+    library.mkdir()
+    (library / "pyproject.toml").touch()
+    storage = site / "magi_chat_storage"
+    storage.mkdir()
+    (storage / "__init__.py").touch()
+    (storage / "relational_store.py").write_text("class RelationalChatRepository: pass\n")
     calls = []
 
     def install_or_probe(args, **kwargs):
@@ -73,12 +80,13 @@ def test_probe_executes_against_installed_source_and_metadata(
 
     monkeypatch.setattr(module.subprocess, "run", install_or_probe)
     if valid:
-        module.install_worker_runtime(executable, sdk)
+        module.install_worker_runtime(executable, sdk, library)
     else:
         with pytest.raises(subprocess.CalledProcessError) as error:
-            module.install_worker_runtime(executable, sdk)
+            module.install_worker_runtime(executable, sdk, library)
         assert "AssertionError" in error.value.stderr
     assert len(calls) == 2
+    assert calls[0][-2:] == [str(sdk), str(library)]
 
 
 def test_missing_protocol_does_not_install_an_unverifiable_package(tmp_path, monkeypatch):
@@ -90,4 +98,4 @@ def test_missing_protocol_does_not_install_an_unverifiable_package(tmp_path, mon
     (package / "versioning.py").write_text('OTHER = 7\n')
     monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: pytest.fail("Must reject before installation"))
     with pytest.raises(ValueError, match="SDK identity is missing"):
-        module.install_worker_runtime(tmp_path / "python", sdk)
+        module.install_worker_runtime(tmp_path / "python", sdk, tmp_path / "chat-storage")

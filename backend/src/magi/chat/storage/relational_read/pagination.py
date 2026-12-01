@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.pagination import (
+from magi_chat_storage.relational_read.pagination import (
     read_revision as read_revision,
     encode_page_cursor as encode_page_cursor,
     decode_page_cursor as decode_page_cursor,

@@ -85,7 +85,7 @@ if args.report is not None:
 # Isolate import-time host services and configuration before importing the backend.
 runtime_home = tempfile.TemporaryDirectory(prefix="magi-runtime-check-home-")
 os.environ["MAGI_HOME"] = runtime_home.name
-sys.path[:0] = [str(HOST_ROOT / "sdk/src"), str(HOST_ROOT / "backend/src")]
+sys.path[:0] = [str(HOST_ROOT / "sdk/src"), str(HOST_ROOT / "chat-storage/src"), str(HOST_ROOT / "backend/src")]
 
 from magi.awareness.ingestion_gateway import SourceIngestionGateway
 from magi.memory.l2.pipeline.extraction import resolve_llm_extraction

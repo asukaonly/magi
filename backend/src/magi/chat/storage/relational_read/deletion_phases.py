@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.deletion_phases import (
+from magi_chat_storage.relational_read.deletion_phases import (
     DELETION_MESSAGE_IDS_TABLE as DELETION_MESSAGE_IDS_TABLE,
     DELETION_TURN_IDS_TABLE as DELETION_TURN_IDS_TABLE,
     replace_deletion_scope as replace_deletion_scope,

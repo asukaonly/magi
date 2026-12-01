@@ -100,4 +100,5 @@ yarl==1.25.1
 
 # The following packages were excluded from the output:
 # magi
+# magi-chat-storage
 # magi-plugin-sdk

@@ -76,7 +76,7 @@ jobs:
         timeout-minutes: 10
         run: |
           python -m pip install --upgrade pip "setuptools>=83.0.0"
-          python -m pip install ./sdk "./backend[dev]"
+          python -m pip install ./sdk ./chat-storage "./backend[dev]"
       - name: Check bundled inference dependencies
         run: python backend/run_server.py --check-inference-runtime
       - name: Check native workers and official package registration
@@ -172,7 +172,7 @@ jobs:
         working-directory: backend
         run: |
           python -m pip install --upgrade pip "setuptools>=83.0.0"
-          pip install -e ../sdk
+          pip install -e ../sdk -e ../chat-storage
           pip install -e ".[dev]"
 
       - name: Install Python dependency auditor
@@ -421,7 +421,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --no-deps -r "${PIP_CONSTRAINT}"
-          python -m pip install --no-deps -e ./sdk -e ./backend
+          python -m pip install --no-deps -e ./sdk -e ./chat-storage -e ./backend
           python -m pip check
           python backend/run_server.py --check-storage-runtime chroma
 

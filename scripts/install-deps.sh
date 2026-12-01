@@ -23,7 +23,7 @@ echo "    using ${PROJECT_PYTHON}"
 
 # Install into the same environment used by desktop and standalone dev services.
 "${PROJECT_PYTHON}" -m pip install --upgrade setuptools wheel
-"${PROJECT_PYTHON}" -m pip install --no-build-isolation -e "${ROOT_DIR}/sdk"
+"${PROJECT_PYTHON}" -m pip install --no-build-isolation -e "${ROOT_DIR}/sdk" -e "${ROOT_DIR}/chat-storage"
 "${PROJECT_PYTHON}" -m pip install -e "${BACKEND_DIR}[dev]"
 
 echo ""

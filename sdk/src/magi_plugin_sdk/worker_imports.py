@@ -19,7 +19,7 @@ class LibraryPackageFinder(importlib.abc.MetaPathFinder):
             name = root.name
             if (
                 not name.isidentifier()
-                or name in {"magi", "magi_plugin_sdk"}
+                or name in {"magi", "magi_plugin_sdk", "magi_chat_storage"}
                 or name in sys.stdlib_module_names
             ):
                 raise ValueError("Invalid library import namespace")

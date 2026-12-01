@@ -15,6 +15,7 @@ $RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $FrontendDir = Join-Path $RootDir "frontend"
 $BackendDir = Join-Path $RootDir "backend"
 $SdkDir = Join-Path $RootDir "sdk"
+$ChatStorageDir = Join-Path $RootDir "chat-storage"
 $VenvDir = Join-Path $RootDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts/python.exe"
 
@@ -38,7 +39,7 @@ if (-not (Test-Path $VenvPython -PathType Leaf)) {
 Write-Host "    using $VenvPython"
 
 Invoke-Checked -Executable $VenvPython -Arguments @("-m", "pip", "install", "--upgrade", "setuptools", "wheel")
-Invoke-Checked -Executable $VenvPython -Arguments @("-m", "pip", "install", "--no-build-isolation", "-e", $SdkDir)
+Invoke-Checked -Executable $VenvPython -Arguments @("-m", "pip", "install", "--no-build-isolation", "-e", $SdkDir, "-e", $ChatStorageDir)
 Invoke-Checked -Executable $VenvPython -Arguments @("-m", "pip", "install", "-e", "${BackendDir}[dev]")
 
 Write-Host ""

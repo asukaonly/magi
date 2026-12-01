@@ -720,7 +720,7 @@ content pointing at an already removed file, and retry retains exact cleanup
 identities without retaining user-facing content.
 
 Session deletion and full chat clear use the same message and session redaction
-fields in the SDK's [deletion phases](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/deletion_phases.py).
+fields in the shared storage implementation's [deletion phases](../chat-storage/src/magi_chat_storage/relational_read/deletion_phases.py).
 The first clear advances each affected session's history version once. Retrying
 a pending clear preserves that version.
 
@@ -1486,9 +1486,9 @@ Chat application writers depend on `chat/ports.py`: transcript, acceptance,
 outcome, model context, outbound delivery, memory handoff, and execution budget
 contracts. `ChatRepository` composes those capabilities without exposing a path,
 connection, or database row. `bootstrap/chat_storage.py` selects the storage adapters for
-`chat/storage/relational_store.py`.
-Atomic write workflows live in `chat/storage/relational_store.py` and its
-capability modules. They consume the internal `ChatDatabase` connection port,
+the shared `magi_chat_storage.relational_store` repository.
+Atomic write workflows live in that package's capability modules. SQLite and
+MySQL supply their respective connections. They consume the internal `ChatDatabase` connection port,
 including an explicit write-transaction boundary. SQLite connection ownership
 and driver setup remain in `sqlite_database.py`; workflow modules never open a
 filename or configure a driver row factory. Identity
@@ -1505,12 +1505,12 @@ operations used by both the host and the worker dispatcher. The host adds a
 reader factory and workspace preferences when it composes `ChatService`.
 The application owns attachment payload resolution and cross-store cleanup in
 `chat/read_ports.py` and `chat/service.py`. Database transactions and row
-mapping live in `magi_plugin_sdk.storage_chat.relational_read`.
+mapping live in `magi_chat_storage.relational_read`.
 For a session summary field, start with [the SDK model and its wire serializer](../sdk/src/magi_plugin_sdk/storage_models/chat_reads.py)
-and [the shared row mapper](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/serialization.py).
-The SDK owns both the [detail query](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/session_operations.py)
-and [paged query](../sdk/src/magi_plugin_sdk/storage_chat/relational_read/pagination.py).
-The matching host session module re-exports the SDK implementation.
+and [the shared row mapper](../chat-storage/src/magi_chat_storage/relational_read/serialization.py).
+The shared relational package owns both the [detail query](../chat-storage/src/magi_chat_storage/relational_read/session_operations.py)
+and [paged query](../chat-storage/src/magi_chat_storage/relational_read/pagination.py).
+The matching host session module re-exports the shared storage implementation.
 Verify the field through the [public SQLite reads](../backend/tests/api/test_chat_read_pages.py)
 and the [native MySQL reads](../backend/tests/chat/test_mysql_chat_repository.py).
 `ChatReadDatabase` owns connection creation and presence checks;
@@ -1645,7 +1645,7 @@ and retained as a diagnostic cause.
 
 Release workers bundle `storage-sqlite` alongside `core-tools`. The MySQL plugin
 installs its locked drivers into its own dependency directory and runs in a
-supervised SDK-only worker. Host package discovery, trust, credential and lifecycle
+supervised worker with the SDK and shared chat storage package. Host package discovery, trust, credential and lifecycle
 rules apply to it. No external database driver is needed for a default local start.
 
 The vector adapter connects to external Chroma servers through the v2 HTTP API

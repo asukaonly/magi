@@ -128,7 +128,7 @@ async def _drain(service):
 async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(runtime, monkeypatch):
     now = datetime(2026, 4, 1, 12).timestamp()
     clock = SimpleNamespace(time=lambda: now)
-    monkeypatch.setattr("magi_plugin_sdk.storage_chat.post_turn_outbox.time", clock)
+    monkeypatch.setattr("magi_chat_storage.post_turn_outbox.time", clock)
     monkeypatch.setattr(background_budget, "time", clock)
     monkeypatch.setattr(
         "magi.agent.post_turn_understanding.analyze_interaction_batch",

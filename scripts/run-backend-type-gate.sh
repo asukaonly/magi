@@ -7,8 +7,8 @@ PYTHON_BIN="${PYTHON:-python}"
 
 cd "$ROOT_DIR/backend/src"
 
-export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${PYTHONPATH:+:$PYTHONPATH}"
-export MYPYPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${MYPYPATH:+:$MYPYPATH}"
+export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src:$ROOT_DIR/chat-storage/src${PYTHONPATH:+:$PYTHONPATH}"
+export MYPYPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src:$ROOT_DIR/chat-storage/src${MYPYPATH:+:$MYPYPATH}"
 
 STRICT_ASYNC_FILES=(
   magi/awareness/source_ingestion.py
@@ -132,7 +132,7 @@ TYPE_GATE_FILES=(
   magi/memory/l2/pipeline/workers.py
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/storage.py"
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/storage_errors.py"
-  "$ROOT_DIR/sdk/src/magi_plugin_sdk/storage_chat/host.py"
+  "$ROOT_DIR/chat-storage/src/magi_chat_storage/host.py"
 )
 
 for target in "${TYPE_GATE_DIRS[@]}" "${TYPE_GATE_FILES[@]}"; do

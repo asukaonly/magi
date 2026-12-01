@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install and validate the standalone SDK in staged desktop plugin Python."""
+"""Install and validate the SDK and relational chat provider library in plugin Python."""
 
 from __future__ import annotations
 
@@ -25,13 +25,16 @@ def expected_sdk_identity(sdk_directory: Path) -> tuple[str, int]:
     return version, protocol
 
 
-def install_worker_runtime(executable: Path, sdk_directory: Path) -> None:
-    """Install a wheel-backed SDK; editable imports cannot work in a bundle."""
+def install_worker_runtime(executable: Path, sdk_directory: Path, chat_storage_directory: Path) -> None:
+    """Install wheel-backed worker libraries and probe the staged interpreter in isolation."""
     executable = executable.absolute()
     sdk_directory = sdk_directory.resolve(strict=True)
     if not (sdk_directory / "pyproject.toml").is_file():
         raise ValueError("Worker SDK directory must contain pyproject.toml")
     sdk_version, protocol_version = expected_sdk_identity(sdk_directory)
+    chat_storage_directory = chat_storage_directory.resolve(strict=True)
+    if not (chat_storage_directory / "pyproject.toml").is_file():
+        raise ValueError("Chat storage library directory must contain pyproject.toml")
     subprocess.run(
         [
             str(executable),
@@ -43,6 +46,7 @@ def install_worker_runtime(executable: Path, sdk_directory: Path) -> None:
             "--no-input",
             "--upgrade",
             str(sdk_directory),
+            str(chat_storage_directory),
         ],
         check=True,
     )
@@ -55,12 +59,13 @@ def install_worker_runtime(executable: Path, sdk_directory: Path) -> None:
         "sys.path[:0]=list(dict.fromkeys([paths['purelib'],paths['platlib']]));"
         "from magi_plugin_sdk.runtime import SDK_VERSION,PLUGIN_PROTOCOL_VERSION;"
         "from magi_plugin_sdk.worker import main;"
+        "from magi_chat_storage.relational_store import RelationalChatRepository;"
         "from magi_plugin_sdk.process_owner import main as process_owner_main;"
         "from magi_plugin_sdk.transport import pack,read_frame;"
         "from importlib.metadata import version;"
         "assert SDK_VERSION==sys.argv[1] and PLUGIN_PROTOCOL_VERSION==int(sys.argv[2]);"
         "assert version('magi-plugin-sdk')==SDK_VERSION;"
-        "print('Standalone plugin worker identity is verified')"
+        "print('Plugin worker libraries and SDK identity are verified')"
     )
     subprocess.run([str(executable), "-I", "-S", "-c", probe, sdk_version, str(protocol_version)], check=True)
 
@@ -71,8 +76,11 @@ def main() -> None:
     parser.add_argument(
         "--sdk", type=Path, default=Path(__file__).resolve().parents[1] / "sdk"
     )
+    parser.add_argument(
+        "--chat-storage", type=Path, default=Path(__file__).resolve().parents[1] / "chat-storage"
+    )
     args = parser.parse_args()
-    install_worker_runtime(args.python, args.sdk)
+    install_worker_runtime(args.python, args.sdk, args.chat_storage)
 
 
 if __name__ == "__main__":

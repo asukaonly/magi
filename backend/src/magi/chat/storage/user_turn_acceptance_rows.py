@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.user_turn_acceptance_rows import (
+from magi_chat_storage.user_turn_acceptance_rows import (
     validate_user_turn_session as validate_user_turn_session,
     fetch_existing_user_turn_message as fetch_existing_user_turn_message,
     validate_user_turn_retry as validate_user_turn_retry,

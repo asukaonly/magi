@@ -83,7 +83,7 @@ def test_model_configuration_reuses_storage_and_resumes_capabilities(tmp_path):
     repo = Path(__file__).resolve().parents[3]
     env = {
         **os.environ,
-        "PYTHONPATH": os.pathsep.join([str(repo / "sdk/src"), str(repo / "backend/src")]),
+        "PYTHONPATH": os.pathsep.join(str(repo / path) for path in ("sdk/src", "chat-storage/src", "backend/src")),
     }
     result = subprocess.run(
         [sys.executable, "-c", _RUNTIME_PROBE, str(tmp_path / "service")],

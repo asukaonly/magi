@@ -33,7 +33,7 @@ the repository root on macOS or Linux:
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ./sdk -e './backend[dev]'
+python -m pip install -e ./sdk -e ./chat-storage -e './backend[dev]'
 cd backend
 python -m pytest -q tests/memory/l2/test_edge_vector_forgetting.py
 ```
@@ -102,7 +102,7 @@ The install script will:
 
 - install frontend dependencies
 - create the repository's `.venv` if missing and use it for every Python installation
-- install `sdk/` and `backend[dev]` in editable mode, including the local ASR/TTS engine
+- install `sdk/`, `chat-storage/` and `backend[dev]` in editable mode, including the local ASR/TTS engine
 - verify that both native inference stacks import successfully
 - build the Rust workspace
 

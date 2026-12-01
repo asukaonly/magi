@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.serialization import (
+from magi_chat_storage.relational_read.serialization import (
     _ASSISTANT_MESSAGE_KINDS as _ASSISTANT_MESSAGE_KINDS,
     _STATUS_MESSAGE_KINDS as _STATUS_MESSAGE_KINDS,
     _USER_PAYLOAD_MESSAGE_KINDS as _USER_PAYLOAD_MESSAGE_KINDS,

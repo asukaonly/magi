@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.schema import (
+from magi_chat_storage.relational_read.schema import (
     CHAT_SESSIONS_TABLE as CHAT_SESSIONS_TABLE,
     CHAT_SESSION_CREATION_REQUESTS_TABLE as CHAT_SESSION_CREATION_REQUESTS_TABLE,
     CHAT_TURNS_TABLE as CHAT_TURNS_TABLE,

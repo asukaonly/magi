@@ -5494,7 +5494,7 @@
             "type": "string"
           },
           "min_sdk_version": {
-            "default": "0.2.7",
+            "default": "0.2.8",
             "maxLength": 32,
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
             "title": "Min Sdk Version",
@@ -12524,7 +12524,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Discard Plugin Install Candidate Api Plugins Install Candidates  Candidate Id  Delete",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"

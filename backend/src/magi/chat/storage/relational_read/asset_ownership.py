@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.asset_ownership import (
+from magi_chat_storage.relational_read.asset_ownership import (
     TARGET_MESSAGE_IDS_TABLE as TARGET_MESSAGE_IDS_TABLE,
     TARGET_ASSET_KEYS_TABLE as TARGET_ASSET_KEYS_TABLE,
     TARGET_ASSET_ROWS_SQL as TARGET_ASSET_ROWS_SQL,

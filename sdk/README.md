@@ -1,7 +1,9 @@
 # magi-plugin-sdk
 
-Magi's standalone Python SDK, version **0.2.4**, protocol **2**. External plugins
-import only `magi_plugin_sdk`; the Magi backend is not a plugin dependency.
+Magi's standalone Python SDK, version **0.2.8**, protocol **2**. External plugins
+use `magi_plugin_sdk` for host and worker contracts. Relational storage providers
+can also import `magi_chat_storage`, which ships shared chat persistence workflows
+as a separate distribution. Both packages run without the Magi backend.
 The SDK requires Python 3.10+ and Pydantic 2.5+.
 
 ## Package and connection
@@ -91,8 +93,8 @@ return ToolResult(
 )
 ```
 
-External code runs in an isolated Python worker importing only the SDK, that
-package and its exact declared libraries. Framed, typed RPC uses no pickle.
+External code runs in an isolated Python worker with the SDK, the shared chat
+storage library, the plugin package and its exact declared libraries. Framed, typed RPC uses no pickle.
 Host callbacks validate the connection, capability grants and resource scope;
 returned declarations are not grants. Persistent Sources receive a typed
 `SourceEmitter` in `Source.watch(context, emitter)`. Its emit/create/read calls

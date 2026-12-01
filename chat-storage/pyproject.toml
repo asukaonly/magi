@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magi-chat-storage"
+version = "0.1.0"
+description = "Shared relational workflows for Magi chat storage providers"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["magi-plugin-sdk>=0.2.8,<0.3.0", "pydantic>=2.5.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+magi_chat_storage = ["py.typed"]

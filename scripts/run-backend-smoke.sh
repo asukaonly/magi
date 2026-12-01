@@ -16,7 +16,7 @@ fi
 
 cd "$ROOT_DIR/backend"
 
-export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src:$ROOT_DIR/chat-storage/src${PYTHONPATH:+:$PYTHONPATH}"
 
 if [[ "${1:-}" == "--check" ]]; then
   shift

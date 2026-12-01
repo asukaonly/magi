@@ -277,8 +277,22 @@ def test_chat_read_contract_has_no_physical_storage_access():
     assert not (root / "read_service.py").exists()
 
 
+def test_only_storage_adapters_load_shared_chat_implementation():
+    backend = Path(__file__).parents[2] / "src" / "magi"
+    allowed_files = {"bootstrap/sqlite_storage_provider.py", "plugins/process_runtime.py"}
+    for path in backend.rglob("*.py"):
+        name = path.relative_to(backend).as_posix()
+        if name.startswith("chat/storage/") or name in allowed_files:
+            continue
+        source = path.read_text(encoding="utf-8")
+        if "magi_chat_storage" in source:
+            package = ".".join(("magi", *path.relative_to(backend).parent.parts))
+            imports = imported_names(source, package=package)
+            assert not any(module.split(".", 1)[0] == "magi_chat_storage" for module in imports), name
+
+
 def test_shared_chat_write_workflows_do_not_open_sqlite_connections():
-    storage = Path(__file__).parents[2] / "src" / "magi" / "chat" / "storage"
+    storage = Path(__file__).parents[3] / "chat-storage" / "src" / "magi_chat_storage"
     for name in (
         "relational_store",
         "sessions",
@@ -301,7 +315,7 @@ def test_shared_chat_write_workflows_do_not_open_sqlite_connections():
 
 
 def test_shared_chat_reader_delegates_driver_and_physical_cleanup():
-    storage = Path(__file__).parents[2] / "src" / "magi" / "chat" / "storage"
+    storage = Path(__file__).parents[3] / "chat-storage" / "src" / "magi_chat_storage"
     paths = [storage / "relational_reader.py", *(storage / "relational_read").glob("*.py")]
     for path in paths:
         source = _references(path)
@@ -361,7 +375,7 @@ def test_read_port_cannot_mutate_sessions_or_deliveries():
 
 
 def test_chat_persistence_cannot_delete_external_content():
-    root = Path(__file__).parents[2] / "src" / "magi" / "chat" / "storage"
+    root = Path(__file__).parents[3] / "chat-storage" / "src" / "magi_chat_storage"
     for path in [root / "relational_reader.py", *(root / "relational_read").glob("*.py")]:
         source = _references(path)
         for forbidden in (

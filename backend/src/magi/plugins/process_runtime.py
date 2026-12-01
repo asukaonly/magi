@@ -228,15 +228,21 @@ class ProcessPluginProxy(Plugin):
         if not executable:
             raise PluginProcessError("Bundled plugin Python executable was not configured")
         runtime = _interpreter_paths(executable)
-        sdk_roots = []
+        source_roots = []
         if not getattr(sys, "frozen", False):
+            import magi_chat_storage
             import magi_plugin_sdk
 
-            sdk_roots.append(str(Path(magi_plugin_sdk.__file__).resolve().parent.parent))
-        # -S avoids sitecustomize and executable .pth files. Plugin dependencies
-        # are inserted only after trusted SDK import inside the child.
-        import_roots = list(dict.fromkeys([*sdk_roots, *runtime["paths"]]))
-        launch_code = f"import sys;sys.path[:0]={import_roots!r};from magi_plugin_sdk.worker import main;main()"
+            source_roots.extend(
+                str(Path(package.__file__).resolve().parent.parent)
+                for package in (magi_plugin_sdk, magi_chat_storage)
+            )
+        # Import host-supplied namespaces before the worker adds plugin dependencies.
+        import_roots = list(dict.fromkeys([*source_roots, *runtime["paths"]]))
+        launch_code = (
+            f"import sys;sys.path[:0]={import_roots!r};import magi_chat_storage;"
+            "from magi_plugin_sdk.worker import main;main()"
+        )
         # Launch the interpreter directly; framework launchers re-exec outside confinement.
         command = [runtime["executable"], "-I", "-S", "-B", "-u", "-c", launch_code]
         state_dir, resources_dir = (

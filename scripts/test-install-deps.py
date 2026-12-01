@@ -43,7 +43,7 @@ class DependencyInstaller(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)
         self.root = self.base / "checkout with spaces"
-        for directory in ("scripts", "frontend", "backend", "sdk"):
+        for directory in ("scripts", "frontend", "backend", "sdk", "chat-storage"):
             (self.root / directory).mkdir(parents=True)
         shutil.copy2(SCRIPT, self.root / "scripts" / SCRIPT.name)
         self.commands = self.base / "commands"
@@ -84,7 +84,7 @@ class DependencyInstaller(unittest.TestCase):
         installs = [call for call in calls if call["args"][:3] == ["-m", "pip", "install"]]
         self.assertTrue(installs)
         self.assertTrue(all(call["command"] == str(self.python) for call in installs))
-        self.assertIn(str(self.root / "sdk"), [call["args"][-1] for call in installs])
+        self.assertTrue(any(str(self.root / "sdk") in call["args"] and str(self.root / "chat-storage") in call["args"] for call in installs))
         self.assertIn(str(self.root / "backend") + "[dev]", [call["args"][-1] for call in installs])
         runtime = next(call for call in calls if call["args"][:1] == ["-c"])
         self.assertEqual(runtime["command"], str(self.python))

@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.model_context import (
+from magi_chat_storage.model_context import (
     now_wall_ms as now_wall_ms,
     _HeadState as _HeadState,
     ChatModelContextPersistenceMixin as ChatModelContextPersistenceMixin,

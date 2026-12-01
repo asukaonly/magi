@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from typing import Any, Protocol, cast
-from magi_plugin_sdk.storage_chat.host import PreparedChatAssets
+from magi_chat_storage.host import PreparedChatAssets
 from ...core.chat_assets.mutations import require_chat_asset_mutation
 from ...utils.runtime import RuntimePaths
 from ..asset_gc import ChatAssetGC

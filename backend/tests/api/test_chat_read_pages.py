@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers import messages, messages_content, messages_sessions
-from magi_plugin_sdk.storage_chat.relational_read import pagination
+from magi_chat_storage.relational_read import pagination
 from magi.core.chat_read_models import InvalidPageCursor, StalePageCursor
 from test_messages_sessions import (
     _build_service,

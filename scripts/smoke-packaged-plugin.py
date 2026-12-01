@@ -10,6 +10,7 @@ PLUGIN_SOURCE = """\
 import os
 import sys
 from magi_plugin_sdk import Plugin
+from magi_chat_storage.relational_store import RelationalChatRepository
 
 if sys.platform == "darwin":
     import ctypes
@@ -61,7 +62,10 @@ def main() -> None:
             plugin_id=manifest.plugin_id,
             connection_id=connection.connection_id,
         )
-        launch = f"import sys;sys.path[:0]={sdk_paths!r};from magi_plugin_sdk.worker import main;main()"
+        launch = (
+            f"import sys;sys.path[:0]={sdk_paths!r};import magi_chat_storage;"
+            "from magi_plugin_sdk.worker import main;main()"
+        )
         with subprocess.Popen(
             [sys.executable, "-I", "-S", "-B", "-u", "-c", launch],
             stdin=subprocess.PIPE,

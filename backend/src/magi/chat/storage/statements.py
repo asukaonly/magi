@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.statements import (
+from magi_chat_storage.statements import (
     Dialect as Dialect,
     ChatSql as ChatSql,
     render_sql as render_sql,

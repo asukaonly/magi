@@ -171,7 +171,7 @@ def main() -> int:
     print(json.dumps(report), flush=True)
     env = os.environ.copy()
     env.update(
-        PYTHONPATH=os.pathsep.join([str(ROOT / "sdk/src"), str(ROOT / "backend/src")]),
+        PYTHONPATH=os.pathsep.join([str(ROOT / "sdk/src"), str(ROOT / "chat-storage/src"), str(ROOT / "backend/src")]),
         PYTHONUNBUFFERED="1",
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONUTF8="1",
@@ -194,6 +194,7 @@ def main() -> int:
                     "pip",
                     "install",
                     str(ROOT / "sdk"),
+                    str(ROOT / "chat-storage"),
                     f"pydantic=={importlib.metadata.version('pydantic')}",
                 ],
                 ROOT,
@@ -205,7 +206,7 @@ def main() -> int:
                     "-I",
                     "-c",
                     "import importlib.util; "
-                    "assert importlib.util.find_spec('magi') is None; import magi_plugin_sdk",
+                    "assert importlib.util.find_spec('magi') is None; import magi_plugin_sdk, magi_chat_storage.relational_store",
                 ],
                 ROOT,
                 30,

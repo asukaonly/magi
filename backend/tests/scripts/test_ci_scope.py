@@ -67,7 +67,8 @@ class TestScope(unittest.TestCase):
             self.assertEqual(scope.select_scope([path], ROOT)["backend_targets"], ["tests"])
 
     def test_shared_and_unknown_inputs_require_every_job(self):
-        for paths in [None, ["sdk/src/magi_sdk/models.py"], ["contracts/api/gateway_routes.json"],
+        for paths in [None, ["sdk/src/magi_sdk/models.py"], ["chat-storage/src/magi_chat_storage/statements.py"],
+                      ["contracts/api/gateway_routes.json"],
                       ["scripts/ci_scope.py"], [".github/workflows/ci.yml"], ["VERSION"],
                       ["backend/pyinstaller-hooks/hook-transformers.models.py"], ["frontend/src-tauri/tauri.conf.json"],
                       ["backend/pyproject.toml"], ["configs/config.yaml"], ["new-component/code.py"]]:

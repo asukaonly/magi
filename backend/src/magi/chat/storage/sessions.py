@@ -1,5 +1,5 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.sessions import (
+from magi_chat_storage.sessions import (
     ChatSessionPersistenceMixin as ChatSessionPersistenceMixin,
 )

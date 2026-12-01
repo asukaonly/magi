@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 
+import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
@@ -18,7 +20,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SDK_DISTRIBUTION_NAME = "magi-plugin-sdk"
-SDK_PLUGIN_CONTRACT_VERSION = Version("0.2.7")
+SDK_PLUGIN_CONTRACT_VERSION = Version("0.2.8")
 
 
 def _project_metadata(project_dir: str) -> dict[str, object]:
@@ -61,10 +63,34 @@ def test_backend_requires_the_current_plugin_sdk_contract() -> None:
     assert not requirement.specifier.contains(Version("0.2.4"))
     assert not requirement.specifier.contains(Version("0.2.5"))
     assert not requirement.specifier.contains(Version("0.2.6"))
+    assert not requirement.specifier.contains(Version("0.2.7"))
     assert not requirement.specifier.contains(Version("0.3.0"))
     assert requirement.specifier.contains(sdk_version)
     audit_requirement = (REPO_ROOT / "scripts/security-audit-requirements.txt").read_text().strip()
     assert audit_requirement in _project_metadata("backend")["optional-dependencies"]["dev"]
+
+
+def test_relational_chat_workflows_are_a_separate_provider_dependency() -> None:
+    from magi_chat_storage.relational_store import RelationalChatRepository
+    from magi_plugin_sdk.storage_ports.chat_reads import ChatStorageReads
+    from magi_plugin_sdk.worker_imports import LibraryPackageFinder
+
+    def requirements(project_dir: str) -> dict[str, Requirement]:
+        dependencies = _project_metadata(project_dir)["dependencies"]
+        assert isinstance(dependencies, list)
+        return {req.name: req for req in map(Requirement, dependencies)}
+
+    library = _project_metadata("chat-storage")
+    assert library["name"] == "magi-chat-storage"
+    assert "magi-chat-storage" not in requirements("sdk")
+    assert SDK_PLUGIN_CONTRACT_VERSION in requirements("chat-storage")[SDK_DISTRIBUTION_NAME].specifier
+    assert Version(str(library["version"])) in requirements("backend")["magi-chat-storage"].specifier
+    with pytest.raises(ValueError, match="Invalid library import namespace"):
+        LibraryPackageFinder([REPO_ROOT / "chat-storage/src/magi_chat_storage"])
+    with pytest.raises(ModuleNotFoundError):
+        import_module("magi_plugin_sdk.storage_chat.relational_store")
+    assert RelationalChatRepository.__module__ == "magi_chat_storage.relational_store"
+    assert ChatStorageReads.__module__ == "magi_plugin_sdk.storage_ports.chat_reads"
 
 
 def test_host_tools_and_sdk_public_exports_share_implementations() -> None:

@@ -16,9 +16,9 @@ from magi_plugin_sdk.storage_transfer import SnapshotTransport
 from magi_plugin_sdk.storage_models.channels import ChannelStorageSnapshot
 from magi_plugin_sdk.storage_models.event_snapshot import EventStorageSnapshot
 from magi_plugin_sdk.storage_models.chat_snapshot import ChatStorageSnapshot
-from magi_plugin_sdk.storage_chat.relational_store import RelationalChatRepository
-from magi_plugin_sdk.storage_chat.isolated_reads import IsolatedChatReads
-from magi_plugin_sdk.storage_chat.snapshots import RelationalChatStateTransfer
+from magi_chat_storage.relational_store import RelationalChatRepository
+from magi_chat_storage.isolated_reads import IsolatedChatReads
+from magi_chat_storage.snapshots import RelationalChatStateTransfer
 from ..channels.binding_settings_store import ChannelBindingSettingsStore
 from ..channels.receipts_store import DeliveryReceiptsStore
 from ..channels.persistence.session_mappings import SqliteChannelSessionRepository

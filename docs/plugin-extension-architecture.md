@@ -217,7 +217,7 @@ owned resources before plugin shutdown; a cleanup failure blocks replacement.
 External process connections release resources through their worker lifetime,
 without requiring an RPC to an already exited worker.
 
-The public SDK is version `0.2.7`, with plugin protocol `2`. Disk manifests
+The public SDK is version `0.2.8`, with plugin protocol `2`. Disk manifests
 declare `protocol_version = 2`, `min_sdk_version`, and an execution mode
 (`restricted_process` or `trusted_process`). A package is distinct from its
 host-issued connection instances. The SDK wire contracts in
@@ -1937,8 +1937,9 @@ source normalization, while provider plugins own OAuth, API translation and sync
 Each mailbox is a separate connection with its own scoped credentials and cursor.
 Neither the agent nor memory core imports the Gmail implementation.
 
-Chat storage shares its relational workflows and portable values through
-`magi_plugin_sdk.storage_chat` and `storage_models`. Database drivers remain
+Chat storage providers share relational workflows through the separate
+`magi-chat-storage` distribution. The SDK owns repository contracts and portable
+values in `storage_ports` and `storage_models`. Database drivers remain
 provider-owned. The composition root supplies host effects for attachment
 validation, workspace identity claims, cleanup inventory and trace enrichment.
 External workers can request these effects only inside the originating repository

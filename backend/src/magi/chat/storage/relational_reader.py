@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from magi_plugin_sdk.storage_chat.relational_reader import RelationalChatReadRepository as SharedChatReader
+from magi_chat_storage.relational_reader import RelationalChatReadRepository as SharedChatReader
 
 from ...utils.runtime import get_runtime_paths
 from ..cleanup_plan import ChatAssetInventory

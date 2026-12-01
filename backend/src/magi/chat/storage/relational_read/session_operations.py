@@ -1,6 +1,6 @@
 """Chat-owned exports of shared relational persistence workflows."""
 
-from magi_plugin_sdk.storage_chat.relational_read.session_operations import (
+from magi_chat_storage.relational_read.session_operations import (
     logger as logger,
     _SESSION_CREATION_IDEMPOTENCY_KEY_PATTERN as _SESSION_CREATION_IDEMPOTENCY_KEY_PATTERN,
     _rhythm_segment_index as _rhythm_segment_index,

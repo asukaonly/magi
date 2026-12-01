@@ -1,4 +1,5 @@
 ./sdk
+./chat-storage
 ./backend
 pyinstaller
 pip

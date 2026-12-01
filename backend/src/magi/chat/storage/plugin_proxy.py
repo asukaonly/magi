@@ -12,8 +12,8 @@ from typing import Any, Callable, Protocol, cast, get_type_hints
 from pydantic import ConfigDict, TypeAdapter, create_model
 from magi_plugin_sdk.storage import StorageCall, StorageResult
 from magi_plugin_sdk.storage_errors import DOMAIN_ERRORS, domain_failure, raise_domain_failure
-from magi_plugin_sdk.storage_chat.host import ChatStorageHost
-from magi_plugin_sdk.storage_chat.remote_host import HOST_METHODS
+from magi_chat_storage.host import ChatStorageHost
+from magi_chat_storage.remote_host import HOST_METHODS
 from magi_plugin_sdk.storage_ports.chat import ChatRepository
 from magi_plugin_sdk.storage_ports.chat_reads import ChatStorageReads
 

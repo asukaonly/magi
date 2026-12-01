@@ -1,6 +1,6 @@
 """Compose shared chat transactions with host-owned asset validation."""
 
-from magi_plugin_sdk.storage_chat.relational_store import RelationalChatRepository as SharedChatRepository
+from magi_chat_storage.relational_store import RelationalChatRepository as SharedChatRepository
 
 from ...core.chat_assets.mutations import chat_asset_mutation_guarded_if
 from ...utils.runtime import RuntimePaths

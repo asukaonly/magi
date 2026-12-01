@@ -38,9 +38,10 @@ logger = get_logger(__name__)
 
 This keeps plugin code portable when only `magi-plugin-sdk` is installed.
 
-Use only `magi_plugin_sdk` in an external plugin. The host backend is not
-installed in the plugin worker and is not an authoring dependency. The current
-contract is SDK `0.2.2`, protocol `2`. The Source naming and host-service
+Import host and worker contracts from `magi_plugin_sdk`. Relational storage
+providers can also import the separately packaged `magi_chat_storage` workflows.
+Both libraries run without the host backend. The current contract is SDK
+`0.2.8`, protocol `2`. The Source naming and host-service
 boundaries are part of this unreleased contract. There are no old-name aliases,
 protocol-1 branches or historical data migrations. Both host and worker compare
 `min_sdk_version` numerically and still require exact SDK agreement with each
@@ -1366,7 +1367,7 @@ Useful existing references:
 - [settingsPage.test.tsx](../frontend/src/__tests__/settingsPage.test.tsx)
 
 Validate companion packages against the real host registrars from a paired
-checkout after the companion's SDK-only dependencies are installed:
+checkout with the companion's pinned SDK and shared storage library installed.
 
 ```bash
 python scripts/check-plugin-runtime.py \
@@ -1477,7 +1478,9 @@ handler runs. Operations without this policy keep their existing behavior.
 
 ## Storage providers
 
-Storage requires SDK `0.2.7` and `contribution_types = ["storage"]`. A package
+The bundled worker includes the independent `magi-chat-storage` package for
+relational providers. Its SQL and transaction logic is shared by SQLite and MySQL.
+Providers using it require SDK `0.2.8` and `contribution_types = ["storage"]`. A package
 returns `(StorageProviderSpec, provider)` pairs from `get_storage_providers()`.
 Each provider declares supported domains, a credential-free stable target identity
 and contract version 1, and implements `open`, `invoke`, `close`. Repository
