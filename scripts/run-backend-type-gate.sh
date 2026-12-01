@@ -18,6 +18,7 @@ STRICT_ASYNC_FILES=(
   magi/core/sqlite.py
   magi/api/routers/local_embedding.py
   magi/api/routers/local_reranker.py
+  magi/utils/model_download.py
 )
 
 STRICT_STORAGE_FILES=(
