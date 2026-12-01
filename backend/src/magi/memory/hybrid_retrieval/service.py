@@ -102,10 +102,14 @@ def _log_retrieval_trace(payload: "RetrievalPayload") -> None:
 
 def build_retrieval_config_from_app_config(app_config: AppConfig) -> RetrievalConfig:
     """Build retrieval config from the runtime app config."""
+    from magi.llm.model_context import model_context_from_selection
+
+    core = app_config.llm.selections.get("core")
     reranker = app_config.agent.memory.reranker
     qe = app_config.agent.memory.query_expansion
     gs = app_config.agent.memory.graph_spreading
     return RetrievalConfig(
+        answer_model_context=model_context_from_selection(core) if core is not None else None,
         reranker_top_k=reranker.top_k,
         cross_encoder_enabled=reranker.cross_encoder.enabled,
         cross_encoder_model_id=reranker.cross_encoder.managed_model_id,
@@ -463,6 +467,7 @@ class HybridRetrievalService(
         payload = self._apply_llm_egress_privacy(request=request, payload=payload)
         if fact_subject and payload.l1_events and mentions_fact_subject(request.query, fact_subject):
             await self._record_fact_subject_evidence(payload, fact_subject)
+        self._result_fusion.fit_window(payload, request.query)
         _log_retrieval_trace(payload)
         return payload
 

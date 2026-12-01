@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
+from magi.llm.model_context import ModelContextProfile
+
 from ..context_scope.models import ContextResolutionSignals
 from .recall_shape import RecallShape
 
@@ -343,6 +345,7 @@ class RetrievalConfig:
 
     # ResultFusion
     default_max_tokens: int = 16384
+    answer_model_context: ModelContextProfile | None = None
     fallback_trigger_threshold: int = 1
     l0_max_tokens: int = 512
     l0_budget_ratio: float = 0.5

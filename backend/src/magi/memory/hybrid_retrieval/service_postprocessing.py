@@ -177,6 +177,8 @@ class HybridRetrievalPostProcessingMixin:
             host=host,
             pre_fusion_l1_events=fusion_audit.pre_l1_events,
         )
+        host._result_fusion.fit_window(payload, request.query)
+        payload.trace["l1_evidence_bundle_count"] = len(payload.l1_evidence_bundles)
         self._update_post_processing_trace(payload)
         self._apply_mode_reducer(payload, request=request, mode_plan=mode_plan)
         self._log_post_processing_completed(payload, request=request)
@@ -293,7 +295,7 @@ class HybridRetrievalPostProcessingMixin:
     ) -> tuple[RetrievalPayload, FusionAudit]:
         pre_counts = self._layer_result_counts(payload)
         pre_l1_events = list(payload.l1_events)
-        payload = host._result_fusion.apply(payload, max_tokens=host._config.default_max_tokens)
+        payload = host._result_fusion.apply(payload, max_tokens=host._config.default_max_tokens, question=request.query)
         fusion_audit = FusionAudit(
             pre_counts=pre_counts,
             post_counts=self._layer_result_counts(payload),

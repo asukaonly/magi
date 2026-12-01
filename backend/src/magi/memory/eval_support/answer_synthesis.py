@@ -10,9 +10,13 @@ from typing import Any
 from magi.config.models import LLMScenario, ThinkingDepth
 from magi.core.logger import get_logger
 from magi.llm import LLMProviderBridge
+from magi.llm.model_context import ModelContextProfile
+from magi.memory.answering.prompt_builder import AnswerPromptPayload
+from magi.memory.answering.window import memory_window_budget
 from magi.memory.answering import build_answer_prompt_payload
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
+from .answer_window import AnswerSources, pack_answer
 from .answer_normalization import normalize_eval_answer
 from .contracts import EvalReflection
 
@@ -96,31 +100,20 @@ async def synthesize_eval_answer(
     _ = l2_experiences
     active_logger = log if log is not None else logger
     bridge = LLMProviderBridge(adapter)
-    prompt_payload = build_answer_prompt_payload(
-        question=question,
-        hits=hits,
-        evidence_bundles=evidence_bundles,
-        timeline_summary=timeline_summary,
-        l2_episodes=l2_episodes,
+    profile = getattr(adapter, "model_context", None)
+    budget = memory_window_budget(profile if isinstance(profile, ModelContextProfile) else None)
+    sources = AnswerSources(
+        hits=hits, bundles=evidence_bundles or [], timeline=timeline_summary or [],
+        cards=l2_entity_cards or [], relations=l2_relationships or [], assertions=l2_assertions or [],
+        episodes=l2_episodes or [], reflections=l3_reflections or [],
     )
     system_prompt = _build_eval_answer_system_prompt()
-    l2_context_text = format_l2_context(
-        entity_cards=l2_entity_cards,
-        relationships=l2_relationships,
-        assertions=l2_assertions,
+    packed = pack_answer(
+        sources, lambda evidence: _render_answer(question, query_timestamp, evidence),
+        system=system_prompt, question=question, budget=budget,
     )
-    user_prompt = _build_eval_answer_user_prompt(
-        question=question,
-        prompt_payload=prompt_payload,
-        l2_context_text=l2_context_text,
-        question_date_line=_build_question_date_line(query_timestamp),
-    )
-    if l3_reflections:
-        summaries = "\n".join(
-            f"- {item.summary} [original events: {', '.join(item.source_event_ids)}]"
-            for item in l3_reflections
-        )
-        user_prompt += f"\nTemporal Memory Summaries:\n{summaries}\n"
+    prompt_payload, user_prompt = packed.payload, packed.prompt
+    output_tokens = min(4096, budget.output_reserve)
     _log_answer_synthesis_started(
         active_logger,
         question=question,
@@ -131,7 +124,7 @@ async def synthesize_eval_answer(
         user_prompt=user_prompt,
     )
     raw_answer = await _chat_eval_answer(
-        bridge, system_prompt=system_prompt, user_prompt=user_prompt
+        bridge, system_prompt=system_prompt, user_prompt=user_prompt, max_tokens=output_tokens
     )
     normalized_answer = normalize_eval_answer(raw_answer)
     _log_answer_synthesis_completed(
@@ -141,7 +134,7 @@ async def synthesize_eval_answer(
         raw_answer=raw_answer,
         normalized_answer=normalized_answer,
     )
-    return normalized_answer, _build_answer_trace(
+    trace = _build_answer_trace(
         hits=hits,
         evidence_bundles=evidence_bundles,
         timeline_summary=timeline_summary,
@@ -154,6 +147,42 @@ async def synthesize_eval_answer(
         show_prompt=show_prompt,
         user_prompt=user_prompt,
     )
+    trace["window_budget"] = {
+        "context_window": budget.context_window, "estimated_input_tokens": packed.input_tokens,
+        "input_capacity": budget.input_capacity, "max_tokens": output_tokens, "uses_fallback": budget.uses_fallback,
+        "kept_hits": packed.kept_hits, "kept_bundles": packed.kept_bundles, "kept_timeline": packed.kept_timeline,
+    }
+    return normalized_answer, trace
+
+
+def _render_answer(
+    question: str, query_timestamp: float | None, sources: AnswerSources,
+) -> tuple[AnswerPromptPayload, str]:
+    prompt_payload = build_answer_prompt_payload(
+        question=question,
+        hits=sources.hits,
+        evidence_bundles=sources.bundles,
+        timeline_summary=sources.timeline,
+        l2_episodes=sources.episodes,
+    )
+    l2_context_text = format_l2_context(
+        entity_cards=sources.cards,
+        relationships=sources.relations,
+        assertions=sources.assertions,
+    )
+    user_prompt = _build_eval_answer_user_prompt(
+        question=question,
+        prompt_payload=prompt_payload,
+        l2_context_text=l2_context_text,
+        question_date_line=_build_question_date_line(query_timestamp),
+    )
+    if sources.reflections:
+        summaries = "\n".join(
+            f"- {item.summary} [original events: {', '.join(item.source_event_ids)}]"
+            for item in sources.reflections
+        )
+        user_prompt += f"\nTemporal Memory Summaries:\n{summaries}\n"
+    return prompt_payload, user_prompt
 
 
 def _build_eval_answer_system_prompt() -> str:
@@ -308,11 +337,12 @@ async def _chat_eval_answer(
     *,
     system_prompt: str,
     user_prompt: str,
+    max_tokens: int,
 ) -> str:
     raw_answer = await bridge.chat(
         system_prompt=system_prompt,
         messages=[{"role": "user", "content": user_prompt}],
-        max_tokens=4096,
+        max_tokens=max_tokens,
         temperature=0.0,
         thinking_depth=ThinkingDepth.MEDIUM,
         timeout_seconds=EVAL_ANSWER_TIMEOUT,

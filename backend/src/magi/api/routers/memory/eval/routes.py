@@ -11,6 +11,7 @@ from fastapi import HTTPException, status
 from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm import LLMProviderBridge
 from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
+from magi.memory.eval_support.answer_window import MemoryPromptTooLarge
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
 from magi.memory.eval_support.reader import EvalMemoryReader
 from magi.memory.eval_support.writer import EvalMemoryWriter
@@ -115,22 +116,30 @@ async def query_eval_memory(body: EvalQueryRequest):
         duration_ms=round((time.perf_counter() - started_at) * 1000, 2),
     )
     if body.answer_with_llm:
-        answer, answer_trace = await synthesize_eval_answer(
-            question=body.query,
-            hits=[asdict(hit) for hit in result.hits],
-            evidence_bundles=list(result.evidence_bundles),
-            timeline_summary=list(result.timeline_summary),
-            l2_entity_cards=list(result.l2_entity_cards),
-            l2_relationships=list(result.l2_relationships),
-            l2_assertions=list(result.l2_assertions),
-            l2_episodes=list(result.l2_episodes),
-            l2_experiences=list(result.l2_experiences),
-            l3_reflections=result.l3_reflections,
-            adapter=answer_adapter,
-            log=dependencies.logger,
-            query_timestamp=body.query_timestamp,
-            show_prompt=body.show_prompt,
-        )
+        if result.trace.get("answer_anchor_exceeds_window"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="The highest-ranked retrieved record exceeds the answer model input capacity.",
+            )
+        try:
+            answer, answer_trace = await synthesize_eval_answer(
+                question=body.query,
+                hits=[asdict(hit) for hit in result.hits],
+                evidence_bundles=list(result.evidence_bundles),
+                timeline_summary=list(result.timeline_summary),
+                l2_entity_cards=list(result.l2_entity_cards),
+                l2_relationships=list(result.l2_relationships),
+                l2_assertions=list(result.l2_assertions),
+                l2_episodes=list(result.l2_episodes),
+                l2_experiences=list(result.l2_experiences),
+                l3_reflections=result.l3_reflections,
+                adapter=answer_adapter,
+                log=dependencies.logger,
+                query_timestamp=body.query_timestamp,
+                show_prompt=body.show_prompt,
+            )
+        except MemoryPromptTooLarge as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
         result.answer = answer
         result.answer_trace = answer_trace
     return asdict(result)

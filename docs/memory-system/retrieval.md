@@ -395,3 +395,11 @@ few seconds. Explicit flush/clear still waits for reconciliation. Each provider
 page checks its immutable IDs against the current manifest, so a concurrent
 upsert cannot be removed by an obsolete snapshot. Audits hold a separate lock;
 network scans do not block ordinary vector searches or writes.
+
+## Memory answering within the selected model window
+
+Hybrid retrieval reads the selected core model's context and output limits on configuration refresh. Memory answering uses the profile attached to the adapter that receives the request. When the context length is unknown, both paths budget for a 4,096-token window. The [shared model budget](../../backend/src/magi/llm/window_budget.py) reserves up to one quarter of the window for output, capped by the model's output limit. The eval answer request also caps generation at 4,096 tokens.
+
+Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline for a recency question, fusion keeps the newest entries that fit and displays them in their original order.
+
+Answer synthesis measures the complete system and user messages with the shared multilingual token estimator. On overflow it retains the full instructions, question and highest-ranked hit, then admits complete timeline entries, bundled turns and other evidence that fit. An unrepresentable required prompt returns HTTP 422 before contacting the provider. The `answer_trace.window_budget` field records the window, estimated input, requested output, fallback status and retained evidence counts. The estimates are independent of provider-specific tokenizers.

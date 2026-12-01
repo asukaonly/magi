@@ -15,7 +15,7 @@ from ..config.llm_registry import (
 from ..config.llm_registry_model_resolution import find_provider_plan
 from ..config.models import LLMProvider
 from ..config.models import LLMScenario, effective_service_base_url
-from .model_context import ModelContextProfile, ResolvedModel
+from .model_context import ModelContextProfile, ResolvedModel, model_context_from_selection
 
 AdapterFactory = Callable[..., object]
 
@@ -72,52 +72,7 @@ class ScenarioLLMPool:
         selection = self._selection_for_scenario(scenario)
         if selection is None:
             raise ValueError(f"Missing LLM selection for scenario '{scenario.value}'")
-        limits = getattr(selection, "limits", None)
-        context_window = getattr(limits, "context_window", None)
-        max_output_tokens = getattr(limits, "max_output_tokens", None)
-        return ModelContextProfile(
-            provider_id=str(getattr(selection, "provider_id", "") or ""),
-            model_id=str(getattr(selection, "model", "") or ""),
-            context_window=(
-                context_window
-                if isinstance(context_window, int) and context_window > 0
-                else None
-            ),
-            max_output_tokens=(
-                max_output_tokens
-                if isinstance(max_output_tokens, int) and max_output_tokens > 0
-                else None
-            ),
-            supports_images=bool(
-                getattr(getattr(selection, "capabilities", None), "vision", False)
-            ),
-            supports_tool_calls=bool(
-                getattr(
-                    getattr(selection, "capabilities", None), "tool_calling", True
-                )
-            ),
-            supports_images_with_tools=bool(
-                getattr(getattr(selection, "capabilities", None), "vision", False)
-                and getattr(
-                    getattr(selection, "capabilities", None),
-                    "tool_calling",
-                    True,
-                )
-            ),
-            supports_parallel_tools=False,
-            max_tool_schemas=(
-                getattr(limits, "max_tool_schemas", None)
-                if isinstance(getattr(limits, "max_tool_schemas", None), int)
-                and getattr(limits, "max_tool_schemas", 0) > 0
-                else None
-            ),
-            max_schema_tokens=(
-                getattr(limits, "max_schema_tokens", None)
-                if isinstance(getattr(limits, "max_schema_tokens", None), int)
-                and getattr(limits, "max_schema_tokens", 0) > 0
-                else None
-            ),
-        )
+        return model_context_from_selection(selection)
 
     def refresh(self, config: AppConfig) -> None:
         self._config = config

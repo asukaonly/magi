@@ -6,6 +6,9 @@ import logging
 from collections.abc import Callable
 from typing import Any, Dict, List
 
+from magi.llm.window_budget import estimate_context_tokens
+from magi.memory.answering.window import memory_window_budget
+from .fusion_window import fit_fusion_window
 from .models import RetrievalConfig, RetrievalPayload
 
 logger = logging.getLogger(__name__)
@@ -72,13 +75,18 @@ class ResultFusion:
         self,
         payload: RetrievalPayload,
         max_tokens: int | None = None,
+        *,
+        question: str = "",
     ) -> RetrievalPayload:
         """Deduplicate and truncate payload within token budget."""
         # 1. Dedup
         payload = self._dedup(payload)
 
         # 2. Token budget truncation
-        budget = max_tokens or self._config.default_max_tokens
+        ceiling = self._config.default_max_tokens if max_tokens is None else max(0, max_tokens)
+        window = memory_window_budget(self._config.answer_model_context)
+        budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
+        primary = next(iter(self._rank_l1_items(payload.l1_events)), None)
         cpt = self._config.char_per_token_ratio
         payload = self._apply_budget(
             payload,
@@ -91,7 +99,17 @@ class ResultFusion:
             self._config.l3_budget_ratio,
         )
 
+        if primary is not None and budget < ceiling:
+            # A per-layer quota may drop a large first hit even though the complete record fits the window.
+            if estimate_context_tokens(primary) <= budget:
+                payload.l1_events = [primary, *(item for item in payload.l1_events if item is not primary)]
+        self.fit_window(payload, question)
+        if primary is not None and budget < ceiling and primary not in payload.l1_events:
+            payload.trace["answer_anchor_exceeds_window"] = True
         return payload
+
+    def fit_window(self, payload: RetrievalPayload, question: str) -> None:
+        fit_fusion_window(payload, question, memory_window_budget(self._config.answer_model_context))
 
     def _dedup(self, payload: RetrievalPayload) -> RetrievalPayload:
         """Remove duplicate items across layers."""
