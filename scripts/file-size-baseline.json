@@ -71,7 +71,6 @@
   "crates/magi-server-runtime/src/supervisor.rs": 873,
   "frontend/src-tauri/src/connections/runtime.rs": 898,
   "frontend/src/api/modules/config.ts": 831,
-  "frontend/src/api/modules/memory.ts": 1348,
   "frontend/src/components/config-forms/LLMForm.tsx": 842,
   "frontend/src/components/config-forms/LLMProviderConfigurationSection.tsx": 1261,
   "frontend/src/components/layout/Sidebar.tsx": 1018,
