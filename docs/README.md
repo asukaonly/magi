@@ -41,6 +41,16 @@ ownership, or module boundaries.
 9. [Backlog](./backlog.md)
   Current development and maintenance follow-ups that are intentionally not mixed into design docs.
 
+## Durable topic chapters
+
+The [Product Configuration Guide](./product-configuration-guide.md) owns
+`docs/product-configuration/`. The [Memory System Design](./memory-system-design.md)
+owns `docs/memory-system/`. Each guide introduces the domain and links to its
+chapter contracts. New chapters must be linked from this index and the owning root guide.
+
+- [History imports](./product-configuration/history-imports.md) covers source formats, authorship, progress, recovery and deletion.
+- [Model downloads](./product-configuration/model-downloads.md) covers transfer progress, cancellation, verification and installation.
+
 ## Scoped Architecture References
 
 Use these when a change touches the named subsystem. They are durable root docs,
@@ -114,5 +124,5 @@ and rationale, but new temporary plans should still start in local-only
 
 - Keep `docs/` aligned with the current codebase, not historical intent.
 - When implementation changes alter runtime ownership or product behavior, update the relevant document in the same change when practical.
-- Keep durable architecture in the main docs and keep open work in [Backlog](./backlog.md).
+- Keep durable architecture in the indexed guides and their chapters. Track open work in [Backlog](./backlog.md).
 - Put temporary plans, design explorations, and review scratchpads in local-only `docs/dev/`, then fold durable conclusions back into the main docs.

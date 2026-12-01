@@ -36,19 +36,22 @@ This document defines mandatory implementation and delivery rules for coding age
 ## 1) Source Of Truth
 
 Before changing architecture, core flows, product behavior, or module boundaries,
-start with `docs/README.md`. It is the authoritative index for root-level
-documentation:
+start with `docs/README.md`. It is the authoritative index for the root guides and their durable topic
+chapters:
 - Core source-of-truth docs are mandatory first checks for broad changes.
 - Scoped architecture references are durable docs for the named subsystem.
 - Architecture records preserve lasting decisions and migration rationale.
 
-Only root-level `docs/*.md` files listed in `docs/README.md` should be treated
-as repository documentation source-of-truth or durable architecture records.
+The root guides and architecture records listed in `docs/README.md` are durable
+references. The memory and product configuration guides also own topic chapters
+under `docs/memory-system/` and `docs/product-configuration/`. Link each chapter
+from the documentation index and its root guide. Update the owning chapter when
+a change affects a contract described there.
 
 Temporary material rules:
 - Put local scratch plans, implementation checklists, and design spikes under `docs/dev/`.
 - `docs/dev/` is local-only and must stay gitignored.
-- If a temporary document produces a durable decision, fold that decision back into the relevant root doc and then remove or ignore the temporary copy.
+- If a temporary document produces a durable decision, fold that decision back into the owning guide or indexed chapter and then remove or ignore the temporary copy.
 
 If implementation must deviate from the active documentation, explain in commit body:
 1. Why deviation is necessary
@@ -269,7 +272,7 @@ Rules:
 
 ### Documentation Update Rules
 
-- When code changes alter product behavior, architecture ownership, runtime boundaries, or operator workflows, update the relevant root `docs/*.md` file in the same task when practical.
+- When code changes alter product behavior, architecture ownership, runtime boundaries, or operator workflows, update the owning guide or indexed topic chapter in the same task when practical.
 - Prefer updating an existing root doc over creating a new root-level document.
 - New root-level docs require a durable cross-team purpose, not a one-off implementation need.
 - If a root doc becomes obsolete, merge any still-valid guidance into surviving docs before deleting or archiving it.
