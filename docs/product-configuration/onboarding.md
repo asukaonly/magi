@@ -146,3 +146,5 @@ details. Each connection has a paginated Recent syncs table with time, outcome,
 attempt count, and error. This reads the existing scheduler job ledger, so a
 successful retry clears the current error without erasing earlier failures.
 A failed attempt must not appear as the latest successful sync time.
+
+The [provider selection hook](../../frontend/src/components/onboarding/useOnboardingProviderSelection.ts) resolves the catalog and builds the scenario assignments for the selected plan. Onboarding and Settings use the same [plan endpoint rules](../../frontend/src/components/config-forms/llm-provider-plans.ts) to choose the default address and recognize a saved region.

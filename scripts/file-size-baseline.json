@@ -69,7 +69,6 @@
   "frontend/src/components/config-forms/LLMForm.tsx": 842,
   "frontend/src/components/layout/Sidebar.tsx": 1018,
   "frontend/src/components/memory/correction/MemoryCorrectionDialog.tsx": 987,
-  "frontend/src/components/onboarding/LLMSetupStep.tsx": 1222,
   "frontend/src/components/onboarding/OnboardingFlow.tsx": 1125,
   "frontend/src/components/settings/MCPServersSection.tsx": 1202,
   "frontend/src/components/settings/MemorySettingsSections.tsx": 907,
