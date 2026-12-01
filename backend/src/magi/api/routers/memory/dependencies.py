@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
@@ -22,6 +22,9 @@ from magi.memory.provider import (
 
 from .helpers import memory_t
 
+if TYPE_CHECKING:
+    from magi.memory.unified_store import UnifiedMemoryStore
+
 
 logger = get_logger("magi.api.routers.memory")
 
@@ -30,7 +33,7 @@ def get_chat_read_service():
     return require_chat_read_service()
 
 
-def _resolve_unified_memory():
+def _resolve_unified_memory() -> UnifiedMemoryStore | None:
     try:
         return get_unified_memory()
     except RuntimeError:

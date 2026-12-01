@@ -16,6 +16,17 @@ STRICT_ASYNC_FILES=(
   magi/awareness/ingestion_gateway.py
   magi/memory/source_ingestion.py
   magi/core/sqlite.py
+  magi/api/routers/local_embedding.py
+  magi/api/routers/local_reranker.py
+)
+
+STRICT_STORAGE_FILES=(
+  magi/memory/l2/store.py
+  magi/memory/l2/read_ports.py
+  magi/memory/l2/storage/database.py
+  magi/memory/l2/graph/writes.py
+  magi/memory/l2/assertions/write.py
+  "$ROOT_DIR/chat-storage/src/magi_chat_storage/relational_read/session_summaries.py"
 )
 
 PLUGIN_INSTALL_FILES=(
@@ -28,10 +39,11 @@ PLUGIN_INSTALL_FILES=(
   "${STRICT_ASYNC_FILES[@]}" "${PLUGIN_INSTALL_FILES[@]}" magi/plugins/process_proxies.py \
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
 
-# Check the declared async boundaries against the actual types of their dependencies.
+# Check async boundaries and storage wiring against their real dependencies.
 "$PYTHON_BIN" -m mypy --config-file ../pyproject.toml --strict \
-  --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/strict_async" \
-  --explicit-package-bases --follow-imports=silent "${STRICT_ASYNC_FILES[@]}"
+  --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/strict_boundaries" \
+  --explicit-package-bases --follow-imports=silent \
+  "${STRICT_ASYNC_FILES[@]}" "${STRICT_STORAGE_FILES[@]}"
 
 TYPE_GATE_DIRS=(
   magi/agent/execution/function_calling
@@ -127,6 +139,7 @@ TYPE_GATE_FILES=(
   magi/memory/l2/pipeline/lifecycle.py
   magi/memory/l2/pipeline/persistence.py
   magi/memory/l2/pipeline/projection.py
+  magi/memory/l2/pipeline/projection_batches.py
   magi/memory/l2/pipeline/queueing.py
   magi/memory/l2/pipeline/utils.py
   magi/memory/l2/pipeline/workers.py
