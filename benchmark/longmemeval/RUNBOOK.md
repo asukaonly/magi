@@ -272,3 +272,26 @@ python benchmark/longmemeval/query_dataset.py \
 - `benchmark/longmemeval/runner.py` is the separate local lightweight harness
   intended mainly for L1-focused testing.
 - If results come back as many `"unknown"` predictions, inspect backend logs and `predictions_with_trace.jsonl` first. That usually means retrieval is missing evidence, not that the benchmark scripts failed.
+
+## Blindly grade two completed runs
+
+Use the same frozen dataset, requested top five, retrieval mode, answering model
+and system prompt for both arms. Supply the original predictions with trace.
+Preparing the review checks these conditions, shuffles the answers and assigns
+opaque IDs. Keep the mapping separate until grading has finished.
+
+```bash
+python -m benchmark.longmemeval.compare_answers prepare --dataset "$LONGMEM_DATA" \
+  --baseline "$L1_TRACE" --candidate "$FULL_TRACE" --out "$LONGMEM_OUT/blind"
+python -m benchmark.longmemeval.grade_blind --review "$LONGMEM_OUT/blind/review.jsonl" \
+  --dataset "$LONGMEM_DATA" --evaluator "$LONGMEMEVAL_ROOT" --judge gpt-4o \
+  --output "$LONGMEM_OUT/blind/graded.jsonl"
+python -m benchmark.longmemeval.compare_answers score \
+  --review "$LONGMEM_OUT/blind/graded.jsonl" --key "$LONGMEM_OUT/blind/key.json"
+```
+
+The judge needs an authorized OpenAI credential in its environment and the
+upstream evaluator's Python dependencies. Pass `--python` to use a separate
+interpreter. Record the evaluator revision and model snapshot with the results.
+The judge receives the question, reference, task-specific rubric and one answer
+per request. The grading step rejects missing, repeated or unrecognized result IDs.
