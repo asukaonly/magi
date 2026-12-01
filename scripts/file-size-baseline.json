@@ -31,7 +31,6 @@
   "backend/src/magi/memory/l2/entities/catalog/__init__.py": 821,
   "backend/src/magi/memory/l2/episodes/crud.py": 810,
   "backend/src/magi/memory/l2/experiences/application.py": 1012,
-  "backend/src/magi/memory/l2/experiences/store.py": 1813,
   "backend/src/magi/memory/l2/governance/forgetting.py": 1288,
   "backend/src/magi/memory/l2/graph/writes.py": 1443,
   "backend/src/magi/memory/l2/pipeline/entities/resolution.py": 874,

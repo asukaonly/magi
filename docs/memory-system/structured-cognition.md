@@ -114,6 +114,8 @@ display contract; the frontend must not reconstruct it from controlled or litera
 values. Editor submissions preserve the canonical semantic value independently
 of the text shown to the user.
 
+The [experience repository](../../backend/src/magi/memory/l2/experiences/store.py) delegates draft and chapter changes to the [draft repository](../../backend/src/magi/memory/l2/experiences/experience_drafts.py) and seed evidence to the [seed repository](../../backend/src/magi/memory/l2/experiences/experience_seeds.py). All three share the same source-visibility checks.
+
 **Episodic Memory** stores bounded historical activity, episode, and experience structure:
 
 - Three tables: `episodes`, `episode_events`, `episodes_fts` (FTS5)
