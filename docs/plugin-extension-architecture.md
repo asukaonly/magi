@@ -126,6 +126,9 @@ a crash.
 Synchronous scoped credential callbacks cannot be interrupted midway; their
 dispatch completion is also included in draining, so connection cleanup cannot
 finish while such a callback is still mutating its credential store.
+The operation handler waits on the invocation cancellation signal. During
+shutdown the worker sets an idle event when its last admitted request leaves
+the pending map. The host waits for that event within the drain deadline.
 Repeated cancellation and nested tool timeouts defer their outcome until this
 bounded cleanup settles. The operation deadline retains its handler task through
 cleanup, including when an outer tool deadline expires during that cleanup.

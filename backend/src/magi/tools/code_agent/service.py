@@ -424,15 +424,7 @@ class CodeAgentService:
         cancel_token: CancelToken,
     ) -> None:
         try:
-            wait = getattr(cancellation, "wait", None)
-            if callable(wait):
-                await wait()
-            else:
-                is_cancelled = getattr(cancellation, "is_cancelled", None)
-                if not callable(is_cancelled):
-                    return
-                while not await is_cancelled():
-                    await asyncio.sleep(0.05)
+            await cancellation.wait()
         except asyncio.CancelledError:
             raise
         except Exception:

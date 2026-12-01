@@ -182,6 +182,8 @@ class ProcessPluginProxy(Plugin):
         if self.broker.connection != connection:
             raise ValueError("Worker broker connection mismatch")
         self._pending: dict[str, _Invocation] = {}
+        self._idle = threading.Event()
+        self._idle.set()
         self._cancelled: dict[str, _Invocation] = {}
         self._lock = threading.RLock()
         self._closed = False
@@ -442,13 +444,14 @@ class ProcessPluginProxy(Plugin):
                 raise PluginProcessError("Plugin worker is not accepting work")
             if len(self._pending) + len(self._cancelled) >= self.limits.max_inflight:
                 raise PluginProcessError("Plugin worker request capacity exhausted")
+            self._idle.clear()
             self._pending[identifier] = _Invocation(
                 future, identity, loop, time.monotonic() + timeout, bootstrap, progress, tool_context, storage_handler
             )
             try:
                 self._outbox.put_nowait(data)
             except Full:
-                self._pending.pop(identifier, None)
+                self._release_pending(identifier)
                 raise PluginProcessError("Plugin worker transport capacity exhausted") from None
         return identifier, future
 
@@ -474,7 +477,7 @@ class ProcessPluginProxy(Plugin):
             ) from None
         finally:
             with self._lock:
-                self._pending.pop(identifier, None)
+                self._release_pending(identifier)
                 completions = [
                     done for parent, done in self._callback_dispatches.values()
                     if parent == identifier
@@ -528,7 +531,7 @@ class ProcessPluginProxy(Plugin):
             ) from None
         finally:
             with self._lock:
-                self._pending.pop(identifier, None)
+                self._release_pending(identifier)
 
             await self._drain_host_callbacks(self._revoke_host_callbacks(identifier), parent=identifier)
 
@@ -653,9 +656,16 @@ class ProcessPluginProxy(Plugin):
             return {key: self._safe_args(item) for key, item in value.items()}
         return value
 
+    def _release_pending(self, identifier: str) -> _Invocation | None:
+        """Release a request under the worker lock and signal shutdown when drained."""
+        call = self._pending.pop(identifier, None)
+        if not self._pending:
+            self._idle.set()
+        return call
+
     def _cancel(self, identifier: str) -> None:
         with self._lock:
-            call = self._pending.pop(identifier, None)
+            call = self._release_pending(identifier)
             if call is not None:
                 self._cancelled[identifier] = call
         if call is None:
@@ -1147,6 +1157,7 @@ class ProcessPluginProxy(Plugin):
             self._failure = reason
             pending = [*self._pending.values(), *self._cancelled.values()]
             self._pending.clear()
+            self._idle.set()
             self._cancelled.clear()
             self._source_leases.clear()
             failure_handler = self._failure_handler
@@ -1191,8 +1202,7 @@ class ProcessPluginProxy(Plugin):
             return
         await self._drain_host_callbacks(self._revoke_host_callbacks())
         deadline = time.monotonic() + self.limits.drain_timeout
-        while self._pending and time.monotonic() < deadline:
-            await asyncio.sleep(0.01)
+        await asyncio.to_thread(self._idle.wait, self.limits.drain_timeout)
         try:
             await self.request(
                 "invoke",

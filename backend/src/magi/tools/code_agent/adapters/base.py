@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import Future
+from threading import Lock
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,31 +21,29 @@ from ..contracts import (
 class CancelToken:
     """Thread-safe cooperative cancellation observed by adapter event loops."""
 
-    __slots__ = ("_cancelled", "_reason")
+    __slots__ = ("_signal", "_lock")
 
     def __init__(self) -> None:
-        self._cancelled = False
-        self._reason: str | None = None
+        self._signal: Future[str] = Future()
+        self._lock = Lock()
 
     @property
     def cancelled(self) -> bool:
-        return self._cancelled
+        return self._signal.done()
 
     @property
     def reason(self) -> str | None:
-        return self._reason
+        return self._signal.result() if self._signal.done() else None
 
     def cancel(self, reason: str = "cancelled") -> None:
-        if self._cancelled:
-            return
-        self._reason = str(reason or "cancelled")
-        self._cancelled = True
+        with self._lock:
+            if not self._signal.done():
+                self._signal.set_result(str(reason or "cancelled"))
 
     async def wait(self) -> None:
         """Wait without relying on cross-thread asyncio.Event mutation."""
 
-        while not self._cancelled:
-            await asyncio.sleep(0.02)
+        await asyncio.shield(asyncio.wrap_future(self._signal))
 
 
 @dataclass(frozen=True)

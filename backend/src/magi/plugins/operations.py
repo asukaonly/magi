@@ -455,12 +455,8 @@ class PluginOperationRegistry:
         async def invoke_handler() -> OperationResult:
             task = asyncio.create_task(binding.handler(parameters, context))
 
-            async def watch_cancellation() -> None:
-                while not await _cancelled(context):
-                    await asyncio.sleep(0.02)
-
             watcher = (
-                asyncio.create_task(watch_cancellation())
+                asyncio.create_task(context.cancellation.wait())
                 if context.cancellation is not None
                 else None
             )

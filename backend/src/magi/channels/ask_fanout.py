@@ -97,7 +97,8 @@ class AskFanoutSubscriber:
 
     async def drain(self) -> None:
         while await self.run_once():
-            await asyncio.sleep(0)
+            # Each successful call claims and delivers a page through async storage.
+            continue
 
     async def run_once(self) -> bool:
         async with self._boundary:

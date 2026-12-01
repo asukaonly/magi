@@ -678,3 +678,21 @@ async def test_service_bridges_runtime_cancellation_and_broadcasts_cancelled(
     assert result.cancelled is True
     assert "background_task_cancelled" in (result.error or "")
     assert port.state_summaries[-1] == ("cancelled", result.model_dump())
+
+
+@pytest.mark.asyncio
+async def test_cancellation_signal_survives_waiter_release_and_cross_thread_cancel():
+    from magi.tools.code_agent.adapters.base import CancelToken
+
+    token = CancelToken()
+    abandoned = asyncio.create_task(token.wait())
+    active = asyncio.create_task(token.wait())
+    await asyncio.sleep(0)
+    abandoned.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await abandoned
+    assert not token.cancelled
+    await asyncio.to_thread(token.cancel, "shutdown")
+    await asyncio.wait_for(active, timeout=1)
+    token.cancel("second")
+    assert token.reason == "shutdown"
