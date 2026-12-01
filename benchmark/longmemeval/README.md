@@ -198,3 +198,22 @@ for usage writes to finish first. Token totals count measured retrieval and
 answer calls within those request windows. The report shows the number of
 calls with usage and leaves usage unmeasured if no databases were supplied.
 Replay and background derivation costs are outside these query totals.
+
+## Paired cloud usage
+
+Read the relay ledgers from a paired run with
+`.venv/bin/python -m benchmark.longmemeval.cloud_usage /path/to/run/out`.
+The command emits JSON on stdout. Python callers can use
+`benchmark.longmemeval.cloud_usage.summarize_usage(Path("run/out"))`.
+
+Each recorded request, including a failed request or retry, belongs to one arm
+and one stage. Ingest and query totals exclude separately reported probe stages.
+Completed L1 preprocessing may legitimately record zero cloud calls. Reasoning
+tokens are a subset of output tokens. Cache reads and writes are subsets of
+input tokens, and 12-hour writes are a subset of cache writes.
+
+Costs use the checked-in OpenAI catalog and default service tier for each request.
+The output records the catalog hash and lists the ledger location of missing or
+unpriceable usage. Incomplete groups have a null `estimated_usd` and a separate
+`known_estimated_usd` subtotal. This is an estimate of recorded requests at
+list prices. In-progress runs can grow after a report is read.
