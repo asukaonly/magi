@@ -209,7 +209,7 @@ class ChatMessageDeleteCoordinator:
             await wait_for_quiesce.wait()
 
         try:
-            terminal_turn_ids = (
+            terminal_turn_ids: tuple[str, ...] = (
                 (normalized_turn_id,) if normalized_turn_id else ()
             )
             replay_turn_ids: tuple[str, ...] = ()

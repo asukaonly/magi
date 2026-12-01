@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Optional
 
 from ...awareness.contracts import SourceEvent
@@ -45,6 +46,17 @@ class _UserMessageDeliveryIdentity:
     turn_id: str
     delivery_attempt_no: int
     runtime_command_id: int
+
+
+async def _admit_user_message(
+    admit: Callable[..., Awaitable[bool]], identity: _UserMessageDeliveryIdentity,
+) -> bool:
+    return await admit(
+        turn_id=identity.turn_id,
+        delivery_attempt_no=identity.delivery_attempt_no,
+        command_id=identity.runtime_command_id,
+        updated_at_ms=int(time.time() * 1000),
+    )
 
 
 class TaskAgentManager:
@@ -434,8 +446,9 @@ class TaskAgentManager:
                         if delivery_identity is None:
                             result = await agent.add_fact(fact)
                         else:
+                            admit_delivery = self._user_message_delivery_admitter
                             if (
-                                self._user_message_delivery_admitter is None
+                                admit_delivery is None
                                 or self._runtime_command_acknowledger is None
                             ):
                                 raise RuntimeError(
@@ -443,14 +456,7 @@ class TaskAgentManager:
                                 )
                             admission = await agent.add_fact_with_admission(
                                 fact,
-                                admit=lambda: self._user_message_delivery_admitter(
-                                    turn_id=delivery_identity.turn_id,
-                                    delivery_attempt_no=(
-                                        delivery_identity.delivery_attempt_no
-                                    ),
-                                    command_id=delivery_identity.runtime_command_id,
-                                    updated_at_ms=int(time.time() * 1000),
-                                ),
+                                admit=partial(_admit_user_message, admit_delivery, delivery_identity),
                             )
                             if admission.superseded:
                                 self._superseded_user_message_count += 1

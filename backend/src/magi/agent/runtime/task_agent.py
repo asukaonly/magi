@@ -229,7 +229,7 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
                     else:
                         admission_cancelled = False
                         if admit is not None:
-                            admission_task = asyncio.create_task(admit())
+                            admission_task = asyncio.ensure_future(admit())
                             while not admission_task.done():
                                 try:
                                     await asyncio.shield(admission_task)
