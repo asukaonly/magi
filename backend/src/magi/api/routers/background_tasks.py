@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from ... import i18n as core_i18n
-from ...agent.background import BackgroundTaskStatus
+from ...agent.background import BackgroundTask, BackgroundTaskStatus
 from ...agent.background.provider import resolve_background_task_manager
 
 background_tasks_router = APIRouter()
@@ -40,7 +40,7 @@ def _get_manager():
         ) from exc
 
 
-def _serialize_task(task: Any) -> dict[str, Any]:
+def _serialize_task(task: BackgroundTask) -> dict[str, Any]:
     return task.to_dict()
 
 

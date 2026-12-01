@@ -166,7 +166,7 @@ class MiniMaxImageAdapter(ImageGenerationAdapter):
 def _reference_uri(image: bytes) -> str:
     try:
         with Image.open(BytesIO(image)) as reference:
-            mime = Image.MIME.get(reference.format)
+            mime = Image.MIME.get(reference.format or "")
             if mime not in {"image/png", "image/jpeg", "image/webp", "image/heif", "image/heic"}:
                 raise ValueError("Unsupported reference image format.")
     except (UnidentifiedImageError, ValueError, OSError) as exc:

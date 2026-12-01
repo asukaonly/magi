@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 import os
 import secrets
 import sys
@@ -118,6 +119,11 @@ class IpcServer:
         write_lock = asyncio.Lock()
         reads: set[asyncio.Task] = set()
         requests: dict[str, asyncio.Task] = {}
+
+        def forget_request(request_id: str, completed: asyncio.Task) -> None:
+            if requests.get(request_id) is completed:
+                del requests[request_id]
+
         try:
             auth_request_id = await self._read_auth_request(reader)
             if auth_request_id is None:
@@ -166,7 +172,7 @@ class IpcServer:
                     task.add_done_callback(reads.discard)
                 if isinstance(msg, IpcRequest):
                     requests[msg.id] = task
-                    task.add_done_callback(lambda completed, key=msg.id: requests.pop(key, None))
+                    task.add_done_callback(partial(forget_request, msg.id))
         except asyncio.CancelledError:
             pass
         except Exception:
@@ -258,7 +264,7 @@ class IpcServer:
                 await asyncio.wait_for(self._dispatcher.dispatch_notify(msg), timeout=budget)
                 return
             result = await asyncio.wait_for(self._dispatcher.dispatch_request(msg), timeout=budget)
-            response = IpcResponse(id=msg.id, result=result)
+            response: IpcResponse | IpcError = IpcResponse(id=msg.id, result=result)
         except asyncio.CancelledError:
             return
         except asyncio.TimeoutError:

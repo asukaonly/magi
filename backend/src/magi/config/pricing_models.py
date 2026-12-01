@@ -66,7 +66,7 @@ class LLMPricingRule(BaseModel):
     thinking: bool | None = None
     cache_mode: Literal["implicit", "explicit"] | None = None
     inference_geo: str | None = None
-    rates: LLMRateOverrides = Field(default_factory=dict)
+    rates: LLMRateOverrides = Field(default_factory=LLMRateOverrides)
     multiplier: float = Field(default=1, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")

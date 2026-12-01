@@ -22,7 +22,7 @@ from ..errors import (
 # exception subclasses. ``UNKNOWN`` (and anything else not listed) falls
 # back to the bare ``ImageGenProviderError`` so the caller still gets a
 # typed exception even when classification can't pin a bucket.
-_KIND_TO_IMAGE_GEN_ERROR = {
+_KIND_TO_IMAGE_GEN_ERROR: dict[LLMErrorKind, type[ImageGenProviderError]] = {
     LLMErrorKind.CONTENT_FILTER: ImageGenContentFilteredError,
     LLMErrorKind.AUTH: ImageGenAuthError,
     LLMErrorKind.RATE_LIMIT: ImageGenRateLimitError,
