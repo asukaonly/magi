@@ -4,6 +4,9 @@
 
 ## Canonical Source Deletion
 
+The chat forgetting coordinator owns the order of source withdrawal and session cleanup.
+Its chat, outbox, memory and runtime transaction contracts and the clear result are defined in [forgetting ports](../../backend/src/magi/chat/forgetting_ports.py).
+
 Manual-entry edits carry the original authored-content `revision`. The single
 center writer checks it inside the entry mutation lock, which also owns the
 cross-store projection workflow. Weather and projection progress do not change
