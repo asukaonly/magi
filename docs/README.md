@@ -99,7 +99,7 @@ and rationale, but new temporary plans should still start in local-only
   Read [Persona Runtime Architecture](./persona-runtime-architecture.md), then [Product Configuration Guide](./product-configuration-guide.md) for user-facing configuration behavior.
 
 - Memory maintainers
-  Use the [memory change and test index](./memory-system-design.md#find-the-owner-of-a-change) for source deletion, readable export, vault restore, retrieval, and retention. See [Task-Agent Runtime Architecture](./task-agent-runtime-architecture.md) for runtime wiring.
+  Trace a new note or conversation through [memory ingestion](./memory-system-design.md#how-data-enters-the-memory-system). For a withdrawal, follow [source deletion](./memory-system-design.md#canonical-source-deletion). For an interrupted restore, start with [vault recovery](./memory-data-portability.md#recover-and-rebuild). The [memory change and test index](./memory-system-design.md#find-the-owner-of-a-change) lists the implementing modules and focused tests.
 
 - Schema and storage maintainers
   Read [Persistence & Migrations](./persistence-and-migrations.md) before touching any SQLite DDL or migration file.

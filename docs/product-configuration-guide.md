@@ -16,8 +16,9 @@ It is intended for:
 | --- | --- |
 | Set up Magi for the first time | [Onboarding](#onboarding-flow) and [language](#language-and-localization) |
 | Change model, persona or chat behavior | [LLM configuration](#llm-configuration), [personality](#ai-personality) and [conversation settings](#conversation-settings) |
-| Inspect a memory, correct it or forget its source | [Memory system](#memory-system) |
-| Download readable records or restore a backup | [Memory data management](#memory-data-management) |
+| Install a local embedding or reranking model | [Model downloads](#model-downloads) |
+| Inspect a memory, correct it or forget its source | [Memory settings](#memory-system) and [what happens to the underlying evidence](./memory-system-design.md#canonical-source-deletion) |
+| Download readable records or restore a backup | [Memory data management](#memory-data-management), [exported records](./memory-data-portability.md#readable-export-visibility) and [restore recovery](./memory-data-portability.md#recover-and-rebuild) |
 | Enable a tool, install a plugin or connect a data source | [Tools and plugins](#tool-and-plugin-management) and [timeline sources](#timeline-source-management) |
 | Locate a setting or change device behavior | [Settings page](#settings-page) and [preferences](#preferences) |
 
