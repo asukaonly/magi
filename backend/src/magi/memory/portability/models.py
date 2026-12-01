@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import re
-from typing import Any, Literal
+from typing import Any, Final, Literal
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-BACKUP_FORMAT = "magi-memory-backup"
+BACKUP_FORMAT: Final = "magi-memory-backup"
 BACKUP_FORMAT_VERSION = 2
 EXPORT_FORMAT = "magi-memory-export"
 EXPORT_FORMAT_VERSION = 1
@@ -18,6 +18,7 @@ MAX_BACKUP_MANIFEST_BYTES = 16 * 1024 * 1024
 # ZIP64-enabled vault container bounds (further bounded by available free disk space).
 MAX_BACKUP_MEMBER_BYTES = 16 * 1024 * 1024 * 1024
 MAX_BACKUP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024 * 1024
+MAX_BACKUP_CONTAINER_BYTES = MAX_BACKUP_UNCOMPRESSED_BYTES
 BACKUP_LIMITATIONS = (
     "device_credentials_and_caches_not_included",
     "source_evidence_may_be_unavailable",
@@ -36,8 +37,11 @@ BackupPurpose = Literal[
     "personal_tasks",
     "user_avatar",
 ]
+VaultDatabaseTarget = Literal[
+    "l1", "memory_shared", "chat", "persona_registry", "growth_memory", "emotional", "personal_tasks"
+]
 # (purpose, archive_path, alembic_target, count_key, primary_table)
-VAULT_OPTIONAL_DATABASES: tuple[tuple[str, str, str, str, str], ...] = (
+VAULT_OPTIONAL_DATABASES: tuple[tuple[str, str, VaultDatabaseTarget, str, str], ...] = (
     ("chat", "databases/chat.db", "chat", "chat_messages", "chat_messages"),
     (
         "persona_registry",
@@ -68,7 +72,7 @@ VAULT_OPTIONAL_DATABASES: tuple[tuple[str, str, str, str, str], ...] = (
         "personal_items",
     ),
 )
-VAULT_OPTIONAL_DATABASE_BY_PURPOSE: dict[str, tuple[str, str, str, str]] = {
+VAULT_OPTIONAL_DATABASE_BY_PURPOSE: dict[str, tuple[str, VaultDatabaseTarget, str, str]] = {
     purpose: (archive_path, alembic_target, count_key, primary_table)
     for purpose, archive_path, alembic_target, count_key, primary_table in VAULT_OPTIONAL_DATABASES
 }
@@ -161,18 +165,7 @@ class BackupManifest(BaseModel):
             "user_avatars",
         ]
     ]
-    schema_revisions: dict[
-        Literal[
-            "l1",
-            "memory_shared",
-            "chat",
-            "persona_registry",
-            "growth_memory",
-            "emotional",
-            "personal_tasks",
-        ],
-        str,
-    ]
+    schema_revisions: dict[VaultDatabaseTarget, str]
     archive_schema_version: int = 1
     limitations: list[
         Literal[
@@ -410,6 +403,7 @@ __all__ = [
     "BackupPurpose",
     "EXPORT_FORMAT",
     "EXPORT_FORMAT_VERSION",
+    "MAX_BACKUP_CONTAINER_BYTES",
     "MAX_BACKUP_FILE_COUNT",
     "MAX_BACKUP_MANIFEST_BYTES",
     "MAX_BACKUP_MEMBER_BYTES",
@@ -417,6 +411,7 @@ __all__ = [
     "VAULT_OPTIONAL_DATABASES",
     "VAULT_OPTIONAL_DATABASE_BY_PURPOSE",
     "VAULT_SCOPE_ITEMS",
+    "VaultDatabaseTarget",
     "BackupFileRecord",
     "BackupInspection",
     "BackupManifest",

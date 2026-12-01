@@ -17,6 +17,61 @@ COPY_CHUNK_BYTES = 1024 * 1024
 SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
+def ensure_private_directory(path: Path) -> None:
+    """Ensure the candidate staging directory exists with owner-only permissions."""
+    requested = Path(path)
+    missing: list[Path] = []
+    cursor = requested
+    while True:
+        try:
+            ancestor_details = cursor.lstat()
+            break
+        except FileNotFoundError:
+            missing.append(cursor)
+            if cursor.parent == cursor:
+                raise MemoryPortabilityError(
+                    "candidate_invalid",
+                    "A private restore staging directory is invalid.",
+                    status_code=500,
+                )
+            cursor = cursor.parent
+        except OSError as exc:
+            raise MemoryPortabilityError(
+                "candidate_invalid",
+                "A private restore staging directory is invalid.",
+                status_code=500,
+            ) from exc
+    if stat.S_ISLNK(ancestor_details.st_mode) or not stat.S_ISDIR(ancestor_details.st_mode):
+        raise MemoryPortabilityError(
+            "candidate_invalid",
+            "A private restore staging directory is invalid.",
+            status_code=500,
+        )
+    for directory in reversed(missing):
+        try:
+            directory.mkdir(mode=0o700, exist_ok=False)
+        except FileExistsError:
+            pass
+        details = directory.lstat()
+        if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+            raise MemoryPortabilityError(
+                "candidate_invalid",
+                "A private restore staging directory is invalid.",
+                status_code=500,
+            )
+        if os.name != "nt":
+            directory.chmod(0o700)
+    details = requested.lstat()
+    if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
+        raise MemoryPortabilityError(
+            "candidate_invalid",
+            "A private restore staging directory is invalid.",
+            status_code=500,
+        )
+    if os.name != "nt":
+        requested.chmod(0o700)
+
+
 def create_private_directory(path: Path) -> Path:
     """Create one owner-only real directory and return its absolute path."""
 
@@ -429,6 +484,7 @@ __all__ = [
     "copy_private_tree",
     "create_private_directory",
     "ensure_free_space",
+    "ensure_private_directory",
     "fingerprint_file",
     "fsync_directory",
     "fsync_file",

@@ -19,7 +19,6 @@ from magi.db.runner import (
 )
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
-from magi.memory.portability import preflight as preflight_module
 from magi.memory.portability.backup import build_memory_backup
 from magi.memory.portability.errors import MemoryPortabilityError
 from magi.memory.portability.models import SnapshotBundle, SnapshotFile
@@ -33,6 +32,7 @@ from magi.memory.portability.storage import (
     database_revision,
     discard_snapshot,
 )
+from magi.memory.portability.vault_payload import RESTORE_MIGRATION_MARGIN_BYTES
 from magi.utils.runtime import RuntimePaths
 
 from ._helpers import FakeUnifiedMemory, migrate_memory_databases, seed_memory
@@ -412,7 +412,7 @@ async def test_preflight_reserves_space_for_database_migration_and_vacuum(
         + largest_database
         + max(
             total_bytes // 5,
-            preflight_module.RESTORE_MIGRATION_MARGIN_BYTES,
+            RESTORE_MIGRATION_MARGIN_BYTES,
         )
     )
     real_disk_usage = shutil.disk_usage
@@ -852,7 +852,7 @@ async def test_preflight_exposes_stable_error_when_known_upgrade_fails(
         real_upgrade(name, path, revision=revision)
 
     monkeypatch.setattr(
-        "magi.memory.portability.preflight.run_upgrade_database",
+        "magi.memory.portability.staged_databases.run_upgrade_database",
         fail_candidate_upgrade,
     )
     with pytest.raises(MemoryPortabilityError) as error:

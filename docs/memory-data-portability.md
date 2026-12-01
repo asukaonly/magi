@@ -8,7 +8,8 @@ Settings offers a restorable vault and a readable export. Restoring a vault repl
 | --- | --- | --- |
 | Add data to a restorable backup | [Vault manifest](../backend/src/magi/memory/portability/models.py) and [snapshot selection](../backend/src/magi/memory/portability/storage.py) | [Encrypted vault round trip in a fresh home](../backend/tests/memory/portability/test_vault_v2_roundtrip.py) |
 | Change which records or assets a readable export includes | [JSONL writer and public fields](../backend/src/magi/memory/portability/export.py) | [Export contract and removal of retracted content](../backend/tests/memory/portability/test_export_contract.py) |
-| Accept a new database layout at inspection | [Backup preflight](../backend/src/magi/memory/portability/preflight.py) and [SQLite schema comparison](../backend/src/magi/memory/portability/sqlite_schema.py) | [Preflight](../backend/tests/memory/portability/test_preflight.py) and [vector schema](../backend/tests/memory/portability/test_vector_schema.py) |
+| Change which ZIP containers and members can be extracted | [ZIP directory and member validation](../backend/src/magi/memory/portability/zip_container.py) and [manifest-bound extraction](../backend/src/magi/memory/portability/vault_payload.py) | [ZIP64, member bounds, and manifest checks](../backend/tests/memory/portability/test_preflight.py) |
+| Accept a new database layout at inspection | [Staged database validation](../backend/src/magi/memory/portability/staged_databases.py) and [SQLite schema comparison](../backend/src/magi/memory/portability/sqlite_schema.py) | [Preflight](../backend/tests/memory/portability/test_preflight.py) and [vector schema](../backend/tests/memory/portability/test_vector_schema.py) |
 | Change replacement or recovery after a restart | [Restore](../backend/src/magi/memory/portability/restore.py) and [recovery journal](../backend/src/magi/memory/portability/recovery.py) | [Interrupted restore](../backend/tests/memory/portability/test_restore_recovery.py) |
 | Change what Settings displays or confirms | [Data Management](../frontend/src/components/settings/memory-data/MemoryDataManagementSection.tsx) and [operation state](../frontend/src/hooks/useMemoryPortabilityOperation.ts) | [Settings actions and progress](../frontend/src/__tests__/memoryDataManagementSection.test.tsx) |
 
@@ -78,8 +79,10 @@ lineage supports later batch deletion.
 
 ### Inspect the package
 
-Inspection verifies manifest integrity, SQLite consistency, and Alembic
-revision and schema in private staging. It switches the extracted databases
+Inspection first validates the ZIP directory and local headers, then bounds each
+member and streams the declared files into private staging while checking their
+sizes and hashes against the manifest. Once extraction succeeds, inspection checks
+SQLite consistency, Alembic revisions, table layouts, and record counts. It switches the extracted databases
 to rollback journaling before fingerprinting, so each staged database can
 be verified as a single file even when the original ran in WAL mode.
 
