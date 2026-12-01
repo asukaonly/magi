@@ -54,8 +54,9 @@ class PlaywrightFetchProvider(Provider):
         )
 
         async with async_playwright() as playwright:
-            proxy = {"server": proxy_url} if proxy_url else None
-            browser = await playwright.chromium.launch(headless=True, proxy=proxy)
+            browser = await playwright.chromium.launch(
+                headless=True, proxy={"server": proxy_url} if proxy_url else None,
+            )
             try:
                 if not proxy_url:
                     context = await browser.new_context(user_agent=user_agent, offline=True, service_workers="block")

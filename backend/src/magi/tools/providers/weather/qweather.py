@@ -368,7 +368,10 @@ class QWeatherProvider(Provider):
         if not locations:
             raise Exception(f"Location not found: {location}")
 
-        return locations[0].get("id", location)
+        identifier = locations[0].get("id", location)
+        if not isinstance(identifier, str):
+            raise ValueError("QWeather returned an invalid location ID")
+        return identifier
 
     async def _query_weather(
         self,

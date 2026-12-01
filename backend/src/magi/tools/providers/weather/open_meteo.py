@@ -222,7 +222,10 @@ class OpenMeteoProvider(Provider):
             if response.status != 200:
                 body = await response.text()
                 raise Exception(f"Open-Meteo forecast error: {response.status} - {body[:300]}")
-            return await response.json()
+            forecast = await response.json()
+            if not isinstance(forecast, dict):
+                raise ValueError("Open-Meteo returned an invalid forecast")
+            return forecast
 
     def _normalize_current(self, payload: Dict[str, Any], lang: str) -> Dict[str, Any]:
         current = payload.get("current") or {}

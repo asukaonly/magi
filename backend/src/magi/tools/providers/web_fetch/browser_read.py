@@ -133,7 +133,7 @@ async def read_direct_page(
         return result
     finally:
         cdp.remove_listener("Fetch.requestPaused", schedule)
-        tasks = list(pending)
+        tasks: list[asyncio.Task[None] | asyncio.Task[dict[str, Any]]] = list(pending)
         if navigation is not None:
             tasks.append(navigation)
         for task in tasks:

@@ -8,7 +8,7 @@ from typing import Any, Optional
 class ToolExecutionStats:
     """Tool execution statistics."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.total_calls: int = 0
         self.successful_calls: int = 0
         self.failed_calls: int = 0
