@@ -2,6 +2,8 @@
 
 This directory contains the Magi-specific adapter and runner code for LongMemEval.
 
+The frozen cloud comparison scored L1 at 9/12 and L1+L2+L3 at 10/12. The one changed answer used L1 evidence in both arms. The report includes per-case traces, cloud-policy checks, source and vector audits, and a metered usage ledger. [Twelve paired cloud questions](results/paired-s12-cloud/README.md)
+
 The December 2026 pilot measured final answers on 12 frozen LongMemEval-S questions with L1 and repeated the first question with L2 and L3 enabled. It records answer accuracy, original evidence ranks, prompt truncation, latency and model usage. [Paired question and 12-question baseline](results/paired-s12-pilot/README.md)
 
 In a 12-question blind retrieval sample, the first five original records contained at least one annotated answer turn for eight questions and every annotated turn for six. A repeat over the same questions differed on one preference. The run used retained conversations with local inference. [Per-category results, configuration and reproduction](results/blind-l1-s/README.md)

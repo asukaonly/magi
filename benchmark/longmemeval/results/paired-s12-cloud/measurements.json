@@ -1,0 +1,1814 @@
+{
+  "source_sha256": "ae3f1af042b9ddffc9b32191c07680443df10adc6ab22861f91ac854c49d9a4f",
+  "source_revision": "5fecc25d7b82afa917aae5070609cf8be59f5b58",
+  "judge": "gpt-4o-2024-08-06",
+  "judge_revision": "982fbd7045c9977e9119b5424cab0d7790d19413",
+  "summary": {
+    "baseline": {
+      "questions": 12,
+      "correct_answers": 9,
+      "query_attempts": 12,
+      "answers_receiving_l3": 0,
+      "median_seconds": 21.327991770463996,
+      "p95_seconds": 49.38583579193801,
+      "answer_session_at_1": 7,
+      "answer_session_at_5": 9,
+      "any_annotated_turn_at_5": 8,
+      "all_annotated_turns_at_5": 6,
+      "usage": null,
+      "by_type": {
+        "knowledge-update": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 31.07127977052005,
+          "p95_seconds": 48.05358270800207,
+          "answer_session_at_1": 2,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 2,
+          "usage": null
+        },
+        "multi-session": {
+          "questions": 2,
+          "correct_answers": 1,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 23.59395393799059,
+          "p95_seconds": 30.071649083984084,
+          "answer_session_at_1": 1,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 0,
+          "usage": null
+        },
+        "single-session-assistant": {
+          "questions": 2,
+          "correct_answers": 1,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 33.70274687546771,
+          "p95_seconds": 49.38583579193801,
+          "answer_session_at_1": 0,
+          "answer_session_at_5": 1,
+          "any_annotated_turn_at_5": 0,
+          "all_annotated_turns_at_5": 0,
+          "usage": null
+        },
+        "single-session-preference": {
+          "questions": 2,
+          "correct_answers": 1,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 29.460508957970887,
+          "p95_seconds": 34.307732290937565,
+          "answer_session_at_1": 0,
+          "answer_session_at_5": 0,
+          "any_annotated_turn_at_5": 0,
+          "all_annotated_turns_at_5": 0,
+          "usage": null
+        },
+        "single-session-user": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 19.16482060350245,
+          "p95_seconds": 19.73066841601394,
+          "answer_session_at_1": 2,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 2,
+          "usage": null
+        },
+        "temporal-reasoning": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 20.808656645473093,
+          "p95_seconds": 22.92531512491405,
+          "answer_session_at_1": 2,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 2,
+          "usage": null
+        }
+      }
+    },
+    "candidate": {
+      "questions": 12,
+      "correct_answers": 10,
+      "query_attempts": 12,
+      "answers_receiving_l3": 0,
+      "median_seconds": 20.639508791966364,
+      "p95_seconds": 38.04918141697999,
+      "answer_session_at_1": 7,
+      "answer_session_at_5": 10,
+      "any_annotated_turn_at_5": 8,
+      "all_annotated_turns_at_5": 6,
+      "usage": null,
+      "by_type": {
+        "knowledge-update": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 15.131558416003827,
+          "p95_seconds": 19.703890291042626,
+          "answer_session_at_1": 2,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 2,
+          "usage": null
+        },
+        "multi-session": {
+          "questions": 2,
+          "correct_answers": 1,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 19.876504687475972,
+          "p95_seconds": 21.14038024994079,
+          "answer_session_at_1": 1,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 1,
+          "usage": null
+        },
+        "single-session-assistant": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 28.306122187525034,
+          "p95_seconds": 32.34152474999428,
+          "answer_session_at_1": 0,
+          "answer_session_at_5": 1,
+          "any_annotated_turn_at_5": 0,
+          "all_annotated_turns_at_5": 0,
+          "usage": null
+        },
+        "single-session-preference": {
+          "questions": 2,
+          "correct_answers": 1,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 17.826783563010395,
+          "p95_seconds": 20.138637333991937,
+          "answer_session_at_1": 0,
+          "answer_session_at_5": 1,
+          "any_annotated_turn_at_5": 0,
+          "all_annotated_turns_at_5": 0,
+          "usage": null
+        },
+        "single-session-user": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 22.998253708472475,
+          "p95_seconds": 23.638784041977488,
+          "answer_session_at_1": 2,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 2,
+          "usage": null
+        },
+        "temporal-reasoning": {
+          "questions": 2,
+          "correct_answers": 2,
+          "query_attempts": 2,
+          "answers_receiving_l3": 0,
+          "median_seconds": 27.718756687478162,
+          "p95_seconds": 38.04918141697999,
+          "answer_session_at_1": 2,
+          "answer_session_at_5": 2,
+          "any_annotated_turn_at_5": 2,
+          "all_annotated_turns_at_5": 1,
+          "usage": null
+        }
+      }
+    }
+  },
+  "judge_usage": {
+    "calls": 24,
+    "successful_responses": 24,
+    "input_tokens": 4301,
+    "output_tokens": 43,
+    "missing_usage_calls": 0
+  },
+  "usage": {
+    "price_basis": {
+      "provider": "openai",
+      "endpoint_host": "api.openai.com",
+      "service_tier": "default",
+      "catalog": "backend/configs/llm_providers.yaml",
+      "catalog_sha256": "d2c7b62c2fa2f9e7258d0ec10bb5822e50e27fd314a3e50047e0640ed84b3bba",
+      "kind": "per_request_list_price_estimate"
+    },
+    "arms": {
+      "l1": {
+        "total": {
+          "calls": 31,
+          "failed_calls": 2,
+          "missing_usage_calls": 2,
+          "unpriced_calls": 2,
+          "input_tokens": 155328,
+          "output_tokens": 3778,
+          "reasoning_tokens": 867,
+          "cache_read_tokens": 46143,
+          "cache_write_tokens": 107141,
+          "cache_write_1h_tokens": 0,
+          "cache_write_12h_tokens": 0,
+          "total_tokens": 159106,
+          "estimated_usd": null,
+          "known_estimated_usd": 0.015947455
+        },
+        "stages": {
+          "ingest": {
+            "calls": 0,
+            "failed_calls": 0,
+            "missing_usage_calls": 0,
+            "unpriced_calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "cache_write_1h_tokens": 0,
+            "cache_write_12h_tokens": 0,
+            "total_tokens": 0,
+            "estimated_usd": 0,
+            "known_estimated_usd": 0,
+            "completed_cases": [
+              "06878be2",
+              "07741c45",
+              "1d4da289",
+              "54026fce",
+              "58bf7951",
+              "720133ac",
+              "b6019101",
+              "c4f10528",
+              "c8c3f81d",
+              "gpt4_4edbafa2",
+              "gpt4_7fce9456",
+              "gpt4_d31cdae3"
+            ],
+            "zero_call_completed_cases": [
+              "06878be2",
+              "07741c45",
+              "1d4da289",
+              "54026fce",
+              "58bf7951",
+              "720133ac",
+              "b6019101",
+              "c4f10528",
+              "c8c3f81d",
+              "gpt4_4edbafa2",
+              "gpt4_7fce9456",
+              "gpt4_d31cdae3"
+            ]
+          },
+          "query": {
+            "calls": 31,
+            "failed_calls": 2,
+            "missing_usage_calls": 2,
+            "unpriced_calls": 2,
+            "input_tokens": 155328,
+            "output_tokens": 3778,
+            "reasoning_tokens": 867,
+            "cache_read_tokens": 46143,
+            "cache_write_tokens": 107141,
+            "cache_write_1h_tokens": 0,
+            "cache_write_12h_tokens": 0,
+            "total_tokens": 159106,
+            "estimated_usd": null,
+            "known_estimated_usd": 0.015947455,
+            "completed_cases": [
+              "06878be2",
+              "07741c45",
+              "1d4da289",
+              "54026fce",
+              "58bf7951",
+              "720133ac",
+              "b6019101",
+              "c4f10528",
+              "c8c3f81d",
+              "gpt4_4edbafa2",
+              "gpt4_7fce9456",
+              "gpt4_d31cdae3"
+            ],
+            "zero_call_completed_cases": []
+          }
+        }
+      },
+      "full": {
+        "total": {
+          "calls": 1377,
+          "failed_calls": 0,
+          "missing_usage_calls": 0,
+          "unpriced_calls": 0,
+          "input_tokens": 15160605,
+          "output_tokens": 737352,
+          "reasoning_tokens": 68404,
+          "cache_read_tokens": 250761,
+          "cache_write_tokens": 14900291,
+          "cache_write_1h_tokens": 0,
+          "cache_write_12h_tokens": 0,
+          "total_tokens": 15897957,
+          "estimated_usd": 2.234675285,
+          "known_estimated_usd": 2.234675285
+        },
+        "stages": {
+          "ingest": {
+            "calls": 1344,
+            "failed_calls": 0,
+            "missing_usage_calls": 0,
+            "unpriced_calls": 0,
+            "input_tokens": 14999085,
+            "output_tokens": 733211,
+            "reasoning_tokens": 67808,
+            "cache_read_tokens": 171567,
+            "cache_write_tokens": 14819761,
+            "cache_write_1h_tokens": 0,
+            "cache_write_12h_tokens": 0,
+            "total_tokens": 15732296,
+            "estimated_usd": 2.221566995,
+            "known_estimated_usd": 2.221566995,
+            "completed_cases": [
+              "06878be2",
+              "07741c45",
+              "1d4da289",
+              "54026fce",
+              "58bf7951",
+              "720133ac",
+              "b6019101",
+              "c4f10528",
+              "c8c3f81d",
+              "gpt4_4edbafa2",
+              "gpt4_7fce9456",
+              "gpt4_d31cdae3"
+            ],
+            "zero_call_completed_cases": []
+          },
+          "query": {
+            "calls": 33,
+            "failed_calls": 0,
+            "missing_usage_calls": 0,
+            "unpriced_calls": 0,
+            "input_tokens": 161520,
+            "output_tokens": 4141,
+            "reasoning_tokens": 596,
+            "cache_read_tokens": 79194,
+            "cache_write_tokens": 80530,
+            "cache_write_1h_tokens": 0,
+            "cache_write_12h_tokens": 0,
+            "total_tokens": 165661,
+            "estimated_usd": 0.01310829,
+            "known_estimated_usd": 0.01310829,
+            "completed_cases": [
+              "06878be2",
+              "07741c45",
+              "1d4da289",
+              "54026fce",
+              "58bf7951",
+              "720133ac",
+              "b6019101",
+              "c4f10528",
+              "c8c3f81d",
+              "gpt4_4edbafa2",
+              "gpt4_7fce9456",
+              "gpt4_d31cdae3"
+            ],
+            "zero_call_completed_cases": []
+          }
+        }
+      }
+    },
+    "total": {
+      "calls": 1408,
+      "failed_calls": 2,
+      "missing_usage_calls": 2,
+      "unpriced_calls": 2,
+      "input_tokens": 15315933,
+      "output_tokens": 741130,
+      "reasoning_tokens": 69271,
+      "cache_read_tokens": 296904,
+      "cache_write_tokens": 15007432,
+      "cache_write_1h_tokens": 0,
+      "cache_write_12h_tokens": 0,
+      "total_tokens": 16057063,
+      "estimated_usd": null,
+      "known_estimated_usd": 2.25062274
+    },
+    "excluded_stages": {
+      "probe": {
+        "calls": 5,
+        "failed_calls": 0,
+        "missing_usage_calls": 0,
+        "unpriced_calls": 0,
+        "input_tokens": 20134,
+        "output_tokens": 667,
+        "reasoning_tokens": 107,
+        "cache_read_tokens": 12555,
+        "cache_write_tokens": 7564,
+        "cache_write_1h_tokens": 0,
+        "cache_write_12h_tokens": 0,
+        "total_tokens": 20801,
+        "estimated_usd": 0.00140605,
+        "known_estimated_usd": 0.00140605
+      },
+      "relay_probe": {
+        "calls": 4,
+        "failed_calls": 0,
+        "missing_usage_calls": 0,
+        "unpriced_calls": 0,
+        "input_tokens": 20764,
+        "output_tokens": 523,
+        "reasoning_tokens": 146,
+        "cache_read_tokens": 10376,
+        "cache_write_tokens": 10376,
+        "cache_write_1h_tokens": 0,
+        "cache_write_12h_tokens": 0,
+        "total_tokens": 21287,
+        "estimated_usd": 0.00166346,
+        "known_estimated_usd": 0.00166346
+      },
+      "relay_query": {
+        "calls": 29,
+        "failed_calls": 0,
+        "missing_usage_calls": 0,
+        "unpriced_calls": 0,
+        "input_tokens": 191109,
+        "output_tokens": 4521,
+        "reasoning_tokens": 1095,
+        "cache_read_tokens": 42411,
+        "cache_write_tokens": 147972,
+        "cache_write_1h_tokens": 0,
+        "cache_write_12h_tokens": 0,
+        "total_tokens": 195630,
+        "estimated_usd": 0.02125371,
+        "known_estimated_usd": 0.02125371
+      }
+    },
+    "row_issues": [
+      {
+        "file": "l1/1d4da289/usage.jsonl",
+        "line": 4,
+        "stage": "query",
+        "status": 400,
+        "model": "gpt-6-luna",
+        "reason": "Missing provider usage"
+      },
+      {
+        "file": "l1/720133ac/usage.jsonl",
+        "line": 6,
+        "stage": "query",
+        "status": 400,
+        "model": "gpt-6-luna",
+        "reason": "Missing provider usage"
+      }
+    ]
+  },
+  "cases": {
+    "06878be2": {
+      "l1": {
+        "original_events": 443,
+        "vectors": 1638,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685458501.0137,
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": false,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      },
+      "full": {
+        "original_events": 443,
+        "vectors": 1638,
+        "l2_jobs": {
+          "completed": 218
+        },
+        "l2_counts": {
+          "knowledge_graph": 26,
+          "l2_grounded_claims": 85,
+          "tom_trait_assertions": 29,
+          "episodes": 50,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 284,
+        "summary_as_of": 1685458501.0137,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685458501.0137,
+            "available_originals": 10,
+            "summaries": [
+              {
+                "summary_id": "summary_7c5cbc05db4048d99f1b3bac29d140de",
+                "link_count": 10,
+                "declared_source_count": 10,
+                "same_namespace_links": 10,
+                "in_window_links": 10,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685458501.0137,
+            "available_originals": 34,
+            "summaries": [
+              {
+                "summary_id": "summary_98e7e11cf97c4ed99421547ebfef30b5",
+                "link_count": 34,
+                "declared_source_count": 34,
+                "same_namespace_links": 34,
+                "in_window_links": 34,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685458501.0137,
+            "available_originals": 265,
+            "summaries": [
+              {
+                "summary_id": "summary_15d48a71d1c74efa83ecb9aeda0ed690",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685458501.0137,
+            "available_originals": 443,
+            "summaries": [
+              {
+                "summary_id": "summary_d87ba57551f0470fbb1c274af7d5e2de",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "rule-summary"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      }
+    },
+    "07741c45": {
+      "l1": {
+        "original_events": 527,
+        "vectors": 1610,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1687322641.0158,
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      },
+      "full": {
+        "original_events": 527,
+        "vectors": 1610,
+        "l2_jobs": {
+          "completed": 261
+        },
+        "l2_counts": {
+          "knowledge_graph": 45,
+          "l2_grounded_claims": 102,
+          "tom_trait_assertions": 28,
+          "episodes": 50,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 216,
+        "summary_as_of": 1687322641.0158,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1687322641.0158,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_22a625b978fe42fabe27cff71e51f679",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1687322641.0158,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_c6cc8a5b912743a9a86f8b123f0a461d",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1687322641.0158,
+            "available_originals": 72,
+            "summaries": [
+              {
+                "summary_id": "summary_2ff95a1d4d424588960891b9a5f7bf42",
+                "link_count": 72,
+                "declared_source_count": 72,
+                "same_namespace_links": 72,
+                "in_window_links": 72,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1687322641.0158,
+            "available_originals": 499,
+            "summaries": [
+              {
+                "summary_id": "summary_c84fe6132daa4680b4f5598206a42c04",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "rule-summary"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      }
+    },
+    "1d4da289": {
+      "l1": {
+        "original_events": 506,
+        "vectors": 1715,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685474881.0184,
+        "correct": false,
+        "answer_session_at_1": false,
+        "answer_session_at_5": false,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      },
+      "full": {
+        "original_events": 506,
+        "vectors": 1715,
+        "l2_jobs": {
+          "completed": 250
+        },
+        "l2_counts": {
+          "knowledge_graph": 42,
+          "l2_grounded_claims": 123,
+          "tom_trait_assertions": 47,
+          "episodes": 55,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "state_change": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 333,
+        "summary_as_of": 1685474881.0184,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685474881.0184,
+            "available_originals": 14,
+            "summaries": [
+              {
+                "summary_id": "summary_e3cb339172eb471d891e5f550d16a9be",
+                "link_count": 14,
+                "declared_source_count": 14,
+                "same_namespace_links": 14,
+                "in_window_links": 14,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685474881.0184,
+            "available_originals": 75,
+            "summaries": [
+              {
+                "summary_id": "summary_02e9dc840d5c40a6b513d80e82eeaf3e",
+                "link_count": 75,
+                "declared_source_count": 75,
+                "same_namespace_links": 75,
+                "in_window_links": 75,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685474881.0184,
+            "available_originals": 354,
+            "summaries": [
+              {
+                "summary_id": "summary_c2df0991108a4b3ca9cefd2f9fee98a2",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685474881.0184,
+            "available_originals": 506,
+            "summaries": [
+              {
+                "summary_id": "summary_919f49790f9c49b19e502953253f74a8",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": false,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      }
+    },
+    "54026fce": {
+      "l1": {
+        "original_events": 472,
+        "vectors": 1611,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685478061.0158,
+        "correct": false,
+        "answer_session_at_1": false,
+        "answer_session_at_5": false,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      },
+      "full": {
+        "original_events": 472,
+        "vectors": 1611,
+        "l2_jobs": {
+          "completed": 236
+        },
+        "l2_counts": {
+          "knowledge_graph": 37,
+          "l2_grounded_claims": 102,
+          "tom_trait_assertions": 36,
+          "episodes": 49,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "state_change": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 276,
+        "summary_as_of": 1685478061.0158,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685478061.0158,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_6e74ef5e0bad489caacb4f705dd272d8",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685478061.0158,
+            "available_originals": 22,
+            "summaries": [
+              {
+                "summary_id": "summary_d40562f5bfbc4124a21daa5c23703237",
+                "link_count": 22,
+                "declared_source_count": 22,
+                "same_namespace_links": 22,
+                "in_window_links": 22,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685478061.0158,
+            "available_originals": 302,
+            "summaries": [
+              {
+                "summary_id": "summary_f9ea19a707c54724ba0d56b3365a7966",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685478061.0158,
+            "available_originals": 472,
+            "summaries": [
+              {
+                "summary_id": "summary_a4db2bdfb0a0454fb68b735a693e586b",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": false,
+        "answer_session_at_1": false,
+        "answer_session_at_5": false,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      }
+    },
+    "58bf7951": {
+      "l1": {
+        "original_events": 616,
+        "vectors": 1731,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685485201.0166,
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      },
+      "full": {
+        "original_events": 616,
+        "vectors": 1731,
+        "l2_jobs": {
+          "completed": 305
+        },
+        "l2_counts": {
+          "knowledge_graph": 36,
+          "l2_grounded_claims": 97,
+          "tom_trait_assertions": 29,
+          "episodes": 60,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "state_change": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 362,
+        "summary_as_of": 1685485201.0166,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685485201.0166,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_a89bd8f7c2294fb7bcff66b5164c2bf9",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685485201.0166,
+            "available_originals": 107,
+            "summaries": [
+              {
+                "summary_id": "summary_8cbd75ad54c1479b9c93b829b9594a3b",
+                "link_count": 107,
+                "declared_source_count": 107,
+                "same_namespace_links": 107,
+                "in_window_links": 107,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685485201.0166,
+            "available_originals": 431,
+            "summaries": [
+              {
+                "summary_id": "summary_6fe922b33be847c9b21376add9af828d",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685485201.0166,
+            "available_originals": 616,
+            "summaries": [
+              {
+                "summary_id": "summary_7ccf62bf97c243c18985a348dd2c5c46",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      }
+    },
+    "720133ac": {
+      "l1": {
+        "original_events": 466,
+        "vectors": 1666,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685471701.0156,
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": false
+      },
+      "full": {
+        "original_events": 466,
+        "vectors": 1666,
+        "l2_jobs": {
+          "completed": 230
+        },
+        "l2_counts": {
+          "knowledge_graph": 35,
+          "l2_grounded_claims": 94,
+          "tom_trait_assertions": 32,
+          "episodes": 49,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 288,
+        "summary_as_of": 1685471701.0156,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685471701.0156,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_04a91be709954384b644b26a3d45767d",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685471701.0156,
+            "available_originals": 36,
+            "summaries": [
+              {
+                "summary_id": "summary_1cb279b6f01142a9b272f6bf240b7969",
+                "link_count": 36,
+                "declared_source_count": 36,
+                "same_namespace_links": 36,
+                "in_window_links": 36,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685471701.0156,
+            "available_originals": 301,
+            "summaries": [
+              {
+                "summary_id": "summary_8c56407cc4444df8a2866749aaa9d7b1",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685471701.0156,
+            "available_originals": 466,
+            "summaries": [
+              {
+                "summary_id": "summary_ffe8fb3844914caf81e0994048ab9b77",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      }
+    },
+    "b6019101": {
+      "l1": {
+        "original_events": 510,
+        "vectors": 1688,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1686486721.0158,
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      },
+      "full": {
+        "original_events": 510,
+        "vectors": 1688,
+        "l2_jobs": {
+          "completed": 254
+        },
+        "l2_counts": {
+          "knowledge_graph": 41,
+          "l2_grounded_claims": 101,
+          "tom_trait_assertions": 34,
+          "episodes": 52,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "state_change": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 164,
+        "summary_as_of": 1686486721.0158,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1686486721.0158,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_0c9df9ff7883415b8d54d1cabc055353",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1686486721.0158,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_98e54bbd85b74f608b599ab2107cb2d4",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1686486721.0158,
+            "available_originals": 18,
+            "summaries": [
+              {
+                "summary_id": "summary_c0676757b71b464f8e7fe5365b92e96a",
+                "link_count": 18,
+                "declared_source_count": 18,
+                "same_namespace_links": 18,
+                "in_window_links": 18,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1686486721.0158,
+            "available_originals": 165,
+            "summaries": [
+              {
+                "summary_id": "summary_516a8251c0114ad88358f4bfc661b892",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      }
+    },
+    "c4f10528": {
+      "l1": {
+        "original_events": 485,
+        "vectors": 1625,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685480701.0113,
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      },
+      "full": {
+        "original_events": 485,
+        "vectors": 1625,
+        "l2_jobs": {
+          "completed": 241
+        },
+        "l2_counts": {
+          "knowledge_graph": 26,
+          "l2_grounded_claims": 105,
+          "tom_trait_assertions": 26,
+          "episodes": 46,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 389,
+        "summary_as_of": 1685480701.0113,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685480701.0113,
+            "available_originals": 32,
+            "summaries": [
+              {
+                "summary_id": "summary_71701d7882954b3595b7cc3272f90eb8",
+                "link_count": 32,
+                "declared_source_count": 32,
+                "same_namespace_links": 32,
+                "in_window_links": 32,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685480701.0113,
+            "available_originals": 117,
+            "summaries": [
+              {
+                "summary_id": "summary_e4b5f198372e460081adb9c6ffc8859d",
+                "link_count": 117,
+                "declared_source_count": 117,
+                "same_namespace_links": 117,
+                "in_window_links": 117,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685480701.0113,
+            "available_originals": 309,
+            "summaries": [
+              {
+                "summary_id": "summary_de66d4d98e534a18b5df0b1f5f343d9a",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685480701.0113,
+            "available_originals": 485,
+            "summaries": [
+              {
+                "summary_id": "summary_8c03a2e5ed934c118ed84afdd310b0d1",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "rule-summary"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": false,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": false,
+        "all_annotated_turns_at_5": false
+      }
+    },
+    "c8c3f81d": {
+      "l1": {
+        "original_events": 487,
+        "vectors": 1654,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1685488921.0161,
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      },
+      "full": {
+        "original_events": 487,
+        "vectors": 1654,
+        "l2_jobs": {
+          "completed": 241
+        },
+        "l2_counts": {
+          "knowledge_graph": 33,
+          "l2_grounded_claims": 97,
+          "tom_trait_assertions": 25,
+          "episodes": 50,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "state_change": 2,
+          "week": 1
+        },
+        "l3_evidence_links": 308,
+        "summary_as_of": 1685488921.0161,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1685488921.0161,
+            "available_originals": 12,
+            "summaries": [
+              {
+                "summary_id": "summary_50cc816ec7ee4024a895572d1fb50410",
+                "link_count": 12,
+                "declared_source_count": 12,
+                "same_namespace_links": 12,
+                "in_window_links": 12,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1685488921.0161,
+            "available_originals": 48,
+            "summaries": [
+              {
+                "summary_id": "summary_81dd3b704232411080660919334d5f35",
+                "link_count": 48,
+                "declared_source_count": 48,
+                "same_namespace_links": 48,
+                "in_window_links": 48,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1685488921.0161,
+            "available_originals": 351,
+            "summaries": [
+              {
+                "summary_id": "summary_7d05e98fdc6949a9b919d1247d1b2707",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1685488921.0161,
+            "available_originals": 487,
+            "summaries": [
+              {
+                "summary_id": "summary_49a67feb1d714724a4904d6cfe4937d3",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      }
+    },
+    "gpt4_4edbafa2": {
+      "l1": {
+        "original_events": 460,
+        "vectors": 1623,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1688255461.0142999,
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      },
+      "full": {
+        "original_events": 460,
+        "vectors": 1623,
+        "l2_jobs": {
+          "completed": 229
+        },
+        "l2_counts": {
+          "knowledge_graph": 28,
+          "l2_grounded_claims": 74,
+          "tom_trait_assertions": 28,
+          "episodes": 42,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 375,
+        "summary_as_of": 1688255461.0142999,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1688255461.0142999,
+            "available_originals": 15,
+            "summaries": [
+              {
+                "summary_id": "summary_bbef5f3326b94e9ea413e8ce98235938",
+                "link_count": 15,
+                "declared_source_count": 15,
+                "same_namespace_links": 15,
+                "in_window_links": 15,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1688255461.0142999,
+            "available_originals": 460,
+            "summaries": [
+              {
+                "summary_id": "summary_a81ffd8b01d945829ec5f19c79b28edc",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1688255461.0142999,
+            "available_originals": 460,
+            "summaries": [
+              {
+                "summary_id": "summary_41e0732f08be44ea862d775037a38769",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1688255461.0142999,
+            "available_originals": 460,
+            "summaries": [
+              {
+                "summary_id": "summary_4610ca12bbf34a099524d167bc6588a5",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": false
+      }
+    },
+    "gpt4_7fce9456": {
+      "l1": {
+        "original_events": 497,
+        "vectors": 1690,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1678319821.0153,
+        "correct": false,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": false
+      },
+      "full": {
+        "original_events": 497,
+        "vectors": 1690,
+        "l2_jobs": {
+          "completed": 248
+        },
+        "l2_counts": {
+          "knowledge_graph": 35,
+          "l2_grounded_claims": 95,
+          "tom_trait_assertions": 23,
+          "episodes": 44,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 396,
+        "summary_as_of": 1678319821.0153,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1678319821.0153,
+            "available_originals": 36,
+            "summaries": [
+              {
+                "summary_id": "summary_92a2335432544464b801954559bf9d5a",
+                "link_count": 36,
+                "declared_source_count": 36,
+                "same_namespace_links": 36,
+                "in_window_links": 36,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1678319821.0153,
+            "available_originals": 497,
+            "summaries": [
+              {
+                "summary_id": "summary_d31aa6d185e8416d81ec731056c9fe8e",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1678319821.0153,
+            "available_originals": 497,
+            "summaries": [
+              {
+                "summary_id": "summary_a84e99b78b3e49ed9224726a0cf58b37",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1678319821.0153,
+            "available_originals": 497,
+            "summaries": [
+              {
+                "summary_id": "summary_f238ac1a544140b39c99e2ab88760d08",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          }
+        },
+        "correct": false,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": false
+      }
+    },
+    "gpt4_d31cdae3": {
+      "l1": {
+        "original_events": 480,
+        "vectors": 1585,
+        "l2_jobs": {},
+        "l2_counts": {
+          "knowledge_graph": 0,
+          "l2_grounded_claims": 0,
+          "tom_trait_assertions": 0,
+          "episodes": 0,
+          "experiences": 0
+        },
+        "l3_summaries": {},
+        "l3_evidence_links": 0,
+        "summary_as_of": 1684796881.0156999,
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      },
+      "full": {
+        "original_events": 480,
+        "vectors": 1585,
+        "l2_jobs": {
+          "completed": 240
+        },
+        "l2_counts": {
+          "knowledge_graph": 34,
+          "l2_grounded_claims": 79,
+          "tom_trait_assertions": 27,
+          "episodes": 53,
+          "experiences": 0
+        },
+        "l3_summaries": {
+          "day": 1,
+          "hour": 1,
+          "month": 1,
+          "state_change": 1,
+          "week": 1
+        },
+        "l3_evidence_links": 376,
+        "summary_as_of": 1684796881.0156999,
+        "historical_windows": {
+          "hour": {
+            "state": "linked",
+            "period_end": 1684796881.0156999,
+            "available_originals": 14,
+            "summaries": [
+              {
+                "summary_id": "summary_f64f9e4d0d7a4b79902a074eb602b061",
+                "link_count": 14,
+                "declared_source_count": 14,
+                "same_namespace_links": 14,
+                "in_window_links": 14,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "day": {
+            "state": "linked",
+            "period_end": 1684796881.0156999,
+            "available_originals": 480,
+            "summaries": [
+              {
+                "summary_id": "summary_697ce3d0ffe94926b011f49a913fe9e4",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "rule-summary"
+              }
+            ]
+          },
+          "week": {
+            "state": "linked",
+            "period_end": 1684796881.0156999,
+            "available_originals": 480,
+            "summaries": [
+              {
+                "summary_id": "summary_5c5cf3f162cb4e3b915dbec389ad60f1",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "temporal-llm"
+              }
+            ]
+          },
+          "month": {
+            "state": "linked",
+            "period_end": 1684796881.0156999,
+            "available_originals": 480,
+            "summaries": [
+              {
+                "summary_id": "summary_89e6a7cf0ce74d9d8bd03192d44f6def",
+                "link_count": 120,
+                "declared_source_count": 120,
+                "same_namespace_links": 120,
+                "in_window_links": 120,
+                "generator": "rule-summary"
+              }
+            ]
+          }
+        },
+        "correct": true,
+        "answer_session_at_1": true,
+        "answer_session_at_5": true,
+        "any_annotated_turn_at_5": true,
+        "all_annotated_turns_at_5": true
+      }
+    }
+  }
+}
