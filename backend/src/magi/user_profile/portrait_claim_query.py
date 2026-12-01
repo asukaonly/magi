@@ -5,7 +5,10 @@ from __future__ import annotations
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..memory.l2.store import L2CognitionStore
 
 from .portrait_signal_policy import (
     classify_tentative_portrait_claim,
@@ -104,7 +107,7 @@ async def list_tentative_portrait_claims(
     return candidates
 
 
-async def latest_portrait_claim_change_at(l2_store: Any, *, user_id: str) -> float:
+async def latest_portrait_claim_change_at(l2_store: L2CognitionStore | None, *, user_id: str) -> float:
     """Return the memory owner's current self-report change watermark."""
     if l2_store is None:
         return 0.0

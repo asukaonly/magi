@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..memory.unified_store import UnifiedMemoryStore
 
 from ..core.logger import get_logger
 from ..memory.event_contracts import (
@@ -28,7 +31,7 @@ class UserProfileCommandService:
     def __init__(
         self,
         *,
-        unified_memory: Any,
+        unified_memory: UnifiedMemoryStore,
         query_service: UserProfileQueryService,
         portrait_repository: Any = None,
         portrait_builder: Any = None,

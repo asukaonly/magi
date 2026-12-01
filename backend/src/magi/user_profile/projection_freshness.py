@@ -66,7 +66,7 @@ def _collect_assertion_ids(value: Any) -> set[str]:
             found.update(_collect_assertion_ids(nested))
         return found
     if isinstance(value, list):
-        found: set[str] = set()
+        found = set()
         for nested in value:
             found.update(_collect_assertion_ids(nested))
         return found
