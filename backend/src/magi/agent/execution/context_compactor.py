@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
 from ...config.models import LLMScenario, ThinkingDepth
-from ...context.window_budget import (
+from ...llm.window_budget import (
     ContextWindowBudget,
     ContextWindowUsage,
     GENERAL_SUMMARY_OUTPUT_PROFILE,

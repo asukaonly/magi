@@ -19,7 +19,7 @@ from ....utils.model_context_messages import (
     set_runtime_message_provenance,
 )
 from ...message_utils import append_latest_user_message
-from ....context.window_budget import ContextWindowUsage, build_context_window_budget
+from ....llm.window_budget import ContextWindowUsage, build_context_window_budget
 from ....llm.model_context import ModelContextProfile, ResolvedModel, unknown_model_context
 from ....tools.system_tools import resolve_resident_system_tools
 from ..attachment_resolver import AttachmentResolverPort, NullAttachmentResolver

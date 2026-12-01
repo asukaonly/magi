@@ -661,7 +661,8 @@ Tool-schema count and schema-token limits travel through the same production
 model metadata, per-model override, and per-scenario selection chain as context
 window and output-token limits. An undeclared limit remains unknown; a declared
 limit is projected into the resolved model context and enforced before the first
-provider call.
+provider call. The [shared model window policy](../backend/src/magi/llm/window_budget.py)
+measures provider messages and reserves generation space for chat, task execution and memory answering.
 
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and

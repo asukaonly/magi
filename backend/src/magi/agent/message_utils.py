@@ -7,7 +7,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from magi.core.chat_assets.io import open_managed_chat_attachment
-from magi.context.window_budget import estimate_context_tokens
+from magi.llm.window_budget import estimate_context_tokens
 
 from .turn_input import UserTurnInput
 from ..utils.message_text import (

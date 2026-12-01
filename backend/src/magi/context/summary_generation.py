@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from .window_budget import estimate_context_tokens
+from magi.llm.window_budget import estimate_context_tokens
 
 
 SUMMARY_INPUT_SAFETY_RATIO = 0.90

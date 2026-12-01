@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from ....config.models import ThinkingDepth
-from ....context.window_budget import estimate_context_tokens
+from ....llm.window_budget import estimate_context_tokens
 from ....core.logger import get_logger
 from ....llm.streaming_events import stream_scope
 from ....tools.system_tools import resolve_runtime_fact_tools

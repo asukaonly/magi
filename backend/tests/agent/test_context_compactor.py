@@ -18,7 +18,7 @@ from magi.agent.execution.context_compactor import (
     _group_messages_by_user_turn,
 )
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator
-from magi.context.window_budget import build_context_window_budget
+from magi.llm.window_budget import build_context_window_budget
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.utils.model_context_messages import (
     build_launch_context_message,
@@ -963,7 +963,7 @@ class TestEventEmission:
     async def test_real_compaction_emits_complete_events_and_survives_callback_failure(
         self, callback_kind, monkeypatch
     ):
-        from magi.context.window_budget import estimate_context_tokens
+        from magi.llm.window_budget import estimate_context_tokens
 
         events = []
 

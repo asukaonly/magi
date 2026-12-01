@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from magi.context.window_budget import (
+from magi.llm.window_budget import (
     GENERAL_SUMMARY_OUTPUT_PROFILE,
     PERSONA_SUMMARY_OUTPUT_PROFILE,
     build_context_window_budget,

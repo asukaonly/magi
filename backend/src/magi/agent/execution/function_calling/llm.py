@@ -18,7 +18,7 @@ from ....llm.output_limit import OutputLimitReached
 from ....llm.error_classifier import is_rate_limit_exception
 from ....llm.stream_errors import IncompleteStreamError
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
-from ....context.window_budget import build_context_window_budget, measure_provider_prompt_usage
+from ....llm.window_budget import build_context_window_budget, measure_provider_prompt_usage
 from ....core.logger import get_logger
 
 from ....llm.cancellable_client import (

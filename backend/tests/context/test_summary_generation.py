@@ -5,7 +5,7 @@ from magi.context.summary_generation import (
     generate_cumulative_summary,
     resolve_cumulative_summary_output_tokens,
 )
-from magi.context.window_budget import estimate_context_tokens
+from magi.llm.window_budget import estimate_context_tokens
 
 
 async def test_cumulative_summary_chunks_multilingual_text_by_full_prompt_capacity() -> None:

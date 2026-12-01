@@ -1,10 +1,10 @@
-"""Pure context-window budget policy shared by chat and agent execution."""
+"""Model window limits and prompt measurements shared by retrieval, chat and execution."""
 
 from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from magi.llm.model_context import ModelContextProfile, automatic_output_reserve
@@ -73,13 +73,15 @@ PERSONA_SUMMARY_OUTPUT_PROFILE = SummaryOutputProfile(
 )
 
 
-def build_context_window_budget(profile: ModelContextProfile) -> ContextWindowBudget:
+def build_context_window_budget(
+    profile: ModelContextProfile, *, fallback_window: int = FALLBACK_CONTEXT_WINDOW,
+) -> ContextWindowBudget:
     """Build the context policy from the model that will receive the request."""
-    configured_window = profile.context_window
-    uses_fallback = configured_window is None or configured_window <= 0
-    context_window = FALLBACK_CONTEXT_WINDOW if uses_fallback else configured_window
+    configured_window = profile.context_window or 0
+    uses_fallback = configured_window <= 0
+    context_window = max(1, fallback_window) if uses_fallback else configured_window
 
-    output_reserve = min(automatic_output_reserve(profile), max(0, context_window - 1))
+    output_reserve = min(automatic_output_reserve(replace(profile, context_window=context_window)), max(0, context_window - 1))
     input_capacity = max(1, context_window - output_reserve)
     trigger_ratio = (
         SMALL_CONTEXT_TRIGGER_RATIO

@@ -12,7 +12,7 @@ from magi.chat.task_agent.persona_boundary import (
     PersonaBoundarySummaryMessage,
 )
 from magi.config.models import LLMScenario
-from magi.context.window_budget import estimate_context_tokens
+from magi.llm.window_budget import estimate_context_tokens
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 
 

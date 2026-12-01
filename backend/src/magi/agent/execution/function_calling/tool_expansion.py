@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi.context.window_budget import estimate_context_tokens
+from magi.llm.window_budget import estimate_context_tokens
 from magi.utils.model_context_messages import build_working_context_message
 
 from ..model_capabilities import ModelCapabilityProfile

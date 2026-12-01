@@ -19,7 +19,7 @@ from magi.config.models import (
     LLMSettings,
     LLMScenario,
 )
-from magi.context.window_budget import build_context_window_budget, measure_context_window_usage
+from magi.llm.window_budget import build_context_window_budget, measure_context_window_usage
 from magi.llm.scenario_pool import ScenarioLLMPool
 
 REGISTRY_PATH = Path(__file__).resolve().parents[2] / "configs" / "llm_providers.yaml"
