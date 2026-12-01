@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
+from pydantic import TypeAdapter
+
 from ....personality.reference_research import (
     ReferenceDossier,
     ReferenceIdentity,
     ReferenceResearchPolicyInput,
     decide_reference_research,
 )
+from ....personality.reference_research.models import ReferenceGroundingStatus, ReferenceResearchLevel, ReferenceVolatility
 from ....personality.reference_research.service import (
     build_reference_fingerprint,
     calculate_profile_coverage,
@@ -240,12 +243,13 @@ def _reference_identity_from_intent(
     if (
         intent is None
         or intent.reference is None
-        or intent.source_kind not in {"fictional_reference", "public_person_reference"}
+        or intent.source_kind == "original"
+        or intent.source_kind == "private_person_reference"
     ):
         return None
     reference = intent.reference
     return ReferenceIdentity(
-        source_kind=reference.source_kind,
+        source_kind=intent.source_kind,
         name=reference.name,
         work_title=reference.work_title,
         version=reference.version,
@@ -257,8 +261,8 @@ def _prior_reference_dossier(
     identity: ReferenceIdentity,
     reference_profile: Optional[dict[str, Any]],
     *,
-    research_level: str = "none",
-    grounding_status: str = "model_prior",
+    research_level: ReferenceResearchLevel = "none",
+    grounding_status: ReferenceGroundingStatus = "model_prior",
     warning: Optional[str] = None,
 ) -> ReferenceDossier:
     dimensions = reference_profile.get("dimensions") if isinstance(reference_profile, dict) else {}
@@ -296,7 +300,9 @@ async def _run_reference_research_stage(
     if identity is None or intent is None:
         return None
     profile_coverage = calculate_profile_coverage(reference_profile)
-    volatility = str((reference_profile or {}).get("volatility") or "unknown")
+    volatility: ReferenceVolatility = TypeAdapter(ReferenceVolatility).validate_python(
+        (reference_profile or {}).get("volatility") or "unknown"
+    )
     decision = decide_reference_research(
         ReferenceResearchPolicyInput(
             source_kind=intent.source_kind,
@@ -314,7 +320,7 @@ async def _run_reference_research_stage(
     if decision.blocked_reason == "faithful_requires_research":
         raise ValueError("Faithful reference generation requires public-source verification")
     if not decision.requires_network:
-        grounding_status = "disabled" if intent.research.preference == "disabled" else "model_prior"
+        grounding_status: ReferenceGroundingStatus = "disabled" if intent.research.preference == "disabled" else "model_prior"
         return _prior_reference_dossier(
             identity,
             reference_profile,

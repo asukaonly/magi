@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import threading
@@ -186,10 +187,7 @@ async def start_personality_generation_job(
         )
         _PERSONALITY_GENERATION_TASKS[job.job_id] = task
         task.add_done_callback(
-            lambda completed, job_id=job.job_id: _personality_generation_task_finished(
-                job_id,
-                completed,
-            )
+            partial(_personality_generation_task_finished, job.job_id)
         )
         return _personality_generation_job_snapshot(job)
 
