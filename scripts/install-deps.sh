@@ -6,9 +6,26 @@ FRONTEND_DIR="${ROOT_DIR}/frontend"
 BACKEND_DIR="${ROOT_DIR}/backend"
 PROJECT_PYTHON="${ROOT_DIR}/.venv/bin/python"
 
-echo "==> Installing frontend dependencies..."
-cd "${FRONTEND_DIR}"
-npm ci
+usage="Usage: scripts/install-deps.sh [--backend-only | --frontend-only]"
+if [[ $# -gt 1 ]]; then
+    echo "$usage" >&2
+    exit 2
+fi
+case "${1:-}" in
+    "") mode=full ;;
+    --backend-only) mode=backend ;;
+    --frontend-only) mode=frontend ;;
+    --help|-h) echo "$usage"; exit 0 ;;
+    *) echo "$usage" >&2; exit 2 ;;
+esac
+
+if [[ $mode != backend ]]; then
+    echo "==> Installing frontend dependencies..."
+    (cd "${FRONTEND_DIR}" && npm ci)
+    if [[ $mode == frontend ]]; then
+        exit 0
+    fi
+fi
 
 echo ""
 echo "==> Installing backend dependencies..."
@@ -29,6 +46,9 @@ echo "    using ${PROJECT_PYTHON}"
 echo ""
 echo "==> Checking local inference runtimes..."
 "${PROJECT_PYTHON}" -c 'from magi.utils.inference_runtime import validate_inference_runtime; validate_inference_runtime()'
+if [[ $mode == backend ]]; then
+    exit 0
+fi
 
 echo ""
 echo "==> Building Rust workspace (Tauri + gateway)..."

@@ -64,9 +64,9 @@ class DependencyInstaller(unittest.TestCase):
         path.write_text(f"#!{sys.executable}\n{COMMAND}")
         path.chmod(0o755)
 
-    def run_installer(self, fail=""):
+    def run_installer(self, fail="", *options):
         result = subprocess.run(
-            ["bash", str(self.root / "scripts" / SCRIPT.name)],
+            ["bash", str(self.root / "scripts" / SCRIPT.name), *options],
             cwd=self.base,
             env={**self.env, "INSTALL_TEST_FAIL": fail},
             capture_output=True,
@@ -74,8 +74,29 @@ class DependencyInstaller(unittest.TestCase):
             text=True,
             timeout=30,
         )
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return result, calls
+
+    def test_frontend_only_installs_the_locked_node_dependencies(self):
+        result, calls = self.run_installer("", "--frontend-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [{"command": str(self.commands / "npm"), "args": ["ci"]}])
+        self.assertFalse((self.root / ".venv").exists())
+
+    def test_backend_only_bootstraps_the_service_environment_and_checks_inference(self):
+        result, calls = self.run_installer("", "--backend-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[0]["args"], ["-m", "venv", str(self.root / ".venv")])
+        self.assertTrue(all(call["command"] == str(self.python) for call in calls[1:]))
+        self.assertIn(str(self.root / "backend") + "[dev]", calls[-2]["args"])
+        self.assertEqual(calls[-1]["args"][0], "-c")
+
+    def test_rejects_unknown_or_conflicting_options_before_installing(self):
+        for options in (("--other",), ("--backend-only", "--frontend-only")):
+            with self.subTest(options=options):
+                result, calls = self.run_installer("", *options)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(calls, [])
 
     def test_installs_speech_in_the_service_environment_despite_another_active_python(self):
         self.command(self.python)

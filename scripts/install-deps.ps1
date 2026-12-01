@@ -1,4 +1,8 @@
-param()
+[CmdletBinding(DefaultParameterSetName = "Full")]
+param(
+  [Parameter(ParameterSetName = "Backend")][switch]$BackendOnly,
+  [Parameter(ParameterSetName = "Frontend")][switch]$FrontendOnly
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -19,13 +23,18 @@ $ChatStorageDir = Join-Path $RootDir "chat-storage"
 $VenvDir = Join-Path $RootDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts/python.exe"
 
-Write-Host "==> Installing frontend dependencies..."
-Push-Location $FrontendDir
-try {
-  Invoke-Checked -Executable "npm" -Arguments @("ci")
-}
-finally {
-  Pop-Location
+if (-not $BackendOnly) {
+  Write-Host "==> Installing frontend dependencies..."
+  Push-Location $FrontendDir
+  try {
+    Invoke-Checked -Executable "npm" -Arguments @("ci")
+  }
+  finally {
+    Pop-Location
+  }
+  if ($FrontendOnly) {
+    return
+  }
 }
 
 Write-Host ""
@@ -45,6 +54,10 @@ Invoke-Checked -Executable $VenvPython -Arguments @("-m", "pip", "install", "-e"
 Write-Host ""
 Write-Host "==> Checking local inference runtimes..."
 Invoke-Checked -Executable $VenvPython -Arguments @("-c", "from magi.utils.inference_runtime import validate_inference_runtime; validate_inference_runtime()")
+
+if ($BackendOnly) {
+  return
+}
 
 Write-Host ""
 Write-Host "==> Building Rust workspace (Tauri + gateway)..."

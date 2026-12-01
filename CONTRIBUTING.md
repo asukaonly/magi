@@ -98,7 +98,14 @@ source .venv/bin/activate
 
 On Windows, run `./scripts/install-deps.ps1`, then `.venv\Scripts\activate` instead.
 
-The install script will:
+For a single-stack checkout, choose the matching installer option.
+
+| Work on | macOS / Linux | Windows PowerShell |
+| --- | --- | --- |
+| Python backend, SDK and chat storage | `./scripts/install-deps.sh --backend-only` | `./scripts/install-deps.ps1 -BackendOnly` |
+| React frontend | `./scripts/install-deps.sh --frontend-only` | `./scripts/install-deps.ps1 -FrontendOnly` |
+
+With no options the installer sets up the full desktop stack:
 
 - install frontend dependencies
 - create the repository's `.venv` if missing and use it for every Python installation
