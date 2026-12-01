@@ -313,7 +313,7 @@ async def test_unavailable_identity_stops_automatic_retries_but_can_be_requeued(
         estimated_tokens=1,
         projection_leases=[lease],
     )
-    await pipeline._fail_extract_job(
+    await pipeline.workers._fail_extract_job(
         job, EntityIdentityUnavailableError("unresolved_or_governed_identity")
     )
     async with aiosqlite.connect(store.db_path) as db:

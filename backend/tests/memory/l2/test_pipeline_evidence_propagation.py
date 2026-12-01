@@ -55,7 +55,7 @@ def test_structured_graph_candidates_include_evidence_class():
     from magi.memory.l2.ontology import PREDICATE_REGISTRY
     from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
+    pipeline = L2Pipeline(None)
     classification = _classification(EvidenceClass.USER_SELF_REPORT.label)
 
     # Build an event whose metadata carries a structured_graph_hint that should
@@ -84,7 +84,7 @@ def test_structured_graph_candidates_include_evidence_class():
     )
     policy = SimpleNamespace(allow_graph_write=True, graph_scope="full")
 
-    prepared, _rejected = pipeline._build_structured_graph_candidates(
+    prepared, _rejected = pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=profile,
         policy=policy,

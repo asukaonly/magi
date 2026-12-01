@@ -217,7 +217,7 @@ async def test_retry_budget_exhaustion_appends_one_fenced_terminal_outcome(
         llm_service=SimpleNamespace(),
     )
 
-    await pipeline._fail_extract_job(_job(first), RuntimeError("temporary"))
+    await pipeline.workers._fail_extract_job(_job(first), RuntimeError("temporary"))
 
     assert await store.list_claim_projection_outcomes(claim_id=claim["claim_id"]) == []
     async with aiosqlite.connect(store.db_path) as db:
@@ -241,7 +241,7 @@ async def test_retry_budget_exhaustion_appends_one_fenced_terminal_outcome(
     assert await store.mark_projection_jobs_running([second], consumer_name="worker") == 1
     second_job = _job(second)
 
-    await pipeline._fail_extract_job(second_job, RuntimeError("still broken"))
+    await pipeline.workers._fail_extract_job(second_job, RuntimeError("still broken"))
 
     outcomes = await store.list_claim_projection_outcomes(claim_id=claim["claim_id"])
     assert len(outcomes) == 1

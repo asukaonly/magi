@@ -113,7 +113,7 @@ def _resolve_l2_consolidation_stores() -> _L2ConsolidationStores | ScheduledExec
 
     cognition_store = getattr(
         getattr(unified, "l2_pipeline", None),
-        "_cognition_store",
+        "cognition_store",
         None,
     )
     if cognition_store is None:

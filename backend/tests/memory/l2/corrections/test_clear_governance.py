@@ -338,7 +338,7 @@ async def test_clear_waits_for_running_l2_pipeline_writeback(tmp_path) -> None:
         source="conversation",
         event_type="USER_MESSAGE",
     )
-    claimed = await store.claim_projection_jobs(consumer_name=pipeline._projection_consumer.name, limit=1)
+    claimed = await store.claim_projection_jobs(consumer_name=pipeline.state.projection_consumer.name, limit=1)
     assert [row["event_id"] for row in claimed] == [event_id]
     job = L2BatchJob(
         job_id="job-before-clear",
@@ -357,7 +357,7 @@ async def test_clear_waits_for_running_l2_pipeline_writeback(tmp_path) -> None:
     assert (
         await store.bind_projection_job_batch(
             job.projection_leases,
-            consumer_name=pipeline._projection_consumer.name,
+            consumer_name=pipeline.state.projection_consumer.name,
             attempt_key=job.attempt_key,
         )
         == 1
@@ -378,8 +378,8 @@ async def test_clear_waits_for_running_l2_pipeline_writeback(tmp_path) -> None:
             "skipped": True,
         }
 
-    pipeline._extract_and_persist = delayed_writeback  # type: ignore[method-assign]
-    worker = asyncio.create_task(pipeline._process_extract_job(job))
+    pipeline.extraction.extract_and_persist = delayed_writeback  # type: ignore[method-assign]
+    worker = asyncio.create_task(pipeline.workers._process_extract_job(job))
     await asyncio.wait_for(started.wait(), timeout=2)
     clearing = asyncio.create_task(store.clear())
     await asyncio.sleep(0.05)
@@ -1046,17 +1046,17 @@ async def test_unified_clear_restarts_pipeline_when_later_quiesce_step_fails(
 ) -> None:
     class Pipeline:
         def __init__(self) -> None:
-            self._stats = SimpleNamespace(is_running=True)
+            self.is_running = True
             self.abort_calls = 0
             self.start_calls = 0
 
         async def abort_for_clear(self) -> None:
             self.abort_calls += 1
-            self._stats.is_running = False
+            self.is_running = False
 
         async def start(self) -> None:
             self.start_calls += 1
-            self._stats.is_running = True
+            self.is_running = True
 
     class ProjectionScheduler:
         async def shutdown(self) -> None:
@@ -1079,20 +1079,20 @@ async def test_unified_clear_restarts_pipeline_when_later_quiesce_step_fails(
 
     assert pipeline.abort_calls == 1
     assert pipeline.start_calls == 1
-    assert pipeline._stats.is_running is True
+    assert pipeline.is_running is True
 
 
 async def test_unified_clear_reports_writer_restart_failure(tmp_path, ensure_db_schema) -> None:
     class Pipeline:
         def __init__(self) -> None:
-            self._stats = SimpleNamespace(is_running=True)
+            self.is_running = True
             self.abort_calls = 0
             self.reset_calls = 0
             self.start_calls = 0
 
         async def abort_for_clear(self) -> None:
             self.abort_calls += 1
-            self._stats.is_running = False
+            self.is_running = False
 
         async def reset_after_clear(self) -> None:
             self.reset_calls += 1
@@ -1139,13 +1139,13 @@ async def test_unified_clear_keeps_clear_failure_when_writer_restart_also_fails(
 
     class Pipeline:
         def __init__(self) -> None:
-            self._stats = SimpleNamespace(is_running=True)
+            self.is_running = True
             self.abort_calls = 0
             self.start_calls = 0
 
         async def abort_for_clear(self) -> None:
             self.abort_calls += 1
-            self._stats.is_running = False
+            self.is_running = False
 
         async def start(self) -> None:
             self.start_calls += 1
@@ -1198,18 +1198,18 @@ async def test_unified_clear_attempts_later_writer_restarts_after_one_fails(
 
     class Pipeline:
         def __init__(self) -> None:
-            self._stats = SimpleNamespace(is_running=True)
+            self.is_running = True
             self.start_calls = 0
 
         async def abort_for_clear(self) -> None:
-            self._stats.is_running = False
+            self.is_running = False
 
         async def reset_after_clear(self) -> None:
             return None
 
         async def start(self) -> None:
             self.start_calls += 1
-            self._stats.is_running = True
+            self.is_running = True
 
     unified = build_memory_store(
         persist_dir=str(tmp_path / "memory"),
@@ -1234,4 +1234,4 @@ async def test_unified_clear_attempts_later_writer_restarts_after_one_fails(
     assert l4.abort_calls == 1
     assert l4.initialize_calls == 1
     assert pipeline.start_calls == 1
-    assert pipeline._stats.is_running is True
+    assert pipeline.is_running is True

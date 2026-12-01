@@ -70,11 +70,11 @@ async def test_pipeline_binds_each_final_owner_batch_before_running(tmp_path: Pa
             batch_owner=owner,
         )
 
-    assert await pipeline._projection_consumer.claim(limit=4, force=True) == 3
+    assert await pipeline.state.projection_consumer.claim(limit=4, force=True) == 3
     jobs = [
-        await pipeline._extract_queue.get(),
-        await pipeline._extract_queue.get(),
-        await pipeline._extract_queue.get(),
+        await pipeline.state.extract_queue.get(),
+        await pipeline.state.extract_queue.get(),
+        await pipeline.state.extract_queue.get(),
     ]
     jobs_by_events = {tuple(job.event_ids): job for job in jobs}
     assert set(jobs_by_events) == {
@@ -111,7 +111,7 @@ async def test_pipeline_binds_each_final_owner_batch_before_running(tmp_path: Pa
         "batch_attempt_key"
     ]
     owner_a_job = jobs_by_events[("event-a1", "event-a2")]
-    assert await pipeline._projection_consumer.mark_running(owner_a_job) is True
+    assert await pipeline.state.projection_consumer.mark_running(owner_a_job) is True
     async with aiosqlite.connect(memory_db) as db:
         statuses = await (
             await db.execute(
@@ -148,7 +148,7 @@ async def test_pipeline_binds_missing_l1_event_before_terminal_failure(
         event_type="UserMessage",
     )
 
-    assert await pipeline._projection_consumer.claim(limit=1, force=True) == 0
+    assert await pipeline.state.projection_consumer.claim(limit=1, force=True) == 0
     async with aiosqlite.connect(memory_db) as db:
         row = await (
             await db.execute(

@@ -2,72 +2,70 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
-from typing import Any, Awaitable, Callable, Protocol
+from dataclasses import dataclass
+from typing import Any
+
+from magi.memory.l2.pipeline.extraction import BatchExtractor
+from magi.memory.l2.pipeline.queueing import ProjectionQueues
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....core.logger import get_logger
 from ....events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
-from ...event_contracts import MemoryEvent
 from ..episode_formation import assign_events_to_episode, episode_type_for_event
 from ..llm_json_client import L2LLMCallError
 from ..models import (
     EpisodeCandidateJob,
     L2BatchJob,
-    L2FocalEntityRef,
     ReconciledTraitOutcome,
 )
-from ..store import L2CognitionStore
-from .projection import ProjectionJobConsumer
 
 logger = get_logger("magi.memory.l2.pipeline")
 
 
-class _L2PipelineWorkerHostProtocol(Protocol):
-    _cognition_store: L2CognitionStore | None
-    _extract_queue: asyncio.Queue[L2BatchJob | None]
-    _reconcile_queue: asyncio.Queue[list[str] | None]
-    _snapshot_queue: asyncio.Queue[list[str] | None]
-    _projection_consumer: ProjectionJobConsumer
-    _stats: Any
-    _state_change_callback: (
-        Callable[[str, str, list[ReconciledTraitOutcome]], Awaitable[None]] | None
-    )
-    _active_entity_callback: Callable[[MemoryEvent, list[L2FocalEntityRef]], Awaitable[None]] | None
-
-    async def _extract_and_persist(self, job: L2BatchJob) -> dict[str, Any]: ...
-
-    def _accumulate_session_entities(
-        self,
-        session_id: str | None,
-        entity_ids: list[str],
-    ) -> None: ...
-
-    async def enqueue_entities(self, entity_ids: list[str]) -> bool: ...
-
-    async def enqueue_snapshot_refresh(self, entity_ids: list[str]) -> bool: ...
-
-    async def _load_evidence_timestamps(self, entity_id: str) -> dict[str, float]: ...
-
-    async def _entity_type_from_id(self, entity_id: str) -> str: ...
-
-    def _resolve_self_entity_id(self, event: MemoryEvent) -> str | None: ...
-
-    def _memory_operation_guard(self) -> Any: ...
+def _normalized_ids(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in raw:
+        text = str(value or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            result.append(text)
+    return result
 
 
-class L2PipelineWorkerMixin:
+def _normalized_event_entity_map(raw: Any) -> dict[str, list[str]]:
+    if not isinstance(raw, dict):
+        return {}
+    normalized: dict[str, list[str]] = {}
+    for event_id, entity_ids in raw.items():
+        key = str(event_id or "").strip()
+        values = _normalized_ids(entity_ids)
+        if key and values:
+            normalized[key] = values
+    return normalized
+
+
+@dataclass(eq=False)
+class ProjectionWorkers:
     """Own the extract, reconcile, snapshot, and callback worker loops."""
+
+    extraction: BatchExtractor
+    queues: ProjectionQueues
+    state: PipelineState
+    values: ProjectionValues
 
     async def _load_evidence_timestamps(self, entity_id: str) -> dict[str, float]:
         """Load durable L1 timestamps used by deterministic reconciliation."""
-        host = self._worker_host()
-        l1_store = getattr(host, "_l1_store", None)
-        if l1_store is None or host._cognition_store is None:
+        l1_store = self.state.l1_store
+        if l1_store is None or self.state.cognition_store is None:
             return {}
-        assertions = await host._cognition_store.list_tom_assertions(
+        assertions = await self.state.cognition_store.list_tom_assertions(
             entity_id=entity_id,
-            entity_type=await host._entity_type_from_id(entity_id),
+            entity_type=await self.values.entity_type_from_id(entity_id),
             limit=500,
         )
         event_ids = sorted(
@@ -85,32 +83,29 @@ class L2PipelineWorkerMixin:
                 timestamps[event_id] = float(event["timestamp"])
         return timestamps
 
-    async def _run_extract_worker(self) -> None:
-        host = self._worker_host()
-        if host._cognition_store is None:
+    async def run_extract_worker(self) -> None:
+        if self.state.cognition_store is None:
             return
 
         while True:
-            job = await host._extract_queue.get()
+            job = await self.state.extract_queue.get()
             try:
                 if job is None:
                     break
-                async with host._memory_operation_guard():
+                async with self.state.memory_operation_guard():
                     await self._process_extract_job(job)
             finally:
-                host._extract_queue.task_done()
+                self.state.extract_queue.task_done()
 
     async def _process_extract_job(self, job: L2BatchJob) -> None:
-        host = self._worker_host()
-        if host._cognition_store is None:
+        if self.state.cognition_store is None:
             await self._process_extract_job_locked(job)
             return
-        async with host._cognition_store.memory_correction_job_guard():
+        async with self.state.cognition_store.memory_correction_job_guard():
             await self._process_extract_job_locked(job)
 
     async def _process_extract_job_locked(self, job: L2BatchJob) -> None:
-        host = self._worker_host()
-        host._stats.extract_active += 1
+        self.state.stats.extract_active += 1
         started = time.monotonic()
         try:
             logger.info(
@@ -119,35 +114,34 @@ class L2PipelineWorkerMixin:
                 batch_key=job.bucket_key,
                 event_ids=job.event_ids,
                 flush_reason=job.flush_reason,
-                queue_size=host._extract_queue.qsize(),
+                queue_size=self.state.extract_queue.qsize(),
             )
-            result = await host._projection_consumer.execute(
-                job, extract=host._extract_and_persist, finish=self._finish_extract_job,
+            result = await self.state.projection_consumer.execute(
+                job, extract=self.extraction.extract_and_persist, finish=self._finish_extract_job,
             )
             if result is None:
-                host._stats.extract_skipped += 1
+                self.state.stats.extract_skipped += 1
             else:
                 self._record_extract_job_completion(job, result)
         except Exception as exc:
             await self._fail_extract_job(job, exc)
         finally:
-            host._stats.extract_duration_seconds += time.monotonic() - started
-            host._stats.extract_active = max(host._stats.extract_active - 1, 0)
+            self.state.stats.extract_duration_seconds += time.monotonic() - started
+            self.state.stats.extract_active = max(self.state.stats.extract_active - 1, 0)
 
     async def _finish_extract_job(
         self,
         job: L2BatchJob,
         result: dict[str, Any],
     ) -> None:
-        host = self._worker_host()
         touched_entity_ids = result.get("touched_entity_ids", [])
         if isinstance(touched_entity_ids, list) and touched_entity_ids:
-            host._accumulate_session_entities(job.session_id, touched_entity_ids)
-            await host.enqueue_entities(touched_entity_ids)
+            self.queues.accumulate_session_entities(job.session_id, touched_entity_ids)
+            await self.queues.enqueue_entities(touched_entity_ids)
 
         snapshot_refresh_entity_ids = result.get("snapshot_refresh_entity_ids", [])
         if isinstance(snapshot_refresh_entity_ids, list) and snapshot_refresh_entity_ids:
-            await host.enqueue_snapshot_refresh(snapshot_refresh_entity_ids)
+            await self.queues.enqueue_snapshot_refresh(snapshot_refresh_entity_ids)
 
         if job.event_ids and not result.get("skipped"):
             await self._form_episode_candidates(
@@ -161,27 +155,25 @@ class L2PipelineWorkerMixin:
         job: L2BatchJob,
         result: dict[str, Any],
     ) -> None:
-        host = self._worker_host()
-        host._stats.extract_completed += 1
+        self.state.stats.extract_completed += 1
         for action, count in result.get("materialization_by_action", {}).items():
-            host._stats.materialization_by_action[action] = host._stats.materialization_by_action.get(action, 0) + int(count)
+            self.state.stats.materialization_by_action[action] = self.state.stats.materialization_by_action.get(action, 0) + int(count)
         for stage in result.get("degraded_stages", []):
-            host._stats.degraded_by_stage[stage] = host._stats.degraded_by_stage.get(stage, 0) + 1
+            self.state.stats.degraded_by_stage[stage] = self.state.stats.degraded_by_stage.get(stage, 0) + 1
         self._log_extract_result(job, result)
-        host._stats.relations_written += int(result["relation_count"])
-        host._stats.assertions_written += int(result["assertion_count"])
+        self.state.stats.relations_written += int(result["relation_count"])
+        self.state.stats.assertions_written += int(result["assertion_count"])
 
     def _log_extract_result(self, job: L2BatchJob, result: dict[str, Any]) -> None:
-        host = self._worker_host()
         if result.get("skipped"):
-            host._stats.extract_skipped += 1
+            self.state.stats.extract_skipped += 1
             logger.info(
                 "L2 extract skipped",
                 job_id=job.job_id,
                 event_ids=job.event_ids,
                 evidence_class=result.get("evidence_class"),
                 skip_reason=result.get("skip_reason"),
-                queue_size=host._extract_queue.qsize(),
+                queue_size=self.state.extract_queue.qsize(),
             )
             return
 
@@ -199,7 +191,7 @@ class L2PipelineWorkerMixin:
             assertion_count=int(result["assertion_count"]),
             degraded_stages=result.get("degraded_stages", []),
             touched_entity_count=len(result.get("touched_entity_ids", [])),
-            queue_size=host._extract_queue.qsize(),
+            queue_size=self.state.extract_queue.qsize(),
         )
 
     async def _form_episode_candidates(
@@ -209,8 +201,7 @@ class L2PipelineWorkerMixin:
         result: dict[str, Any],
         touched_entity_ids: Any,
     ) -> None:
-        host = self._worker_host()
-        if host._cognition_store is None:
+        if self.state.cognition_store is None:
             return
         try:
             candidate_jobs = self._build_episode_candidate_jobs(
@@ -219,7 +210,7 @@ class L2PipelineWorkerMixin:
                 touched_entity_ids=touched_entity_ids,
             )
             if candidate_jobs:
-                await assign_events_to_episode(host._cognition_store, candidate_jobs)
+                await assign_events_to_episode(self.state.cognition_store, candidate_jobs)
         except Exception:
             logger.debug("Episode candidate formation failed", exc_info=True)
 
@@ -253,84 +244,81 @@ class L2PipelineWorkerMixin:
         ]
 
     async def _fail_extract_job(self, job: L2BatchJob, exc: Exception) -> None:
-        host = self._worker_host()
-        await host._projection_consumer.fail(job, exc)
-        host._stats.extract_failed += 1
+        await self.state.projection_consumer.fail(job, exc)
+        self.state.stats.extract_failed += 1
         logger.error(
             "L2 extract failed",
             job_id=job.job_id,
             event_ids=job.event_ids,
-            queue_size=host._extract_queue.qsize(),
+            queue_size=self.state.extract_queue.qsize(),
             error=str(exc),
             exc_info=not isinstance(exc, L2LLMCallError),
         )
 
-    async def _run_reconcile_worker(self) -> None:
-        host = self._worker_host()
+    async def run_reconcile_worker(self) -> None:
         while True:
-            entity_ids = await host._reconcile_queue.get()
+            entity_ids = await self.state.reconcile_queue.get()
             active_counted = False
             try:
                 if entity_ids is None:
                     break
-                async with host._memory_operation_guard():
-                    host._stats.reconcile_active += 1
+                async with self.state.memory_operation_guard():
+                    self.state.stats.reconcile_active += 1
                     active_counted = True
                     logger.info(
                         "L2 reconcile started",
                         entity_ids=entity_ids,
-                        queue_size=host._reconcile_queue.qsize(),
+                        queue_size=self.state.reconcile_queue.qsize(),
                     )
-                    if host._cognition_store is not None:
-                        async with host._cognition_store.memory_correction_job_guard():
+                    if self.state.cognition_store is not None:
+                        async with self.state.cognition_store.memory_correction_job_guard():
                             snapshot_candidates, total_outcomes = await self._reconcile_entities(
                                 entity_ids
                             )
                     else:
                         snapshot_candidates, total_outcomes = set(), 0
                     if snapshot_candidates:
-                        await host.enqueue_snapshot_refresh(sorted(snapshot_candidates))
-                    host._stats.reconcile_completed += 1
+                        await self.queues.enqueue_snapshot_refresh(sorted(snapshot_candidates))
+                    self.state.stats.reconcile_completed += 1
                     logger.info(
                         "L2 reconcile completed",
                         entity_ids=entity_ids,
                         outcome_count=total_outcomes,
                         snapshot_candidate_count=len(snapshot_candidates),
-                        queue_size=host._reconcile_queue.qsize(),
+                        queue_size=self.state.reconcile_queue.qsize(),
                     )
             except Exception:
-                host._stats.reconcile_failed += 1
+                self.state.stats.reconcile_failed += 1
                 logger.exception(
                     "L2 reconcile failed",
                     entity_ids=entity_ids,
-                    queue_size=host._reconcile_queue.qsize(),
+                    queue_size=self.state.reconcile_queue.qsize(),
                 )
             finally:
                 if active_counted:
-                    host._stats.reconcile_active = max(host._stats.reconcile_active - 1, 0)
-                host._reconcile_queue.task_done()
+                    self.state.stats.reconcile_active = max(self.state.stats.reconcile_active - 1, 0)
+                self.state.reconcile_queue.task_done()
 
     async def _reconcile_entities(
         self,
         entity_ids: list[str],
     ) -> tuple[set[str], int]:
-        host = self._worker_host()
         snapshot_candidates: set[str] = set()
         total_outcomes = 0
-        if host._cognition_store is None:
+        if self.state.cognition_store is None:
             return snapshot_candidates, total_outcomes
         for entity_id in entity_ids:
-            outcomes = await host._cognition_store.reconcile_entity(
+            outcomes = await self.state.cognition_store.reconcile_entity(
                 entity_id=entity_id,
-                entity_type=await host._entity_type_from_id(entity_id),
-                evidence_timestamps=await host._load_evidence_timestamps(entity_id),
+                entity_type=await self.values.entity_type_from_id(entity_id),
+                evidence_timestamps=await self._load_evidence_timestamps(entity_id),
             )
             total_outcomes += len(outcomes)
             if outcomes:
                 snapshot_candidates.add(entity_id)
                 await self._emit_state_change_insight(
                     entity_id=entity_id,
-                    entity_type=await host._entity_type_from_id(entity_id),
+                    entity_type=await self.values.entity_type_from_id(entity_id),
                     outcomes=outcomes,
                 )
         return snapshot_candidates, total_outcomes
@@ -342,11 +330,10 @@ class L2PipelineWorkerMixin:
         entity_type: str,
         outcomes: list[ReconciledTraitOutcome],
     ) -> None:
-        host = self._worker_host()
-        if host._state_change_callback is None or not outcomes:
+        if self.state.state_change_callback is None or not outcomes:
             return
         try:
-            await host._state_change_callback(entity_id, entity_type, outcomes)
+            await self.state.state_change_callback(entity_id, entity_type, outcomes)
         except Exception:
             logger.exception(
                 "L2 state change insight callback failed",
@@ -355,111 +342,54 @@ class L2PipelineWorkerMixin:
                 outcome_count=len(outcomes),
             )
 
-    async def _emit_active_entities(
-        self,
-        *,
-        event: MemoryEvent,
-        focal_entities: list[L2FocalEntityRef],
-    ) -> None:
-        host = self._worker_host()
-        if host._active_entity_callback is None or not focal_entities:
-            return
-        self_entity_id = host._resolve_self_entity_id(event)
-        filtered_entities = [
-            entity
-            for entity in focal_entities
-            if entity.entity_id and entity.entity_id != self_entity_id
-        ]
-        if not filtered_entities:
-            return
-        try:
-            await host._active_entity_callback(event, filtered_entities)
-        except Exception:
-            logger.exception(
-                "L2 active entity callback failed",
-                event_id=event.event_id,
-                session_id=event.session_id,
-                entity_ids=[entity.entity_id for entity in filtered_entities],
-            )
-
-    async def _run_snapshot_worker(self) -> None:
-        host = self._worker_host()
+    async def run_snapshot_worker(self) -> None:
         while True:
-            entity_ids = await host._snapshot_queue.get()
+            entity_ids = await self.state.snapshot_queue.get()
             active_counted = False
             try:
                 if entity_ids is None:
                     break
-                async with host._memory_operation_guard():
-                    host._stats.snapshot_active += 1
+                async with self.state.memory_operation_guard():
+                    self.state.stats.snapshot_active += 1
                     active_counted = True
                     logger.info(
                         "L2 snapshot started",
                         entity_ids=entity_ids,
-                        queue_size=host._snapshot_queue.qsize(),
+                        queue_size=self.state.snapshot_queue.qsize(),
                     )
-                    if host._cognition_store is not None:
-                        async with host._cognition_store.memory_correction_job_guard():
+                    if self.state.cognition_store is not None:
+                        async with self.state.cognition_store.memory_correction_job_guard():
                             refreshed_count = await self._refresh_snapshots(entity_ids)
                     else:
                         refreshed_count = 0
-                    host._stats.snapshot_completed += 1
+                    self.state.stats.snapshot_completed += 1
                     logger.info(
                         "L2 snapshot completed",
                         entity_ids=entity_ids,
                         refreshed_count=refreshed_count,
-                        queue_size=host._snapshot_queue.qsize(),
+                        queue_size=self.state.snapshot_queue.qsize(),
                     )
             except Exception:
-                host._stats.snapshot_failed += 1
+                self.state.stats.snapshot_failed += 1
                 logger.exception(
                     "L2 snapshot failed",
                     entity_ids=entity_ids,
-                    queue_size=host._snapshot_queue.qsize(),
+                    queue_size=self.state.snapshot_queue.qsize(),
                 )
             finally:
                 if active_counted:
-                    host._stats.snapshot_active = max(host._stats.snapshot_active - 1, 0)
-                host._snapshot_queue.task_done()
+                    self.state.stats.snapshot_active = max(self.state.stats.snapshot_active - 1, 0)
+                self.state.snapshot_queue.task_done()
 
     async def _refresh_snapshots(self, entity_ids: list[str]) -> int:
-        host = self._worker_host()
-        if host._cognition_store is None:
+        if self.state.cognition_store is None:
             return 0
         refreshed_count = 0
         for entity_id in entity_ids:
-            snapshot = await host._cognition_store.refresh_entity_snapshot(
+            snapshot = await self.state.cognition_store.refresh_entity_snapshot(
                 entity_id=entity_id,
-                entity_type=await host._entity_type_from_id(entity_id),
+                entity_type=await self.values.entity_type_from_id(entity_id),
             )
             if snapshot is not None:
                 refreshed_count += 1
         return refreshed_count
-
-    def _worker_host(self) -> _L2PipelineWorkerHostProtocol:
-        return self  # type: ignore[return-value]
-
-
-def _normalized_ids(raw: Any) -> list[str]:
-    if not isinstance(raw, list):
-        return []
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in raw:
-        text = str(value or "").strip()
-        if text and text not in seen:
-            seen.add(text)
-            result.append(text)
-    return result
-
-
-def _normalized_event_entity_map(raw: Any) -> dict[str, list[str]]:
-    if not isinstance(raw, dict):
-        return {}
-    normalized: dict[str, list[str]] = {}
-    for event_id, entity_ids in raw.items():
-        key = str(event_id or "").strip()
-        values = _normalized_ids(entity_ids)
-        if key and values:
-            normalized[key] = values
-    return normalized

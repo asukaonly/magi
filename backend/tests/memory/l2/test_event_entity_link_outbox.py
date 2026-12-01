@@ -92,7 +92,7 @@ async def _publish(  # type: ignore[no-untyped-def]
         projection_leases=[lease],
     )
     assert await store.complete_projection_jobs([lease]) == 1
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
 
 
 async def _published_projection_and_replay(  # type: ignore[no-untyped-def]
@@ -169,11 +169,11 @@ async def test_stage_is_invisible_until_queue_completion_publishes_batch(
     )
     assert batch.items[0].revision == 1
     assert await l2_store_with_schema.prepare_event_entity_link_outbox() == []
-    assert await pipeline._drain_event_entity_link_outbox() == 0
+    assert await pipeline.links.drain_event_entity_link_outbox() == 0
     assert (await l1.get_event_entity_ids(["evt-a"]))["evt-a"] == []
 
     assert await l2_store_with_schema.complete_projection_jobs([lease]) == 1
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
     assert (await l1.get_event_entity_ids(["evt-a"]))["evt-a"] == ["entity:new"]
     assert _outbox_states(l2_store_with_schema.db_path) == [("evt-a", 1, "applied")]
 
@@ -203,7 +203,7 @@ async def test_failed_replay_discards_candidate_without_replacing_last_good(
         projection_leases=[replay],
     )
     assert await l2_store_with_schema.fail_projection_jobs([replay], requeue=True) == 1
-    assert await pipeline._drain_event_entity_link_outbox() == 0
+    assert await pipeline.links.drain_event_entity_link_outbox() == 0
 
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:old"]
     assert _outbox_states(l2_store_with_schema.db_path)[-1][2] == "discarded"
@@ -234,7 +234,7 @@ async def test_successful_empty_replay_clears_only_projected_links(
         "entity:old",
     ]
     assert await l2_store_with_schema.complete_projection_jobs([replay]) == 1
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:manual"]
 
 
@@ -258,7 +258,7 @@ async def test_startup_discards_unfinished_pending_replay_and_keeps_last_good(
     )
 
     restarted = _pipeline(l2_store_with_schema, l1)
-    restarted._extract_worker_count = 0
+    restarted.state.extract_worker_count = 0
     await restarted.start()
     try:
         assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:old"]
@@ -284,7 +284,7 @@ async def test_completed_ready_batch_survives_crash_and_startup_drains_it(
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == []
 
     restarted = _pipeline(l2_store_with_schema, l1)
-    restarted._extract_worker_count = 0
+    restarted.state.extract_worker_count = 0
     await restarted.start()
     try:
         assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:durable"]
@@ -357,7 +357,7 @@ async def test_partial_supersession_applies_remaining_batch_and_acks_whole_batch
         mappings=[("entity:a-newer", "topic", 1.0)],
     )
 
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 2
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 2
     links = await l1.get_event_entity_ids(["evt-a", "evt-b"])
     assert links["evt-a"] == ["entity:a-newer"]
     assert links["evt-b"] == ["entity:b"]
@@ -440,7 +440,7 @@ async def test_source_forget_discards_running_replay_and_clears_projected_only(
     ]
     assert all(row[4] == [] for row in rows_before_drain)
     assert await l2_store_with_schema.complete_projection_jobs([replay]) == 0
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
 
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:manual"]
     assert [state for _, _, state in _outbox_states(l2_store_with_schema.db_path)] == [
@@ -485,7 +485,7 @@ async def test_source_forget_replaces_ready_batch_and_restart_preserves_other_ev
     assert sum(row[2] == "ready" for row in rows) == 2
 
     restarted = _pipeline(l2_store_with_schema, l1)
-    restarted._extract_worker_count = 0
+    restarted.state.extract_worker_count = 0
     await restarted.start()
     try:
         links = await l1.get_event_entity_ids(["evt-forgotten", "evt-retained"])
@@ -537,7 +537,7 @@ async def test_entity_forget_removes_target_projected_link_and_preserves_others(
     assert {row[2] for row in rows_before_drain} == {"applied", "ready"}
     assert "entity:target" not in json.dumps(rows_before_drain)
     assert "entity:keep" in json.dumps(rows_before_drain)
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
 
     with sqlite3.connect(l1_database_path(l1)) as db:
         projected = db.execute(
@@ -600,7 +600,7 @@ async def test_entity_forget_replaces_ready_batch_without_losing_unrelated_links
     assert "entity:target" not in json.dumps(rows)
     assert sum(row[2] == "ready" for row in rows) == 2
 
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 2
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 2
     links = await l1.get_event_entity_ids(["evt-a", "evt-b"])
     assert links["evt-a"] == ["entity:a-keep"]
     assert links["evt-b"] == ["entity:b-keep"]
@@ -670,7 +670,7 @@ async def test_entity_forget_discards_entire_running_replay_batch(
     assert result["event_entity_links"] == 1
     with pytest.raises(RuntimeError, match="not pending"):
         await l2_store_with_schema.complete_projection_jobs(replays)
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
 
     links = await l1.get_event_entity_ids(["evt-a", "evt-b"])
     assert links["evt-a"] == ["entity:a-keep"]
@@ -717,7 +717,7 @@ async def test_clear_generation_fences_old_outbox_and_direct_l2_clear_is_blocked
 
     clear_generation = await begin_event_entity_link_projection_clear(l2_store_with_schema.db_path)
     # Simulate the first unified-clear attempt failing before it can wipe L1.
-    assert await pipeline._drain_event_entity_link_outbox() == 0
+    assert await pipeline.links.drain_event_entity_link_outbox() == 0
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:old"]
 
     await l1.clear(
@@ -836,19 +836,19 @@ async def test_successful_early_return_stages_empty_but_waits_for_completion(
         skip_result=None, primary=SimpleNamespace(), decisions=[], eligible_decisions=[]
     )
     monkeypatch.setattr(extraction_module, "build_l2_extraction_plan", lambda _events: plan)
-    pipeline._load_batch_events = AsyncMock(return_value=[])  # type: ignore[method-assign]
+    pipeline.context.load_batch_events = AsyncMock(return_value=[])  # type: ignore[method-assign]
     result = {"skipped": True, "skip_reason": branch}
     if branch == "policy_skip":
-        pipeline._policy_skip_result = lambda _decision: result  # type: ignore[method-assign]
+        pipeline.extraction._policy_skip_result = lambda _decision: result  # type: ignore[method-assign]
     else:
-        pipeline._policy_skip_result = lambda _decision: None  # type: ignore[method-assign]
-        pipeline._prepare_extraction_batch = AsyncMock(  # type: ignore[method-assign]
+        pipeline.extraction._policy_skip_result = lambda _decision: None  # type: ignore[method-assign]
+        pipeline.extraction._prepare_extraction_batch = AsyncMock(  # type: ignore[method-assign]
             return_value=SimpleNamespace(projection_leases=[replay])
         )
-        pipeline._maybe_structured_only = AsyncMock(return_value=result)  # type: ignore[method-assign]
+        pipeline.extraction._maybe_structured_only = AsyncMock(return_value=result)  # type: ignore[method-assign]
 
-    assert await pipeline._extract_and_persist(_job(replay)) == result
+    assert await pipeline.extraction.extract_and_persist(_job(replay)) == result
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:old"]
     assert await l2_store_with_schema.complete_projection_jobs([replay]) == 1
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == []

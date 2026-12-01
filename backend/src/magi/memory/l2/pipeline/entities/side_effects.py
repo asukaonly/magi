@@ -3,32 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Protocol, cast
+from dataclasses import dataclass
+
+from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
+from magi.memory.l2.pipeline.state import PipelineState
 
 from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
-from ...models import L2ProjectionLease, ResolvedEntityMention
+from ...models import L2FocalEntityRef, L2ProjectionLease, ResolvedEntityMention
 from ...projection.errors import ProjectionAttemptFencedError
 from ...storage.utils import normalize_event_ids
-
-if TYPE_CHECKING:
-    from ....hybrid_retrieval.entity_semantic_builder import EntityScopedSemanticBuilder
-    from ....l1.event_store import L1EventStore
-    from ...store import L2CognitionStore
 
 logger = get_logger(__name__)
 
 
-class _L2EntitySideEffectHostProtocol(Protocol):
-    _cognition_store: L2CognitionStore | None
-    _l1_store: L1EventStore | None
-    _semantic_edge_builder: EntityScopedSemanticBuilder | None
-
-
-class L2EntitySideEffectMixin:
+@dataclass(eq=False)
+class EntityLinks:
     """Publish entity linkage side effects after Phase 1 resolution."""
 
-    async def _write_event_entity_links(
+    entity_evidence: EntityEvidence
+    state: PipelineState
+
+    async def write_event_entity_links(
         self,
         *,
         event: MemoryEvent,
@@ -36,7 +32,6 @@ class L2EntitySideEffectMixin:
         resolved_mentions: list[ResolvedEntityMention],
         projection_leases: Sequence[L2ProjectionLease] = (),
     ) -> None:
-        host = self._entity_side_effect_host()
         entity_mappings: list[tuple[str, str, str | None, float | None]] = []
         for mention in resolved_mentions:
             if not mention.resolved_entity_id:
@@ -48,10 +43,10 @@ class L2EntitySideEffectMixin:
                 )
 
         if not projection_leases:
-            if not entity_mappings or host._l1_store is None:
+            if not entity_mappings or self.state.l1_store is None:
                 return
             try:
-                await host._l1_store.write_event_entities(entity_mappings)
+                await self.state.l1_store.write_event_entities(entity_mappings)
             except Exception as exc:
                 logger.warning(
                     "Failed to write direct L1 event entity links",
@@ -60,7 +55,7 @@ class L2EntitySideEffectMixin:
                 )
             return
 
-        cognition_store = host._cognition_store
+        cognition_store = self.state.cognition_store
         if cognition_store is None:
             raise RuntimeError("L2 cognition store is unavailable")
         lease_event_ids = {lease.event_id for lease in projection_leases}
@@ -79,22 +74,21 @@ class L2EntitySideEffectMixin:
             projection_leases=projection_leases,
         )
 
-    async def _drain_event_entity_link_outbox(
+    async def drain_event_entity_link_outbox(
         self,
         *,
         raise_on_error: bool = False,
     ) -> int:
         """Apply pending L2 desired sets to L1 and CAS-ack each revision."""
 
-        host = self._entity_side_effect_host()
-        cognition_store = host._cognition_store
-        if cognition_store is None or host._l1_store is None:
+        cognition_store = self.state.cognition_store
+        if cognition_store is None or self.state.l1_store is None:
             return 0
         ready_batches = await cognition_store.prepare_event_entity_link_outbox()
         acknowledged = 0
         for batch in ready_batches:
             try:
-                accepted = await host._l1_store.replace_projected_event_entities_batch(
+                accepted = await self.state.l1_store.replace_projected_event_entities_batch(
                     projections=[
                         (
                             item.event_id,
@@ -129,7 +123,7 @@ class L2EntitySideEffectMixin:
                 )
         return acknowledged
 
-    async def _replace_event_entity_links_with_empty(
+    async def replace_event_entity_links_with_empty(
         self,
         projection_leases: Sequence[L2ProjectionLease],
     ) -> None:
@@ -137,25 +131,23 @@ class L2EntitySideEffectMixin:
 
         if not projection_leases:
             return
-        host = self._entity_side_effect_host()
-        cognition_store = host._cognition_store
+        cognition_store = self.state.cognition_store
         if cognition_store is None:
             raise RuntimeError("L2 cognition store is unavailable")
-        await self._drain_event_entity_link_outbox()
+        await self.drain_event_entity_link_outbox()
         await cognition_store.stage_event_entity_link_projections(
             desired_links_by_event={lease.event_id: [] for lease in projection_leases},
             projection_leases=projection_leases,
         )
 
-    async def _build_entity_semantic_edges(
+    async def build_entity_semantic_edges(
         self,
         *,
         event: MemoryEvent,
         resolved_mentions: list[ResolvedEntityMention],
         projection_leases: list[L2ProjectionLease],
     ) -> None:
-        host = self._entity_side_effect_host()
-        if not resolved_mentions or host._semantic_edge_builder is None:
+        if not resolved_mentions or self.state.semantic_edge_builder is None:
             return
 
         resolved_entity_ids = list(
@@ -169,7 +161,7 @@ class L2EntitySideEffectMixin:
             return
 
         try:
-            sem_edge_count = await host._semantic_edge_builder.build_edges_for_event(
+            sem_edge_count = await self.state.semantic_edge_builder.build_edges_for_event(
                 event_id=event.event_id,
                 entity_ids=resolved_entity_ids,
                 observed_at=float(event.timestamp),
@@ -190,8 +182,28 @@ class L2EntitySideEffectMixin:
                 exc_info=exc,
             )
 
-    def _entity_side_effect_host(self) -> _L2EntitySideEffectHostProtocol:
-        return cast(_L2EntitySideEffectHostProtocol, self)
-
-
-__all__ = ["L2EntitySideEffectMixin"]
+    async def emit_active_entities(
+        self,
+        *,
+        event: MemoryEvent,
+        focal_entities: list[L2FocalEntityRef],
+    ) -> None:
+        if self.state.active_entity_callback is None or not focal_entities:
+            return
+        self_entity_id = self.entity_evidence.resolve_self_entity_id(event)
+        filtered_entities = [
+            entity
+            for entity in focal_entities
+            if entity.entity_id and entity.entity_id != self_entity_id
+        ]
+        if not filtered_entities:
+            return
+        try:
+            await self.state.active_entity_callback(event, filtered_entities)
+        except Exception:
+            logger.exception(
+                "L2 active entity callback failed",
+                event_id=event.event_id,
+                session_id=event.session_id,
+                entity_ids=[entity.entity_id for entity in filtered_entities],
+            )

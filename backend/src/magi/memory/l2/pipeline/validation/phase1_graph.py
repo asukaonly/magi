@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Mapping
+
+from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....event_contracts import MemoryEvent
 from ...extraction_profiles import ExtractionProfile
@@ -13,16 +16,19 @@ from ...ontology import (
     is_valid_open_predicate,
     validate_graph_candidate,
 )
-from ...semantic_routing import SemanticRouteDecision, ProjectionTarget
-from .evidence import validate_supporting_event_ids
+from ...semantic_routing import ProjectionTarget, SemanticRouteDecision
 from ..claim_evidence import ClaimGraphSource
 from ..extraction_contracts import ClaimProjectionOutcomeDraft
+from .evidence import validate_supporting_event_ids
 
 
-class L2Phase1GraphProjectionMixin:
+@dataclass(eq=False)
+class ClaimGraphProjector:
     """Project grounded Claims through their persisted route and source authority."""
 
-    def _project_phase1_graph_candidates(
+    values: ProjectionValues
+
+    def project_phase1_graph_candidates(
         self,
         *,
         phase1_result: L2Phase1Result,
@@ -107,9 +113,9 @@ class L2Phase1GraphProjectionMixin:
             if route.can_project_assertion:
                 return None, "assertion_only_route"
             return None, route.reason_code
-        predicate = self._normalize_predicate(claim.predicate)  # type: ignore[attr-defined]
-        fact_kind = self._non_empty_text(claim.fact_kind) or "explicit_fact"  # type: ignore[attr-defined]
-        object_type = self._normalize_entity_type(claim.object_type)  # type: ignore[attr-defined]
+        predicate = self.values.normalize_predicate(claim.predicate)
+        fact_kind = self.values.non_empty_text(claim.fact_kind) or "explicit_fact"
+        object_type = self.values.normalize_entity_type(claim.object_type)
         if not self._phase1_graph_shape_allowed(
             predicate=predicate,
             object_type=object_type,
@@ -161,6 +167,3 @@ class L2Phase1GraphProjectionMixin:
             return False
         is_valid, _ = validate_graph_candidate({"predicate": predicate, "object_type": object_type})
         return is_valid
-
-
-__all__ = ["L2Phase1GraphProjectionMixin"]

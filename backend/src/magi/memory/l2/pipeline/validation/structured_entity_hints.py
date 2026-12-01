@@ -6,6 +6,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
+
 from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
 from ...entities.identity import entity_hint_id
@@ -15,7 +18,6 @@ from ...models import (
     L2ProjectionLease,
     StructuredGraphHint,
 )
-from .structured_hint_common import L2StructuredHintHostMixin
 
 logger = get_logger(__name__)
 
@@ -27,11 +29,10 @@ class _StructuredEntityHintCandidate:
     canonical_name: str
     alias_text: str | None = None
 
-
 @dataclass
 class _StructuredEntityHintUpsertState:
     catalog: Any
-    host: Any
+    values: ProjectionValues
     source_event_ids: tuple[str, ...]
     source: str
     projection_leases: tuple[L2ProjectionLease, ...]
@@ -39,10 +40,14 @@ class _StructuredEntityHintUpsertState:
     upserted_count: int = 0
 
 
-class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
+@dataclass(eq=False)
+class StructuredEntityHints:
     """Inject source-owned structured hints into Phase 1 context."""
 
-    async def _upsert_structured_hint_entities(
+    state: PipelineState
+    values: ProjectionValues
+
+    async def upsert_structured_hint_entities(
         self,
         event: MemoryEvent,
         *,
@@ -52,13 +57,13 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
         metadata_json = event.metadata_json
         if not isinstance(metadata_json, dict):
             return 0
-        catalog = getattr(self, "_entity_catalog", None)
+        catalog = self.state.entity_catalog
         if catalog is None:
             return 0
 
         state = _StructuredEntityHintUpsertState(
             catalog=catalog,
-            host=self._structured_hint_host(),
+            values=self.values,
             source_event_ids=(event.event_id,),
             source=event.source,
             projection_leases=tuple(projection_leases),
@@ -147,11 +152,11 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
     ) -> _StructuredEntityHintCandidate | None:
         if not isinstance(hint, dict):
             return None
-        mention_text = state.host._non_empty_text(hint.get("mention_text"))
-        entity_type = state.host._normalize_entity_type(hint.get("entity_type"))
+        mention_text = state.values.non_empty_text(hint.get("mention_text"))
+        entity_type = state.values.normalize_entity_type(hint.get("entity_type"))
         if not mention_text or not entity_type:
             return None
-        canonical_name = state.host._non_empty_text(hint.get("canonical_name_hint")) or mention_text
+        canonical_name = state.values.non_empty_text(hint.get("canonical_name_hint")) or mention_text
         entity_id = entity_hint_id(
             hint,
             source=state.source,
@@ -176,8 +181,8 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
             ("subject_ref", "subject_type"),
             ("object_ref", "object_type"),
         ):
-            entity_ref = state.host._non_empty_text(hint.get(ref_key))
-            entity_type = state.host._normalize_entity_type(hint.get(type_key))
+            entity_ref = state.values.non_empty_text(hint.get(ref_key))
+            entity_type = state.values.normalize_entity_type(hint.get(type_key))
             if (
                 not entity_ref
                 or not entity_type
@@ -215,7 +220,7 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
             projection_leases=state.projection_leases,
         )
         state.seen_ids.add(normalized_entity_id)
-        alias = state.host._non_empty_text(candidate.alias_text) or candidate.canonical_name
+        alias = state.values.non_empty_text(candidate.alias_text) or candidate.canonical_name
         if alias:
             await state.catalog.add_alias(
                 entity_id=normalized_entity_id,
@@ -234,7 +239,7 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
         entity_id: str,
         alias_text: str | None,
     ) -> None:
-        alias = state.host._non_empty_text(alias_text)
+        alias = state.values.non_empty_text(alias_text)
         if alias:
             await state.catalog.add_alias(
                 entity_id=entity_id,
@@ -279,7 +284,7 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
                 return text[len(marker) :].strip()
         return text
 
-    def _inject_structured_entity_hints(
+    def inject_structured_entity_hints(
         self,
         event: MemoryEvent,
         existing_entities: list[dict[str, Any]],
@@ -292,14 +297,13 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
         if not hints or not isinstance(hints, list):
             return
 
-        host = self._structured_hint_host()
         existing_ids = {str(e.get("entity_id", "")) for e in existing_entities}
         injected_count = 0
         for source_ordinal, hint in enumerate(hints):
             if not isinstance(hint, dict):
                 continue
             mention_text = str(hint.get("mention_text", "")).strip()
-            entity_type = host._normalize_entity_type(hint.get("entity_type"))
+            entity_type = self.values.normalize_entity_type(hint.get("entity_type"))
             if not mention_text or not entity_type:
                 continue
 
@@ -344,13 +348,12 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
         if not hints or not isinstance(hints, list):
             return
 
-        host = self._structured_hint_host()
         existing_keys = {
             (
-                host._non_empty_text(claim.subject_ref) or "",
-                host._normalize_predicate(claim.predicate) or "",
-                host._non_empty_text(claim.object_ref) or "",
-                host._normalize_entity_type(claim.object_type) or "",
+                self.values.non_empty_text(claim.subject_ref) or "",
+                self.values.normalize_predicate(claim.predicate) or "",
+                self.values.non_empty_text(claim.object_ref) or "",
+                self.values.normalize_entity_type(claim.object_type) or "",
             )
             for claim in phase1_result.fact_claims
         }
@@ -360,11 +363,11 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
             if not isinstance(raw_hint, dict):
                 continue
             hint = StructuredGraphHint.from_dict(raw_hint)
-            subject_ref = host._non_empty_text(hint.subject_ref)
-            predicate = host._normalize_predicate(hint.predicate)
-            object_ref = host._non_empty_text(hint.object_ref)
-            object_type = host._normalize_entity_type(hint.object_type)
-            subject_type = host._non_empty_text(hint.subject_type) or "user"
+            subject_ref = self.values.non_empty_text(hint.subject_ref)
+            predicate = self.values.normalize_predicate(hint.predicate)
+            object_ref = self.values.non_empty_text(hint.object_ref)
+            object_type = self.values.normalize_entity_type(hint.object_type)
+            subject_type = self.values.non_empty_text(hint.subject_type) or "user"
             if not subject_ref or not predicate or not object_ref or not object_type:
                 continue
 
@@ -379,10 +382,10 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
                     predicate=predicate,
                     object_ref=object_ref,
                     object_type=object_type,
-                    fact_kind=host._non_empty_text(hint.fact_kind) or "explicit_fact",
+                    fact_kind=self.values.non_empty_text(hint.fact_kind) or "explicit_fact",
                     polarity="positive",
                     specificity="concrete",
-                    evidence_text=host._non_empty_text(hint.evidence_text) or "",
+                    evidence_text=self.values.non_empty_text(hint.evidence_text) or "",
                     confidence=float(hint.confidence if hint.confidence is not None else 1.0),
                     supporting_event_ids=[event.event_id],
                 )
@@ -397,6 +400,3 @@ class L2StructuredEntityHintMixin(L2StructuredHintHostMixin):
                 hint_count=len(hints),
                 injected_count=injected_count,
             )
-
-
-__all__ = ["L2StructuredEntityHintMixin"]

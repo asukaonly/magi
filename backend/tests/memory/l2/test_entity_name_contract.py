@@ -34,13 +34,13 @@ def test_missing_referent_kind_does_not_default_to_catalog_authority():
 @pytest.mark.asyncio
 async def test_short_grounded_alias_is_kept_and_catalog_collision_is_rejected(tmp_path):
     pipeline = await _build_pipeline(temp_dir=str(tmp_path))
-    await pipeline._entity_catalog.upsert_entity(
+    await pipeline.state.entity_catalog.upsert_entity(
         entity_id="software:youtube", canonical_name="YouTube", entity_type="software"
     )
     event = _make_memory_event(
         event_id="evt-alias", content="International Business Machines (IBM), seen on YouTube"
     )
-    resolved = await pipeline._resolve_phase1_entities(
+    resolved = await pipeline.entities.resolve_phase1_entities(
         event,
         L2Phase1Result(entities=[L2Phase1Entity(
             surface="International Business Machines", normalized_name="International Business Machines",
@@ -50,8 +50,8 @@ async def test_short_grounded_alias_is_kept_and_catalog_collision_is_rejected(tm
     )
     assert len(resolved) == 1
     entity_id = resolved[0].resolved_entity_id
-    short_alias = await pipeline._entity_catalog.resolve_alias("IBM")
+    short_alias = await pipeline.state.entity_catalog.resolve_alias("IBM")
     assert short_alias["entity_id"] == entity_id
-    platform = await pipeline._entity_catalog.resolve_alias("YouTube")
+    platform = await pipeline.state.entity_catalog.resolve_alias("YouTube")
     assert platform["decision"] == "match"
     assert platform["entity_id"] == "software:youtube"

@@ -1,10 +1,13 @@
-"""Pure utility helpers shared by L2 pipeline mixins."""
+"""Normalization and grounding shared by L2 projections."""
 
 from __future__ import annotations
 
 import re
 import uuid
+from dataclasses import dataclass
 from typing import Any, Optional, cast
+
+from magi.memory.l2.pipeline.state import PipelineState
 
 from ..models import L2BatchEvent, L2Phase1FactClaim, L2Phase1Result
 from ..ontology import PROFILE_SIGNAL_PREDICATES
@@ -25,6 +28,7 @@ _ADDRESS_PREFERENCE_PATTERNS = (
     ),
     re.compile(r"(?:call me|refer to me as|address me as)\s+['\"]?([^,.;!?\n]+)", re.IGNORECASE),
 )
+
 _ADDRESS_VALUE_STRIP_CHARS = " \t\r\n'\"“”‘’「」『』（）()[]{}<>《》：:，,。.!！?？"
 _PROFILE_SIGNAL_VALUE_SEPARATOR_RE = re.compile(
     r"\s*(?:或者|还是|或是|以及|和|或|、|/|，|,|；|;|\bor\b|\band\b)\s*",
@@ -32,40 +36,43 @@ _PROFILE_SIGNAL_VALUE_SEPARATOR_RE = re.compile(
 )
 
 
-class L2PipelineUtilityMixin:
+@dataclass(eq=False)
+class ProjectionValues:
     """Own stat bucket, normalization, and canonical ID helpers."""
 
-    def _increment_bucket(self, bucket: dict[str, int], key: str | None) -> None:
+    state: PipelineState
+
+    def increment_bucket(self, bucket: dict[str, int], key: str | None) -> None:
         if not key:
             return
         bucket[key] = int(bucket.get(key, 0)) + 1
 
-    def _normalize_entity_type(self, raw_value: Any) -> Optional[str]:
-        text = self._non_empty_text(raw_value)
+    def normalize_entity_type(self, raw_value: Any) -> Optional[str]:
+        text = self.non_empty_text(raw_value)
         if text is None:
             return None
-        from ..ontology import normalize_entity_type, ENTITY_TYPE_REGISTRY
+        from ..ontology import ENTITY_TYPE_REGISTRY, normalize_entity_type
 
         normalized = normalize_entity_type(text)
         return normalized if normalized in ENTITY_TYPE_REGISTRY else None
 
-    def _normalize_predicate(self, raw_value: Any) -> Optional[str]:
-        text = self._non_empty_text(raw_value)
+    def normalize_predicate(self, raw_value: Any) -> Optional[str]:
+        text = self.non_empty_text(raw_value)
         if not text:
             return None
         return cast(str | None, canonicalize_predicate(text))
 
-    def _normalize_structured_graph_hint_origin_mode(self, raw_value: Any) -> str:
-        return str(self._non_empty_text(raw_value) or "source_structured").casefold()
+    def normalize_structured_graph_hint_origin_mode(self, raw_value: Any) -> str:
+        return str(self.non_empty_text(raw_value) or "source_structured").casefold()
 
-    def _normalize_structured_graph_hint_page_kind(
+    def normalize_structured_graph_hint_page_kind(
         self, attributes: dict[str, Any] | None
     ) -> str | None:
         if not isinstance(attributes, dict):
             return None
-        return str(self._non_empty_text(attributes.get("page_kind")) or "").casefold() or None
+        return str(self.non_empty_text(attributes.get("page_kind")) or "").casefold() or None
 
-    def _extract_structured_graph_hint_facets(
+    def extract_structured_graph_hint_facets(
         self,
         attributes: dict[str, Any] | None,
     ) -> list[tuple[str, str]]:
@@ -73,7 +80,7 @@ class L2PipelineUtilityMixin:
             return []
 
         raw_values: list[str] = []
-        direct_value = self._non_empty_text(attributes.get("category"))
+        direct_value = self.non_empty_text(attributes.get("category"))
         if direct_value:
             raw_values.append(direct_value)
         raw_categories = attributes.get("categories")
@@ -90,14 +97,14 @@ class L2PipelineUtilityMixin:
             facets.append(("category", normalized))
         return facets
 
-    def _build_concept_node(self, *, entity_type: str, normalized_surface: str) -> Optional[str]:
-        surface = self._non_empty_text(normalized_surface)
+    def build_concept_node(self, *, entity_type: str, normalized_surface: str) -> Optional[str]:
+        surface = self.non_empty_text(normalized_surface)
         if not surface:
             return None
         slug = self._slugify(surface)
         return f"{entity_type}:{slug}"
 
-    def _looks_like_interrogative_preference_query(self, text: str | None) -> bool:
+    def looks_like_interrogative_preference_query(self, text: str | None) -> bool:
         normalized = str(text or "").strip().casefold()
         if not normalized:
             return False
@@ -113,7 +120,7 @@ class L2PipelineUtilityMixin:
             return True
         return False
 
-    def _is_generic_preference_object_id(self, value: str | None) -> bool:
+    def is_generic_preference_object_id(self, value: str | None) -> bool:
         normalized = str(value or "").strip().casefold()
         if not normalized:
             return False
@@ -133,7 +140,7 @@ class L2PipelineUtilityMixin:
                     values.add(value)
         return values
 
-    def _is_address_preference_object(self, *, event_text: str | None, value: str | None) -> bool:
+    def is_address_preference_object(self, *, event_text: str | None, value: str | None) -> bool:
         candidate = self._normalize_address_preference_value(value)
         if not candidate:
             return False
@@ -149,7 +156,7 @@ class L2PipelineUtilityMixin:
         candidate = re.sub(r"\s+", " ", candidate).strip()
         return candidate.casefold() or None
 
-    def _normalize_profile_signal_value(self, value: Any) -> str | None:
+    def normalize_profile_signal_value(self, value: Any) -> str | None:
         text = str(value or "").strip()
         if not text:
             return None
@@ -159,16 +166,16 @@ class L2PipelineUtilityMixin:
         candidate = re.sub(r"\s+", " ", candidate).strip()
         return candidate.casefold() or None
 
-    def _collect_profile_signal_object_refs(self, phase1_result: L2Phase1Result) -> set[str]:
+    def collect_profile_signal_object_refs(self, phase1_result: L2Phase1Result) -> set[str]:
         values: set[str] = set()
         for claim in phase1_result.fact_claims:
-            predicate = self._normalize_predicate(claim.predicate)
+            predicate = self.normalize_predicate(claim.predicate)
             if predicate not in PROFILE_SIGNAL_PREDICATES:
                 continue
             values.update(self._expand_profile_signal_values(claim.object_ref))
         return values
 
-    def _filter_ungrounded_profile_signal_claims(
+    def filter_ungrounded_profile_signal_claims(
         self,
         phase1_result: L2Phase1Result,
         events: list[L2BatchEvent],
@@ -182,19 +189,19 @@ class L2PipelineUtilityMixin:
             rejected_count = sum(
                 1
                 for claim in phase1_result.fact_claims
-                if self._normalize_predicate(claim.predicate) in PROFILE_SIGNAL_PREDICATES
+                if self.normalize_predicate(claim.predicate) in PROFILE_SIGNAL_PREDICATES
             )
             phase1_result.fact_claims = [
                 claim
                 for claim in phase1_result.fact_claims
-                if self._normalize_predicate(claim.predicate) not in PROFILE_SIGNAL_PREDICATES
+                if self.normalize_predicate(claim.predicate) not in PROFILE_SIGNAL_PREDICATES
             ]
             return rejected_count
 
         filtered_claims: list[L2Phase1FactClaim] = []
         rejected_count = 0
         for claim in phase1_result.fact_claims:
-            predicate = self._normalize_predicate(claim.predicate)
+            predicate = self.normalize_predicate(claim.predicate)
             if predicate not in PROFILE_SIGNAL_PREDICATES:
                 filtered_claims.append(claim)
                 continue
@@ -216,16 +223,16 @@ class L2PipelineUtilityMixin:
         if not text:
             return set()
         values: set[str] = set()
-        normalized = self._normalize_profile_signal_value(text)
+        normalized = self.normalize_profile_signal_value(text)
         if normalized:
             values.add(normalized)
         for part in _PROFILE_SIGNAL_VALUE_SEPARATOR_RE.split(text):
-            normalized_part = self._normalize_profile_signal_value(part)
+            normalized_part = self.normalize_profile_signal_value(part)
             if normalized_part:
                 values.add(normalized_part)
         return values
 
-    def _is_self_like_preference_object(
+    def is_self_like_preference_object(
         self, *, subject_id: str, object_id: str, object_type: str
     ) -> bool:
         return object_id == subject_id
@@ -237,21 +244,18 @@ class L2PipelineUtilityMixin:
             return slug
         return uuid.uuid5(uuid.NAMESPACE_URL, normalized).hex[:12]
 
-    def _non_empty_text(self, value: Any) -> Optional[str]:
+    def non_empty_text(self, value: Any) -> Optional[str]:
         if value is None:
             return None
         text = str(value).strip()
         return text or None
 
-    async def _entity_type_from_id(self, entity_id: str) -> str:
+    async def entity_type_from_id(self, entity_id: str) -> str:
         if entity_id.startswith("user:"):
             return "user"
-        catalog = getattr(self, "_entity_catalog", None)
+        catalog = self.state.entity_catalog
         if catalog is not None:
             rows = await catalog.list_entities(entity_ids=[entity_id], limit=1)
             if rows:
                 return str(rows[0]["entity_type"])
         return "other"
-
-
-__all__ = ["L2PipelineUtilityMixin"]

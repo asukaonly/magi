@@ -173,7 +173,7 @@ async def handle_memory_correction_derivations(
 
 
 def _existing_cognition_store(unified: Any) -> Any | None:
-    cognition_store = getattr(getattr(unified, "l2_pipeline", None), "_cognition_store", None)
+    cognition_store = getattr(getattr(unified, "l2_pipeline", None), "cognition_store", None)
     if cognition_store is not None:
         return cognition_store
     return getattr(unified, "l2", None)
@@ -251,7 +251,7 @@ async def _build_l2_derive_context(
 
 
 async def _resolve_cognition_store(unified: Any) -> Any:
-    cognition_store = getattr(getattr(unified, "l2_pipeline", None), "_cognition_store", None)
+    cognition_store = getattr(getattr(unified, "l2_pipeline", None), "cognition_store", None)
     if cognition_store is not None:
         return cognition_store
 

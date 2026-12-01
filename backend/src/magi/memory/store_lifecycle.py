@@ -154,11 +154,7 @@ class UnifiedMemoryLifecycleMixin:
                 async with self._write_lock:
                     pipeline_was_running = bool(
                         self.l2_pipeline is not None
-                        and getattr(
-                            getattr(self.l2_pipeline, "_stats", None),
-                            "is_running",
-                            False,
-                        )
+                        and self.l2_pipeline.is_running
                     )
                     edge_worker_was_running = bool(
                         self._edge_embedding_worker is not None
@@ -295,7 +291,7 @@ class UnifiedMemoryLifecycleMixin:
                 async with self._write_lock:
                     pipeline_was_running = bool(
                         self.l2_pipeline is not None
-                        and getattr(getattr(self.l2_pipeline, "_stats", None), "is_running", False)
+                        and self.l2_pipeline.is_running
                     )
                     edge_worker_was_running = bool(
                         self._edge_embedding_worker is not None
@@ -360,11 +356,7 @@ class UnifiedMemoryLifecycleMixin:
                 async with self._write_lock:
                     pipeline_was_running = bool(
                         self.l2_pipeline is not None
-                        and getattr(
-                            getattr(self.l2_pipeline, "_stats", None),
-                            "is_running",
-                            False,
-                        )
+                        and self.l2_pipeline.is_running
                     )
                     edge_worker_was_running = bool(
                         self._edge_embedding_worker is not None

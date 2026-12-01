@@ -619,15 +619,15 @@ async def test_pipeline_retry_keeps_latest_merged_subject_and_object_refs(l2_sto
     def unexpected_resolution(**_kwargs):
         raise AssertionError("A current governed entity reference must not be resolved again")
 
-    monkeypatch.setattr(pipeline, "_resolve_grounded_object_id", unexpected_resolution)
+    monkeypatch.setattr(pipeline.endpoints, "resolve_grounded_object_id", unexpected_resolution)
     batch = SimpleNamespace(
         projection_leases=leases, self_entity_id="user:u1", catalog_name_index={},
         attempt_key=derive_projection_attempt_key(leases),
     )
-    object_refs = await pipeline._persist_grounded_claim_entity_refs(batch, phase1, [])
+    object_refs = await pipeline.claims.persist_grounded_claim_entity_refs(batch, phase1, [])
     assert object_refs == {claim_id: ("topic:merged", "topic")}
     assert phase1.fact_claims[0].subject_ref == "person:merged"
-    routes = await pipeline._route_grounded_phase1_claims(batch, phase1, object_refs=object_refs)
+    routes = await pipeline.claims.route_grounded_phase1_claims(batch, phase1, object_refs=object_refs)
     assert routes[claim_id].subject_id == "person:merged"
     assert routes[claim_id].target_entity_id == "topic:merged"
     outcomes = await store.list_claim_projection_outcomes(claim_id=claim_id)

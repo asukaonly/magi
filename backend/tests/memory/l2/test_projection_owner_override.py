@@ -60,7 +60,7 @@ async def test_projection_rows_prefer_effective_batch_owner_over_metadata_json(t
         entity_catalog=entity_catalog,
         llm_service=L2LLMService(None),
     )
-    jobs, missing_event_ids = await pipeline._projection_consumer.batches.build(
+    jobs, missing_event_ids = await pipeline.state.projection_consumer.batches.build(
         [
             {
                 "event_id": "evt-chrome-1",
@@ -118,12 +118,12 @@ async def test_content_retry_stays_individual_across_restart_and_owner_grouping(
     store._projection_queue = ProjectionJobQueue(db_path=store.db_path)
     monkeypatch.setattr("magi.memory.l2.projection.queue.DEFAULT_L2_CATCH_UP_PENDING_THRESHOLD", 1)
     pipeline = L2Pipeline(store, l1_store=l1, entity_catalog=catalog, llm_service=L2LLMService(None))
-    assert await pipeline._projection_consumer.claim(force=force) == 3
-    jobs = [pipeline._extract_queue.get_nowait() for _ in range(3)]
+    assert await pipeline.state.projection_consumer.claim(force=force) == 3
+    jobs = [pipeline.state.extract_queue.get_nowait() for _ in range(3)]
     assert sorted(sorted(job.event_ids) for job in jobs) == [["a-normal", "d-normal"], ["b-rejected"], ["c-peer"]]
     for job in jobs:
         assert await store.mark_projection_jobs_running(
-            job.projection_leases, consumer_name=pipeline._projection_consumer.name,
+            job.projection_leases, consumer_name=pipeline.state.projection_consumer.name,
         ) == len(job.event_ids)
         if job.event_ids == ["b-rejected"]:
             assert await store.fail_projection_jobs(job.projection_leases, error_text=error, requeue=False) == 1
@@ -133,7 +133,7 @@ async def test_content_retry_stays_individual_across_restart_and_owner_grouping(
                 projection_leases=job.projection_leases,
             )
             assert await store.complete_projection_jobs(job.projection_leases) == len(job.event_ids)
-        pipeline._extract_queue.task_done()
+        pipeline.state.extract_queue.task_done()
     failures = await store.list_projection_failure_records()
     assert [item["event_id"] for item in failures["items"]] == ["b-rejected"]
     assert (await store.list_projection_failure_records(status="ignored"))["total"] == 1

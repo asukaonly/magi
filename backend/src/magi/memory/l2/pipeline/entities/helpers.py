@@ -2,27 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol, cast
+from dataclasses import dataclass
+from typing import Any
+
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....event_contracts import MemoryEvent
 from ...models import L2FocalEntityRef, ResolvedEntityMention
 
 
-class _EntityResolutionHelperHostProtocol(Protocol):
-    _entity_catalog: Any | None
-
-    def _normalize_entity_type(self, raw_value: Any) -> str | None: ...
-
-
-class L2EntityResolutionHelperMixin:
+@dataclass(eq=False)
+class EntityEvidence:
     """Shared entity quality, merge, and focal-entity helpers."""
 
-    async def _build_catalog_name_index(self) -> dict[str, str]:
+    state: PipelineState
+    values: ProjectionValues
+
+    async def build_catalog_name_index(self) -> dict[str, str]:
         """Build casefold(name/alias/id) -> entity_id lookup from the catalog."""
-        host = self._entity_helper_host()
-        if host._entity_catalog is None:
+        if self.state.entity_catalog is None:
             return {}
-        entities = await host._entity_catalog.list_entities(limit=None)
+        entities = await self.state.entity_catalog.list_entities(limit=None)
         index: dict[str, str] = {}
         ambiguous: set[str] = set()
 
@@ -45,9 +46,9 @@ class L2EntityResolutionHelperMixin:
                 add_key(alias, entity_id)
         return index
 
-    async def _enrich_resolution_candidates(self, candidates: list[dict]) -> list[dict]:
+    async def enrich_resolution_candidates(self, candidates: list[dict]) -> list[dict]:
         """Read bounded original context; historical context is never new evidence."""
-        l1_store = getattr(self, "_l1_store", None)
+        l1_store = self.state.l1_store
         for item in candidates:
             evidence = []
             if l1_store is not None:
@@ -60,20 +61,19 @@ class L2EntityResolutionHelperMixin:
             item["identity_evidence"] = evidence
         return candidates
 
-    def _build_focal_entities(
+    def build_focal_entities(
         self,
         event: MemoryEvent,
         resolved_mentions: list[ResolvedEntityMention],
     ) -> list[L2FocalEntityRef]:
-        host = self._entity_helper_host()
         focal_entities: list[L2FocalEntityRef] = []
-        self_entity_id = self._resolve_self_entity_id(event)
+        self_entity_id = self.resolve_self_entity_id(event)
         if self_entity_id:
             focal_entities.append(L2FocalEntityRef(entity_id=self_entity_id, entity_type="user"))
         seen = {item.entity_id for item in focal_entities}
         for mention in resolved_mentions:
             entity_id = mention.resolved_entity_id
-            entity_type = host._normalize_entity_type(mention.entity_type)
+            entity_type = self.values.normalize_entity_type(mention.entity_type)
             if not entity_id or not entity_type or entity_id in seen:
                 continue
             focal_entities.append(
@@ -82,7 +82,7 @@ class L2EntityResolutionHelperMixin:
             seen.add(str(entity_id))
         return focal_entities
 
-    def _collect_touched_entities(
+    def collect_touched_entities(
         self,
         graph_candidates: list[dict[str, Any]],
         assertion_candidates: list[dict[str, Any]],
@@ -101,20 +101,19 @@ class L2EntityResolutionHelperMixin:
                 touched.add(str(entity_id))
         return sorted(touched)
 
-    async def _derive_place_and_topic_hints(
+    async def derive_place_and_topic_hints(
         self, touched_entity_ids: list[str]
     ) -> tuple[list[str], list[str]]:
         """Resolve current catalog types instead of interpreting ID prefixes."""
-        host = self._entity_helper_host()
-        if host._entity_catalog is None or not touched_entity_ids:
+        if self.state.entity_catalog is None or not touched_entity_ids:
             return [], []
-        rows = await host._entity_catalog.list_entities(entity_ids=touched_entity_ids, limit=None)
+        rows = await self.state.entity_catalog.list_entities(entity_ids=touched_entity_ids, limit=None)
         return (
             sorted(row["entity_id"] for row in rows if row["entity_type"] == "place"),
             sorted(row["entity_id"] for row in rows if row["entity_type"] == "topic"),
         )
 
-    def _resolve_self_entity_id(self, event: MemoryEvent) -> str | None:
+    def resolve_self_entity_id(self, event: MemoryEvent) -> str | None:
         if event.user_id:
             raw = str(event.user_id).strip()
             if not raw:
@@ -131,9 +130,3 @@ class L2EntityResolutionHelperMixin:
                 return "user:local_user"
             return f"user:{raw}"
         return None
-
-    def _entity_helper_host(self) -> _EntityResolutionHelperHostProtocol:
-        return cast(_EntityResolutionHelperHostProtocol, self)
-
-
-__all__ = ["L2EntityResolutionHelperMixin"]

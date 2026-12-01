@@ -57,10 +57,10 @@ async def test_entity_resolution_json_failure_stays_unresolved() -> None:
     from magi.memory.l2.pipeline import L2Pipeline
 
     catalog = _EntityCatalog()
-    resolver = L2Pipeline.__new__(L2Pipeline)
-    resolver._entity_catalog = catalog
-    resolver._llm_service = _FailingLLMService()
-    resolver._entity_resolution_cache = {}
+    resolver = L2Pipeline(None)
+    resolver.state.entity_catalog = catalog
+    resolver.state.llm_service = _FailingLLMService()
+    resolver.state.entity_resolution_cache = {}
     event = _make_memory_event(
         event_id="evt-acmex",
         content="我最近在关注 AcmeX",
@@ -82,7 +82,7 @@ async def test_entity_resolution_json_failure_stays_unresolved() -> None:
         }
     )
 
-    mentions = await resolver._resolve_phase1_entities(
+    mentions = await resolver.entities.resolve_phase1_entities(
         event,
         phase1_result,
         evidence_event_ids=[event.event_id],

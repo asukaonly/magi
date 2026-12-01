@@ -31,7 +31,6 @@
   "backend/src/magi/memory/l2/experiences/application.py": 1012,
   "backend/src/magi/memory/l2/governance/forgetting.py": 1288,
   "backend/src/magi/memory/l2/graph/writes.py": 1443,
-  "backend/src/magi/memory/l2/pipeline/entities/resolution.py": 874,
   "backend/src/magi/memory/l2/projection/entity_links.py": 957,
   "backend/src/magi/memory/l2/projection/queue.py": 1210,
   "backend/src/magi/memory/l2/retrieval/assertions.py": 998,

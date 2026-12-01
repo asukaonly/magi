@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from magi.memory.l2.pipeline.claim_persistence import ClaimWriter
+from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
+from magi.memory.l2.pipeline.entities.side_effects import EntityLinks
+from magi.memory.l2.pipeline.persistence import ProjectionWriter
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.validation.phase1_graph import ClaimGraphProjector
+
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
-from ..claim_text import load_claim_texts
 from ..assertions.materialize import (
     MaterializationDecision,
     MaterializationInput,
@@ -19,6 +26,7 @@ from ..assertions.occurrence_stats import (
     ClaimRouteValueKey,
     load_routed_claim_occurrence_stats,
 )
+from ..claim_text import load_claim_texts
 from ..claims.outcomes import ClaimTargetOutcomeContext
 from ..claims.preference_exclusions import reconcile_preference_exclusions
 from ..phase1_models import L2Phase1FactClaim
@@ -133,15 +141,23 @@ def _ensure_terminal_assertion_outcomes(
         )
 
 
-class L2ProjectionFlowMixin:
+@dataclass(eq=False)
+class ClaimMaterializer:
     """Persist Claim projections with model-independent Assertion semantics."""
 
-    async def _run_projection_flow(
-        self: Any,
+    claim_graph: ClaimGraphProjector
+    claims: ClaimWriter
+    entity_evidence: EntityEvidence
+    links: EntityLinks
+    persistence: ProjectionWriter
+    state: PipelineState
+
+    async def run_projection_flow(
+        self,
         batch: _PreparedExtractionBatch,
         phase1_flow: _Phase1ExtractionFlow,
     ) -> dict[str, Any]:
-        graph_candidates, graph_rejections = self._project_phase1_graph_candidates(
+        graph_candidates, graph_rejections = self.claim_graph.project_phase1_graph_candidates(
             phase1_result=phase1_flow.phase1_result,
             semantic_routes=phase1_flow.semantic_routes,
             event=batch.stored_event,
@@ -152,17 +168,17 @@ class L2ProjectionFlowMixin:
             claim_sources=resolve_claim_graph_sources(phase1_flow.phase1_result.fact_claims, batch.eligible_events),
         )
         phase1_flow.claim_outcomes.extend(graph_rejections)
-        focal_entities = self._build_focal_entities(
+        focal_entities = self.entity_evidence.build_focal_entities(
             batch.stored_event,
             phase1_flow.resolved_mentions,
         )
-        await self._emit_active_entities(event=batch.stored_event, focal_entities=focal_entities)
+        await self.links.emit_active_entities(event=batch.stored_event, focal_entities=focal_entities)
 
         groups = _claim_groups(phase1_flow)
         occurrence_stats = await self._load_materialization_occurrence_stats(groups)
         claim_texts = {}
         if groups:
-            async with sqlite_connection_async(self._cognition_store.db_path) as db:
+            async with sqlite_connection_async(self.state.cognition_store.db_path) as db:
                 claim_texts = await load_claim_texts(
                     db, [claim.claim_id for _route, claims in groups.values() for claim in claims]
                 )
@@ -216,8 +232,7 @@ class L2ProjectionFlowMixin:
                     )
                 )
 
-        return await L2ProjectionFlowMixin._persist_materialization_result(
-            self,
+        return await self._persist_materialization_result(
             batch=batch,
             phase1_flow=phase1_flow,
             graph_candidates=graph_candidates,
@@ -228,7 +243,7 @@ class L2ProjectionFlowMixin:
         )
 
     async def _load_materialization_occurrence_stats(
-        self: Any,
+        self,
         groups: dict[
             ClaimRouteValueKey,
             tuple[SemanticRouteDecision, tuple[L2Phase1FactClaim, ...]],
@@ -236,10 +251,10 @@ class L2ProjectionFlowMixin:
     ) -> dict[ClaimRouteValueKey, ClaimOccurrenceStats]:
         if not groups:
             return {}
-        if self._cognition_store is None:
+        if self.state.cognition_store is None:
             raise RuntimeError("L2 cognition store is unavailable for occurrence statistics")
         stats: dict[ClaimRouteValueKey, ClaimOccurrenceStats] = await load_routed_claim_occurrence_stats(
-            self._cognition_store.db_path,
+            self.state.cognition_store.db_path,
             keys=set(groups),
             local_timezone=datetime.now().astimezone().tzinfo,
         )
@@ -252,7 +267,7 @@ class L2ProjectionFlowMixin:
         return stats
 
     async def _persist_materialization_result(
-        self: Any,
+        self,
         *,
         batch: _PreparedExtractionBatch,
         phase1_flow: _Phase1ExtractionFlow,
@@ -262,8 +277,8 @@ class L2ProjectionFlowMixin:
         decisions: list[MaterializationDecision],
         rejected_graph_count: int,
     ) -> dict[str, Any]:
-        await self._assert_current_projection_attempt(batch)
-        relation_count, _facet_count, assertion_count = await self._persist_extraction_outputs(
+        await self.claims.assert_current_projection_attempt(batch)
+        relation_count, _facet_count, assertion_count = await self.persistence.persist_extraction_outputs(
             graph_candidates=graph_candidates,
             direct_write_candidates=batch.direct_write_candidates,
             facet_candidates=[],
@@ -281,10 +296,10 @@ class L2ProjectionFlowMixin:
         }
         review_count = 0
         if pending_review_proposals:
-            if self._cognition_store is None:
+            if self.state.cognition_store is None:
                 raise RuntimeError("L2 cognition store is unavailable for pending reviews")
             for proposal in pending_review_proposals:
-                result = await self._cognition_store.upsert_pending_review_with_receipt(
+                result = await self.state.cognition_store.upsert_pending_review_with_receipt(
                     proposal,
                     claim_outcome_context=ClaimTargetOutcomeContext(
                         claim_ids=proposal.claim_ids,
@@ -300,19 +315,19 @@ class L2ProjectionFlowMixin:
             phase1_flow,
             atomically_completed_claim_ids=atomic_claim_ids,
         )
-        await self._persist_claim_projection_outcomes(batch, phase1_flow.claim_outcomes)
+        await self.claims.persist_claim_projection_outcomes(batch, phase1_flow.claim_outcomes)
 
         exclusion_subjects = await reconcile_preference_exclusions(
-            self._cognition_store.db_path,
+            self.state.cognition_store.db_path,
             subject_ids=[claim.subject_ref for claim in phase1_flow.phase1_result.fact_claims],
             projection_leases=batch.projection_leases,
         )
-        touched_entity_ids = self._collect_touched_entities(
+        touched_entity_ids = self.entity_evidence.collect_touched_entities(
             graph_candidates + batch.direct_write_candidates,
             assertion_candidates,
         )
         touched_entity_ids = sorted(set(touched_entity_ids) | exclusion_subjects)
-        touched_place_ids, touched_topic_keys = await self._derive_place_and_topic_hints(
+        touched_place_ids, touched_topic_keys = await self.entity_evidence.derive_place_and_topic_hints(
             touched_entity_ids
         )
         materialization_by_action: dict[str, int] = {}
@@ -351,6 +366,3 @@ class L2ProjectionFlowMixin:
             "rejected_graph_candidate_count": rejected_graph_count,
             "degraded_stages": _degraded_stages(phase1_flow),
         }
-
-
-__all__ = ["L2ProjectionFlowMixin"]

@@ -402,7 +402,12 @@ Tags, categories, and weak co-occurrence are not fact evidence. They may help se
 
 - Source integrations produce: entity hints, fact hints, optional tags/batch hints
 - Ingestion gateway handles: schema validation, canonical/local ref normalization, writing hints into `MemoryEvent.metadata_json`, generating rule-backed graph candidates per admission policy
-- `L2Pipeline` handles: using source-owned hints as structural anchors, persisting grounded Claims, host semantic routing, graph projection, deterministic Assertion materialization and wording, governed persistence, and snapshot refresh
+- `L2Pipeline` composes projection queues, workers, extraction and storage. The
+  extractor takes the context reader, entity resolver, structured hint readers,
+  claim writer and materializer as explicit dependencies. Workers and the
+  lifecycle controller share the state's generation barrier, queues and counters.
+  The materializer routes grounded claims, projects graph edges and writes
+  governed assertions. Entity-link draining remains available to source forgetting.
 
 **Graph-derived assertions** convert accumulated graph evidence into inferred profile assertions only through host-owned rules. Built-in interest aggregation and plugin-contributed `derived_assertion_specs` both compile into validated `GraphDerivedAssertionRule` instances. Plugins declare the semantic family, a domain signal preset (`passive_exposure`, `sustained_engagement`, `deliberate_choice`, or `structured_source`), recent observation/day thresholds, and whether durable promotion is meaningful. The host reads the original L1 occurrence timestamps for the predicate-bound evidence IDs, calculates exact evidence count, distinct days, span, and recency without an LLM, and then owns the final recent-versus-durable decision. Plugin thresholds may be stricter than the host safety floors but cannot weaken them. Passive exposure can produce only an expiring recent assertion; durable promotion requires an explicitly permitted non-passive preset and higher host floors. All writes use the normal assertion lifecycle and preserve source-tier conflict protection so user-authored assertions are never overwritten by behavioral inference.
 

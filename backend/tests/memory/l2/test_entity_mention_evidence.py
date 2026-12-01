@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.memory.l2.pipeline.entities.resolution import L2EntityResolutionMixin
+from magi.memory.l2.pipeline.entities.mention_evidence import mention_evidence_event_ids
 
 
 @pytest.mark.parametrize(
@@ -22,7 +22,7 @@ def test_entity_mention_evidence_is_limited_to_events_with_matching_surface(
         SimpleNamespace(event_id=f"evt-{index}", content=text) for index, text in enumerate(texts)
     ]
     assert (
-        L2EntityResolutionMixin()._resolve_entity_mention_event_ids(
+        mention_evidence_event_ids(
             mention_text=mention,
             normalized_surface="DIIV",
             evidence_events=events,

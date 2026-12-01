@@ -5,15 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from magi.memory.l2.pipeline.utils import ProjectionValues
+from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
+
 from ....event_contracts import MemoryEvent
 from ....evidence import EvidenceClassification
-from ...extraction_profiles import ExtractionProfile
 from ...entities.identity import entity_hint_id, normalized_entity_name
+from ...extraction_profiles import ExtractionProfile
 from ...models import StructuredGraphHint
 from ...ontology import validate_graph_candidate
 from ...storage.utils import normalize_event_ids
 from .structured_hint_common import (
-    L2StructuredHintHostMixin,
     _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS,
     _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES,
     _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS,
@@ -34,10 +36,14 @@ class _StructuredGraphHintEndpoints:
     object_id: str
 
 
-class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
+@dataclass(eq=False)
+class StructuredGraphHints:
     """Convert source-owned structured graph hints into deterministic candidates."""
 
-    def _build_structured_graph_candidates(
+    endpoints: GraphEndpointResolver
+    values: ProjectionValues
+
+    def build_structured_graph_candidates(
         self,
         *,
         event: MemoryEvent,
@@ -131,10 +137,9 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
         hint: StructuredGraphHint,
         profile: ExtractionProfile,
     ) -> _StructuredGraphHintShape | None:
-        host = self._structured_hint_host()
-        object_type = host._normalize_entity_type(hint.object_type)
-        predicate = host._normalize_predicate(hint.predicate)
-        fact_kind = host._non_empty_text(hint.fact_kind) or "explicit_fact"
+        object_type = self.values.normalize_entity_type(hint.object_type)
+        predicate = self.values.normalize_predicate(hint.predicate)
+        fact_kind = self.values.non_empty_text(hint.fact_kind) or "explicit_fact"
         if not object_type or not predicate:
             return None
         if fact_kind not in _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS:
@@ -166,8 +171,7 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
         shape: _StructuredGraphHintShape,
         catalog_name_index: dict[str, str] | None,
     ) -> _StructuredGraphHintEndpoints | None:
-        host = self._structured_hint_host()
-        subject_id = host._resolve_grounded_subject_id(
+        subject_id = self.endpoints.resolve_grounded_subject_id(
             event=event,
             subject_ref=shape.hint.subject_ref,
         )
@@ -178,7 +182,7 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
                 continue
             if hint.get("entity_type") == shape.object_type and normalized_entity_name(shape.hint.object_ref) in {normalized_entity_name(str(hint.get("mention_text") or "")), normalized_entity_name(str(hint.get("canonical_name_hint") or ""))}:
                 return _StructuredGraphHintEndpoints(subject_id, entity_hint_id(hint, source=event.source, event_id=event.event_id))
-        object_id = host._resolve_grounded_object_id(
+        object_id = self.endpoints.resolve_grounded_object_id(
             raw_object_ref=shape.hint.object_ref,
             object_type=shape.object_type,
             resolved_mentions=[],
@@ -195,7 +199,7 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
         shape: _StructuredGraphHintShape,
         endpoints: _StructuredGraphHintEndpoints,
     ) -> bool:
-        return self._structured_hint_host()._should_reject_preference_graph_candidate(
+        return self.endpoints.should_reject_preference_graph_candidate(
             event=event,
             subject_id=endpoints.subject_id,
             predicate=shape.predicate,
@@ -213,10 +217,9 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
         evidence_event_ids: list[str],
         classification: EvidenceClassification | None,
     ) -> dict[str, Any]:
-        host = self._structured_hint_host()
         return {
             "subject_id": endpoints.subject_id,
-            "subject_type": host._non_empty_text(shape.hint.subject_type) or "user",
+            "subject_type": self.values.non_empty_text(shape.hint.subject_type) or "user",
             "predicate": shape.predicate,
             "object_id": endpoints.object_id,
             "object_type": shape.object_type,
@@ -241,12 +244,11 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
         fact_kind: str,
     ) -> bool:
         """Return whether a source-owned graph hint may bypass LLM edge generation."""
-        host = self._structured_hint_host()
-        canonical_predicate = host._normalize_predicate(predicate)
+        canonical_predicate = self.values.normalize_predicate(predicate)
         if canonical_predicate is None:
             return False
 
-        origin_mode = host._normalize_structured_graph_hint_origin_mode(hint.origin_mode)
+        origin_mode = self.values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
         if origin_mode not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
             return False
 
@@ -259,8 +261,5 @@ class L2StructuredGraphHintMixin(L2StructuredHintHostMixin):
         if canonical_predicate != "FOLLOWS":
             return True
 
-        page_kind = host._normalize_structured_graph_hint_page_kind(hint.attributes)
+        page_kind = self.values.normalize_structured_graph_hint_page_kind(hint.attributes)
         return page_kind in _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS
-
-
-__all__ = ["L2StructuredGraphHintMixin"]

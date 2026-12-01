@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 from magi.memory.l2.extraction_profiles import ExtractionProfile
 from magi.memory.l2.models import L2Phase1FactClaim, L2Phase1Result, ResolvedEntityMention
-from magi.memory.l2.pipeline.validation.phase1_graph import L2Phase1GraphProjectionMixin
+from magi.memory.l2.pipeline.validation.phase1_graph import ClaimGraphProjector
 
 
-class _ProjectionHarness(L2Phase1GraphProjectionMixin):
-    def _normalize_predicate(self, raw_value: object) -> str | None:
+class _ProjectionValues:
+    def normalize_predicate(self, raw_value: object) -> str | None:
         return str(raw_value or "").strip().upper() or None
 
-    def _normalize_entity_type(self, raw_value: object) -> str | None:
+    def normalize_entity_type(self, raw_value: object) -> str | None:
         return str(raw_value or "").strip().casefold() or None
 
     def _resolve_grounded_subject_id(self, *, event: object, subject_ref: object) -> str | None:
@@ -34,7 +34,7 @@ class _ProjectionHarness(L2Phase1GraphProjectionMixin):
         _ = kwargs
         return False
 
-    def _non_empty_text(self, value: object) -> str | None:
+    def non_empty_text(self, value: object) -> str | None:
         return str(value or "").strip() or None
 
 
@@ -67,7 +67,7 @@ def test_phase1_claim_projects_directly_to_graph_candidate() -> None:
         target_to=1_800_100_000.0,
     )
 
-    candidates, outcomes = _ProjectionHarness()._project_phase1_graph_candidates(
+    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
@@ -121,7 +121,7 @@ def test_future_plan_is_assertion_only_and_never_uses_target_window_as_fact_vali
         structured_allowed_predicates=frozenset({"PLANS_TO"}),
     )
 
-    candidates, outcomes = _ProjectionHarness()._project_phase1_graph_candidates(
+    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
@@ -151,7 +151,7 @@ def test_one_off_preference_stays_out_of_reusable_graph_relationships() -> None:
         confidence=0.8,
     )
 
-    candidates, outcomes = _ProjectionHarness()._project_phase1_graph_candidates(
+    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
@@ -176,7 +176,7 @@ def test_phase1_graph_projection_rejects_missing_support() -> None:
         object_type="group",
     )
 
-    candidates, outcomes = _ProjectionHarness()._project_phase1_graph_candidates(
+    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),
@@ -208,7 +208,7 @@ def test_negative_predicate_never_becomes_a_positive_graph_edge() -> None:
             "temporal_cue": "recent",
         })
         claim.claim_id = "claim:negative"
-        candidates, outcomes = _ProjectionHarness()._project_phase1_graph_candidates(
+        candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
             phase1_result=L2Phase1Result(fact_claims=[claim]),
             semantic_routes=_routes([claim]),
             claim_sources=_sources([claim]),
@@ -257,7 +257,7 @@ def test_graph_projection_obeys_route_rejection_instead_of_reinterpreting_claim(
         object_ref="group:diiv", object_type="group", fact_kind="future_intent",
         supporting_event_ids=["evt-diiv"], evidence_text="我打算听 DIIV",
     )
-    candidates, outcomes = _ProjectionHarness()._project_phase1_graph_candidates(
+    candidates, outcomes = ClaimGraphProjector(values=_ProjectionValues()).project_phase1_graph_candidates(
         phase1_result=L2Phase1Result(fact_claims=[claim]),
         semantic_routes=_routes([claim]),
         claim_sources=_sources([claim]),

@@ -3,28 +3,34 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any, cast
 
 import aiosqlite
-from collections.abc import Mapping
-from dataclasses import replace
-from typing import Any, Protocol, cast
+
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
+from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ....utils.calendar_timezone import calendar_timezone_id_from_metadata
-from ...evidence.independence import independent_evidence_key
-from ...evidence import EvidenceClassification, classify_event_evidence
 from ...event_contracts import MemoryEvent
-from ..claims.identity import derive_claim_identity_key
-from ..claims.reprojection_write import apply_occurrence_conflict
+from ...evidence import EvidenceClassification, classify_event_evidence
+from ...evidence.independence import independent_evidence_key
+from ...l1.event_store import L1EventStore
 from ..claim_text import claim_object_is_literal, grounded_reference_surface, load_claim_texts
+from ..claims.identity import derive_claim_identity_key
 from ..claims.models import (
     ClaimEntityRefInput,
     ClaimEvidenceInput,
     GroundedClaimInput,
     ProjectionOutcomeInput,
 )
-from ..models import L2Phase1FactClaim, L2ProjectionLease, ResolvedEntityMention
+from ..claims.reprojection_write import apply_occurrence_conflict
+from ..document_policy import is_personal_document
+from ..models import L2Phase1FactClaim, ResolvedEntityMention
 from ..ontology_aliases import canonicalize_predicate
 from ..semantic_routing import (
     ROUTE_CONTRACT_VERSION,
@@ -35,12 +41,10 @@ from ..semantic_routing import (
 )
 from .claim_evidence import find_claim_evidence_occurrence, grounded_claim_evidence_class
 from .extraction_contracts import ClaimProjectionOutcomeDraft, _PreparedExtractionBatch
-from ..document_policy import is_personal_document
 from .source_time_policy import resolve_event_time_semantics
 from .temporal_claims import resolve_claim_temporal_fields
 
 logger = get_logger("magi.memory.l2.pipeline")
-
 EXTRACTOR_CONTRACT_VERSION = 13
 EVIDENCE_RULE_VERSION = 3
 ENTITY_RESOLUTION_VERSION = 1
@@ -108,472 +112,6 @@ def _declared_person_binding(
     if not matching:
         return False, None
     return True, matching.pop() if len(matching) == 1 else None
-
-
-class _ClaimPersistenceStoreProtocol(Protocol):
-    db_path: str
-
-    async def touch_running_projection_jobs(
-        self,
-        leases: list[L2ProjectionLease],
-    ) -> int: ...
-
-    async def upsert_grounded_claim(
-        self,
-        *,
-        claim: Any,
-        evidence: Any,
-        projection_leases: list[L2ProjectionLease],
-    ) -> dict[str, Any]: ...
-
-    async def upsert_claim_entity_ref(
-        self,
-        ref: ClaimEntityRefInput,
-        *,
-        projection_leases: list[L2ProjectionLease],
-    ) -> dict[str, Any] | None: ...
-
-    async def list_claim_entity_refs(self, *, claim_id: str) -> list[dict[str, Any]]: ...
-
-    async def append_claim_projection_outcome(
-        self,
-        outcome: ProjectionOutcomeInput,
-        *,
-        projection_leases: list[L2ProjectionLease],
-    ) -> dict[str, Any] | None: ...
-
-
-class _ClaimPersistenceHostProtocol(Protocol):
-    _cognition_store: _ClaimPersistenceStoreProtocol | None
-    _l1_store: Any
-
-    def _normalize_entity_type(self, raw_value: Any) -> str | None: ...
-
-    def _resolve_grounded_object_id(
-        self,
-        *,
-        raw_object_ref: Any,
-        object_type: str | None,
-        resolved_mentions: list[ResolvedEntityMention],
-        catalog_name_index: dict[str, str] | None,
-    ) -> str | None: ...
-
-
-class L2ClaimPersistenceMixin:
-    """Persist grounded Claims before entity resolution and deterministic projection."""
-
-    async def _assert_current_projection_attempt(
-        self,
-        batch: _PreparedExtractionBatch,
-    ) -> None:
-        host = self._claim_persistence_host()
-        if not batch.projection_leases:
-            return
-        if host._cognition_store is None:
-            raise RuntimeError("L2 cognition store is unavailable")
-        touched = await host._cognition_store.touch_running_projection_jobs(batch.projection_leases)
-        if touched != len(batch.projection_leases):
-            raise RuntimeError("projection_attempt_fenced")
-
-    async def _persist_grounded_phase1_claims(
-        self,
-        batch: _PreparedExtractionBatch,
-        phase1_result: Any,
-    ) -> None:
-        """Assign stable IDs by writing Claims and normalized event provenance."""
-
-        host = self._claim_persistence_host()
-        if not batch.projection_leases:
-            logger.warning(
-                "L2 grounded Claims remain transient without a durable projection lease",
-                event_id=batch.stored_event.event_id,
-            )
-            return
-        if host._cognition_store is None:
-            raise RuntimeError("L2 cognition store is unavailable")
-
-        await self._assert_current_projection_attempt(batch)
-        antecedent_events = await _load_antecedent_events(host, phase1_result)
-        retained_claims: list[L2Phase1FactClaim] = []
-        blocked_count = 0
-        for claim in phase1_result.fact_claims:
-            event_links = _claim_event_links(
-                batch,
-                claim,
-                antecedent_events=antecedent_events,
-            )
-            if not event_links:
-                blocked_count += 1
-                continue
-            subject_ref = _canonical_subject_ref(batch, claim)
-            object_surface = grounded_reference_surface(
-                claim,
-                phase1_result,
-                role="object",
-                antecedent_texts=[
-                    antecedent_events[event_id].content
-                    for event_id in claim.antecedent_event_ids
-                    if event_id in antecedent_events
-                ],
-            )
-            claim.object_surface = object_surface
-            subject_surface = grounded_reference_surface(
-                claim,
-                phase1_result,
-                role="subject",
-                antecedent_texts=[
-                    antecedent_events[event_id].content
-                    for event_id in claim.antecedent_event_ids
-                    if event_id in antecedent_events
-                ],
-            )
-            claim.subject_surface = subject_surface
-            event_links = [
-                replace(
-                    link,
-                    evidence_locator={
-                        **(link.evidence_locator or {}),
-                        "reference_surfaces": {
-                            role: surface
-                            for role, surface in (
-                                ("object", object_surface),
-                                ("subject", subject_surface),
-                            )
-                            if surface
-                            and surface
-                            in (
-                                claim.evidence_text
-                                if link.link_role == "supporting"
-                                else antecedent_events[link.event_id].content
-                            )
-                        },
-                    },
-                )
-                for link in event_links
-            ]
-            canonical_predicate = (
-                canonicalize_predicate(claim.predicate) or str(claim.predicate or "").strip()
-            )
-            fact_kind = str(getattr(claim.fact_kind, "value", claim.fact_kind) or "explicit_fact")
-            evidence_mode = str(getattr(claim.evidence_mode, "value", claim.evidence_mode))
-            temporal = resolve_claim_temporal_fields(
-                raw_expression=claim.raw_time_expression,
-                calendar_expression=claim.calendar_expression,
-                future_intent=fact_kind == "future_intent",
-                evidence=event_links,
-            )
-            claim.fact_valid_from = temporal.fact_valid_from
-            claim.fact_valid_to = temporal.fact_valid_to
-            claim.target_from = temporal.target_from
-            claim.target_to = temporal.target_to
-            claim.raw_time_frame = temporal.raw_time_frame
-            identity_key = derive_claim_identity_key(
-                extractor_contract_version=EXTRACTOR_CONTRACT_VERSION,
-                evidence_rule_version=EVIDENCE_RULE_VERSION,
-                user_id=batch.stored_event.user_id,
-                subject_ref=subject_ref,
-                subject_type=str(claim.subject_type or "user"),
-                canonical_predicate=canonical_predicate,
-                fact_kind=fact_kind,
-                object_type=str(claim.object_type or "entity"),
-                polarity=str(claim.polarity or "positive"),
-                specificity=str(claim.specificity or "concrete"),
-                temporal_cue=str(getattr(claim.temporal_cue, "value", claim.temporal_cue)),
-                fact_valid_from=claim.fact_valid_from,
-                fact_valid_to=claim.fact_valid_to,
-                target_from=claim.target_from,
-                target_to=claim.target_to,
-                raw_time_frame=claim.raw_time_frame,
-                evidence_mode=evidence_mode,
-                object_surface=object_surface,
-                object_value=str(claim.object_ref or ""),
-                supporting_event_ids=claim.supporting_event_ids,
-                antecedent_event_ids=claim.antecedent_event_ids,
-            )
-            stored = await host._cognition_store.upsert_grounded_claim(
-                claim=GroundedClaimInput(
-                    identity_key=identity_key,
-                    extractor_contract_version=EXTRACTOR_CONTRACT_VERSION,
-                    evidence_rule_version=EVIDENCE_RULE_VERSION,
-                    origin_attempt_key=batch.attempt_key,
-                    profile_id=batch.extraction_profile.profile_id,
-                    user_id=batch.stored_event.user_id,
-                    subject_ref=subject_ref,
-                    subject_type=str(claim.subject_type or "user"),
-                    canonical_predicate=canonical_predicate,
-                    fact_kind=fact_kind,
-                    object_type=str(claim.object_type or "entity"),
-                    polarity=str(claim.polarity or "positive"),
-                    specificity=str(claim.specificity or "concrete"),
-                    confidence=float(claim.confidence or 0.0),
-                    object_value=str(claim.object_ref or ""),
-                    object_surface=object_surface,
-                    temporal_cue=str(getattr(claim.temporal_cue, "value", claim.temporal_cue)),
-                    fact_valid_from=claim.fact_valid_from,
-                    fact_valid_to=claim.fact_valid_to,
-                    target_from=claim.target_from,
-                    target_to=claim.target_to,
-                    raw_time_frame=claim.raw_time_frame,
-                ),
-                evidence=event_links,
-                projection_leases=batch.projection_leases,
-            )
-            if stored.get("replay_blocked") or not stored.get("claim_id"):
-                blocked_count += 1
-                continue
-            claim.claim_id = str(stored["claim_id"])
-            claim.object_surface = stored.get("object_surface")
-            claim.fact_valid_from = _optional_float(stored.get("fact_valid_from"))
-            claim.fact_valid_to = _optional_float(stored.get("fact_valid_to"))
-            claim.target_from = _optional_float(stored.get("target_from"))
-            claim.target_to = _optional_float(stored.get("target_to"))
-            stored_time_frame = stored.get("raw_time_frame")
-            claim.raw_time_frame = (
-                dict(stored_time_frame) if isinstance(stored_time_frame, Mapping) else None
-            )
-            retained_claims.append(claim)
-            if batch.self_entity_id and subject_ref == batch.self_entity_id:
-                await host._cognition_store.upsert_claim_entity_ref(
-                    ClaimEntityRefInput(
-                        claim_id=claim.claim_id,
-                        ref_role="subject",
-                        entity_id=batch.self_entity_id,
-                        resolution_version=ENTITY_RESOLUTION_VERSION,
-                    ),
-                    projection_leases=batch.projection_leases,
-                )
-        phase1_result.fact_claims = retained_claims
-        if blocked_count:
-            phase1_result.diagnostics["replay_blocked_claim_count"] = blocked_count
-            logger.info(
-                "L2 grounded Claims blocked by source governance",
-                event_id=batch.stored_event.event_id,
-                blocked_claim_count=blocked_count,
-            )
-
-    async def _persist_grounded_claim_entity_refs(
-        self,
-        batch: _PreparedExtractionBatch,
-        phase1_result: Any,
-        resolved_mentions: list[ResolvedEntityMention],
-    ) -> dict[str, tuple[str, str]]:
-        """Append versioned object resolver enrichments without mutating Claims."""
-
-        host = self._claim_persistence_host()
-        if host._cognition_store is None or not batch.projection_leases:
-            return {}
-        await self._assert_current_projection_attempt(batch)
-        object_refs: dict[str, tuple[str, str]] = {}
-        for claim in phase1_result.fact_claims:
-            existing_refs = await host._cognition_store.list_claim_entity_refs(
-                claim_id=claim.claim_id
-            )
-            current_refs = {
-                str(ref["ref_role"]): ref
-                for ref in sorted(
-                    existing_refs,
-                    key=lambda item: (int(item["resolution_version"]), float(item["created_at"])),
-                )
-            }
-            current_subject = current_refs.get("subject")
-            subject_ref = _canonical_subject_ref(batch, claim)
-            if current_subject is not None:
-                claim.subject_ref = str(current_subject["entity_id"])
-            elif subject_ref != batch.self_entity_id:
-                declared, subject_id = _declared_person_binding(
-                    claim, resolved_mentions, role="subject",
-                )
-                claim.subject_binding_blocked = declared and not subject_id
-                if not declared:
-                    subject_id = host._resolve_grounded_object_id(
-                        raw_object_ref=subject_ref,
-                        object_type=host._normalize_entity_type(claim.subject_type),
-                        resolved_mentions=resolved_mentions,
-                        catalog_name_index=batch.catalog_name_index,
-                    )
-                if subject_id:
-                    stored_subject = await host._cognition_store.upsert_claim_entity_ref(
-                        ClaimEntityRefInput(
-                            claim_id=claim.claim_id,
-                            ref_role="subject",
-                            entity_id=subject_id,
-                            resolution_version=ENTITY_RESOLUTION_VERSION,
-                        ),
-                        projection_leases=batch.projection_leases,
-                    )
-                    if stored_subject is not None and stored_subject.get("invalidated_at") is None:
-                        claim.subject_ref = str(stored_subject["entity_id"])
-            if claim_object_is_literal(claim.predicate):
-                continue
-            object_type = host._normalize_entity_type(claim.object_type)
-            current_object = current_refs.get("object")
-            if current_object is not None:
-                object_refs[claim.claim_id] = (
-                    str(current_object["entity_id"]),
-                    object_type or str(claim.object_type or "other"),
-                )
-                continue
-            declared, object_id = _declared_person_binding(claim, resolved_mentions, role="object")
-            if not declared:
-                object_id = host._resolve_grounded_object_id(
-                    raw_object_ref=claim.object_ref,
-                    object_type=object_type,
-                    resolved_mentions=resolved_mentions,
-                    catalog_name_index=batch.catalog_name_index,
-                )
-                if not object_id:
-                    object_id = _resolved_grounded_surface_id(
-                        claim, object_type=object_type, resolved_mentions=resolved_mentions
-                    )
-            if not object_id:
-                continue
-            stored_ref = await host._cognition_store.upsert_claim_entity_ref(
-                ClaimEntityRefInput(
-                    claim_id=claim.claim_id,
-                    ref_role="object",
-                    entity_id=object_id,
-                    resolution_version=ENTITY_RESOLUTION_VERSION,
-                ),
-                projection_leases=batch.projection_leases,
-            )
-            if stored_ref is None or stored_ref.get("invalidated_at") is not None:
-                continue
-            persisted_object_id = str(stored_ref["entity_id"])
-            object_refs[claim.claim_id] = (
-                persisted_object_id,
-                object_type or str(claim.object_type or "other"),
-            )
-        return object_refs
-
-    async def _route_grounded_phase1_claims(
-        self,
-        batch: _PreparedExtractionBatch,
-        phase1_result: Any,
-        *,
-        object_refs: dict[str, tuple[str, str]],
-    ) -> dict[str, SemanticRouteDecision]:
-        """Derive and persist one exhaustive host route outcome per Claim."""
-
-        host = self._claim_persistence_host()
-        if host._cognition_store is None or not batch.projection_leases:
-            return {}
-        await self._assert_current_projection_attempt(batch)
-        decisions: dict[str, SemanticRouteDecision] = {}
-        async with sqlite_connection_async(host._cognition_store.db_path) as db:
-            claim_texts = await load_claim_texts(
-                db, [claim.claim_id for claim in phase1_result.fact_claims]
-            )
-        for claim in phase1_result.fact_claims:
-            resolved_text = claim_texts.get(claim.claim_id)
-            if resolved_text is None:
-                raise RuntimeError("Active grounded Claim text context is unavailable")
-            object_ref = object_refs.get(claim.claim_id)
-            canonical_predicate = (
-                canonicalize_predicate(claim.predicate)
-                or str(claim.predicate or "").strip().upper()
-            )
-            decision = derive_semantic_route(
-                SemanticRouteInput(
-                    claim_id=claim.claim_id,
-                    subject_id=resolved_text.subject_entity_id
-                    or _canonical_subject_ref(batch, claim),
-                    subject_type=str(claim.subject_type or "user"),
-                    canonical_predicate=canonical_predicate,
-                    fact_kind=str(claim.fact_kind or "explicit_fact"),
-                    polarity=claim.polarity,
-                    object_type=(
-                        object_ref[1]
-                        if object_ref is not None
-                        else str(claim.object_type or "other")
-                    ),
-                    object_value=(
-                        claim.object_ref
-                        if claim_object_is_literal(canonical_predicate)
-                        else resolved_text.object_surface or ""
-                    ),
-                    object_entity_id=resolved_text.object_entity_id,
-                    temporal_cue=str(getattr(claim.temporal_cue, "value", claim.temporal_cue)),
-                    specificity=str(claim.specificity or "concrete"),
-                    target_from=claim.target_from,
-                    target_to=claim.target_to,
-                    raw_time_expression=claim.raw_time_expression,
-                    time_resolution=(
-                        str(claim.raw_time_frame.get("resolution") or "")
-                        if claim.raw_time_frame is not None
-                        else "unscheduled"
-                    ),
-                    time_frame=claim.raw_time_frame,
-                )
-            )
-            if claim.subject_binding_blocked:
-                decision = SemanticRouteDecision(
-                    claim_id=claim.claim_id, disposition=RouteDisposition.DEFERRED,
-                    reason_code="unresolved_subject",
-                )
-            async with sqlite_connection_async(host._cognition_store.db_path) as route_db:
-                route_db.row_factory = aiosqlite.Row
-                decision = await apply_occurrence_conflict(route_db, decision)
-            stored = await host._cognition_store.append_claim_projection_outcome(
-                ProjectionOutcomeInput(
-                    claim_id=claim.claim_id,
-                    attempt_key=batch.attempt_key,
-                    target_kind="route",
-                    target_id=decision.route_key or f"predicate:{canonical_predicate}",
-                    target_slot_key=decision.slot_key,
-                    route_contract_version=ROUTE_CONTRACT_VERSION,
-                    outcome=decision.disposition.value,
-                    reason_code=decision.reason_code,
-                    details=decision.outcome_details(
-                        subject_resolution_version=resolved_text.subject_resolution_version,
-                        object_resolution_version=resolved_text.object_resolution_version,
-                    ),
-                ),
-                projection_leases=batch.projection_leases,
-            )
-            if stored is None:
-                raise RuntimeError("active grounded Claim did not accept a route outcome")
-            decisions[claim.claim_id] = decision
-        return decisions
-
-    async def _persist_claim_projection_outcomes(
-        self,
-        batch: _PreparedExtractionBatch,
-        outcomes: list[ClaimProjectionOutcomeDraft],
-    ) -> None:
-        """Append final target outcomes while the exact projection lease is live."""
-
-        host = self._claim_persistence_host()
-        if host._cognition_store is None or not batch.projection_leases:
-            return
-        await self._assert_current_projection_attempt(batch)
-        seen: set[tuple[str, str, str]] = set()
-        for draft in outcomes:
-            claim_id = str(draft.claim_id or "").strip()
-            if not claim_id:
-                continue
-            key = (claim_id, draft.target_kind, draft.target_id)
-            if key in seen:
-                continue
-            seen.add(key)
-            stored = await host._cognition_store.append_claim_projection_outcome(
-                ProjectionOutcomeInput(
-                    claim_id=claim_id,
-                    attempt_key=batch.attempt_key,
-                    target_kind=draft.target_kind,
-                    target_id=draft.target_id,
-                    target_slot_key=draft.target_slot_key,
-                    route_contract_version=ROUTE_CONTRACT_VERSION,
-                    outcome=draft.outcome,
-                    reason_code=draft.reason_code,
-                    details=draft.details,
-                ),
-                projection_leases=batch.projection_leases,
-            )
-            if stored is None:
-                raise RuntimeError("active grounded Claim did not accept a target outcome")
-
-    def _claim_persistence_host(self) -> _ClaimPersistenceHostProtocol:
-        return cast(_ClaimPersistenceHostProtocol, self)
 
 
 def _canonical_subject_ref(
@@ -687,7 +225,7 @@ def _optional_float(value: Any) -> float | None:
 
 
 async def _load_antecedent_events(
-    host: _ClaimPersistenceHostProtocol,
+    l1_store: L1EventStore | None,
     phase1_result: Any,
 ) -> dict[str, MemoryEvent]:
     event_ids = sorted(
@@ -700,11 +238,11 @@ async def _load_antecedent_events(
     )
     if not event_ids:
         return {}
-    if host._l1_store is None:
+    if l1_store is None:
         raise RuntimeError("L1 event store is unavailable for Claim antecedents")
     hydrated: dict[str, MemoryEvent] = {}
     for event_id in event_ids:
-        event = await host._l1_store.get_memory_event(event_id)
+        event = await l1_store.get_memory_event(event_id)
         if event is None:
             raise RuntimeError(f"Claim antecedent event is unavailable: {event_id}")
         hydrated[event_id] = event
@@ -744,9 +282,415 @@ def _evidence_locator(
     return locator
 
 
-__all__ = [
-    "EVIDENCE_RULE_VERSION",
-    "ENTITY_RESOLUTION_VERSION",
-    "EXTRACTOR_CONTRACT_VERSION",
-    "L2ClaimPersistenceMixin",
-]
+@dataclass(eq=False)
+class ClaimWriter:
+    """Persist grounded Claims before entity resolution and deterministic projection."""
+
+    endpoints: GraphEndpointResolver
+    state: PipelineState
+    values: ProjectionValues
+
+    async def assert_current_projection_attempt(
+        self,
+        batch: _PreparedExtractionBatch,
+    ) -> None:
+        if not batch.projection_leases:
+            return
+        if self.state.cognition_store is None:
+            raise RuntimeError("L2 cognition store is unavailable")
+        touched = await self.state.cognition_store.touch_running_projection_jobs(batch.projection_leases)
+        if touched != len(batch.projection_leases):
+            raise RuntimeError("projection_attempt_fenced")
+
+    async def persist_grounded_phase1_claims(
+        self,
+        batch: _PreparedExtractionBatch,
+        phase1_result: Any,
+    ) -> None:
+        """Assign stable IDs by writing Claims and normalized event provenance."""
+
+        if not batch.projection_leases:
+            logger.warning(
+                "L2 grounded Claims remain transient without a durable projection lease",
+                event_id=batch.stored_event.event_id,
+            )
+            return
+        if self.state.cognition_store is None:
+            raise RuntimeError("L2 cognition store is unavailable")
+
+        await self.assert_current_projection_attempt(batch)
+        antecedent_events = await _load_antecedent_events(self.state.l1_store, phase1_result)
+        retained_claims: list[L2Phase1FactClaim] = []
+        blocked_count = 0
+        for claim in phase1_result.fact_claims:
+            event_links = _claim_event_links(
+                batch,
+                claim,
+                antecedent_events=antecedent_events,
+            )
+            if not event_links:
+                blocked_count += 1
+                continue
+            subject_ref = _canonical_subject_ref(batch, claim)
+            object_surface = grounded_reference_surface(
+                claim,
+                phase1_result,
+                role="object",
+                antecedent_texts=[
+                    antecedent_events[event_id].content
+                    for event_id in claim.antecedent_event_ids
+                    if event_id in antecedent_events
+                ],
+            )
+            claim.object_surface = object_surface
+            subject_surface = grounded_reference_surface(
+                claim,
+                phase1_result,
+                role="subject",
+                antecedent_texts=[
+                    antecedent_events[event_id].content
+                    for event_id in claim.antecedent_event_ids
+                    if event_id in antecedent_events
+                ],
+            )
+            claim.subject_surface = subject_surface
+            event_links = [
+                replace(
+                    link,
+                    evidence_locator={
+                        **(link.evidence_locator or {}),
+                        "reference_surfaces": {
+                            role: surface
+                            for role, surface in (
+                                ("object", object_surface),
+                                ("subject", subject_surface),
+                            )
+                            if surface
+                            and surface
+                            in (
+                                claim.evidence_text
+                                if link.link_role == "supporting"
+                                else antecedent_events[link.event_id].content
+                            )
+                        },
+                    },
+                )
+                for link in event_links
+            ]
+            canonical_predicate = (
+                canonicalize_predicate(claim.predicate) or str(claim.predicate or "").strip()
+            )
+            fact_kind = str(getattr(claim.fact_kind, "value", claim.fact_kind) or "explicit_fact")
+            evidence_mode = str(getattr(claim.evidence_mode, "value", claim.evidence_mode))
+            temporal = resolve_claim_temporal_fields(
+                raw_expression=claim.raw_time_expression,
+                calendar_expression=claim.calendar_expression,
+                future_intent=fact_kind == "future_intent",
+                evidence=event_links,
+            )
+            claim.fact_valid_from = temporal.fact_valid_from
+            claim.fact_valid_to = temporal.fact_valid_to
+            claim.target_from = temporal.target_from
+            claim.target_to = temporal.target_to
+            claim.raw_time_frame = temporal.raw_time_frame
+            identity_key = derive_claim_identity_key(
+                extractor_contract_version=EXTRACTOR_CONTRACT_VERSION,
+                evidence_rule_version=EVIDENCE_RULE_VERSION,
+                user_id=batch.stored_event.user_id,
+                subject_ref=subject_ref,
+                subject_type=str(claim.subject_type or "user"),
+                canonical_predicate=canonical_predicate,
+                fact_kind=fact_kind,
+                object_type=str(claim.object_type or "entity"),
+                polarity=str(claim.polarity or "positive"),
+                specificity=str(claim.specificity or "concrete"),
+                temporal_cue=str(getattr(claim.temporal_cue, "value", claim.temporal_cue)),
+                fact_valid_from=claim.fact_valid_from,
+                fact_valid_to=claim.fact_valid_to,
+                target_from=claim.target_from,
+                target_to=claim.target_to,
+                raw_time_frame=claim.raw_time_frame,
+                evidence_mode=evidence_mode,
+                object_surface=object_surface,
+                object_value=str(claim.object_ref or ""),
+                supporting_event_ids=claim.supporting_event_ids,
+                antecedent_event_ids=claim.antecedent_event_ids,
+            )
+            stored = await self.state.cognition_store.upsert_grounded_claim(
+                claim=GroundedClaimInput(
+                    identity_key=identity_key,
+                    extractor_contract_version=EXTRACTOR_CONTRACT_VERSION,
+                    evidence_rule_version=EVIDENCE_RULE_VERSION,
+                    origin_attempt_key=batch.attempt_key,
+                    profile_id=batch.extraction_profile.profile_id,
+                    user_id=batch.stored_event.user_id,
+                    subject_ref=subject_ref,
+                    subject_type=str(claim.subject_type or "user"),
+                    canonical_predicate=canonical_predicate,
+                    fact_kind=fact_kind,
+                    object_type=str(claim.object_type or "entity"),
+                    polarity=str(claim.polarity or "positive"),
+                    specificity=str(claim.specificity or "concrete"),
+                    confidence=float(claim.confidence or 0.0),
+                    object_value=str(claim.object_ref or ""),
+                    object_surface=object_surface,
+                    temporal_cue=str(getattr(claim.temporal_cue, "value", claim.temporal_cue)),
+                    fact_valid_from=claim.fact_valid_from,
+                    fact_valid_to=claim.fact_valid_to,
+                    target_from=claim.target_from,
+                    target_to=claim.target_to,
+                    raw_time_frame=claim.raw_time_frame,
+                ),
+                evidence=event_links,
+                projection_leases=batch.projection_leases,
+            )
+            if stored.get("replay_blocked") or not stored.get("claim_id"):
+                blocked_count += 1
+                continue
+            claim.claim_id = str(stored["claim_id"])
+            claim.object_surface = stored.get("object_surface")
+            claim.fact_valid_from = _optional_float(stored.get("fact_valid_from"))
+            claim.fact_valid_to = _optional_float(stored.get("fact_valid_to"))
+            claim.target_from = _optional_float(stored.get("target_from"))
+            claim.target_to = _optional_float(stored.get("target_to"))
+            stored_time_frame = stored.get("raw_time_frame")
+            claim.raw_time_frame = (
+                dict(stored_time_frame) if isinstance(stored_time_frame, Mapping) else None
+            )
+            retained_claims.append(claim)
+            if batch.self_entity_id and subject_ref == batch.self_entity_id:
+                await self.state.cognition_store.upsert_claim_entity_ref(
+                    ClaimEntityRefInput(
+                        claim_id=claim.claim_id,
+                        ref_role="subject",
+                        entity_id=batch.self_entity_id,
+                        resolution_version=ENTITY_RESOLUTION_VERSION,
+                    ),
+                    projection_leases=batch.projection_leases,
+                )
+        phase1_result.fact_claims = retained_claims
+        if blocked_count:
+            phase1_result.diagnostics["replay_blocked_claim_count"] = blocked_count
+            logger.info(
+                "L2 grounded Claims blocked by source governance",
+                event_id=batch.stored_event.event_id,
+                blocked_claim_count=blocked_count,
+            )
+
+    async def persist_grounded_claim_entity_refs(
+        self,
+        batch: _PreparedExtractionBatch,
+        phase1_result: Any,
+        resolved_mentions: list[ResolvedEntityMention],
+    ) -> dict[str, tuple[str, str]]:
+        """Append versioned object resolver enrichments without mutating Claims."""
+
+        if self.state.cognition_store is None or not batch.projection_leases:
+            return {}
+        await self.assert_current_projection_attempt(batch)
+        object_refs: dict[str, tuple[str, str]] = {}
+        for claim in phase1_result.fact_claims:
+            existing_refs = await self.state.cognition_store.list_claim_entity_refs(
+                claim_id=claim.claim_id
+            )
+            current_refs = {
+                str(ref["ref_role"]): ref
+                for ref in sorted(
+                    existing_refs,
+                    key=lambda item: (int(item["resolution_version"]), float(item["created_at"])),
+                )
+            }
+            current_subject = current_refs.get("subject")
+            subject_ref = _canonical_subject_ref(batch, claim)
+            if current_subject is not None:
+                claim.subject_ref = str(current_subject["entity_id"])
+            elif subject_ref != batch.self_entity_id:
+                declared, subject_id = _declared_person_binding(
+                    claim, resolved_mentions, role="subject",
+                )
+                claim.subject_binding_blocked = declared and not subject_id
+                if not declared:
+                    subject_id = self.endpoints.resolve_grounded_object_id(
+                        raw_object_ref=subject_ref,
+                        object_type=self.values.normalize_entity_type(claim.subject_type),
+                        resolved_mentions=resolved_mentions,
+                        catalog_name_index=batch.catalog_name_index,
+                    )
+                if subject_id:
+                    stored_subject = await self.state.cognition_store.upsert_claim_entity_ref(
+                        ClaimEntityRefInput(
+                            claim_id=claim.claim_id,
+                            ref_role="subject",
+                            entity_id=subject_id,
+                            resolution_version=ENTITY_RESOLUTION_VERSION,
+                        ),
+                        projection_leases=batch.projection_leases,
+                    )
+                    if stored_subject is not None and stored_subject.get("invalidated_at") is None:
+                        claim.subject_ref = str(stored_subject["entity_id"])
+            if claim_object_is_literal(claim.predicate):
+                continue
+            object_type = self.values.normalize_entity_type(claim.object_type)
+            current_object = current_refs.get("object")
+            if current_object is not None:
+                object_refs[claim.claim_id] = (
+                    str(current_object["entity_id"]),
+                    object_type or str(claim.object_type or "other"),
+                )
+                continue
+            declared, object_id = _declared_person_binding(claim, resolved_mentions, role="object")
+            if not declared:
+                object_id = self.endpoints.resolve_grounded_object_id(
+                    raw_object_ref=claim.object_ref,
+                    object_type=object_type,
+                    resolved_mentions=resolved_mentions,
+                    catalog_name_index=batch.catalog_name_index,
+                )
+                if not object_id:
+                    object_id = _resolved_grounded_surface_id(
+                        claim, object_type=object_type, resolved_mentions=resolved_mentions
+                    )
+            if not object_id:
+                continue
+            stored_ref = await self.state.cognition_store.upsert_claim_entity_ref(
+                ClaimEntityRefInput(
+                    claim_id=claim.claim_id,
+                    ref_role="object",
+                    entity_id=object_id,
+                    resolution_version=ENTITY_RESOLUTION_VERSION,
+                ),
+                projection_leases=batch.projection_leases,
+            )
+            if stored_ref is None or stored_ref.get("invalidated_at") is not None:
+                continue
+            persisted_object_id = str(stored_ref["entity_id"])
+            object_refs[claim.claim_id] = (
+                persisted_object_id,
+                object_type or str(claim.object_type or "other"),
+            )
+        return object_refs
+
+    async def route_grounded_phase1_claims(
+        self,
+        batch: _PreparedExtractionBatch,
+        phase1_result: Any,
+        *,
+        object_refs: dict[str, tuple[str, str]],
+    ) -> dict[str, SemanticRouteDecision]:
+        """Derive and persist one exhaustive self route outcome per Claim."""
+
+        if self.state.cognition_store is None or not batch.projection_leases:
+            return {}
+        await self.assert_current_projection_attempt(batch)
+        decisions: dict[str, SemanticRouteDecision] = {}
+        async with sqlite_connection_async(self.state.cognition_store.db_path) as db:
+            claim_texts = await load_claim_texts(
+                db, [claim.claim_id for claim in phase1_result.fact_claims]
+            )
+        for claim in phase1_result.fact_claims:
+            resolved_text = claim_texts.get(claim.claim_id)
+            if resolved_text is None:
+                raise RuntimeError("Active grounded Claim text context is unavailable")
+            object_ref = object_refs.get(claim.claim_id)
+            canonical_predicate = (
+                canonicalize_predicate(claim.predicate)
+                or str(claim.predicate or "").strip().upper()
+            )
+            decision = derive_semantic_route(
+                SemanticRouteInput(
+                    claim_id=claim.claim_id,
+                    subject_id=resolved_text.subject_entity_id
+                    or _canonical_subject_ref(batch, claim),
+                    subject_type=str(claim.subject_type or "user"),
+                    canonical_predicate=canonical_predicate,
+                    fact_kind=str(claim.fact_kind or "explicit_fact"),
+                    polarity=claim.polarity,
+                    object_type=(
+                        object_ref[1]
+                        if object_ref is not None
+                        else str(claim.object_type or "other")
+                    ),
+                    object_value=(
+                        claim.object_ref
+                        if claim_object_is_literal(canonical_predicate)
+                        else resolved_text.object_surface or ""
+                    ),
+                    object_entity_id=resolved_text.object_entity_id,
+                    temporal_cue=str(getattr(claim.temporal_cue, "value", claim.temporal_cue)),
+                    specificity=str(claim.specificity or "concrete"),
+                    target_from=claim.target_from,
+                    target_to=claim.target_to,
+                    raw_time_expression=claim.raw_time_expression,
+                    time_resolution=(
+                        str(claim.raw_time_frame.get("resolution") or "")
+                        if claim.raw_time_frame is not None
+                        else "unscheduled"
+                    ),
+                    time_frame=claim.raw_time_frame,
+                )
+            )
+            if claim.subject_binding_blocked:
+                decision = SemanticRouteDecision(
+                    claim_id=claim.claim_id, disposition=RouteDisposition.DEFERRED,
+                    reason_code="unresolved_subject",
+                )
+            async with sqlite_connection_async(self.state.cognition_store.db_path) as route_db:
+                route_db.row_factory = aiosqlite.Row
+                decision = await apply_occurrence_conflict(route_db, decision)
+            stored = await self.state.cognition_store.append_claim_projection_outcome(
+                ProjectionOutcomeInput(
+                    claim_id=claim.claim_id,
+                    attempt_key=batch.attempt_key,
+                    target_kind="route",
+                    target_id=decision.route_key or f"predicate:{canonical_predicate}",
+                    target_slot_key=decision.slot_key,
+                    route_contract_version=ROUTE_CONTRACT_VERSION,
+                    outcome=decision.disposition.value,
+                    reason_code=decision.reason_code,
+                    details=decision.outcome_details(
+                        subject_resolution_version=resolved_text.subject_resolution_version,
+                        object_resolution_version=resolved_text.object_resolution_version,
+                    ),
+                ),
+                projection_leases=batch.projection_leases,
+            )
+            if stored is None:
+                raise RuntimeError("active grounded Claim did not accept a route outcome")
+            decisions[claim.claim_id] = decision
+        return decisions
+
+    async def persist_claim_projection_outcomes(
+        self,
+        batch: _PreparedExtractionBatch,
+        outcomes: list[ClaimProjectionOutcomeDraft],
+    ) -> None:
+        """Append final target outcomes while the exact projection lease is live."""
+
+        if self.state.cognition_store is None or not batch.projection_leases:
+            return
+        await self.assert_current_projection_attempt(batch)
+        seen: set[tuple[str, str, str]] = set()
+        for draft in outcomes:
+            claim_id = str(draft.claim_id or "").strip()
+            if not claim_id:
+                continue
+            key = (claim_id, draft.target_kind, draft.target_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            stored = await self.state.cognition_store.append_claim_projection_outcome(
+                ProjectionOutcomeInput(
+                    claim_id=claim_id,
+                    attempt_key=batch.attempt_key,
+                    target_kind=draft.target_kind,
+                    target_id=draft.target_id,
+                    target_slot_key=draft.target_slot_key,
+                    route_contract_version=ROUTE_CONTRACT_VERSION,
+                    outcome=draft.outcome,
+                    reason_code=draft.reason_code,
+                    details=draft.details,
+                ),
+                projection_leases=batch.projection_leases,
+            )
+            if stored is None:
+                raise RuntimeError("active grounded Claim did not accept a target outcome")

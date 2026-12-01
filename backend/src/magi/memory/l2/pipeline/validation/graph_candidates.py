@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from magi.memory.l2.pipeline.utils import ProjectionValues
+from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
+
 from ....event_contracts import MemoryEvent
 from ...context_bundle import ResolvedContextRef
 from ...extraction_profiles import ExtractionProfile
@@ -29,8 +32,12 @@ class _UnifiedGraphCandidateContext:
     evidence_event_ids: list[str]
 
 
-class L2GraphCandidateValidationMixin:
+@dataclass(eq=False)
+class GraphCandidateValidator:
     """Merge and prepare graph candidates from legacy/unified extraction paths."""
+
+    endpoints: GraphEndpointResolver
+    values: ProjectionValues
 
     def _merge_graph_candidates(
         self, *candidate_groups: list[dict[str, Any]]
@@ -121,8 +128,10 @@ class L2GraphCandidateValidationMixin:
         context: _UnifiedGraphCandidateContext,
         raw_candidate: L2GraphCandidate,
     ) -> dict[str, Any] | None:
-        object_type = self._normalize_entity_type(raw_candidate.object_type)  # type: ignore[attr-defined]
-        predicate = self._normalize_predicate(raw_candidate.predicate)  # type: ignore[attr-defined]
+        object_type = self.values.normalize_entity_type(raw_candidate.object_type)
+        predicate = self.values.normalize_predicate(raw_candidate.predicate)
+        if not predicate or not object_type:
+            return None
         if not self._profile_allows_graph_candidate(
             context.profile,
             predicate=predicate,
@@ -130,16 +139,18 @@ class L2GraphCandidateValidationMixin:
         ):
             return None
 
-        subject_id = self._resolve_subject_id(  # type: ignore[attr-defined]
+        subject_id = self.endpoints.resolve_subject_id(
             event=context.event,
             raw_candidate=raw_candidate,
         )
-        object_id = self._resolve_graph_object_id(  # type: ignore[attr-defined]
+        object_id = self.endpoints.resolve_graph_object_id(
             raw_object_ref=raw_candidate.object_ref,
             object_type=object_type,
             resolved_mentions=context.resolved_mentions,
             resolved_context_refs=context.resolved_context_refs,
         )
+        if not subject_id or not object_id:
+            return None
         if not self._resolved_graph_candidate_is_accepted(
             context=context,
             raw_candidate=raw_candidate,
@@ -187,18 +198,16 @@ class L2GraphCandidateValidationMixin:
         *,
         context: _UnifiedGraphCandidateContext,
         raw_candidate: L2GraphCandidate,
-        subject_id: str | None,
+        subject_id: str,
         predicate: str,
-        object_id: str | None,
+        object_id: str,
         object_type: str,
     ) -> bool:
-        if not subject_id or not object_id:
-            return False
         if is_vague_entity_reference(raw_candidate.object_ref):
             return False
         if is_vague_entity_reference(object_id):
             return False
-        return not self._should_reject_preference_graph_candidate(  # type: ignore[attr-defined]
+        return not self.endpoints.should_reject_preference_graph_candidate(
             event=context.event,
             subject_id=subject_id,
             predicate=predicate,
@@ -235,6 +244,3 @@ class L2GraphCandidateValidationMixin:
             "source_type": context.event.source,
             "extraction_method": "llm_two_phase_extraction",
         }
-
-
-__all__ = ["L2GraphCandidateValidationMixin"]

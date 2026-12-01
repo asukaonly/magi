@@ -13,7 +13,7 @@ from ..evidence import (
     resolve_l2_policy,
 )
 from ..l2.batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
-from ..l2.pipeline.lifecycle import DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS
+from ..l2.pipeline.state import DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS
 from ..layer_protocol import FanOutContext, LayerIngestResult, WILDCARD_EVENT_TYPES
 
 

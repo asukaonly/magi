@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-import unicodedata
-import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Optional
+from dataclasses import dataclass, replace
+from typing import Any
+
+from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
+from magi.memory.l2.pipeline.entities.id_resolution import EntityIdentifier
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from .....core.logger import get_logger
 from .....events.events import EventTypes
 from ....event_contracts import MemoryEvent
-from ...entity_names import valid_entity_name
-from ...phase1_models import L2EntityReferentKind, PersonAliasDeclaration
 from ...entities.identity import entity_hint_id, normalized_entity_name
+from ...entity_names import valid_entity_name
+from ...entity_types import EXTRACTABLE_ENTITY_TYPES
 from ...llm_json_client import L2LLMJsonError
 from ...models import (
     L2BatchEntityResolutionItem,
@@ -27,64 +30,24 @@ from ...models import (
     ResolvedEntityMention,
 )
 from ...ontology import is_vague_entity_reference
-from ...entity_types import EXTRACTABLE_ENTITY_TYPES
-from .id_resolution import L2EntityIdResolutionMixin
-from .person_aliases import explicitly_selected_person, personal_alias_declarations
+from ...phase1_models import L2EntityReferentKind, PersonAliasDeclaration
 from ...storage.utils import normalize_event_ids
-
-if TYPE_CHECKING:
-    from ...entities.catalog import L2EntityCatalog
-    from ...llm_service import L2LLMService
+from .mention_evidence import PendingEntityResolution, mention_evidence_event_ids
+from .person_aliases import explicitly_selected_person, personal_alias_declarations
 
 logger = get_logger(__name__)
 
 
-@dataclass(slots=True)
-class _PendingPhase1EntityResolution:
-    entity: L2Phase1Entity
-    mention_text: str
-    normalized_surface: str
-    entity_type: str | None
-    mention_confidence: float
-    resolved_entity_id: str | None = None
-    resolved_confidence: float | None = None
-    llm_mention_key: str | None = None
-    source_event_ids: tuple[str, ...] = ()
-    candidate_ids: tuple[str, ...] = ()
-    local_mention_key: str = ""
-    allocation_key: str = field(default_factory=lambda: uuid.uuid4().hex)
+@dataclass(eq=False)
+class EntityResolver:
+    """Resolve extracted entity mentions against the catalog and their supporting events."""
 
-    @property
-    def cache_key(self) -> tuple[str, str | None]:
-        surface = self.mention_text.strip().casefold()
-        surface = ":".join(self.source_event_ids) + ":" + self.local_mention_key + ":" + surface
-        return (surface, self.entity_type)
+    entity_evidence: EntityEvidence
+    entity_ids: EntityIdentifier
+    state: PipelineState
+    values: ProjectionValues
 
-    @property
-    def unresolved(self) -> bool:
-        return self.resolved_entity_id is None and self.resolved_confidence is None
-
-    def unresolved_mention_payload(self) -> dict[str, Any]:
-        return {
-            "mention_text": self.mention_text,
-            "canonical_name_hint": self.normalized_surface,
-            "alias_signals": self.entity.alias_signals,
-            "is_new": self.entity.is_new,
-            "allocation_key": self.allocation_key,
-        }
-
-
-class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
-    """Mixin providing entity resolution methods for L2Pipeline."""
-
-    # These attributes are provided by L2Pipeline at runtime.
-    _entity_catalog: Optional[L2EntityCatalog]
-    _llm_service: Optional[L2LLMService]
-
-    # Cache only one evidence-backed local mention, never another homonym.
-    _entity_resolution_cache: dict[tuple[str, str | None], tuple[str | None, float | None]]
-
-    async def _resolve_phase1_entities(
+    async def resolve_phase1_entities(
         self,
         event: MemoryEvent | L2BatchEvent,
         phase1_result: L2Phase1Result,
@@ -102,7 +65,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         Batch LLM call for all unresolved entities.
         Pass 2 — apply LLM results, finalize catalog records.
         """
-        if self._entity_catalog is None:
+        if self.state.entity_catalog is None:
             return []
         lease_items = tuple(projection_leases)
 
@@ -169,7 +132,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         projection_leases: tuple[L2ProjectionLease, ...],
     ) -> list[ResolvedEntityMention]:
         """Bind both source spans to the introduced person within this event."""
-        assert self._entity_catalog is not None
+        assert self.state.entity_catalog is not None
         name, alias = declaration.name, declaration.alias
         source_ids = (declaration.event_id,)
         source_mentions = [
@@ -179,13 +142,13 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         proposed_ids = {entity.resolved_id for entity in source_mentions if entity.resolved_id}
         canonical_proposals = {entity.resolved_id for entity in source_mentions if entity.surface == name}
         matches = [
-            row["entity_id"] for row in await self._entity_catalog.find_by_canonical_name(
+            row["entity_id"] for row in await self.state.entity_catalog.find_by_canonical_name(
                 name, entity_type="person",
             ) if row["entity_id"] in canonical_proposals
         ]
         entity_id = matches[0] if len(matches) == 1 else None
         for surface in (name, alias):
-            active = await self._entity_catalog.filter_projection_source_event_ids(
+            active = await self.state.entity_catalog.filter_projection_source_event_ids(
                 target_entity_id=entity_id, normalized_surface=surface, entity_type="person",
                 event_ids=source_ids, projection_leases=projection_leases,
             )
@@ -194,23 +157,23 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         if not matches:
             # The same source span may be projected again after a retry or restart.
             # Neither the person's spelling nor the nickname is an identity key.
-            entity_id, _ = await self._finalize_unresolved_entity(
+            entity_id, _ = await self.entity_ids.finalize_unresolved_entity(
                 mention={"canonical_name_hint": name, "is_new": True,
                          "allocation_key": f"person-declaration:{declaration.event_id}:{offset}"},
                 entity_type="person", mention_text=name, mention_confidence=1.0,
                 source_event_ids=source_ids, projection_leases=projection_leases,
             )
-        if entity_id and not await self._entity_catalog.list_entities(entity_ids=[entity_id], limit=1):
+        if entity_id and not await self.state.entity_catalog.list_entities(entity_ids=[entity_id], limit=1):
             return []
         rejected_ids = [value for value in proposed_ids if value and value != entity_id]
         rejected_names = {
             row["entity_id"]: row["canonical_name"]
-            for row in await self._entity_catalog.list_entities(entity_ids=rejected_ids, limit=None)
+            for row in await self.state.entity_catalog.list_entities(entity_ids=rejected_ids, limit=None)
         } if rejected_ids else {}
         mentions = []
         for surface in (name, alias):
             mention = L2Phase1Entity(surface=surface, normalized_name=surface, entity_type="person")
-            pending = _PendingPhase1EntityResolution(
+            pending = PendingEntityResolution(
                 entity=mention, mention_text=surface, normalized_surface=surface,
                 entity_type="person", mention_confidence=1.0, resolved_entity_id=entity_id,
                 resolved_confidence=1.0 if entity_id else 0.0, source_event_ids=source_ids,
@@ -237,11 +200,11 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         projection_leases: tuple[L2ProjectionLease, ...],
         owned_sources: dict[str, set[str]],
     ) -> tuple[
-        list[_PendingPhase1EntityResolution],
+        list[PendingEntityResolution],
         list[L2BatchEntityResolutionItem],
         list[ResolvedEntityMention],
     ]:
-        pending: list[_PendingPhase1EntityResolution] = []
+        pending: list[PendingEntityResolution] = []
         llm_batch_items: list[L2BatchEntityResolutionItem] = []
         context_only_mentions: list[ResolvedEntityMention] = []
         for entity_index, entity in enumerate(phase1_result.entities):
@@ -261,7 +224,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                     f"{derive_projection_attempt_key(projection_leases)}:{entity_index}"
                 )
             pending_item.source_event_ids = tuple(
-                self._resolve_entity_mention_event_ids(
+                mention_evidence_event_ids(
                     mention_text=pending_item.mention_text,
                     normalized_surface=pending_item.normalized_surface,
                     evidence_events=evidence_events,
@@ -307,7 +270,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         return pending, llm_batch_items, context_only_mentions
 
     async def _record_shared_person_alias(
-        self, pending: _PendingPhase1EntityResolution,
+        self, pending: PendingEntityResolution,
         events: Sequence[MemoryEvent | L2BatchEvent],
         leases: tuple[L2ProjectionLease, ...],
     ) -> list[ResolvedEntityMention] | None:
@@ -318,8 +281,8 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             or source.author_type != "user" for source in sources
         ):
             return None
-        assert self._entity_catalog is not None
-        owners = await self._entity_catalog.person_alias_owners(pending.mention_text)
+        assert self.state.entity_catalog is not None
+        owners = await self.state.entity_catalog.person_alias_owners(pending.mention_text)
         if len(owners) < 2:
             return None
         recorded_mentions = []
@@ -356,12 +319,12 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _resolve_context_only_existing_entity(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         phase1_result: L2Phase1Result,
     ) -> ResolvedEntityMention | None:
         proposed_entity_id = str(pending_item.entity.resolved_id or "").strip()
-        if not proposed_entity_id or self._entity_catalog is None:
+        if not proposed_entity_id or self.state.entity_catalog is None:
             return None
         entity_refs = {
             pending_item.mention_text.strip().casefold(),
@@ -375,7 +338,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         )
         if not has_grounded_contextual_claim:
             return None
-        existing_entities = await self._entity_catalog.find_by_canonical_name(
+        existing_entities = await self.state.entity_catalog.find_by_canonical_name(
             pending_item.normalized_surface
         )
         if not any(
@@ -399,7 +362,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         event: MemoryEvent | L2BatchEvent,
         allowed_entity_types: frozenset[str] | None,
         profile_signal_object_refs: set[str] | None,
-    ) -> _PendingPhase1EntityResolution | None:
+    ) -> PendingEntityResolution | None:
         if not entity.surface or entity.referent_kind is not L2EntityReferentKind.ENTITY:
             return None
         if str(entity.specificity or "").strip().casefold() != "concrete":
@@ -412,7 +375,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             return None
         mention_text = entity.surface
         normalized_surface = entity.normalized_name or mention_text
-        entity_type = self._normalize_entity_type(entity.entity_type)  # type: ignore[attr-defined]
+        entity_type = self.values.normalize_entity_type(entity.entity_type)
         if entity_type not in EXTRACTABLE_ENTITY_TYPES and not entity.resolved_id:
             return None
         if not self._phase1_entity_passes_filters(
@@ -424,7 +387,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             profile_signal_object_refs=profile_signal_object_refs,
         ):
             return None
-        return _PendingPhase1EntityResolution(
+        return PendingEntityResolution(
             entity=entity,
             mention_text=mention_text,
             normalized_surface=normalized_surface,
@@ -442,8 +405,8 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         allowed_entity_types: frozenset[str] | None,
         profile_signal_object_refs: set[str] | None,
     ) -> bool:
-        normalized_profile_value = self._normalize_profile_signal_value(normalized_surface)  # type: ignore[attr-defined]
-        normalized_mention_value = self._normalize_profile_signal_value(mention_text)  # type: ignore[attr-defined]
+        normalized_profile_value = self.values.normalize_profile_signal_value(normalized_surface)
+        normalized_mention_value = self.values.normalize_profile_signal_value(mention_text)
         if profile_signal_object_refs and (
             normalized_profile_value in profile_signal_object_refs
             or normalized_mention_value in profile_signal_object_refs
@@ -478,7 +441,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _resolve_phase1_entity_candidate_locally(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         event: MemoryEvent | L2BatchEvent,
         llm_batch_items: list[L2BatchEntityResolutionItem],
@@ -492,7 +455,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                 == normalized_entity_name(pending_item.mention_text)
                 and hint.get("entity_type") == pending_item.entity_type
             ):
-                rows = await self._entity_catalog.list_entities(
+                rows = await self.state.entity_catalog.list_entities(
                     entity_ids=[entity_hint_id(hint, source=event.source, event_id=event.event_id)],
                     limit=1,
                 )
@@ -502,7 +465,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                     pending_item.resolved_confidence = pending_item.mention_confidence
                     return
         if pending_item.entity.resolved_id:
-            pending_item.resolved_entity_id = await self._prefer_existing_same_name_entity(
+            pending_item.resolved_entity_id = await self.entity_ids.prefer_existing_same_name_entity(
                 proposed_entity_id=pending_item.entity.resolved_id,
                 canonical_name=pending_item.normalized_surface,
                 entity_type=pending_item.entity_type,
@@ -512,7 +475,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                 projection_leases=projection_leases,
             )
             if pending_item.resolved_entity_id:
-                rows = await self._entity_catalog.list_entities(
+                rows = await self.state.entity_catalog.list_entities(
                     entity_ids=[pending_item.resolved_entity_id], limit=1
                 )
                 pending_item.entity_type = str(rows[0]["entity_type"])
@@ -520,8 +483,8 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                 return
             pending_item.entity.resolved_id = None
 
-        cache = self._phase1_resolution_cache()
-        if cache is not None and pending_item.cache_key in cache:
+        cache = self.state.entity_resolution_cache
+        if pending_item.cache_key in cache:
             cached_id, cached_confidence = cache[pending_item.cache_key]
             logger.debug(
                 "L2 entity resolution cache hit",
@@ -541,16 +504,16 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _queue_phase1_entity_llm_resolution(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         event: MemoryEvent | L2BatchEvent,
         llm_batch_items: list[L2BatchEntityResolutionItem],
     ) -> None:
-        if self._llm_service is None or not pending_item.entity_type:
+        if self.state.llm_service is None or not pending_item.entity_type:
             return
 
-        assert self._entity_catalog is not None
-        candidate_entities = await self._entity_catalog.find_resolution_candidates(
+        assert self.state.entity_catalog is not None
+        candidate_entities = await self.state.entity_catalog.find_resolution_candidates(
             pending_item.mention_text,
             entity_type=pending_item.entity_type,
             limit=20,
@@ -559,7 +522,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             return
 
         pending_item.candidate_ids = tuple(str(item["entity_id"]) for item in candidate_entities)
-        candidate_entities = await self._enrich_resolution_candidates(candidate_entities)
+        candidate_entities = await self.entity_evidence.enrich_resolution_candidates(candidate_entities)
         mention_key = f"{len(llm_batch_items)}"
         pending_item.llm_mention_key = mention_key
         llm_batch_items.append(
@@ -582,10 +545,10 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         *,
         source: str | None = None,
     ) -> dict[str, Any] | None:
-        if not llm_batch_items or self._llm_service is None:
+        if not llm_batch_items or self.state.llm_service is None:
             return {}
         try:
-            return await self._llm_service.resolve_entities_batch(
+            return await self.state.llm_service.resolve_entities_batch(
                 items=llm_batch_items,
                 source=source,
             )
@@ -600,7 +563,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _finalize_phase1_entity_resolution(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         llm_results: dict[str, Any] | None,
         projection_leases: tuple[L2ProjectionLease, ...],
@@ -627,7 +590,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _apply_phase1_llm_resolution(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         llm_results: dict[str, Any],
         projection_leases: tuple[L2ProjectionLease, ...],
@@ -639,7 +602,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             and llm_resolution.matched_entity_id in pending_item.candidate_ids
         ):
             pending_item.resolved_entity_id = str(llm_resolution.matched_entity_id)
-            rows = await self._entity_catalog.list_entities(
+            rows = await self.state.entity_catalog.list_entities(
                 entity_ids=[pending_item.resolved_entity_id], limit=1
             )
             if not rows:
@@ -663,7 +626,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _finalize_unresolved_phase1_entity(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         projection_leases: tuple[L2ProjectionLease, ...],
     ) -> None:
@@ -673,7 +636,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         (
             pending_item.resolved_entity_id,
             pending_item.resolved_confidence,
-        ) = await self._finalize_unresolved_entity(
+        ) = await self.entity_ids.finalize_unresolved_entity(
             mention=pending_item.unresolved_mention_payload(),
             entity_type=pending_item.entity_type,
             mention_text=pending_item.mention_text,
@@ -684,15 +647,15 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
     async def _record_phase1_entity_mention(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
         *,
         evidence_events: Sequence[MemoryEvent | L2BatchEvent] | None,
         evidence_event_ids: list[str],
         projection_leases: tuple[L2ProjectionLease, ...],
     ) -> ResolvedEntityMention | None:
-        assert self._entity_catalog is not None
+        assert self.state.entity_catalog is not None
 
-        allowed_event_ids = await self._entity_catalog.filter_projection_source_event_ids(
+        allowed_event_ids = await self.state.entity_catalog.filter_projection_source_event_ids(
             target_entity_id=pending_item.resolved_entity_id,
             normalized_surface=pending_item.normalized_surface,
             entity_type=pending_item.entity_type,
@@ -705,20 +668,20 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
 
         if pending_item.resolved_entity_id:
             pending_item.entity.resolved_id = pending_item.resolved_entity_id
-            existing_entities = await self._entity_catalog.list_entities(
+            existing_entities = await self.state.entity_catalog.list_entities(
                 entity_ids=[pending_item.resolved_entity_id], limit=1
             )
             if not existing_entities or normalized_entity_name(
                 str(existing_entities[0]["canonical_name"])
             ) == normalized_entity_name(pending_item.normalized_surface):
-                await self._entity_catalog.upsert_entity(
+                await self.state.entity_catalog.upsert_entity(
                     canonical_name=pending_item.normalized_surface,
                     entity_type=pending_item.entity_type,
                     entity_id=pending_item.resolved_entity_id,
                     source_event_ids=pending_item.source_event_ids,
                     projection_leases=projection_leases,
                 )
-            await self._entity_catalog.add_alias(
+            await self.state.entity_catalog.add_alias(
                 entity_id=pending_item.resolved_entity_id,
                 alias_text=pending_item.mention_text,
                 confidence=float(pending_item.resolved_confidence or 0.5),
@@ -727,7 +690,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             )
 
         mention_event_ids = list(allowed_event_ids)
-        await self._entity_catalog.record_mention(
+        await self.state.entity_catalog.record_mention(
             mention_text=pending_item.mention_text,
             normalized_surface=pending_item.normalized_surface,
             entity_type=pending_item.entity.entity_type,
@@ -746,51 +709,14 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             evidence_event_ids=mention_event_ids,
         )
 
-    def _phase1_resolution_cache(
-        self,
-    ) -> dict[tuple[str, str | None], tuple[str | None, float | None]] | None:
-        return getattr(self, "_entity_resolution_cache", None)
-
     def _cache_phase1_resolution(
         self,
-        pending_item: _PendingPhase1EntityResolution,
+        pending_item: PendingEntityResolution,
     ) -> None:
-        cache = self._phase1_resolution_cache()
-        if cache is not None:
-            cache[pending_item.cache_key] = (
-                pending_item.resolved_entity_id,
-                pending_item.resolved_confidence,
-            )
-
-    def _resolve_entity_mention_event_ids(
-        self,
-        *,
-        mention_text: str,
-        normalized_surface: str,
-        evidence_events: Sequence[MemoryEvent | L2BatchEvent] | None,
-        fallback_event_ids: list[str],
-    ) -> list[str]:
-        matched_event_ids: list[str] = []
-        mention_candidates = {
-            unicodedata.normalize("NFKC", str(text)).strip().casefold()
-            for text in (mention_text, normalized_surface)
-            if str(text or "").strip()
-        }
-        for evidence_event in evidence_events or []:
-            content = unicodedata.normalize(
-                "NFKC",
-                str(getattr(evidence_event, "content", "") or ""),
-            ).casefold()
-            if any(candidate in content for candidate in mention_candidates):
-                event_id = str(getattr(evidence_event, "event_id", "") or "").strip()
-                if event_id:
-                    matched_event_ids.append(event_id)
-        if matched_event_ids:
-            return normalize_event_ids(matched_event_ids)
-        normalized_fallback_ids = normalize_event_ids(fallback_event_ids)
-        if evidence_events is None:
-            return normalized_fallback_ids
-        return []
+        self.state.entity_resolution_cache[pending_item.cache_key] = (
+            pending_item.resolved_entity_id,
+            pending_item.resolved_confidence,
+        )
 
     async def _resolve_mentions(
         self,
@@ -800,7 +726,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         evidence_event_ids: list[str] | None = None,
         projection_leases: Iterable[L2ProjectionLease] = (),
     ) -> list[ResolvedEntityMention]:
-        if self._entity_catalog is None:
+        if self.state.entity_catalog is None:
             return []
         lease_items = tuple(projection_leases)
 
@@ -813,7 +739,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             if not mention_text:
                 continue
             normalized_surface = str(mention.get("normalized_surface") or mention_text).strip()
-            entity_type = self._normalize_entity_type(mention.get("entity_type"))  # type: ignore[attr-defined]
+            entity_type = self.values.normalize_entity_type(mention.get("entity_type"))
             if is_vague_entity_reference(mention_text) or is_vague_entity_reference(
                 normalized_surface
             ):
@@ -825,10 +751,10 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                     event_id=event.event_id,
                 )
                 continue
-            evidence_text = self._non_empty_text(mention.get("evidence_text")) or event.content  # type: ignore[attr-defined]
+            evidence_text = self.values.non_empty_text(mention.get("evidence_text")) or event.content
             mention_confidence = float(mention.get("confidence", 0.0) or 0.0)
 
-            resolved_entity_id, resolved_confidence = await self._resolve_entity_id(
+            resolved_entity_id, resolved_confidence = await self.entity_ids.resolve_entity_id(
                 mention=mention,
                 entity_type=entity_type,
                 mention_text=mention_text,
@@ -838,7 +764,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                 projection_leases=lease_items,
             )
 
-            allowed_event_ids = await self._entity_catalog.filter_projection_source_event_ids(
+            allowed_event_ids = await self.state.entity_catalog.filter_projection_source_event_ids(
                 target_entity_id=resolved_entity_id,
                 normalized_surface=normalized_surface,
                 entity_type=entity_type,
@@ -848,7 +774,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             if not allowed_event_ids:
                 continue
 
-            await self._entity_catalog.record_mention(
+            await self.state.entity_catalog.record_mention(
                 mention_text=mention_text,
                 normalized_surface=normalized_surface,
                 entity_type=entity_type,
@@ -869,6 +795,3 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                 )
             )
         return resolved_mentions
-
-
-__all__ = ["L2EntityResolutionMixin"]

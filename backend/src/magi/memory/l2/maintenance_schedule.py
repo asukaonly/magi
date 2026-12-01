@@ -79,7 +79,7 @@ async def handle_l2_entity_maintenance(
             edge_vector_index=edge_vector_index,
             cognition_store=getattr(
                 getattr(unified, "l2_pipeline", None),
-                "_cognition_store",
+                "cognition_store",
                 None,
             ),
             lifecycle=_lifecycle_from_config(l2_cfg),

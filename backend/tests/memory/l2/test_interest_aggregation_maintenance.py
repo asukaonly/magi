@@ -97,9 +97,9 @@ def _build_mock_unified(store: L2CognitionStore, db_path: str) -> Any:
     catalog_mock.embedding_service = None
     catalog_mock.edge_vector_index = None
 
-    # l2_pipeline._cognition_store — the handler uses getattr chaining
+    # The runtime exposes its cognition store to the scheduled handler.
     pipeline_mock = MagicMock()
-    pipeline_mock._cognition_store = store
+    pipeline_mock.cognition_store = store
 
     unified = MagicMock()
     unified.l1 = _EvidenceEventStore()
@@ -119,7 +119,7 @@ def _build_mock_unified_for_maintenance(store: L2CognitionStore, db_path: str) -
     counter_mock.prune_stale = AsyncMock(return_value=0)
 
     pipeline_mock = MagicMock()
-    pipeline_mock._cognition_store = store
+    pipeline_mock.cognition_store = store
 
     unified = MagicMock()
     unified.l2_entity_catalog = catalog_mock
@@ -331,7 +331,7 @@ async def test_maintenance_handler_skips_episode_consolidation_and_experience_pr
     catalog_mock.edge_vector_index = None
 
     pipeline_mock = MagicMock()
-    pipeline_mock._cognition_store = l2_store
+    pipeline_mock.cognition_store = l2_store
 
     unified_mock = MagicMock()
     unified_mock.l2_entity_catalog = catalog_mock

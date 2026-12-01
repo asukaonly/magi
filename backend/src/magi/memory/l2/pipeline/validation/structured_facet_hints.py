@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
+
+from magi.memory.l2.pipeline.utils import ProjectionValues
+from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
 
 from ....event_contracts import MemoryEvent
 from ...models import StructuredGraphHint
 from ...storage.utils import normalize_event_ids
-from .structured_hint_common import (
-    L2StructuredHintHostMixin,
-    _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES,
-)
+from .structured_hint_common import _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES
 
 
-class L2StructuredFacetHintMixin(L2StructuredHintHostMixin):
+@dataclass(eq=False)
+class StructuredFacetHints:
     """Convert source-owned structured graph hint attributes into entity facets."""
 
-    def _build_structured_facet_candidates(
+    endpoints: GraphEndpointResolver
+    values: ProjectionValues
+
+    def build_structured_facet_candidates(
         self,
         *,
         event: MemoryEvent,
@@ -30,21 +35,20 @@ class L2StructuredFacetHintMixin(L2StructuredHintHostMixin):
         if not isinstance(raw_hints, list) or not raw_hints:
             return []
 
-        host = self._structured_hint_host()
         prepared: list[dict[str, Any]] = []
         seen: set[tuple[str, str, str]] = set()
         for raw_hint in raw_hints:
             if not isinstance(raw_hint, dict):
                 continue
             hint = StructuredGraphHint.from_dict(raw_hint)
-            origin_mode = host._normalize_structured_graph_hint_origin_mode(hint.origin_mode)
+            origin_mode = self.values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
             if origin_mode not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
                 continue
-            subject_id = host._resolve_grounded_subject_id(event=event, subject_ref=hint.subject_ref)
-            subject_type = host._normalize_entity_type(hint.subject_type)
+            subject_id = self.endpoints.resolve_grounded_subject_id(event=event, subject_ref=hint.subject_ref)
+            subject_type = self.values.normalize_entity_type(hint.subject_type)
             if not subject_id or not subject_type:
                 continue
-            for facet_name, facet_value in host._extract_structured_graph_hint_facets(
+            for facet_name, facet_value in self.values.extract_structured_graph_hint_facets(
                 hint.attributes
             ):
                 key = (subject_id, facet_name, facet_value)
@@ -69,6 +73,3 @@ class L2StructuredFacetHintMixin(L2StructuredHintHostMixin):
                     }
                 )
         return prepared
-
-
-__all__ = ["L2StructuredFacetHintMixin"]

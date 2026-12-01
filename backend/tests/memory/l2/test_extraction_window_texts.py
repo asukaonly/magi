@@ -14,11 +14,10 @@ from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
 from magi.memory.l2.pipeline.claim_persistence import _evidence_locator
 from magi.memory.l2.pipeline.entity_grounding import evidence_script_names
 from magi.memory.l2.pipeline.extraction import (
-    L2PipelineExtractionMixin,
     resolve_extraction_events,
 )
 from magi.memory.l2.pipeline.prompts import render_phase1_extract_prompt
-from magi.memory.l2.pipeline.utils import L2PipelineUtilityMixin
+from magi.memory.l2.pipeline import L2Pipeline
 
 
 def _event(event_id: str, content: str) -> MemoryEvent:
@@ -72,7 +71,7 @@ def test_body_is_bound_by_event_id_and_shared_without_rewriting_raw_events() -> 
     assert evidence_script_names(window) == ("Han", "Latin")
     result = _result("我叫小明。")
     assert (
-        L2PipelineUtilityMixin()._filter_ungrounded_profile_signal_claims(
+        L2Pipeline(None).values.filter_ungrounded_profile_signal_claims(
             result,
             window.events,
         )
@@ -96,18 +95,18 @@ def test_full_text_does_not_grant_user_authorship(author: str) -> None:
     raw = replace(_event("other", "Summary"), author_type=author)
     result = _result("我叫小明。")
     events = resolve_extraction_events([raw], {"other": "我叫小明。"})
-    assert L2PipelineUtilityMixin()._filter_ungrounded_profile_signal_claims(result, events) == 1
+    assert L2Pipeline(None).values.filter_ungrounded_profile_signal_claims(result, events) == 1
     assert result.fact_claims == []
 
 
 @pytest.mark.asyncio
 async def test_payload_read_failure_is_not_silently_extracted_as_a_summary() -> None:
-    host = L2PipelineExtractionMixin()
-    host._l1_store = AsyncMock()
-    host._l1_store.get_pinned_payloads.side_effect = RuntimeError("payload read failed")
+    host = L2Pipeline(None)
+    host.state.l1_store = AsyncMock()
+    host.state.l1_store.get_pinned_payloads.side_effect = RuntimeError("payload read failed")
     with pytest.raises(RuntimeError, match="payload read failed"):
-        await host._fetch_pinned_payloads(["note"])
-    host._l1_store.get_pinned_payloads.assert_awaited_once_with(["note"])
+        await host.extraction._fetch_pinned_payloads(["note"])
+    host.state.l1_store.get_pinned_payloads.assert_awaited_once_with(["note"])
 
 
 @pytest.mark.parametrize("event_type", ["UserMessage", "history_import.document"])

@@ -70,12 +70,12 @@ def _pipeline(store: L2CognitionStore) -> L2Pipeline:
 
 async def _claim_job(store: L2CognitionStore, pipeline: L2Pipeline) -> L2BatchJob:
     rows = await store.claim_projection_jobs(
-        consumer_name=pipeline._projection_consumer.name, limit=1,
+        consumer_name=pipeline.state.projection_consumer.name, limit=1,
     )
     assert len(rows) == 1
     lease = L2ProjectionLease.from_dict(rows[0])
     assert await store.bind_projection_job_batch(
-        [lease], consumer_name=pipeline._projection_consumer.name,
+        [lease], consumer_name=pipeline.state.projection_consumer.name,
     ) == 1
     return L2BatchJob(
         job_id=f"projection:{lease.event_id}",
@@ -129,10 +129,10 @@ async def test_provider_failure_keeps_retry_policy_and_safe_diagnostics(
     )
     pipeline = _pipeline(store)
     job = await _claim_job(store, pipeline)
-    monkeypatch.setattr(pipeline, "_extract_and_persist", AsyncMock(side_effect=error))
+    monkeypatch.setattr(pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=error))
 
     before_failure = time.time()
-    await pipeline._process_extract_job(job)
+    await pipeline.workers._process_extract_job(job)
     row = await _row(store)
 
     assert row["status"] == ("pending" if retryable else "failed")
@@ -166,10 +166,9 @@ async def test_unexpected_pipeline_error_retains_traceback(l2_store_with_schema,
     job = await _claim_job(store, pipeline)
     worker_logger = Mock()
     monkeypatch.setattr("magi.memory.l2.pipeline.workers.logger", worker_logger)
-    monkeypatch.setattr(
-        pipeline, "_extract_and_persist", AsyncMock(side_effect=ValueError("pipeline bug")),
+    monkeypatch.setattr(pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=ValueError("pipeline bug")),
     )
-    await pipeline._process_extract_job(job)
+    await pipeline.workers._process_extract_job(job)
     worker_logger.error.assert_called_once()
     assert worker_logger.error.call_args.kwargs["exc_info"] is True
     assert worker_logger.error.call_args.kwargs["error"] == "pipeline bug"
@@ -186,15 +185,15 @@ async def test_transient_failure_survives_store_restart_and_completes_once(
     first_pipeline = _pipeline(store)
     first_job = await _claim_job(store, first_pipeline)
     error = await _provider_failure(monkeypatch, TimeoutError())
-    monkeypatch.setattr(first_pipeline, "_extract_and_persist", AsyncMock(side_effect=error))
-    await first_pipeline._process_extract_job(first_job)
+    monkeypatch.setattr(first_pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=error))
+    await first_pipeline.workers._process_extract_job(first_job)
     before_restart = await _row(store)
 
     reopened = L2CognitionStore(db_path=store.db_path)
     await reopened.initialize()
     second_pipeline = _pipeline(reopened)
     assert await reopened.recover_foreign_projection_jobs(
-        consumer_name=second_pipeline._projection_consumer.name,
+        consumer_name=second_pipeline.state.projection_consumer.name,
     ) == 0
     assert (await _row(reopened))["next_retry_at"] == before_restart["next_retry_at"]
     assert await reopened.claim_projection_jobs(consumer_name="before-deadline", limit=1) == []
@@ -210,8 +209,8 @@ async def test_transient_failure_survives_store_restart_and_completes_once(
         return {"relation_count": 0, "assertion_count": 0, "skipped": True}
 
     success = AsyncMock(side_effect=stage_success)
-    monkeypatch.setattr(second_pipeline, "_extract_and_persist", success)
-    await second_pipeline._process_extract_job(second_job)
+    monkeypatch.setattr(second_pipeline.extraction, "extract_and_persist", success)
+    await second_pipeline.workers._process_extract_job(second_job)
     assert (await _row(reopened))["status"] == "completed"
     success.assert_awaited_once()
     assert await reopened.claim_projection_jobs(consumer_name="duplicate", limit=1) == []
@@ -227,12 +226,12 @@ async def test_transient_failures_stop_at_the_durable_attempt_budget(
     )
     pipeline = _pipeline(store)
     error = await _provider_failure(monkeypatch, httpx.ConnectError("peer closed"))
-    monkeypatch.setattr(pipeline, "_extract_and_persist", AsyncMock(side_effect=error))
+    monkeypatch.setattr(pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=error))
     for attempt in range(1, 6):
         await _make_retry_due(store)
         job = await _claim_job(store, pipeline)
         before_failure = time.time()
-        await pipeline._process_extract_job(job)
+        await pipeline.workers._process_extract_job(job)
         row = await _row(store)
         assert row["attempt_count"] == attempt
         if attempt < 5:
@@ -262,8 +261,8 @@ async def test_permanent_model_errors_still_end_on_first_attempt(
     )
     pipeline = _pipeline(store)
     job = await _claim_job(store, pipeline)
-    monkeypatch.setattr(pipeline, "_extract_and_persist", AsyncMock(side_effect=error))
-    await pipeline._process_extract_job(job)
+    monkeypatch.setattr(pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=error))
+    await pipeline.workers._process_extract_job(job)
     row = await _row(store)
     assert (row["status"], row["attempt_count"], row["next_retry_at"]) == ("failed", 1, None)
 

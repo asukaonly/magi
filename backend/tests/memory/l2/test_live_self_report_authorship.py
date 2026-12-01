@@ -207,7 +207,7 @@ async def test_live_claims_and_portrait_use_only_user_self_reports(case_id, live
     memory = await documents._memory(tmp_path, live_pool.get(LLMScenario.AUXILIARY))
     service = _RecordingService(live_pool)
     memory.l2_llm_service = service
-    memory.l2_pipeline._llm_service = service
+    memory.l2_pipeline.state.llm_service = service
     try:
         ingest = await memory.ingest_event(
             {

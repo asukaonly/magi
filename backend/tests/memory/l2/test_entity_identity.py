@@ -55,9 +55,9 @@ async def test_namespaced_source_keys_and_homonyms_are_distinct(tmp_path):
     catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
     for identity in (a, b, c):
         await catalog.upsert_entity(entity_id=identity, canonical_name="张伟", entity_type="person")
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._entity_catalog = catalog
-    index = await pipeline._build_catalog_name_index()
+    pipeline = L2Pipeline(None)
+    pipeline.state.entity_catalog = catalog
+    index = await pipeline.entity_evidence.build_catalog_name_index()
     assert "张伟" not in index
     assert index[a] == a
     assert (await catalog.resolve_alias("张伟", entity_type="person"))["decision"] != "match"
@@ -68,20 +68,20 @@ async def test_unresolved_homonyms_do_not_share_identity_or_replay_count(tmp_pat
     from magi.memory.l2.pipeline import L2Pipeline
     from magi.memory.l2.entities.catalog import L2EntityCatalog
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._entity_catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
+    pipeline = L2Pipeline(None)
+    pipeline.state.entity_catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
     args = dict(entity_type="person", mention_text="王伟", mention_confidence=0.95)
-    first = await pipeline._finalize_unresolved_entity(
+    first = await pipeline.entity_ids.finalize_unresolved_entity(
         **args, mention={"allocation_key": "decision1"}, source_event_ids=["event1"]
     )
-    second = await pipeline._finalize_unresolved_entity(
+    second = await pipeline.entity_ids.finalize_unresolved_entity(
         **args, mention={"allocation_key": "decision2"}, source_event_ids=["event2"]
     )
     # A host operation identity survives a restart without using names as keys.
-    pipeline._entity_catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
-    replay = await pipeline._finalize_unresolved_entity(
+    pipeline.state.entity_catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
+    replay = await pipeline.entity_ids.finalize_unresolved_entity(
         **args, mention={"allocation_key": "decision1"}, source_event_ids=["event1"]
     )
     assert first == replay
     assert first[0] != second[0]
-    assert len(await pipeline._entity_catalog.list_entities()) == 2
+    assert len(await pipeline.state.entity_catalog.list_entities()) == 2

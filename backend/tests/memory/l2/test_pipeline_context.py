@@ -11,7 +11,7 @@ from magi.memory.event_contracts import (
     RetentionClass,
     TomDepth,
 )
-from magi.memory.l2.pipeline.context import L2PipelineContextMixin
+from magi.memory.l2.pipeline import L2Pipeline
 
 
 def _event(*, event_id: str, session_seq: int) -> MemoryEvent:
@@ -99,12 +99,12 @@ async def test_context_messages_are_closest_prior_events_with_provenance() -> No
             },
         ]
     )
-    pipeline = L2PipelineContextMixin()
-    pipeline._l1_store = store  # type: ignore[attr-defined]
-    pipeline._entity_catalog = None  # type: ignore[attr-defined]
-    pipeline._cognition_store = None  # type: ignore[attr-defined]
+    pipeline = L2Pipeline(None)
+    pipeline.state.l1_store = store  # type: ignore[attr-defined]
+    pipeline.state.entity_catalog = None  # type: ignore[attr-defined]
+    pipeline.state.cognition_store = None  # type: ignore[attr-defined]
 
-    messages = await pipeline._load_context_messages(_event(event_id="evt-4", session_seq=4))
+    messages = await pipeline.context.load_context_messages(_event(event_id="evt-4", session_seq=4))
 
     assert messages == [
             {

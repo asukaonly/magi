@@ -166,8 +166,8 @@ async def wait_for_projection(memory, *, timeout: float, poll_interval: float):
             if backlog.get("failed"):
                 pytest.fail(f"Projection failed: {backlog}")
             if not backlog.get("pending") and not backlog.get("claimed"):
-                await memory.l2_pipeline._reconcile_queue.join()
-                await memory.l2_pipeline._snapshot_queue.join()
+                await memory.l2_pipeline.state.reconcile_queue.join()
+                await memory.l2_pipeline.state.snapshot_queue.join()
                 return
             await asyncio.sleep(poll_interval)
 

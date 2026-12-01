@@ -520,7 +520,7 @@ async def test_time_range_forgetting_retains_l1_and_removes_all_derivatives(
     assert await memory.l2.complete_projection_jobs([projection_lease]) == 1
     assert memory.l2_pipeline is not None
     assert (
-        await memory.l2_pipeline._drain_event_entity_link_outbox(
+        await memory.l2_pipeline.links.drain_event_entity_link_outbox(
             raise_on_error=True
         )
         == 1

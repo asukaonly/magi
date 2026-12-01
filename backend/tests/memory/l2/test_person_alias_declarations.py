@@ -32,14 +32,14 @@ def _candidate(name, **kwargs):
 
 
 def _pipeline(path):
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._entity_catalog = L2EntityCatalog(db_path=str(path), vector_enabled=False)
-    pipeline._llm_service = None
+    pipeline = L2Pipeline(None)
+    pipeline.state.entity_catalog = L2EntityCatalog(db_path=str(path), vector_enabled=False)
+    pipeline.state.llm_service = None
     return pipeline
 
 
 async def _project(pipeline, events, result):
-    return await pipeline._resolve_phase1_entities(
+    return await pipeline.entities.resolve_phase1_entities(
         events[0],
         result,
         evidence_event_ids=[event.event_id for event in events],
@@ -78,7 +78,7 @@ async def test_split_nickname_uses_new_contact_and_separate_event_evidence(tmp_p
     first_mentions = await _project(pipeline, [first], result)
     first_id = first_mentions[0].resolved_entity_id
     assert (
-        first_id and (await pipeline._entity_catalog.resolve_alias("老林"))["entity_id"] == first_id
+        first_id and (await pipeline.state.entity_catalog.resolve_alias("老林"))["entity_id"] == first_id
     )
 
     second_result = _split_result(second, "林川", first_id)
@@ -89,7 +89,7 @@ async def test_split_nickname_uses_new_contact_and_separate_event_evidence(tmp_p
         ("林川", second_id),
         ("老林", second_id),
     }
-    split = await pipeline._entity_catalog.resolve_alias("老林")
+    split = await pipeline.state.entity_catalog.resolve_alias("老林")
     assert split["entity_id"] is None and split["candidate_count"] == 2
     # Repeat the source after reopening the catalog, including its rejected model ID.
     reopened = _pipeline(path)
@@ -155,7 +155,7 @@ async def test_batch_two_declarations_for_one_nickname_and_source_forgetting(
             "Red",
         }
     await store.forget_source_events(["beta"], reason="test")
-    assert (await pipeline._entity_catalog.resolve_alias("Red"))["entity_id"] == ids["alpha"]
+    assert (await pipeline.state.entity_catalog.resolve_alias("Red"))["entity_id"] == ids["alpha"]
     assert not await _project(pipeline, [second], result)
 
 
@@ -173,7 +173,7 @@ async def test_denied_or_hypothetical_alias_cannot_leak_through_entity_alias_sig
         ],
     )
     await _project(pipeline, [event], result)
-    assert (await pipeline._entity_catalog.resolve_alias("老林"))["candidate_count"] == 0
+    assert (await pipeline.state.entity_catalog.resolve_alias("老林"))["candidate_count"] == 0
 
 
 @pytest.mark.parametrize(
@@ -326,7 +326,7 @@ async def test_bare_shared_alias_cannot_attach_evidence_from_a_model_id_or_norma
     claim.supporting_event_ids = ["both"]
     claim.evidence_text = both.content
     assert _declared_person_binding(claim, output, role="object") == (True, None)
-    async with sqlite_connection_async(pipeline._entity_catalog.db_path) as db:
+    async with sqlite_connection_async(pipeline.state.entity_catalog.db_path) as db:
         rows = await db.execute_fetchall(
             "SELECT entity_id FROM entity_name_evidence WHERE event_id = 'bare'"
         )

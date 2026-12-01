@@ -64,10 +64,10 @@ async def test_reconcile_callback_can_reenter_guard_while_clear_waits(monkeypatc
     async def evidence_timestamps(_entity_id: str) -> dict[str, float]:
         return {}
 
-    pipeline._load_evidence_timestamps = evidence_timestamps  # type: ignore[method-assign]
-    worker = asyncio.create_task(pipeline._run_reconcile_worker())
-    await pipeline._reconcile_queue.put(["user:test"])
-    await pipeline._reconcile_queue.put(None)
+    pipeline.workers._load_evidence_timestamps = evidence_timestamps  # type: ignore[method-assign]
+    worker = asyncio.create_task(pipeline.workers.run_reconcile_worker())
+    await pipeline.state.reconcile_queue.put(["user:test"])
+    await pipeline.state.reconcile_queue.put(None)
     await asyncio.wait_for(callback_entered.wait(), timeout=1)
 
     async def clear() -> None:
@@ -103,7 +103,7 @@ async def test_pipeline_abort_drops_job_waiting_behind_clear() -> None:
     async def process(_job) -> None:
         processed.set()
 
-    pipeline._process_extract_job = process  # type: ignore[method-assign]
+    pipeline.workers._process_extract_job = process  # type: ignore[method-assign]
     await pipeline.start()
     job = L2BatchJob(
         job_id="old-job",
@@ -120,26 +120,26 @@ async def test_pipeline_abort_drops_job_waiting_behind_clear() -> None:
     )
 
     async with barrier.exclusive():
-        await pipeline._extract_queue.put(job)
+        await pipeline.state.extract_queue.put(job)
         await asyncio.sleep(0)
         await asyncio.wait_for(pipeline.abort_for_clear(), timeout=1)
 
     assert not processed.is_set()
     await pipeline.reset_after_clear()
-    assert pipeline._extract_queue.empty()
+    assert pipeline.state.extract_queue.empty()
 
 
 @pytest.mark.asyncio
 async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> None:
     pipeline = L2Pipeline(None)
-    pipeline._entity_catalog = object()  # type: ignore[assignment]
-    pipeline._entity_resolution_cache[("event-new:private", "person")] = (
+    pipeline.state.entity_catalog = object()  # type: ignore[assignment]
+    pipeline.state.entity_resolution_cache[("event-new:private", "person")] = (
         "person:old",
         0.99,
     )
-    pipeline._session_touched_entities["session-old"] = {"person:old"}
-    pipeline._stats.extract_completed = 3
-    await pipeline._extract_queue.put(
+    pipeline.state.session_touched_entities["session-old"] = {"person:old"}
+    pipeline.state.stats.extract_completed = 3
+    await pipeline.state.extract_queue.put(
         L2BatchJob(
             job_id="old-job",
             bucket_key="old-bucket",
@@ -163,8 +163,8 @@ async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> N
         uncached_calls += 1
         return ("person:new", 0.8)
 
-    pipeline._resolve_entity_id_uncached = resolve_uncached  # type: ignore[method-assign]
-    result = await pipeline._resolve_entity_id(
+    pipeline.entity_ids._resolve_entity_id_uncached = resolve_uncached  # type: ignore[method-assign]
+    result = await pipeline.entity_ids.resolve_entity_id(
         mention={},
         entity_type="person",
         mention_text="private",
@@ -175,6 +175,6 @@ async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> N
 
     assert result == ("person:new", 0.8)
     assert uncached_calls == 1
-    assert pipeline._session_touched_entities == {}
-    assert pipeline._stats.extract_completed == 0
-    assert pipeline._extract_queue.empty()
+    assert pipeline.state.session_touched_entities == {}
+    assert pipeline.state.stats.extract_completed == 0
+    assert pipeline.state.extract_queue.empty()

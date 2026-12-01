@@ -564,7 +564,7 @@ class DurableForgetRunner:
             if self._host.l2_pipeline is not None:
                 result[
                     "event_entity_link_projections"
-                ] = await self._host.l2_pipeline._drain_event_entity_link_outbox(
+                ] = await self._host.l2_pipeline.links.drain_event_entity_link_outbox(
                     raise_on_error=True
                 )
             if self._host.l2_entity_catalog is not None:

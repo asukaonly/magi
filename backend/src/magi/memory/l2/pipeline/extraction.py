@@ -3,7 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
+
+from magi.memory.l2.pipeline.claim_persistence import ClaimWriter
+from magi.memory.l2.pipeline.context import ProjectionContext
+from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
+from magi.memory.l2.pipeline.entities.resolution import EntityResolver
+from magi.memory.l2.pipeline.entities.side_effects import EntityLinks
+from magi.memory.l2.pipeline.persistence import ProjectionWriter
+from magi.memory.l2.pipeline.projection_flow import ClaimMaterializer
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
+from magi.memory.l2.pipeline.validation.structured_entity_hints import StructuredEntityHints
+from magi.memory.l2.pipeline.validation.structured_facet_hints import StructuredFacetHints
+from magi.memory.l2.pipeline.validation.structured_graph_hints import StructuredGraphHints
 
 from ....core.logger import get_logger
 from ...event_contracts import MemoryEvent
@@ -14,26 +28,24 @@ from ...evidence import (
     resolve_l2_extraction_policy,
 )
 from ..extraction_profiles import resolve_extraction_profile
-from ..storage.utils import normalize_event_ids
 from ..models import (
-    L2BatchJob,
     L2BatchEvent,
+    L2BatchJob,
     L2EventWindow,
     L2EventWindowSummary,
     L2ProjectionLease,
     ResolvedEntityMention,
 )
+from ..storage.utils import normalize_event_ids
+from .claim_grounding import ground_phase1_fact_claims
+from .external_dialogue_grounding import ground_phase1_external_dialogue_refs
 from .extraction_contracts import (
     L2ExtractionEventDecision,
     L2ExtractionPlan,
     _Phase1ExtractionFlow,
     _PreparedExtractionBatch,
 )
-from .external_dialogue_grounding import ground_phase1_external_dialogue_refs
-from .claim_grounding import ground_phase1_fact_claims
 from .history_markdown import HISTORY_DOCUMENT_EVENT_TYPE
-from .claim_persistence import L2ClaimPersistenceMixin
-from .projection_flow import L2ProjectionFlowMixin
 
 logger = get_logger("magi.memory.l2.pipeline")
 
@@ -257,21 +269,35 @@ def build_l2_extraction_plan(stored_events: list[MemoryEvent]) -> L2ExtractionPl
     )
 
 
-class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
+@dataclass(eq=False)
+class BatchExtractor:
     """Run the end-to-end L2 extraction and deterministic projection flow."""
 
-    async def _fetch_pinned_payloads(self: Any, event_ids: Any) -> dict[str, str]:
+    claims: ClaimWriter
+    context: ProjectionContext
+    entities: EntityResolver
+    entity_evidence: EntityEvidence
+    entity_hints: StructuredEntityHints
+    facet_hints: StructuredFacetHints
+    graph_hints: StructuredGraphHints
+    links: EntityLinks
+    materializer: ClaimMaterializer
+    persistence: ProjectionWriter
+    state: PipelineState
+    values: ProjectionValues
+
+    async def _fetch_pinned_payloads(self, event_ids: Any) -> dict[str, str]:
         """Load frozen bodies once; storage failures must retry the extraction."""
         ids = [e for e in (event_ids or []) if e]
         if not ids:
             return {}
-        l1 = getattr(self, "_l1_store", None)
+        l1 = self.state.l1_store
         if l1 is None:
             return {}
         return await l1.get_pinned_payloads(ids)
 
-    async def _extract_and_persist(self: Any, job: L2BatchJob) -> dict[str, Any]:
-        if self._cognition_store is None:
+    async def extract_and_persist(self, job: L2BatchJob) -> dict[str, Any]:
+        if self.state.cognition_store is None:
             return {
                 "relation_count": 0,
                 "assertion_count": 0,
@@ -281,27 +307,27 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
                 "skipped": True,
             }
 
-        stored_events = await self._load_batch_events(job)
+        stored_events = await self.context.load_batch_events(job)
         extraction_plan = build_l2_extraction_plan(stored_events)
         self._record_extraction_decisions(extraction_plan)
 
         if extraction_plan.skip_result is not None:
             skip_reason = str(extraction_plan.skip_result.get("skip_reason") or "")
             if skip_reason:
-                self._increment_bucket(self._stats.skip_by_reason, skip_reason)
-            await self._replace_event_entity_links_with_empty(job.projection_leases)
+                self.values.increment_bucket(self.state.stats.skip_by_reason, skip_reason)
+            await self.links.replace_event_entity_links_with_empty(job.projection_leases)
             return extraction_plan.skip_result
 
         primary_decision = extraction_plan.primary
         if primary_decision is None:  # pragma: no cover - defensive guard
-            await self._replace_event_entity_links_with_empty(job.projection_leases)
+            await self.links.replace_event_entity_links_with_empty(job.projection_leases)
             return _l2_extraction_skip_result(
                 skip_reason="no_eligible_events",
                 evidence_class=None,
             )
         policy_skip = self._policy_skip_result(primary_decision)
         if policy_skip is not None:
-            await self._replace_event_entity_links_with_empty(job.projection_leases)
+            await self.links.replace_event_entity_links_with_empty(job.projection_leases)
             return policy_skip
 
         batch = await self._prepare_extraction_batch(
@@ -311,28 +337,28 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         )
         structured_only_result = await self._maybe_structured_only(batch)
         if structured_only_result is not None:
-            await self._replace_event_entity_links_with_empty(batch.projection_leases)
+            await self.links.replace_event_entity_links_with_empty(batch.projection_leases)
             return structured_only_result
 
         phase1_flow = await self._run_phase1_extraction(batch)
-        await self._assert_current_projection_attempt(batch)
+        await self.claims.assert_current_projection_attempt(batch)
         await self._persist_phase1_outputs(batch, phase1_flow)
         if not phase1_flow.phase1_result.has_content:
             return await self._empty_phase1_result(batch, phase1_flow)
 
-        return await self._run_projection_flow(batch, phase1_flow)
+        return await self.materializer.run_projection_flow(batch, phase1_flow)
 
-    def _record_extraction_decisions(self: Any, extraction_plan: L2ExtractionPlan) -> None:
-        self._stats.events_evaluated += len(extraction_plan.decisions)
-        self._stats.events_eligible += len(extraction_plan.eligible_decisions)
+    def _record_extraction_decisions(self, extraction_plan: L2ExtractionPlan) -> None:
+        self.state.stats.events_evaluated += len(extraction_plan.decisions)
+        self.state.stats.events_eligible += len(extraction_plan.eligible_decisions)
         for decision in extraction_plan.decisions:
             if not decision.is_extraction_eligible:
-                self._increment_bucket(self._stats.eligibility_by_reason, decision.policy.skip_reason or "policy_ineligible")
+                self.values.increment_bucket(self.state.stats.eligibility_by_reason, decision.policy.skip_reason or "policy_ineligible")
             event = decision.event
             classification = decision.classification
             policy = decision.policy
-            self._increment_bucket(
-                self._stats.extract_by_evidence_class,
+            self.values.increment_bucket(
+                self.state.stats.extract_by_evidence_class,
                 classification.evidence_class,
             )
             logger.debug(
@@ -357,21 +383,21 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             )
 
     def _policy_skip_result(
-        self: Any,
+        self,
         primary_decision: L2ExtractionEventDecision,
     ) -> dict[str, Any] | None:
         policy = primary_decision.policy
         if primary_decision.is_extraction_eligible:
             return None
         if policy.skip_reason:
-            self._increment_bucket(self._stats.skip_by_reason, policy.skip_reason)
+            self.values.increment_bucket(self.state.stats.skip_by_reason, policy.skip_reason)
         return _l2_extraction_skip_result(
             skip_reason=policy.skip_reason,
             evidence_class=primary_decision.classification.evidence_class,
         )
 
     async def _prepare_extraction_batch(
-        self: Any,
+        self,
         extraction_plan: L2ExtractionPlan,
         primary_decision: L2ExtractionEventDecision,
         *,
@@ -382,9 +408,9 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         batch_event_ids = extraction_plan.batch_event_ids
         admitted_events = []
         for item in eligible_events:
-            if await resolve_llm_extraction(item[0], getattr(self, "_promotion_counter", None)):
+            if await resolve_llm_extraction(item[0], self.state.promotion_counter):
                 admitted_events.append(item)
-        self._stats.events_model_admitted += len(admitted_events)
+        self.state.stats.events_model_admitted += len(admitted_events)
         if admitted_events:
             event, classification, policy = admitted_events[-1]
             context_messages, history_contexts = await self._load_batch_contexts(
@@ -394,7 +420,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             classification = primary_decision.classification
             context_messages, history_contexts = [], []
         extraction_profile = self._resolve_batch_extraction_profile(event)
-        self_entity_id = self._resolve_self_entity_id(event)
+        self_entity_id = self.entity_evidence.resolve_self_entity_id(event)
         event_window = await self._build_extraction_event_window(
             event=event,
             eligible_events=admitted_events,
@@ -406,7 +432,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             event_window=event_window,
             projection_leases=list(job.projection_leases),
         )
-        catalog_name_index = await self._build_catalog_name_index()
+        catalog_name_index = await self.entity_evidence.build_catalog_name_index()
         direct_write_candidates, direct_write_count = await self._prepare_direct_graph_writes(
             eligible_events=eligible_events,
             catalog_name_index=catalog_name_index,
@@ -431,7 +457,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         )
 
     def _eligible_event_tuples(
-        self: Any,
+        self,
         extraction_plan: L2ExtractionPlan,
     ) -> list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]]:
         return [
@@ -440,7 +466,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         ]
 
     async def _load_batch_contexts(
-        self: Any,
+        self,
         event: MemoryEvent,
         policy: PolicyDecision,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
@@ -460,17 +486,17 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         return context_messages, history_contexts
 
     async def _load_batch_context_messages(
-        self: Any,
+        self,
         event: MemoryEvent,
         policy: PolicyDecision,
         batch_event_ids: list[str],
     ) -> list[dict[str, Any]]:
         if not _policy_requires_extraction_context(policy):
             return []
-        return await self._load_context_messages(event, exclude_event_ids=batch_event_ids)
+        return await self.context.load_context_messages(event, exclude_event_ids=batch_event_ids)
 
     async def _load_batch_history_contexts(
-        self: Any,
+        self,
         event: MemoryEvent,
         policy: PolicyDecision,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
@@ -478,22 +504,22 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
     ) -> list[dict[str, Any]]:
         if not _policy_requires_extraction_context(policy):
             return []
-        return await self._load_history_contexts(
+        return await self.context.load_history_contexts(
             anchor_event=event,
             batch_events=[item[0] for item in eligible_events],
             exclude_event_ids=batch_event_ids,
         )
 
-    def _resolve_batch_extraction_profile(self: Any, event: MemoryEvent) -> Any:
+    def _resolve_batch_extraction_profile(self, event: MemoryEvent) -> Any:
         profile_specs = (
-            list(self._extraction_profile_provider())
-            if getattr(self, "_extraction_profile_provider", None) is not None
+            list(self.state.extraction_profile_provider())
+            if self.state.extraction_profile_provider is not None
             else None
         )
         return resolve_extraction_profile(event, plugin_profile_specs=profile_specs)
 
     async def _build_extraction_event_window(
-        self: Any,
+        self,
         *,
         event: MemoryEvent,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
@@ -518,22 +544,22 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         )
 
     async def _load_batch_existing_entities(
-        self: Any,
+        self,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         *,
         event_window: L2EventWindow,
         projection_leases: Sequence[L2ProjectionLease] = (),
     ) -> list[dict[str, Any]]:
         existing_entities: list[dict[str, Any]] = []
-        if self._entity_catalog is not None:
+        if self.state.entity_catalog is not None:
             for event, _classification, _policy in eligible_events:
-                await self._upsert_structured_hint_entities(
+                await self.entity_hints.upsert_structured_hint_entities(
                     event,
                     projection_leases=projection_leases,
                 )
             seen_ids: set[str] = set()
             for evidence_event in event_window.events:
-                candidates = await self._entity_catalog.resolve_query_entities(
+                candidates = await self.state.entity_catalog.resolve_query_entities(
                     evidence_event.content, limit=30
                 )
                 for candidate in candidates:
@@ -541,14 +567,14 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
                     if entity_id not in seen_ids:
                         existing_entities.append(candidate)
                         seen_ids.add(entity_id)
-            existing_entities = await self._entity_catalog.describe_resolution_candidates(existing_entities[:30])
-            existing_entities = await self._enrich_resolution_candidates(existing_entities)
+            existing_entities = await self.state.entity_catalog.describe_resolution_candidates(existing_entities[:30])
+            existing_entities = await self.entity_evidence.enrich_resolution_candidates(existing_entities)
         for event, _classification, _policy in eligible_events:
-            self._inject_structured_entity_hints(event, existing_entities)
+            self.entity_hints.inject_structured_entity_hints(event, existing_entities)
         return existing_entities
 
     async def _prepare_direct_graph_writes(
-        self: Any,
+        self,
         *,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         catalog_name_index: dict[str, Any],
@@ -558,7 +584,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         direct_write_count = 0
         for event, classification, policy in eligible_events:
             profile = self._resolve_batch_extraction_profile(event)
-            candidates, _direct_rejected = self._build_structured_graph_candidates(
+            candidates, _direct_rejected = self.graph_hints.build_structured_graph_candidates(
                 event=event,
                 profile=profile,
                 policy=policy,
@@ -566,7 +592,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
                 catalog_name_index=catalog_name_index,
                 classification=classification,
             )
-            direct_write_count += await self._direct_write_graph_candidates(
+            direct_write_count += await self.persistence.direct_write_graph_candidates(
                 event=event,
                 candidates=candidates,
                 projection_leases=projection_leases,
@@ -575,7 +601,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         return all_candidates, direct_write_count
 
     async def _maybe_structured_only(
-        self: Any,
+        self,
         batch: _PreparedExtractionBatch,
     ) -> dict[str, Any] | None:
         facet_count = await self._upsert_structured_facets(batch)
@@ -590,19 +616,19 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         )
         return _structured_only_result(batch)
 
-    async def _upsert_structured_facets(self: Any, batch: _PreparedExtractionBatch) -> int:
+    async def _upsert_structured_facets(self, batch: _PreparedExtractionBatch) -> int:
         written = 0
         for event, _classification, _policy in batch.eligible_events:
-            candidates = self._build_structured_facet_candidates(
+            candidates = self.facet_hints.build_structured_facet_candidates(
                 event=event, evidence_event_ids=[event.event_id],
             )
-            written += await self._upsert_entity_facets(
+            written += await self.persistence.upsert_entity_facets(
                 candidates, projection_leases=batch.projection_leases,
             )
         return written
 
     async def _run_phase1_extraction(
-        self: Any,
+        self,
         batch: _PreparedExtractionBatch,
     ) -> _Phase1ExtractionFlow:
         logger.info(
@@ -613,7 +639,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             history_context_count=len(batch.history_contexts),
             existing_entity_count=len(batch.existing_entities),
         )
-        phase1_result = await self._llm_service.extract_phase1(
+        phase1_result = await self.state.llm_service.extract_phase1(
             event_window=batch.event_window,
             focal_subject=batch.focal_subject,
             existing_entities=batch.existing_entities,
@@ -621,19 +647,19 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             extraction_instructions=batch.extraction_profile.extraction_instructions,
         )
         self._ground_phase1_result(batch, phase1_result)
-        await self._persist_grounded_phase1_claims(batch, phase1_result)
-        profile_signal_object_refs = self._collect_profile_signal_object_refs(phase1_result)
+        await self.claims.persist_grounded_phase1_claims(batch, phase1_result)
+        profile_signal_object_refs = self.values.collect_profile_signal_object_refs(phase1_result)
         resolved_mentions = await self._resolve_phase1_mentions(
             batch,
             phase1_result,
             profile_signal_object_refs,
         )
-        object_refs = await self._persist_grounded_claim_entity_refs(
+        object_refs = await self.claims.persist_grounded_claim_entity_refs(
             batch,
             phase1_result,
             resolved_mentions,
         )
-        semantic_routes = await self._route_grounded_phase1_claims(
+        semantic_routes = await self.claims.route_grounded_phase1_claims(
             batch,
             phase1_result,
             object_refs=object_refs,
@@ -655,7 +681,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         )
 
     def _ground_phase1_result(
-        self: Any, batch: _PreparedExtractionBatch, phase1_result: Any
+        self, batch: _PreparedExtractionBatch, phase1_result: Any
     ) -> None:
         external_dialogue_stats = ground_phase1_external_dialogue_refs(
             phase1_result,
@@ -667,7 +693,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
                 event_id=batch.stored_event.event_id,
                 **external_dialogue_stats,
             )
-        rejected_count = self._filter_ungrounded_profile_signal_claims(
+        rejected_count = self.values.filter_ungrounded_profile_signal_claims(
             phase1_result,
             batch.event_window.events,
         )
@@ -682,8 +708,8 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             batch.event_window,
             context_messages=batch.context_messages,
         )
-        self._stats.claims_grounded += claim_grounding_stats["kept"]
-        self._stats.claims_rejected += (claim_grounding_stats["rejected"] + rejected_count + int(phase1_result.diagnostics.get("rejected_fact_claim_count", 0)))
+        self.state.stats.claims_grounded += claim_grounding_stats["kept"]
+        self.state.stats.claims_rejected += (claim_grounding_stats["rejected"] + rejected_count + int(phase1_result.diagnostics.get("rejected_fact_claim_count", 0)))
         if claim_grounding_stats["rejected"] or claim_grounding_stats["rebound"]:
             logger.info(
                 "L2 Phase 1 claim evidence grounding applied",
@@ -692,7 +718,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             )
 
     async def _resolve_phase1_mentions(
-        self: Any,
+        self,
         batch: _PreparedExtractionBatch,
         phase1_result: Any,
         profile_signal_object_refs: set[str],
@@ -703,7 +729,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             event for event in batch.event_window.events
             if event.event_id == batch.stored_event.event_id
         )
-        return await self._resolve_phase1_entities(
+        return await self.entities.resolve_phase1_entities(
             primary_evidence,
             phase1_result,
             evidence_event_ids=batch.event_window.event_ids,
@@ -714,26 +740,26 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         )
 
     async def _persist_phase1_outputs(
-        self: Any,
+        self,
         batch: _PreparedExtractionBatch,
         phase1_flow: _Phase1ExtractionFlow,
     ) -> None:
-        await self._drain_event_entity_link_outbox()
-        await self._write_event_entity_links(
+        await self.links.drain_event_entity_link_outbox()
+        await self.links.write_event_entity_links(
             event=batch.stored_event,
             batch_event_ids=batch.batch_event_ids,
             resolved_mentions=phase1_flow.resolved_mentions,
             projection_leases=batch.projection_leases,
         )
-        await self._assert_current_projection_attempt(batch)
-        await self._build_entity_semantic_edges(
+        await self.claims.assert_current_projection_attempt(batch)
+        await self.links.build_entity_semantic_edges(
             event=batch.stored_event,
             resolved_mentions=phase1_flow.resolved_mentions,
             projection_leases=batch.projection_leases,
         )
 
     async def _empty_phase1_result(
-        self: Any,
+        self,
         batch: _PreparedExtractionBatch,
         phase1_flow: _Phase1ExtractionFlow,
     ) -> dict[str, Any]:
@@ -745,6 +771,3 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
             direct_write_count=batch.direct_write_count,
         )
         return _empty_phase1_result_payload(batch, phase1_flow)
-
-
-__all__ = ["L2PipelineExtractionMixin"]

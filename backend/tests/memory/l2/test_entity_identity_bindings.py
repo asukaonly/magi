@@ -185,8 +185,8 @@ async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(c
     from magi.memory.event_contracts import normalize_runtime_event
     from magi.events.events import Event, EventTypes
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._entity_catalog = catalog
+    pipeline = L2Pipeline(None)
+    pipeline.state.entity_catalog = catalog
     event = normalize_runtime_event(
         Event(
             type=EventTypes.USER_MESSAGE,
@@ -202,7 +202,7 @@ async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(c
             {"mention_text": "Apple", "entity_type": "group"},
         ]
     }
-    await pipeline._upsert_structured_hint_entities(event)
+    await pipeline.entity_hints.upsert_structured_hint_entities(event)
     rows = await catalog.list_entities()
     assert len(rows) == 2
     ids = {row["entity_id"] for row in rows}
@@ -211,5 +211,5 @@ async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(c
         "mention_text": "Apple",
         "entity_type": "brand",
     }
-    await pipeline._upsert_structured_hint_entities(event)
+    await pipeline.entity_hints.upsert_structured_hint_entities(event)
     assert {row["entity_id"] for row in await catalog.list_entities()} == ids

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from dataclasses import dataclass
+from typing import Any
+
+from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
+from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....event_contracts import MemoryEvent
 from ...context_bundle import ResolvedContextRef
@@ -11,37 +16,23 @@ from ...models import L2GraphCandidate, ResolvedEntityMention
 _PREFERENCE_PREDICATES = {"LIKES", "DISLIKES", "INTERESTED_IN"}
 
 
-class _L2GraphValidationHostProtocol(Protocol):
-    def _non_empty_text(self, value: Any) -> str | None: ...
-
-    def _resolve_self_entity_id(self, event: MemoryEvent) -> str | None: ...
-
-    def _build_concept_node(self, *, entity_type: str, normalized_surface: str) -> str | None: ...
-
-    def _looks_like_interrogative_preference_query(self, text: str | None) -> bool: ...
-
-    def _is_generic_preference_object_id(self, value: str | None) -> bool: ...
-
-    def _is_address_preference_object(self, *, event_text: str | None, value: str | None) -> bool: ...
-
-    def _is_self_like_preference_object(
-        self, *, subject_id: str, object_id: str, object_type: str
-    ) -> bool: ...
-
-
-class L2GraphEndpointResolutionMixin:
+@dataclass(eq=False)
+class GraphEndpointResolver:
     """Resolve graph endpoint references and reject unsafe preference edges."""
 
-    def _resolve_grounded_subject_id(self, *, event: MemoryEvent, subject_ref: str) -> str | None:
-        host = self._graph_validation_host()
-        ref = host._non_empty_text(subject_ref)
+    entity_evidence: EntityEvidence
+    state: PipelineState
+    values: ProjectionValues
+
+    def resolve_grounded_subject_id(self, *, event: MemoryEvent, subject_ref: str) -> str | None:
+        ref = self.values.non_empty_text(subject_ref)
         if ref:
             if ref == "user:self":
-                return host._resolve_self_entity_id(event) or ref
+                return self.entity_evidence.resolve_self_entity_id(event) or ref
             return ref
-        return host._resolve_self_entity_id(event)
+        return self.entity_evidence.resolve_self_entity_id(event)
 
-    def _resolve_grounded_object_id(
+    def resolve_grounded_object_id(
         self,
         *,
         raw_object_ref: Any,
@@ -49,8 +40,7 @@ class L2GraphEndpointResolutionMixin:
         resolved_mentions: list[ResolvedEntityMention],
         catalog_name_index: dict[str, str] | None = None,
     ) -> str | None:
-        host = self._graph_validation_host()
-        object_ref = host._non_empty_text(raw_object_ref)
+        object_ref = self.values.non_empty_text(raw_object_ref)
         if not object_ref:
             return None
         return self._resolve_object_ref_to_entity_id(
@@ -61,7 +51,7 @@ class L2GraphEndpointResolutionMixin:
             catalog_name_index=catalog_name_index,
         )
 
-    def _should_reject_preference_graph_candidate(
+    def should_reject_preference_graph_candidate(
         self,
         *,
         event: MemoryEvent,
@@ -72,38 +62,36 @@ class L2GraphEndpointResolutionMixin:
         raw_object_ref: str,
         evidence_text: str | None = None,
     ) -> bool:
-        host = self._graph_validation_host()
-        if host._is_address_preference_object(
+        if self.values.is_address_preference_object(
             event_text=event.content,
             value=raw_object_ref,
         ):
             return True
         if predicate not in _PREFERENCE_PREDICATES:
             return False
-        if host._looks_like_interrogative_preference_query(evidence_text if evidence_text is not None else event.content):
+        if self.values.looks_like_interrogative_preference_query(evidence_text if evidence_text is not None else event.content):
             return True
-        if host._is_generic_preference_object_id(
+        if self.values.is_generic_preference_object_id(
             object_id
-        ) or host._is_generic_preference_object_id(raw_object_ref):
+        ) or self.values.is_generic_preference_object_id(raw_object_ref):
             return True
-        if host._is_self_like_preference_object(
+        if self.values.is_self_like_preference_object(
             subject_id=subject_id, object_id=object_id, object_type=object_type
         ):
             return True
         return False
 
-    def _resolve_subject_id(
+    def resolve_subject_id(
         self, *, event: MemoryEvent, raw_candidate: L2GraphCandidate
     ) -> str | None:
-        host = self._graph_validation_host()
-        subject_ref = host._non_empty_text(raw_candidate.subject_ref)
+        subject_ref = self.values.non_empty_text(raw_candidate.subject_ref)
         if subject_ref:
             if subject_ref == "user:self":
-                return host._resolve_self_entity_id(event) or subject_ref
+                return self.entity_evidence.resolve_self_entity_id(event) or subject_ref
             return subject_ref
-        return host._resolve_self_entity_id(event)
+        return self.entity_evidence.resolve_self_entity_id(event)
 
-    def _resolve_graph_object_id(
+    def resolve_graph_object_id(
         self,
         *,
         raw_object_ref: Any,
@@ -112,8 +100,7 @@ class L2GraphEndpointResolutionMixin:
         resolved_context_refs: list[ResolvedContextRef],
         catalog_name_index: dict[str, str] | None = None,
     ) -> str | None:
-        host = self._graph_validation_host()
-        object_ref = host._non_empty_text(raw_object_ref)
+        object_ref = self.values.non_empty_text(raw_object_ref)
         if not object_ref:
             return None
         return self._resolve_object_ref_to_entity_id(
@@ -133,7 +120,6 @@ class L2GraphEndpointResolutionMixin:
         resolved_context_refs: list[ResolvedContextRef],
         catalog_name_index: dict[str, str] | None,
     ) -> str | None:
-        host = self._graph_validation_host()
         lookup_candidates = self._object_ref_lookup_candidates(
             object_ref=object_ref,
             object_type=object_type,
@@ -161,7 +147,7 @@ class L2GraphEndpointResolutionMixin:
         fallback_surface = lookup_candidates[0] if lookup_candidates else object_ref
         if catalog_required:
             return None
-        return host._build_concept_node(
+        return self.values.build_concept_node(
             entity_type=object_type,
             normalized_surface=fallback_surface,
         )
@@ -169,8 +155,7 @@ class L2GraphEndpointResolutionMixin:
     def _catalog_resolution_required(self, catalog_name_index: dict[str, str] | None) -> bool:
         if catalog_name_index is None:
             return False
-        host = self._graph_validation_host()
-        return getattr(host, "_entity_catalog", None) is not None
+        return self.state.entity_catalog is not None
 
     def _object_ref_lookup_candidates(self, *, object_ref: str, object_type: str) -> list[str]:
         candidates: list[str] = []
@@ -229,11 +214,10 @@ class L2GraphEndpointResolutionMixin:
         candidate: str,
         resolved_mentions: list[ResolvedEntityMention],
     ) -> str | None:
-        host = self._graph_validation_host()
         candidate_casefold = candidate.casefold()
         matches: set[str] = set()
         for mention in resolved_mentions:
-            resolved_entity_id = host._non_empty_text(mention.resolved_entity_id)
+            resolved_entity_id = self.values.non_empty_text(mention.resolved_entity_id)
             if not resolved_entity_id:
                 continue
             surfaces = {
@@ -254,9 +238,3 @@ class L2GraphEndpointResolutionMixin:
             return None
         catalog_hit = catalog_name_index.get(candidate.casefold())
         return str(catalog_hit) if catalog_hit else None
-
-    def _graph_validation_host(self) -> _L2GraphValidationHostProtocol:
-        return self  # type: ignore[return-value]
-
-
-__all__ = ["L2GraphEndpointResolutionMixin"]

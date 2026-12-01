@@ -215,10 +215,10 @@ async def test_flush_worker_nested_handoff_guard_allows_waiting_clear(runtime_pa
         await release.wait()
         return await memory.drain_l1_cognition_handoffs()
 
-    monkeypatch.setattr(pipeline, "_projection_handoff_callback", paused_handoff)
-    pipeline._stats.is_running = True
-    worker = asyncio.create_task(pipeline._run_flush_worker())
-    pipeline._flush_worker = worker
+    monkeypatch.setattr(pipeline.state, "projection_handoff_callback", paused_handoff)
+    pipeline.state.stats.is_running = True
+    worker = asyncio.create_task(pipeline.queues.run_flush_worker())
+    pipeline.state.flush_worker = worker
     clearing = None
     try:
         await asyncio.wait_for(entered.wait(), 2)
@@ -229,14 +229,14 @@ async def test_flush_worker_nested_handoff_guard_allows_waiting_clear(runtime_pa
                 break
             await asyncio.sleep(0)
         assert memory._clear_barrier._exclusive_waiters == 1
-        pipeline._stats.is_running = False
+        pipeline.state.stats.is_running = False
         release.set()
         await asyncio.wait_for(clearing, 5)
         await asyncio.wait_for(worker, 5)
         assert await memory.l1.count_events() == 0
         assert await memory.l1.list_ready_cognition_handoffs() == []
     finally:
-        pipeline._stats.is_running = False
+        pipeline.state.stats.is_running = False
         release.set()
         await asyncio.gather(worker, *([clearing] if clearing else []), return_exceptions=True)
         await memory.shutdown()

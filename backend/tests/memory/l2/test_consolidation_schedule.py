@@ -121,7 +121,7 @@ async def test_consolidation_handler_promotes_episodes_experiences_and_summaries
     )
 
     pipeline_mock = MagicMock()
-    pipeline_mock._cognition_store = l2_store
+    pipeline_mock.cognition_store = l2_store
 
     unified_mock = MagicMock()
     unified_mock.l2 = l2_store

@@ -170,10 +170,10 @@ async def test_phase1_and_structured_entity_writes_receive_batch_lease(
     catalog = L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False)
     lease = await _running_lease(l2_store_with_schema, "evt-entity-pipeline")
     stale = _stale(lease)
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._entity_catalog = catalog
-    pipeline._llm_service = None
-    pipeline._entity_resolution_cache = {}
+    pipeline = L2Pipeline(None)
+    pipeline.state.entity_catalog = catalog
+    pipeline.state.llm_service = None
+    pipeline.state.entity_resolution_cache = {}
 
     event = _event(
         lease.event_id,
@@ -190,7 +190,7 @@ async def test_phase1_and_structured_entity_writes_receive_batch_lease(
         },
     )
     with pytest.raises(ProjectionAttemptFencedError):
-        await pipeline._upsert_structured_hint_entities(
+        await pipeline.entity_hints.upsert_structured_hint_entities(
             event,
             projection_leases=[stale],
         )
@@ -207,7 +207,7 @@ async def test_phase1_and_structured_entity_writes_receive_batch_lease(
         ]
     )
     with pytest.raises(ProjectionAttemptFencedError):
-        await pipeline._resolve_phase1_entities(
+        await pipeline.entities.resolve_phase1_entities(
             event,
             phase1,
             evidence_event_ids=[lease.event_id],
@@ -218,7 +218,7 @@ async def test_phase1_and_structured_entity_writes_receive_batch_lease(
     assert await catalog.list_mentions() == []
 
     assert (
-        await pipeline._upsert_structured_hint_entities(
+        await pipeline.entity_hints.upsert_structured_hint_entities(
             event,
             projection_leases=[lease],
         )
@@ -289,13 +289,13 @@ class _FencedSemanticBuilder:
 
 @pytest.mark.asyncio
 async def test_pipeline_does_not_swallow_semantic_edge_fence() -> None:
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._l1_store = None
-    pipeline._semantic_edge_builder = _FencedSemanticBuilder()
+    pipeline = L2Pipeline(None)
+    pipeline.state.l1_store = None
+    pipeline.state.semantic_edge_builder = _FencedSemanticBuilder()
     event = _event("evt-semantic-pipeline-fence", "Magi")
 
     with pytest.raises(ProjectionAttemptFencedError):
-        await pipeline._build_entity_semantic_edges(
+        await pipeline.links.build_entity_semantic_edges(
             event=event,
             resolved_mentions=[
                 ResolvedEntityMention(
@@ -329,10 +329,10 @@ async def test_stale_preflight_blocks_cross_database_l1_entity_links(
             }
 
     before = snapshot()
-    pipeline = L2Pipeline.__new__(L2Pipeline)
-    pipeline._cognition_store = l2_store_with_schema
-    pipeline._l1_store = l1
-    pipeline._semantic_edge_builder = None
+    pipeline = L2Pipeline(None)
+    pipeline.state.cognition_store = l2_store_with_schema
+    pipeline.state.l1_store = l1
+    pipeline.state.semantic_edge_builder = None
     event = _event(lease.event_id, "Magi")
     batch = SimpleNamespace(
         projection_leases=[_stale(lease)],
@@ -353,15 +353,15 @@ async def test_stale_preflight_blocks_cross_database_l1_entity_links(
     )
 
     with pytest.raises(RuntimeError, match="projection_attempt_fenced"):
-        await pipeline._persist_phase1_outputs(batch, phase1_flow)
+        await pipeline.extraction._persist_phase1_outputs(batch, phase1_flow)
     assert snapshot() == before
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 0
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 0
     l1.replace_projected_event_entities_batch.assert_not_awaited()
     assert snapshot() == before
     batch.projection_leases = [lease]
-    await pipeline._persist_phase1_outputs(batch, phase1_flow)
+    await pipeline.extraction._persist_phase1_outputs(batch, phase1_flow)
     assert await l2_store_with_schema.complete_projection_jobs([lease]) == 1
-    assert await pipeline._drain_event_entity_link_outbox(raise_on_error=True) == 1
+    assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
     l1.replace_projected_event_entities_batch.assert_awaited_once()
     projection = l1.replace_projected_event_entities_batch.await_args.kwargs["projections"]
     assert len(projection) == 1

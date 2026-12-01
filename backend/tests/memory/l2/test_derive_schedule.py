@@ -47,7 +47,7 @@ def _build_mock_unified(store: L2CognitionStore, db_path: str) -> Any:
     catalog_mock.db_path = db_path
 
     pipeline_mock = MagicMock()
-    pipeline_mock._cognition_store = store
+    pipeline_mock.cognition_store = store
 
     unified = MagicMock()
     unified.l1 = _EvidenceEventStore()

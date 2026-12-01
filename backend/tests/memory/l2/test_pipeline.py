@@ -467,7 +467,7 @@ async def test_typed_contradiction_is_applied_and_reconciled_from_storage(tmp_pa
     from magi.memory.l2.models import ContradictionHint, L2TomAssertionWrite
 
     pipeline = await _build_pipeline(temp_dir=str(tmp_path))
-    store = pipeline._cognition_store
+    store = pipeline.state.cognition_store
     await store.upsert_assertion_candidate(
         L2TomAssertionWrite(
             entity_id="user:u1",
@@ -612,10 +612,10 @@ async def test_ingest_returns_before_extraction_and_shutdown_drains_owned_work(
     await store.initialize()
     pipeline = store.l2_pipeline
     workers = [
-        *pipeline._extract_workers,
-        pipeline._flush_worker,
-        pipeline._reconcile_worker,
-        pipeline._snapshot_worker,
+        *pipeline.state.extract_workers,
+        pipeline.state.flush_worker,
+        pipeline.state.reconcile_worker,
+        pipeline.state.snapshot_worker,
     ]
     ingest = asyncio.create_task(
         store.ingest_event(
@@ -640,14 +640,14 @@ async def test_ingest_returns_before_extraction_and_shutdown_drains_owned_work(
             await asyncio.wait_for(shutdown, timeout=5)
         else:
             for queue in [
-                pipeline._extract_queue,
-                pipeline._reconcile_queue,
-                pipeline._snapshot_queue,
+                pipeline.state.extract_queue,
+                pipeline.state.reconcile_queue,
+                pipeline.state.snapshot_queue,
             ]:
                 await asyncio.wait_for(queue.join(), timeout=5)
             await pipeline.shutdown()
         assert all(worker.done() for worker in workers)
-        for queue in [pipeline._extract_queue, pipeline._reconcile_queue, pipeline._snapshot_queue]:
+        for queue in [pipeline.state.extract_queue, pipeline.state.reconcile_queue, pipeline.state.snapshot_queue]:
             assert queue.empty()
             await asyncio.wait_for(queue.join(), timeout=1)
         claims = await store.l2.list_grounded_claims()
@@ -715,9 +715,9 @@ async def test_l2_pipeline_starts_with_five_extract_workers():
         try:
             await pipeline.start()
 
-            assert pipeline._extract_worker_count == 5
-            assert len(pipeline._extract_workers) == 5
-            assert all(worker is not None and not worker.done() for worker in pipeline._extract_workers)
+            assert pipeline.state.extract_worker_count == 5
+            assert len(pipeline.state.extract_workers) == 5
+            assert all(worker is not None and not worker.done() for worker in pipeline.state.extract_workers)
         finally:
             await pipeline.shutdown()
 
@@ -766,7 +766,7 @@ def test_configured_batch_interval_controls_flush_boundary(monkeypatch, interval
     bucket = L2PendingBatchBucket(
         bucket_key="session:s1", events=[{"event_id": "e1"}], created_at=1000.0 - age
     )
-    assert store.l2_pipeline._projection_consumer.batches.flush_reason(bucket) == expected
+    assert store.l2_pipeline.state.projection_consumer.batches.flush_reason(bucket) == expected
 
 
 @pytest.mark.asyncio
@@ -784,7 +784,7 @@ async def test_extract_queue_rejects_jobs_without_projection_leases():
         )
 
         with pytest.raises(ValueError, match="durable projection leases"):
-            await pipeline._enqueue_extract_job(job)
+            await pipeline.queues.enqueue_extract_job(job)
 
 
 @pytest.mark.asyncio
@@ -1676,7 +1676,7 @@ async def test_resolved_mention_joins_durable_identity_and_source_evidence():
         pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
         try:
             event = _make_memory_event(event_id="evt-resolve-mention", content="我好喜欢魔都")
-            resolved_mentions = await pipeline._resolve_mentions(
+            resolved_mentions = await pipeline.entities._resolve_mentions(
                 event,
                 [
                     {
@@ -1698,11 +1698,11 @@ async def test_resolved_mention_joins_durable_identity_and_source_evidence():
             assert resolved_mentions[0].normalized_surface == "魔都"
             entity_id = resolved_mentions[0].resolved_entity_id
             assert entity_id
-            entities = await pipeline._entity_catalog.list_entities(limit=10)
+            entities = await pipeline.state.entity_catalog.list_entities(limit=10)
             assert [
                 (row["entity_id"], row["canonical_name"], row["entity_type"]) for row in entities
             ] == [(entity_id, "上海", "place")]
-            mentions = await pipeline._entity_catalog.list_mentions(limit=10)
+            mentions = await pipeline.state.entity_catalog.list_mentions(limit=10)
             assert [
                 (row["resolved_entity_id"], row["mention_text"], row["evidence_event_ids"])
                 for row in mentions
@@ -1719,7 +1719,7 @@ async def test_build_focal_entities_returns_typed_refs():
         pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
         try:
             event = _make_memory_event(event_id="evt-focal-entities", content="我喜欢魔都")
-            focal_entities = pipeline._build_focal_entities(
+            focal_entities = pipeline.entity_evidence.build_focal_entities(
                 event,
                 [
                     ResolvedEntityMention(
@@ -1752,10 +1752,10 @@ async def test_write_event_entity_links_uses_mention_scoped_event_ids():
     with tempfile.TemporaryDirectory() as temp_dir:
         pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
         l1_store = _RecordingL1Store()
-        pipeline._l1_store = l1_store
+        pipeline.state.l1_store = l1_store
         try:
             event = _make_memory_event(event_id="evt-batch-last", content="batch")
-            await pipeline._write_event_entity_links(
+            await pipeline.links.write_event_entity_links(
                 event=event,
                 batch_event_ids=["evt-song-a", "evt-song-b"],
                 resolved_mentions=[
@@ -1796,7 +1796,7 @@ async def test_prepare_unified_graph_candidates_rejects_generic_preference_domai
         pipeline = await _build_pipeline(temp_dir=temp_dir, batch_flush_interval_seconds=60)
         try:
             event = _make_memory_event(event_id="evt-pref-generic", content="我喜欢什么天气")
-            prepared, rejected_count = pipeline._prepare_unified_graph_candidates(
+            prepared, rejected_count = pipeline.graph_validation._prepare_unified_graph_candidates(
                 event=event,
                 profile=ExtractionProfile(profile_id="chat.user_message"),
                 policy=PolicyDecision(
@@ -2138,7 +2138,7 @@ async def test_source_events_without_session_do_not_use_user_recent_context():
                 )
             )
 
-            messages = await store.l2_pipeline._load_context_messages(source_event)
+            messages = await store.l2_pipeline.context.load_context_messages(source_event)
 
             assert messages == []
         finally:
@@ -2502,9 +2502,9 @@ async def test_ingestion_extracts_user_evidence_and_blocks_assistant_evidence(
         assert assistant_result["l1_written"] and not assistant_result["l2_job_enqueued"]
         assert await store.flush_l2_projection_jobs() == 1
         assert await store.flush_l2_projection_jobs() == 0
-        await store.l2_pipeline._extract_queue.put(None)
-        await store.l2_pipeline._run_extract_worker()
-        await asyncio.wait_for(store.l2_pipeline._extract_queue.join(), timeout=5)
+        await store.l2_pipeline.state.extract_queue.put(None)
+        await store.l2_pipeline.workers.run_extract_worker()
+        await asyncio.wait_for(store.l2_pipeline.state.extract_queue.join(), timeout=5)
         stats = store.get_l2_pipeline_stats()
         assert stats["extract_by_evidence_class"] == {"user_self_report": 1}
         assert stats["extract_completed"] == 1 and stats["extract_failed"] == 0
@@ -2862,13 +2862,13 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
         event.source = "test_source"
         await store.ingest_event(event)
         await store.l2_pipeline.flush_pending_projection_jobs()
-        await asyncio.wait_for(store.l2_pipeline._extract_queue.join(), timeout=5)
+        await asyncio.wait_for(store.l2_pipeline.state.extract_queue.join(), timeout=5)
         stats = store.get_l2_pipeline_stats()
         assert stats["extract_completed"] == 1 and stats["extract_failed"] == 0
         assert len(adapter.calls) == 1
         relationships = await store.l2.get_relationships(subject_id="user:u1")
         assert [row["predicate"] for row in relationships] == ["VISITED"]
-        entities = await store.l2_pipeline._entity_catalog.find_by_canonical_name("Shanghai")
+        entities = await store.l2_pipeline.state.entity_catalog.find_by_canonical_name("Shanghai")
         assert relationships[0]["object_id"] == entities[0]["entity_id"]
         assertions = await store.l2.list_tom_assertions(entity_id="user:u1")
         assert [
@@ -3016,22 +3016,22 @@ async def test_reconcile_worker_promotes_assertions_and_refreshes_snapshots(capl
 @pytest.mark.asyncio
 async def test_session_flush_queues_accumulated_entities_and_preserves_other_sessions(tmp_path):
     pipeline = await _build_pipeline(temp_dir=str(tmp_path), batch_flush_interval_seconds=9999)
-    pipeline._accumulate_session_entities(None, ["user:ignored"])
-    pipeline._accumulate_session_entities("s1", [])
-    pipeline._accumulate_session_entities("s1", ["user:u1", "person:alice"])
-    pipeline._accumulate_session_entities("s1", ["person:alice", "place:tokyo"])
-    pipeline._accumulate_session_entities("s2", ["user:u2"])
+    pipeline.queues.accumulate_session_entities(None, ["user:ignored"])
+    pipeline.queues.accumulate_session_entities("s1", [])
+    pipeline.queues.accumulate_session_entities("s1", ["user:u1", "person:alice"])
+    pipeline.queues.accumulate_session_entities("s1", ["person:alice", "place:tokyo"])
+    pipeline.queues.accumulate_session_entities("s2", ["user:u2"])
     assert await pipeline.flush_session("missing") == []
-    assert pipeline._reconcile_queue.empty() and pipeline._snapshot_queue.empty()
+    assert pipeline.state.reconcile_queue.empty() and pipeline.state.snapshot_queue.empty()
     expected = ["person:alice", "place:tokyo", "user:u1"]
     assert await pipeline.flush_session("s1") == expected
-    assert pipeline._session_touched_entities == {"s2": {"user:u2"}}
-    for queue in [pipeline._reconcile_queue, pipeline._snapshot_queue]:
+    assert pipeline.state.session_touched_entities == {"s2": {"user:u2"}}
+    for queue in [pipeline.state.reconcile_queue, pipeline.state.snapshot_queue]:
         assert queue.get_nowait() == expected
         queue.task_done()
         assert queue.empty()
     assert await pipeline.flush_session("s1") == []
-    assert pipeline._reconcile_queue.empty() and pipeline._snapshot_queue.empty()
+    assert pipeline.state.reconcile_queue.empty() and pipeline.state.snapshot_queue.empty()
     assert pipeline.get_statistics()["reconcile_enqueued"] == 1
     assert pipeline.get_statistics()["snapshot_enqueued"] == 1
 
@@ -3048,12 +3048,12 @@ async def test_session_end_flushes_owned_entities_only_when_l2_enabled(tmp_path,
     await store.initialize()
     try:
         if enable_l2:
-            store.l2_pipeline._accumulate_session_entities("s-end", ["user:u1"])
-            store.l2_pipeline._accumulate_session_entities("s-other", ["user:u2"])
+            store.l2_pipeline.queues.accumulate_session_entities("s-end", ["user:u1"])
+            store.l2_pipeline.queues.accumulate_session_entities("s-other", ["user:u2"])
         assert await store.on_session_end("s-end") == (["user:u1"] if enable_l2 else [])
         assert await store.on_session_end("s-end") == []
         if enable_l2:
-            assert store.l2_pipeline._session_touched_entities == {"s-other": {"user:u2"}}
+            assert store.l2_pipeline.state.session_touched_entities == {"s-other": {"user:u2"}}
             assert store.get_l2_pipeline_stats()["reconcile_enqueued"] == 1
             assert store.get_l2_pipeline_stats()["snapshot_enqueued"] == 1
     finally:
@@ -3111,9 +3111,9 @@ async def test_structured_hints_preserve_existing_context_without_catalog_writes
                 "hint_only": True,
             }
         )
-    pipeline._inject_structured_entity_hints(event, existing)
+    pipeline.entity_hints.inject_structured_entity_hints(event, existing)
     assert existing == expected
-    assert await pipeline._entity_catalog.list_entities(limit=10) == []
+    assert await pipeline.state.entity_catalog.list_entities(limit=10) == []
 
 
 @pytest.mark.asyncio
@@ -3140,8 +3140,8 @@ async def test_upsert_structured_graph_hints_uses_normalized_entity_id_for_alias
             ]
         }
 
-        await pipeline._upsert_structured_hint_entities(event)
-        resolved = await pipeline._entity_catalog.resolve_alias("google.com", entity_type="software")
+        await pipeline.entity_hints.upsert_structured_hint_entities(event)
+        resolved = await pipeline.state.entity_catalog.resolve_alias("google.com", entity_type="software")
 
         assert resolved["decision"] == "match"
         assert resolved["entity_id"] == "site:google.com"
@@ -3187,10 +3187,10 @@ async def test_prepare_direct_graph_writes_processes_every_batch_event():
                 classification = classify_event_evidence(event)
                 events.append((event, classification, resolve_l2_policy(classification)))
 
-            await pipeline._load_batch_existing_entities(events, event_window=L2EventWindow())
-            candidates, count = await pipeline._prepare_direct_graph_writes(
+            await pipeline.extraction._load_batch_existing_entities(events, event_window=L2EventWindow())
+            candidates, count = await pipeline.extraction._prepare_direct_graph_writes(
                 eligible_events=events,
-                catalog_name_index=await pipeline._build_catalog_name_index(),
+                catalog_name_index=await pipeline.entity_evidence.build_catalog_name_index(),
                 projection_leases=[],
             )
 
@@ -3239,17 +3239,17 @@ async def test_structured_graph_ref_preserves_its_explicit_identity():
             ],
         }
 
-        await pipeline._upsert_structured_hint_entities(event)
+        await pipeline.entity_hints.upsert_structured_hint_entities(event)
 
-        entities = await pipeline._entity_catalog.list_entities(limit=10)
+        entities = await pipeline.state.entity_catalog.list_entities(limit=10)
         ipad_entities = [
             entity
             for entity in entities
             if "apple-ipad-pro" in str(entity.get("canonical_name") or "")
         ]
         assert len(ipad_entities) == 1
-        catalog_name_index = await pipeline._build_catalog_name_index()
-        object_id = pipeline._resolve_grounded_object_id(
+        catalog_name_index = await pipeline.entity_evidence.build_catalog_name_index()
+        object_id = pipeline.endpoints.resolve_grounded_object_id(
             raw_object_ref="hardware:apple-ipad-pro-(11-inch)-(3rd-generation)",
             object_type="hardware", resolved_mentions=[], catalog_name_index=catalog_name_index,
         )
@@ -3265,13 +3265,13 @@ async def test_phase1_resolved_id_preserves_same_name_identities():
         pipeline = await _build_pipeline(temp_dir=temp_dir)
         canonical_id = "hardware:apple-ipad-pro-11-inch-3rd-generation"
         canonical_name = "apple-ipad-pro-(11-inch)-(3rd-generation)"
-        await pipeline._entity_catalog.upsert_entity(
+        await pipeline.state.entity_catalog.upsert_entity(
             entity_id=canonical_id,
             canonical_name=canonical_name,
             entity_type="hardware",
         )
 
-        await pipeline._entity_catalog.upsert_entity(
+        await pipeline.state.entity_catalog.upsert_entity(
             entity_id="hardware:apple-ipad-pro-(11-inch)-(3rd-generation)",
             canonical_name=canonical_name, entity_type="hardware",
         )
@@ -3291,7 +3291,7 @@ async def test_phase1_resolved_id_preserves_same_name_identities():
             ]
         )
 
-        resolved_mentions = await pipeline._resolve_phase1_entities(
+        resolved_mentions = await pipeline.entities.resolve_phase1_entities(
             event,
             phase1_result,
             evidence_event_ids=[event.event_id],
@@ -3300,7 +3300,7 @@ async def test_phase1_resolved_id_preserves_same_name_identities():
         )
 
         assert resolved_mentions[0].resolved_entity_id == "hardware:apple-ipad-pro-(11-inch)-(3rd-generation)"
-        entities = await pipeline._entity_catalog.list_entities(limit=10)
+        entities = await pipeline.state.entity_catalog.list_entities(limit=10)
         ipad_entities = [
             entity
             for entity in entities
@@ -3314,7 +3314,7 @@ def test_inject_structured_graph_hints_adds_fact_claims():
     from magi.memory.l2.models import L2Phase1Result
     from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
+    pipeline = L2Pipeline(None)
     event = _make_memory_event(event_id="evt-graph-hints", content="source supplied graph hints")
     event.metadata_json = {
         "structured_graph_hints": [
@@ -3333,7 +3333,7 @@ def test_inject_structured_graph_hints_adds_fact_claims():
     }
 
     phase1_result = L2Phase1Result()
-    pipeline._inject_structured_graph_hints(event, phase1_result)
+    pipeline.entity_hints._inject_structured_graph_hints(event, phase1_result)
 
     assert len(phase1_result.fact_claims) == 1
     claim = phase1_result.fact_claims[0]
@@ -3495,8 +3495,8 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
             scenario_llm_pool=_FakeScenarioPool(_FakeAdapter(responses)),
         )
         await store.initialize()
-        project = AsyncMock(wraps=store.l2_pipeline._run_projection_flow)
-        monkeypatch.setattr(store.l2_pipeline, "_run_projection_flow", project)
+        project = AsyncMock(wraps=store.l2_pipeline.materializer.run_projection_flow)
+        monkeypatch.setattr(store.l2_pipeline.materializer, "run_projection_flow", project)
         try:
             event = MemoryEvent(
                 event_id="evt-double-write-check-1",
@@ -3540,7 +3540,7 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
             await store.ingest_event(event)
 
             await store.l2_pipeline.flush_pending_projection_jobs()
-            await asyncio.wait_for(store.l2_pipeline._extract_queue.join(), timeout=5)
+            await asyncio.wait_for(store.l2_pipeline.state.extract_queue.join(), timeout=5)
             project.assert_awaited_once()
             stats = store.get_l2_pipeline_stats()
             assert stats["extract_completed"] == 1 and stats["extract_failed"] == 0
@@ -3666,7 +3666,7 @@ async def test_build_structured_graph_candidates_rejects_stable_preference_hints
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
     from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
+    pipeline = L2Pipeline(None)
     event = _make_memory_event(event_id="evt-structured-pref", content="source hinted preference")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3687,7 +3687,7 @@ async def test_build_structured_graph_candidates_rejects_stable_preference_hints
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
-    candidates, rejected = pipeline._build_structured_graph_candidates(
+    candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=profile,
         policy=policy,
@@ -3703,7 +3703,7 @@ async def test_build_structured_graph_candidates_rejects_heuristic_follows_hints
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
     from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
+    pipeline = L2Pipeline(None)
     event = _make_memory_event(event_id="evt-structured-follows-heuristic", content="creator page")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3726,7 +3726,7 @@ async def test_build_structured_graph_candidates_rejects_heuristic_follows_hints
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
-    candidates, rejected = pipeline._build_structured_graph_candidates(
+    candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=profile,
         policy=policy,
@@ -3742,7 +3742,7 @@ async def test_build_structured_graph_candidates_accepts_structured_follows_prof
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
     from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
+    pipeline = L2Pipeline(None)
     event = _make_memory_event(event_id="evt-structured-follows-profile", content="creator page")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3765,7 +3765,7 @@ async def test_build_structured_graph_candidates_accepts_structured_follows_prof
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
-    candidates, rejected = pipeline._build_structured_graph_candidates(
+    candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=profile,
         policy=policy,
@@ -3784,7 +3784,7 @@ async def test_build_structured_graph_candidates_accepts_internal_topology_hints
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
     from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline.__new__(L2Pipeline)
+    pipeline = L2Pipeline(None)
     event = _make_memory_event(event_id="evt-structured-topology", content="creator profile")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3806,7 +3806,7 @@ async def test_build_structured_graph_candidates_accepts_internal_topology_hints
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
-    candidates, rejected = pipeline._build_structured_graph_candidates(
+    candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=profile,
         policy=policy,
@@ -3818,6 +3818,16 @@ async def test_build_structured_graph_candidates_accepts_internal_topology_hints
     assert candidates[0]["predicate"] == "ON_PLATFORM"
     assert candidates[0]["subject_id"] == "presence:bilibili:creator_1"
     assert candidates[0]["object_id"] == "software:bilibili"
+
+
+def test_pipeline_composes_projection_domains():
+    from magi.memory.l2.pipeline import L2Pipeline
+
+    assert L2Pipeline.__bases__ == (object,)
+    pipeline = L2Pipeline(None)
+    assert pipeline.workers.extraction is pipeline.extraction
+    assert pipeline.extraction.context is pipeline.context
+    assert pipeline.claims.state is pipeline.state
 
 
 class TestExtractionInstructions:
@@ -3883,7 +3893,7 @@ class TestExtractionInstructions:
                 "resolved_refs": [],
             }
         )
-        resolved = await pipeline._resolve_phase1_entities(
+        resolved = await pipeline.entities.resolve_phase1_entities(
             event,
             phase1,
             evidence_event_ids=[event.event_id],
@@ -3933,11 +3943,11 @@ class TestEntityTypeFiltering:
             }
         )
         event = _make_memory_event(event_id="evt-filter", content="GitHub SQLite")
-        resolved = await pipeline._resolve_phase1_entities(
+        resolved = await pipeline.entities.resolve_phase1_entities(
             event, phase1, evidence_event_ids=[event.event_id], allowed_entity_types=allowed
         )
         assert {(item.normalized_surface, item.entity_type) for item in resolved} == expected
-        entities = await pipeline._entity_catalog.list_entities(limit=10)
+        entities = await pipeline.state.entity_catalog.list_entities(limit=10)
         assert {(row["canonical_name"], row["entity_type"]) for row in entities} == expected
         assert {item.resolved_entity_id for item in resolved} == {row["entity_id"] for row in entities}
 
@@ -3993,10 +4003,10 @@ class TestEntityTypeFiltering:
                     if entity_ids is None or key in entity_ids
                 ][:limit]
 
-        pipeline = L2Pipeline.__new__(L2Pipeline)
-        pipeline._entity_catalog = _EntityCatalog()
-        pipeline._llm_service = None
-        pipeline._entity_resolution_cache = {}
+        pipeline = L2Pipeline(None)
+        pipeline.state.entity_catalog = _EntityCatalog()
+        pipeline.state.llm_service = None
+        pipeline.state.entity_resolution_cache = {}
 
         phase1_payload = {
             "entities": [
@@ -4023,19 +4033,19 @@ class TestEntityTypeFiltering:
             content="叫我哈基米或者子涵都行吧，我还在用 GitHub",
         )
 
-        resolved = await pipeline._resolve_phase1_entities(
+        resolved = await pipeline.entities.resolve_phase1_entities(
             event,
             phase1_result,
             evidence_event_ids=["evt-profile-signal"],
             evidence_events=[event],
             allowed_entity_types=frozenset({"concept", "software"}),
-            profile_signal_object_refs=pipeline._collect_profile_signal_object_refs(phase1_result),
+            profile_signal_object_refs=pipeline.values.collect_profile_signal_object_refs(phase1_result),
         )
 
         assert [mention.normalized_surface for mention in resolved] == ["GitHub"]
-        entities = await pipeline._entity_catalog.list_entities(limit=20)
+        entities = await pipeline.state.entity_catalog.list_entities(limit=20)
         assert {entity["canonical_name"] for entity in entities} == {"GitHub"}
-        assert set(pipeline._entity_catalog.entity_sources.values()) == {
+        assert set(pipeline.state.entity_catalog.entity_sources.values()) == {
             ("evt-profile-signal",)
         }
 
@@ -4088,10 +4098,10 @@ class TestEntityTypeFiltering:
                     if entity_ids is None or key in entity_ids
                 ][:limit]
 
-        pipeline = L2Pipeline.__new__(L2Pipeline)
-        pipeline._entity_catalog = _EntityCatalog()
-        pipeline._llm_service = None
-        pipeline._entity_resolution_cache = {}
+        pipeline = L2Pipeline(None)
+        pipeline.state.entity_catalog = _EntityCatalog()
+        pipeline.state.llm_service = None
+        pipeline.state.entity_resolution_cache = {}
 
         phase1_result = L2Phase1Result.from_dict({
             "entities": [
@@ -4109,7 +4119,7 @@ class TestEntityTypeFiltering:
             content="他和那个 app 是 GitHub 吗",
         )
 
-        resolved = await pipeline._resolve_phase1_entities(
+        resolved = await pipeline.entities.resolve_phase1_entities(
             event,
             phase1_result,
             evidence_event_ids=["evt-vague-entity"],
@@ -4118,7 +4128,7 @@ class TestEntityTypeFiltering:
         )
 
         assert [mention.normalized_surface for mention in resolved] == ["GitHub"]
-        entities = await pipeline._entity_catalog.list_entities(limit=20)
+        entities = await pipeline.state.entity_catalog.list_entities(limit=20)
         assert {entity["canonical_name"] for entity in entities} == {"GitHub"}
 
     def test_phase1_projection_rejects_low_value_open_predicate_but_keeps_stable_custom_predicate(self):
@@ -4126,7 +4136,7 @@ class TestEntityTypeFiltering:
         from magi.memory.l2.ontology import PREDICATE_REGISTRY
         from magi.memory.l2.pipeline import L2Pipeline
 
-        pipeline = L2Pipeline.__new__(L2Pipeline)
+        pipeline = L2Pipeline(None)
         event = _make_memory_event(event_id="evt-open-predicate", content="Magi 维护 core-tools 插件")
         profile = SimpleNamespace(
             allow_graph=True,
@@ -4157,7 +4167,7 @@ class TestEntityTypeFiltering:
         )
         from .test_phase1_graph_projection import _routes, _sources
 
-        prepared, rejected_outcomes = pipeline._project_phase1_graph_candidates(
+        prepared, rejected_outcomes = pipeline.claim_graph.project_phase1_graph_candidates(
             phase1_result=phase1_result,
             semantic_routes=_routes(phase1_result.fact_claims, {"claim:2": "product:magi"}),
             claim_sources=_sources(phase1_result.fact_claims, event),
@@ -4178,7 +4188,7 @@ class TestEntityTypeFiltering:
         from magi.memory.l2.models import L2BatchEvent, L2Phase1Result
         from magi.memory.l2.pipeline import L2Pipeline
 
-        pipeline = L2Pipeline.__new__(L2Pipeline)
+        pipeline = L2Pipeline(None)
         phase1_result = L2Phase1Result.from_dict({
             "entities": [],
             "fact_claims": [
@@ -4213,7 +4223,7 @@ class TestEntityTypeFiltering:
             )
         ]
 
-        rejected_count = pipeline._filter_ungrounded_profile_signal_claims(phase1_result, events)
+        rejected_count = pipeline.values.filter_ungrounded_profile_signal_claims(phase1_result, events)
 
         assert rejected_count == 1
         assert [claim.predicate for claim in phase1_result.fact_claims] == [
@@ -4256,14 +4266,14 @@ class TestSameNameEntityDedup:
                 }
             )
             event = _make_memory_event(event_id=event_id, content=surface)
-            mentions = await pipeline._resolve_phase1_entities(
+            mentions = await pipeline.entities.resolve_phase1_entities(
                 event, phase1, evidence_event_ids=[event_id]
             )
             assert len(mentions) == 1
             resolved.append(mentions[0])
         assert resolved[0].resolved_entity_id
         assert resolved[1].resolved_entity_id is None
-        entities = await pipeline._entity_catalog.list_entities(limit=10)
+        entities = await pipeline.state.entity_catalog.list_entities(limit=10)
         assert [(row["entity_id"], row["entity_type"]) for row in entities] == [
             (resolved[0].resolved_entity_id, first_type)
         ]
@@ -4278,8 +4288,8 @@ class TestEntityResolutionCache:
         from magi.memory.l2.models import L2Phase1Result
 
         pipeline = await _build_pipeline(temp_dir=str(tmp_path))
-        resolve = AsyncMock(wraps=pipeline._entity_catalog.find_resolution_candidates)
-        monkeypatch.setattr(pipeline._entity_catalog, "find_resolution_candidates", resolve)
+        resolve = AsyncMock(wraps=pipeline.state.entity_catalog.find_resolution_candidates)
+        monkeypatch.setattr(pipeline.state.entity_catalog, "find_resolution_candidates", resolve)
 
         async def resolve_fresh(event_id):
             phase1 = L2Phase1Result.from_dict(
@@ -4298,7 +4308,7 @@ class TestEntityResolutionCache:
                 }
             )
             event = _make_memory_event(event_id=event_id, content="test Magi")
-            return await pipeline._resolve_phase1_entities(event, phase1, evidence_event_ids=[event_id])
+            return await pipeline.entities.resolve_phase1_entities(event, phase1, evidence_event_ids=[event_id])
 
         first = await resolve_fresh("evt-cache-1")
         assert len(first) == 1 and first[0].resolved_entity_id
@@ -4326,7 +4336,7 @@ class TestEntityResolutionCache:
                 "resolved_refs": [],
             })
             event1 = _make_memory_event(event_id="evt-ct-1", content="test Magi sw")
-            await pipeline._resolve_phase1_entities(
+            await pipeline.entities.resolve_phase1_entities(
                 event1, phase1_sw, evidence_event_ids=["evt-ct-1"],
             )
 
@@ -4340,12 +4350,12 @@ class TestEntityResolutionCache:
                 "resolved_refs": [],
             })
             event2 = _make_memory_event(event_id="evt-ct-2", content="test Magi person")
-            resolved2 = await pipeline._resolve_phase1_entities(
+            resolved2 = await pipeline.entities.resolve_phase1_entities(
                 event2, phase1_person, evidence_event_ids=["evt-ct-2"],
             )
             assert len(resolved2) == 1
 
-            cache = getattr(pipeline, "_entity_resolution_cache", {})
+            cache = pipeline.state.entity_resolution_cache
             assert ("evt-ct-1:0:magi", "software") in cache
             assert ("evt-ct-2:0:magi", "person") not in cache
             assert resolved2[0].resolved_entity_id is None
@@ -4360,10 +4370,10 @@ class TestGraphCatalogNameIndex:
         return L2Pipeline
 
     def test_catalog_index_hit(self, pipeline_cls):
-        p = pipeline_cls.__new__(pipeline_cls)
-        p._entity_catalog = None
+        p = pipeline_cls(None)
+        p.state.entity_catalog = None
         index = {"bilibili": "software:bilibili-hash"}
-        result = p._resolve_grounded_object_id(
+        result = p.endpoints.resolve_grounded_object_id(
             raw_object_ref="bilibili",
             object_type="software",
             resolved_mentions=[],
@@ -4378,12 +4388,12 @@ class TestGraphCatalogNameIndex:
     )
     async def test_graph_references_require_known_catalog_identity(self, tmp_path, reference, expected):
         pipeline = await _build_pipeline(temp_dir=str(tmp_path))
-        await pipeline._entity_catalog.upsert_entity(
+        await pipeline.state.entity_catalog.upsert_entity(
             entity_id="software:bilibili", canonical_name="bilibili", entity_type="software"
         )
-        index = await pipeline._build_catalog_name_index()
+        index = await pipeline.entity_evidence.build_catalog_name_index()
         assert (
-            pipeline._resolve_grounded_object_id(
+            pipeline.endpoints.resolve_grounded_object_id(
                 raw_object_ref=reference,
                 object_type="software",
                 resolved_mentions=[],
@@ -4394,8 +4404,8 @@ class TestGraphCatalogNameIndex:
 
     def test_resolved_mentions_take_precedence(self, pipeline_cls):
         from magi.memory.l2.pipeline import ResolvedEntityMention
-        p = pipeline_cls.__new__(pipeline_cls)
-        p._entity_catalog = None
+        p = pipeline_cls(None)
+        p.state.entity_catalog = None
         mention = ResolvedEntityMention(
             mention_text="bilibili",
             normalized_surface="bilibili",
@@ -4404,7 +4414,7 @@ class TestGraphCatalogNameIndex:
             confidence=0.95,
         )
         index = {"bilibili": "software:catalog-entity"}
-        result = p._resolve_grounded_object_id(
+        result = p.endpoints.resolve_grounded_object_id(
             raw_object_ref="bilibili",
             object_type="software",
             resolved_mentions=[mention],
@@ -4435,13 +4445,13 @@ class TestGraphCatalogNameIndex:
                 "fact_claims": [],
                 "resolved_refs": [],
             })
-            resolved_mentions = await pipeline._resolve_phase1_entities(
+            resolved_mentions = await pipeline.entities.resolve_phase1_entities(
                 event,
                 phase1_result,
                 evidence_event_ids=[event.event_id],
                 evidence_events=[event],
             )
-            catalog_name_index = await pipeline._build_catalog_name_index()
+            catalog_name_index = await pipeline.entity_evidence.build_catalog_name_index()
 
             class _FakeProfile:
                 allow_graph = True
@@ -4459,7 +4469,7 @@ class TestGraphCatalogNameIndex:
             )
             from .test_phase1_graph_projection import _routes, _sources
 
-            prepared, rejected = pipeline._project_phase1_graph_candidates(
+            prepared, rejected = pipeline.claim_graph.project_phase1_graph_candidates(
                 phase1_result=L2Phase1Result(fact_claims=[invented_claim]),
                 semantic_routes=_routes([invented_claim], {}),
                 claim_sources=_sources([invented_claim], event),
@@ -4486,7 +4496,7 @@ class TestGraphCatalogNameIndex:
             )
             from .test_phase1_graph_projection import _routes, _sources
 
-            prepared, rejected = pipeline._project_phase1_graph_candidates(
+            prepared, rejected = pipeline.claim_graph.project_phase1_graph_candidates(
                 phase1_result=L2Phase1Result(fact_claims=[surface_claim]),
                 semantic_routes=_routes([surface_claim], {surface_claim.claim_id: resolved_mentions[0].resolved_entity_id}),
                 claim_sources=_sources([surface_claim], event),
@@ -4568,9 +4578,9 @@ class TestCatalogFindByCanonicalName:
 
 class TestEpisodeCandidateJobEntityAttribution:
     def _worker(self):
-        from magi.memory.l2.pipeline.workers import L2PipelineWorkerMixin
+        from magi.memory.l2.pipeline import L2Pipeline
 
-        return L2PipelineWorkerMixin()
+        return L2Pipeline(None)
 
     def _job(self):
         from magi.memory.l2.models import L2BatchJob
@@ -4608,7 +4618,7 @@ class TestEpisodeCandidateJobEntityAttribution:
             if mapped
             else {}
         )
-        jobs = self._worker()._build_episode_candidate_jobs(
+        jobs = self._worker().workers._build_episode_candidate_jobs(
             self._job(),
             result={
                 "event_entity_map": event_map,
@@ -4639,7 +4649,7 @@ class TestEpisodeCandidateJobEntityAttribution:
             },
         }
 
-        jobs = self._worker()._build_episode_candidate_jobs(
+        jobs = self._worker().workers._build_episode_candidate_jobs(
             job,
             result={"touched_place_ids": [], "touched_topic_keys": []},
             touched_entity_ids=["user:local_user"],
@@ -4686,7 +4696,7 @@ async def test_flush_worker_recovers_sqlite_contention_and_completes_durable_job
         assert result["l1_written"] and result["l2_job_enqueued"]
         async with asyncio.timeout(5):
             while True:
-                worker = store.l2_pipeline._flush_worker
+                worker = store.l2_pipeline.state.flush_worker
                 if worker.done():
                     await worker
                     pytest.fail("Projection poller stopped before completing its durable job")
@@ -4700,7 +4710,7 @@ async def test_flush_worker_recovers_sqlite_contention_and_completes_durable_job
                     break
                 await asyncio.sleep(0.02)
             # Durable status precedes post-commit outbox draining and completion metrics.
-            await store.l2_pipeline._extract_queue.join()
+            await store.l2_pipeline.state.extract_queue.join()
         assert attempts >= 2
         assert store.l2_pipeline.get_statistics()["extract_completed"] == 1
     finally:
@@ -4718,10 +4728,10 @@ async def test_flush_worker_does_not_hide_non_contention_database_errors(tmp_pat
     async def broken_schema():
         raise error
 
-    monkeypatch.setattr(pipeline._projection_consumer, "claim", broken_schema)
-    pipeline._stats.is_running = True
+    monkeypatch.setattr(pipeline.state.projection_consumer, "claim", broken_schema)
+    pipeline.state.stats.is_running = True
     try:
         with pytest.raises(sqlite3.OperationalError, match="no such table"):
-            await pipeline._run_flush_worker()
+            await pipeline.queues.run_flush_worker()
     finally:
-        pipeline._stats.is_running = False
+        pipeline.state.stats.is_running = False
