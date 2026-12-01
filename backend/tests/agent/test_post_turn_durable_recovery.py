@@ -102,7 +102,7 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
             ) for turn in batch),
         )
 
-    monkeypatch.setattr("magi.agent.post_turn_understanding.analyze_interaction_batch", analyze)
+    monkeypatch.setattr("magi.agent.post_turn_batch.analyze_interaction_batch", analyze)
     services = []
 
     def service(store=None, personality=None):
@@ -131,7 +131,7 @@ async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(r
     monkeypatch.setattr("magi_chat_storage.post_turn_outbox.time", clock)
     monkeypatch.setattr(background_budget, "time", clock)
     monkeypatch.setattr(
-        "magi.agent.post_turn_understanding.analyze_interaction_batch",
+        "magi.agent.post_turn_batch.analyze_interaction_batch",
         interaction_batch_analyzer.analyze_interaction_batch,
     )
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
@@ -377,14 +377,14 @@ async def test_source_revocation_during_analysis_cannot_restore_effects(runtime,
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
     await accept_chat_outcome(store)
     entered, release = asyncio.Event(), asyncio.Event()
-    original = __import__("magi.agent.post_turn_understanding", fromlist=["analyze_interaction_batch"]).analyze_interaction_batch
+    original = __import__("magi.agent.post_turn_batch", fromlist=["analyze_interaction_batch"]).analyze_interaction_batch
 
     async def pause(*args, **kwargs):
         entered.set()
         await release.wait()
         return await original(*args, **kwargs)
 
-    monkeypatch.setattr("magi.agent.post_turn_understanding.analyze_interaction_batch", pause)
+    monkeypatch.setattr("magi.agent.post_turn_batch.analyze_interaction_batch", pause)
     service = runtime.service(store)
     await service.recover_ready_once()
     await asyncio.wait_for(entered.wait(), 5)
@@ -486,8 +486,8 @@ async def test_renewal_failure_cancels_analysis_before_any_effect(runtime, monke
         await entered.wait()
         raise sqlite3.OperationalError("synthetic renewal failure")
 
-    monkeypatch.setattr("magi.agent.post_turn_understanding.analyze_interaction_batch", suspended)
-    monkeypatch.setattr(service, "_renew_batch_lease", fail_renewal)
+    monkeypatch.setattr("magi.agent.post_turn_batch.analyze_interaction_batch", suspended)
+    monkeypatch.setattr(service._batches, "_renew_batch_lease", fail_renewal)
     await _drain(service)
     assert cancelled.is_set()
     assert await _sql(runtime.paths.growth_db_path, "SELECT * FROM relationships") == []

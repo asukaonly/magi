@@ -4,7 +4,19 @@ from magi.agent.post_turn_understanding import PostTurnUnderstandingService as D
 from magi.memory.post_turn_contracts import PostTurnBatchLease
 
 
-class _UnusedOutbox:
+class _InMemoryOutbox:
+    def __init__(self):
+        self.outcomes = {}
+
+    async def claim_post_turn_batch(self, outcome_ids):
+        return PostTurnBatchLease(
+            "unit-batch", "unit-token", outcome_ids, 1, None, frozenset(),
+            self.outcomes[outcome_ids[0]].persona_id or "",
+        )
+
+    async def finish_post_turn_batch(self, lease, **kwargs):
+        return True
+
     async def cancel_post_turn_outcomes(self, **kwargs):
         return 0
 
@@ -22,7 +34,9 @@ class PostTurnUnderstandingService(DurablePostTurnUnderstandingService):
     """Exercise analysis with explicit test admission instead of accepted chat rows."""
 
     def __init__(self, **kwargs):
-        super().__init__(chat_store=_UnusedOutbox(), **kwargs)
+        outbox = _InMemoryOutbox()
+        super().__init__(chat_store=outbox, **kwargs)
+        outbox.outcomes = self._outcomes
         l0 = getattr(self._unified_memory, "l0", None)
         if l0 is not None and not hasattr(l0, "processed_attention_outcomes"):
             async def processed_outcomes(outcome_ids):
@@ -30,11 +44,3 @@ class PostTurnUnderstandingService(DurablePostTurnUnderstandingService):
             l0.processed_attention_outcomes = processed_outcomes
         if self._scheduler is not None:
             self._scheduler._max_batch_attempts = 3
-
-    async def _process_batch(self, batch):
-        outcomes = tuple(self._outcomes.get(turn.turn_id) for turn in batch)
-        if any(outcome is None for outcome in outcomes):
-            return True
-        lease = PostTurnBatchLease("unit-batch", "unit-token", tuple(turn.turn_id for turn in batch),
-                                   1, None, frozenset(), batch[0].persona_id or "")
-        return await self._process_serialized_batch(batch, outcomes, lease=lease)

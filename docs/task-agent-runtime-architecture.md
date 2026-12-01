@@ -1,5 +1,7 @@
 # Task-Agent Runtime Architecture
 
+A user message enters through [chat ingress](../backend/src/magi/chat/ingress.py). Accepted submissions and replay fingerprints belong to [turn receipts](../backend/src/magi/chat/ingress_receipts.py). [Delivery](../backend/src/magi/chat/ingress_delivery.py) hands an accepted turn to memory and the runtime command queue.
+
 ## Purpose
 
 This document is the source of truth for Magi's current task-agent runtime. It
@@ -1597,6 +1599,10 @@ recovery workers, plugin ingress, projections, and memory writes may continue.
 L0 does not persist active runs or pending run input. Accepting a visible assistant
 outcome also records a chat-owned post-turn intent in the same transaction. A
 bounded recovery worker leases complete batches after startup or interruption.
+`PostTurnUnderstandingService` owns admission, recovery and per-session ordering.
+`PostTurnBatchProcessor` renews each lease and settles personality, memory and L0
+effects. `PostTurnAttention` binds those L0 effects to source turns and orders
+terminal task updates against newer attempts.
 Batch membership, model analysis and destination acknowledgements are durable;
 replay uses the original persona and per-destination outcome receipts so a crash
 after an effect commits does not apply that effect twice. Five unsuccessful

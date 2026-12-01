@@ -239,7 +239,7 @@ async def _tombstone_turn(database_path: str, turn_id: str) -> None:
 
 
 def _install_open_loop_analyzer(monkeypatch: pytest.MonkeyPatch) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     async def analyze(batch, **_kwargs):  # type: ignore[no-untyped-def]
         return BatchInteractionAnalysis(
@@ -274,7 +274,7 @@ def _install_open_loop_analyzer(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_unique_outcome_identity_allows_same_source_turn_twice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     analyzed_outcome_ids: list[str] = []
 
@@ -404,7 +404,7 @@ async def test_terminal_completion_closes_existing_task_attention(
 async def test_completion_only_closes_task_open_loop_from_mixed_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     async def analyze(batch, **_kwargs):  # type: ignore[no-untyped-def]
         return BatchInteractionAnalysis(
@@ -486,7 +486,7 @@ async def test_forgotten_turn_blocks_personality_when_l0_is_disabled(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     database_path = str(tmp_path / "memory.db")
     await _create_source_tombstone_table(database_path)
@@ -527,7 +527,7 @@ async def test_forget_request_after_commit_blocks_delayed_enqueue_with_l0_disabl
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     database_path = str(tmp_path / "memory.db")
     committed_at = time.time() - 10
@@ -594,7 +594,7 @@ async def test_unactivated_chat_forget_intent_does_not_block_post_turn_work(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     database_path = str(tmp_path / "memory.db")
     created_at = time.time()
@@ -682,7 +682,7 @@ async def test_forget_during_analysis_blocks_every_projection(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     database_path = str(tmp_path / "memory.db")
     await _create_source_tombstone_table(database_path)
@@ -735,7 +735,7 @@ async def test_forget_during_analysis_blocks_every_projection(
 async def test_delayed_ack_binds_to_running_retry_attempt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     analysis_started = asyncio.Event()
     allow_analysis = asyncio.Event()
@@ -851,14 +851,14 @@ async def test_terminal_completion_blocks_delayed_attempt_reopen(
     )
     delayed_attempt_entered = asyncio.Event()
     release_delayed_attempt = asyncio.Event()
-    original_reopen = service._reopen_task_attention
+    original_reopen = service._attention.reopen_task
 
     async def delayed_reopen(attempt, *, expected_epoch):  # type: ignore[no-untyped-def]
         delayed_attempt_entered.set()
         await release_delayed_attempt.wait()
         await original_reopen(attempt, expected_epoch=expected_epoch)
 
-    monkeypatch.setattr(service, "_reopen_task_attention", delayed_reopen)
+    monkeypatch.setattr(service._attention, "reopen_task", delayed_reopen)
     try:
         assert await service.admit(
             _outcome(
@@ -910,7 +910,7 @@ async def test_terminal_completion_blocks_delayed_attempt_reopen(
 async def test_partial_revoke_reanalyzes_only_surviving_outcomes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     first_analysis_started = asyncio.Event()
     allow_first_analysis = asyncio.Event()
@@ -989,7 +989,7 @@ async def test_partial_revoke_reanalyzes_only_surviving_outcomes(
 async def test_analysis_concurrency_is_globally_bounded_and_locks_reclaim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     active = 0
     maximum_active = 0
@@ -1085,7 +1085,7 @@ async def test_cancelled_session_lock_waiter_is_reclaimed() -> None:
 async def test_l0_revision_conflict_retries_before_personality_projection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     analysis_started = asyncio.Event()
     allow_analysis = asyncio.Event()
@@ -1171,7 +1171,7 @@ async def test_clear_all_memory_drops_queued_old_epoch_before_analysis(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     analysis_calls = 0
 
@@ -1233,7 +1233,7 @@ async def test_clear_all_memory_blocks_in_flight_analysis_from_writing_back(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as module
+    import magi.agent.post_turn_batch as module
 
     analysis_started = asyncio.Event()
     release_analysis = asyncio.Event()

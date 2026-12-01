@@ -549,7 +549,7 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as post_turn_module
+    import magi.agent.post_turn_batch as post_turn_module
     from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS
     from magi.personality.interaction_batch_analyzer import (
         BatchInteractionAnalysis,
