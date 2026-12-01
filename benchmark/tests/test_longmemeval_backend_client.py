@@ -199,7 +199,8 @@ def test_backend_client_posts_finalize_replay_request() -> None:
 
     result = asyncio.run(
         service.finalize_replay(
-            generate_summaries=False,
+            summary_as_of=1704412801.0,
+            generate_summaries=True,
             flush_l2_projection_jobs=True,
             drain_l2_edge_embeddings=False,
         )
@@ -210,7 +211,8 @@ def test_backend_client_posts_finalize_replay_request() -> None:
             "/api/memory/eval/finalize-replay",
             {
                 "period_types": ["hour", "day", "week", "month"],
-                "generate_summaries": False,
+                "summary_as_of": 1704412801.0,
+                "generate_summaries": True,
                 "flush_l2_projection_jobs": True,
                 "drain_l2_edge_embeddings": False,
             },

@@ -107,6 +107,14 @@ python benchmark/longmemeval/replay_dataset.py \
 #   --poll-interval-seconds 2
 ```
 
+For a comparison of L1 and derived layers on dated conversations, give each
+question a fresh service database. Supply its one-row dataset to the replay
+command with `--historical-summaries`. The hour, day, week and month summary
+windows then end one second after the final replayed turn. The runner records
+that Unix timestamp as `summary_as_of` in `post_replay.json`. Temporal summary
+generation operates on the database's time windows across sessions, so reusing
+one database for different questions can mix their histories.
+
 Expected output:
 
 - a `replay_manifest.jsonl` file under `benchmark/outputs/longmemeval/<run-id>/`

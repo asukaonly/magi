@@ -1587,13 +1587,15 @@ def test_memory_search_api_uses_runtime_hybrid_retrieval_service(
     assert body["trace"]["intent_source"] == "rule"
 
 
-def test_memory_eval_finalize_replay_api_generates_summaries_and_returns_l2_stats(monkeypatch):
+@pytest.mark.parametrize("summary_as_of", [None, 1704412801.0])
+def test_memory_eval_finalize_replay_api_generates_summaries_and_returns_l2_stats(monkeypatch, summary_as_of):
     app = FastAPI()
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
 
     fake_memory = _FakeUnifiedMemory()
 
-    async def _generate_summary(period_type: str):
+    async def _generate_summary(period_type: str, *, period_end: float | None):
+        assert period_end == summary_as_of
         return {"summary_id": f"sum-{period_type}-1", "summary_category": period_type}
 
     fake_memory.generate_summary = _generate_summary
@@ -1601,10 +1603,10 @@ def test_memory_eval_finalize_replay_api_generates_summaries_and_returns_l2_stat
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_memory_integration", lambda: None)
 
     client = TestClient(app)
-    response = client.post(
-        "/api/memory/eval/finalize-replay",
-        json={"period_types": ["hour", "day", "week", "month"]},
-    )
+    request = {"period_types": ["hour", "day", "week", "month"]}
+    if summary_as_of is not None:
+        request["summary_as_of"] = summary_as_of
+    response = client.post("/api/memory/eval/finalize-replay", json=request)
 
     assert response.status_code == 200
     body = response.json()
@@ -1624,7 +1626,7 @@ def test_memory_eval_finalize_replay_api_can_split_l2_flush_from_post_l2_work(mo
 
     fake_memory = _FakeUnifiedMemory()
 
-    async def _generate_summary(period_type: str):
+    async def _generate_summary(period_type: str, *, period_end: float | None):
         return {"summary_id": f"sum-{period_type}-1", "summary_category": period_type}
 
     fake_memory.generate_summary = _generate_summary

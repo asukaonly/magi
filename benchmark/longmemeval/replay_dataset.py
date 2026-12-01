@@ -35,6 +35,7 @@ class SupportsReplayService(Protocol):
     async def finalize_replay(
         self,
         *,
+        summary_as_of: float | None = None,
         generate_summaries: bool = True,
         flush_l2_projection_jobs: bool = True,
         drain_l2_edge_embeddings: bool = True,
@@ -78,7 +79,10 @@ async def replay_longmemeval_rows(
     benchmark_name: str = "longmemeval",
     progress_reporter: Callable[[ReplayProgress], None] | None = None,
     poll_interval_seconds: float = 5.0,
+    historical_summaries: bool = False,
 ) -> LongMemEvalReplayArtifacts:
+    if historical_summaries and len(rows) != 1:
+        raise ValueError("Historical summaries require one question per isolated service database.")
     output_dir = build_run_output_dir(
         root_dir=output_root,
         benchmark_name=benchmark_name,
@@ -88,6 +92,7 @@ async def replay_longmemeval_rows(
     manifest_rows: list[dict[str, Any]] = []
     total_record_count = 0
     total_questions = len(rows)
+    summary_as_of: float | None = None
     for question_index, row in enumerate(rows, start=1):
         question_id = str(row.get("question_id") or "")
         namespace = longmemeval_namespace(
@@ -96,6 +101,10 @@ async def replay_longmemeval_rows(
             question_id=question_id,
         )
         adapted = adapt_longmemeval_entry(row, namespace=namespace)
+        if historical_summaries:
+            if not adapted.replay_records:
+                raise ValueError("Historical summaries require replay records.")
+            summary_as_of = max(record.timestamp for record in adapted.replay_records) + 1.0
         await eval_service.write_records(
             namespace=namespace,
             records=adapted.replay_records,
@@ -136,6 +145,7 @@ async def replay_longmemeval_rows(
         poll_interval_seconds=poll_interval_seconds,
     )
     post_replay["post_l2_finalize"] = await eval_service.finalize_replay(
+        summary_as_of=summary_as_of,
         generate_summaries=True,
         flush_l2_projection_jobs=False,
         drain_l2_edge_embeddings=True,
@@ -148,6 +158,7 @@ async def replay_longmemeval_rows(
         eval_service,
         poll_interval_seconds=poll_interval_seconds,
     )
+    post_replay["summary_as_of"] = summary_as_of
     post_replay_path = output_dir / "post_replay.json"
     post_replay_path.write_text(json.dumps(post_replay, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return LongMemEvalReplayArtifacts(
@@ -312,6 +323,7 @@ async def _run_cli(args: argparse.Namespace) -> LongMemEvalReplayArtifacts:
         output_root=args.output_root,
         progress_reporter=print_replay_progress,
         poll_interval_seconds=args.poll_interval_seconds,
+        historical_summaries=args.historical_summaries,
     )
 
 
@@ -321,6 +333,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--output-root", default="benchmark/outputs", help="Directory for benchmark outputs.")
     parser.add_argument("--run-id", default="smoke", help="Logical run identifier.")
     parser.add_argument("--limit", type=int, default=None, help="Optional sample limit for quick runs.")
+    parser.add_argument(
+        "--historical-summaries", action="store_true",
+        help="Summarize windows ending just after the final replay event. Use one empty database per question.",
+    )
     parser.add_argument("--backend-url", default=None, help="Magi backend base URL (auto-detected if omitted).")
     parser.add_argument(
         "--request-timeout",

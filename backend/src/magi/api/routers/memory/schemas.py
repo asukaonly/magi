@@ -89,6 +89,10 @@ class EvalJudgeAnswerRequest(BaseModel):
 
 
 class EvalFinalizeReplayRequest(BaseModel):
+    summary_as_of: float | None = Field(
+        default=None, allow_inf_nan=False,
+        description="End of the summary windows in Unix seconds for a historical replay.",
+    )
     period_types: List[str] = Field(
         default_factory=lambda: ["hour", "day", "week", "month"],
         description="Temporal summary categories to generate after replay",

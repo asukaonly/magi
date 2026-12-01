@@ -89,6 +89,7 @@ class BackendEvalService:
         self,
         *,
         period_types: list[str] | None = None,
+        summary_as_of: float | None = None,
         generate_summaries: bool = True,
         flush_l2_projection_jobs: bool = True,
         drain_l2_edge_embeddings: bool = True,
@@ -98,6 +99,7 @@ class BackendEvalService:
             "/api/memory/eval/finalize-replay",
             {
                 "period_types": list(period_types or ["hour", "day", "week", "month"]),
+                "summary_as_of": summary_as_of,
                 "generate_summaries": bool(generate_summaries),
                 "flush_l2_projection_jobs": bool(flush_l2_projection_jobs),
                 "drain_l2_edge_embeddings": bool(drain_l2_edge_embeddings),

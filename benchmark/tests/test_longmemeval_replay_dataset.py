@@ -6,6 +6,8 @@ import asyncio
 import json
 from dataclasses import asdict, dataclass
 
+import pytest
+
 from benchmark.longmemeval.adapter import longmemeval_namespace
 from benchmark.common.io import read_jsonl
 from benchmark.longmemeval.replay_dataset import parse_args, replay_longmemeval_rows
@@ -17,6 +19,7 @@ class FakeReplayService:
         self.write_calls: list[tuple[str, int]] = []
         self.calls: list[tuple[str, object]] = []
         self.finalize_calls = 0
+        self.summary_times = []
         self.l2_stats_calls = 0
         self.background_pending_calls = 0
 
@@ -28,11 +31,13 @@ class FakeReplayService:
     async def finalize_replay(
         self,
         *,
+        summary_as_of: float | None = None,
         generate_summaries: bool = True,
         flush_l2_projection_jobs: bool = True,
         drain_l2_edge_embeddings: bool = True,
     ):
         self.finalize_calls += 1
+        self.summary_times.append(summary_as_of)
         self.calls.append(
             (
                 "finalize_replay",
@@ -271,3 +276,20 @@ def test_parse_args_accepts_request_timeout_and_poll_interval() -> None:
 
     assert args.request_timeout == 42.5
     assert args.poll_interval_seconds == 1.5
+
+
+def test_historical_summaries_use_replayed_events_and_reject_shared_questions(tmp_path):
+    service = FakeReplayService()
+    row = _build_sample_row()
+    args = dict(
+        eval_service=service, run_id="run", output_root=tmp_path,
+        historical_summaries=True, poll_interval_seconds=0.0,
+    )
+    with pytest.raises(ValueError, match="one question"):
+        asyncio.run(replay_longmemeval_rows(rows=[row, row], **args))
+    assert not service.write_calls
+
+    result = asyncio.run(replay_longmemeval_rows(rows=[row], **args))
+    expected = 1704412801.0001  # One second after the January 5 session, in UTC.
+    assert service.summary_times == [None, pytest.approx(expected, abs=0.00001, rel=0)]
+    assert json.loads(result.post_replay_path.read_text())["summary_as_of"] == service.summary_times[-1]

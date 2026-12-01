@@ -189,7 +189,9 @@ async def finalize_eval_replay(body: EvalFinalizeReplayRequest):
     summaries: Dict[str, Any] = {}
     if body.generate_summaries:
         for period_type in body.period_types:
-            summaries[period_type] = await unified_memory.generate_summary(period_type=period_type)
+            summaries[period_type] = await unified_memory.generate_summary(
+                period_type=period_type, period_end=body.summary_as_of,
+            )
 
     l2_pipeline_stats = (
         dict(unified_memory.get_l2_pipeline_stats())
