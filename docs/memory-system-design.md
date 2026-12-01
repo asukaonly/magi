@@ -1748,12 +1748,12 @@ The default execution model:
 2. Synchronous rule evidence classification and policy resolution run on the stored event when available
 3. If `cognition_eligible=true` and evidence policy allows cognition, an `l2_projection_jobs` record is created in `memory.db`
 4. If evidence classification is unavailable or inconclusive, raw L1 storage remains successful, but fact promotion and L2 graph/assertion writes wait for evidence resolution rather than treating the event as authoritative by default
-5. `L2Pipeline` in the `runtime_worker` claims ready jobs and marks them `queued`
-6. Claimed events are batched by batch owner / session / user. Before work enters
+5. In the runtime worker, the pipeline's `ProjectionJobConsumer` owns a consumer identity and uses the projection job repository to recover foreign attempts at startup and claim ready jobs. The claimed jobs become `queued`.
+6. `ProjectionBatchBuilder` groups the claimed L1 events by batch owner, session and user, honoring durable single-record retry overrides. Before work enters
    the extract worker, the queue atomically binds every member to one canonical
    batch descriptor and attempt key derived from the complete canonical lease set;
    only that exact descriptor may mark the jobs `running` or write results.
-7. Successful extraction marks jobs `completed`; failures mark them `failed` or requeue to `pending`
+7. The consumer renews running leases during extraction and follow-up work. It completes exactly the bound lease set after writeback. A lost lease fences completion, and cancelling the worker during heartbeat shutdown leaves the attempt eligible for recovery. Failures use the durable retry policy to return the attempt to `pending` or mark it `failed`.
 8. Model output must be a JSON object matching the stage's required top-level fields and field types. Repairable structural metadata is normalized before validation. In Phase 1, a missing or invalid `temporal_cue` rejects that candidate; valid typed semantics are not replaced by phrase matching. An invalid Phase 1 claim is rejected individually so one bad candidate cannot discard valid peers or fail the projection job. Invalid top-level JSON or stage structure still receives one stricter format retry. Repeated failure of the required Phase 1 extraction marks the projection job `failed`; failure of optional entity disambiguation leaves those mentions unresolved and completes with an explicit degraded-stage marker. Non-model infrastructure failures may still requeue to `pending`.
 
 The flush poller survives SQLite `BUSY`/`LOCKED` failures while claiming work.

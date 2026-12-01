@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-import uuid
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -24,6 +23,8 @@ from ..models import (
 from ..promotion_counter import L2PromotionCounter
 from ..store import L2CognitionStore
 from ..batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
+from .projection import ProjectionJobConsumer
+from .projection_batches import ProjectionBatchBuilder
 
 logger = get_logger(__name__)
 
@@ -103,13 +104,14 @@ class _L2PipelineLifecycleHostProtocol(Protocol):
     _session_touched_entities: dict[str, set[str]]
     _entity_resolution_cache: dict[tuple[str, str | None], tuple[str | None, float | None]]
     _stats: L2PipelineStats
-    _projection_consumer_name: str
-    _projection_claim_limit: int
-    _projection_heartbeat_interval_seconds: float
-    _projection_stale_queued_timeout_seconds: float
-    _projection_stale_running_timeout_seconds: float
+    _projection_consumer: ProjectionJobConsumer
+
     _lifecycle_epoch: int
     _operation_guard_factory: Callable[[], Any] | None
+
+    def _record_batch_flush(self, job: L2BatchJob) -> None: ...
+
+    async def _enqueue_extract_job(self, job: L2BatchJob) -> None: ...
 
     async def _run_extract_worker(self) -> None: ...
 
@@ -173,17 +175,7 @@ class L2PipelineLifecycleMixin:
         host._session_touched_entities = {}
         host._entity_resolution_cache = {}
         host._stats = L2PipelineStats()
-        host._projection_consumer_name = f"l2-pipeline:{uuid.uuid4().hex[:8]}"
-        host._projection_claim_limit = DEFAULT_L2_PROJECTION_CLAIM_LIMIT
-        host._projection_heartbeat_interval_seconds = (
-            DEFAULT_L2_PROJECTION_HEARTBEAT_INTERVAL_SECONDS
-        )
-        host._projection_stale_queued_timeout_seconds = (
-            DEFAULT_L2_PROJECTION_STALE_QUEUED_TIMEOUT_SECONDS
-        )
-        host._projection_stale_running_timeout_seconds = (
-            DEFAULT_L2_PROJECTION_STALE_RUNNING_TIMEOUT_SECONDS
-        )
+        host._projection_consumer = self._new_projection_consumer()
         host._lifecycle_epoch = 0
         host._operation_guard_factory = None
 
@@ -214,9 +206,7 @@ class L2PipelineLifecycleMixin:
                 await host._l1_store.align_entity_link_projection_clear_generation(
                     clear_generation
                 )
-            recovered_count = await host._cognition_store.recover_foreign_projection_jobs(
-                consumer_name=host._projection_consumer_name
-            )
+            recovered_count = await host._projection_consumer.recover_foreign_attempts()
         except BaseException:
             if host._lifecycle_epoch == start_epoch:
                 host._stats.is_running = False
@@ -226,7 +216,7 @@ class L2PipelineLifecycleMixin:
         if recovered_count:
             logger.info(
                 "L2 projection attempts recovered on startup",
-                consumer_name=host._projection_consumer_name,
+                consumer_name=host._projection_consumer.name,
                 recovered_count=recovered_count,
             )
         await host._drain_event_entity_link_outbox()
@@ -310,7 +300,21 @@ class L2PipelineLifecycleMixin:
         host._session_touched_entities = {}
         host._entity_resolution_cache = {}
         host._stats = L2PipelineStats()
-        host._projection_consumer_name = f"l2-pipeline:{uuid.uuid4().hex[:8]}"
+        host._projection_consumer = self._new_projection_consumer()
+
+    def _new_projection_consumer(self) -> ProjectionJobConsumer:
+        host = self._lifecycle_host()
+        return ProjectionJobConsumer(
+            host._cognition_store.projection_jobs if host._cognition_store is not None else None,
+            host._l1_store,
+            ProjectionBatchBuilder(host._batch_flush_interval_seconds, host._record_batch_flush),
+            enqueue=host._enqueue_extract_job,
+            drain_links=host._drain_event_entity_link_outbox,
+            claim_limit=DEFAULT_L2_PROJECTION_CLAIM_LIMIT,
+            stale_queued_timeout=DEFAULT_L2_PROJECTION_STALE_QUEUED_TIMEOUT_SECONDS,
+            stale_running_timeout=DEFAULT_L2_PROJECTION_STALE_RUNNING_TIMEOUT_SECONDS,
+            heartbeat_interval_seconds=DEFAULT_L2_PROJECTION_HEARTBEAT_INTERVAL_SECONDS,
+        )
 
     async def _acquire_entity_locks(self, entity_ids: list[str]) -> list[asyncio.Lock]:
         """Acquire per-entity locks in sorted order to prevent deadlocks.

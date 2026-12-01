@@ -755,7 +755,7 @@ def test_pipeline_requires_both_collaborators(tmp_path, has_catalog, has_llm, er
 def test_configured_batch_interval_controls_flush_boundary(monkeypatch, interval, age, expected):
     from magi.memory.l2.models import L2PendingBatchBucket
 
-    monkeypatch.setattr("magi.memory.l2.pipeline.queueing.time.time", lambda: 1000.0)
+    monkeypatch.setattr("magi.memory.l2.pipeline.projection_batches.time.time", lambda: 1000.0)
     store = build_memory_store(
         enable_l0=False,
         enable_l3=False,
@@ -766,7 +766,7 @@ def test_configured_batch_interval_controls_flush_boundary(monkeypatch, interval
     bucket = L2PendingBatchBucket(
         bucket_key="session:s1", events=[{"event_id": "e1"}], created_at=1000.0 - age
     )
-    assert store.l2_pipeline._flush_reason_for_bucket(bucket) == expected
+    assert store.l2_pipeline._projection_consumer.batches.flush_reason(bucket) == expected
 
 
 @pytest.mark.asyncio
@@ -4678,7 +4678,7 @@ async def test_flush_worker_recovers_sqlite_contention_and_completes_durable_job
             raise error
         return await original_claim(**kwargs)
 
-    monkeypatch.setattr(store.l2, "claim_ready_projection_jobs", contend_once)
+    monkeypatch.setattr(store.l2.projection_jobs, "claim_ready_projection_jobs", contend_once)
     try:
         result = await store.ingest_event(_make_memory_event(
             event_id="retry-after-lock", content="My real name is Asuka."
@@ -4718,7 +4718,7 @@ async def test_flush_worker_does_not_hide_non_contention_database_errors(tmp_pat
     async def broken_schema():
         raise error
 
-    monkeypatch.setattr(pipeline, "_claim_pending_projection_jobs", broken_schema)
+    monkeypatch.setattr(pipeline._projection_consumer, "claim", broken_schema)
     pipeline._stats.is_running = True
     try:
         with pytest.raises(sqlite3.OperationalError, match="no such table"):

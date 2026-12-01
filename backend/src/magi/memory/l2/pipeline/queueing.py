@@ -4,22 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-import time
 from dataclasses import asdict
-from typing import Any, Awaitable, Callable, Protocol, cast
+from typing import Any, Awaitable, Callable, Protocol
 
 from ....core.logger import get_logger
-from ...event_contracts import MemoryEvent
-from ..batching_policy import (
-    DEFAULT_L2_MAX_ESTIMATED_TOKENS_PER_BATCH,
-    DEFAULT_L2_MAX_EVENTS_PER_BATCH,
-    BatchingPolicy,
-    BucketState,
-    decide_flush,
-)
-from ..models import L2BatchJob, L2PendingBatchBucket
+from ..models import L2BatchJob
 from ..store import L2CognitionStore
-from .projection import L2PipelineProjectionMixin
+from .projection import ProjectionJobConsumer
 
 logger = get_logger(__name__)
 
@@ -37,7 +28,7 @@ class _L2PipelineQueueHostProtocol(Protocol):
     _snapshot_queue: asyncio.Queue[list[str] | None]
     _session_touched_entities: dict[str, set[str]]
     _batch_flush_interval_seconds: int
-    _projection_claim_limit: int
+    _projection_consumer: ProjectionJobConsumer
     _stats: Any
 
     def _increment_bucket(self, bucket: dict[str, int], key: str | None) -> None: ...
@@ -45,7 +36,7 @@ class _L2PipelineQueueHostProtocol(Protocol):
     def _memory_operation_guard(self) -> Any: ...
 
 
-class L2PipelineQueueMixin(L2PipelineProjectionMixin):
+class L2PipelineQueueMixin:
     """Own durable projection claiming and process-local worker queues."""
 
     async def enqueue_entities(self, entity_ids: list[str]) -> bool:
@@ -102,10 +93,7 @@ class L2PipelineQueueMixin(L2PipelineProjectionMixin):
         if host._cognition_store is None:
             return 0
         await self._drain_projection_handoffs()
-        batch_count = await self._claim_pending_projection_jobs(
-            limit=host._projection_claim_limit,
-            force=True,
-        )
+        batch_count = await host._projection_consumer.claim(force=True)
         if batch_count:
             logger.info(
                 "L2 manual durable projection flush enqueued",
@@ -141,7 +129,7 @@ class L2PipelineQueueMixin(L2PipelineProjectionMixin):
             try:
                 async with host._memory_operation_guard():
                     await self._drain_projection_handoffs()
-                    await self._claim_pending_projection_jobs()
+                    await host._projection_consumer.claim()
             except sqlite3.OperationalError as exc:
                 # Extended SQLite result codes keep the primary code in the low byte.
                 primary_code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
@@ -164,10 +152,10 @@ class L2PipelineQueueMixin(L2PipelineProjectionMixin):
         await host._extract_queue.put(job)
         host._stats.extract_enqueued += 1
 
-    def _record_batch_flush(self, job: L2BatchJob, *, flush_reason: str) -> None:
+    def _record_batch_flush(self, job: L2BatchJob) -> None:
         host = self._queue_host()
         host._stats.batch_flush_count += 1
-        host._increment_bucket(host._stats.batch_flush_by_reason, flush_reason)
+        host._increment_bucket(host._stats.batch_flush_by_reason, job.flush_reason)
         previous_flushes = host._stats.batch_flush_count - 1
         host._stats.avg_batch_event_count = self._rolling_average(
             current_average=host._stats.avg_batch_event_count,
@@ -179,50 +167,6 @@ class L2PipelineQueueMixin(L2PipelineProjectionMixin):
             previous_count=previous_flushes,
             new_value=float(job.estimated_tokens),
         )
-
-    def _flush_reason_for_bucket(self, bucket: L2PendingBatchBucket) -> str | None:
-        host = self._queue_host()
-        policy = BatchingPolicy(
-            max_events=bucket.max_events or DEFAULT_L2_MAX_EVENTS_PER_BATCH,
-            max_estimated_tokens=(
-                bucket.max_estimated_tokens or DEFAULT_L2_MAX_ESTIMATED_TOKENS_PER_BATCH
-            ),
-            max_wait_seconds=float(max(0, host._batch_flush_interval_seconds)),
-        )
-        state = BucketState(
-            event_count=len(bucket.events),
-            estimated_tokens=bucket.estimated_tokens,
-            oldest_age_seconds=time.time() - bucket.created_at,
-        )
-        reason = decide_flush(
-            state,
-            policy,
-            batching_enabled=host._batch_flush_interval_seconds > 0,
-        )
-        return reason.value if reason is not None else None
-
-    def _serialize_event_for_batch(self, event: MemoryEvent) -> dict[str, Any]:
-        payload = cast(dict[str, Any], event.to_dict())
-        payload["memory_domain"] = event.memory_domain.label
-        payload["ingest_target"] = event.ingest_target.label
-        payload["tom_depth"] = event.tom_depth.label
-        payload["retention_class"] = event.retention_class.label
-        return payload
-
-    def _estimate_event_tokens(self, text: str) -> int:
-        normalized = str(text or "").strip()
-        return max(1, len(normalized) // 4) if normalized else 1
-
-    def _resolve_batch_limits(self, event: MemoryEvent) -> tuple[int | None, int | None]:
-        if not isinstance(event.metadata_json, dict):
-            return (None, None)
-        max_events = event.metadata_json.get("l2_batch_max_events")
-        max_estimated_tokens = event.metadata_json.get("l2_batch_max_estimated_tokens")
-        resolved_max_events = max(1, int(max_events)) if max_events is not None else None
-        resolved_max_tokens = (
-            max(1, int(max_estimated_tokens)) if max_estimated_tokens is not None else None
-        )
-        return (resolved_max_events, resolved_max_tokens)
 
     def _rolling_average(
         self,

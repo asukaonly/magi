@@ -12,6 +12,10 @@ from magi.memory.l2.pipeline import L2Pipeline
 
 
 class _RecordingCognitionStore:
+    @property
+    def projection_jobs(self) -> _RecordingCognitionStore:
+        return self
+
     def __init__(self) -> None:
         self.recovered_count = 0
         self.recovery_calls: list[str] = []
@@ -154,7 +158,7 @@ async def test_extract_worker_skips_stale_batch_when_no_rows_transitioned():
 
     assert extract_called is False, "Extraction must be skipped for stale batch"
     assert cognition_store.running_calls == [
-        (["evt-zombie-1"], pipeline._projection_consumer_name),
+        (["evt-zombie-1"], pipeline._projection_consumer.name),
     ]
     assert cognition_store.completed_calls == []
     assert cognition_store.failed_calls == []
@@ -215,7 +219,7 @@ async def test_pipeline_start_recovers_foreign_attempts_before_workers() -> None
         assert not start_task.done()
         cognition_store.release_recovery.set()
         await asyncio.wait_for(start_task, timeout=1)
-        assert cognition_store.recovery_calls == [pipeline._projection_consumer_name]
+        assert cognition_store.recovery_calls == [pipeline._projection_consumer.name]
         assert cognition_store.call_order == ["recover"]
         assert pipeline._stats.is_running is True
         assert len(pipeline._extract_workers) == pipeline._extract_worker_count
@@ -305,7 +309,7 @@ async def test_long_extraction_renews_projection_lease_until_completion() -> Non
         entity_catalog=SimpleNamespace(),
         llm_service=SimpleNamespace(),
     )
-    pipeline._projection_heartbeat_interval_seconds = 0.001
+    pipeline._projection_consumer.heartbeat_interval_seconds = 0.001
 
     async def _fake_extract_and_persist(job: L2BatchJob):  # type: ignore[no-untyped-def]
         _ = job
@@ -339,7 +343,7 @@ async def test_lost_heartbeat_fences_completion_and_fails_the_attempt() -> None:
         entity_catalog=SimpleNamespace(),
         llm_service=SimpleNamespace(),
     )
-    pipeline._projection_heartbeat_interval_seconds = 0.001
+    pipeline._projection_consumer.heartbeat_interval_seconds = 0.001
 
     async def _fake_extract_and_persist(job: L2BatchJob):  # type: ignore[no-untyped-def]
         _ = job
@@ -357,6 +361,70 @@ async def test_lost_heartbeat_fences_completion_and_fails_the_attempt() -> None:
     assert requeue is True
     assert pipeline._stats.extract_completed == 0
     assert pipeline._stats.extract_failed == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelling_worker_during_heartbeat_shutdown_does_not_commit(monkeypatch) -> None:
+    store = _RecordingCognitionStore()
+    pipeline = L2Pipeline(store, entity_catalog=SimpleNamespace(), llm_service=SimpleNamespace())
+    pipeline._projection_consumer.heartbeat_interval_seconds = 0.001
+    heartbeat_started = asyncio.Event()
+    heartbeat_stopping = asyncio.Event()
+    release = asyncio.Event()
+
+    async def touch(leases: list[L2ProjectionLease]) -> int:
+        heartbeat_started.set()
+        try:
+            await release.wait()
+        finally:
+            heartbeat_stopping.set()
+            await release.wait()
+        return len(leases)
+
+    async def extract(job: L2BatchJob) -> dict[str, object]:
+        await heartbeat_started.wait()
+        return _result()
+
+    monkeypatch.setattr(store, "touch_running_projection_jobs", touch)
+    monkeypatch.setattr(pipeline, "_extract_and_persist", extract)
+    worker = asyncio.create_task(pipeline._process_extract_job(_job("event-cancelled")))
+    try:
+        await asyncio.wait_for(heartbeat_stopping.wait(), timeout=1)
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker, timeout=1)
+    finally:
+        release.set()
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+    assert store.completed_calls == []
+    assert store.failed_calls == []
+    assert pipeline.get_statistics()["extract_active"] == 0
+
+
+@pytest.mark.asyncio
+async def test_final_write_fences_attempt_even_without_a_missed_heartbeat(monkeypatch) -> None:
+    store = _RecordingCognitionStore()
+    pipeline = L2Pipeline(store, entity_catalog=SimpleNamespace(), llm_service=SimpleNamespace())
+
+    async def extract(job: L2BatchJob) -> dict[str, object]:
+        return _result()
+
+    async def fenced_write(leases: list[L2ProjectionLease]) -> int:
+        return 0
+
+    monkeypatch.setattr(pipeline, "_extract_and_persist", extract)
+    monkeypatch.setattr(store, "complete_projection_jobs", fenced_write)
+
+    await pipeline._process_extract_job(_job("event-final-fence"))
+
+    assert store.heartbeat_calls == []
+    assert store.failed_calls == [
+        (["event-final-fence"], "projection_attempt_fenced_before_completion", True)
+    ]
+    assert pipeline.get_statistics()["extract_completed"] == 0
+    assert pipeline.get_statistics()["extract_failed"] == 1
 
 
 @pytest.mark.asyncio
@@ -389,7 +457,7 @@ async def test_extract_finish_precedes_durable_completion() -> None:
     assert cognition_store.call_order == ["running", "finish", "complete"]
     assert pipeline._stats.extract_completed == 1
 
-    assert cognition_store.running_calls == [(["event-order"], pipeline._projection_consumer_name)]
+    assert cognition_store.running_calls == [(["event-order"], pipeline._projection_consumer.name)]
     assert cognition_store.completed_calls == [["event-order"]]
     assert cognition_store.failed_calls == []
 

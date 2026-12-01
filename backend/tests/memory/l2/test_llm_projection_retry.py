@@ -70,12 +70,12 @@ def _pipeline(store: L2CognitionStore) -> L2Pipeline:
 
 async def _claim_job(store: L2CognitionStore, pipeline: L2Pipeline) -> L2BatchJob:
     rows = await store.claim_projection_jobs(
-        consumer_name=pipeline._projection_consumer_name, limit=1,
+        consumer_name=pipeline._projection_consumer.name, limit=1,
     )
     assert len(rows) == 1
     lease = L2ProjectionLease.from_dict(rows[0])
     assert await store.bind_projection_job_batch(
-        [lease], consumer_name=pipeline._projection_consumer_name,
+        [lease], consumer_name=pipeline._projection_consumer.name,
     ) == 1
     return L2BatchJob(
         job_id=f"projection:{lease.event_id}",
@@ -194,7 +194,7 @@ async def test_transient_failure_survives_store_restart_and_completes_once(
     await reopened.initialize()
     second_pipeline = _pipeline(reopened)
     assert await reopened.recover_foreign_projection_jobs(
-        consumer_name=second_pipeline._projection_consumer_name,
+        consumer_name=second_pipeline._projection_consumer.name,
     ) == 0
     assert (await _row(reopened))["next_retry_at"] == before_restart["next_retry_at"]
     assert await reopened.claim_projection_jobs(consumer_name="before-deadline", limit=1) == []

@@ -1,81 +1,81 @@
-"""Durable projection claim helpers for the L2 cognition pipeline."""
+"""Claim, bind, renew and finalize durable L2 projection attempts."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Protocol
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from ....core.logger import get_logger
-from ...event_contracts import MemoryEvent
 from ...l1.event_store import L1EventStore
-from ..models import (
-    L2BatchJob,
-    L2PendingBatchBucket,
-    L2ProjectionLease,
-    build_l2_batch_bucket_key,
-)
-from ..store import L2CognitionStore
+from ..entities.identity_repository import EntityIdentityUnavailableError
+from ..llm_json_client import L2LLMJsonError
+from ..models import L2BatchJob
+from ..projection.models import TerminalClaimFailureContext
+from ..projection.jobs import ProjectionJobs
+from .projection_batches import ProjectionBatchBuilder
 
-logger = get_logger(__name__)
-
-
-@dataclass
-class _ProjectionBatchBuildState:
-    jobs: list[L2BatchJob] = field(default_factory=list)
-    missing_leases: list[L2ProjectionLease] = field(default_factory=list)
-    buckets: dict[str, L2PendingBatchBucket] = field(default_factory=dict)
+logger = get_logger("magi.memory.l2.pipeline")
 
 
-class _L2PipelineProjectionHostProtocol(Protocol):
-    _cognition_store: L2CognitionStore | None
-    _l1_store: L1EventStore | None
-    _projection_consumer_name: str
-    _projection_claim_limit: int
-    _projection_stale_queued_timeout_seconds: float
-    _projection_stale_running_timeout_seconds: float
+class ProjectionJobConsumer:
+    """Own one runtime consumer's durable transitions and lease fencing."""
 
-    async def _enqueue_extract_job(self, job: L2BatchJob) -> None: ...
+    def __init__(
+        self,
+        repository: ProjectionJobs | None,
+        l1_store: L1EventStore | None,
+        batches: ProjectionBatchBuilder,
+        *,
+        enqueue: Callable[[L2BatchJob], Awaitable[None]],
+        drain_links: Callable[[], Awaitable[int]],
+        claim_limit: int,
+        stale_queued_timeout: float,
+        stale_running_timeout: float,
+        heartbeat_interval_seconds: float,
+    ) -> None:
+        self.name = f"l2-pipeline:{uuid.uuid4().hex[:8]}"
+        self._repository = repository
+        self._l1_store = l1_store
+        self.batches = batches
+        self._enqueue = enqueue
+        self._drain_links = drain_links
+        self._claim_limit = claim_limit
+        self._stale_queued_timeout = stale_queued_timeout
+        self._stale_running_timeout = stale_running_timeout
+        self.heartbeat_interval_seconds = heartbeat_interval_seconds
 
-    async def _drain_event_entity_link_outbox(self) -> int: ...
+    async def recover_foreign_attempts(self) -> int:
+        if self._repository is None:
+            return 0
+        recovered: int = await self._repository.recover_foreign_projection_jobs(consumer_name=self.name)
+        return recovered
 
-    def _resolve_batch_limits(self, event: MemoryEvent) -> tuple[int | None, int | None]: ...
-
-    def _serialize_event_for_batch(self, event: MemoryEvent) -> dict[str, Any]: ...
-
-    def _estimate_event_tokens(self, text: str) -> int: ...
-
-    def _flush_reason_for_bucket(self, bucket: L2PendingBatchBucket) -> str | None: ...
-
-    def _record_batch_flush(self, job: L2BatchJob, *, flush_reason: str) -> None: ...
-
-
-class L2PipelineProjectionMixin:
-    """Own durable projection claiming and projection-row batch construction."""
-
-    async def _claim_pending_projection_jobs(
+    async def claim(
         self,
         *,
         limit: int | None = None,
         force: bool = False,
     ) -> int:
-        host = self._projection_host()
-        if host._cognition_store is None or host._l1_store is None:
+        """Bind eligible leases to canonical batches before admitting them to extraction."""
+        if self._repository is None or self._l1_store is None:
             return 0
 
-        await host._cognition_store.requeue_stale_projection_jobs(
-            queued_timeout_seconds=host._projection_stale_queued_timeout_seconds,
-            running_timeout_seconds=host._projection_stale_running_timeout_seconds,
+        await self._repository.requeue_stale_projection_jobs(
+            queued_timeout_seconds=self._stale_queued_timeout,
+            running_timeout_seconds=self._stale_running_timeout,
         )
-        await host._drain_event_entity_link_outbox()
-        claim_limit = max(1, int(limit or host._projection_claim_limit))
+        await self._drain_links()
+        claim_limit = max(1, int(limit or self._claim_limit))
         if force:
-            claimed_rows = await host._cognition_store.claim_projection_jobs(
-                consumer_name=host._projection_consumer_name,
+            claimed_rows = await self._repository.claim_projection_jobs(
+                consumer_name=self.name,
                 limit=claim_limit,
             )
         else:
-            claimed_rows = await host._cognition_store.claim_ready_projection_jobs(
-                consumer_name=host._projection_consumer_name,
+            claimed_rows = await self._repository.claim_ready_projection_jobs(
+                consumer_name=self.name,
                 limit=claim_limit,
             )
         if not claimed_rows:
@@ -88,12 +88,12 @@ class L2PipelineProjectionMixin:
                 str(item.get("event_id", "")),
             ),
         )
-        jobs, missing_leases = await self._build_extract_jobs_from_projection_rows(claimed_rows)
+        jobs, missing_leases = await self.batches.build(claimed_rows, self._l1_store)
         if missing_leases:
             for lease in missing_leases:
-                bound = await host._cognition_store.bind_projection_job_batch(
+                bound = await self._repository.bind_projection_job_batch(
                     [lease],
-                    consumer_name=host._projection_consumer_name,
+                    consumer_name=self.name,
                 )
                 if bound != 1:
                     logger.warning(
@@ -101,12 +101,12 @@ class L2PipelineProjectionMixin:
                         event_id=lease.event_id,
                     )
                     continue
-                await host._cognition_store.fail_projection_jobs(
+                await self._repository.fail_projection_jobs(
                     [lease],
                     error_text="l1_event_not_found",
                     requeue=False,
                 )
-            await host._drain_event_entity_link_outbox()
+            await self._drain_links()
             logger.warning(
                 "L2 projection jobs referenced missing L1 events",
                 event_ids=[lease.event_id for lease in missing_leases],
@@ -114,9 +114,9 @@ class L2PipelineProjectionMixin:
 
         enqueued = 0
         for job in jobs:
-            bound = await host._cognition_store.bind_projection_job_batch(
+            bound = await self._repository.bind_projection_job_batch(
                 job.projection_leases,
-                consumer_name=host._projection_consumer_name,
+                consumer_name=self.name,
                 attempt_key=job.attempt_key,
             )
             if bound != len(job.projection_leases):
@@ -126,140 +126,159 @@ class L2PipelineProjectionMixin:
                     event_ids=job.event_ids,
                 )
                 continue
-            await host._enqueue_extract_job(job)
+            await self._enqueue(job)
             enqueued += 1
         return enqueued
 
-    async def _build_extract_jobs_from_projection_rows(
+    async def execute(
         self,
-        rows: list[dict[str, Any]],
-    ) -> tuple[list[L2BatchJob], list[L2ProjectionLease]]:
-        host = self._projection_host()
-        state = _ProjectionBatchBuildState()
-
-        for row in rows:
-            event_id = str(row.get("event_id", "")).strip()
-            if not event_id:
-                continue
-            event = (
-                await host._l1_store.get_memory_event(event_id)
-                if host._l1_store is not None
-                else None
-            )
-            if event is None:
-                state.missing_leases.append(_projection_lease(row))
-                continue
-            self._add_projection_event_to_batch_state(state, row=row, event=event)
-
-        self._flush_remaining_projection_buckets(state)
-        return state.jobs, state.missing_leases
-
-    def _add_projection_event_to_batch_state(
-        self,
-        state: _ProjectionBatchBuildState,
+        job: L2BatchJob,
         *,
-        row: dict[str, Any],
-        event: MemoryEvent,
+        extract: Callable[[L2BatchJob], Awaitable[dict[str, Any]]],
+        finish: Callable[[L2BatchJob, dict[str, Any]], Awaitable[None]],
+    ) -> dict[str, Any] | None:
+        """Run only a live attempt and commit only after all governed writeback."""
+        if not await self.mark_running(job):
+            return None
+        lease_lost = asyncio.Event()
+        heartbeat_task = None
+        if job.projection_leases and self._repository is not None:
+            heartbeat_task = asyncio.create_task(self._run_projection_heartbeat(job, lease_lost))
+        try:
+            result = self._validate_extract_result(await extract(job))
+            if lease_lost.is_set():
+                raise RuntimeError("projection_attempt_fenced_during_extraction")
+            await finish(job, result)
+        finally:
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                # A cancelled heartbeat is expected. Cancellation of this worker must propagate.
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
+                if not heartbeat_task.cancelled():
+                    heartbeat_task.result()
+
+        if lease_lost.is_set():
+            raise RuntimeError("projection_attempt_fenced_before_completion")
+        if job.projection_leases and self._repository is not None:
+            completed = await self._repository.complete_projection_jobs(job.projection_leases)
+            if completed != len(job.projection_leases):
+                raise RuntimeError("projection_attempt_fenced_before_completion")
+            await self._drain_links()
+        return result
+
+    async def mark_running(self, job: L2BatchJob) -> bool:
+        if not job.event_ids or self._repository is None:
+            return True
+        if not job.projection_leases:
+            logger.warning(
+                "L2 extract skipped without a durable projection lease",
+                job_id=job.job_id,
+                event_ids=job.event_ids,
+            )
+            return False
+
+        transitioned = await self._repository.mark_projection_jobs_running(
+            job.projection_leases,
+            consumer_name=self.name,
+        )
+        if transitioned == len(job.projection_leases):
+            return True
+
+        logger.info(
+            "L2 extract skipped (stale batch)",
+            job_id=job.job_id,
+            event_ids=job.event_ids,
+        )
+        return False
+
+    async def _run_projection_heartbeat(
+        self,
+        job: L2BatchJob,
+        lease_lost: asyncio.Event,
     ) -> None:
-        host = self._projection_host()
-        # Durable single-record recovery must not inherit source or catch-up batching.
-        if row.get("max_events") == 1:
-            state.jobs.append(self._build_direct_projection_job(event, row=row))
-            return
-        max_events, max_estimated_tokens = host._resolve_batch_limits(event)
-        normalized_owner_key = _projection_owner_key(row, event)
-        bucket_key = build_l2_batch_bucket_key(
-            session_id=event.session_id,
-            user_id=event.user_id,
-            owner_key=normalized_owner_key,
-        )
-        if bucket_key is None:
-            state.jobs.append(self._build_direct_projection_job(event, row=row))
-            return
+        """Keep a running projection batch live until its final fenced write."""
 
-        bucket = state.buckets.get(bucket_key)
-        if bucket is None:
-            bucket = L2PendingBatchBucket.for_owner(
-                session_id=event.session_id,
-                user_id=event.user_id,
-                owner_key=normalized_owner_key,
-                max_events=max_events,
-                max_estimated_tokens=max_estimated_tokens,
+        interval_seconds = max(0.001, float(self.heartbeat_interval_seconds))
+        while True:
+            await asyncio.sleep(interval_seconds)
+            if self._repository is None:
+                lease_lost.set()
+                return
+            try:
+                touched = await self._repository.touch_running_projection_jobs(
+                    job.projection_leases
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.warning(
+                    "L2 projection heartbeat failed",
+                    job_id=job.job_id,
+                    event_ids=job.event_ids,
+                    exc_info=True,
+                )
+                continue
+            if touched == len(job.projection_leases):
+                continue
+            lease_lost.set()
+            logger.warning(
+                "L2 projection heartbeat lost its lease",
+                job_id=job.job_id,
+                event_ids=job.event_ids,
+                expected_count=len(job.projection_leases),
+                touched_count=touched,
             )
-            state.buckets[bucket_key] = bucket
-        bucket.add_event(
-            host._serialize_event_for_batch(event),
-            estimated_tokens=host._estimate_event_tokens(event.content),
-            max_events=max_events,
-            max_estimated_tokens=max_estimated_tokens,
-            projection_lease=_projection_lease(row),
-        )
-        flush_reason = host._flush_reason_for_bucket(bucket)
-        if flush_reason is None:
             return
-        state.jobs.append(self._build_projection_bucket_job(bucket, flush_reason=flush_reason))
-        state.buckets.pop(bucket_key, None)
 
-    def _build_direct_projection_job(
-        self,
-        event: MemoryEvent,
-        *,
-        row: dict[str, Any],
-    ) -> L2BatchJob:
-        host = self._projection_host()
-        job = L2BatchJob(
-            job_id=f"projection:{event.event_id}",
-            bucket_key=f"event:{event.event_id}",
-            events=[host._serialize_event_for_batch(event)],
-            flush_reason="projection_direct",
-            estimated_tokens=host._estimate_event_tokens(event.content),
-            session_id=event.session_id,
-            user_id=event.user_id,
-            projection_leases=[_projection_lease(row)],
-        )
-        host._record_batch_flush(job, flush_reason=job.flush_reason)
-        return job
+    @staticmethod
+    def _validate_extract_result(result: Any) -> dict[str, Any]:
+        """Normalize completion metrics before any durable completion side effect."""
 
-    def _flush_remaining_projection_buckets(self, state: _ProjectionBatchBuildState) -> None:
-        for bucket in state.buckets.values():
-            state.jobs.append(
-                self._build_projection_bucket_job(bucket, flush_reason="projection_ready")
+        if not isinstance(result, dict):
+            raise TypeError("L2 extraction result must be a mapping")
+        normalized = dict(result)
+        for key in (
+            "relation_count",
+            "assertion_count",
+            "mention_count",
+            "graph_candidate_count",
+            "materialization_count",
+            "rejected_graph_candidate_count",
+            "contradiction_hint_count",
+        ):
+            try:
+                count = int(normalized.get(key, 0) or 0)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"L2 extraction result has an invalid {key}") from exc
+            if count < 0:
+                raise ValueError(f"L2 extraction result has a negative {key}")
+            normalized[key] = count
+        for key in ("touched_entity_ids", "snapshot_refresh_entity_ids"):
+            value = normalized.get(key, [])
+            if not isinstance(value, list):
+                raise TypeError(f"L2 extraction result {key} must be a list")
+            normalized[key] = value
+        return normalized
+
+    async def fail(self, job: L2BatchJob, exc: Exception) -> None:
+        if self._repository is not None and job.projection_leases:
+            requeue = (
+                exc.retryable if isinstance(exc, L2LLMJsonError)
+                else not isinstance(exc, EntityIdentityUnavailableError)
             )
-        state.buckets.clear()
-
-    def _build_projection_bucket_job(
-        self,
-        bucket: L2PendingBatchBucket,
-        *,
-        flush_reason: str,
-    ) -> L2BatchJob:
-        host = self._projection_host()
-        job = bucket.build_job(
-            flush_reason=flush_reason,
-            job_id=f"projection:{bucket.bucket_key}:{int(bucket.newest_event_timestamp * 1000)}",
-        )
-        host._record_batch_flush(job, flush_reason=flush_reason)
-        return job
-
-    def _projection_host(self) -> _L2PipelineProjectionHostProtocol:
-        return self  # type: ignore[return-value]
-
-
-def _projection_owner_key(row: dict[str, Any], event: MemoryEvent) -> str | None:
-    owner_key = row.get("effective_batch_owner")
-    if owner_key is None and isinstance(event.metadata_json, dict):
-        owner_key = event.metadata_json.get("l2_batch_owner")
-    if owner_key is None:
-        owner_key = row.get("batch_owner")
-    return str(owner_key) if owner_key is not None else None
-
-
-def _projection_lease(row: dict[str, Any]) -> L2ProjectionLease:
-    return L2ProjectionLease(
-        event_id=str(row.get("event_id") or ""),
-        lease_token=str(row.get("lease_token") or ""),
-        attempt_count=int(row.get("attempt_count") or 0),
-    )
-
-
-__all__ = ["L2PipelineProjectionMixin"]
+            await self._repository.fail_projection_jobs(
+                job.projection_leases,
+                error_text=str(exc),
+                requeue=requeue,
+                terminal_claim_failure=TerminalClaimFailureContext(
+                    attempt_key=job.attempt_key,
+                    target_id=job.job_id,
+                    error_type=type(exc).__name__,
+                    reason_code=(
+                        "pipeline_retry_budget_exhausted"
+                        if requeue
+                        else "pipeline_non_retryable_failure"
+                    ),
+                ),
+            )
+            await self._drain_links()

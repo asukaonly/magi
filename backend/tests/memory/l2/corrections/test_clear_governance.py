@@ -338,9 +338,8 @@ async def test_clear_waits_for_running_l2_pipeline_writeback(tmp_path) -> None:
         source="conversation",
         event_type="USER_MESSAGE",
     )
-    claimed = await store.claim_projection_jobs(consumer_name="test-consumer", limit=1)
+    claimed = await store.claim_projection_jobs(consumer_name=pipeline._projection_consumer.name, limit=1)
     assert [row["event_id"] for row in claimed] == [event_id]
-    pipeline._projection_consumer_name = "test-consumer"
     job = L2BatchJob(
         job_id="job-before-clear",
         bucket_key="event:event-before-clear",
@@ -358,7 +357,7 @@ async def test_clear_waits_for_running_l2_pipeline_writeback(tmp_path) -> None:
     assert (
         await store.bind_projection_job_batch(
             job.projection_leases,
-            consumer_name="test-consumer",
+            consumer_name=pipeline._projection_consumer.name,
             attempt_key=job.attempt_key,
         )
         == 1

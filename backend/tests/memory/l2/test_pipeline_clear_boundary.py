@@ -12,6 +12,10 @@ from magi.memory.operation_barrier import AsyncOperationBarrier
 
 
 class _CognitionStore:
+    @property
+    def projection_jobs(self) -> _CognitionStore:
+        return self
+
     @asynccontextmanager
     async def memory_correction_job_guard(self):
         yield
