@@ -6,13 +6,13 @@ from magi.memory.embedding.sqlite_visibility import sqlite_entity_visibility
 
 import asyncio
 import logging
-import time
 from collections.abc import Mapping
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, cast
 
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ...embedding.batch_worker import run_embedding_batch_worker
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
     EmbeddingPipelineResult,
@@ -485,42 +485,7 @@ class L3SummaryEmbeddingMixin:
 
     async def _run_embedding_worker(self) -> None:
         host = cast(_L3SummaryEmbeddingHostProtocol, self)
-        if host._embedding_queue is None:
-            return
-        while True:
-            item = await host._embedding_queue.get()
-            if item is None:
-                host._embedding_queue.task_done()
-                break
-            batch = [item]
-            should_stop = False
-            batch_size = max(1, int(host._embedding_batch_size))
-            deadline = time.monotonic() + max(0.0, float(host._embedding_batch_wait_seconds))
-            while len(batch) < batch_size:
-                timeout = deadline - time.monotonic()
-                if timeout <= 0:
-                    break
-                try:
-                    next_item = await asyncio.wait_for(host._embedding_queue.get(), timeout=timeout)
-                except asyncio.TimeoutError:
-                    break
-                if next_item is None:
-                    host._embedding_queue.task_done()
-                    should_stop = True
-                    break
-                batch.append(next_item)
-            host._embedding_active_count += len(batch)
-            try:
-                await self._maybe_upsert_summary_embeddings(batch)
-            finally:
-                host._embedding_active_count = max(
-                    0,
-                    host._embedding_active_count - len(batch),
-                )
-                for _ in batch:
-                    host._embedding_queue.task_done()
-            if should_stop:
-                break
+        await run_embedding_batch_worker(host, host._embedding_queue, self._maybe_upsert_summary_embeddings)
 
 
 def _embedded_parent_is_current(

@@ -1768,7 +1768,7 @@ async def test_l3_async_embeddings_flush_full_batches_via_batch_api(tmp_path):
 async def test_l3_partial_embedding_batch_waits_until_its_remaining_deadline(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from magi.memory.l3.summary_store import L3SummaryStore
-    from magi.memory.l3.embeddings import operations
+    from magi.memory.embedding import batch_worker
 
     service = _BatchTrackingEmbeddingService()
     store = L3SummaryStore(
@@ -1816,9 +1816,9 @@ async def test_l3_partial_embedding_batch_waits_until_its_remaining_deadline(tmp
             awaitable.close()
         raise asyncio.TimeoutError
 
-    monkeypatch.setattr(operations, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(batch_worker, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(
-        operations,
+        batch_worker,
         "asyncio",
         SimpleNamespace(wait_for=controlled_wait, TimeoutError=asyncio.TimeoutError),
     )

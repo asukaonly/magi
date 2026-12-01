@@ -1570,7 +1570,7 @@ async def test_l1_async_embeddings_flush_full_batches_via_batch_api(tmp_path):
 @pytest.mark.asyncio
 async def test_l1_partial_embedding_batch_waits_for_its_deadline(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from magi.memory.l1.embeddings import worker
+    from magi.memory.embedding import batch_worker
 
     service = _BatchTrackingEmbeddingService()
     store = build_l1_store(
@@ -1601,9 +1601,9 @@ async def test_l1_partial_embedding_batch_waits_for_its_deadline(tmp_path, monke
         clock[0] = 105.0
         raise asyncio.TimeoutError
 
-    monkeypatch.setattr(worker, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(batch_worker, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(
-        worker,
+        batch_worker,
         "asyncio",
         SimpleNamespace(wait_for=controlled_wait_for, TimeoutError=asyncio.TimeoutError),
     )
