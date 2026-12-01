@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import logging
 from pathlib import Path
 from typing import Any
@@ -38,22 +40,18 @@ class L4ProceduralLifecycleMixin:
                 and self._embedding_queue is not None
                 and self._embedding_worker is None
             ):
-                import asyncio
-
                 self._embedding_worker = asyncio.create_task(
-                    getattr(self, "_run_embedding_worker")()
+                    self._run_embedding_worker()
                 )
             return
 
-        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(Path(self.db_path).parent.mkdir, parents=True, exist_ok=True)
         async with sqlite_connection_async(self.db_path) as db:
             if self._vector_index is not None and self._embedding_service is not None:
                 await self._vector_index.initialize()
             await db.commit()
         if start_workers and self._embedding_queue is not None and self._embedding_worker is None:
-            import asyncio
-
-            self._embedding_worker = asyncio.create_task(getattr(self, "_run_embedding_worker")())
+            self._embedding_worker = asyncio.create_task(self._run_embedding_worker())
         self._initialized = True
 
     async def shutdown(self) -> None:
@@ -70,13 +68,9 @@ class L4ProceduralLifecycleMixin:
         if worker is not None and not worker.done():
             worker.cancel()
         if worker is not None:
-            import asyncio
-
             await asyncio.gather(worker, return_exceptions=True)
         self._embedding_worker = None
         if self._embedding_queue is not None:
-            import asyncio
-
             self._embedding_queue = asyncio.Queue(maxsize=self._embedding_queue.maxsize)
         self._embedding_active_count = 0
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from collections import Counter
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -27,7 +29,8 @@ _RECALL_MAX_L1_ROWS = 1024
 
 @asynccontextmanager
 async def _readonly(path: Path) -> AsyncIterator[aiosqlite.Connection]:
-    async with aiosqlite.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as db:
+    absolute = await asyncio.to_thread(path.resolve)
+    async with aiosqlite.connect(f"{absolute.as_uri()}?mode=ro", uri=True) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("PRAGMA query_only = ON")
         yield db

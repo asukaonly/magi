@@ -231,7 +231,7 @@ async def _shutdown_worker(
     await shutdown_agent_runtime()
 
     try:
-        health_file.unlink(missing_ok=True)
+        await asyncio.to_thread(health_file.unlink, missing_ok=True)
     except Exception:
         pass
 

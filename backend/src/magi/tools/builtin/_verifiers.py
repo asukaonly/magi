@@ -130,6 +130,10 @@ async def _run_subprocess(
 
 
 async def _verify_python(path: Path, timeout_s: int) -> VerifyOutcome:
+    return await asyncio.to_thread(_check_python, path, timeout_s)
+
+
+def _check_python(path: Path, timeout_s: int) -> VerifyOutcome:
     """Compile without execution, subprocess assumptions, or bytecode writes."""
     _ = timeout_s
     start = time.monotonic()
@@ -203,6 +207,10 @@ async def _verify_javascript(path: Path, timeout_s: int) -> VerifyOutcome:
 
 
 async def _verify_json(path: Path, timeout_s: int) -> VerifyOutcome:
+    return await asyncio.to_thread(_check_json, path, timeout_s)
+
+
+def _check_json(path: Path, timeout_s: int) -> VerifyOutcome:
     _ = timeout_s
     start = time.monotonic()
     try:
@@ -231,6 +239,10 @@ async def _verify_json(path: Path, timeout_s: int) -> VerifyOutcome:
 
 
 async def _verify_toml(path: Path, timeout_s: int) -> VerifyOutcome:
+    return await asyncio.to_thread(_check_toml, path, timeout_s)
+
+
+def _check_toml(path: Path, timeout_s: int) -> VerifyOutcome:
     _ = timeout_s
     start = time.monotonic()
     try:
@@ -264,6 +276,10 @@ async def _verify_toml(path: Path, timeout_s: int) -> VerifyOutcome:
 
 
 async def _verify_document(path: Path, timeout_s: int) -> VerifyOutcome:
+    return await asyncio.to_thread(_check_document, path, timeout_s)
+
+
+def _check_document(path: Path, timeout_s: int) -> VerifyOutcome:
     _ = timeout_s
     start = time.monotonic()
     suffix = path.suffix.lower()
@@ -323,7 +339,7 @@ def get_verifier_for(path: Path) -> VerifierFn | None:
 
 
 async def verify_file(path: Path, *, timeout_s: int) -> VerifyOutcome:
-    if not path.exists():
+    if not await asyncio.to_thread(path.exists):
         return VerifyOutcome(
             path=str(path),
             verifier="(none)",

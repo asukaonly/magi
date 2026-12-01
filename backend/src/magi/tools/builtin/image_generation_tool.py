@@ -401,7 +401,7 @@ class ImageGenerationTool(Tool):
             if not attachment or attachment.get("kind") != "image":
                 raise ImageGenInvalidParameterError("Image attachment not found in this chat.", field="reference_attachment_ids")
             path = Path(attachment["storage_path"])
-            if path.stat().st_size > min(remaining, MAX_IMAGE_ATTACHMENT_BYTES):
+            if (await asyncio.to_thread(path.stat)).st_size > min(remaining, MAX_IMAGE_ATTACHMENT_BYTES):
                 raise ImageGenInvalidParameterError("Reference images exceed the upload limit.", field="reference_attachment_ids")
             image = await asyncio.to_thread(path.read_bytes)
             references.append(image)
@@ -443,7 +443,7 @@ class ImageGenerationTool(Tool):
         chat_port = context.capabilities.chat if context.capabilities else None
         saved_paths, artifacts, chat_attachments = await self._persist_images(
             images=result.images,
-            workspace=Path(context.workspace).resolve(),
+            workspace=await asyncio.to_thread(Path(context.workspace).resolve),
             model=execution.selection.model,
             session_id=str(context.env_vars.get("session_id") or "").strip(),
             turn_id=str(context.env_vars.get("turn_id") or "").strip(),

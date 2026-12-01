@@ -120,3 +120,33 @@ async def test_document_read_failure_cannot_pass(tmp_path, monkeypatch):
     result = await verify_file(target, timeout_s=10)
     assert result.status == "fail"
     assert "denied" in result.stderr
+
+
+@pytest.mark.asyncio
+async def test_verifier_slow_read_allows_event_loop_progress(tmp_path, monkeypatch):
+    import asyncio
+    from threading import Event
+
+    target = tmp_path / "fixture.py"
+    target.write_text("value = 1")
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = Event()
+    timed_out = Event()
+    original = Path.read_bytes
+
+    def slow_read(path):
+        if path == target:
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(3):
+                timed_out.set()
+        return original(path)
+
+    monkeypatch.setattr(Path, "read_bytes", slow_read)
+    check = asyncio.create_task(verify_file(target, timeout_s=10))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert not timed_out.is_set()
+    finally:
+        release.set()
+    assert (await check).status == "pass"

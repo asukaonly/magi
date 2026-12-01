@@ -219,6 +219,24 @@ async def collect_vector_rebuild_source_counts() -> dict[str, int]:
     }
 
 
+@dataclass
+class _LayerProgress:
+    manager: EmbeddingRebuildManager
+    job_id: str
+    layer: str
+    completed_before: int
+    processed: int = 0
+
+    async def report(self, reported: int) -> None:
+        self.processed = max(self.processed, int(reported))
+        if await self.manager._cancel_requested(self.job_id):
+            raise EmbeddingRebuildCancelledError("Embedding rebuild was cancelled")
+        await self.manager._update_progress(
+            job_id=self.job_id, layer=self.layer, completed_items=self.completed_before,
+            layer_processed_items=self.processed,
+        )
+
+
 class EmbeddingRebuildManager:
     """Runs and persists memory embedding rebuild jobs."""
 
@@ -460,45 +478,29 @@ class EmbeddingRebuildManager:
                     )
                     return
                 await self._start_layer(job_id, layer)
-                latest_layer_processed = 0
+                progress = _LayerProgress(self, job_id, layer, processed_total)
                 try:
-                    completed_before_layer = processed_total
                     layer_identity_before = _active_layer_profile_key(
                         unified_memory,
                         layer,
                     )
 
-                    async def report_layer_progress(reported_items: int) -> None:
-                        nonlocal latest_layer_processed
-                        latest_layer_processed = max(
-                            latest_layer_processed,
-                            int(reported_items),
-                        )
-                        if await self._cancel_requested(job_id):
-                            raise EmbeddingRebuildCancelledError("Embedding rebuild was cancelled")
-                        await self._update_progress(
-                            job_id=job_id,
-                            layer=layer,
-                            completed_items=completed_before_layer,
-                            layer_processed_items=latest_layer_processed,
-                        )
-
                     processed = await _run_rebuild_layer(
                         unified_memory,
                         layer,
-                        progress_callback=report_layer_progress,
+                        progress_callback=progress.report,
                     )
                     if _active_layer_profile_key(unified_memory, layer) != layer_identity_before:
                         raise RuntimeError(
                             "Embedding identity changed while the layer was rebuilding"
                         )
-                    await report_layer_progress(processed)
+                    await progress.report(processed)
                 except EmbeddingRebuildCancelledError as exc:
                     await self._finish_layer(
                         job_id,
                         layer,
                         "cancelled",
-                        latest_layer_processed,
+                        progress.processed,
                         0,
                         0,
                         str(exc),
@@ -506,7 +508,7 @@ class EmbeddingRebuildManager:
                     await self._finish_job(
                         job_id=job_id,
                         status="cancelled",
-                        processed_items=processed_total + latest_layer_processed,
+                        processed_items=processed_total + progress.processed,
                         succeeded_items=succeeded_total,
                         failed_items=failed_total,
                     )
@@ -517,7 +519,7 @@ class EmbeddingRebuildManager:
                         job_id,
                         layer,
                         "failed",
-                        latest_layer_processed,
+                        progress.processed,
                         0,
                         1,
                         str(exc),
@@ -525,7 +527,7 @@ class EmbeddingRebuildManager:
                     await self._finish_job(
                         job_id=job_id,
                         status="failed",
-                        processed_items=processed_total + latest_layer_processed,
+                        processed_items=processed_total + progress.processed,
                         succeeded_items=succeeded_total,
                         failed_items=failed_total,
                         error=str(exc),
@@ -1140,7 +1142,7 @@ def _layer_vectors_enabled(config: Any, layer: str) -> bool:
 
 
 async def _safe_count(db_path: str, sql: str) -> int:
-    if not Path(db_path).exists():
+    if not await asyncio.to_thread(Path(db_path).exists):
         return 0
     try:
         async with sqlite_connection_async(db_path) as db:

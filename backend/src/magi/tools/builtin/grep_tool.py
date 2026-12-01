@@ -430,10 +430,10 @@ class GrepTool(Tool):
         self, parameters: Dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         """Execute grep search"""
-        request = self._build_grep_request(parameters, context)
+        request = await asyncio.to_thread(self._build_grep_request, parameters, context)
 
         try:
-            if not os.path.exists(request.search_path):
+            if not await asyncio.to_thread(os.path.exists, request.search_path):
                 return ToolResult(
                     success=False,
                     error=f"Path not found: {request.search_path}",
@@ -444,7 +444,7 @@ class GrepTool(Tool):
             if isinstance(regex, ToolResult):
                 return regex
 
-            excluded_file_result = self._build_excluded_file_result(request)
+            excluded_file_result = await asyncio.to_thread(self._build_excluded_file_result, request)
             if excluded_file_result is not None:
                 return excluded_file_result
 
@@ -452,7 +452,8 @@ class GrepTool(Tool):
             if ripgrep_result is not None:
                 return ToolResult(success=True, data=ripgrep_result)
 
-            result_data = self._search_with_python(
+            result_data = await asyncio.to_thread(
+                self._search_with_python,
                 pattern=request.pattern,
                 search_path=request.search_path,
                 file_pattern=request.file_pattern,
@@ -536,11 +537,11 @@ class GrepTool(Tool):
         self,
         request: _GrepRequest,
     ) -> dict[str, Any] | None:
-        executable = _resolve_ripgrep_executable()
+        executable = await asyncio.to_thread(_resolve_ripgrep_executable)
         if executable is None:
             return None
 
-        plan = self._build_ripgrep_plan(executable, request)
+        plan = await asyncio.to_thread(self._build_ripgrep_plan, executable, request)
 
         try:
             process = await asyncio.create_subprocess_exec(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -320,7 +322,7 @@ class DelegateToExternalCoderTool(Tool):
                 prompt=delegate_input.prompt,
                 files_hint=files_hint,
                 workspace_root=str(
-                    Path(delegate_input.workspace).expanduser().absolute()
+                    await asyncio.to_thread(lambda: Path(delegate_input.workspace).expanduser().absolute())
                 ),
                 constraints=constraints,
                 timeout_s=timeout_s,

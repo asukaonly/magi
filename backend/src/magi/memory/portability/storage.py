@@ -19,6 +19,7 @@ from urllib.parse import quote
 import uuid
 
 import sqlite_vec
+from magi_plugin_sdk.async_cleanup import finish_cleanup
 
 from ...utils.runtime import RuntimePaths
 from ..manual_entries.asset_types import MAX_UPLOAD_BYTES
@@ -96,17 +97,19 @@ async def create_memory_snapshot(
     """Create one private cross-database snapshot of the restorable memory scope."""
 
     root: Path | None = None
+
+    def prepare_root() -> None:
+        nonlocal root
+        root = Path(tempfile.mkdtemp(prefix="snapshot-", dir=runtime_paths.memory_portability_dir))
+
     try:
-        runtime_paths.memory_portability_dir.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(runtime_paths.memory_portability_dir.mkdir, parents=True, exist_ok=True)
+        archive_dir = await asyncio.to_thread(Path(archive_dir).expanduser)
         async with _maintenance_guard(unified_memory):
             if include_l0 and getattr(unified_memory, "l0", None) is not None:
                 await unified_memory.l0.checkpoint_all()
-            root = Path(
-                tempfile.mkdtemp(
-                    prefix="snapshot-",
-                    dir=runtime_paths.memory_portability_dir,
-                )
-            )
+            await finish_cleanup(asyncio.to_thread(prepare_root))
+            assert root is not None
             event_snapshot_path = None
             if event_state_transfer is not None:
                 from .event_snapshot import materialize_event_snapshot
@@ -118,22 +121,22 @@ async def create_memory_snapshot(
             await asyncio.to_thread(
                 _require_snapshot_free_space,
                 runtime_paths,
-                Path(archive_dir).expanduser(),
+                archive_dir,
                 event_snapshot_path,
                 include_vault,
             )
-            return await asyncio.to_thread(
+            return await finish_cleanup(asyncio.to_thread(
                 _create_memory_snapshot_sync,
                 runtime_paths,
-                Path(archive_dir).expanduser(),
+                archive_dir,
                 root,
                 include_l0,
                 event_snapshot_path,
                 include_vault,
-            )
+            ))
     except BaseException as exc:
         if root is not None:
-            shutil.rmtree(root, ignore_errors=True)
+            await finish_cleanup(asyncio.to_thread(shutil.rmtree, root, ignore_errors=True))
         if is_no_space_error(exc):
             raise MemoryPortabilityError(
                 "insufficient_space",

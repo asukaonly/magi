@@ -887,6 +887,8 @@ It enforces these current invariants:
 - empty or malformed validation results are inconclusive. A successful file
   check identifies its path, verifier, and SHA-256 content version; a file
   changed during verification cannot produce passing evidence;
+- file inspection, verifier parsing and before/after digests run off the
+  request event loop, so other tool calls can proceed during a slow read;
 - verification follows the artifact type: code retains compile/parse/type checks,
   YAML and CSV use safe format parsers, and Markdown/plain documents use complete
   byte readback matched to the written content version. Document readback proves

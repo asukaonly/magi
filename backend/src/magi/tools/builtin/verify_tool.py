@@ -1,6 +1,8 @@
 """verify - run file-type-aware sanity checks and record results."""
 from __future__ import annotations
 
+import asyncio
+
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict
@@ -134,17 +136,17 @@ class VerifyTool(Tool):
 
         sid = str((context.env_vars or {}).get("session_id") or "").strip()
         sc = self._resolve_cache(context, sid)
-        paths_result = self._resolve_verify_paths(mode=mode, parameters=parameters, sc=sc)
+        paths_result = await asyncio.to_thread(self._resolve_verify_paths, mode=mode, parameters=parameters, sc=sc)
         if isinstance(paths_result, ToolResult):
             return paths_result
-        workspace_root = Path(context.workspace).resolve()
+        workspace_root = await asyncio.to_thread(Path(context.workspace).resolve)
         outcomes = await self._verify_paths(
             paths=paths_result,
             workspace_root=workspace_root,
             timeout_s=timeout_s,
             expected_state=expected_state,
         )
-        self._append_verify_log(sc=sc, outcomes=outcomes)
+        await asyncio.to_thread(self._append_verify_log, sc=sc, outcomes=outcomes)
         return ToolResult(
             success=True,
             data={
@@ -182,47 +184,23 @@ class VerifyTool(Tool):
         expected_state: str = "present",
     ) -> list[VerifyOutcome]:
         outcomes: list[VerifyOutcome] = []
-        resolved = [(raw, self._resolve_absolute(raw, workspace_root)) for raw in paths]
         if expected_state == "absent":
-            for raw in paths:
-                # Resolve the parent only so a dangling symlink still counts as present.
-                candidate = Path(raw)
-                candidate = candidate if candidate.is_absolute() else workspace_root / candidate
-                absolute = candidate.parent.resolve() / candidate.name
-                if not absolute.is_relative_to(workspace_root):
-                    outcomes.append(self._outside_workspace_outcome(raw))
-                    continue
-                status, reason = "fail", "Path still exists"
-                try:
-                    absolute.lstat()
-                except FileNotFoundError:
-                    status, reason = "pass", None
-                except OSError as exc:
-                    status, reason = "skipped", f"Cannot determine path state: {exc}"
-                outcomes.append(VerifyOutcome(
-                    path=str(absolute), verifier="filesystem.absence", status=status,
-                    exit_code=0 if status == "pass" else 1, stdout="", stderr="",
-                    reason=reason, duration_ms=0, check_kind="absence", expected_state="absent",
-                ))
-            return outcomes
-        project_paths = list(dict.fromkeys(
-            absolute for _, absolute in resolved
-            if absolute is not None and absolute.is_file() and absolute.suffix.lower() in {".ts", ".tsx", ".jsx"}
-        ))
-        project_digests = {path: file_content_digest(path) for path in project_paths}
+            return await asyncio.to_thread(self._verify_absent_paths, paths, workspace_root)
+        resolved, project_digests = await asyncio.to_thread(self._prepare_present_paths, paths, workspace_root)
+        project_paths = list(project_digests)
         project_results = await verify_typescript_projects(
             project_paths, workspace_root=workspace_root, timeout_s=timeout_s,
         ) if project_paths else []
-        projects = dict(zip(project_paths, project_results))
+        projects = dict(zip(project_paths, project_results, strict=True))
         for raw, absolute in resolved:
             if absolute is None:
                 outcomes.append(self._outside_workspace_outcome(raw))
                 continue
-            before_digest = project_digests.get(absolute) if absolute in projects else file_content_digest(absolute)
+            before_digest = project_digests.get(absolute) if absolute in projects else await asyncio.to_thread(file_content_digest, absolute)
             outcome = projects.get(absolute)
             if outcome is None:
                 outcome = await verify_file(absolute, timeout_s=timeout_s)
-            after_digest = file_content_digest(absolute)
+            after_digest = await asyncio.to_thread(file_content_digest, absolute)
             if before_digest is None or before_digest != after_digest:
                 if outcome.status == "pass":
                     outcome = replace(
@@ -234,6 +212,41 @@ class VerifyTool(Tool):
                 outcome = replace(outcome, content_sha256=after_digest)
             outcomes.append(outcome)
         return outcomes
+
+    def _verify_absent_paths(self, paths: list[str], workspace_root: Path) -> list[VerifyOutcome]:
+        outcomes: list[VerifyOutcome] = []
+        for raw in paths:
+            # Resolve the parent only so a dangling symlink still counts as present.
+            candidate = Path(raw)
+            candidate = candidate if candidate.is_absolute() else workspace_root / candidate
+            absolute = candidate.parent.resolve() / candidate.name
+            if not absolute.is_relative_to(workspace_root):
+                outcomes.append(self._outside_workspace_outcome(raw))
+                continue
+            status, reason = "fail", "Path still exists"
+            try:
+                absolute.lstat()
+            except FileNotFoundError:
+                status, reason = "pass", None
+            except OSError as exc:
+                status, reason = "skipped", f"Cannot determine path state: {exc}"
+            outcomes.append(VerifyOutcome(
+                path=str(absolute), verifier="filesystem.absence", status=status,
+                exit_code=0 if status == "pass" else 1, stdout="", stderr="",
+                reason=reason, duration_ms=0, check_kind="absence", expected_state="absent",
+            ))
+        return outcomes
+
+    def _prepare_present_paths(
+        self, paths: list[str], workspace_root: Path,
+    ) -> tuple[list[tuple[str, Path | None]], dict[Path, str | None]]:
+        resolved = [(raw, self._resolve_absolute(raw, workspace_root)) for raw in paths]
+        project_paths = list(dict.fromkeys(
+            absolute for _, absolute in resolved
+            if absolute is not None and absolute.is_file() and absolute.suffix.lower() in {".ts", ".tsx", ".jsx"}
+        ))
+        project_digests = {path: file_content_digest(path) for path in project_paths}
+        return resolved, project_digests
 
     @staticmethod
     def _outside_workspace_outcome(raw: str) -> VerifyOutcome:

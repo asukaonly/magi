@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from pathlib import Path
 
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
@@ -9,8 +11,8 @@ from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 
 async def clear_historical_behavior_data(db_path: str) -> int:
     """Erase historical behavior rows during an explicit learned-state clear."""
-    path = Path(db_path).expanduser()
-    if not path.exists():
+    path = await asyncio.to_thread(Path(db_path).expanduser)
+    if not await asyncio.to_thread(path.exists):
         return 0
 
     deleted = 0

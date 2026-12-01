@@ -1,5 +1,7 @@
 """Composition and lifecycle for local SQLite vector indexes."""
 
+import asyncio
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,7 +52,7 @@ class SqliteVectorIndexFactory:
         cleared_paths: set[str] = set()
         for layer, schema in _SCHEMAS.items():
             path = self._paths[layer]
-            if not Path(path).is_file():
+            if not await asyncio.to_thread(Path(path).is_file):
                 continue
             async with sqlite_connection_async(path, profile="readonly") as db:
                 async with db.execute(

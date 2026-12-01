@@ -6,6 +6,8 @@ conversational momentum scoped to ``(persona_id, session_id)``.
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import logging
 import time
@@ -62,7 +64,7 @@ class SessionStateOutcome:
 
 
 async def forget_session_state_sources(db_path: Path, references: tuple[str, ...]) -> None:
-    if not db_path.is_file() or not references:
+    if not references or not await asyncio.to_thread(db_path.is_file):
         return
     refs = json.dumps(references)
     async with sqlite_connection_async(db_path) as db:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import time
 from pathlib import Path
@@ -150,10 +152,10 @@ async def _forget_operation_archives(
         return removed
     root = Path(archive_dir)
     normalized_operation_id = str(operation_id or "").strip()
-    if not root.is_dir() or not normalized_operation_id:
+    if not normalized_operation_id:
         return removed
 
-    archive_paths = sorted(root.glob("*.db"))
+    archive_paths = await asyncio.to_thread(lambda: sorted(root.glob("*.db")))
     if not archive_paths:
         return removed
 

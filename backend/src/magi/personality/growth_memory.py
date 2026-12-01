@@ -1,4 +1,6 @@
 """Growth memory engine: milestones, relationships, and personality evolution events."""
+
+import asyncio
 from magi_plugin_sdk.runtime_paths import get_magi_home
 import hashlib
 import json
@@ -24,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 async def forget_persona_growth_sources(path: Path, references: tuple[str, ...]) -> None:
     """Withdraw all growth effects governed by the same durable forget operation."""
-    if not path.is_file() or not references:
+    if not references or not await asyncio.to_thread(path.is_file):
         return
     forgotten = set(references)
     async with sqlite_connection_async(path) as db:

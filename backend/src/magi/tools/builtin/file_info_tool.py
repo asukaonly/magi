@@ -5,6 +5,8 @@ parsing the textual output of ``stat`` / ``dir`` / ``ls -l``.
 """
 from __future__ import annotations
 
+import asyncio
+
 import mimetypes
 import os
 import stat as stat_mod
@@ -83,6 +85,9 @@ class FileInfoTool(Tool):
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> ToolResult:
+        return await asyncio.to_thread(self._inspect, parameters, context)
+
+    def _inspect(self, parameters: Dict[str, Any], context: ToolExecutionContext) -> ToolResult:
         target_path = resolve_path_from_workspace(
             parameters.get("path"),
             workspace=context.workspace,

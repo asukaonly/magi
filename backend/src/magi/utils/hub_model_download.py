@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import httpx
+from magi_plugin_sdk.async_cleanup import finish_cleanup
 from pydantic import BaseModel, Field
 
 from .model_download import DownloadFile, DownloadTracker, download_files, remove_directory, safe_path
@@ -59,16 +60,13 @@ async def download_hub_model(
         if not any(item.path.endswith(".onnx") for item in files) or not any(item.path == "tokenizer.json" for item in files):
             raise ValueError("model_files_missing")
         await download_files(files, staging, tracker, proxy_url)
-        # Publish only verified files; keep other installed variants intact.
-        for item in files:
-            safe_path(directory, item.path)
-        directory.mkdir(parents=True, exist_ok=True)
-        for item in sorted(files, key=lambda file: file.path.endswith(".onnx")):
-            target = safe_path(directory, item.path)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            (staging / item.path).replace(target)
-        published = True
-        await remove_directory(staging)
+        async def publish() -> None:
+            nonlocal published
+            await asyncio.to_thread(_publish_files, files, staging, directory)
+            published = True
+            await remove_directory(staging)
+
+        await finish_cleanup(publish())
         tracker.phase = "completed"
     except asyncio.CancelledError:
         if published:
@@ -79,3 +77,14 @@ async def download_hub_model(
     except Exception:
         tracker.phase = "failed"
         raise
+
+
+def _publish_files(files: list[DownloadFile], staging: Path, directory: Path) -> None:
+    # Publish only verified files; keep other installed variants intact.
+    for item in files:
+        safe_path(directory, item.path)
+    directory.mkdir(parents=True, exist_ok=True)
+    for item in sorted(files, key=lambda file: file.path.endswith(".onnx")):
+        target = safe_path(directory, item.path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (staging / item.path).replace(target)

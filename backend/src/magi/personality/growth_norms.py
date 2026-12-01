@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import hashlib
 import json
 import logging
@@ -63,7 +65,7 @@ async def forget_relationship_norms_for_sources(
 ) -> int:
     """Withdraw matching confirmations and project each remaining norm from its evidence."""
     forgotten = set(normalize_source_event_ids(references))
-    if not forgotten or not Path(db_path).is_file():
+    if not forgotten or not await asyncio.to_thread(Path(db_path).is_file):
         return 0
     async with sqlite_connection_async(db_path) as db:
         await db.execute("BEGIN IMMEDIATE")
