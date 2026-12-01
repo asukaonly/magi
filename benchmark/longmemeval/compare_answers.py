@@ -50,6 +50,11 @@ def _evidence_hits(ref: dict[str, Any], result: dict[str, Any]) -> dict[str, boo
 
 def _query_usage(db_path: Path, result: dict[str, Any]) -> list[dict[str, Any]]:
     # Each arm must use an isolated service with no other queries during this interval.
+    if db_path.is_dir():
+        question_id = result["question_id"]
+        if not question_id or Path(question_id).name != question_id or question_id == "..":
+            raise ValueError("Question ID must name one service directory")
+        db_path = db_path / question_id / "data" / "runtime" / "llm_usage.db"
     with sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True) as db:
         db.row_factory = sqlite3.Row
         records = db.execute(

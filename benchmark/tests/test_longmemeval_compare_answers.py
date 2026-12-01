@@ -72,10 +72,13 @@ def test_incomparable_or_unmeasured_answers_cannot_enter_review(runs, changes):
         prepare(dataset, baseline, candidate, out)
 
 
-def test_only_query_calls_count_and_missing_usage_is_visible(runs, tmp_path):
+@pytest.mark.parametrize("per_question", [False, True])
+def test_only_query_calls_count_and_missing_usage_is_visible(runs, tmp_path, per_question):
     dataset, baseline, candidate, out = runs
-    usage = tmp_path / "usage.db"
-    with sqlite3.connect(usage) as db:
+    usage = tmp_path / "baselines" if per_question else tmp_path / "usage.db"
+    db_path = usage / "opaque-id/data/runtime/llm_usage.db" if per_question else usage
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_path) as db:
         db.execute("""CREATE TABLE llm_usage (
             agent_id TEXT, request_kind TEXT, provider TEXT, model TEXT, usage_available INTEGER,
             success INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER, created_at REAL)""")

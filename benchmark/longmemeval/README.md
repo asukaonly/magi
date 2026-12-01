@@ -188,7 +188,9 @@ The report gives correct-answer counts and original-turn evidence hits
 separately. Median and nearest-rank P95 cover the full retrieval and answer
 request, including retries. To include recorded query costs in tokens, pass
 `--baseline-usage` and `--candidate-usage` with their respective Magi usage
-database paths at preparation. Use the same clock for the benchmark client and
+database paths at preparation. For one database per question, supply the two
+arm directories instead. Each contains `<question_id>/data/runtime/llm_usage.db`.
+Use the same clock for the benchmark client and
 both services, run one question at a time on each isolated instance, and wait
 for usage writes to finish first. Token totals count measured retrieval and
 answer calls within those request windows. The report shows the number of
