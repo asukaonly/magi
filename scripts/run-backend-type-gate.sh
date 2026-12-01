@@ -164,3 +164,192 @@ done
   --exclude '(^|[/\\])__init__\.py$' \
   "${TYPE_GATE_DIRS[@]}" \
   "${TYPE_GATE_FILES[@]}"
+
+# Check the product and runtime boundaries against their imported contracts.
+BOUNDARY_TARGETS=(
+  # agent
+  magi/agent/asset_refs.py magi/agent/background/contracts.py magi/agent/background/executor.py
+  magi/agent/background/manager.py magi/agent/background/memory_isolation.py
+  magi/agent/background/notifications.py magi/agent/background/provider.py
+  magi/agent/background/query.py magi/agent/background/retention.py
+  magi/agent/background/store.py magi/agent/background/store_mapping.py
+  magi/agent/background/store_schema.py magi/agent/batch/contracts.py magi/agent/cancel.py
+  magi/agent/execution/capability_resolver.py magi/agent/execution/checkpoint.py
+  magi/agent/execution/completion_gate.py magi/agent/execution/completion_policy.py
+  magi/agent/execution/context_fingerprint.py magi/agent/execution/contracts.py
+  magi/agent/execution/evidence.py magi/agent/execution/journal.py
+  magi/agent/execution/local_tool_rendering.py magi/agent/execution/model_capabilities.py
+  magi/agent/execution/model_context_port.py magi/agent/execution/reasoning.py
+  magi/agent/execution/task_budget.py magi/agent/execution/tool_effects.py
+  magi/agent/execution/tool_metadata.py magi/agent/execution/tool_output_text.py
+  magi/agent/execution/web_tool_rendering.py magi/agent/message_utils.py
+  magi/agent/response_rhythm.py magi/agent/runtime magi/agent/scheduled_agent_task.py
+  magi/agent/task_agents/common/contracts.py magi/agent/task_agents/common/service_protocols.py
+  magi/agent/task_agents/handlers/contracts.py magi/agent/task_agents/handlers/run_contracts.py
+  magi/agent/task_agents/timeline magi/agent/trace magi/agent/turn_input.py
+  # api
+  magi/api/avatar_paths.py magi/api/routers/asr.py magi/api/routers/attention_watches.py
+  magi/api/routers/availability_routes.py magi/api/routers/availability_schemas.py
+  magi/api/routers/background_tasks.py magi/api/routers/channel_endpoints.py
+  magi/api/routers/channels_bindings.py magi/api/routers/chat_preview_schemas.py
+  magi/api/routers/code_agent.py magi/api/routers/config_schemas.py magi/api/routers/files.py
+  magi/api/routers/hooks.py magi/api/routers/llm.py magi/api/routers/memory/asset_uploads.py
+  magi/api/routers/memory/clear.py magi/api/routers/memory/dashboard_routes.py
+  magi/api/routers/memory/dependencies.py magi/api/routers/memory/embedding_routes.py
+  magi/api/routers/memory/forget_workflow.py magi/api/routers/memory/helpers.py
+  magi/api/routers/memory/history_import_routes.py magi/api/routers/memory/l0
+  magi/api/routers/memory/l1 magi/api/routers/memory/l2/consolidation_routes.py
+  magi/api/routers/memory/l2/context_routes.py magi/api/routers/memory/l2/correction_routes.py
+  magi/api/routers/memory/l2/episodes_routes.py magi/api/routers/memory/l2/experiences_routes.py
+  magi/api/routers/memory/l2/forget_routes.py magi/api/routers/memory/l2/knowledge_routes.py
+  magi/api/routers/memory/l2/operations_routes.py magi/api/routers/memory/l2/review_routes.py
+  magi/api/routers/memory/l2/status.py magi/api/routers/memory/l2/status_routes.py
+  magi/api/routers/memory/l4 magi/api/routers/memory/library_routes.py
+  magi/api/routers/memory/manual_entries_routes.py magi/api/routers/memory/operation_boundary.py
+  magi/api/routers/memory/post_turn_status.py magi/api/routers/memory/quality_routes.py
+  magi/api/routers/memory/router.py magi/api/routers/memory/schemas.py
+  magi/api/routers/memory/search_routes.py magi/api/routers/memory/statistics.py
+  magi/api/routers/memory/stories_routes.py magi/api/routers/memory/story_feed_projection.py
+  magi/api/routers/messages.py magi/api/routers/messages_common.py
+  magi/api/routers/messages_content.py magi/api/routers/messages_models.py
+  magi/api/routers/messages_mutations.py magi/api/routers/messages_run_control.py
+  magi/api/routers/personality_bootstrap_routes.py magi/api/routers/personality_config.py
+  magi/api/routers/personality_config_schemas.py magi/api/routers/personality_presets.py
+  magi/api/routers/personas.py magi/api/routers/plugins.py magi/api/routers/plugins_common.py
+  magi/api/routers/plugins_core_routes.py magi/api/routers/plugins_registry_routes.py
+  magi/api/routers/schedules.py magi/api/routers/skills.py
+  magi/api/routers/source_status_projection.py magi/api/routers/sources.py
+  magi/api/routers/system_suggestions_schemas.py magi/api/routers/tts.py magi/api/routes.py
+  magi/api/runtime_dependencies.py magi/api/services/center_files.py
+  magi/api/services/config_secrets.py magi/api/services/file_transfers.py
+  magi/api/services/llm_plugin_providers.py magi/api/services/memory_application.py
+  magi/api/services/personality_adjustment.py magi/api/services/personality_compare.py
+  magi/api/services/personality_generation magi/api/services/personality_generation_prompts.py
+  magi/api/services/personality_reference_tools.py magi/api/services/personality_registry.py
+  magi/api/services/revisions.py
+  # awareness
+  magi/awareness/contracts.py magi/awareness/event_emitter.py magi/awareness/kg_write_queue.py
+  magi/awareness/lifecycle.py magi/awareness/remote_collection.py magi/awareness/source_base.py
+  magi/awareness/source_output.py magi/awareness/source_sync.py
+  # bootstrap
+  magi/bootstrap/api_dependencies.py magi/bootstrap/backend.py magi/bootstrap/background_tasks.py
+  magi/bootstrap/builder.py magi/bootstrap/channel_storage_transfer.py
+  magi/bootstrap/chat_storage_transfer.py magi/bootstrap/context.py
+  magi/bootstrap/control_plane.py magi/bootstrap/event_storage_transfer.py
+  magi/bootstrap/exports.py magi/bootstrap/maintenance.py magi/bootstrap/maintenance_worker.py
+  magi/bootstrap/memory_storage_usage.py magi/bootstrap/persona_reflection.py
+  magi/bootstrap/personal_tasks.py magi/bootstrap/plugin_system.py
+  magi/bootstrap/portable_event_storage.py magi/bootstrap/process_roles.py
+  magi/bootstrap/runtime_startup_state.py magi/bootstrap/runtime_tools.py
+  magi/bootstrap/runtime_worker_builder.py magi/bootstrap/schedule_readiness.py
+  magi/bootstrap/storage_selection.py magi/bootstrap/storage_transfer.py
+  magi/bootstrap/tool_capabilities.py magi/bootstrap/user_projections.py
+  # channels
+  magi/channels/persistence
+  # chat
+  magi/chat/asset_validation.py magi/chat/assistant_memory_projection.py
+  magi/chat/attachment_ingestion.py magi/chat/attachment_payloads.py
+  magi/chat/attachment_storage.py magi/chat/channel_sessions.py magi/chat/client_environment.py
+  magi/chat/code_delegation_artifacts.py magi/chat/contracts.py magi/chat/conversation_log
+  magi/chat/errors.py magi/chat/first_context_projection.py magi/chat/memory_projection_clear.py
+  magi/chat/message_frontier.py magi/chat/message_notifications.py magi/chat/model_context.py
+  magi/chat/ownership_ports.py magi/chat/pdf_attachment_parser.py magi/chat/portrait/contracts.py
+  magi/chat/ports.py magi/chat/projector.py magi/chat/provider.py magi/chat/rhythm_completion.py
+  magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
+  magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py
+  magi/chat/task_agent/execution_state_store.py magi/chat/task_agent/fact_classifier.py
+  magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py
+  magi/chat/task_agent/prompt_service.py magi/chat/task_agent/recall_feedback_context.py
+  magi/chat/task_agent/remember_handler.py magi/chat/task_agent/run_input_queue.py
+  magi/chat/task_agent/run_store.py magi/chat/task_agent/run_store_conversion.py
+  magi/chat/task_agent/runtime_contracts.py magi/chat/task_agent/runtime_dependencies.py
+  magi/chat/task_agent/session_run_decisions.py magi/chat/task_agent/session_turn_queue.py
+  magi/chat/task_agent/streaming.py magi/chat/task_agent/turn_admission_service.py
+  magi/chat/terminal_outcomes.py magi/chat/text_attachment_parser.py
+  magi/chat/workspace_identity.py magi/chat/workspace_preferences.py
+  # chat_preview
+  magi/chat_preview
+  # commands
+  magi/commands
+  # config
+  magi/config/llm_registry_models.py magi/config/memory_models.py magi/config/models.py
+  magi/config/plugin_models.py magi/config/pricing_models.py magi/config/storage_models.py
+  # context
+  magi/context/contracts.py
+  # control
+  magi/control/common
+  # core
+  magi/core/chat_assets magi/core/client_models.py magi/core/workspace
+  # delivery
+  magi/delivery
+  # events
+  magi/events
+  # identity
+  magi/identity
+  # ipc
+  magi/ipc
+  # llm
+  magi/llm/background_budget.py magi/llm/cache_observability.py magi/llm/cancellable_client.py
+  magi/llm/draft.py magi/llm/error_classifier.py magi/llm/image_generation/providers
+  magi/llm/image_generation/types.py magi/llm/model_context.py magi/llm/output_limit.py
+  magi/llm/stream_errors.py
+  # location
+  magi/location/sources
+  # memory
+  magi/memory/answering magi/memory/context_scope magi/memory/eval_support/contracts.py
+  magi/memory/evidence/models.py magi/memory/forgetting/models.py
+  magi/memory/history_imports/models.py magi/memory/hybrid_retrieval/evidence
+  magi/memory/hybrid_retrieval/models.py magi/memory/hybrid_retrieval/protocols.py
+  magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
+  magi/memory/l1/embedding_contracts.py magi/memory/l1/maintenance_contracts.py
+  magi/memory/l1/overview_contracts.py magi/memory/l2/corrections/models.py
+  magi/memory/l2/corrections/ports.py magi/memory/l2/experiences/models.py
+  magi/memory/l2/experiences/seed_models.py magi/memory/l2/models.py
+  magi/memory/l2/pipeline/extraction_contracts.py magi/memory/l2/reviews magi/memory/l3/models.py
+  magi/memory/layers magi/memory/portability/models.py magi/memory/portrait
+  magi/memory/post_turn_contracts.py
+  # plugins
+  magi/plugins/base.py magi/plugins/connection_settings.py magi/plugins/contracts.py
+  magi/plugins/history_importers.py magi/plugins/i18n.py magi/plugins/icon_assets.py
+  magi/plugins/install_admission.py magi/plugins/library_upgrade_plan.py
+  magi/plugins/operation_progress.py magi/plugins/package_integrity.py
+  magi/plugins/process_confinement.py magi/plugins/provider.py
+  magi/plugins/provisional_dependencies.py magi/plugins/registry_provenance.py
+  magi/plugins/settings_service.py magi/plugins/storage_proxy.py magi/plugins/storage_registry.py
+  magi/plugins/storage_runtime.py magi/plugins/user_content_clear_checkpoint.py
+  # runtime_trace
+  magi/runtime_trace/chat_trace/models.py magi/runtime_trace/contracts.py
+  # scheduler
+  magi/scheduler/contracts.py
+  # timeline
+  magi/timeline/contracts.py magi/timeline/standout
+  # tools
+  magi/tools/capabilities.py magi/tools/code_agent/adapters magi/tools/code_agent/contracts.py
+  magi/tools/core_tools.py magi/tools/discovery_index.py magi/tools/platform_tools.py
+  magi/tools/providers magi/tools/registry_stats.py magi/tools/system_tools.py
+  magi/tools/tool_advisory_reranker.py magi/tools/tool_hint_metadata.py
+  magi/tools/tool_hint_profile.py magi/tools/tool_hint_ranking.py
+  magi/tools/tool_hint_rendering.py magi/tools/tool_hint_resolver.py magi/tools/utils
+  # user_profile
+  magi/user_profile
+)
+
+"$PYTHON_BIN" - "${STRICT_ASYNC_FILES[@]}" "${STRICT_STORAGE_FILES[@]}" \
+  "${TYPE_GATE_DIRS[@]}" "${TYPE_GATE_FILES[@]}" "${BOUNDARY_TARGETS[@]}" <<'PY'
+from pathlib import Path
+import sys
+
+targets = {Path(path).resolve() for path in sys.argv[1:]}
+sources = {path for path in Path("magi").resolve().rglob("*.py") if path.name != "__init__.py"}
+covered = {path for path in sources if path in targets or any(parent in targets for parent in path.parents)}
+ratio = len(covered) / len(sources)
+if len(covered) < 750 or ratio < 0.4:
+    sys.exit(f"Too few backend sources checked by mypy: {len(covered)}/{len(sources)} ({ratio:.1%})")
+print(f"Backend sources checked by mypy: {len(covered)}/{len(sources)} ({ratio:.1%})")
+PY
+
+"$PYTHON_BIN" -m mypy --config-file ../pyproject.toml \
+  --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/product_boundaries" \
+  --explicit-package-bases --follow-imports=silent \
+  --exclude '(^|[/\\])__init__\.py$' \
+  "${BOUNDARY_TARGETS[@]}"

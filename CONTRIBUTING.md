@@ -135,7 +135,11 @@ Paths are relative to `backend/`, for example `tests/timeline`.
 The command runs Ruff, the CI type gate, import
 layer checks, the standard smoke suite and your selected tests. During iteration,
 omitting `--check` runs just the tests. CI uses the [complete change set](scripts/ci_scope.py)
-to select broader suites.
+to select broader suites. The mypy gate checks public routes, chat and agent
+execution, tool providers, plugin contracts and the event bus against their
+imported types. Storage and asynchronous I/O boundaries also have a strict
+pass. CI checks that the selected modules cover at least 40% of backend
+sources and at least 750 non-initializer files.
 
 The [backend type gate](scripts/run-backend-type-gate.sh) also applies Ruff's
 `B` and `ASYNC` rules to selected asynchronous I/O paths. For changes to model
