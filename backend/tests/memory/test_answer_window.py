@@ -132,7 +132,8 @@ async def test_knowledge_only_answer_reserves_the_first_graph_fact_before_a_long
 
 
 @pytest.mark.parametrize("entrypoint", ["apply", "enriched"])
-def test_metadata_overflow_preserves_primary_text_source_and_local_privacy(entrypoint):
+@pytest.mark.parametrize("privacy_metadata", [{"exclude_from_llm": True}, {"url": "https://chase.com/account"}])
+def test_metadata_overflow_preserves_primary_text_source_and_local_privacy(entrypoint, privacy_metadata):
     from magi.memory.privacy_filter import is_excluded_from_llm
 
     profile = ModelContextProfile("local", "8k", 8192, 2048)
@@ -148,7 +149,7 @@ def test_metadata_overflow_preserves_primary_text_source_and_local_privacy(entry
             "source_object_id": "record",
             "source_object_version": "2",
             "source_domain": "travel",
-            "exclude_from_llm": True,
+            **privacy_metadata,
             "provider_debug": "very long telemetry " * 3500,
         },
     }
