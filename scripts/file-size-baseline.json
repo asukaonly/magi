@@ -74,7 +74,6 @@
   "frontend/src/api/modules/memory.ts": 1348,
   "frontend/src/components/config-forms/LLMForm.tsx": 842,
   "frontend/src/components/config-forms/LLMProviderConfigurationSection.tsx": 1261,
-  "frontend/src/components/history-imports/HistoryImportFlow.tsx": 1870,
   "frontend/src/components/layout/Sidebar.tsx": 1018,
   "frontend/src/components/memory/correction/MemoryCorrectionDialog.tsx": 987,
   "frontend/src/components/onboarding/LLMSetupStep.tsx": 1222,

@@ -113,9 +113,7 @@ the page polls for progress. Switching jobs or leaving the page ends that poll.
 The editor and its parent accept updates only for the selected job.
 If a progress request fails, the page keeps the last known job and offers a refresh.
 
-The [job progress hook](../../frontend/src/components/history-imports/useHistoryImportJobProgress.ts)
-owns restoration and progress requests. The [import flow](../../frontend/src/components/history-imports/HistoryImportFlow.tsx)
-owns the preview, selection and import actions. Run the mounted flow and parent
+The [import flow](../../frontend/src/components/history-imports/HistoryImportFlow.tsx) opens a session for the selected job. The [session hook](../../frontend/src/components/history-imports/useHistoryImportSession.ts) owns selection, confirmation and discard. It delegates uploaded files and provider discovery to the [source hook](../../frontend/src/components/history-imports/useHistoryImportSources.ts), and job restoration and polling to the [progress hook](../../frontend/src/components/history-imports/useHistoryImportJobProgress.ts). Run the mounted flow and parent
 component tests from the repository root.
 
 ```sh
