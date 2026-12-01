@@ -346,7 +346,7 @@ describe("HistoryImportsSection", () => {
         name: "memory.sourcesPage.historyImports.review",
       }),
     );
-    expect(getMock).toHaveBeenCalledWith("him-1");
+    expect(getMock).toHaveBeenCalledWith("him-1", expect.any(AbortSignal));
     expect(await screen.findByTestId("history-import-preview")).toBeInTheDocument();
 
     await user.click(

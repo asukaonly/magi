@@ -63,6 +63,7 @@ import {
   openExternalUrl,
 } from '@/runtime/desktop';
 import { usePluginInstallPanelStore } from "@/stores/pluginInstallPanel";
+import { useHistoryImportJobProgress } from "./useHistoryImportJobProgress";
 import { localizedPluginText } from "@/utils/plugin-display-groups";
 import {
   canRetryHistoryImport,
@@ -111,7 +112,36 @@ function errorReason(error: unknown): string {
 export const HistoryImportFlow = forwardRef<
   HistoryImportFlowHandle,
   HistoryImportFlowProps
->(function HistoryImportFlow(
+>(function HistoryImportFlow({ initialJobId = null, onJobUpdate, ...props }, ref) {
+  const [session, setSession] = useState({ input: initialJobId, restoreId: initialJobId, key: 0 });
+  const published = useRef<{ key: number; id: string | null } | null>(null);
+  if (session.input !== initialJobId) {
+    // The parent persists our preview/discard result by passing its ID back.
+    // Only an external selection should start a fresh editor and cancel old work.
+    const echo = published.current?.key === session.key && published.current.id === initialJobId;
+    setSession(echo
+      ? { ...session, input: initialJobId }
+      : { input: initialJobId, restoreId: initialJobId, key: session.key + 1 });
+  }
+
+  return (
+    <HistoryImportSession
+      {...props}
+      key={session.key}
+      ref={ref}
+      initialJobId={session.restoreId}
+      onJobUpdate={(job) => {
+        published.current = { key: session.key, id: job?.job_id ?? null };
+        onJobUpdate(job);
+      }}
+    />
+  );
+});
+
+const HistoryImportSession = forwardRef<
+  HistoryImportFlowHandle,
+  HistoryImportFlowProps
+>(function HistoryImportSession(
   {
     initialJobId = null,
     onJobUpdate,
@@ -122,8 +152,6 @@ export const HistoryImportFlow = forwardRef<
 ): JSX.Element {
   const { t, i18n } = useTranslation("onboarding");
   const [job, setJob] = useState<HistoryImportJob | null>(null);
-  const [loading, setLoading] = useState(Boolean(initialJobId));
-  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [importers, setImporters] = useState<HistoryImporterSpec[]>([]);
   const [installCandidates, setInstallCandidates] = useState<PluginRegistryEntry[]>([]);
   const [importersLoading, setImportersLoading] = useState(true);
@@ -146,8 +174,6 @@ export const HistoryImportFlow = forwardRef<
   const [sourcePreviewLoading, setSourcePreviewLoading] = useState(false);
   const [sourcePreviewError, setSourcePreviewError] = useState<string | null>(null);
   const [sourcePage, setSourcePage] = useState(0);
-  const [progressPollingFailed, setProgressPollingFailed] = useState(false);
-  const [progressRefreshBusy, setProgressRefreshBusy] = useState(false);
   const onJobUpdateRef = useRef(onJobUpdate);
   const mountedRef = useRef(true);
   const actionRef = useRef<typeof action>(null);
@@ -171,13 +197,6 @@ export const HistoryImportFlow = forwardRef<
       sourcePreviewRequestRef.current += 1;
       sourcePreviewAbortRef.current?.abort();
     };
-  }, []);
-
-  const setCurrentAction = useCallback((nextAction: typeof action): void => {
-    actionRef.current = nextAction;
-    if (mountedRef.current) {
-      setAction(nextAction);
-    }
   }, []);
 
   const setCurrentSelectionBusy = useCallback((busyKey: string | null): void => {
@@ -207,6 +226,22 @@ export const HistoryImportFlow = forwardRef<
     },
     [],
   );
+
+  const onRestoreError = useCallback((cause: unknown) => setError(errorReason(cause)), []);
+  const {
+    loading, restoreFailed, retryRestore, beginJobAction,
+    progressPollingFailed, progressRefreshBusy, refreshProgress,
+  } = useHistoryImportJobProgress({
+    initialJobId, job, paused: action !== null, onLoaded: applyJob, onRestoreError,
+  });
+
+  const setCurrentAction = useCallback((nextAction: typeof action): void => {
+    if (nextAction !== null) beginJobAction();
+    actionRef.current = nextAction;
+    if (mountedRef.current) {
+      setAction(nextAction);
+    }
+  }, [beginJobAction]);
 
   const loadPlatformOptions = useCallback(async (forceRegistry = false): Promise<void> => {
     if (!mountedRef.current) {
@@ -269,89 +304,6 @@ export const HistoryImportFlow = forwardRef<
     },
     [i18n.language, loadPlatformOptions, openPluginInstallPanel],
   );
-
-  useEffect(() => {
-    if (!initialJobId || job?.job_id === initialJobId) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    historyImportsApi
-      .get(initialJobId)
-      .then((loaded) => {
-        if (!cancelled) {
-          applyJob(loaded);
-        }
-      })
-      .catch((loadError) => {
-        if (!cancelled) {
-          setError(errorReason(loadError));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [applyJob, initialJobId, job?.job_id, restoreAttempt]);
-
-  useEffect(() => {
-    if (!job || !["ready", "running"].includes(job.status)) {
-      setProgressPollingFailed(false);
-      return;
-    }
-    let stopped = false;
-    let timer: number | null = null;
-    const poll = (): void => {
-      historyImportsApi
-        .get(job.job_id)
-        .then((nextJob) => {
-          if (stopped) {
-            return;
-          }
-          setProgressPollingFailed(false);
-          applyJob(nextJob);
-        })
-        .catch(() => {
-          if (!stopped) {
-            setProgressPollingFailed(true);
-          }
-        });
-    };
-    timer = window.setTimeout(poll, 1200);
-    return () => {
-      stopped = true;
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-    };
-  }, [applyJob, job]);
-
-  const refreshProgress = async (): Promise<void> => {
-    if (!job || progressRefreshBusy || actionRef.current !== null) {
-      return;
-    }
-    setProgressRefreshBusy(true);
-    try {
-      const nextJob = await historyImportsApi.get(job.job_id);
-      if (mountedRef.current) {
-        applyJob(nextJob);
-        setProgressPollingFailed(false);
-      }
-    } catch {
-      if (mountedRef.current) {
-        setProgressPollingFailed(true);
-      }
-    } finally {
-      if (mountedRef.current) {
-        setProgressRefreshBusy(false);
-      }
-    }
-  };
 
   const previewPaths = async (paths: string[], target: string): Promise<void> => {
     if (!mountedRef.current || paths.length === 0 || actionRef.current !== null) {
@@ -1188,14 +1140,14 @@ export const HistoryImportFlow = forwardRef<
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               {translatedError}
             </p>
-            {initialJobId ? (
+            {restoreFailed ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => {
                   setError(null);
-                  setRestoreAttempt((current) => current + 1);
+                  retryRestore();
                 }}
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1207,6 +1159,28 @@ export const HistoryImportFlow = forwardRef<
       </div>
     );
   }
+
+  const progressRecovery = progressPollingFailed ? (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/20 px-4 py-3">
+      <p role="status" className="text-xs leading-5 text-muted-foreground">
+        {t("firstContext.history.ready.progressUnavailable")}
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={refreshProgress}
+        disabled={progressRefreshBusy}
+      >
+        {progressRefreshBusy ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        ) : (
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        {t("firstContext.history.ready.refreshProgress")}
+      </Button>
+    </div>
+  ) : null;
 
   if (["ready", "running"].includes(job.status) && !job.quick_ready) {
     return (
@@ -1227,6 +1201,7 @@ export const HistoryImportFlow = forwardRef<
         <p className="max-w-lg text-xs leading-5 text-muted-foreground">
           {t("firstContext.history.preparing.body")}
         </p>
+        {progressRecovery}
       </div>
     );
   }
@@ -1388,27 +1363,7 @@ export const HistoryImportFlow = forwardRef<
             {t("firstContext.history.ready.retry")}
           </Button>
         ) : null}
-        {progressPollingFailed ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/20 px-4 py-3">
-            <p role="status" className="text-xs leading-5 text-muted-foreground">
-              {t("firstContext.history.ready.progressUnavailable")}
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => void refreshProgress()}
-              disabled={progressRefreshBusy}
-            >
-              {progressRefreshBusy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {t("firstContext.history.ready.refreshProgress")}
-            </Button>
-          </div>
-        ) : null}
+        {progressRecovery}
         {translatedError ? (
           <p role="alert" className="text-sm text-destructive">
             {translatedError}

@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { createRef, useState } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -76,7 +77,7 @@ vi.mock("@/api/modules/plugins", () => ({
   },
 }));
 
-import HistoryImportFlow from "@/components/history-imports/HistoryImportFlow";
+import HistoryImportFlow, { type HistoryImportFlowHandle } from "@/components/history-imports/HistoryImportFlow";
 import type { HistoryImportJob } from "@/api/modules/historyImports";
 import { usePluginInstallPanelStore } from "@/stores/pluginInstallPanel";
 
@@ -689,6 +690,132 @@ describe("FirstContextHistoryImport", () => {
       installMode: false,
       context: "history_import",
     });
+  });
+
+  it("restores the same job after leaving it and ignores superseded restorations", async () => {
+    const first = deferred<HistoryImportJob>();
+    const second = deferred<HistoryImportJob>();
+    const restored = documentPreview();
+    const onJobUpdate = vi.fn();
+    getMock.mockResolvedValue(restored)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    const view = render(<HistoryImportFlow initialJobId="him-1" onJobUpdate={onJobUpdate} />);
+    view.rerender(<HistoryImportFlow initialJobId="him-2" onJobUpdate={onJobUpdate} />);
+    view.rerender(<HistoryImportFlow initialJobId="him-1" onJobUpdate={onJobUpdate} />);
+    expect(await screen.findByTestId("history-import-preview")).toBeInTheDocument();
+    await act(async () => {
+      first.resolve(readyJob());
+      second.reject(new Error("stale restore"));
+      await Promise.allSettled([first.promise, second.promise]);
+    });
+    expect(getMock.mock.calls.map(([id]) => id)).toEqual(["him-1", "him-2", "him-1"]);
+    expect(onJobUpdate.mock.calls).toEqual([[restored]]);
+    expect(screen.getByTestId("history-import-preview")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("drops a pending progress retry when switching jobs and stops polling on unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      const retry = deferred<HistoryImportJob>();
+      const lastPoll = deferred<HistoryImportJob>();
+      const preparing = { ...readyJob(), quick_ready: false };
+      const next = { ...readyJob(), job_id: "him-2" };
+      getMock.mockResolvedValueOnce(preparing)
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockReturnValueOnce(retry.promise)
+        .mockResolvedValueOnce(next)
+        .mockReturnValueOnce(lastPoll.promise);
+      const onJobUpdate = vi.fn();
+      const view = render(<HistoryImportFlow initialJobId="him-1" onJobUpdate={onJobUpdate} />);
+      await act(async () => {});
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_200); });
+      const button = screen.getByRole("button", { name: "firstContext.history.ready.refreshProgress" });
+      fireEvent.click(button);
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+      expect(getMock).toHaveBeenCalledTimes(3);
+
+      view.rerender(<HistoryImportFlow initialJobId="him-2" onJobUpdate={onJobUpdate} />);
+      await act(async () => {
+        retry.resolve(readyJob());
+        await retry.promise;
+      });
+      expect(screen.getByTestId("history-import-ready")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+      expect(getMock).toHaveBeenCalledTimes(5);
+      view.unmount();
+      await act(async () => {
+        lastPoll.resolve(next);
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(onJobUpdate.mock.calls).toEqual([[preparing], [next]]);
+      expect(getMock).toHaveBeenCalledTimes(5);
+      const retrySignal = getMock.mock.calls[2][1] as AbortSignal;
+      const lastSignal = getMock.mock.calls[4][1] as AbortSignal;
+      expect(retrySignal.aborted).toBe(true);
+      expect(lastSignal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops following a discarded import even while its parent retains the old ID", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = deferred<HistoryImportJob>();
+      const job = readyJob();
+      const onJobUpdate = vi.fn();
+      const ref = createRef<HistoryImportFlowHandle>();
+      getMock.mockResolvedValueOnce(job).mockReturnValueOnce(pending.promise);
+      render(<HistoryImportFlow ref={ref} initialJobId={job.job_id} onJobUpdate={onJobUpdate} />);
+      await act(async () => {});
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_200); });
+      expect(getMock).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        const deletion = ref.current?.discard();
+        pending.resolve(job);
+        expect(await deletion).toBe(true);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(onJobUpdate.mock.calls).toEqual([[job], [null]]);
+      expect(getMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("button", { name: "firstContext.history.picker.files" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not offer to restore a discarded draft after another file selection fails", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValueOnce(documentPreview());
+    pickMarkdownFilesMock.mockRejectedValueOnce(new Error("picker unavailable"));
+    function PersistedDraft() {
+      const [id, setId] = useState<string | null>("him-1");
+      return <HistoryImportFlow initialJobId={id} onJobUpdate={(job) => setId(job?.job_id ?? null)} />;
+    }
+    render(<PersistedDraft />);
+    await user.click(await screen.findByRole("button", { name: "firstContext.history.preview.chooseAgain" }));
+    await user.click(await screen.findByRole("button", { name: "firstContext.history.picker.files" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("firstContext.history.errors.history_import_upload_failed");
+    expect(screen.queryByRole("button", { name: "firstContext.history.restoreRetry" })).not.toBeInTheDocument();
+    expect(getMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a newly published preview when the parent persists its ID", async () => {
+    const onJobUpdate = vi.fn();
+    const view = render(<HistoryImportFlow onJobUpdate={onJobUpdate} />);
+    fireEvent.click(screen.getByRole("button", { name: "firstContext.history.picker.files" }));
+    expect(await screen.findByTestId("history-import-preview")).toBeInTheDocument();
+    view.rerender(<HistoryImportFlow initialJobId="him-1" onJobUpdate={onJobUpdate} />);
+    expect(screen.getByTestId("history-import-preview")).toBeInTheDocument();
+    expect(getMock).not.toHaveBeenCalled();
+    expect(onJobUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the last progress visible and lets the user restart failed polling", async () => {

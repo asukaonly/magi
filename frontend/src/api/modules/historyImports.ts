@@ -55,9 +55,10 @@ export const historyImportsApi = {
     return parseHistoryImportJob(response);
   },
 
-  async get(jobId: string): Promise<HistoryImportJob> {
+  async get(jobId: string, signal?: AbortSignal): Promise<HistoryImportJob> {
     const response = await api.get<unknown>(
       `/memory/history-imports/${encodeURIComponent(jobId)}`,
+      { signal },
     );
     return parseHistoryImportJob(response, jobId);
   },
