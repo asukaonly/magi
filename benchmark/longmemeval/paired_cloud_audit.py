@@ -55,6 +55,8 @@ def audit_historical_summaries(work: Path, cutoff: float, namespace: str) -> dic
                         "same_namespace_event_ids": sorted(matched),
                         "same_namespace_links": len(matched),
                         "in_window_links": len(matched & window_events),
+                        "prior_window_event_ids": sorted(e for e in matched if original_events[e] < start),
+                        "future_event_ids": sorted(e for e in matched if original_events[e] > cutoff),
                         "unmatched_links": sorted(linked - matched),
                         "declared_only": sorted(declared - linked),
                         "linked_only": sorted(linked - declared),
@@ -65,6 +67,7 @@ def audit_historical_summaries(work: Path, cutoff: float, namespace: str) -> dic
             elif all(
                 r["in_window_links"]
                 and r["link_count"] == r["same_namespace_links"] == r["declared_source_count"]
+                and not r["future_event_ids"]
                 and not r["declared_only"]
                 and not r["linked_only"]
                 for r in records

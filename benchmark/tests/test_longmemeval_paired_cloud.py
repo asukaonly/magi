@@ -59,6 +59,8 @@ def test_summary_audit_checks_each_historical_window_and_its_own_links(tmp_path)
             [
                 ("own", 999.0, "public"),
                 ("other", 999.0, "another-case"),
+                ("prior", -4000.0, "public"),
+                ("future", 1002.0, "public"),
             ],
         )
     with sqlite3.connect(memory / "memory.db") as db:
@@ -68,11 +70,11 @@ def test_summary_audit_checks_each_historical_window_and_its_own_links(tmp_path)
         )
         db.execute("CREATE TABLE summary_event_links(summary_id,event_id)")
         db.executemany(
-            "INSERT INTO summaries VALUES(?, 'temporal', ?, ?, 1000.0, ?, 1, 'current')",
+            "INSERT INTO summaries VALUES(?, 'temporal', ?, ?, 1000.0, ?, ?, 'current')",
             [
-                ("unrelated", "state_change", 500.0, '["own"]'),
-                ("good-hour", "hour", 1000.0 - 3600, '["own"]'),
-                ("bad-day", "day", 1000.0 - 86400, '["other"]'),
+                ("unrelated", "state_change", 500.0, '["own"]', 1),
+                ("good-hour", "hour", 1000.0 - 3600, '["own","prior"]', 2),
+                ("bad-day", "day", 1000.0 - 86400, '["other","future"]', 2),
             ],
         )
         db.executemany(
@@ -81,11 +83,16 @@ def test_summary_audit_checks_each_historical_window_and_its_own_links(tmp_path)
                 ("unrelated", "own"),
                 ("good-hour", "own"),
                 ("bad-day", "other"),
+                ("good-hour", "prior"),
+                ("bad-day", "future"),
             ],
         )
     windows = audit_historical_summaries(tmp_path, 1000.0, "public")
     assert windows["hour"]["state"] == "linked"
-    assert windows["hour"]["summaries"][0]["same_namespace_event_ids"] == ["own"]
+    assert windows["hour"]["summaries"][0]["same_namespace_event_ids"] == ["own", "prior"]
+    assert windows["hour"]["summaries"][0]["in_window_links"] == 1
+    assert windows["hour"]["summaries"][0]["prior_window_event_ids"] == ["prior"]
+    assert windows["day"]["summaries"][0]["future_event_ids"] == ["future"]
     assert windows["day"]["state"] == "source_mismatch"
     assert windows["day"]["summaries"][0]["unmatched_links"] == ["other"]
     assert windows["week"]["state"] == windows["month"]["state"] == "missing_with_sources"
