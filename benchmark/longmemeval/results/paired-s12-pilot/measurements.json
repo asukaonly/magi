@@ -1,0 +1,1109 @@
+{
+  "standard": "LongMemEval-S (original cleaned English release)",
+  "sample_sha256": "ae3f1af042b9ddffc9b32191c07680443df10adc6ab22861f91ac854c49d9a4f",
+  "answer_model": "llama3:latest",
+  "answer_system_prompt_sha256": "fe827808a215f596a48b4f1997f694b7d541bae3b5fafac3f50fc50302c01b2e",
+  "aggregates": {
+    "baseline": {
+      "planned": 12,
+      "measured": 12,
+      "graded": 12,
+      "correct": 0,
+      "usage_covered_questions": 12,
+      "evidence_counts": {
+        "answer_session_at_1": 7,
+        "answer_session_at_5": 9,
+        "any_annotated_turn_at_5": 8,
+        "all_annotated_turns_at_5": 6
+      },
+      "evidence_denominator": 12,
+      "median_seconds": 15.066299853497185,
+      "nearest_rank_p95_seconds": 24.53170799999498,
+      "query_attempts": 12,
+      "receiving_l3": 0,
+      "recorded_usage": {
+        "calls": 24,
+        "calls_with_usage": 24,
+        "unknown_usage_calls": 0,
+        "failed_calls": 0,
+        "measured_input_tokens": 83958,
+        "measured_output_tokens": 5947
+      }
+    },
+    "candidate": {
+      "planned": 1,
+      "measured": 1,
+      "graded": 1,
+      "correct": 0,
+      "usage_covered_questions": 1,
+      "evidence_counts": {
+        "answer_session_at_1": 1,
+        "answer_session_at_5": 1,
+        "any_annotated_turn_at_5": 1,
+        "all_annotated_turns_at_5": 1
+      },
+      "evidence_denominator": 1,
+      "median_seconds": 15.129261083900928,
+      "nearest_rank_p95_seconds": 15.129261083900928,
+      "query_attempts": 1,
+      "receiving_l3": 0,
+      "recorded_usage": {
+        "calls": 2,
+        "calls_with_usage": 2,
+        "unknown_usage_calls": 0,
+        "failed_calls": 0,
+        "measured_input_tokens": 6987,
+        "measured_output_tokens": 277
+      }
+    }
+  },
+  "paired_question": {
+    "question_id": "07741c45",
+    "question": "Where do I currently keep my old sneakers?",
+    "reference": "in a shoe rack in my closet"
+  },
+  "candidate_preparation": {
+    "elapsed_seconds_including_recovery": 2717.998,
+    "provider_calls": 122,
+    "http_status_counts": {
+      "200": 105,
+      "499": 17
+    },
+    "reported_tokens": {
+      "prompt_tokens": 660907,
+      "completion_tokens": 34064,
+      "total_tokens": 694971
+    },
+    "l2_counts": {
+      "knowledge_graph": 0,
+      "l2_grounded_claims": 7,
+      "tom_trait_assertions": 3,
+      "episodes": 49,
+      "experiences": 0
+    },
+    "l2_jobs": {
+      "completed": 248,
+      "invalid_json": 8,
+      "timeout_attempts_exhausted": 5
+    },
+    "l3_window_fields": [
+      "category",
+      "start",
+      "end",
+      "generated_by_model",
+      "generation_reason",
+      "declared_source_count",
+      "links",
+      "independent_links",
+      "original_events_in_namespace",
+      "original_events_in_period",
+      "distinct_scopes",
+      "embedding_status",
+      "chunk_count"
+    ],
+    "l3_windows": [
+      [
+        "hour",
+        1687319041.0158,
+        1687322641.0158,
+        "rule-summary",
+        "temporal:hour",
+        12,
+        12,
+        12,
+        12,
+        12,
+        1,
+        "ready",
+        1
+      ],
+      [
+        "day",
+        1687236241.0158,
+        1687322641.0158,
+        "rule-summary",
+        "temporal:day",
+        12,
+        12,
+        12,
+        12,
+        12,
+        1,
+        "ready",
+        1
+      ],
+      [
+        "week",
+        1686717841.0158,
+        1687322641.0158,
+        "rule-summary",
+        "temporal:week",
+        72,
+        72,
+        72,
+        72,
+        72,
+        1,
+        "ready",
+        1
+      ],
+      [
+        "month",
+        1684730641.0158,
+        1687322641.0158,
+        "rule-summary",
+        "temporal:month",
+        120,
+        120,
+        120,
+        120,
+        120,
+        1,
+        "ready",
+        1
+      ]
+    ]
+  },
+  "answers": {
+    "baseline": [
+      {
+        "question_id": "07741c45",
+        "question_type": "knowledge-update",
+        "dataset_row_sha256": "ae049a420a9cc936dd7242660ed90429006da33fd0834852755943cf155c6408",
+        "answer": "Here is the concise final answer:\n\n**Fuel-Efficient Rental Cars:**\n\n1. **Hybrid vehicles**: Hybrid cars like the Toyota Prius, Honda Civic Hybrid, or Hyundai Ioniq Hybrid are excellent options.\n2. **Compact cars**: Smaller cars like the Honda Fit, Toyota Corolla, or Nissan Versa are often more fuel-efficient than larger vehicles.\n3. **Subcompact cars**: Even smaller cars like the Chevrolet Spark, Ford Fiesta, or Kia Rio are great options for city driving and short trips.\n4. **Electric vehicles (EVs)**: If you're renting a car for a shorter trip or within a city, consider an EV like the Nissan Leaf, Chevrolet Bolt, or Hyundai Kona Electric.\n\n**Tips for Renting a Fuel-Efficient Car:**\n\n1. **Book in advance**: Popular fuel-efficient vehicles might be in high demand, so book early to ensure availability.\n2. **Be flexible**: Consider renting a car for a shorter period or adjusting your travel dates to increase the chances of getting a fuel-efficient vehicle.\n3. **Check the details**: Confirm the fuel efficiency of the specific vehicle you're renting, as it might vary depending on the trim level, engine, and other factors.\n\n**Pricing Your Motorcycle:**\n\n1. **Research, research, research**: Check online marketplaces like Craigslist, Facebook Marketplace, eBay, and specialized motorcycle forums to see what similar bikes are selling for.\n2. **Consider the condition**: Be honest about the bike's condition, including any damage, wear, or needed repairs.\n3. **Mileage and maintenance**: Check the odometer reading and consider the bike's maintenance history.\n4. **Comparable sales**: Find similar bikes in your area or online that have sold recently to determine a fair price range.\n5. **Price competitively**: Set a competitive price based on your research, taking into account the bike's condition, mileage, and maintenance.\n6. **Highlight the positives**: Emphasize the bike's best features, such as low mileage, recent upgrades, or any unique accessories.\n7. **Be transparent**: Disclose any issues or problems with the bike, and be prepared to answer questions from potential buyers.\n\n**Cargo Pants:**\n\n1. **Choose the right cargo pants**: Look for cargo pants with functional details like pockets, buckles, and zippers.\n2. **Balance the bulk**: Cargo pants can be bulky, so balance them out with a fitted top.\n3. **Add a feminine touch**: Utility chic can be quite masculine, so add some feminine touches to your outfit.\n4. **Play with textures**: Mix different textures like cotton, polyester, and nylon to add depth to your outfit.\n5. **Accessories matter**: Add some utility-inspired accessories like a belt bag, a chunky watch, or a pair of aviator sunglasses to complete the look.\n\n**Recommendations for Cargo Pants:**\n\n1. **Dickies**: Dickies is a classic workwear brand that offers high-quality cargo pants with a relaxed fit.\n2. **Carhartt**: Carhartt is another popular workwear brand that offers rugged and durable cargo pants.\n3. **The North Face**: If you're looking for a more outdoor-inspired look, The North Face offers great cargo pants with functional details like zip pockets and adjustable cuffs.\n4. **Levi's**: Levi's is a denim brand that also offers cargo pants with a more fashion-forward twist.\n\n**Online Retailers:**\n\n1. **Amazon**: Amazon offers a wide selection of cargo pants from various brands, often with free shipping and returns.\n2. **Zappos**: Zappos has a vast collection of cargo pants from different brands, with free shipping and free returns.\n3. **ASOS**: ASOS offers a range of cargo pants in different styles and brands, with fast shipping and easy returns.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_7e9ad7b4_1:turn-3",
+          "answer_7e9ad7b4_2:turn-11",
+          "af4a2fd1:turn-9",
+          "eb8195a6_2:turn-9",
+          "answer_7e9ad7b4_2:turn-1"
+        ],
+        "annotated_turn_ranks": {
+          "answer_7e9ad7b4_1:turn-3": 1,
+          "answer_7e9ad7b4_2:turn-1": 5
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 24.532,
+        "attempts": 1,
+        "mode": "current_state",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 6,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 6,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6987,
+          "measured_output_tokens": 1020,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 786,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 11109,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "b6019101",
+        "question_type": "knowledge-update",
+        "dataset_row_sha256": "d3a5333d8cd0f24a213491144cc3f3ac9b522539b8c855770d1a82cb68e4dc6b",
+        "answer": "Based on the retrieved memory evidence, the final answer to the question is:\n\n\"Pumpkin Eater\" is a must-try maze at Knott's Scary Farm, and it's a great choice to prioritize along with \"The Depths\" and \"Twisted Colossus\" in the dark.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_67074b4b_2:turn-1",
+          "answer_67074b4b_1:turn-5",
+          "ultrachat_72569:turn-5",
+          "sharegpt_CvVLg2J_18:turn-1",
+          "0d66562c_4:turn-5"
+        ],
+        "annotated_turn_ranks": {
+          "answer_67074b4b_1:turn-5": 2,
+          "answer_67074b4b_2:turn-1": 1
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 12.24,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 8,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 5,
+          "evidence_hit_count": 8,
+          "evidence_timeline_count": 5,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6992,
+          "measured_output_tokens": 330,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 62,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 14490,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "720133ac",
+        "question_type": "multi-session",
+        "dataset_row_sha256": "d216fef1940d24acc03d09928f90ae1381aaad3da8b86ffc7556ebdebfb21f60",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question:\n\nTo optimize your Google My Business profile and website for search engines, consider the following:\n\n1. Encourage and respond to customer reviews on Google.\n2. Use keywords in your business name, categories, descriptions, and services.\n3. Optimize your website content with location-based keywords.\n4. Acquire high-quality, local backlinks.\n\nAdditionally, here are some recommendations for dog beds and pet grooming kits:\n\n* For dog beds, consider orthopedic or memory foam options in the $40-$50 price range.\n* For pet grooming kits, check out Petco or other pet supply stores for deals and discounts.\n\nRemember to read reviews and product descriptions carefully to ensure you're getting a high-quality product that meets your needs and your pet's needs.\n\nPlease note that this answer is based solely on the retrieved memory evidence and does not reflect any personal experiences or interactions with individuals.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "sharegpt_AEwb22H_0:turn-1",
+          "answer_c9dfeaea_2:turn-1",
+          "answer_c9dfeaea_1:turn-7",
+          "ultrachat_479833:turn-9",
+          "answer_c9dfeaea_2:turn-3"
+        ],
+        "annotated_turn_ranks": {
+          "answer_c9dfeaea_1:turn-11": 7,
+          "answer_c9dfeaea_2:turn-1": 2
+        },
+        "evidence": {
+          "answer_session_at_1": false,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": false
+        },
+        "seconds": 14.802,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 7,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 7,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6992,
+          "measured_output_tokens": 490,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 194,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 10033,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "gpt4_7fce9456",
+        "question_type": "multi-session",
+        "dataset_row_sha256": "bdf9682fe7a550dbcee264a8b6b7267813af760a4b80fb5a049ecec2b79f534a",
+        "answer": "Here is the concise final answer to the question \"nice-to-haves\" with a focus on the essential items that will improve the functionality and value of your kitchen:\n\n**Nice-to-Haves:**\n\n* High-end finishes, custom designs, or luxury features like a wine fridge or built-in coffee maker\n\n**Assign a percentage of your budget to each category:**\n\n* 30-40% for cabinets and countertops\n* 20-30% for appliances and plumbing fixtures\n* 15-25% for flooring and electrical updates\n* 10-20% for painting, trim work, and miscellaneous items\n* 5-10% for unexpected expenses or contingencies\n\n**Consider the ROI (Return on Investment):**\n\n* Focus on the items that will recoup the most value at resale\n* According to the National Association of Realtors, here are some renovation projects with high ROI:\n\t+ New appliances: 102% ROI\n\t+ Kitchen renovation: 80-100% ROI\n\t+ Countertops: 70-90% ROI\n\t+ Cabinets: 60-80% ROI\n\n**Prioritize functionality and durability:**\n\n* Invest in items that will improve the functionality and durability of your kitchen, such as:\n\t+ High-quality cabinets with soft-close drawers and doors\n\t+ Durable countertops that can withstand heavy use\n\t+ Energy-efficient appliances with good warranties\n\n**Balance aesthetics and budget:**\n\n* While it's essential to prioritize functionality, don't forget to allocate funds for aesthetic elements that will make your kitchen visually appealing, such as:\n\t+ Backsplash and tile work\n\t+ Lighting fixtures and ceiling designs\n\t+ Paint and trim work\n\n**Be flexible and prepared for changes:**\n\n* Renovations can be unpredictable, and unexpected expenses may arise\n* Be prepared to adjust your budget and priorities as needed\n\n**Get quotes and bids from multiple contractors:**\n\n* Compare prices and services from different contractors to ensure you're getting the best value for your money\n\n**Consider phasing your renovation:**\n\n* If you can't afford to do everything at once, consider phasing your renovation\n* Focus on the most critical areas first, and then tackle the rest in subsequent phases",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_a679a86a_5:turn-11",
+          "answer_a679a86a_4:turn-7",
+          "answer_a679a86a_1:turn-3",
+          "answer_a679a86a_3:turn-3",
+          "answer_a679a86a_5:turn-1"
+        ],
+        "annotated_turn_ranks": {
+          "answer_a679a86a_1:turn-1": 6,
+          "answer_a679a86a_2:turn-1": null,
+          "answer_a679a86a_3:turn-5": null,
+          "answer_a679a86a_3:turn-7": null,
+          "answer_a679a86a_4:turn-1": null,
+          "answer_a679a86a_5:turn-1": 5
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": false
+        },
+        "seconds": 18.713,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 6,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 6,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6998,
+          "measured_output_tokens": 742,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 453,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 13904,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "c4f10528",
+        "question_type": "single-session-assistant",
+        "dataset_row_sha256": "9f6c01cec7289fd57468836f542ebd39613977a3edb4248050113b1ef2390f05",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question:\n\nTo apply for a tourist visa (single-entry or multiple-entry) before your trip to Thailand, you can do so through the Royal Thai Embassy or Consulate in your home country or through a visa service. If you're traveling from a country that requires a visa, you'll need to apply for one before your trip. Some nationalities may require a visa on arrival, which can be obtained at the airport or border crossing.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "107d40f0:turn-1",
+          "51c89181_1:turn-1",
+          "7613d5ec_1:turn-1",
+          "answer_ultrachat_234453:turn-9",
+          "51c89181_1:turn-3"
+        ],
+        "annotated_turn_ranks": {
+          "answer_ultrachat_234453:turn-8": null
+        },
+        "evidence": {
+          "answer_session_at_1": false,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": false,
+          "all_annotated_turns_at_5": false
+        },
+        "seconds": 12.392,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 5,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 5,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 7016,
+          "measured_output_tokens": 353,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 103,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 8771,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "1d4da289",
+        "question_type": "single-session-assistant",
+        "dataset_row_sha256": "4777d14f2f2da75c4a23df88ae8345fa4da60f7e333228c643ac65d1513cadd2",
+        "answer": "Based on the retrieved memory evidence, I will provide a concise final answer to the question and themes.\n\n**Final Answer:**\n\nThe potential New Year campaign idea for Shadow PC surrounding the idea of either upgrading your old device or renewing your old device for Shadow PC is to create a marketing campaign that centers around the idea of upgrading your old, outdated device to the power of a high-end PC with Shadow. Use a combination of social media ads, influencer partnerships, and email marketing to reach your audience and promote the message of upgrading to the power of a high-end PC for a fraction of the cost of buying a new one.\n\n**Themes:**\n\n1. **Upgrade and Renew**: The campaign idea focuses on the idea of upgrading or renewing your old device to the power of a high-end PC with Shadow.\n2. **Power and Flexibility**: The campaign highlights the power and flexibility of Shadow PC, showcasing how it can transform an old and slow device into a powerful gaming machine.\n3. **New Year, New Device**: The campaign encourages customers to renew or upgrade their old devices to a Shadow PC and use the New Year as a symbol of a fresh start and an opportunity to upgrade their technology.\n4. **Renew Your Device, Renew Your Game**: The campaign highlights how upgrading to a Shadow PC can improve the gaming experience and how Shadow can transform an old and slow device into a powerful gaming machine.\n\n**Code:**\n\n* Upgrade and Renew: 1\n* Power and Flexibility: 2\n* New Year, New Device: 3\n* Renew Your Device, Renew Your Game: 4",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "c9e45290:turn-5",
+          "1ae05eb8_2:turn-9",
+          "sharegpt_qktLFWS_21:turn-2",
+          "f01df2d2_1:turn-5",
+          "ultrachat_329521:turn-5"
+        ],
+        "annotated_turn_ranks": {
+          "answer_ultrachat_348449:turn-2": null
+        },
+        "evidence": {
+          "answer_session_at_1": false,
+          "answer_session_at_5": false,
+          "any_annotated_turn_at_5": false,
+          "all_annotated_turns_at_5": false
+        },
+        "seconds": 15.331,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 13,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 8,
+          "evidence_hit_count": 13,
+          "evidence_timeline_count": 8,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 7019,
+          "measured_output_tokens": 518,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 327,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 18439,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "54026fce",
+        "question_type": "single-session-preference",
+        "dataset_row_sha256": "06f47fbbe41bcfe7c7fcea69118d1789ff317b29afc353f5049e5b74ee300143",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question:\n\nTo continue with acupuncture sessions even after your surgery, consider the following points:\n\n* Benefits of continuing acupuncture after surgery: pain management, reducing inflammation, improving mood, enhancing recovery, and managing side effects.\n* When to resume acupuncture sessions: wait for your surgeon's clearance, allow for initial recovery, and start with gentle sessions.\n* Tips for finding an acupuncturist: look for a licensed practitioner, check their experience, and communicate openly.\n\nRemember to prioritize your surgeon's or healthcare provider's guidance and recommendations.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "ba4db050_1:turn-7",
+          "1a9f5723_6:turn-11",
+          "fab585c2_1:turn-7",
+          "518d26d3_6:turn-7",
+          "sharegpt_DnGdKtp_0:turn-1"
+        ],
+        "annotated_turn_ranks": {
+          "answer_f7b22c66:turn-1": null
+        },
+        "evidence": {
+          "answer_session_at_1": false,
+          "answer_session_at_5": false,
+          "any_annotated_turn_at_5": false,
+          "all_annotated_turns_at_5": false
+        },
+        "seconds": 12.558,
+        "attempts": 1,
+        "mode": "current_state",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 14,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 8,
+          "evidence_hit_count": 14,
+          "evidence_timeline_count": 8,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6994,
+          "measured_output_tokens": 354,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 122,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 22712,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "06878be2",
+        "question_type": "single-session-preference",
+        "dataset_row_sha256": "b088baf74de5663423189641a6ff94cc05da345df11cc3cec50a472a08f01132",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer:\n\nFor choosing the right yoga style, consider your goals, level, and preferences. Explore different styles, such as Yin, Hatha, Restorative, and Gentle Flow, which can help you improve your posture, balance, and flexibility while providing a relaxing and calming experience.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "ca929779_1:turn-7",
+          "63b51f8a_1:turn-1",
+          "sharegpt_InRLwN7_0:turn-1",
+          "368276ab_3:turn-1",
+          "42165950_2:turn-3"
+        ],
+        "annotated_turn_ranks": {
+          "answer_555dfb94:turn-1": null,
+          "answer_555dfb94:turn-15": 8,
+          "answer_555dfb94:turn-9": null
+        },
+        "evidence": {
+          "answer_session_at_1": false,
+          "answer_session_at_5": false,
+          "any_annotated_turn_at_5": false,
+          "all_annotated_turns_at_5": false
+        },
+        "seconds": 12.889,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 11,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 8,
+          "evidence_hit_count": 11,
+          "evidence_timeline_count": 8,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6991,
+          "measured_output_tokens": 321,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 69,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 18836,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "58bf7951",
+        "question_type": "single-session-user",
+        "dataset_row_sha256": "914abcc91b8485b2bacd97c99d17da4330c75cdf093eda2825797185829810d2",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question between quality and file size:\n\n**Recording gameplay footage of Horizon Zero Dawn can be a great idea, especially since you're enjoying the game! Consider the pros and cons, and focus on producing high-quality content consistently.**\n\nAdditionally, consider the following tips:\n\n* Highlight your unique perspective and share your thoughts, experiences, and insights about the game.\n* Focus on specific aspects like combat strategies, exploration, or puzzle-solving.\n* Use high-quality equipment, like a good webcam and microphone, to ensure your footage looks and sounds professional.\n* Edit and optimize your video titles, descriptions, and tags for better discoverability.\n* Engage with your audience, respond to comments, and ask for feedback to improve your content.\n\nBy following these tips, you'll be well on your way to recording high-quality gameplay footage for your YouTube channel. Good luck, and have fun!",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_355c48bb:turn-3",
+          "5b83c26e_1:turn-7",
+          "7e17ae56_5:turn-3",
+          "ultrachat_71618:turn-7",
+          "answer_355c48bb:turn-5"
+        ],
+        "annotated_turn_ranks": {
+          "answer_355c48bb:turn-5": 5
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 17.199,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 7,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 7,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6989,
+          "measured_output_tokens": 464,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 190,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 10016,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "c8c3f81d",
+        "question_type": "single-session-user",
+        "dataset_row_sha256": "a25c43c2331d9bba94731f2f5723f5bfacc496926d64974bcda8801911479f54",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question:\n\n\"I'm surprised Bitcoin isn’t at half of its current price given the FTX implosion. People have fled the space, so the fact that it’s still hanging in there at $17,000 is pretty remarkable. But inflation is being attacked and real rates are rising rapidly. I would expect that if and when the Federal Reserve begins to pivot [toward easier monetary policy], Bitcoin would do quite well.\"",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_761acef8:turn-7",
+          "66e94928:turn-7",
+          "sharegpt_B0riiep_0:turn-1",
+          "19ec83c5_1:turn-7",
+          "answer_761acef8:turn-5"
+        ],
+        "annotated_turn_ranks": {
+          "answer_761acef8:turn-7": 1
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 14.401,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 6,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 6,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6986,
+          "measured_output_tokens": 347,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 100,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 11946,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "gpt4_d31cdae3",
+        "question_type": "temporal-reasoning",
+        "dataset_row_sha256": "eef2b1d0df5a52d739d3f5501e43c02f39f0d545cee3e4231989c1060df2134f",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question:\n\nTo identify the skills and strengths of your team members, you can use the following methods:\n\n1. One-on-One Meetings: Hold regular one-on-one meetings with each team member to discuss their background, experience, and skills.\n2. Skill Assessment Matrix: Create a skills assessment matrix to identify team members' proficiency levels in various areas.\n3. Team Member Feedback: Ask team members to provide feedback on their colleagues' strengths and areas of expertise.\n4. Project Assignments: Observe how team members perform on various projects and tasks.\n5. Training and Development: Provide training and development opportunities to help team members improve their skills and knowledge.\n6. Team Meetings and Brainstorming: Hold regular team meetings and brainstorming sessions to encourage collaboration and idea sharing.\n\nBy using these methods, you'll gain a deeper understanding of your team's skills and strengths, enabling you to delegate tasks more effectively and set your team up for success.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_8464304d_2:turn-1",
+          "answer_8464304d_1:turn-11",
+          "9f8c432e_1:turn-3",
+          "33dff20c_3:turn-11",
+          "answer_8464304d_1:turn-1"
+        ],
+        "annotated_turn_ranks": {
+          "answer_8464304d_1:turn-11": 2,
+          "answer_8464304d_2:turn-1": 1
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 17.424,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 7,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 4,
+          "evidence_hit_count": 7,
+          "evidence_timeline_count": 4,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 7001,
+          "measured_output_tokens": 458,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 204,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 12869,
+            "retained_tokens": 4108
+          }
+        ]
+      },
+      {
+        "question_id": "gpt4_4edbafa2",
+        "question_type": "temporal-reasoning",
+        "dataset_row_sha256": "60db4384f1c01e10b4807320db48eaa8c81a7888113c21e88ed3c616076ce073",
+        "answer": "Based on the retrieved memory evidence, here is a concise final answer to the question:\n\nTo establish new business relationships, showcase your products and services to a highly targeted and engaged audience, I would recommend the following:\n\n1. Highlight your experience in managing a high-velocity sales cycle, navigating a strategic sales process, and consistently meeting or exceeding quotas.\n2. Emphasize your ability to build strong relationships with customers and internal stakeholders, as well as your commitment to providing exceptional customer service and ensuring customer success.\n3. Showcase your knowledge of data protection or backup software, as well as your ability to become an expert in the Rippling platform.\n4. Highlight your passion for using data-driven strategies to identify market opportunities and drive business growth.\n5. Emphasize your ability to work collaboratively with the customer success team to ensure a seamless transition for new customers.\n6. Highlight your commitment to continuous learning and development to stay up-to-date on industry trends and new product features.\n\nBy highlighting these strengths and qualifications, you can effectively establish new business relationships and showcase your products and services to a highly targeted and engaged audience.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_0a00c163_2:turn-1",
+          "2ba7fdd0_2:turn-9",
+          "18c0af9c:turn-9",
+          "answer_0a00c163_1:turn-1",
+          "sharegpt_jZOf9E5_21:turn-8"
+        ],
+        "annotated_turn_ranks": {
+          "answer_0a00c163_1:turn-1": 4,
+          "answer_0a00c163_2:turn-1": 1
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 19.711,
+        "attempts": 1,
+        "mode": "exact_fact",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 9,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 7,
+          "evidence_hit_count": 9,
+          "evidence_timeline_count": 7,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6993,
+          "measured_output_tokens": 550,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 224,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 18894,
+            "retained_tokens": 4108
+          }
+        ]
+      }
+    ],
+    "candidate": [
+      {
+        "question_id": "07741c45",
+        "question_type": "knowledge-update",
+        "dataset_row_sha256": "ae049a420a9cc936dd7242660ed90429006da33fd0834852755943cf155c6408",
+        "answer": "The final answer is:\n\nStore your sneakers in a shaded area or use a UV-resistant storage bag.\n\nThis answer is based on the retrieved memory evidence from the conversation, which focused on tips for storing and maintaining sneakers.",
+        "correct": false,
+        "retrieved_originals_top5": [
+          "answer_7e9ad7b4_1:turn-3",
+          "answer_7e9ad7b4_2:turn-11",
+          "eb8195a6_2:turn-9",
+          "answer_7e9ad7b4_2:turn-1",
+          "answer_7e9ad7b4_1:turn-5"
+        ],
+        "annotated_turn_ranks": {
+          "answer_7e9ad7b4_1:turn-3": 1,
+          "answer_7e9ad7b4_2:turn-1": 4
+        },
+        "evidence": {
+          "answer_session_at_1": true,
+          "answer_session_at_5": true,
+          "any_annotated_turn_at_5": true,
+          "all_annotated_turns_at_5": true
+        },
+        "seconds": 15.129,
+        "attempts": 1,
+        "mode": "current_state",
+        "layers": [
+          "L2",
+          "L1"
+        ],
+        "layer_result_counts": {
+          "L1": 6,
+          "L2": 0,
+          "L3": 0,
+          "L4": 0
+        },
+        "answer_input_counts": {
+          "evidence_bundle_count": 3,
+          "evidence_hit_count": 6,
+          "evidence_timeline_count": 3,
+          "l3_reflection_count": 0
+        },
+        "usage": {
+          "calls": 2,
+          "calls_with_usage": 2,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 6987,
+          "measured_output_tokens": 277,
+          "calls_by_kind": {
+            "memory:hybrid_retrieval_intent": 1,
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_usage": {
+          "calls": 1,
+          "calls_with_usage": 1,
+          "unknown_usage_calls": 0,
+          "failed_calls": 0,
+          "measured_input_tokens": 4108,
+          "measured_output_tokens": 44,
+          "calls_by_kind": {
+            "eval:memory_answering": 1
+          }
+        },
+        "answer_prompt_truncations": [
+          {
+            "submitted_tokens": 9390,
+            "retained_tokens": 4108
+          }
+        ]
+      }
+    ]
+  }
+}
