@@ -2,8 +2,10 @@
 
 import asyncio
 import hashlib
-from dataclasses import asdict
 import json
+import threading
+from dataclasses import asdict
+from pathlib import Path
 
 import httpx
 import pytest
@@ -78,6 +80,98 @@ async def test_cancel_stops_writers_and_new_tracker_resumes(tmp_path, monkeypatc
     assert not (staging / "model.onnx").exists()
     await downloads.download_files([asset()], staging, downloads.DownloadTracker())
     assert requests == [None, "bytes=4-"]
+    assert (staging / "model.onnx").read_bytes() == b"abcdefgh"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slow_operation", ["open", "write"])
+async def test_stalled_file_io_keeps_status_responsive_and_drains_before_cancel(tmp_path, monkeypatch, slow_operation):
+    from magi.api.routers import local_embedding
+
+    started = asyncio.Event()
+    release = threading.Event()
+    stalled = threading.Event()
+    closed = threading.Event()
+    loop = asyncio.get_running_loop()
+    staging = tmp_path / "stage"
+    partial = staging / "model.onnx.magi-part"
+    original_open = Path.open
+
+    def block(operation):
+        if operation == slow_operation:
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(3):
+                stalled.set()
+
+    class SlowWriter:
+        def __init__(self, file):
+            self.file = file
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.file.close()
+            closed.set()
+
+        def write(self, chunk):
+            block("write")
+            return self.file.write(chunk)
+
+    def open_file(path, mode="r", *args, **kwargs):
+        file = original_open(path, mode, *args, **kwargs)
+        if path == partial and mode == "wb":
+            block("open")
+            return SlowWriter(file)
+        return file
+
+    monkeypatch.setattr(Path, "open", open_file)
+    stream = InterruptedStream(asyncio.Event())
+    requests = []
+
+    def respond(request):
+        requests.append(request.headers.get("range"))
+        if len(requests) == 1:
+            return httpx.Response(200, stream=stream)
+        if request.headers.get("range"):
+            return httpx.Response(206, content=b"efgh", headers={"content-range": "bytes 4-7/8"})
+        return httpx.Response(200, content=b"abcdefgh")
+
+    client(monkeypatch, respond)
+    tracker = downloads.DownloadTracker()
+    transfer = asyncio.create_task(downloads.download_files([asset()], staging, tracker))
+    locks = {}
+    monkeypatch.setattr(local_embedding, "_download_locks", locks)
+    monkeypatch.setattr(local_embedding, "_download_progress", {"fixture": tracker})
+    monkeypatch.setattr(local_embedding, "_download_tasks", {"fixture": transfer})
+    monkeypatch.setattr(local_embedding, "_download_errors", {})
+    monkeypatch.setattr(local_embedding, "_download_auto_enable", set())
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        status = await local_embedding.get_download_status("fixture")
+        assert not stalled.is_set(), f"A stalled {slow_operation} blocked the status request"
+        assert status.download.phase == "downloading"
+        assert status.download.downloaded_bytes == 0
+        cancellation = asyncio.create_task(local_embedding.cancel_download("fixture"))
+        await asyncio.sleep(0)
+        assert locks["fixture"].locked() and not cancellation.done()
+        transfer.cancel()
+        await asyncio.sleep(0)
+        assert not transfer.done() and not closed.is_set()
+    finally:
+        transfer.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await transfer
+    result = await cancellation
+    expected = b"abcd" if slow_operation == "write" else b""
+    assert result.status == "cancelled" and result.download.downloaded_bytes == len(expected)
+    assert not locks["fixture"].locked()
+    assert closed.is_set() and stream.closed
+    assert partial.read_bytes() == expected
+    assert not (staging / "model.onnx").exists()
+    await downloads.download_files([asset()], staging, downloads.DownloadTracker())
+    assert requests == [None, "bytes=4-" if expected else None]
     assert (staging / "model.onnx").read_bytes() == b"abcdefgh"
 
 

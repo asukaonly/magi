@@ -10,9 +10,11 @@ import shutil
 import time
 from collections import deque
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
-from typing import Literal, ParamSpec, TypeVar
+from typing import BinaryIO, Literal, ParamSpec, TypeVar
 
 import httpx
 from pydantic import BaseModel, Field
@@ -85,14 +87,14 @@ class DownloadTracker:
         now = time.monotonic()
         phase = self.phase
         if phase not in {"completed", "failed", "cancelled"}:
-            phase = next((p for p in ("downloading", "retrying", "verifying", "connecting")
-                          if p in self.phases.values()), phase)
+            active_phases: tuple[Phase, ...] = ("downloading", "retrying", "verifying", "connecting")
+            phase = next((p for p in active_phases if p in self.phases.values()), phase)
         speed = 0.0
         elapsed = now - self.samples[0][0]
         if phase == "downloading" and now - self.last_byte < 3 and elapsed >= 1:
             speed = (self.transferred - self.samples[0][1]) / elapsed
         # Avoid unstable estimates at startup or while the connection is stalled.
-        rates = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(self.samples, list(self.samples)[1:])]
+        rates = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in pairwise(self.samples)]
         stable = len(rates) >= 4 and min(rates) > 0 and max(rates) < min(rates) * 3
         received = sum(self.counts.values())
         eta = max(0, self.total - received) / speed if self.total and speed and stable else None
@@ -129,25 +131,78 @@ def verified(path: Path, item: DownloadFile) -> bool:
     return digest.hexdigest() == item.digest
 
 
-async def _transfer(
-    client: httpx.AsyncClient, item: DownloadFile, staging: Path, tracker: DownloadTracker,
-) -> None:
+def _prepare_file(staging: Path, item: DownloadFile) -> tuple[Path, Path, bool]:
     path = safe_path(staging, item.path)
     partial = safe_path(staging, item.path + ".magi-part")
     path.parent.mkdir(parents=True, exist_ok=True)
+    complete = verified(path, item)
+    if not complete:
+        path.unlink(missing_ok=True)
+    return path, partial, complete
+
+
+def _partial_size(partial: Path, expected: int) -> int | None:
+    try:
+        size = partial.stat().st_size
+    except FileNotFoundError:
+        return None
+    if size > expected:
+        partial.unlink()
+        return None
+    return size
+
+
+def _finish_file(partial: Path, path: Path, item: DownloadFile) -> bool:
+    if partial.stat().st_size < item.size:
+        raise httpx.ReadError("Model transfer ended before all bytes arrived")
+    if not verified(partial, item):
+        partial.unlink(missing_ok=True)
+        return False
+    partial.replace(path)
+    return True
+
+
+async def _write_response(
+    response: httpx.Response, partial: Path, offset: int, item: DownloadFile, tracker: DownloadTracker,
+) -> None:
+    loop = asyncio.get_running_loop()
+    handles = ExitStack()
+
+    def open_partial() -> BinaryIO:
+        # Register cleanup before returning in case cancellation races the open.
+        return handles.enter_context(partial.open("ab" if offset else "wb"))
+
+    def write_chunk(chunk: bytes) -> None:
+        count = output.write(chunk)
+        loop.call_soon_threadsafe(tracker.received, item.path, count)
+
+    try:
+        output = await run_download_mutation(open_partial)
+        position = offset
+        async for chunk in response.aiter_bytes():
+            position += len(chunk)
+            if position > item.size:
+                raise ValueError("model_checksum_failed")
+            await run_download_mutation(write_chunk, chunk)
+    finally:
+        await run_download_mutation(handles.close)
+
+
+async def _transfer(
+    client: httpx.AsyncClient, item: DownloadFile, staging: Path, tracker: DownloadTracker,
+) -> None:
     tracker.phases[item.path] = "verifying"
-    if await asyncio.to_thread(verified, path, item):
+    path, partial, complete = await run_download_mutation(_prepare_file, staging, item)
+    if complete:
         tracker.counts[item.path] = item.size
         tracker.phases[item.path] = "completed"
         return
-    path.unlink(missing_ok=True)
     for attempt in range(3):
-        if partial.exists() and partial.stat().st_size > item.size:
-            partial.unlink()
-        offset = partial.stat().st_size if partial.exists() else 0
+        size = await run_download_mutation(_partial_size, partial, item.size)
+        offset = size or 0
         tracker.counts[item.path] = offset
         try:
-            if offset < item.size or not partial.exists():
+            if size is None or offset < item.size:
                 tracker.phases[item.path] = "connecting"
                 headers = {"Accept-Encoding": "identity"}
                 if offset:
@@ -164,20 +219,11 @@ async def _transfer(
                     else:
                         raise ValueError("invalid_download_response")
                     tracker.phases[item.path] = "downloading"
-                    with partial.open("ab" if offset else "wb") as output:
-                        async for chunk in response.aiter_bytes():
-                            if tracker.counts[item.path] + len(chunk) > item.size:
-                                raise ValueError("model_checksum_failed")
-                            output.write(chunk)
-                            tracker.received(item.path, len(chunk))
+                    await _write_response(response, partial, offset, item, tracker)
             tracker.phases[item.path] = "verifying"
-            if partial.stat().st_size < item.size:
-                raise httpx.ReadError("Model transfer ended before all bytes arrived")
-            if not await asyncio.to_thread(verified, partial, item):
-                partial.unlink(missing_ok=True)
+            if not await run_download_mutation(_finish_file, partial, path, item):
                 tracker.counts[item.path] = 0
                 raise ValueError("model_checksum_failed")
-            partial.replace(path)
             tracker.phases[item.path] = "completed"
             return
         except (httpx.TransportError, httpx.HTTPStatusError) as exc:
@@ -189,6 +235,21 @@ async def _transfer(
             await asyncio.sleep(2 ** attempt)
 
 
+def _prepare_staging(staging: Path, files: list[DownloadFile]) -> None:
+    manifest_path = safe_path(staging, ".download.json")
+    manifest = [asdict(item) for item in files]
+    if staging.exists():
+        try:
+            matches = json.loads(manifest_path.read_text()) == manifest
+        except (OSError, ValueError):
+            matches = False
+        if matches:
+            return
+        shutil.rmtree(staging)
+    staging.mkdir(mode=0o700, parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest))
+
+
 async def download_files(
     files: list[DownloadFile], staging: Path, tracker: DownloadTracker,
     proxy_url: str | None = None,
@@ -196,24 +257,13 @@ async def download_files(
     """Download at most four files at once; cancellation retains resumable bytes."""
     if not files or len({item.path for item in files}) != len(files):
         raise ValueError("invalid_model_manifest")
-    safe_path(staging, ".download.json")
-    manifest = [asdict(item) for item in files]
-    manifest_path = staging / ".download.json"
-    if staging.exists():
-        try:
-            matches = json.loads(manifest_path.read_text()) == manifest
-        except (OSError, ValueError):
-            matches = False
-        if not matches:
-            await remove_directory(staging)
-    staging.mkdir(mode=0o700, parents=True, exist_ok=True)
-    manifest_path.write_text(json.dumps(manifest))
     tracker.total = sum(item.size for item in files)
     tracker.counts = {item.path: 0 for item in files}
     tracker.phases = {item.path: "connecting" for item in files}
     slots = asyncio.Semaphore(4)
     tasks: list[asyncio.Task[None]] = []
     try:
+        await run_download_mutation(_prepare_staging, staging, files)
         async with httpx.AsyncClient(follow_redirects=True, timeout=30, proxy=proxy_url, trust_env=False) as client:
             async def one(item: DownloadFile) -> None:
                 async with slots:
