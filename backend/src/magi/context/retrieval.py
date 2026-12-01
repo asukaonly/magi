@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..memory.hybrid_retrieval import build_query
+from ..memory.person_references import resolve_person_references
 
 
 class ContextRetrievalService:
@@ -30,11 +31,16 @@ class ContextRetrievalService:
         context_text: str = "",
         workspace_path: str | None = None,
         allowed_layers: tuple[str, ...] = ("L0",),
+        include_person_references: bool = False,
     ) -> dict[str, Any]:
         if self._unified_memory is None:
             return self._empty_payload()
 
         normalized_layers = self._normalize_allowed_layers(allowed_layers)
+        person_references = (
+            await resolve_person_references(self._unified_memory, user_id=user_id, text=context_text)
+            if include_person_references and context_text and user_id else []
+        )
         task_preferences = await self._load_l4_task_preferences(
             user_id=user_id,
             task_category=task_category,
@@ -46,6 +52,7 @@ class ContextRetrievalService:
                     query=query,
                 ),
                 "l2_entity_cards": [],
+                "person_references": person_references,
                 "l3_reflection_memory": [],
                 "l4_procedural_memory": task_preferences,
                 "preference_memory": {},
@@ -75,6 +82,7 @@ class ContextRetrievalService:
         return {
             "l0_workbench": payload.l0_workbench if "L0" in normalized_layers else [],
             "l2_entity_cards": payload.l2_entity_cards if "L2" in normalized_layers else [],
+            "person_references": person_references,
             "l3_reflection_memory": payload.l3_reflections if "L3" in normalized_layers else [],
             "l4_procedural_memory": self._merge_l4_procedures(
                 payload.l4_procedures if "L4" in normalized_layers else [],
@@ -88,6 +96,7 @@ class ContextRetrievalService:
         return {
             "l0_workbench": [],
             "l2_entity_cards": [],
+            "person_references": [],
             "l3_reflection_memory": [],
             "l4_procedural_memory": [],
             "preference_memory": {},

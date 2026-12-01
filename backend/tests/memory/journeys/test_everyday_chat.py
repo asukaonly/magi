@@ -289,7 +289,7 @@ async def test_everyday_chat_memory(tmp_path):
             "known-person",
             lin,
             expected={colleague: "林舟"},
-            names=["林舟"],
+            names=["林舟", "同事", "林川", "邻居"],
             adapter=adapter,
         )
         neighbor = await known_person(
@@ -301,7 +301,7 @@ async def test_everyday_chat_memory(tmp_path):
             "same-nickname",
             lin,
             expected={colleague: "林舟", neighbor: "林川"},
-            names=["林舟", "林川"],
+            names=["林舟", "同事", "林川", "邻居"],
             adapter=adapter,
         )
 
@@ -382,9 +382,8 @@ async def test_everyday_chat_memory(tmp_path):
                 if report.get("status", "completed") != "completed" or not report["answer"]
             ]
             assert not incomplete, f"Incomplete model responses: {incomplete}"
-        if os.environ.get("MAGI_EVERYDAY_REQUIRE_RECALL") == "1":
-            assert unique["implicit_terms"] == ["林舟"]
-            assert set(ambiguous["implicit_terms"]) == {"林舟", "林川"}
+        assert unique["implicit_terms"] == ["林舟", "同事"]
+        assert ambiguous["implicit_terms"] == ["林舟", "同事", "林川", "邻居"]
     finally:
         if adapter:
             await adapter._client.close()

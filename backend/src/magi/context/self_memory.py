@@ -51,6 +51,7 @@ class PromptSelfMemoryMixin:
         retrieval_memory = RetrievalMemoryContext(
             l0_workbench=list(payload.get("l0_workbench", [])),
             l2_entity_cards=list(payload.get("l2_entity_cards", [])),
+            person_references=list(payload.get("person_references", [])),
             l3_reflection_memory=list(payload.get("l3_reflection_memory", [])),
             l4_procedural_memory=list(payload.get("l4_procedural_memory", [])),
             preference_memory=preference_memory,

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import json
 import re
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List
 
 from magi.core.chat_assets.io import open_managed_chat_derived_file
 from ..config import get_user_preference
@@ -19,6 +20,9 @@ from .schema import (
     ToolCatalogContext,
 )
 from .runtime_world_state import render_runtime_world_state
+
+if TYPE_CHECKING:
+    from ..memory.person_references import PersonReference
 
 
 @dataclass(frozen=True, slots=True)
@@ -531,6 +535,8 @@ class PromptContextRenderer:
                 ]
             )
 
+        sections.extend(self._render_person_references(retrieval.person_references))
+
         entity_cards = retrieval.l2_entity_cards or []
         if entity_cards:
             sections.append("## Entity Cards (L2)")
@@ -564,6 +570,41 @@ class PromptContextRenderer:
         if not sections:
             return []
         return ["# Memory Library", *sections]
+
+    @staticmethod
+    def _render_person_references(references: list[PersonReference]) -> list[str]:
+        if not references:
+            return []
+        lines = [
+            "## People mentioned in this message",
+            "The quotes are earlier user statements, for identification only. "
+            "Use the user's current introduction or correction as stated. "
+            "Someone newly introduced with a familiar name can be a different person.",
+        ]
+        for reference in references:
+            candidates = reference["candidates"]
+            surface = json.dumps(reference["surface"], ensure_ascii=False)
+            if len(candidates) == 1:
+                lines.append(
+                    f"One known person uses {surface}. On the first such reference in a conversation, "
+                    "use their given name naturally in your reply so the user can tell whom you understood. "
+                    "Then respond to what the user said. If they are introducing or correcting a person, "
+                    "follow their introduction instead."
+                )
+            else:
+                lines.append(
+                    f"Several people use {surface}. If the user already identified one by role "
+                    "or name in this conversation, continue with that person. Otherwise ask one "
+                    "brief question using each person's name and distinguishing role, when the "
+                    "quotes give one. Wait for the answer before attributing events to a person."
+                )
+            for candidate in candidates:
+                record = {
+                    "name": candidate["canonical_name"],
+                    "user_quotes": [entry["content"] for entry in candidate["evidence"]],
+                }
+                lines.append(json.dumps(record, ensure_ascii=False))
+        return [*lines, ""]
 
     def _render_l0_attention(self, workbench: Any) -> List[str]:
         """Render active and background attention with different authority."""

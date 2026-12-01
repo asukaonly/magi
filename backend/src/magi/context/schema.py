@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ..personality.turn_planner import PersonaTurnPlan
+
+if TYPE_CHECKING:
+    from ..memory.person_references import PersonReference
 
 
 @dataclass
@@ -25,6 +28,7 @@ class RetrievalMemoryContext:
     l3_reflection_memory: List[Dict[str, Any]] = field(default_factory=list)
     l4_procedural_memory: List[Dict[str, Any]] = field(default_factory=list)
     preference_memory: Dict[str, Any] = field(default_factory=dict)
+    person_references: list[PersonReference] = field(default_factory=list)
 
 
 @dataclass

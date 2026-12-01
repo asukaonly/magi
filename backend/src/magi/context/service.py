@@ -128,6 +128,7 @@ class ContextAssemblyService:
                     context_text=user_message,
                     workspace_path=resolved_workspace_path,
                     allowed_layers=policy.allowed_layers,
+                    include_person_references=scenario == Scenario.CHAT,
                 )
             except Exception as exc:
                 logger.warning(
@@ -388,6 +389,7 @@ class ContextAssemblyService:
         return {
             "l0_workbench": [],
             "l2_entity_cards": [],
+            "person_references": [],
             "l3_reflection_memory": [],
             "l4_procedural_memory": [],
             "preference_memory": {},

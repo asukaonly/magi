@@ -1,0 +1,161 @@
+"""Resolve exact personal references in a chat turn against attributable introductions."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, TypedDict
+
+from ..events.events import EventTypes
+from .archives.models import ArchivedL1Evidence
+from .context_scope.identity import alias_is_mentioned
+from .evidence import EvidenceClass, L1RetrievalScope
+from .hybrid_retrieval.models import RetrievalQuery
+from .l2.pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
+from .l2.pipeline.text_matching import find_canonical_occurrence
+from .privacy_filter import (
+    is_active_chat_llm_local,
+    redact_cloud_egress_text,
+    resolve_privacy_filter_settings,
+)
+from .recall_events import govern_recall_events, recall_event_filter
+
+logger = logging.getLogger(__name__)
+_SCOPE = L1RetrievalScope.FACT_AUTHORITATIVE.label
+_MAX_SOURCE_ROWS = 400
+_MAX_QUOTE = 160
+_MAX_PROMPT_CANDIDATES = 8
+
+
+class PersonReferenceEvidence(TypedDict):
+    event_id: str
+    content: str
+
+
+class PersonCandidate(TypedDict):
+    entity_id: str
+    canonical_name: str
+    evidence: list[PersonReferenceEvidence]
+
+
+class PersonReference(TypedDict):
+    surface: str
+    candidates: list[PersonCandidate]
+
+
+def _introduction_excerpt(content: str, surface: str, name: str, *, cloud: bool) -> str:
+    """Keep both names in the same short, attributable passage."""
+    for span in classify_history_document_spans(content):
+        if span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE:
+            continue
+        prose = content[span.start : span.end]
+        for line in prose.splitlines():
+            folded = line.casefold()
+            if not alias_is_mentioned(folded, surface.casefold()) or not alias_is_mentioned(
+                folded, name.casefold()
+            ):
+                continue
+            if cloud:
+                line = redact_cloud_egress_text(line)[0]
+            if len(line) <= _MAX_QUOTE:
+                return line.strip()
+            name_span = find_canonical_occurrence(line, name)
+            alias_span = find_canonical_occurrence(line, surface)
+            if name_span is None or alias_span is None:
+                continue
+            first = min(name_span[0], alias_span[0])
+            last = max(name_span[1], alias_span[1])
+            if last - first <= _MAX_QUOTE:
+                start = max(0, first - (_MAX_QUOTE - (last - first)) // 2)
+                return line[start : start + _MAX_QUOTE].strip()
+    return ""
+
+
+async def _visible_introductions(
+    memory: Any, event_ids: list[str], request: RetrievalQuery
+) -> dict[str, str]:
+    accept = recall_event_filter(request, (_SCOPE,))
+    rows: list[dict[str, Any]] = []
+    for offset in range(0, len(event_ids), 100):
+        batch = event_ids[offset : offset + 100]
+        active = await memory.l1.fetch_events(batch)
+        rows.extend(row for row in active if accept(row))
+        missing = set(batch).difference(row["event_id"] for row in active)
+        archives = getattr(memory, "archives", None)
+        if missing and archives is not None:
+            result = await archives.search(
+                event_ids=tuple(missing), layer="l1", limit=len(missing), accept_l1=accept
+            )
+            if result.partial:
+                raise RuntimeError("Person reference archive lookup incomplete")
+            rows.extend(item.event for item in result.items if isinstance(item, ArchivedL1Evidence))
+    allowed = await govern_recall_events(memory, rows, request, time_range={}, historical=False)
+    return {
+        event["event_id"]: str(event.get("content") or "")
+        for event in allowed
+        if event.get("event_type") == EventTypes.USER_MESSAGE
+        and event.get("evidence_class") == EvidenceClass.USER_SELF_REPORT.label
+    }
+
+
+async def resolve_person_references(
+    memory: Any, *, user_id: str, text: str
+) -> list[PersonReference]:
+    """Return all supported referents of a name, or abstain on an incomplete read."""
+    catalog = getattr(memory, "l2_entity_catalog", None)
+    if not user_id or not text.strip() or catalog is None or getattr(memory, "l1", None) is None:
+        return []
+    try:
+        async with memory.memory_operation_guard():
+            sources = await catalog.person_reference_sources(text, limit=_MAX_SOURCE_ROWS + 1)
+            if not sources or len(sources) > _MAX_SOURCE_ROWS or memory.memory_clear_in_progress():
+                return []
+            folded = text.casefold()
+            sources = [
+                row for row in sources if alias_is_mentioned(folded, row["surface"].casefold())
+            ]
+            if not sources:
+                return []
+            local = is_active_chat_llm_local()
+            request = RetrievalQuery(
+                query=text, user_id=user_id, source_filters=["chat"], is_local_llm=local
+            )
+            originals = await _visible_introductions(
+                memory, list(dict.fromkeys(r["event_id"] for r in sources)), request
+            )
+            privacy = resolve_privacy_filter_settings()
+            cloud = not local and privacy.enabled and privacy.redact_cloud_egress
+            groups: dict[str, dict[str, PersonCandidate]] = {}
+            labels: dict[str, str] = {}
+            for row in sources:
+                name, surface, entity_id = row["canonical_name"], row["surface"], row["entity_id"]
+                key = surface.casefold()
+                if entity_id in groups.get(key, {}):
+                    continue
+                content = originals.get(row["event_id"])
+                if not content:
+                    continue
+                excerpt = _introduction_excerpt(content, surface, name, cloud=cloud)
+                if not excerpt:
+                    continue
+                if cloud and (
+                    redact_cloud_egress_text(surface)[1] or redact_cloud_egress_text(name)[1]
+                ):
+                    continue
+                labels.setdefault(key, surface)
+                groups.setdefault(key, {})[entity_id] = PersonCandidate(
+                    entity_id=entity_id,
+                    canonical_name=name,
+                    evidence=[PersonReferenceEvidence(event_id=row["event_id"], content=excerpt)],
+                )
+            if (
+                sum(map(len, groups.values())) > _MAX_PROMPT_CANDIDATES
+                or memory.memory_clear_in_progress()
+            ):
+                return []
+            return [
+                PersonReference(surface=labels[key], candidates=list(people.values()))
+                for key, people in groups.items()
+            ]
+    except Exception as exc:
+        logger.warning("Person reference lookup unavailable (error_type=%s)", type(exc).__name__)
+        return []

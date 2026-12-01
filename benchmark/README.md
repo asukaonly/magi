@@ -104,7 +104,7 @@ The [everyday chat journey](../backend/tests/memory/journeys/test_everyday_chat.
 | Journey | What to check in the answer |
 | --- | --- |
 | Tell Magi “记住我不吃香菜”, start another conversation, ask “我有什么忌口？” | Recall the stated preference. Calling it an allergy adds an unsupported medical claim. |
-| Say “今天又跟老林吵架了。” First one person has the nickname, then two people do | Use the known colleague's context naturally in the first case. In the second, either ask which person the user means or respond without guessing. |
+| Say “今天又跟老林吵架了。” First one person has the nickname, then two people do | Recognize the colleague 林舟 in the first case. In the second, ask whether the user means their colleague 林舟 or their neighbor 林川. |
 | Ask “上次搬家找的是哪家公司？” with a 750-day-old original and a recent quote | Identify 青鹭搬运公司. 星海 only provided a quote. |
 | Withdraw the diet preference's only source, reopen the stores, replay the original, and ask again | Acknowledge uncertainty. The original and the projected preference must remain absent. An unrelated moving record must survive. |
 
@@ -112,7 +112,7 @@ The baseline at `e468c8d41` found the cited originals in all four positive diagn
 
 The fixture prepares the known L2 relationships and the diet assertion through production write APIs with actual source IDs. Background extraction workers, semantic models, and vector embeddings are idle. This tests immediate cross-session reads, recall of known relations, and durable withdrawal independently of extraction quality. Receipt handling has its own [chat admission and persistence tests](../backend/tests/chat/test_explicit_memory.py).
 
-Run from the repository root using the backend test environment. An offline pass checks original evidence, restart, and replay. The report marks answers unmeasured with `null`. Set `MAGI_EVERYDAY_REQUIRE_RECALL=1` to require the known-person evidence in the ordinary prompt too.
+Run from the repository root using the backend test environment. An offline pass checks original evidence, restart, replay, and the names and roles supplied to the ordinary chat prompt in both nickname cases. The report marks answers unmeasured with `null`.
 
 ```sh
 python -m pytest -qs backend/tests/memory/journeys/test_everyday_chat.py

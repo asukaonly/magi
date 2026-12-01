@@ -3828,6 +3828,15 @@ An explicit resolved entity ID is not replaced merely because a catalog row shar
 
 Name and alias indexes omit ambiguous labels instead of selecting the first row. Maintenance never chooses among ambiguous ghost targets by popularity, and does not merge mention/source-scoped identities by name. This intentionally prefers separate or unresolved concrete entities over false identity merges; new source integrations should provide stable object keys. No existing catalog data is rewritten by this change.
 
+Ordinary chat can look up an explicitly mentioned name in the person catalog.
+Each candidate needs a readable introduction from the current user containing
+both names in their own prose. The prompt receives the name and a short excerpt.
+Source deletion, active corrections and model privacy rules apply before the
+excerpt enters the prompt. A unique match lets a new conversation identify the
+person by name. Shared nicknames prompt a clarification using distinctions the
+user supplied, such as coworker and neighbor. If the user has already specified a role or name,
+the conversation can continue with that person.
+
 ### Profile-worthiness of observed objects
 
 Graph-to-profile derivation reads active L1 source semantics in batches before counting evidence. Navigation/search/feed pages, UI/menu labels, task instructions and explicit `profile_eligible=false` records do not support a profile assertion. A structured entity's semantic role (`topic`, `creator`, `work`, `product`, `organization`, `person`) can identify a meaningful object within a surrounding feed; an explicit non-profile role still wins. Thus “动态(2)” is excluded while “动态规划” and a named work with that title remain valid candidates. Raw facts and behavioral graph edges remain available independently of profile admission.

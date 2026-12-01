@@ -20,6 +20,15 @@ def normalize_alias(value: str) -> str:
     return _WHITESPACE_RE.sub(" ", text).casefold()
 
 
+def alias_is_mentioned(text: str, alias: str) -> bool:
+    """Match explicit aliases while avoiding substrings inside Latin words."""
+    if len(alias) < 2:
+        return text == alias
+    if re.fullmatch(r"[a-z0-9][a-z0-9 ._\-/]*", alias):
+        return re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", text) is not None
+    return alias in text
+
+
 def canonical_workspace_path(workspace_path: str) -> str:
     """Canonicalize a local workspace path without requiring it to exist."""
     raw = str(workspace_path or "").strip()
@@ -102,6 +111,7 @@ def context_id_for_builtin(
 
 
 __all__ = [
+    "alias_is_mentioned",
     "canonical_workspace_path",
     "claimed_workspace_identity",
     "context_id_for_builtin",

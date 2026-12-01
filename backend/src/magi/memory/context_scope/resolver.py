@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 
 from .catalog import ContextCatalog
 from .cache_epoch import context_cache_epoch
-from .identity import claimed_workspace_identity, normalize_alias
+from .identity import alias_is_mentioned, claimed_workspace_identity, normalize_alias
 from .models import (
     ContextCondition,
     ContextDimension,
@@ -146,18 +145,9 @@ class ContextScopeResolver:
             return set()
         matched: set[str] = set()
         for alias, context_id in aliases:
-            if _alias_is_mentioned(normalized_text, alias):
+            if alias_is_mentioned(normalized_text, alias):
                 matched.add(context_id)
         return matched
-
-
-def _alias_is_mentioned(text: str, alias: str) -> bool:
-    """Match explicit aliases while avoiding substrings inside Latin words."""
-    if len(alias) < 2:
-        return text == alias
-    if re.fullmatch(r"[a-z0-9][a-z0-9 ._\-/]*", alias):
-        return re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", text) is not None
-    return alias in text
 
 
 __all__ = ["ContextScopeResolver"]

@@ -39,6 +39,50 @@ class _EntityCatalogQueryHostProtocol(Protocol):
 class L2EntityCatalogQueryMixin:
     """Read, listing, and natural-language entity query behavior."""
 
+    async def person_reference_sources(self, text: str, *, limit: int) -> list[dict[str, str]]:
+        """Find exact person names and their source IDs, without expanding the graph."""
+        host = self._query_host()
+        await host.initialize()
+        async with sqlite_connection_async(host.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.create_function("magi_normalize_alias", 1, _normalize_alias, deterministic=True)
+            async with db.execute(
+                """
+                WITH surfaces AS (
+                    SELECT ec.entity_id, ec.canonical_name, ec.canonical_name AS surface,
+                           magi_normalize_alias(ec.canonical_name) AS normalized, 'canonical' AS kind
+                    FROM entity_catalog ec
+                    WHERE ec.entity_type = 'person' AND instr(:text, magi_normalize_alias(ec.canonical_name)) > 0
+                    UNION ALL
+                    SELECT ec.entity_id, ec.canonical_name, ea.alias_text, ea.normalized_alias, 'alias'
+                    FROM entity_catalog ec
+                    JOIN entity_aliases ea ON ea.entity_id = ec.entity_id
+                    WHERE ec.entity_type = 'person' AND instr(:text, ea.normalized_alias) > 0
+                )
+                SELECT s.entity_id, s.canonical_name, s.surface, e.event_id
+                FROM surfaces s
+                JOIN entity_name_evidence e
+                  ON e.entity_id = s.entity_id AND e.name_kind = s.kind AND e.normalized_name = s.normalized
+                WHERE EXISTS (
+                    SELECT 1 FROM entity_name_evidence c
+                    WHERE c.entity_id = s.entity_id AND c.name_kind = 'canonical'
+                      AND c.normalized_name = magi_normalize_alias(s.canonical_name) AND c.event_id = e.event_id
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM memory_source_event_tombstones t WHERE t.event_id = e.event_id
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM memory_projection_blocks b
+                    WHERE b.event_id = e.event_id AND (
+                        b.block_kind IN ('entity_projection', 'entity_projection_candidate')
+                        OR (b.block_kind = 'episode_formation' AND b.target_id LIKE 'time:%')
+                    )
+                )
+                ORDER BY length(s.surface) DESC, s.surface, s.entity_id, e.created_at, e.event_id
+                LIMIT :limit
+                """,
+                {"text": text.casefold(), "limit": limit},
+            ) as cursor:
+                return [dict(row) for row in await cursor.fetchall()]
+
     async def count_entities(self, *, query: str | None = None, entity_type: str | None = None) -> int:
         """Count all entities in the catalog."""
         host = self._query_host()

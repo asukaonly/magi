@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -168,6 +169,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
                     context_text=user_message,
                     workspace_path=None,
                     allowed_layers=("L0",),
+                    include_person_references=True,
                 )
                 self.assertIn("# Recent Tool Errors", package.working_context)
                 self.assertEqual(
@@ -176,6 +178,38 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
                     ][0]["kind"],
                     "focus",
                 )
+
+    async def test_same_nickname_preserves_each_persons_own_quote_in_working_context(self):
+        references = [{
+            "surface": "老林",
+            "candidates": [
+                {"entity_id": "person:zhou", "canonical_name": "林舟", "evidence": [
+                    {"event_id": "event-a", "content": "他是我的同事。"}
+                ]},
+                {"entity_id": "person:chuan", "canonical_name": "林川", "evidence": [
+                    {"event_id": "event-b", "content": "他是我的邻居。"}
+                ]},
+            ],
+        }]
+        service = ContextAssemblyService(
+            agent_id="chat-agent",
+            agent_type="chat",
+            prompt_context_assembler=PromptContextAssembler(),
+            prompt_context_renderer=PromptContextRenderer(),
+            retrieval_memory_provider=AsyncMock(return_value={"person_references": references}),
+            memory=_FakeMemory(),
+        )
+        package = await service.build_prompt_package(
+            user_id="u1", session_id="fresh", user_message="今天又跟老林吵架了。", task_category="general",
+        )
+        candidates = [json.loads(line) for line in package.working_context.splitlines() if "user_quotes" in line]
+        self.assertEqual(candidates, [
+            {"name": "林舟", "user_quotes": ["他是我的同事。"]},
+            {"name": "林川", "user_quotes": ["他是我的邻居。"]},
+        ])
+        self.assertIn("ask one brief question", package.working_context)
+        self.assertNotIn("event-a", package.working_context)
+        self.assertNotIn("林舟", package.system_prompt)
 
     async def test_build_prompt_package_allows_l4_only_for_procedural_opt_in(self):
         retrieval_memory_provider = AsyncMock(
@@ -213,6 +247,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
             session_id="s1",
             user_message="按之前那套流程修一下这个 bug",
             task_category="code_execution",
+            scenario="code",
             tools=[],
         )
 
@@ -224,6 +259,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
             context_text="按之前那套流程修一下这个 bug",
             workspace_path=None,
             allowed_layers=("L0", "L4"),
+            include_person_references=False,
         )
         retrieval = package.prompt_context.self_memory.retrieval_memory
         self.assertEqual(retrieval.l4_procedural_memory[0]["skill_name"], "repo_fix_flow")
