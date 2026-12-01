@@ -7,7 +7,6 @@
   "backend/src/magi/chat/asset_gc.py": 822,
   "backend/src/magi/chat/control_transcript_subscriber.py": 867,
   "backend/src/magi/chat/forgetting.py": 1036,
-  "backend/src/magi/chat/ingress.py": 1493,
   "backend/src/magi/chat/task_agent/chat_task_agent.py": 1090,
   "backend/src/magi/chat/task_agent/postprocess_service.py": 1238,
   "backend/src/magi/chat/task_agent/session_control.py": 977,

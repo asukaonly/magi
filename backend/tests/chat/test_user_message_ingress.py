@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.chat import ingress_delivery, ingress_interactions, ingress_receipts
 from magi.chat import ingress as service
 from magi.chat import first_context_projection as projection_confirmation
 from magi.core.operation_barrier import AsyncOperationBarrier
@@ -91,7 +92,7 @@ class _FakeChatStore:
         if existing is None:
             return None
         if self.request_fingerprint_by_id[turn_id] != request_fingerprint:
-            raise service.ChatTurnConflictError("turn request conflict")
+            raise ingress_receipts.ChatTurnConflictError("turn request conflict")
         delivery = self.delivery_by_id[turn_id]
         return type(
             "_Result",
@@ -125,7 +126,7 @@ class _FakeChatStore:
         existing = self.turns_by_id.get(turn_id)
         if existing is not None:
             if self.request_fingerprint_by_id[turn_id] != request_fingerprint:
-                raise service.ChatTurnConflictError("turn envelope conflict")
+                raise ingress_receipts.ChatTurnConflictError("turn envelope conflict")
             delivery = self.delivery_by_id[turn_id]
             return type(
                 "_Result",
@@ -251,7 +252,7 @@ class _FakeChatMessageNotifier:
 @pytest.fixture(autouse=True)
 def _default_chat_projector(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
     projector = _FakeChatProjector()
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
     return projector
 
 
@@ -274,7 +275,7 @@ async def test_client_environment_is_turn_bound_and_excluded_from_memory_and_ret
     projector = _FakeChatProjector()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
     kwargs = dict(source="api", user_id="u1", session_id="session-environment",
                   client_turn_id="turn-environment", message="What time is it?")
     first = await service.dispatch_user_message(
@@ -377,9 +378,9 @@ async def test_ingress_commits_persona_turn_and_projection_before_runtime_enqueu
     monkeypatch.setattr(queue, "enqueue_user_message", verify_committed_then_enqueue)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
     monkeypatch.setattr(
-        service, "_resolve_active_persona_id", AsyncMock(return_value="persona-active")
+        ingress_receipts, "_resolve_active_persona_id", AsyncMock(return_value="persona-active")
     )
     try:
         outcome = await service.dispatch_user_message(
@@ -491,7 +492,7 @@ async def test_dispatch_rejects_deleted_scope_before_chat_or_memory_writes(
     chat_projector = _FakeChatProjector()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: chat_projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -517,7 +518,7 @@ async def test_dispatch_user_message_persists_and_enqueues_recall_feedback(
     chat_projector = _FakeChatProjector()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: chat_projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
 
     feedback = {
         "kind": "item_irrelevant",
@@ -552,9 +553,9 @@ async def test_dispatch_user_message_resolves_pending_ask_before_chat_turn(
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
     monkeypatch.setattr(
-        service, "resolve_control_session_store", lambda: _FakeControlSessionStore(ask_state)
+        ingress_interactions, "resolve_control_session_store", lambda: _FakeControlSessionStore(ask_state)
     )
-    monkeypatch.setattr(service, "resolve_control_interaction_broker", lambda: broker)
+    monkeypatch.setattr(ingress_interactions, "resolve_control_interaction_broker", lambda: broker)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -593,11 +594,11 @@ async def test_dispatch_user_message_rejects_non_option_choice_only_answer(
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
     monkeypatch.setattr(
-        service,
+        ingress_interactions,
         "resolve_control_session_store",
         lambda: _FakeControlSessionStore(ask_state),
     )
-    monkeypatch.setattr(service, "resolve_control_interaction_broker", lambda: broker)
+    monkeypatch.setattr(ingress_interactions, "resolve_control_interaction_broker", lambda: broker)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -625,11 +626,11 @@ async def test_dispatch_recall_feedback_does_not_answer_a_pending_ask(
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
     monkeypatch.setattr(
-        service,
+        ingress_interactions,
         "resolve_control_session_store",
         lambda: _FakeControlSessionStore(ask_state),
     )
-    monkeypatch.setattr(service, "resolve_control_interaction_broker", lambda: broker)
+    monkeypatch.setattr(ingress_interactions, "resolve_control_interaction_broker", lambda: broker)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -663,9 +664,9 @@ async def test_dispatch_user_message_rejects_pending_ask_answer_with_attachments
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
     monkeypatch.setattr(
-        service, "resolve_control_session_store", lambda: _FakeControlSessionStore(ask_state)
+        ingress_interactions, "resolve_control_session_store", lambda: _FakeControlSessionStore(ask_state)
     )
-    monkeypatch.setattr(service, "resolve_control_interaction_broker", lambda: broker)
+    monkeypatch.setattr(ingress_interactions, "resolve_control_interaction_broker", lambda: broker)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -692,7 +693,7 @@ async def test_dispatch_user_message_projects_only_l2_queue_metadata(
     chat_projector = _FakeChatProjector()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: chat_projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -1010,7 +1011,7 @@ async def test_dispatch_and_clear_share_one_linear_boundary_without_partial_turn
     chat_projector = _BlockingProjector()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: chat_projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
 
     dispatch_task = asyncio.create_task(
         service.dispatch_user_message(
@@ -1080,7 +1081,7 @@ async def test_dispatch_started_during_clear_waits_and_is_fully_preserved(
     clear_release = asyncio.Event()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: chat_projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
 
     async def _hold_clear() -> None:
         async with queue.user_message_clear_boundary():
@@ -1160,14 +1161,14 @@ async def test_same_turn_retry_completes_enqueue_without_duplicate_delivery(
 
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: chat_projector)
-    monkeypatch.setattr(service, "get_chat_message_notifier", lambda: notifier)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: chat_projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_message_notifier", lambda: notifier)
     monkeypatch.setattr(
-        service,
+        ingress_delivery,
         "wait_for_chat_memory_projection",
         _projection_confirmed,
     )
-    monkeypatch.setattr(service, "_resolve_active_persona_id", _active_persona_id)
+    monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", _active_persona_id)
     monkeypatch.setattr(
         "magi.personality.active_persona.get_current_personality",
         lambda: "test-persona",
@@ -1345,11 +1346,11 @@ async def test_existing_turn_retry_bypasses_new_pending_ask(
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
     monkeypatch.setattr(
-        service,
+        ingress_interactions,
         "resolve_control_session_store",
         lambda: _DynamicControlSessionStore(),
     )
-    monkeypatch.setattr(service, "resolve_control_interaction_broker", lambda: broker)
+    monkeypatch.setattr(ingress_interactions, "resolve_control_interaction_broker", lambda: broker)
 
     request = {
         "source": "api",
@@ -1417,7 +1418,7 @@ async def test_same_turn_retry_rejects_caller_owned_input_drift(
 
     assert first.error_code == service.RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED
     assert second.success is False
-    assert second.error_code == service.CHAT_TURN_CONFLICT
+    assert second.error_code == ingress_receipts.CHAT_TURN_CONFLICT
 
 
 @pytest.mark.asyncio
@@ -1528,7 +1529,7 @@ async def test_contending_ingress_requests_persist_and_dispatch_one_envelope(
     monkeypatch.setattr(service, "chat_session_mutation", observe_lock)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
     request = {
         "source": "api",
         "user_id": "u1",
@@ -1557,7 +1558,7 @@ async def test_contending_ingress_requests_persist_and_dispatch_one_envelope(
         winners = [outcome for outcome in outcomes if outcome.success]
         assert len(winners) == 1
         assert [outcome.error_code for outcome in outcomes if not outcome.success] == [
-            service.CHAT_TURN_CONFLICT
+            ingress_receipts.CHAT_TURN_CONFLICT
         ]
         with sqlite3.connect(store.db_path) as db:
             assert db.execute(
@@ -1618,13 +1619,13 @@ async def test_concurrent_same_first_context_turn_records_one_bootstrap_start(
 
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
-    monkeypatch.setattr(service, "get_chat_message_notifier", lambda: notifier)
+    monkeypatch.setattr(ingress_delivery, "get_chat_message_notifier", lambda: notifier)
     monkeypatch.setattr(
-        service,
+        ingress_delivery,
         "wait_for_chat_memory_projection",
         _projection_confirmed,
     )
-    monkeypatch.setattr(service, "_resolve_active_persona_id", _active_persona_id)
+    monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", _active_persona_id)
     monkeypatch.setattr(
         "magi.personality.active_persona.get_current_personality",
         lambda: "test-persona",
@@ -1699,7 +1700,7 @@ async def test_projection_failure_is_retried_before_runtime_enqueue(
     projector = _FailOnceProjector()
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
 
     async def _skip_bootstrap_mark(*args, **kwargs):  # type: ignore[no-untyped-def]
         _ = (args, kwargs)
@@ -1711,7 +1712,7 @@ async def test_projection_failure_is_retried_before_runtime_enqueue(
 
     monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", _skip_bootstrap_mark)
     monkeypatch.setattr(
-        service,
+        ingress_delivery,
         "wait_for_chat_memory_projection",
         _projection_confirmed,
     )
@@ -1729,13 +1730,13 @@ async def test_projection_failure_is_retried_before_runtime_enqueue(
         },
     }
     first = await service.dispatch_user_message(**request)
-    assert first.error_code == service.CHAT_PROJECTION_FAILED
+    assert first.error_code == ingress_delivery.CHAT_PROJECTION_FAILED
     assert queue.commands == []
     assert projector.user_messages == []
     second = await service.dispatch_user_message(**request)
     third = await service.dispatch_user_message(**request)
 
-    assert first.error_code == service.CHAT_PROJECTION_FAILED
+    assert first.error_code == ingress_delivery.CHAT_PROJECTION_FAILED
     assert second.success is True
     assert third.success is True
     assert projector.attempts == 2
@@ -1752,7 +1753,7 @@ async def test_ordinary_chat_remains_available_without_chat_projector(
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
     monkeypatch.setattr(
-        service,
+        ingress_delivery,
         "get_chat_projector",
         lambda: (_ for _ in ()).throw(RuntimeError("projector disabled")),
     )
@@ -1817,7 +1818,7 @@ async def test_republished_projection_keeps_one_l1_event_when_stage_mark_retries
     monkeypatch.setattr(store, "mark_user_turn_projection_completed", _fail_mark_once)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
 
     request = {
         "source": "api",
@@ -1887,7 +1888,7 @@ async def test_explicit_remember_waits_for_the_first_projection_before_queueing(
     monkeypatch.setattr(queue, "enqueue_user_message", enqueue_after_save)
     monkeypatch.setattr(service, "get_chat_store", lambda: chat)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: ChatProjector(event_bus=Bus()))
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: ChatProjector(event_bus=Bus()))
     monkeypatch.setattr(projection_confirmation, "_resolve_projection_memory", lambda: _confirmation_memory(l1=l1, l2=None))
     monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: layer == "l1")
     try:
@@ -2080,7 +2081,7 @@ async def test_first_context_projection_policy_error_stays_retriable(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.CHAT_PROJECTION_FAILED
+    assert outcome.error_code == ingress_delivery.CHAT_PROJECTION_FAILED
     assert store.delivery_by_id["turn-policy-error"]["projection_completed"] is False
     assert queue.commands == []
 
@@ -2120,7 +2121,7 @@ async def test_first_context_async_publish_without_durable_l1_stays_pending(
     )
 
     assert outcome.success is False
-    assert outcome.error_code == service.CHAT_PROJECTION_FAILED
+    assert outcome.error_code == ingress_delivery.CHAT_PROJECTION_FAILED
     assert store.delivery_by_id["turn-async-publish"]["projection_completed"] is False
     assert queue.commands == []
 
@@ -2176,7 +2177,7 @@ async def test_first_context_republish_converges_to_one_l1_event_and_l2_job(
     monkeypatch.setattr(store, "mark_user_turn_projection_completed", _fail_mark_once)
     monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
     monkeypatch.setattr(service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
     monkeypatch.setattr(projection_confirmation, "_resolve_projection_memory", lambda: memory)
     monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: True)
     # Cold tokenizer initialization can exceed the product's confirmation budget.

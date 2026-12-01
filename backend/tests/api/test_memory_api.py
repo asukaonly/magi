@@ -2937,6 +2937,7 @@ async def test_failed_memory_clear_resets_surviving_turn_for_real_retry(
     from magi.api.routers.memory.embedding_routes import _embedding_rebuild_manager
     from magi.api.routers.memory.overview_routes import clear_memory_layers
     from magi.chat import first_context_projection as projection_confirmation
+    from magi.chat import ingress_delivery
     from magi.chat import ingress as ingress_service
     from magi.chat.projector import ChatProjector
     from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
@@ -3001,7 +3002,7 @@ async def test_failed_memory_clear_resets_surviving_turn_for_real_retry(
         lambda: queue,
     )
     monkeypatch.setattr(ingress_service, "get_chat_store", lambda: store)
-    monkeypatch.setattr(ingress_service, "get_chat_projector", lambda: projector)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
     monkeypatch.setattr(
         "magi.api.routers.memory.dependencies._resolve_runtime_command_queue",
         lambda: queue,
