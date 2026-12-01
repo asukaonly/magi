@@ -230,3 +230,105 @@ async def test_list_models_legacy_model_has_empty_variants_list(tmp_path: Path) 
     info = result[0]
     assert info.variants == []
     assert info.default_variant is None
+
+
+@pytest.mark.asyncio
+async def test_download_status_responds_while_discovery_reads_a_slow_config(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.utils.model_download import DownloadTracker
+
+    for name in ("z-custom", "a-custom", "preset"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "z-custom" / "config.json").write_text("invalid", encoding="utf-8")
+    config = tmp_path / "a-custom" / "config.json"
+    config.write_text('{"hidden_size": 256}', encoding="utf-8")
+    (config.parent / "onnx").mkdir()
+    (config.parent / "onnx" / "model.onnx").touch()
+    (config.parent / "tokenizer.json").touch()
+    (tmp_path / "unrelated-file").touch()
+
+    monkeypatch.setattr(router_mod, "RuntimePaths", lambda: SimpleNamespace(embedding_models_dir=tmp_path))
+    monkeypatch.setattr(router_mod, "get_local_embedding_registry", lambda: SimpleNamespace(list_ids=lambda: ["preset"]))
+    monkeypatch.setattr(router_mod, "_download_progress", {"preset": DownloadTracker()})
+    monkeypatch.setattr(router_mod, "_download_tasks", {})
+
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    read_text = Path.read_text
+
+    def slow_read_text(path, *args, **kwargs):
+        if path == config:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5), "Discovery blocked the event loop while reading model metadata"
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", slow_read_text)
+    app = FastAPI()
+    app.include_router(_build_public_router(router_mod.local_embedding_router, _PUBLIC_ROUTE_METHODS["local_embedding"]))
+    async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as api:
+        discovery = asyncio.create_task(api.get("/discovered"))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=3)
+            status = await asyncio.wait_for(api.get("/models/preset/status"), timeout=3)
+            assert status.status_code == 200
+            assert status.json()["status"] == "downloading"
+            assert not discovery.done()
+        finally:
+            release.set()
+            response = await discovery
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row["dir_name"] for row in rows] == ["a-custom", "z-custom"]
+    assert rows[0] == {
+        "dir_name": "a-custom", "path": str(config.parent), "has_onnx": True,
+        "has_tokenizer": True, "has_config": True, "dimension": 256,
+    }
+    assert rows[1]["has_config"] and rows[1]["dimension"] is None
+
+
+@pytest.mark.asyncio
+async def test_auto_enable_requested_while_finishing_download_is_honored(tmp_path, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from magi.config.local_embedding_registry import LocalEmbeddingModelRegistry
+
+    meta = _meta_with_variants()
+    registry = LocalEmbeddingModelRegistry(models=[meta])
+    checking = asyncio.Event()
+    release = asyncio.Event()
+    activations = []
+
+    async def finalize(model_id, *, auto_enable=False):
+        activations.append((model_id, auto_enable))
+        if not auto_enable:
+            checking.set()
+            await release.wait()
+
+    monkeypatch.setattr(router_mod, "get_local_embedding_registry", lambda: registry)
+    monkeypatch.setattr(router_mod, "download_hub_model", AsyncMock())
+    monkeypatch.setattr(router_mod, "get_config", MagicMock())
+    monkeypatch.setattr(router_mod, "_finalize_local_embedding_activation", finalize)
+    monkeypatch.setattr(router_mod, "_download_auto_enable", set())
+    monkeypatch.setattr(router_mod, "_download_tasks", {})
+    monkeypatch.setattr(router_mod, "_download_progress", {})
+    monkeypatch.setattr(router_mod, "_download_locks", {})
+    task = asyncio.create_task(router_mod._download_model_task(meta, tmp_path))
+    router_mod._download_tasks[meta.id] = task
+    try:
+        await asyncio.wait_for(checking.wait(), timeout=3)
+        response = await router_mod.download_model(meta.id, auto_enable=True)
+        assert response.status == "downloading"
+    finally:
+        release.set()
+        await task
+    assert activations == [(meta.id, False), (meta.id, True)]
+    assert not router_mod._download_auto_enable

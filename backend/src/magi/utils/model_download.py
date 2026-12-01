@@ -9,9 +9,10 @@ import re
 import shutil
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Literal, ParamSpec, TypeVar
 
 import httpx
 from pydantic import BaseModel, Field
@@ -29,11 +30,25 @@ class DownloadProgress(BaseModel):
     total_files: int = Field(default=0, ge=0)
 
 
+ModelDownloadState = Literal["downloading", "completed", "failed", "cancelled", "not_found"]
+
+
 class ModelDownloadStatus(BaseModel):
     model_id: str
-    status: Literal["downloading", "completed", "failed", "cancelled", "not_found"]
+    status: ModelDownloadState
     download: DownloadProgress | None = None
     error: str | None = None
+
+
+def live_download_state(
+    progress: DownloadProgress | None, *, finished: bool, error: str | None,
+) -> ModelDownloadState:
+    """Resolve the public state from the latest event-loop-owned transfer snapshot."""
+    if error:
+        return "failed"
+    if progress is not None and progress.phase == "cancelled":
+        return "cancelled"
+    return "completed" if finished else "downloading"
 
 
 @dataclass(frozen=True)
@@ -219,11 +234,35 @@ async def download_files(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def existing_download_directories(directory: Path) -> list[Path]:
+    """Validate both cache roots before choosing existing directories for removal."""
+    targets = (directory, directory.parent / f".{directory.name}.partial")
+    for target in targets:
+        safe_path(target, ".download.json")
+    return [target for target in targets if target.exists()]
+
+
+_Args = ParamSpec("_Args")
+_Result = TypeVar("_Result")
+
+
+async def run_download_mutation(
+    operation: Callable[_Args, _Result], *args: _Args.args, **kwargs: _Args.kwargs,
+) -> _Result:
+    """Drain an admitted filesystem mutation before releasing its download owner."""
+    task = asyncio.create_task(asyncio.to_thread(operation, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        completion = asyncio.gather(task, return_exceptions=True)
+        while not completion.done():
+            try:
+                await asyncio.shield(completion)
+            except asyncio.CancelledError:
+                continue
+        raise
+
+
 async def remove_directory(directory: Path) -> None:
     """Drain filesystem cleanup before cancellation releases the job owner."""
-    task = asyncio.create_task(asyncio.to_thread(shutil.rmtree, directory))
-    try:
-        await asyncio.shield(task)
-    except asyncio.CancelledError:
-        await task
-        raise
+    await run_download_mutation(shutil.rmtree, directory)

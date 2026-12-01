@@ -17,7 +17,9 @@ from ...config.local_embedding_registry import (
 )
 from ...memory.onnx_variants import (
     detect_platform_key,
+    is_onnx_model_downloaded,
     resolve_variant_name,
+    resolve_variant_path,
 )
 from ...utils.runtime import RuntimePaths
 from ...config import get_config, save_config
@@ -26,7 +28,15 @@ from ...memory.embedding.vector_admin import (
     EmbeddingRebuildPausedError,
     get_embedding_rebuild_manager,
 )
-from ...utils.model_download import DownloadProgress, DownloadTracker, ModelDownloadStatus, remove_directory, safe_path
+from ...utils.model_download import (
+    DownloadProgress,
+    DownloadTracker,
+    ModelDownloadStatus,
+    existing_download_directories,
+    live_download_state,
+    remove_directory,
+    run_download_mutation,
+)
 from ...utils.hub_model_download import download_hub_model
 from .memory import dependencies as memory_dependencies
 
@@ -96,25 +106,31 @@ class DownloadStatusResponse(ModelDownloadStatus):
 @local_embedding_router.get("/models")
 async def list_models() -> list[LocalEmbeddingModelInfo]:
     """List all preset local embedding models with download status."""
+    models = await asyncio.to_thread(_read_model_catalog)
+    for model in models:
+        task = _download_tasks.get(model.id)
+        progress = _download_progress.get(model.id)
+        model.download_in_progress = task is not None and not task.done()
+        model.download = progress.snapshot() if progress else None
+    return models
+
+
+def _read_model_catalog() -> list[LocalEmbeddingModelInfo]:
     registry = get_local_embedding_registry()
     paths = RuntimePaths()
-    result = []
+    result: list[LocalEmbeddingModelInfo] = []
     for model in registry.models:
         model_dir = Path(paths.managed_embedding_model_dir(model.id))
-        downloaded = _is_model_downloaded(model_dir)
-        in_progress = model.id in _download_tasks and not _download_tasks[model.id].done()
-        progress = _download_progress.get(model.id)
+        downloaded = is_onnx_model_downloaded(model_dir)
 
         variants_info: list[LocalEmbeddingVariantInfo] = []
         for vname, vmeta in model.variants.items():
-            candidate = model_dir / vmeta.file
-            bare = model_dir / Path(vmeta.file).name
             variants_info.append(
                 LocalEmbeddingVariantInfo(
                     name=vname,
                     file=vmeta.file,
                     size_mb=vmeta.size_mb,
-                    downloaded=candidate.exists() or bare.exists(),
+                    downloaded=resolve_variant_path(model_dir, model, override=vname) is not None,
                 )
             )
 
@@ -135,8 +151,7 @@ async def list_models() -> list[LocalEmbeddingModelInfo]:
                 recommended=model.recommended,
                 description=model.description,
                 downloaded=downloaded,
-                download_in_progress=in_progress,
-                download=progress.snapshot() if progress else None,
+                download_in_progress=False,
                 variants=variants_info,
                 default_variant=default_variant_name,
             )
@@ -159,24 +174,13 @@ async def download_model(
     embedding model once ready and triggers background vector backfill.
     """
     async with _download_locks.setdefault(model_id, asyncio.Lock()):
-        registry = get_local_embedding_registry()
-        meta = registry.get(model_id)
-        if meta is None:
-            raise HTTPException(
-                status_code=404,
-                detail=core_i18n.t(
-                    "local_models.errors.unknown_model",
-                    fallback="Unknown model: {model_id}",
-                    model_id=model_id,
-                ),
-            )
-
-        if auto_enable:
-            _download_auto_enable.add(model_id)
+        meta = await asyncio.to_thread(_registered_model, model_id)
 
         # Check if already downloading
         existing_task = _download_tasks.get(model_id)
         if existing_task is not None and not existing_task.done():
+            if auto_enable:
+                _download_auto_enable.add(model_id)
             progress = _download_progress.get(model_id)
             return DownloadStatusResponse(
                 model_id=model_id,
@@ -184,32 +188,20 @@ async def download_model(
                 download=progress.snapshot() if progress else None,
             )
 
-        # Check if already downloaded
-        paths = RuntimePaths()
-        model_dir = Path(paths.managed_embedding_model_dir(model_id))
-        already_downloaded = False
-        # Check if the *specific* variant requested is already downloaded.
-        # Falls back to the model-level check for legacy YAML (no variants block).
+        model_dir = await asyncio.to_thread(_managed_model_dir, model_id)
         if meta.variants:
-            variant_name = resolve_variant_name(meta, override=variant)
-            if variant_name is not None:
-                variant_file = meta.variants[variant_name].file
-                candidate = model_dir / variant_file
-                bare = model_dir / Path(variant_file).name
-                if candidate.exists() or bare.exists():
-                    already_downloaded = True
-            # else: emergency-chain returned no variant; let the task try anyway
+            selected = await asyncio.to_thread(resolve_variant_path, model_dir, meta, override=variant)
+            already_downloaded = selected is not None
         else:
-            if _is_model_downloaded(model_dir):
-                already_downloaded = True
-
+            already_downloaded = await asyncio.to_thread(is_onnx_model_downloaded, model_dir)
         if already_downloaded:
             if auto_enable:
-                _download_auto_enable.discard(model_id)
                 await _finalize_local_embedding_activation(model_id, auto_enable=True)
             return DownloadStatusResponse(model_id=model_id, status="completed")
 
         # Start download task
+        if auto_enable:
+            _download_auto_enable.add(model_id)
         _download_progress[model_id] = DownloadTracker()
         _download_errors.pop(model_id, None)
         task = asyncio.create_task(_download_model_task(meta, model_dir, variant_override=variant))
@@ -225,31 +217,16 @@ async def download_model(
 @local_embedding_router.get("/models/{model_id}/status")
 async def get_download_status(model_id: str) -> DownloadStatusResponse:
     """Get download progress for a model."""
+    if model_id not in _download_progress and model_id not in _download_tasks:
+        status = await asyncio.to_thread(_status_on_disk, model_id)
+        if model_id not in _download_progress and model_id not in _download_tasks:
+            return status
+
     progress = _download_progress.get(model_id)
     task = _download_tasks.get(model_id)
-
-    if progress is None and task is None:
-        # Check if already downloaded
-        paths = RuntimePaths()
-        registry = get_local_embedding_registry()
-        meta = registry.get(model_id)
-        if meta is None:
-            raise HTTPException(
-                status_code=404,
-                detail=core_i18n.t(
-                    "local_models.errors.unknown_model",
-                    fallback="Unknown model: {model_id}",
-                    model_id=model_id,
-                ),
-            )
-        model_dir = Path(paths.managed_embedding_model_dir(model_id))
-        if _is_model_downloaded(model_dir):
-            return DownloadStatusResponse(model_id=model_id, status="completed")
-        return DownloadStatusResponse(model_id=model_id, status="not_found")
-
     snapshot = progress.snapshot() if progress else None
     error = _download_errors.get(model_id)
-    state = "failed" if error else "cancelled" if snapshot and snapshot.phase == "cancelled" else "completed" if task and task.done() else "downloading"
+    state = live_download_state(snapshot, finished=task is not None and task.done(), error=error)
     return DownloadStatusResponse(model_id=model_id, status=state, download=snapshot, error=error)
 
 
@@ -275,17 +252,12 @@ async def _cancel_download(model_id: str) -> DownloadStatusResponse:
 async def delete_model(model_id: str) -> dict[str, str]:
     """Delete a downloaded model."""
     async with _download_locks.setdefault(model_id, asyncio.Lock()):
-        paths = RuntimePaths()
-        model_dir = Path(paths.managed_embedding_model_dir(model_id))
-
         await _cancel_download(model_id)
-        staging = model_dir.parent / f".{model_dir.name}.partial"
-        safe_path(model_dir, ".download.json")
-        safe_path(staging, ".download.json")
-        if model_dir.exists() or staging.exists():
-            for target in (model_dir, staging):
-                if target.exists():
-                    await remove_directory(target)
+        model_dir = await asyncio.to_thread(_managed_model_dir, model_id)
+        targets = await asyncio.to_thread(existing_download_directories, model_dir)
+        if targets:
+            for target in targets:
+                await remove_directory(target)
             _download_progress.pop(model_id, None)
             _download_errors.pop(model_id, None)
             _download_tasks.pop(model_id, None)
@@ -302,6 +274,10 @@ async def delete_model(model_id: str) -> dict[str, str]:
 @local_embedding_router.get("/discovered")
 async def discover_external_models() -> list[DiscoveredModel]:
     """Scan the embedding models directory for user-provided models."""
+    return await asyncio.to_thread(_discover_external_models)
+
+
+def _discover_external_models() -> list[DiscoveredModel]:
     paths = RuntimePaths()
     embed_dir = paths.embedding_models_dir
     if not embed_dir.exists():
@@ -348,13 +324,28 @@ async def discover_external_models() -> list[DiscoveredModel]:
 # ── Internal helpers ────────────────────────────────────────────────────
 
 
-def _is_model_downloaded(model_dir: Path) -> bool:
-    """Check if a model directory has the required files."""
-    if not model_dir.exists():
-        return False
-    has_onnx = any(model_dir.glob("*.onnx")) or any(model_dir.glob("onnx/*.onnx"))
-    has_tokenizer = (model_dir / "tokenizer.json").exists()
-    return has_onnx and has_tokenizer
+def _managed_model_dir(model_id: str) -> Path:
+    return Path(RuntimePaths().managed_embedding_model_dir(model_id))
+
+
+def _registered_model(model_id: str) -> LocalEmbeddingModelMeta:
+    model = get_local_embedding_registry().get(model_id)
+    if model is None:
+        raise HTTPException(
+            status_code=404,
+            detail=core_i18n.t(
+                "local_models.errors.unknown_model",
+                fallback="Unknown model: {model_id}",
+                model_id=model_id,
+            ),
+        )
+    return model
+
+
+def _status_on_disk(model_id: str) -> DownloadStatusResponse:
+    _registered_model(model_id)
+    downloaded = is_onnx_model_downloaded(_managed_model_dir(model_id))
+    return DownloadStatusResponse(model_id=model_id, status="completed" if downloaded else "not_found")
 
 
 _DOWNLOAD_SIDECARS = [
@@ -413,7 +404,8 @@ async def _finalize_local_embedding_activation(
     """Optionally activate a downloaded managed model and backfill existing vectors."""
     if auto_enable:
         try:
-            save_config(
+            await run_download_mutation(
+                save_config,
                 {
                     "agent.memory.embedding.mode": EmbeddingMode.LOCAL.value,
                     "agent.memory.embedding.local.model_source": "managed",
@@ -429,7 +421,7 @@ async def _finalize_local_embedding_activation(
             return
 
     try:
-        cfg = get_config().agent.memory.embedding
+        cfg = (await asyncio.to_thread(get_config)).agent.memory.embedding
     except Exception:
         return
     is_active_local = (
@@ -459,7 +451,8 @@ async def _download_model_task(
         patterns = _variant_allow_patterns(meta, model_id=meta.id, variant_override=variant_override)
         if not patterns:
             raise ValueError("model_variant_unavailable")
-        await download_hub_model(meta.onnx_repo or meta.repo, patterns, model_dir, tracker, get_config().network.proxy_url())
+        config = await asyncio.to_thread(get_config)
+        await download_hub_model(meta.onnx_repo or meta.repo, patterns, model_dir, tracker, config.network.proxy_url())
     except asyncio.CancelledError:
         _download_auto_enable.discard(meta.id)
         tracker.phase = "cancelled"
@@ -471,6 +464,11 @@ async def _download_model_task(
         logger.exception("Model download failed", extra={"model_id": meta.id})
         return
 
-    should_enable = meta.id in _download_auto_enable
-    _download_auto_enable.discard(meta.id)
-    await _finalize_local_embedding_activation(meta.id, auto_enable=should_enable)
+    try:
+        if meta.id not in _download_auto_enable:
+            await _finalize_local_embedding_activation(meta.id)
+        # An explicit activation can arrive while the current setting is being read.
+        if meta.id in _download_auto_enable:
+            await _finalize_local_embedding_activation(meta.id, auto_enable=True)
+    finally:
+        _download_auto_enable.discard(meta.id)

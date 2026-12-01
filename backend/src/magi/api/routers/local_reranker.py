@@ -17,11 +17,20 @@ from ...config.cross_encoder_registry import (
 )
 from ...memory.onnx_variants import (
     detect_platform_key,
+    is_onnx_model_downloaded,
     resolve_variant_name,
+    resolve_variant_path,
 )
 from ...utils.runtime import RuntimePaths
 from ...config import get_config
-from ...utils.model_download import DownloadProgress, DownloadTracker, ModelDownloadStatus, remove_directory, safe_path
+from ...utils.model_download import (
+    DownloadProgress,
+    DownloadTracker,
+    ModelDownloadStatus,
+    existing_download_directories,
+    live_download_state,
+    remove_directory,
+)
 from ...utils.hub_model_download import download_hub_model
 
 logger = logging.getLogger(__name__)
@@ -74,24 +83,30 @@ class DownloadStatusResponse(ModelDownloadStatus):
 @local_reranker_router.get("/models")
 async def list_models() -> list[LocalRerankerModelInfo]:
     """List all preset cross-encoder reranker models with download status."""
+    models = await asyncio.to_thread(_read_model_catalog)
+    for model in models:
+        task = _download_tasks.get(model.id)
+        progress = _download_progress.get(model.id)
+        model.download_in_progress = task is not None and not task.done()
+        model.download = progress.snapshot() if progress else None
+    return models
+
+
+def _read_model_catalog() -> list[LocalRerankerModelInfo]:
     registry = get_cross_encoder_registry()
     paths = RuntimePaths()
-    result = []
+    result: list[LocalRerankerModelInfo] = []
     for model in registry.models:
         model_dir = Path(paths.managed_reranker_model_dir(model.id))
-        downloaded = _is_model_downloaded(model_dir)
-        in_progress = model.id in _download_tasks and not _download_tasks[model.id].done()
-        progress = _download_progress.get(model.id)
+        downloaded = is_onnx_model_downloaded(model_dir)
         variants_info: list[LocalRerankerVariantInfo] = []
         for vname, vmeta in model.variants.items():
-            candidate = model_dir / vmeta.file
-            bare = model_dir / Path(vmeta.file).name
             variants_info.append(
                 LocalRerankerVariantInfo(
                     name=vname,
                     file=vmeta.file,
                     size_mb=vmeta.size_mb,
-                    downloaded=candidate.exists() or bare.exists(),
+                    downloaded=resolve_variant_path(model_dir, model, override=vname) is not None,
                 )
             )
 
@@ -108,8 +123,7 @@ async def list_models() -> list[LocalRerankerModelInfo]:
                 recommended=model.recommended,
                 description=model.description,
                 downloaded=downloaded,
-                download_in_progress=in_progress,
-                download=progress.snapshot() if progress else None,
+                download_in_progress=False,
                 variants=variants_info,
                 default_variant=default_variant_name,
             )
@@ -128,17 +142,7 @@ async def download_model(
     defaults to the platform's preferred variant from the registry.
     """
     async with _download_locks.setdefault(model_id, asyncio.Lock()):
-        registry = get_cross_encoder_registry()
-        meta = registry.get(model_id)
-        if meta is None:
-            raise HTTPException(
-                status_code=404,
-                detail=core_i18n.t(
-                    "local_models.errors.unknown_model",
-                    fallback="Unknown model: {model_id}",
-                    model_id=model_id,
-                ),
-            )
+        meta = await asyncio.to_thread(_registered_model, model_id)
 
         # Check if already downloading
         existing_task = _download_tasks.get(model_id)
@@ -150,21 +154,14 @@ async def download_model(
                 download=progress.snapshot() if progress else None,
             )
 
-        # Check if the *specific* variant requested is already downloaded.
-        # Falls back to the model-level check for legacy YAML (no variants block).
-        paths = RuntimePaths()
-        model_dir = Path(paths.managed_reranker_model_dir(model_id))
+        model_dir = await asyncio.to_thread(_managed_model_dir, model_id)
         if meta.variants:
-            variant_name = resolve_variant_name(meta, override=variant)
-            if variant_name is not None:
-                variant_file = meta.variants[variant_name].file
-                candidate = model_dir / variant_file
-                bare = model_dir / Path(variant_file).name
-                if candidate.exists() or bare.exists():
-                    return DownloadStatusResponse(model_id=model_id, status="completed")
+            selected = await asyncio.to_thread(resolve_variant_path, model_dir, meta, override=variant)
+            already_downloaded = selected is not None
         else:
-            if _is_model_downloaded(model_dir):
-                return DownloadStatusResponse(model_id=model_id, status="completed")
+            already_downloaded = await asyncio.to_thread(is_onnx_model_downloaded, model_dir)
+        if already_downloaded:
+            return DownloadStatusResponse(model_id=model_id, status="completed")
 
         # Start download task
         _download_progress[model_id] = DownloadTracker()
@@ -182,30 +179,16 @@ async def download_model(
 @local_reranker_router.get("/models/{model_id}/status")
 async def get_download_status(model_id: str) -> DownloadStatusResponse:
     """Get download progress for a cross-encoder model."""
+    if model_id not in _download_progress and model_id not in _download_tasks:
+        status = await asyncio.to_thread(_status_on_disk, model_id)
+        if model_id not in _download_progress and model_id not in _download_tasks:
+            return status
+
     progress = _download_progress.get(model_id)
     task = _download_tasks.get(model_id)
-
-    if progress is None and task is None:
-        paths = RuntimePaths()
-        registry = get_cross_encoder_registry()
-        meta = registry.get(model_id)
-        if meta is None:
-            raise HTTPException(
-                status_code=404,
-                detail=core_i18n.t(
-                    "local_models.errors.unknown_model",
-                    fallback="Unknown model: {model_id}",
-                    model_id=model_id,
-                ),
-            )
-        model_dir = Path(paths.managed_reranker_model_dir(model_id))
-        if _is_model_downloaded(model_dir):
-            return DownloadStatusResponse(model_id=model_id, status="completed")
-        return DownloadStatusResponse(model_id=model_id, status="not_found")
-
     snapshot = progress.snapshot() if progress else None
     error = _download_errors.get(model_id)
-    state = "failed" if error else "cancelled" if snapshot and snapshot.phase == "cancelled" else "completed" if task and task.done() else "downloading"
+    state = live_download_state(snapshot, finished=task is not None and task.done(), error=error)
     return DownloadStatusResponse(model_id=model_id, status=state, download=snapshot, error=error)
 
 
@@ -230,18 +213,12 @@ async def _cancel_download(model_id: str) -> DownloadStatusResponse:
 async def delete_model(model_id: str) -> dict[str, str]:
     """Delete a downloaded cross-encoder model."""
     async with _download_locks.setdefault(model_id, asyncio.Lock()):
-        paths = RuntimePaths()
-        model_dir = Path(paths.managed_reranker_model_dir(model_id))
-
-        # Cancel any in-progress download
         await _cancel_download(model_id)
-        staging = model_dir.parent / f".{model_dir.name}.partial"
-        safe_path(model_dir, ".download.json")
-        safe_path(staging, ".download.json")
-        if model_dir.exists() or staging.exists():
-            for target in (model_dir, staging):
-                if target.exists():
-                    await remove_directory(target)
+        model_dir = await asyncio.to_thread(_managed_model_dir, model_id)
+        targets = await asyncio.to_thread(existing_download_directories, model_dir)
+        if targets:
+            for target in targets:
+                await remove_directory(target)
             _download_progress.pop(model_id, None)
             _download_errors.pop(model_id, None)
             _download_tasks.pop(model_id, None)
@@ -258,13 +235,28 @@ async def delete_model(model_id: str) -> dict[str, str]:
 # ── Internal helpers ────────────────────────────────────────────────────
 
 
-def _is_model_downloaded(model_dir: Path) -> bool:
-    """Check if a model directory has the required files."""
-    if not model_dir.exists():
-        return False
-    has_onnx = any(model_dir.glob("*.onnx")) or any(model_dir.glob("onnx/*.onnx"))
-    has_tokenizer = (model_dir / "tokenizer.json").exists()
-    return has_onnx and has_tokenizer
+def _managed_model_dir(model_id: str) -> Path:
+    return Path(RuntimePaths().managed_reranker_model_dir(model_id))
+
+
+def _registered_model(model_id: str) -> CrossEncoderModelMeta:
+    model = get_cross_encoder_registry().get(model_id)
+    if model is None:
+        raise HTTPException(
+            status_code=404,
+            detail=core_i18n.t(
+                "local_models.errors.unknown_model",
+                fallback="Unknown model: {model_id}",
+                model_id=model_id,
+            ),
+        )
+    return model
+
+
+def _status_on_disk(model_id: str) -> DownloadStatusResponse:
+    _registered_model(model_id)
+    downloaded = is_onnx_model_downloaded(_managed_model_dir(model_id))
+    return DownloadStatusResponse(model_id=model_id, status="completed" if downloaded else "not_found")
 
 
 _DOWNLOAD_SIDECARS = [
@@ -324,7 +316,8 @@ async def _download_model_task(
         patterns = _variant_allow_patterns(meta, model_id=meta.id, variant_override=variant_override)
         if not patterns:
             raise ValueError("model_variant_unavailable")
-        await download_hub_model(meta.onnx_repo or meta.repo, patterns, model_dir, tracker, get_config().network.proxy_url())
+        config = await asyncio.to_thread(get_config)
+        await download_hub_model(meta.onnx_repo or meta.repo, patterns, model_dir, tracker, config.network.proxy_url())
     except asyncio.CancelledError:
         tracker.phase = "cancelled"
         raise

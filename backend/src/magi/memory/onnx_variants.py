@@ -52,6 +52,12 @@ def _find_onnx_model(model_dir: Path) -> Path | None:
     return None
 
 
+def is_onnx_model_downloaded(model_dir: Path) -> bool:
+    """Check the model-level installation status for managed local ONNX models."""
+    has_onnx = any(model_dir.glob("*.onnx")) or any(model_dir.glob("onnx/*.onnx"))
+    return has_onnx and (model_dir / "tokenizer.json").exists()
+
+
 def resolve_variant_name(
     meta: Any,
     *,
@@ -130,6 +136,7 @@ def resolve_variant_path(
 
 __all__ = [
     "detect_platform_key",
+    "is_onnx_model_downloaded",
     "resolve_variant_name",
     "resolve_variant_path",
     "_find_onnx_model",

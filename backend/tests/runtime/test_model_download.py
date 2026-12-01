@@ -271,9 +271,10 @@ async def test_cancellation_drains_filesystem_cleanup(tmp_path, monkeypatch):
     monkeypatch.setattr(downloads.shutil, "rmtree", remove)
     job = asyncio.create_task(downloads.remove_directory(tmp_path))
     assert await asyncio.to_thread(entered.wait, 5)
-    job.cancel()
-    await asyncio.sleep(0)
-    assert not job.done()
+    for _ in range(2):
+        job.cancel()
+        await asyncio.sleep(0)
+        assert not job.done()
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await job
@@ -312,3 +313,35 @@ async def test_restart_waits_for_delete_cleanup(tmp_path, monkeypatch, domain):
     assert (await restart).status == "downloading"
     await module._download_tasks["fixture"]
     assert started.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("domain", ["embedding", "reranker"])
+async def test_live_download_supersedes_an_inflight_disk_status(monkeypatch, domain):
+    import threading
+    from importlib import import_module
+
+    module = import_module(f"magi.api.routers.local_{domain}")
+    loop = asyncio.get_running_loop()
+    probing = asyncio.Event()
+    release = threading.Event()
+
+    def old_disk_status(model_id):
+        loop.call_soon_threadsafe(probing.set)
+        assert release.wait(5), "Disk status probe blocked the event loop"
+        return module.DownloadStatusResponse(model_id=model_id, status="not_found")
+
+    monkeypatch.setattr(module, "_status_on_disk", old_disk_status)
+    progress = {}
+    monkeypatch.setattr(module, "_download_progress", progress)
+    monkeypatch.setattr(module, "_download_tasks", {})
+    monkeypatch.setattr(module, "_download_errors", {})
+    pending = asyncio.create_task(module.get_download_status("fixture"))
+    try:
+        await asyncio.wait_for(probing.wait(), timeout=3)
+        progress["fixture"] = downloads.DownloadTracker()
+    finally:
+        release.set()
+        status = await pending
+    assert status.status == "downloading"
+    assert status.download is not None
