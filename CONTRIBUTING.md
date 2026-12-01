@@ -146,7 +146,7 @@ individual ceilings in [the size baseline](scripts/file-size-baseline.json).
 Lower the ceiling after a split, or remove its entry when the file drops below
 800 lines. Run `python scripts/check-file-size-ratchet.py` to check the tree.
 
-Ruff applies the `B` and `ASYNC` rules to the backend, the shared chat
+CI and the local smoke command run Ruff with the same `B` and `ASYNC` rules for the backend, the shared chat
 storage package and the plugin SDK. For changes to model
 transfers, run the [slow-write, cancellation and resume tests](docs/product-configuration/model-downloads.md)
 to check how the service responds while a file write is in progress.

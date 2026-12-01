@@ -189,9 +189,8 @@ jobs:
       - name: Run backend type gate
         run: ./scripts/run-backend-type-gate.sh
 
-      - name: Lint backend
-        working-directory: backend
-        run: python -m ruff check src/magi
+      - name: Lint Python production sources
+        run: python -m ruff check --config backend/pyproject.toml backend/src/magi chat-storage/src sdk/src
 
       - name: Run backend test suite
         working-directory: backend

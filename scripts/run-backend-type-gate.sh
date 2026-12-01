@@ -37,10 +37,6 @@ PLUGIN_INSTALL_FILES=(
   magi/plugins/operation_execution.py
 )
 
-"$PYTHON_BIN" -m ruff check --config ../pyproject.toml --extend-select B,ASYNC \
-  "${STRICT_ASYNC_FILES[@]}" "${PLUGIN_INSTALL_FILES[@]}" magi/plugins/process_proxies.py \
-  "$ROOT_DIR/sdk/src/magi_plugin_sdk/sources.py"
-
 # Check async boundaries and storage wiring against their real dependencies.
 "$PYTHON_BIN" -m mypy --config-file ../pyproject.toml --strict \
   --cache-dir "${MYPY_CACHE_DIR:-.mypy_cache}/strict_boundaries" \
