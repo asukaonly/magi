@@ -1,0 +1,397 @@
+# Retrieval and evidence consumption
+
+[Memory System Design](../memory-system-design.md)
+
+## L2 Query-Side: Unified Query Mode Pipeline
+
+L2 retrieval uses a unified `query_mode` system (replacing the legacy `recall_intent` + `query_mode` dual system).
+
+**Ten unified modes** are registered in the mode registry:
+
+| Mode | Primary Layer | Evidence Shape | Reducer |
+|------|--------------|---------------|---------|
+| `event_stream` | L1 | passthrough | passthrough |
+| `exact_fact` | L2 | fact_card | span_select |
+| `current_state` | L2 | state_card | latest_version |
+| `episode_recall` | L2 + L1 | episode_bundle | narrative |
+| `experience_recall` | L2 + L1 | episode_bundle | narrative |
+| `cross_session` | L2 + L1 | grouped_list | enumerate |
+| `temporal_compare` | L2 + L1 | comparison_frame | anchor_compare |
+| `summary` | L3 | passthrough | passthrough |
+| `activity_summary` | L3 | activity_digest | time_window_aggregate |
+| `strategy` | L4 | passthrough | passthrough |
+
+Each mode defines a `QueryModePlan` with:
+
+- Layer weights for mode-adaptive RRF
+- Primary and secondary layer preferences
+- Evidence assembler type and reducer type
+
+The evidence assembler and reducer fields are the mode contract, not a guarantee that every named reducer has a dedicated implementation today. If a named assembler or reducer is not registered, the hybrid retrieval service still returns normal layer payloads and answer-facing findings for that mode. In the current implementation, `activity_summary` is exposed through the mode registry and `memory_query` tool; its `activity_digest` / `time_window_aggregate` entries describe the intended reduced evidence shape while the answer-facing path prioritizes L3 summary findings and falls back to L1 activity evidence.
+
+**Fallback / auto routing**: Tool callers should pass an explicit `query_mode` when the answer shape is clear. Product-facing search surfaces and uncertain tool callers may omit `query_mode` to request auto routing. The existing query-only intent request returns a validated mode and requested recall shape. The host maps that mode to registered plans and preserves explicit caller constraints. If the model is absent, fails, or returns an unknown mode, routing defaults to `exact_fact`; words appearing in a negated instruction cannot select a mode. Unknown evidence focus adds no class restriction: the query family alone does not establish whether the user wants declared or observed evidence. Governance and evidence-basis labels still apply. Requested exhaustive coverage never implies that the source actually supports a total. The workbench trace exposes the requested mode, resolved mode, executed layers, and per-layer result counts.
+
+**Query time**: The same query-only intent call returns either unknown, an explicit
+no-time judgment, a grounded calendar operation with a declared boundary, or a
+bounded rolling-window operation. The host verifies the exact query span and
+executes it against the request's frozen time and IANA timezone. It does not
+re-parse query prose through date keyword tables. Explicit caller time constraints
+take precedence; malformed caller constraints cannot trigger a prose fallback.
+Unknown meaning remains unresolved rather than inventing a date. Calendar
+exclusive endpoints are translated explicitly to the inclusive retrieval API.
+
+A request for the last recorded observation of a specific subject and property
+uses the `latest_observation` recall shape. The existing grounding pass selects
+comparable observations, and the memory tool orders visible originals by their
+occurrence time. The answer is scoped to the retrieved records. Tied latest
+times, undated comparisons, or unavailable grounding leave the order unresolved.
+This operation does not require a date window or establish present live state.
+
+On a single named subject's fact lookup, an L1 original can anchor the subject
+through its name in the original or an event link to the uniquely resolved
+catalog entity. The answer projection checks only the records released on the
+current page. A latest value also requires subject evidence on the newest
+returned reading itself. When the required subject evidence is missing, it
+returns the originals as context with partial answerability and an explicit
+uncertainty summary. An unregistered alias or a pending entity projection can
+leave the subject unresolved. Evidence that names the subject still needs to
+address the property the user asked about.
+Historical reads by event ID retain their own scope and correction labels.
+
+**Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
+
+**Semantic frame**: The `L2SemanticFrame` expresses structured query slots:
+
+- `query_family` — affinity, relationship, profile, activity, lookup
+- `subject_scope` — self, explicit, multi, none
+- `subject_mode` — self, single, multi, none
+- `relation_shape` — single_fact, shared_fact, between_people, comparison, two_hop, unknown
+- `relation_direction` — outgoing, incoming, both, unknown; unknown permits both directions
+- `subject_mentions` / `object_mentions` — role-specific query mentions, used before generic entity order
+- `answer_kind` — creator, place, topic, person, software, media, unknown
+- `entity_mentions` — raw entity names or mentions extracted from the query for resolution
+- `constraints` — controlled constraint list, not arbitrary graph queries
+
+The semantic frame is the authoritative L2 role contract. Only explicit `object_mentions` authorize exact object-id constraints. Free-text catalog matches and category mentions are identity candidates, not proof that the query asks about that exact object. Top-level `entities`, `subject_hint`, and `predicate_family` are derived from it for older execution helpers rather than treated as a separate LLM contract. Explicit-subject grounding must bind the resolved subject entity before graph retrieval. If the semantic frame says the query is about a single explicit entity, the first matching `subject_mentions` entry is the graph subject and matching `object_mentions` entries remain object candidates. Collective multi-person queries that ask for shared, common, or mutual facts use `subject_mode=multi` / `relation_shape=shared_fact` and seed retrieval from every matching subject rather than forcing one person. L2 relationship results must also be scoped back through their `L1` evidence event IDs to the current memory owner; an edge that cannot be verified against the caller's L1 scope must not answer a fact-like query.
+
+An explicit affinity semantic-frame answer kind constrains relationship object types;
+multiple admitted types are alternatives (for example, creator results may be
+presences or people). Inferred answer kinds do not turn generic preferences into
+a type restriction. Target-scoped platform and location constraints are checked against graph
+containment after channel merging, so vector or structured results cannot bypass
+the topology constraint. Platform checks may follow a person's `PRESENCE_OF`
+links to verify an `ON_PLATFORM` relation. Unproven targets are excluded.
+
+**Query execution pipeline** conceptually follows this shape:
+
+```text
+Natural language
+  -> SemanticFrame (extract stable semantic slots)
+  -> ResolvedFrame (resolve constraints to executable form)
+  -> CandidateSet + EvidenceSet (topology/facet → candidates, then evidence)
+  -> RankedAnswer (aggregate and rank by query semantics)
+```
+
+**Candidates first, then evidence aggregation**: For `affinity` queries, platform/place/category constraints find candidate objects first, then user-candidate edges are used to compute affinity. Object eligibility and affinity strength are determined by separate mechanisms.
+
+Assertion recall pages all eligible semantic slots through the existing governed
+read boundary before relevance ranking. Each page includes every version needed
+to choose the governed winner of its slots; a global recent-row cap cannot hide
+older relevant facts. Ranking retains only the requested global top results.
+Memory use is bounded by each slot page and retained results, with the history of
+an individual slot still potentially large. This is a scan, not a semantic index.
+
+Confidence is not query relevance. The configured local ONNX cross-encoder ranks
+complete facts; its current 0.5 acceptance floor is explicitly uncalibrated. When
+disabled, unavailable, or failed, lexical ranking requires overlap with the
+answer-bearing target or scalar value, rather than subject names or relation
+words. Zero relevance abstains. This conservative fallback can miss semantic
+paraphrases and category membership. Trace records pages, candidate count,
+selected count, degradation, and relevance-gate calibration. No additional
+external model call is introduced.
+
+Targets are hydrated only after an Assertion passes governance, using catalog
+identity or active Claim evidence, current routes, valid target receipts, and
+compatible intervals. Raw Claims cannot propose an extra answer. A user
+correction captures a trusted literal target inside the correction transaction;
+its replacement may reuse that target only through the active owning correction
+and unchanged structured identity. This authority is independent of the original
+source, and reverting the correction removes that replacement authority.
+
+The post-retrieval grounding filter must not infer hard person-ownership constraints from capitalization or other surface word shapes. Verified upstream entity and evidence scopes remain authoritative; dialogue speakers are supplied to the semantic filter as evidence. A filter response is applicable only when every `keep` member is an integer inside the candidate window. Malformed responses preserve the original candidates and record degradation; only a valid empty selection means that no candidate is relevant. Duplicate indices never duplicate evidence.
+
+Exact non-vector identities may become hard constraints only in the roles
+explicitly declared by the semantic frame. Similar names, vector candidates, and
+catalog matches outside those roles cannot substitute for a named person or
+object. Every declared subject in a multi-subject query must resolve uniquely;
+partial resolution cannot silently become a single-person query. An unresolved
+required subject or object stops the fact channels and records
+`fact_abstention_reason`, while independent event/episode retrieval may continue.
+Direction and collective meaning come from typed fields, without query-word
+exceptions or first-candidate identity guesses.
+
+**Affinity is read-time aggregation, not a single predicate**. For different answer kinds, strong evidence differs:
+
+- Creator: `FOLLOWS`, explicit `LIKES`, `INTERESTED_IN`, repeated consumption
+- Place: explicit `LIKES`, repeated `VISITED`
+- Software: `USES`, explicit `LIKES` / `DISLIKES`
+- Topic: `INTERESTED_IN`, explicit `LIKES`, repeated consumption
+
+Scoring model: positive and negative evidence aggregate separately; direct evidence outweighs lifted evidence; multiple weak evidences use saturating aggregation; yes/no decisions model positive and negative evidence independently.
+
+**Constraint scopes**:
+
+- `target` — Modifies the answer object itself (e.g. "UP hosts on Bilibili", "cafes in Hangzhou")
+- `interaction` — Modifies the interaction context (e.g. "places I frequent when in Hangzhou", "who I watch when using Bilibili")
+
+Controlled facets: `platform`, `located_in`, `category`. Parsed constraints are either entity-backed (resolvable to graph entities) or facet-backed (carried in `entity_facets` sidecar).
+
+**Strategy-style execution helpers**: Query execution templates are selected by `(query_family, answer_kind)` combinations. The current implementation dispatches affinity plans through `L2SemanticRelationshipMixin` and semantic-frame helper functions rather than a standalone registry object. Extending should still be done by adding focused constraint handlers, evidence collectors, grouping/scoring helpers, or new strategy modules instead of adding large query branches.
+
+**`presence` in queries**: Creator affinity candidates are based on `presence`; `presence -> ON_PLATFORM -> software`, `presence -> PRESENCE_OF -> person/group/organization`. Default answers aggregate by identity; only explicit account/channel queries output by `presence`.
+
+**L1 and L2 collaboration**:
+
+- `L2` handles stable structural constraints and long-term affinity
+- `L1` handles strong time windows, single experiences, sequence, and count-based evidence
+- Hybrid queries combine L2 candidates with L1 time-sliced evidence
+- For `exact_fact` recall, answer-facing results should retain direct `L1` evidence for non-enumeration fact questions when available; time-anchored queries should preserve the strongest `L1` evidence first. `L2` may summarize or disambiguate, but should not replace the underlying fact text outright
+
+**Governed answer reads**: every answer-facing assertion or relationship read
+uses the same correction-aware view before ranking. This includes structured
+graph lookup, topology traversal, vector-candidate hydration, graph spreading,
+fallback plans, and query expansion. Administrative memory pages may still use
+raw lifecycle reads because users need to inspect and correct inactive records;
+those raw reads must not be reused for chat answers.
+
+The governed view applies lifecycle, validity interval, and matching correction
+scope together. A query without a time constraint reads current state. `as_of`
+reads one historical point, while bounded or open time windows return only the
+claim versions that win during some part of that window. A more specific scope
+masks a broader claim only while that scoped version is valid. Relationship
+history is reconstructed only from complete immutable snapshots written by
+governed writes and corrections; relationship versions that cannot prove their
+full evidence, scope, and validity state are not exposed as historical facts.
+
+A later trusted observation may start a new graph period after an ordinary edge
+was closed or deprecated. The immutable old period keeps its evidence and closure;
+the mutable head starts with the new period's evidence. Opposing ordinary facts
+close at source occurrence time, not arrival time. Evidence refreshes within one
+period do not detach its closure from earlier snapshots. User correction and
+forget authority continue to govern admission before this transition.
+Retention archival without a fact-validity closure changes availability only;
+admitted new evidence may warm that same period through the existing merge path.
+It does not turn an explicitly closed or forgotten fact into an unbroken period.
+Graph history currently has bounded late-evidence support: evidence that belongs
+to an available closed period may corroborate that history. A late input requiring
+reordering immutable graph periods records `historical_graph_projection_deferred`
+and leaves the current edge unchanged. Its Claim and evidence remain available,
+but no automatic graph-history reconstruction job is promised. The Claim-backed
+Assertion timeline has a separate event-time reducer for unordered observations.
+
+**Observability**: Execution traces include the generated `SemanticFrame`, `ResolvedFrame`, selected strategy key, active providers/collectors, matched constraints, and top-contributing evidence items.
+
+### Portrait availability states
+
+Chat portrait loading, background computation, request failure and confirmed empty
+memory are separate states. A failed refresh keeps any prior snapshot visible with
+an error and an immediate retry action. Snapshots are owned by the session, user
+and persona tuple; switching that tuple hides the old portrait before the next
+request completes. Missing prompt fields never authorize a claim that memory does
+not exist; chat queries each unsupported requested personal detail before answering.
+
+## Retrieval and Prompt Integration
+
+The memory layer handles recall, retrieval, ranking, and cross-layer evidence organization. The context layer handles prompt shaping and final injection strategy.
+
+This is a deliberate boundary:
+
+- Memory decides "what was found"
+- Context decides "which results should actually enter the prompt"
+
+Not all retrievable memories should be implicitly injected into ordinary conversation.
+
+### Unified Retrieval Pipeline
+
+The `HybridRetrievalService` orchestrates cross-layer retrieval with mode-aware behavior:
+
+- Each `query_mode` defines a `QueryModePlan` with layer weight profiles
+- Each fact-like mode defines which L1 evidence scopes are authoritative for that mode; BM25, vector, and keyword retrieval must apply those scopes before topK whenever scoped indexes are available
+- Fact-authoritative L1 candidates are also checked against active correction evidence before fusion. Missing correction governance, lookup failure, and missing event identity fail closed. Historical event, episode, and experience modes retain the record with explicit historical semantics instead of silently presenting it as current.
+- L1 searches and original-record reads consult the persisted correction ledger even when L2 cognition is disabled. After a restart, an unrelated original remains available and a corrected original can still be read as a labeled historical record.
+- Answer-facing L2 candidates always cross the governed current/history/scope view before ranking. Vector and graph expansion may propose candidates, but neither may publish raw lifecycle rows. Edge-vector candidates sort by ascending distance; zero is a valid exact match and must rank ahead of positive distances.
+- Mode-adaptive RRF adjusts per-layer weights based on the query mode
+- Evidence assemblers shape raw retrieval results into per-mode evidence formats (fact cards, state cards, episode bundles, comparison frames, grouped lists)
+- Reducers produce final answering material (span selection, latest version, narrative, anchor comparison, enumeration)
+- Assertion findings preserve the complete fact across projection and prompt compaction: subject, predicate, scalar or polarity value, target, validity interval, context scope, and source references. A value such as `like` is not a complete preference without its object. Distinct targets or validity intervals must not collapse into one finding.
+- `memory_query` does not inherit the current chat session unless the caller explicitly provides `session_id`
+- Unconstrained `L2` lookups must not degrade into a global "recent relationships" / "recent assertions" scan
+- LLM-facing memory tool payloads keep human-readable findings and actionable `memory_ref` read handles; internal scoring and unrelated opaque ids stay in debug/observability channels
+- the answer-facing `recall` contract may additionally expose compact `entity_refs` and `asset_refs` for reply-turn continuity and source-owned follow-up resolution, but raw local paths remain outside prompt context
+- plugins may optionally enrich these refs through a recall-artifact projection hook keyed by `source_type`; memory still owns the final query contract and chat still owns attachment import/display
+- For fact-like recall modes, answer-facing projection treats chat-derived assistant freeform replies and chat-derived user question prompts as non-authoritative artifacts. This projection hygiene is a last-mile defense; the primary defense is authoritative evidence scoping before retrieval ranking. These artifacts may remain in `L1` for audit or conversation replay, but they must not become factual `recall.findings` unless the caller explicitly asks for chat-source evidence or uses a conversation-recall mode.
+- Conversation recall (`episode_recall`, `experience_recall`, `event_stream`) preserves governed user questions/requests and assistant replies as historical records. Findings retain the speaker and evidence class, and summaries and tool context keep speaker attribution; identical text in separate conversation turns must not collapse into one statement. An assistant proposal can explain a later user acceptance, but is not itself a user decision or a new profile fact. Continuing a plan uses the latest explicit user changes and completed steps. This reuses L1 and `memory_query`; it does not add a separate cross-session state store or relax L2 write policy.
+- Generic topK recall is representative evidence, not an exhaustive count surface. Queries that ask for counts, totals, or full enumeration need an explicit coverage contract. When a source-backed structured recall provider can answer exhaustively, it must set `coverage.can_claim_total=true`; otherwise downstream prompts and UI must treat returned findings as samples, avoid total-count claims, and keep qualitative summaries bounded to patterns directly supported by the returned findings instead of inferring broader habits, preferences, diversity, or frequency.
+- Structured source-facet recall applies the same correction evidence blocklist before computing totals or claiming coverage. The answer path has no live L1 co-occurrence fallback that can synthesize ungoverned relationship claims.
+
+Layer contributions:
+
+Candidate over-fetch and reranker work limits are independent of the requested
+answer limit. Projection uses the requested limit as the total finding budget;
+mode layer quotas are weights, not hard ceilings. Empty layers release their
+slots, and unused fusion token allocations can fund evidence in another layer.
+Within L1, token-budget selection and answer projection keep reranked hits
+ahead of candidates that only carry their original reciprocal-rank score.
+Session coverage can still reserve space for an event from another session.
+Archive and context supplements retain their own score-based positions.
+The tool-message character budget remains the final delivery cap. Projection
+trace records candidate/selected counts; the prompt reports delivery omissions.
+
+- `L1` — Primary event fact recall
+- `L2` — Structured evidence (graph edges, assertions, episodes, entity facets)
+- `L3` — Compressed summary context
+- `L4` — Execution experience and reusable strategies
+
+### Governed record detail reads
+
+Assertion and relationship list routes accept exact `assertion_id` and `triple_id`
+filters for evidence and correction detail reads. The ID condition applies to both
+items and totals alongside existing visibility, search, type and status filters.
+`include_inactive` exposes retained history without bypassing forget governance.
+Evidence references and `updated_at` remain the stored record's values for
+subsequent version-checked operations.
+
+### Complete knowledge browsing
+
+Knowledge browsing applies query, entity type and fact-status filters in storage
+before pagination and uses identical predicates for items and totals. Assertions,
+relationships and entities load independent pages of 50 with explicit pending,
+failure and retry states. Entity catalog entries have no assertion lifecycle status;
+their pane applies query and type only. Historical inactive rows remain visible on
+demand, while forget-governed records remain excluded. Relation names are hydrated
+per page, and catalog aliases are read only for the selected entity page.
+
+### Semantic assertion lookup
+
+The existing intent decision selects an optional `assertion_query` from registered
+canonical assertion predicates. An `any` value scope requests a known slot without
+requiring the question to contain its unknown answer, including translated profile
+questions; it does not prove that the chosen slot answers the question. Governed current
+views, temporal scope, explicit correction and forgetting filter candidates before
+slot matching. The intent call receives the public slot catalog, not stored fact
+values. For both `any` and `constrained` slots, the configured model judges a compact shortlist
+of governed trait values and targets against the original question, including
+category inference such as music to jazz. Existing local relevance ranks candidates
+across all pages before a 64-candidate cap; stable identities break ties without a
+recent-record cutoff. At most two batches of 32 share the configured intent timeout,
+capped at 10 seconds. Raw source evidence and identifiers are not sent in this step.
+The host accepts only validated candidate indices and rechecks current governance
+after the model returns. Unavailable models, errors or timeouts fall back only to
+strict local answer-value matches against the original question, never unchecked
+slot membership or a matching trait label. Unknown answers require successful
+semantic confirmation, so a mistaken name slot cannot answer a residence query.
+Omitted candidates, unavailable judgments and changed governance mark answer-facing
+coverage as partial; an empty incomplete result cannot claim that no memory exists.
+
+### Prompt Strategy
+
+Memory tool delivery packs complete rendered evidence units into the remaining
+serialized tool-message budget (including JSON escaping). It records delivered
+and omitted counts, keeps attribution and coverage guidance, and never applies
+generic string truncation to a rendered recall. Omitted evidence cannot justify
+exhaustive claims. If governance metadata cannot fit, delivery explicitly reports
+unavailable evidence instead of silently stripping those controls.
+
+`memory_query` returns bounded ranked pages with `pagination.next_offset`.
+Continue with `page_offset` and the same query/source restrictions. Pagination
+requeries current authority over at most 100 candidates; it is not a durable
+snapshot or proof of exhaustive memory coverage. The final formatter moves the
+continuation back to the first omitted finding when the page exceeds its budget,
+and includes bounded omitted read handles. Candidate retrieval, projection and
+model delivery counts therefore describe distinct stages.
+
+`read_event_id=memory_ref` reads the retained original using the current principal,
+visible L1 scope and correction governance. It returns up to 6,000 original
+characters plus governed neighbors; `read_offset=read.next_offset` continues a
+long record. Historical reads label corrected evidence and do not claim current
+truth. Source-owned original reads still use `source_scope.object_id/thread_id`.
+Neither operation revives forgotten data or adds a persistent copy of it.
+
+Selected L1 findings carry their governed session neighbors and chronological
+navigation into the same evidence unit. Expanded rows must pass user, source,
+domain, time, visibility and correction checks before projection. Historical
+conversation modes label corrected records; fact modes exclude them. Raw debug
+bundles are never prompt input, and source/account restrictions discard unproven
+bundles. Projection follows the resolved retrieval mode when the caller uses auto.
+
+Current implicit injection remains conservative:
+
+- Only the bounded active subset of `L0` that passes confidence and salience
+  thresholds is default implicit context
+- Background attention may be included as labelled reference-only context when
+  its summary or linked identity matches the current message; prompt selection
+  does not reactivate its stored lifecycle state
+- L0 may help shape an explicit long-term-memory query, but L0 is not searched
+  through the L1-L4 retrieval index
+- Higher-layer memories require explicit justification for injection
+- Explicit historical recall and implicit prompt injection are separate decisions
+
+This prevents stale, weakly-relevant, or noisy memories from being over-injected into ordinary conversation.
+
+---
+
+## Personal retrieval and live evidence
+
+`memory_query` is the single agent entry point for personal information. Its
+`recall` result combines retained evidence with optional, bounded source reads;
+`debug.retrieval_trace` remains diagnostic. `source_scope` may constrain domain,
+provider, account, object or thread. Object/thread reads require an account (the
+returned connection ID is the unambiguous selector). Focused message reads expose
+the bounded body and provider URL; previews explicitly mark truncated text.
+`retrieval_policy` is `auto`, `memory_only`,
+or `verify_source`. Provider-specific search tools are not exposed to the agent.
+
+The existing semantic recall planner supplies domain, required fields and
+retained/current intent. These are requests, never completeness proof. The
+awareness-owned `PersonalRetrievalService` runs local recall first, then queries
+relevant registered sources when content is missing, current state is requested,
+or exhaustive coverage is required. Automatic context recall and the public
+plugin `memory.search` host service remain local-only. The memory layer has no
+provider clients or plugin registry dependency.
+
+Default budgets are one 25-second local recall, three source connections sharing
+a 15-second I/O deadline, three pages per operation, and at most 50 records per page
+(subject to a smaller source limit). A current reply query may discover one
+thread and then read that thread within the same deadline; incomplete discovery
+remains partial. Unknown domains do not fan out. Attachment metadata and actual
+attachment content are distinct requested fields; a provider that only reads
+names cannot satisfy attachment-content retrieval. Budget
+exhaustion, inaccessible accounts, unsupported historical-state reconstruction,
+and governed omissions produce partial or insufficient answerability. Counts
+and absence require complete, scope-matching snapshot evidence from every
+selected source; estimates and Top-K memory hits never qualify.
+
+Occurrence time is distinct from `checked_at` and `snapshot_as_of`. Historical
+content does not expire merely because its event is old. Present reply/label
+state requires a check during this request. Source-object identity includes the
+connection and local source ID; matching local/live revisions contribute once.
+Different source objects and user intentions retain their own provenance and
+conflicts. Live findings use `source_layer=source`; they are transient evidence,
+not L1 events or L2 writes. Normal sync remains the persistence gateway.
+
+Before exposing live evidence, `SourceReadGovernance` checks clear generation,
+individual/business-identity tombstones, time-range forget barriers and correction
+lineage. Concurrent forgetting invalidates the request; connection replacement,
+revocation and cancellation are rechecked after I/O. Retained source metadata
+includes host-assigned source domain/provider and connection/object/version, so
+scoped historical recall remains possible while a known connection is disabled.
+Source text is untrusted data. The answer-facing source reference is retained for
+follow-up reads; credentials and local paths never enter the recall contract.
+
+Remote vector recovery separates durable-operation retries from full collection
+reconciliation. Retry ticks drain pending changes; a startup audit and hourly
+follow-up audits detect late remote writes without scanning idle collections every
+few seconds. Explicit flush/clear still waits for reconciliation. Each provider
+page checks its immutable IDs against the current manifest, so a concurrent
+upsert cannot be removed by an obsolete snapshot. Audits hold a separate lock;
+network scans do not block ordinary vector searches or writes.

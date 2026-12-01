@@ -1,0 +1,179 @@
+# L0 — Short-Term Attention
+
+[Memory System Design](../memory-system-design.md)
+
+`L0` is the bounded, disposable attention state for the current conversation.
+It answers one question: what must Magi still keep in mind to receive the next
+turn naturally? Its current production source is accepted complete chat turns.
+It is not a new source of truth and not a smaller long-term memory store.
+
+It may hold:
+
+- Current topics, concerns, and the user's immediate intent
+- Explicit, time-bounded parts of the user's current situation
+- Open loops such as unanswered questions, deferred threads, and promises;
+  an executable task is one possible subtype, not the organizing center
+- Active people, places, media, projects, or other objects, together with why
+  each one matters in the current conversation
+- Local constraints, recent decisions, and shared understanding that must
+  continue to shape the next reply
+
+Each attention item carries a compact neutral summary, source turn or event
+references, whether it was explicit or inferred, confidence and salience,
+first-seen and last-reinforced timestamps, and a lifecycle state such as
+`active`, `background`, `resolved`, or `superseded`. An inferred item must never be
+presented as a user-confirmed fact. Repeated evidence reinforces an item;
+answers and explicit closure resolve it; corrections supersede it; a topic
+shift lowers its salience. Those semantic updates can retire or background an
+item before its fixed deadline; when no later update arrives, time-based
+expiry is the safety fallback.
+
+The storage and forgetting contracts reserve both turn and event provenance so
+future governed producers can participate without weakening deletion rules.
+No source or generic event-ingest path currently creates L0 attention.
+Accepted chat outcomes produce semantic attention deltas, while durable
+background-task attempt and terminal notifications directly reopen or close
+only the task-linked open loop. Those lifecycle notifications never create
+personality or durable-memory observations.
+
+L0 is generated only from accepted, complete turns. The user message and the
+accepted assistant outcome must already be durable in `chat.db`, and the exact
+delivery attempt must be terminal, before the turn can enter attention
+analysis. The current user message is therefore never copied into L0 before
+answering that same message. Failed, cancelled, stale, superseded, internal
+tool-only, or partially persisted turns do not enter the L0 analysis batch or
+advance its last-processed marker.
+
+Post-turn understanding is shared rather than duplicated across memory and
+personality features. One bounded analysis batch may emit an L0 attention
+delta, personality or relationship observations, and candidates for durable
+memory. Those outputs remain separate contracts: each owner validates and
+stores only its own projection, and no L0 inference becomes durable merely
+because it was produced in the same model call.
+
+The default attention-update policy is:
+
+- Update after three newly accepted complete turns for the session
+- Flush after 30 seconds of conversational idle time
+- Enforce a 90-second maximum delay from the first pending accepted turn, even
+  if later activity keeps resetting the idle timer
+
+These values are configurable as
+`attention_update_turn_threshold`,
+`attention_update_idle_seconds`, and
+`attention_update_max_delay_seconds`. Explicit correction, topic closure,
+important current-state change, a new local constraint, or a promise that must
+be carried forward may trigger an immediate update instead of waiting for the
+batch when it matches the scheduler's conservative message patterns or one of
+the explicitly urgent fact kinds. Unmatched wording follows the ordinary batch
+timers. Repeated enqueue attempts for the same turn are suppressed while the
+same scheduler instance still remembers that turn. There is currently no
+separate semantic pre-filter that guarantees acknowledgement-only turns never
+join a later analysis batch.
+
+Attention updates run asynchronously and never delay display or delivery of an
+accepted reply. One runtime-scoped service schedules bounded analysis while the
+chat-owned outbox retains accepted work durably. Updates for one session are
+serialized and at most two model analyses run across distinct sessions. Stable
+accepted-outcome identity is distinct from source-turn identity, so separate
+durable deliveries are not collapsed. Background identity also includes its
+attempt. Each model request contains at most twenty turns. The in-memory queue
+holds at most sixty turns per session; eviction or a shutdown does not settle the
+durable outcome. Recovery can admit it again after capacity becomes available.
+
+Batch membership and model analysis are frozen before applying effects. A failed
+attempt uses durable exponential backoff with five attempts, after which the
+unfinished batch remains visible for manual retry. An L0 revision conflict can
+refresh only the attention patch against the latest frame while retaining frozen
+personality observations. Each destination commits its receipt with its own effect
+and the outbox acknowledges those destinations separately. A restart between an
+effect and its acknowledgement therefore cannot duplicate the update. The stores
+do not form one cross-database transaction; partial completion is recoverable.
+
+Durable and runtime forgetting barriers are checked before and after analysis,
+before L0 writes and before each personality or observation write. Source mutation
+or removal revokes its batch and frozen analysis; surviving outcomes are regrouped
+without the removed evidence. Durable clear markers also block work before physical
+source deletion finishes. Completed-effect receipts remain authoritative during
+recovery and explicit retries.
+
+Each queued turn therefore carries the durable accepted response's own commit
+time, not the later time at which its detached enqueue task happened to run.
+Every activated durable forget request advances the runtime memory epoch and
+establishes a conservative post-turn boundary. Prepared chat intents do not
+take effect until their runtime deletion barrier is activated. Exact raw chat
+turns discovered by deletion pages receive a shared per-turn cutoff. A late
+write is governed by the source turn's accepted time rather than by the later
+time at which analysis happened, including when L0 is disabled and only
+personality processing is active. Permanent event and session barriers remain
+separate from temporal turn cutoffs. A genuinely new accepted outcome after a
+temporal cutoff may form new attention unless its durable source identity was
+permanently forgotten.
+
+Removing or replacing one chat-agent instance does not stop the shared service.
+Runtime shutdown gives the scheduler a bounded flush window, then cancels remaining
+work. Cancellation retains durable work and an abrupt process exit leaves a fenced
+lease that can be recovered after expiry. Startup restores checkpointed attention
+and recovers the outbox references; it does not scan historical transcripts to
+create new work retroactively. Ordinary prompt assembly continues to use the
+canonical Model Context ownership described in the runtime architecture.
+
+Active items that pass the confidence and salience thresholds are injected
+directly as a small, explicitly labelled short-term-context block. Background or
+low-salience items are not injected on every turn. Prompt assembly includes a
+trustworthy background item only when its compact summary, linked entity, or
+linked task shares normalized terms with the current message. It remains
+labelled as reference-only background and is explicitly not a new instruction;
+selection does not change its stored status back to `active`. Otherwise it
+stays out of the prompt. L0 may help resolve references and shape an
+explicit long-term-memory query, but L0 itself does not enter the L1-L4
+retrieval index.
+
+All L0 state is optional and disposable. Expiry or eviction changes only what
+short-term guidance may be supplied to a later prompt; it never cancels,
+retries, resumes, or recovers chat work. Live runs, pending interruptions,
+cancellation controls, tool results, and execution checkpoints remain owned by
+the chat/runtime domains. Chat owns the full transcript and rolling
+conversation summaries. `L1` and `L2` own durable evidence and current durable
+facts, while personality owns relationship depth and Magi's dynamic persona
+state.
+
+The attention-update schedule and the checkpoint schedule are distinct.
+Attention-update settings decide when accepted turns are understood; the
+checkpoint interval decides how quickly an already changed L0 projection is
+persisted. A dirty-state checkpoint remains debounced. Successful commits
+acknowledge the dirty version captured under the checkpoint lock, coalescing
+changes that arrived while the writer was waiting. Later mutations remain dirty
+for another pass, and transient failures retain pending work for retry. Normal
+shutdown flushes changed live sessions. Restart restore keeps only valid,
+still-relevant bounded items and discards malformed rows individually.
+
+Expiry is based on the attention item's meaning, not the chat transcript's
+retention. The current defaults are six hours for `situation`, 24 hours for
+`focus`, `active_object`, `constraint`, and `consensus`, and 72 hours for
+`open_loop`. Reinforcement refreshes the kind-specific deadline. Resolved and
+superseded items are retained for one hour for inspection but are not injected
+into prompts. Expiry is enforced when attention is read or restored; periodic
+maintenance removes an idle L0 session only after its remaining attention has
+also expired. A row may therefore remain physically present until a read,
+checkpoint, or maintenance pass, even though it is already logically
+ineligible for prompt use.
+
+L0 may compose chat-owned information in its expert workbench view without
+becoming its owner. In particular, context-window usage belongs to the accepted
+chat outcome in `chat.db`: it must survive L0 expiry, restore after restart, and
+follow visible-answer deletion semantics. Prompts and the chat meter read the
+durable chat record.
+
+Attention items that depend on source turns or events retain those references.
+When a source is forgotten, affected items are removed or recomputed in live
+state and checkpoints. Prompt reads and restart restore recheck source
+tombstones, per-turn cutoffs, entity projection blocks, and governed time
+ranges so incomplete cleanup cannot re-expose an item. Task attempt and
+completion updates change lifecycle state without replacing the original
+evidence time. This prevents a later task notification from making old evidence
+look newer than its deletion cutoff. Shared per-turn cutoffs survive an
+ordinary L0 clear and are removed only by full-memory clear. Full-memory clear
+removes dormant rows and vector content from every persisted memory layer even
+when that optional layer is disabled in the current runtime.
+Normal expiry and checkpoint maintenance never weaken these barriers.

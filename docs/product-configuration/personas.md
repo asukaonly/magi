@@ -1,0 +1,111 @@
+# AI Personality
+
+[Product Configuration Guide](../product-configuration-guide.md)
+
+Magi supports configurable assistant personality behavior.
+
+## Brand artwork
+
+The canonical Magi mark is `frontend/src/assets/magi-mark.svg`. Onboarding and
+the repository README use this transparent, path-only vector source. It uses a
+smooth, symmetric rounded silhouette while retaining the crescent-highlight eyes
+and smile. The body and face use tangent-continuous curves through the cheeks
+and chin; keep these clean curves instead of retracing irregular raster edges.
+Keep the named body, face, eye, and smile paths editable for future persona artwork.
+Native desktop bundles continue to consume their platform-specific PNG, ICO,
+and ICNS assets under `frontend/src-tauri/icons/`; SVG is the editable brand
+source rather than a replacement for those packaging formats.
+
+The Chinese and English builtin personas use editable SVG avatars under
+`backend/personalities/avatar/`. The Chinese presets use `echo.svg`, `seven.svg`,
+`sichen.svg`, and `sumen.svg`; the English presets use `nova.svg`, `jinx.svg`,
+`halberd.svg`, and `ember.svg`. They share the canonical mark's exact head and
+face outlines, with personality expressed through facial features and small
+accessories. Keep the head-only proportions and black border consistent across
+the series. Chat and sidebar persona images render without an added background
+fill, so the transparent area outside the head shows the surrounding surface in
+both themes. Seven's Tux-themed hair clip credits the original penguin creator, Larry Ewing, in the
+asset description and `ATTRIBUTION.txt` alongside the artwork.
+
+Bundled avatar files are served by the existing public `/static/avatars` mount.
+The changed preset filenames participate in the normal startup bundle
+fingerprint, so unedited builtin registry entries receive the new avatar paths
+when the service restarts. Startup synchronizes the current language and every
+already installed builtin language bundle, preserving persona IDs and the
+active selection. Editing a builtin persona makes its settings user-owned; future
+bundle updates preserve those edits. A deleted builtin stays deleted across
+startup, settings visits, and explicit seeding. On upgrade, unrecognized existing
+builtin configurations are preserved as user-owned. Custom personas do not cause extra language bundles to be
+installed. Both language sets use the approved default expressions;
+expression variants remain design studies and do not switch
+automatically at runtime.
+
+## Persona configuration
+
+The durable architecture source of truth for persona runtime behavior is [Persona Runtime Architecture](../persona-runtime-architecture.md). Product configuration should treat persona as a structured behavior model rather than a single prompt-style filter.
+
+There are two main ways to express personality:
+
+- preset personalities
+- custom personality prompt input
+
+The product should also support a configurable tone layer, such as:
+
+- casual
+- formal
+
+Design expectations:
+
+- presets should be loaded from the backend rather than hardcoded into the frontend
+- persona identity should flow through the persona registry APIs instead of filename-based UI state
+- chat messages store the active `persona_id` as the persona snapshot for that turn; display names and avatars are resolved from the current persona registry record at render time
+- chat response generation should also resolve prompt identity from the stored turn `persona_id`, so switching the active persona after enqueue does not change the persona used for that pending reply
+- persona deletion is soft deletion. Ordinary persona lists hide deleted records, while historical chat rendering may use `include_deleted` registry lookups so old messages can still resolve their persona identity.
+- personality content should remain language-aware
+- persona behavior is planned per turn by the Personality Layer before prompt rendering; final response prompts receive a byte-stable cached persona head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`) plus only the per-turn register, matched situational shifts (and serious clamps), closeness guidance, learned shared norms, and eligible session tone carryover in `working_context`
+- onboarding persona preview reuses normal first-turn persona prompt assembly and reply rhythm for both presets and unsaved generated personas; it omits tools and durable writes, while unavailable history, memory, relationship, and carryover inputs remain naturally empty
+- ordinary low-performance persona expression should be valid most of the time; personality should usually appear through attention bias, judgment, and conversational stance rather than constant catchphrases
+- after the user confirms a fictional or public reference, generation first prepares a structured, explicitly unverified profile from model knowledge, then applies the shared research policy. Natural presence must attempt representative behavioral research rather than treating a complete-looking model prior as verified. When research is needed, discovery and page fetching run through the normal governed web-tool path, web content is treated as untrusted evidence, and only distilled claims with valid source IDs enter generation prompts.
+- referenced generation passes only the relevant profile slice into each generation stage, gives verified source-backed claims precedence over model prior knowledge, keeps user-confirmed constraints authoritative, and leaves uncertain biography, relationships, expertise, and private details unknown. Natural and traits modes may continue with an honest unverified or degraded status when research is unavailable; faithful mode must fail clearly rather than silently downgrade when identity or evidence coverage is insufficient.
+- the generated reference dossier, source metadata, identity status, evidence coverage, contradictions, and unknowns are stored with the stable persona registry ID. Onboarding persistence is versioned so drafts serialized under an older generation contract are discarded rather than guessed into the new schema.
+- final generation quality checks must run again after integration; known assistant-role framing or configuration-language leakage should receive one focused repair and must not be returned as a successful result if it remains
+- analysis, worker, and tool-result rendering use task or analysis registers instead of inheriting casual-chat performance
+- first-run persona setup should stay simpler than the full editor
+
+The custom personality editor exposes a streamlined, plain-language form:
+
+- basic profile (name, card summary description, avatar)
+- identity core (identity statement, likes, dislikes, attention biases) and baseline voice (`idiolect`)
+- registers for `chat`, `analysis`, `task`, `emotional`, and `crisis` turns with block-based few-shot examples
+- `situational_shifts` (`when`, `shift`, `serious_clamp` toggle) combining scenario shifts and serious-moment style restraint
+- spoiler-gated `closeness_growth` (`familiar`, `close`, optional `turning_point`) without numeric thresholds or modifier tables
+- appearance prompt (image-generation only)
+
+On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and up to 5 learned shared norms (`style`, `boundary`, `shared_moment`) that the user can remove individually at any time.
+
+## Persona runtime settings & thinking
+
+Personality settings organize runtime switches into two clear groups:
+
+1. **Thinking and interaction** — **Reflect in the background** and **Share thoughts proactively**, both off by default. Enabling reflection explains that already memory-eligible conversations and sources are sent to the configured background model and consume usage. The advanced limit is 1–12 reflection attempts per day, default 2; source management and model usage link to their existing surfaces. Changing notification permission does not enable either feature.
+2. **Relationship growth & session tone** — two independent switches piggybacking on the existing post-turn batch understanding pass (no extra ordinary-turn model call):
+   - **Relationship memory & closeness** (`state_memory_enabled`): tracks interaction counts, active days, closeness progression (`initial` → `familiar` → `close`), and learned shared norms.
+   - **Session tone carryover** (`state_transition_enabled`): briefly carries over a shifted intra-session conversational tone (`engaged`, `playful`, `gentle`, `guarded`, `focused`) for 1–3 turns (30-minute idle expiry, automatically suppressed in serious or crisis turns). Can be enabled or disabled independently of `state_memory_enabled`.
+
+Recent thoughts opens Thinking settings through the settings dialog navigation;
+the model-usage shortcut selects the statistics section in the same dialog.
+Section changes preserve unsaved configuration and leave the underlying page
+unchanged. Settings has no standalone `/settings` route.
+
+The persona page shows **Recent thoughts** with perspective, reflection and open
+question labels. Users can inspect evidence, stop using an interpretation, or carry
+it into a chat draft after selecting that persona. An empty list is normal; a failed
+background run is distinguished from no material. No unread badges are generated
+for internal thoughts. Application-only sharing observes its own daily limit and
+never changes explicitly requested reminder behavior.
+While chat stays visible and idle, an empty sharing check is retried every 30
+seconds so newly available thoughts or newly enabled sharing do not require a
+page reload. These reads do not invoke a model. Returning from a hidden page
+starts a new 30-second idle period; unrelated notification changes do not remove
+a displayed thought. Memory, persona, configuration and maintenance changes
+still withdraw the displayed interpretation conservatively.

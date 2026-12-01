@@ -1,0 +1,253 @@
+# L1 facts and manual entries
+
+[Memory System Design](../memory-system-design.md)
+
+## L1 — Normalized Event Facts
+
+`L1` is the durable fact layer and the factual foundation of the entire memory system.
+
+It stores normalized events that are stable enough to participate in downstream processes:
+
+- Recall
+- Search
+- Cognition
+- Reflection
+- Audit and debugging of memory projection pipelines
+
+If a fact will later affect the system's understanding, review, or reasoning, it typically enters `L1` first.
+
+Key properties:
+
+- Durable fact events
+- Unified source-normalized contract
+- Explicit domain / retention / cognition policies
+- Supports vector retrieval and keyword retrieval
+- Preserves source-side identity and business idempotency
+- Maintains rebuildable source-facet indexes for exact structured recall over
+  source-owned fields such as photo locations/counts, browser domains/visit
+  counts, and music tracks/artists/play counts
+- Vector index uses `event` as the parent object and `chunk` as the retrieval unit: long texts are split into overlapping chunks for vector indexing, then collapsed back to the parent event during retrieval
+- `L1` / `L3` / `L4` hybrid retrieval passes through a unified reranker stage after RRF; heuristic reranking is always active
+- L1 compares each eligible event's best chunk distance within the heuristic reranking window. If distances separate the candidates, the stronger of semantic relevance and token overlap contributes to the score, and recency scales the evidence for that match. Equal or unavailable distances leave the lexical scoring path in effect.
+- L1 quoted-title matching compares the same normalized token representation for the query and event text, so stemming or stop-word removal cannot hide a title that the event actually contains.
+- An optional local cross-encoder reranker can add semantic relevance scoring on top of the heuristic stage
+- The cross-encoder reranker is driven by `agent.memory.reranker.cross_encoder` and loads a managed ONNX model by `managed_model_id`; if it is disabled or the model files are unavailable, retrieval falls back to heuristic reranking without interruption
+
+Examples:
+
+- User-authored content
+- Chat projection memory facts
+- Chrome history bursts
+- Hourly app usage summaries
+
+Counter-examples:
+
+- Complete chat transcript truth
+- Heartbeat noise
+- Step-by-step execution traces
+- Exact tool arguments, latencies, and raw tool outputs from a specific turn
+
+### User-authored Manual Entries
+
+The `manual_entries` row is the product's editable source record; its immutable
+L1 projection is the canonical input to recall, timeline assembly, episodes,
+experiences, mood aggregation, and later summaries. Editing projected content
+does not rewrite the previous L1 event. The mutation path uses the same governed
+write boundary as durable forgetting: it checks the replacement occurrence,
+atomically stores the complete replacement source snapshot and deterministic
+reservation, and writes the replacement L1 event before releasing that
+boundary. The pending source stays hidden while the old projection is cleaned
+and the new link is completed. A failed or ambiguously committed step therefore
+leaves a discoverable recovery identity rather than an unowned L1 event.
+Mutations for one entry are serialized, and retries resolve the same replacement
+identity instead of producing duplicate source rows.
+
+Creation preserves the user's source row even if its initial L1 projection
+temporarily fails. The API returns the saved entry with `memory_status=pending`;
+the product closes the editor and tells the user that related memory will finish
+later. A later repair completes the same deterministic projection. Startup
+recovery pages lightweight identities and checks linked L1 states in batches,
+then periodically revisits only durable unfinished rows and exact identities
+whose prior batch check failed.
+
+Deletion first closes source mutation and projection completion with a durable
+request marker, then governs the linked, reserved, and deterministically
+reconstructable event identities across every memory layer. External event or
+time-range forgetting uses the same source-owner boundary: selecting the
+entry's current occurrence gates and finalizes the source in that forget
+operation, while selecting an obsolete projection version removes only that
+old event and does not delete the current entry. A time-range rejection before
+an edit reservation preserves the old entry so the user can change the time and
+retry; a source-identity rejection, or forgetting that wins after the
+replacement write, terminalizes the old entry and requires a new identity.
+If an initial projection has not reached L1 yet, the durable time-range barrier
+still removes the covered source from manual-entry lists and attachment access
+as soon as forgetting returns; recovery then completes source deletion without
+re-exposing it.
+Public list, timeline, and attachment reads exclude pending-deletion and deleted
+entries.
+
+Uploaded manual-entry assets are content-addressed but not public by possession
+of the reference. The timeline asset route serves an asset only while it is
+referenced by an active manual entry, a non-invalidated experience, an experience
+draft, or a saved timeline cover. Removing the final user-visible owner makes a
+previously known asset reference unreadable without requiring immediate file
+garbage collection. Product copy must therefore describe deletion as removing
+access to the attachment, not as immediate physical file erasure, unless
+owner-aware garbage collection has confirmed that the stored bytes were removed.
+An `asset_ref` is a durable resource identity, not an access credential. Desktop
+rendering additionally requires a short-lived gateway ticket, but ticket
+issuance never bypasses the active-owner and deletion checks described above.
+Tickets are not stored in memory records, timeline projections, experience
+drafts, chat payloads, or plugin state.
+
+#### Manual entry ownership and recovery
+
+Manual entries are authored by the canonical local user. Their immutable L1
+projection carries that identity before the durable cognition handoff; downstream
+extraction must never guess the author from first-person wording. Startup recovery
+checks both linked-event visibility and canonical ownership in bounded pages. An
+active projection with invalid ownership is replaced through the ordinary governed
+replacement workflow, invalidating the old derivations and retaining retry safety.
+Deleted or forget-blocked entries remain deleted. Saving source text does not imply
+that extraction has produced a portrait fact or a pending review.
+The first-use portrait includes the manual entry action. Save feedback distinguishes
+accepted source text from pending cognition. Retrying an unchanged draft reuses its
+entry identity, so a lost response cannot create a duplicate source entry.
+
+### Evidence Interpretation and Retrieval Authority
+
+`L1` raw events and retrieval authority are separate concerns. The raw event row records what happened; evidence interpretation records how that event is allowed to participate in fact recall, episode recall, audit views, and downstream cognition.
+
+Evidence interpretation is shared memory governance, not an `L2`-only helper:
+
+- Classification answers what the evidence is: user assertion, user question, user request, assistant freeform answer, assistant quote, tool result, external observation, runtime signal, or other explicit class.
+- Policy answers what the evidence can do: enter fact-like retrieval, remain episode/audit-only, write L2 graph/assertions, affect snapshots, count as new evidence, or require a source backlink.
+- L2 may admit user prose for semantic extraction without upgrading that event's L1 retrieval authority. Claim evidence records the model's assertion mode, the host-verified source author, and the original event class; this is Claim provenance, not a new L1 span index.
+- The baseline durable annotation is event-level. Span-level retrieval atoms are optional derived projections for mixed or long events once they are justified by measured retrieval pollution, not the default raw-memory shape.
+- If span-level atoms are introduced, they must hydrate back to the parent `fact_events` row and be protected by immutable source text or content-hash validation.
+
+Fact-like retrieval must constrain the searchable evidence pool before ranking and topK selection. It must not depend on broad L1 recall followed by answer-projection filtering as the primary defense. Assistant memory answers, user recall questions, runtime artifacts, and ungrounded assistant text can remain retrievable in conversation, episode, audit, or debug contexts, but they are not authoritative evidence for new user facts.
+
+Raw `fact_events` content is not rewritten to fix retrieval behavior. Classifier, policy, embedding profile, and index changes mark derived evidence/index records stale and trigger rebuilds; they do not mutate the original L1 fact.
+
+L2 resolves each admitted event's evidence body once when building its extraction
+window. A source event uses its capture-time `l1_event_payload` text when present
+and nonempty, otherwise its raw event content. Imported Markdown documents already
+own their complete normalized content in the event row. Extraction never rereads a
+live source file. Payload-storage read errors fail the attempt for ordinary queue
+retry; they must not silently complete extraction from a summary.
+
+`L2BatchEvent.content` is that resolved body. Window texts are derived from those
+events, including empty entries, rather than maintained in a separate positional
+list. Phase 1 prompts, entity and profile-signal validation, Claim grounding, and
+supporting-evidence locators all consume this same body. Raw L1 content,
+classification, independent-evidence grouping, and source projection permissions
+retain their existing ownership.
+
+Claim grounding and evidence location share one occurrence matcher. It preserves
+the source's authorship rules, including personal-document author-prose spans and
+the exclusion of explicit quote/code blocks in user messages. Case, Unicode, and
+whitespace normalization may assist matching, but stored `start`/`end` offsets are
+zero-based Python Unicode character offsets into the unchanged evidence body,
+with an exclusive end. Supporting locators record `content_source`
+(`event_content` or `pinned_payload`), the SHA-256 `content_hash` of that UTF-8 body,
+and the existing `quote_hash`. A repeated quote in a code/quote block cannot steal
+the location of a later authored occurrence.
+
+The same-note ingress regression exercises source-event projection and confirmed
+Markdown import through durable L1 storage, the real Phase 1 prompt/validation
+path, and persisted Claim locators. It checks body-only facts, rejected quotations,
+and unchanged source restrictions. Its scripted model responses establish host
+pipeline correctness, not production model extraction quality.
+
+Source-facet indexes are `L1` retrieval infrastructure, not `L2` cognition.
+They preserve source-owned exact fields needed for coverage-sensitive queries
+where top-K text/vector recall is insufficient, for example "how many photos at
+this place", "how many visits to this domain", or "how many plays by this
+artist". Plugins may provide these fields through `domain_payload.source_facets`;
+`L1` may also rebuild facets from older persisted metadata when the source facts
+are still present. A structured recall result may claim total coverage only
+inside the explicit source/facet/time/user scope used to query that index.
+
+## L1 Fact Event Storage
+
+The `L1` canonical store is at [backend/src/magi/memory/l1/event_store.py](../../backend/src/magi/memory/l1/event_store.py).
+
+The `fact_events` core schema:
+
+```sql
+CREATE TABLE fact_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    timestamp REAL NOT NULL,
+    created_at REAL NOT NULL,
+    event_type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    source_item_id TEXT,
+    idempotency_key TEXT,
+    memory_domain INTEGER NOT NULL,
+    cognition_eligible INTEGER NOT NULL DEFAULT 0,
+    retention_class INTEGER NOT NULL DEFAULT 2,
+    session_id TEXT,
+    turn_id TEXT,
+    session_seq INTEGER,
+    user_id TEXT,
+    content TEXT NOT NULL,
+    author_type INTEGER NOT NULL,
+    content_type INTEGER NOT NULL,
+    importance_score REAL NOT NULL DEFAULT 0.5,
+    media_path TEXT,
+    metadata_json TEXT,
+    deleted_at REAL,
+    evidence_status INTEGER NOT NULL DEFAULT 1,
+    evidence_class INTEGER NOT NULL DEFAULT 1,
+    evidence_rule_version INTEGER NOT NULL DEFAULT 1,
+    l1_retrieval_scope INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE UNIQUE INDEX idx_fact_events_business_idempotency
+    ON fact_events(source, event_type, idempotency_key);
+
+CREATE TABLE l1_session_sequences (
+    session_id TEXT PRIMARY KEY,
+    next_seq INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE l1_event_embedding_state (
+    event_id TEXT PRIMARY KEY,
+    embedding_status INTEGER NOT NULL DEFAULT 1,
+    embedding_profile_id TEXT,
+    embedding_chunk_count INTEGER NOT NULL DEFAULT 0,
+    last_embedded_at REAL,
+    updated_at REAL NOT NULL
+);
+```
+
+Key notes:
+
+- `event_id` is the external stable reference key
+- `id` is the internal relationship key
+- `session_seq` is the stable event order within a session; local context windows, evidence bundles, and same-session L2 batches should use it instead of depending on `turn_id` naming conventions or assuming provider timestamps are monotonic
+- `metadata_json` carries structured event payloads
+- `author_type`, `content_type`, evidence fields, retrieval scope, and embedding status are stored as compact integer codes and decoded to labels at runtime/API boundaries
+- Canonical `l1_retrieval_scope` labels are `none`, `fact_authoritative`, `conversation_only`, `audit_only`, and `source_backlink_only`
+- Evidence columns describe L1 retrieval authority for the event; L2 graph/assertion policy remains a runtime decision and is not duplicated into `fact_events`
+- Unknown or failed evidence annotations default to `l1_retrieval_scope='none'`
+- Versioned evidence annotations can be backfilled in place without rewriting raw event content
+- Embedding observation fields live in `l1_event_embedding_state`; `fact_events` remains the durable event truth table
+- Durable events support soft deletion via `deleted_at`
+- Schema evolution is migration-backed for current local databases; very old pre-Alembic development databases may still need a rebuild
+
+---
+
+## Manual-entry application boundary
+
+`memory/manual_entries/application.py` owns create/retry, edit, weather removal,
+projection recovery, and deletion orchestration with explicit typed dependencies.
+The application write guard captures the memory-clear epoch before entering the
+operation barrier, including asset writes. Non-HTTP callers use the same commands
+and workflow; routes only resolve dependencies, validate HTTP parameters, and
+translate application failures. Errors retain stable reason/detail values and are
+mapped to HTTP status codes by the API adapter.

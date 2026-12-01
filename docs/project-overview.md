@@ -429,7 +429,7 @@ The development script uses the service-owned log layout; it no longer creates
 while application logging also writes `<MAGI_HOME>/logs/magi.log`. The default
 `MAGI_HOME` is `~/.magi`. Desktop logs and local-service supervisor diagnostics live
 in the OS app log directory as `desktop.log` and `service.log`; on macOS this is
-`~/Library/Logs/com.magi.desktop/`. See [Desktop Startup Diagnostics](./product-configuration-guide.md#desktop-startup-diagnostics)
+`~/Library/Logs/com.magi.desktop/`. See [Desktop Startup Diagnostics](product-configuration/desktop-settings.md#desktop-startup-diagnostics)
 for log ownership and rotation.
 
 Rust workspace packages have distinct compilation and process boundaries:

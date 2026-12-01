@@ -1,0 +1,118 @@
+# Chat and code agent settings
+
+[Product Configuration Guide](../product-configuration-guide.md)
+
+## Chat history and connection recovery
+
+The conversation rail offers **Load more conversations**, and the transcript
+starts with recent messages and offers **Load earlier messages**. Loading older
+messages preserves the reading position. Background refresh reconciles the
+loaded window without moving a reader back to the latest message.
+
+Previously read chat content may appear from a bounded device-local snapshot
+while the current center is checked. A saved-content label and last-checked time
+distinguish stale transcripts; a failed read does not blank the conversation or
+session list. Each center and content epoch has its own cache. Deleting chat
+content or clearing memory also removes the corresponding local snapshots.
+The cache holds at most eight recent history pages and one session-list page,
+up to 1 MiB for seven days. It is a convenience for recent reads, not a promise
+that every conversation is available offline. Initial launch attempts to verify
+the center identity and current data epoch. If the connection is unreachable,
+a previously verified profile offers **Open saved conversations**. This opens
+a separate offline reader, with the connection name/address, last connected
+time, snapshot time and clear stale-content notice. Missing history and
+attachment files require reconnection; settings and server actions are absent.
+Unknown or unauthorized profiles, identity/certificate errors and known pending
+maintenance cannot use this fallback.
+
+Offline mode can save plain text drafts for existing saved conversations. Drafts
+also persist in the live composer, scoped to the center/content epoch/session,
+for up to 30 days, 50 conversations and 100 KiB. They do not include attachments,
+question answers or recall feedback. Reconnecting never submits a draft; the
+user reviews and sends it. Failed persistence must show an unsaved notice,
+even if the current process retains the text. The offline editor limits text to
+20,000 characters to fit the bounded draft store.
+
+The offline reader retries 30 seconds after a connection attempt completes and
+also offers **Reconnect now**. It keeps the snapshot usable during a network
+retry. Authorization rejection or another disqualifying result closes the
+offline reader; a successful connection finishes identity/epoch checks and
+pending cleanup before mounting the live app. Remote connection failure never
+starts local Magi as a substitute. Writes continue to use their existing
+explicit confirmation and retry flows.
+
+## Conversation Settings
+
+The conversation settings area owns conversation-scoped defaults that are not model-specific.
+
+Current product expectations:
+
+- desktop users can set a default chat workspace directory for new conversations
+- the default configuration template should seed the managed local workspace path as `~/.magi/chat-workspace`
+- clearing the saved default workspace should fall back to the managed local workspace behavior instead of breaking new conversations
+- clearing the default chat workspace should fall back to provider-independent runtime defaults
+- per-conversation workspace changes should not overwrite the saved global default
+- assistant interjection should default to off until the user enables it
+- Magi does not run a separate long-task classifier or expose an automatic-routing threshold; the active agent may request typed detach during execution when the task, remaining budget, and available background runtime justify it
+- users can move an eligible active task to the background manually from the chat surface; both model-requested and user-requested detach pass through the same deterministic governance path
+
+### Chat progress and activity details
+
+Sending a message returns the chat to the bottom. While the reader stays there,
+the viewport follows the waiting indicator, growing replies and composer size
+changes. Scrolling up pauses this following until the reader returns to the
+bottom or sends another message; loading older history preserves its visible row.
+
+An active assistant turn has one lightweight progress surface. Before reply text
+arrives it shows three dots, or the latest user-facing note supplied with the
+main model's tool calls. Reasoning output never becomes a progress note just
+because it contains text. Reasoning, prior progress notes, tool arguments,
+execution plans and trace statistics are collapsed behind **View activity**;
+new events do not reopen the details. No additional model request generates
+status copy. The chat prompt encourages occasional concise, evidence-based
+updates in the user's language, followed by continued execution.
+
+Once reply text starts, the progress summary disappears. Completing a turn
+collapses its details and removes interim announcements from the main transcript;
+those announcements remain available in the reply's activity details. The final
+answer must include important findings, completed actions, deliverables and
+unresolved problems. Questions, permissions, attachments and background results
+retain their own surfaces. Failed, cancelled, blocked and interrupted outcomes
+remain explicit; available stop and background actions stay reachable while a
+turn is active. Activity display is independent of the reasoning preference.
+Live reasoning/tool narration follows the existing in-session stream retention;
+reopening a conversation uses persisted interim messages and the retained trace,
+not a new promise to persist every streamed reasoning fragment.
+
+## Code Agent Settings
+
+The code agent settings area controls whether Magi may hand larger code changes to installed external coding CLIs.
+
+Expected behavior:
+
+- this screen edits user defaults independently of the selected chat workspace;
+  project TOML overrides still take precedence when a task uses that project
+- changes stay in an editable draft until Save; failure retains the draft and
+  successful saves display the validated canonical response
+- code tool settings return a revision covering user defaults, project overrides,
+  and workspace identity. PATCH and project reset require the original revision;
+  a stale request returns 409, and a missing revision returns 428. All file writers
+  share a guard through validation, persistence, and the returned receipt.
+  Background center refresh updates pristine editors; dirty drafts retain their
+  original version and conflicts require an explicit discard-and-reload action.
+- detected executable paths are hints, separate from an explicitly saved override;
+  clearing an override restores automatic detection
+- timeouts must be whole seconds from 60 through 3600; writers validate the merged
+  model before touching TOML and reject invalid adapters or unknown settings
+- users can disable external code tooling from settings
+- users can choose a preferred tool or let Magi automatically pick an installed tool
+- the default preferred tool should be automatic selection
+- detected executable paths should be visible and editable without exposing internal tool names
+- global constraints such as blocked paths, git commit/push guidance, and default timeout should use the same form styling as the rest of settings
+- a code delegation card must remain recoverable after reopening a conversation;
+  the saved assistant message carries its explicit code-delegation identities
+- ordinary background-task identities are a separate product concept and must
+  never be interpreted as code-delegation identities
+- deleting the owning message, conversation, session, or all memory removes
+  unshared code-task logs, diffs, temporary worktrees, and private branches;
+  edits already applied to the user's main project remain in place

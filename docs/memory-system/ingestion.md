@@ -1,0 +1,219 @@
+# Events and ingestion
+
+[Memory System Design](../memory-system-design.md)
+
+## Event Contract and Routing
+
+All data entering durable memory is normalized into the `MemoryEvent` defined in [backend/src/magi/memory/event_contracts.py](../../backend/src/magi/memory/event_contracts.py).
+
+A fully normalized durable `MemoryEvent` carries these required fields, either supplied by the producer or derived during normalization:
+
+- `event_id`
+- `correlation_id`
+- `event_type`
+- `source`
+- `timestamp`
+- `created_at`
+- `content`
+- `memory_domain`
+- `ingest_target`
+- `cognition_eligible`
+- `tom_depth`
+- `retention_class`
+- `author_type`
+- `content_type`
+- `importance_score`
+- `level`
+
+Optional identity, payload, embedding, and observability fields include:
+
+- `source_item_id`, `idempotency_key`, `media_path`, `metadata_json`
+- `session_id`, `turn_id`, `user_id`, `task_id`
+- `embedding_status`, `embedding_profile_id`
+- `causation_id`, `trace_id`, `span_id`, `parent_span_id`
+
+### memory_domain
+
+Expresses what semantic category the event belongs to.
+
+Canonical domains:
+
+- `user_authored`
+- `interaction`
+- `external_activity`
+- `runtime_telemetry`
+- `system_control`
+
+This is the foundational field for isolating user experience, external activity, and runtime noise.
+
+### ingest_target
+
+Expresses where the event should initially land.
+
+Canonical targets:
+
+- `runtime_only`
+- `l1_only`
+
+This separates runtime-only signals from durable memory facts. L0 attention is
+derived after accepted conversation turns and is not an event-ingest target.
+
+### cognition_eligible
+
+A coarse-grained boolean switch controlling whether an event can enter higher-level cognition.
+
+- `true` — Allowed to participate in cognition and summarization
+- `false` — Can enter `L1` but defaults to not participating in cognition
+
+Durable storage and higher-level reasoning are not the same thing.
+
+### retention_class
+
+Expresses lifecycle policy:
+
+- `permanent`
+- `compressible`
+- `disposable`
+
+Retention policy must be an explicit contract, not implicit post-processing.
+
+---
+
+## Event Identity Rules
+
+`L1` explicitly distinguishes internal primary key, stable external reference, source-side identity, and business idempotency key. These are strong constraints.
+
+1. **`id`** — SQLite internal primary key. Used only for internal joins, sorting, and local relationship efficiency.
+
+2. **`event_id`** — Stable external event identifier. Used for timeline references, `L2`/`L3` evidence backlinks, API responses, and logging.
+
+3. **`source_item_id`** — Source-side item identity. Represents the producer's own business item identifier.
+
+4. **`idempotency_key`** — Business idempotency key. Answers "is this the same business event?", not "is this the same database row?".
+
+### L1 Uniqueness Rule
+
+When `idempotency_key` is present, `L1` deduplicates by:
+
+```sql
+CREATE UNIQUE INDEX idx_fact_events_business_idempotency
+  ON fact_events(source, event_type, idempotency_key);
+```
+
+This means:
+
+- `event_id` is not the business dedup key
+- `source_item_id` does not default to the business dedup key
+- Internal `id` must never be reused as `event_id`
+
+### Concrete Example
+
+A Chrome history burst might look like:
+
+- `id = 128431`
+- `event_id = "evt_01JQ..."`
+- `source = "chrome_history"`
+- `event_type = "SOURCE_EVENT"`
+- `source_item_id = "181979-181982"`
+- `idempotency_key = "default:181979-181982"`
+
+The system uses:
+
+- `event_id` as the cross-layer stable reference
+- `id` for internal joins
+- `source_item_id` to display or echo source-side identity
+- `(source, event_type, idempotency_key)` for business idempotency
+
+---
+
+## How Data Enters the Memory System
+
+Producers are diverse, but all converge on the same memory contract.
+
+### Runtime ingestion ownership
+
+`UnifiedMemoryStore.ingest_event()` is the single event-ingestion entry point.
+Layer switches belong to the store configuration; `MemoryIntegrationConfig`
+only selects message-bus subscriptions. Integration statistics report processing
+counters and subscription count without duplicating layer configuration.
+The worker always binds the message bus before starting memory subscriptions.
+Pending full-clear recovery holds ingestion and projection workers until recovery
+completes; there is no separate API-only memory lifecycle.
+
+### Chat Projection
+
+Chat truth is first written to `chat.db`. A subset is then projected as `L1` canonical facts. This projection is intentionally lossy: it retains what memory needs, not a full transcript copy.
+
+### Sources and Plugins
+
+Sources run in the awareness layer and produce `SourceOutput`. The `SourceIngestionGateway` projects these outputs into memory.
+
+The contribution is identified by `source_id`, including in output provenance.
+`source_type` is its semantic data category; `connection_id` identifies the
+account or configured instance. Host ingestion binds accepted items to that
+connection and contribution before memory persistence. The neutral event
+envelope is `SourceEventEmitted`, published through `EventTypes.SOURCE_EVENT_EMITTED`, and
+the default memory classification is `SOURCE_EVENT`.
+
+For external activity sources, `SourceOutput` is not the final `L1` string. It is a source-truth envelope with:
+
+- `activity`: structured source/action semantics owned by the plugin
+- `narration`: factual body/title owned by the plugin
+
+The host runtime then materializes that truth into durable memory projections:
+
+- `content`: canonical persisted `L1` text
+- `metadata_json.activity`: minimal stable retrieval facets (`source_code`, `action_code`, optional `object_code`, optional `qualifiers`)
+- `metadata_json.projection`: host-owned projection metadata such as `renderer_version` and optional `embedding_head`
+
+This keeps external activity memory consistent across plugins while avoiding per-plugin free-form `L1` sentence formats.
+
+Gateway-side normalization rules:
+
+- External source events are written as durable memory with a stable owner `user_id` taken from `SourceOutput.provenance`, then `domain_payload`, and finally `identity.defaults.CANONICAL_LOCAL_USER` as fallback.
+- External source events remain session-independent by default: `session_id` and `turn_id` are not inherited from the current chat runtime.
+- The host, not the plugin, decides the final `L1` sentence shape and embedding text shape for external activity events.
+
+This is the primary path for:
+
+- Browser history
+- App usage
+- Terminal / Git activity
+- Other external activity plugins
+
+### Runtime-Generated Events
+
+Some runtime events may be normalized into memory when worth auditing or future learning. But runtime observations and durable memory are two systems. Default principle: high-frequency execution telemetry does not enter long-term memory.
+
+#### Idempotent personality outcomes
+
+Accepted post-turn personality updates carry stable outcome and persona identities.
+Growth commits interaction counts, trust, statistics, milestones and an effect receipt
+in one transaction; emotion commits its state, event and receipt in one transaction.
+Each database can be safely retried after another destination succeeds, including
+after restart. Observer relationship signals use an outcome-scoped effect identity.
+Relationships are keyed by persona and user, and retained work targets its original
+persona. Receipts contain identifiers only and are removed with learned state during
+full clear. Durable admission and checkpoint delivery are owned by the chat post-turn
+handoff, separately from these per-destination transaction guarantees.
+
+
+---
+
+## Timeline Integration
+
+The timeline module (`backend/src/magi/timeline/`) is a **read model** that consumes memory products. It does not own canonical truth.
+
+Key integration points:
+
+- **Episode-aware clustering**: At `day` and `week` scales, the timeline cluster builder prefers durable L2 episodes over transient re-clustering. Events not covered by any episode are clustered transiently to fill gaps. At `hour` and `month` scales, transient clustering is used exclusively.
+- **State bands**: The state band builder derives `valence`, `stress_level`, and `engagement` from L3 summaries, L2 assertions, and ToM snapshots. Assertions with `superseded`, `archived`, `expired`, or `user_rejected` status are excluded.
+- **State transitions**: The viewport builder extracts state transitions from superseded assertion chains, producing `{trait_name, old_value, new_value, changed_at}` records.
+- **Episode context bundles**: When an anchor has an `episode_id`, the context bundle builder loads member events from `episode_events` instead of scanning by `representative_event_ids`. Bundles include `user_label` and `user_note`.
+- **Viewport payload**: At `day`/`week` scales, the viewport includes `episodes`, `state_transitions`, `state_bands`, `clusters`, and `reflections`.
+- **Activity previews**: L1 metadata may carry an `activity_snapshot` block for
+  source title, summary, tags, entities, provenance, and asset references. This
+  is a neutral memory snapshot; timeline owns the final read-model payload and
+  should not require memory metadata to store a `timeline`-named structure.
+
+---

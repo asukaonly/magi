@@ -1,0 +1,315 @@
+# Memory configuration and data management
+
+[Product Configuration Guide](../product-configuration-guide.md)
+
+## Memory System
+
+Memory facts in Manage Memory, Pending, Overview, About You, Knowledge and Recall
+use the host's complete fact description, including the subject, object and any
+retained time qualification. Internal affinity values such as `like` are not
+standalone memory descriptions. Sources, assertion types and lifecycle states
+use localized product labels. Missing descriptions or unresolved entities are
+shown explicitly without guessing names from internal IDs. Correction forms show
+the fact separately from their semantic editor; controlled options have localized
+labels while the submitted value remains structured. These display rules do not
+change confirmation, promotion, evidence or forgetting policies.
+
+Chat memory references, Pending judgments and conflicts, portrait items, and Recall
+results share an on-demand evidence detail. It reads the exact assertion or
+relationship identity, then loads referenced source records with source labels and
+occurrence times. Every source remains reachable through pagination. Missing
+references, unavailable records and retryable read failures are distinct states;
+legacy chat references without identities cannot fabricate a source link. The
+detail opens the existing correction dialog with raw values and concurrency tokens,
+or returns an unmaterialized review to its existing edit flow. Forgetting a source
+requires its own confirmation and uses the existing source-deletion cascade; it
+does not relabel record-error correction as forgetting. Manual-entry sources are
+deleted through their owning manual-entry workflow after checking the linked event;
+missing owner identities disable that action. Chat-source forgetting removes the
+memory projection and explicitly retains the original chat message.
+
+Bulk source forgetting requires a selected connection when multiple accounts are available.
+Confirmation names the account and previews the distinct active and archived records in
+that scope. History-only sources offer an explicit all-accounts confirmation. The API
+requires either a connection ID or an explicit all-connections selection.
+
+Recall separates current memory from Archived history. History supports keyword
+search and blank browsing, labels source text and summaries as historical, and
+shows original and archive times. Partial archive reads and incomplete semantic
+searches offer retry and cannot claim exhaustive absence.
+Open evidence and archive views discard cached content and pending reads when
+memory governance changes. A missing record never falls back to a prior conclusion.
+
+Memory overview and source pages preserve independently available snapshots when
+a sibling request fails and show a partial-data notice with retry, including on
+background refresh failure. Unavailable counts, runtime state and sync times remain
+unknown. Source totals aggregate all connections; account-specific names, batch
+sizes and sync timestamps are shown only when one connection owns the row.
+Processing status remains visible before the first memory is stored, and refreshing
+unavailable status does not replay failed jobs.
+
+The shared processing status distinguishes memory extraction from post-turn
+conversation processing. Conversation work reports pending, running and failed
+counts with its own bounded retry action. A retry receipt means work was queued,
+not that derived memories or interaction state are complete. Unavailable backlog
+reads remain unknown and offer refresh instead of showing an idle state.
+
+Magi now exposes a lifecycle-based memory system instead of the older feature-stacked memory layer framing.
+
+The current conceptual model is:
+
+- `L0`: short-term attention
+  A bounded, disposable projection of the current focus, current situation,
+  open loops, active objects and their relevance, and local constraints needed
+  to receive the next conversational turn naturally
+
+- `L1`: event memory
+  Long-term normalized source events and the factual base for later recall
+
+- `L2`: structured cognition
+  Entities, relationships, and defensive ToM assertions derived from L1
+
+- `L3`: reflection memory
+  Summaries and distilled insights generated from retained event streams
+
+- `L4`: procedural memory
+  Reusable strategies, execution heuristics, and learned failure avoidance
+
+Product expectations:
+
+- users can understand the lifecycle of memory at a high level
+- ordinary users should see memory through natural-language recall, evidence, and correction workflows before seeing layer-specific internals
+- advanced memory configuration remains expert-oriented
+- L0-L4 workbench and inspector surfaces should be treated as expert/operator tooling, not as the default user memory experience
+- first-run onboarding should not force detailed memory tuning
+- settings should expose the main lifecycle toggles and key pipeline switches
+- the L0 toggle description should explain short-term attention and continuity;
+  it must not promise transcript storage, task recovery, or crash recovery
+- general memory settings should expose a global hot-memory retention window, whether aged history is deleted or archived, and the archive directory when archiving is selected
+- the managed memory storage directory remains an internal runtime path until live path switching and migration are supported safely
+- general memory settings should also expose retrieval reranker controls, including whether LLM reranking is enabled, whether it runs locally or remotely, and where managed local reranker models are stored
+- vector writes remain asynchronous. Server operators may select derived-index storage through `agent.memory.vector_storage`; model/provider selection remains independent. The ordinary Settings UI and system-settings tool do not switch storage backends while the center is running.
+- changing the active embedding model must run a save preflight: model or dimension changes for existing vectors require a strong confirmation and should prompt users to rebuild vectors; remote provider/base URL changes with the same model and dimension may show a softer provenance warning
+- general memory settings should expose vector ready counts and a rebuild action backed by a persisted background job. Same-model rebuilds keep previous searchable material available while each current item is refreshed, let newer normal writes win over older rebuild work, and report cancellation or an embedding-identity change instead of claiming a partial mixed rebuild succeeded. Saving a vector-affecting configuration change must first stop and await the current rebuild and briefly prevent a new one from starting until the runtime has refreshed; ordinary embedding requests that started under the previous configuration must be discarded if they return after that boundary. The selected local embedding variant is part of this identity-affecting configuration and must round-trip through Settings. After switching to an incompatible embedding model, search coverage becomes complete progressively during rebuild; zero-gap atomic switching would require a separate shadow-index workflow and is not part of the current product contract
+- the Knowledge Memory workspace should let operators manually claim and run currently pending durable L2 projection jobs
+- the memory maintenance panel reads current layer switches, registered schedule
+  availability, and recent execution records from `/memory/maintenance/tasks`.
+  Enabled, disabled, paused, partially available, and unavailable states are
+  distinct; failed requests show unknown rather than retaining a healthy state.
+  The panel refreshes every 30 seconds while open and supports manual retry.
+  Availability and the latest execution outcome are separate: handler-declared
+  failures are persisted as failures even when no exception is raised, and
+  explicit memory-handler skips are displayed as skipped runs.
+- L1 event memory should default to a 30-day hot retention window
+- graph-spreading recall should default to enabled for relation-assisted memory retrieval
+- memory search must distinguish unavailable results from a successful empty result,
+  provide an inline retry, and ignore responses for a query the user has replaced.
+  Repeated submission of the same pending query must not start duplicate requests.
+
+The current settings surface should support at least:
+
+- enable or disable `L0` through `L4`
+- configure how many newly accepted complete turns trigger an L0 attention
+  update; the default is 3, with an allowed range of 1 through 20
+- configure the conversational idle delay before pending accepted turns are
+  understood; the default is 30 seconds, with an allowed range of 1 through 300
+- configure the hard maximum attention-update delay from the first pending
+  accepted turn; the default is 90 seconds, with an allowed range of 1 through
+  600 and it must not be shorter than the idle delay. This deadline applies
+  only while the in-process attention scheduler remains running
+- configure the separate maximum delay before already changed L0 state is
+  checkpointed
+- configure a global memory retention window
+- choose whether aged history is deleted or archived into date-partitioned archive databases, with a configurable archive directory
+- enable or disable memory retrieval reranking
+- choose reranker execution mode (`local` or `remote`)
+- configure reranker candidate count and timeout budget
+- configure local reranker model reference (`managed` cache ID or external file path)
+- enable or disable query expansion and configure the maximum number of expansion queries
+- enable or disable graph-spreading recall for relation-assisted memory retrieval
+- enable or disable user confirmation reminders for profile-memory conflicts
+- configure how long L2 waits before refreshing the About You portrait after assertion changes, so repeated updates can be merged
+- enable or disable L3 LLM reflection
+
+### Memory data management
+
+Open **Settings → Memory → Data Management** in Quick or Expert mode.
+
+| Action | What the user sees |
+| --- | --- |
+| Create backup | Writes a version 2 `.magibackup` for restoring the center. Password protection starts enabled. |
+| Export readable data | Writes a documented JSONL ZIP with records and referenced assets. The optional short-term attention (L0) checkbox starts unchecked every time the dialog opens. The API also defaults to excluding L0. |
+| Restore backup | Inspect the package first. Settings shows the creation time, versions, encryption, scope, counts, compatibility and warnings. Encrypted packages prompt for a password. Confirmation replaces every reviewed category, including clearing categories absent from the backup. The center first saves an unencrypted safety backup in its private backups directory. |
+
+Backup and restore require the active bundled SQLite chat store and a completed
+storage transfer. Readable memory export also works with external chat storage.
+All three actions use the selected L1 store. After changing the archive directory,
+restart the center before starting an operation.
+
+One operation runs at a time. Settings reconnects to its persisted progress
+after navigation, loss of a start response, or restart, including when a restore
+restarts the memory runtime. The package allows ZIP64 members up to 16 GiB and
+64 GiB total uncompressed, subject to free space and per-asset limits. The
+Settings uploader and desktop download each support up to 2 GiB. Larger backups
+stay at the selected destination on the center.
+
+**Clear All Memory** runs exclusively and removes private candidates, operation
+records, abandoned snapshots, restore journals and automatic safety backups.
+Files the user saved in an external directory remain there. For the exact vault
+inventory, readable fields, and recovery behavior, see
+[Memory data portability](../memory-data-portability.md).
+
+### Memory layer behavior
+
+- `L1` is the long-term foundation
+- `L2`, `L3`, and `L4` depend on `L1`
+- `L0` is derived short-term attention, not transcript truth or durable user
+  truth
+- an L0 update may begin only after an accepted complete turn is durable and
+  terminal; it affects later turns and never feeds the current user message
+  back into its own answer
+- active L0 attention is injected directly in a small labelled block, while
+  background attention is included only after a current-message relevance
+  match and is labelled as reference-only rather than a new instruction. That
+  inclusion does not change the stored item back to active
+- L0 may help formulate a long-term-memory query but does not enter the L1-L4
+  retrieval index
+- post-turn understanding should be shared across L0, personality, and
+  durable-memory candidate extraction when practical, while each destination
+  keeps independent validation and storage authority
+- runtime telemetry should not be treated as equivalent to user-authored memory
+- user-visible chat transcript is not owned by `L1`; it is owned by the dedicated chat domain store
+- expert memory controls belong in Settings and operator tooling, not first-run onboarding
+- personal profile settings are user-confirmed facts; memory-derived values may be shown as suggestions, but accepting and saving them is the action that turns them into authoritative profile settings
+
+The destructive **Clear All Memory** action is broader than L0-L4:
+
+- it removes chat history and managed chat files, session summaries and traces,
+  working/orchestration state, all memory layers, manual-entry assets, external
+  channel conversation mappings and receipts, notification cursors, and queued
+  proactive notifications plus their delivery history
+- it erases existing center diagnostic log contents while center writers are
+  paused; new operational entries can appear after the boundary
+- each connected desktop clears its own caches and logs separately; an
+  unreachable device can still show an explicitly opened earlier offline
+  snapshot until it learns about the clear. It must reconcile the durable epochs
+  and clear obsolete content before returning to the live app. Known local
+  clear/restore intent or incomplete cleanup blocks the offline reader entirely
+- it preserves product configuration: installed/enabled channels, external
+  account authentication, channel binding preferences, LLM settings, persona
+  settings, and unrelated runtime notifications are not remembered
+  conversation content
+- the confirmation and completion copy must describe this real scope rather
+  than saying only “L0-L4”
+- before deletion starts, the center records a durable operation ID. Closing
+  the requesting client does not stop it. Center restart resumes restricted
+  recovery before ordinary storage access; a completed ID never deletes twice
+- partial center cleanup keeps center maintenance pending. A device cache/log
+  cleanup failure blocks that device and retains its own retry marker, without
+  making the completed center job pending again
+- the client retains an operation ID before sending so an uncertain network
+  response can be inspected or retried without inventing a second operation
+- a clear action is exclusive with turn submission: it waits for an admitted
+  send to settle, blocks new sends during the boundary, and releases the
+  composer only after success or failure is known
+
+The host prevents already-seen messages and cleared session identities from
+returning after this action. It cannot classify a remote-platform backlog item
+that reaches Magi for the first time only after the clear. Until channel
+plugins participate with a provider-side cursor or time/sequence watermark,
+the product must not imply that clearing local memory also deletes or blocks
+unseen history still held by the external service.
+
+Current storage implementation notes:
+
+- `agent.memory.db_path` is persisted for forward compatibility, but the current Settings UI hides it until runtime directory switching and migration are implemented; active memory still uses `data/memory/`.
+- `message_queue.db` is reserved for runtime command persistence, not long-term L1 memory.
+- `chat.db` owns both chat presentation state and model-facing continuity, but in
+  separate schemas: visible transcript rows drive the product surface, while the
+  canonical Model Context Log/Surface drives later model calls. Neither L0 nor
+  the visible transcript is a fallback prompt store.
+- `~/.magi/config/lifecycle.yaml` owns local data lifecycle policy for runtime telemetry, LLM usage rollups, LLM prompt-cache diagnostics, command queue history, scheduler history, chat asset GC, and ephemeral job TTLs; it is copied from `backend/configs/lifecycle.example.yaml` on first run.
+- L1 is stored in `data/memory/l1_events.db`.
+- `data/memory/l1_events.db` is now a lossy canonical projection target for `user_text` and `assistant_final` only; it is not the transcript source of truth.
+- when history behavior is `archive`, aged-out hot-path events are copied into the configured archive directory as `YYYY-MM-DD.db` before being removed from the active L1 projection; the default archive directory is `data/memory/archive/`.
+- the global hot-memory retention window currently applies to active L1 history projections and L3 history summaries; it does not prune L2 knowledge or L4 skills.
+- L0/L2/L3/L4 are consolidated into `data/memory/memory.db` (multi-table layout).
+- Workbench Memory owns four distinct timing controls:
+  `checkpoint_interval_seconds` persists an already changed projection;
+  `attention_update_turn_threshold` defaults to 3 accepted turns;
+  `attention_update_idle_seconds` defaults to 30 seconds; and
+  `attention_update_max_delay_seconds` defaults to 90 seconds. The final three
+  decide when pending turns are understood and must not be described as
+  checkpoint, transcript-retention, or task-recovery settings.
+- pending L0 analysis batches and their retry timers are in-process only.
+  Normal quit makes a best-effort flush with a five-second budget; force quit,
+  a crash, or a timed-out flush may drop pending analysis. Restart restores
+  checkpointed attention but does not replay a durable L0 analysis queue
+- L0 item expiry is currently fixed by item kind rather than exposed in
+  Settings: six hours for current situations, 24 hours for focus, active
+  objects, constraints, and recent consensus, 72 hours for open loops, and one
+  hour of non-prompt retention for resolved or superseded items
+- Layer vectors are stored per layer (`L1/L2 entity/L2 relation/L3/L4` vector tables) instead of a shared `embeddings.db`.
+- The vector backend is fixed to sqlite and vector writes stay async; Settings no longer exposes backend or scheduling switches.
+- Vector table identity is strict for incompatible embeddings. Remote vectors are keyed by model, dimension, and text-builder version; local vectors are keyed by model file hash, dimension, and text-builder version. Provider provenance changes are surfaced as warnings but do not invalidate the hard identity by themselves.
+- L2 projection batching timing and host conflict policy remain internal runtime behavior rather than ordinary user-facing settings.
+- `agent.memory.l2.portrait_projection_refresh_delay_seconds` controls the debounced About You portrait refresh after L2 assertion changes. The default is 120 seconds, and repeated changes for the same user during that window are merged into one refresh.
+- `agent.memory.l2.experience_seed_llm_selection_max_per_run` bounds automatic experience-seed LLM selection during each consolidation run; seeds beyond the cap use local selection so background maintenance remains bounded.
+- Profile-memory conflict notifications should be routed through the Pending memory page so users can either accept the newer inferred memory or keep the existing user-authoritative memory.
+- Memory facts use the same host-owned description in management, pending review,
+  overview, About You, recall, and correction surfaces. An unresolved object or
+  unavailable description is shown explicitly; a missing display contract is a
+  loading error with retry, not permission for the page to invent a sentence.
+  Correction controls keep structured values separate from their visible text.
+- About You display explanations never become chat facts. Prompt context is
+  generated independently from qualified, complete facts. Previously materialized
+  portrait prompts must satisfy the current contract before reuse; a temporary
+  read failure may retain a qualified last-good prompt but cannot revive an
+  unqualified cache.
+- Managed local reranker assets belong under `~/.magi/cache/models/rerank/<managed_model_id>/`; externally referenced local reranker files stay in place and are referenced by path only.
+- Current `local` reranker execution first tries a configured provider instance such as `llm.providers.local.services.chat` that points to a local OpenAI-compatible service.
+- If that local provider path is unavailable and a managed/external local reranker model file is configured, retrieval may fall back to direct `llama-cli` execution against that local model file.
+- If neither the local provider path nor the local CLI path is available, retrieval falls back to heuristic reranking.
+- `llm_usage.db` lives under `~/.magi/runtime/`.
+- `llm_usage.db` may include bounded prompt-cache diagnostic rows controlled by `lifecycle.llm_usage.cache_observability`; disabling that setting removes those rows during lifecycle cleanup.
+- `runtime_trace.db` is reserved for execution observability and live runtime notifications, not durable chat transcript recovery; raw trace data defaults to a 7-day retention window.
+- managed chat attachment and derived text files live under `~/.magi/data/resources/chat/`; an explicit user message/session/history deletion makes the content inaccessible before file cleanup begins. Shared files remain while another visible message owns them. **Clear all data** always deletes every managed chat attachment and derived file; there is no retention override for that destructive action. If private file cleanup is interrupted, the full clear remains pending and startup finishes the cleanup before normal use resumes. `lifecycle.chat_assets.delete_on_session_delete` controls only the separate periodic orphan sweep for session directories that no longer have active chat rows.
+- runtime logs are governed by size-based rotation limits rather than lifecycle
+  row retention; the destructive Clear All Memory action is the explicit user
+  boundary that erases their existing contents.
+- rebuildable plugin state belongs under `~/.magi/cache/plugins/<plugin_id>/`, not under memory storage.
+
+## Operator Memory Access
+
+Memory Governance and the raw events, knowledge, and skills workbenches require
+a confirmed expert-mode preference. Quick mode hides the governance navigation
+and direct operator URLs redirect to `/memory/overview`. Saving a mode change
+re-evaluates both navigation and active routes. Until the preference is loaded,
+or if it cannot be read, operator tools are not exposed. Ordinary memory pages
+remain available in both modes.
+
+Source detail and timeline settings share one sync/backfill request controller.
+It tracks the connection and job identity, keeps queued/retrying/continuing work
+busy, prevents duplicate submissions, and retires responses when the selected
+connection changes or the view unmounts. An older terminal job cannot complete a
+new request. An admission with no observed job expires after 90 seconds without
+reporting success; transient polling failures retain known running work.
+
+## Server vector storage
+
+`agent.memory.vector_storage.backend` defaults to `sqlite_vec`. An optional
+`sqlite_path` stores all five indexes in a separate SQLite file. `chroma` selects
+an external Chroma service through its v2 HTTP API. The client is included in Magi.
+`chroma.host`, `port`, `ssl`, `tenant`, and `database` identify that service.
+HTTPS verifies the server certificate. For a private certificate authority, set
+`SSL_CERT_FILE` in the Magi server environment to a PEM trust bundle that includes it.
+`chroma.headers_env` names an environment variable containing a JSON string map of
+authentication headers; credential values are never saved in Magi configuration.
+Timeout and reconciliation intervals are bounded server settings.
+
+These are startup settings. Stop the center before changing storage, retain the
+source database, and rebuild all vector layers after the change. An already-bound
+Chroma namespace rejects a different remote endpoint identity instead of silently
+leaving its existing data behind. Remote access can fail independently of source
+persistence: failed projection operations remain durable and are retried. The
+storage adapter filters obsolete revisions before returning search results.

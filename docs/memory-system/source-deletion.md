@@ -1,0 +1,186 @@
+# Source withdrawal and chat correction
+
+[Memory System Design](../memory-system-design.md)
+
+## Canonical Source Deletion
+
+Manual-entry edits carry the original authored-content `revision`. The single
+center writer checks it inside the entry mutation lock, which also owns the
+cross-store projection workflow. Weather and projection progress do not change
+this revision. A stale edit with different requested content returns 409; a
+retry whose requested fields already match the source returns the existing
+receipt and can finish its pending projection without rewriting content. Missing
+versions return 428. The editor preserves conflicting drafts until an explicit
+reload of `GET /manual-entries/{entry_id}`; this read excludes deletion and
+unconfirmed replacement states. Delete and clear-weather remain explicit,
+idempotent commands rather than whole-entry snapshot replacement.
+
+Deleting an L1 source event is a cross-layer governance operation, not a direct
+soft-delete of one row. The unified workflow separates permanent replay
+barriers from broader derivative-cleanup references. Permanent barriers include
+the canonical event identity, an optional source-owned item identity, and the
+source + event-type + idempotency identity. A linked chat turn may still be used
+to clean older coarse-grained derivatives, but it is not permanently blocked by
+a single-event or single-message deletion. Turn and session identities become
+permanent barriers only when the user deletes that whole turn or session.
+Internal source replacement, such as editing a manual entry, blocks the old
+event and idempotency identity without blocking the reusable source item. A
+paged bulk deletion completes the permanent barrier phase for the selected set
+before it starts removing individual rows. This prevents a concurrent
+projection, source replay, or later resynchronization from recreating memory
+while cleanup is in progress without poisoning an unrelated replacement.
+
+Chat deletion enters this workflow through the Python runtime even in the
+desktop build. A session delete first proves that the active session belongs to
+the requesting user; an unknown session or wrong owner creates no barrier. A
+single-message delete selects L1 rows by both session and message identity,
+leaves sibling L1 messages from the same turn visible, and permanently blocks
+that source-owned message from being projected again. Turn-linked derivatives
+that cannot be attributed more precisely are removed conservatively, without
+turn-wide replay blocking. The L1 session preview is rebuilt from surviving
+events after a message delete and scrubbed when the whole session is deleted.
+After memory cleanup succeeds, single-message deletion first commits an
+inaccessible redacted row, removes its public attachment metadata, invalidates
+session boundary summaries, clears the complete session Model Context Log and
+Surface, clears reply previews that point to it, and rebuilds the visible
+session preview. Clearing the complete model context is conservative and
+necessary because surviving tool results or summaries may still derive from the
+deleted message; the visible transcript is never used to reconstruct a partial
+prompt history. A user message also owns the execution boundary for
+its turn, so deleting that message removes its delivery copy and linked turn
+trace. Deleting a completed assistant message preserves the originating user
+turn's trace and delivery row; if its reply is still unfinished, the runtime
+closes that delivery so the deleted assistant response cannot be regenerated. A
+managed attachment or derived file is deleted only when no other visible
+message in an active session still owns that same asset. The redacted message
+and its private asset-retry references are physically removed only after the
+required trace and file cleanup succeeds. Transcript-snapshot and whole-session
+deletion use the same two-phase ordering; a deleted session keeps only its
+scrubbed session tombstone after its messages and turns are finalized. These
+chat changes start only after memory cleanup succeeds, so a failed memory
+request remains visible and retryable. If later physical cleanup fails, the
+content is already inaccessible and durable recovery can safely finish it.
+
+Private code-delegation evidence follows the same ownership rule. The tool
+registers the exact session, turn, delegation, and workspace before it creates
+local artifacts; a committed assistant message then adds its visible ownership
+reference. Deleting a message, transcript, session, or all conversations removes
+an unshared delegation's logs, diffs, temporary worktree, and private branch.
+If another visible message in an active session still references the same
+delegation, those artifacts remain available. Edits already applied to the
+user's main workspace are not chat-owned evidence and are never reverted.
+Cleanup failure leaves the redacted transcript inaccessible and retains only
+the private registry required to retry safely.
+
+Committed assistant replies reach L1 through a durable chat-owned projection
+queue rather than a best-effort call in response post-processing. Deleting a
+message, session, or chat history first activates the durable forget intent;
+only then may the matching pending or claimed projection row be cancelled.
+This ordering matters for an already claimed worker: the permanent source
+barrier rejects any late `AIResponse` ingestion, while lease ownership prevents
+that worker from completing or re-creating cancelled work. Startup recovery
+uses the same ordering, so a crash cannot make a deleted assistant answer
+return to memory.
+
+Each layer owns removal of its own derivatives:
+
+- L2 removes the forgotten occurrence from assertion and relationship evidence,
+  entity mentions and facets, episode and experience membership, experience
+  seeds and drafts, mood aggregates, correction effects, and derived profile or
+  insight dependencies. Claims with independent evidence are recomputed; claims
+  with no trustworthy evidence are archived. Entities with remaining evidence
+  are rebuilt, while source-only aliases, catalog entries, search rows, and
+  vectors are removed. Daily mood projections persist every contributing event
+  identity and recheck source deletion or governed time-range barriers in the
+  same write transaction; legacy mood rows without attributable sources are
+  discarded during schema upgrade.
+- L3 removes the source link and search/vector material. A summary with remaining
+  evidence becomes stale for regeneration; one with no trustworthy evidence is
+  retired.
+- L0 removes or recomputes attention items linked by a deleted turn, event, or
+  governed time range, then rechecks the same governance on new writes, prompt
+  reads, and restart restore.
+  Deleting one user chat message removes its execution-owned state without
+  clearing unrelated working state. A newer run continues only when the target
+  is still unconsumed; if its context may contain the deleted message, that run
+  is cancelled and terminalized. Admitted turns that have not established a
+  run are recorded in the first durable delete intent, stopped before deletion,
+  and replayed only after the remaining context is rebuilt.
+  Deleting a completed assistant message preserves the originating user turn's
+  execution root, although an unfinished run may still be cancelled by the
+  runtime privacy boundary. Deleting a session or all chat history still clears
+  the complete L0 session.
+- L4 retires a procedural skill when the deleted source contributed to its
+  learned aggregate, removes its searchable/vector and L4 trace material, and
+  refuses future learning from a deleted or time-range-governed event.
+- L1 hides the complete selected source set as soon as the durable replay
+  barriers are committed, before slower downstream cleanup begins. This keeps
+  a partially completed deletion out of recall while recovery is still running.
+
+When a time-range action retains L1, the raw occurrence remains available for
+timeline and audit use, but every event selected for the range is still passed
+through the same L0/L2/L3/L4 derivative cleanup. The durable range barrier is
+stored independently from the events known when deletion runs. A source that is
+connected or backfilled later is checked against the canonical occurrence time
+before its first L1 write. Matching events are rejected entirely when the action
+also deletes L1; otherwise an event-specific derivative barrier is committed
+before the retained raw L1 row is written. L0, L2, L3, L4, and episode writes
+recheck either that event barrier or their own canonical observation time, so
+late sync and direct derivative writes cannot recreate the forgotten period.
+An ordinary episode-removal barrier remains scoped to episode formation and
+does not globally suppress the event's unrelated derivatives.
+
+The operation and its cleanup progress are durable and deliberately retryable.
+A failed attempt leaves the source hidden and the replay barriers in place, but
+does not report a successful user deletion; repeating the same request or
+startup recovery resumes the remaining cleanup without reviving or duplicating
+state. A competing worker must hold the current operation lease before it can
+advance progress, so an expired worker cannot later mark a newer recovery run as
+complete.
+
+Correction audit projections derived from the forgotten evidence are governed
+by the same deletion. Default user-facing episode and experience lists do not
+offer invalidated records, and stale or rejected experience seeds cannot be
+promoted into new memories. Public reads of a stale seed expose only lifecycle
+metadata. A later review action cannot change its status or reveal its
+previous title, description or evidence.
+
+Older databases may not retain complete provenance for names and procedural
+skills created before source governance existed. Upgrade is intentionally
+fail-closed: unattributable legacy names are not treated as independently
+user-authored, and pre-governance procedural skills whose recorded attempt count
+exceeds their recoverable source links are retired and rebuilt from newly
+observed, fully linked evidence. This may discard rebuildable legacy learning,
+but it prevents an old untracked source from surviving a later user deletion.
+
+## Chat Recall Correction Boundary
+
+Feedback on a memory-grounded chat answer is a chat-turn correction before it
+is a memory mutation. The visible user message stays natural language, while a
+structured turn payload identifies the assistant message being rechecked and,
+for item-level feedback, the stable finding reference being excluded. Runtime
+routing must use that structured relation and must never infer correction intent
+by parsing localized UI copy.
+
+The correction turn reuses the exact compact evidence snapshot that was shown
+with the targeted answer. `answer_evidence_mismatch` re-evaluates the conclusion
+from that snapshot. `item_irrelevant` removes the selected finding from that
+snapshot before prompt assembly. The correction path does not run implicit
+memory retrieval from the correction wording, does not reconstruct a removed
+finding, and must state when the remaining evidence is insufficient. The new
+assistant message links back to the answer it corrects; the previous answer
+remains in the transcript for conversational continuity and auditability.
+
+This feedback is local to the question and answer pair. It does not change
+global retrieval scores, L1 evidence authority, L2 assertion confidence, graph
+state, or portrait material. The visible correction message is retained as
+conversation-only interaction history and is never eligible for cognitive
+projection. A claim that the stored record itself is wrong is a different
+operation and must use the governed L2 assertion or relation feedback path with
+explicit user confirmation.
+
+Prompt continuity note:
+
+- The chat runtime may carry a compact `Recent Tool State` summary across nearby turns so the LLM can reuse recent tool outcomes or handles without replaying full tool transcripts.
+- This summary is not itself an `L1` fact, `L2` cognition artifact, or durable memory record.
+- If the user asks for exact execution details, the system should read `runtime_trace.db` through trace read APIs or the builtin `trace_query` tool instead of searching memory layers.

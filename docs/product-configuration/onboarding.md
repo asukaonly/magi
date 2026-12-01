@@ -1,0 +1,148 @@
+# Onboarding Flow
+
+[Product Configuration Guide](../product-configuration-guide.md)
+
+The onboarding flow is the first-run configuration experience.
+
+Current design expectations:
+
+- the dedicated onboarding surface must retain draggable desktop window chrome and platform-appropriate window controls across loading, error, and active setup states
+- if onboarding is incomplete, the application routes the user into onboarding
+- if onboarding is already complete, the user enters the main application
+- onboarding uses a dedicated layout rather than the main application shell
+- partially completed onboarding progress should survive refreshes or temporary exits
+
+Safety and configuration ownership rules:
+
+- onboarding eligibility must come from a successfully loaded persisted status; a read failure is a recoverable error and must never be interpreted as incomplete onboarding
+- completed installations must not render onboarding through direct navigation, refresh, or stale browser history, and onboarding-specific writes must be rejected after completion
+- a failed or invalid onboarding template response must stop the flow and offer retry; the client must not substitute a fresh default configuration
+- recovered progress cannot resume beyond model setup without a connection result from the current app session; saved persona and first-context choices may be retained, but the flow must return to model setup for verification
+- the client persists onboarding as one versioned progress snapshot; unsupported or malformed snapshots fall back safely, while valid snapshots retain persona drafts, source progress, and first-context work without restoring transient request ownership
+- onboarding configuration has one typed progress owner; model editors receive explicit values and change callbacks, without a second untyped form state or implicit field-binding wrapper
+- the browser-owned progress snapshot contains UI progress, language, and user-authored onboarding drafts, but never LLM configuration or credential fields; the backend owns the complete LLM draft and credentials, persists it when model setup is verified, and returns only masked credentials when an unfinished setup is resumed
+- changing the welcome-screen language is device-local; an explicit onboarding save sets the center default language alongside LLM configuration and completion flags; agent, memory, network, personality, tool, timeline, and unrelated preference settings must remain unchanged
+- onboarding completion is server-owned state; ordinary settings saves must preserve it and cannot move a completed installation back into onboarding
+- onboarding template and save responses carry a revision scoped to LLM
+  configuration, center fallback language, and completion state. Draft and
+  completion writes require the original revision, returning 428 when missing
+  and 409 after another device changes the same settings. Installing a plugin or
+  selecting a persona does not invalidate this revision. Only a confirmed save
+  receipt advances the editor baseline; conflicts and save timeouts preserve the
+  draft and offer explicit reload without resubmitting it. All configuration
+  save receipts are captured under the persistence lock before runtime refresh.
+
+First use begins with a device-owned welcome screen, followed by “Where would you
+like Magi to run?” in the same guided layout. Both screens are available before
+starting a local service or accessing center configuration. The welcome action
+reveals two choices; it does not start the local runtime implicitly:
+
+- **This computer** activates the local profile, then continues with model,
+  persona, and first-context setup when that center is incomplete.
+- **Connect to remote Magi** reveals the address and pairing form, or a
+  saved center. After connection, a successfully loaded center onboarding status
+  decides whether to open the app or continue configuration. An unavailable status
+  is an error, never a reason to create fresh configuration.
+
+Existing active profiles reconnect without repeating the device welcome. Center
+configuration starts at model setup and marks runtime location as complete, so
+the connection handoff never displays a second welcome. Model setup can return to
+location selection; Previous from there returns to the welcome screen, so backward
+navigation follows model setup → runtime location → welcome. Starting again and
+selecting the same active center resumes the model draft without a reload.
+Switching to another center reloads into that center's own state.
+During remote center configuration, every guided step shows the connected
+center's address and explains that models, personas, and data are saved on that
+center and shared by its connected devices. This notice follows the active
+connection mode, including an independently deployed center on loopback HTTP;
+it is absent during local setup and device-owned location selection. The address
+comes from the initialized connection, without an additional profile request.
+Remote form values survive Previous/Next navigation in memory; pairing codes are
+never saved in browser storage. Pairing is owned by one pending action, with
+navigation disabled until it settles. Saved-center management remains available
+from the application shell and startup recovery can return directly to location
+selection.
+
+After the welcome screen, onboarding uses one shared full-window frame: the
+progress rail, content inset, heading typography, and footer action positions
+stay consistent across device connection and center configuration. Step content
+starts at the top rather than moving vertically with its length. A shared
+maximum workspace width keeps headings and actions aligned on large screens.
+The shared frame is the sole owner of step-content width: connection forms,
+model fields, runtime-location choices, provider and persona pickers, persona
+previews, all first-context routes, and completion panels fill that workspace.
+The app-connection route uses a compact frame column shared by its heading,
+search, and list. Its footer retains the same workspace width and action positions
+as every other step, independently of the content column. Its list scrolls across
+the full main pane, placing the scrollbar at the pane edge while the heading,
+search, and footer remain fixed. Nested form or panel containers must not impose a narrower maximum width that
+leaves an empty strip beside the content. Explanatory paragraphs may keep a
+readable line length within their full-width parent.
+Long forms scroll without displacing the footer, and preview conversations keep
+their own scrolling area. Completion uses the same footer for Enter Magi instead
+of introducing an action inside a separate card. The welcome screen remains a
+centered introduction before the guided steps begin.
+
+It focuses on:
+
+- device language selection through the welcome screen and guided setup
+- a first-run LLM setup surface that asks for one provider, an API key when the provider requires one, and only the minimal endpoint/model fields needed for OpenAI-compatible relays; local or private OpenAI-compatible custom endpoints may be configured without authentication
+- model setup must verify the selected chat model before advancing; a successful manual verification is reused while the provider, API key, endpoint, billing plan, API format, and primary model remain unchanged, and any change to those connection settings requires verification again
+- AI persona selection or lightweight persona creation
+- custom persona creation starts from one sentence and uses a lightweight structured intent-resolution call before full generation; descriptions with no prototype continue automatically, while fictional/public/private references pause for the user to confirm or edit the detected name, work, version, and reference type
+- ambiguous names must return multiple editable candidates instead of silently choosing one work or universe; the user's correction becomes authoritative generation input and must not be overwritten by a later model inference
+- fictional and public references share three understandable fidelity choices: traits only, natural presence, and faithful presence. Expression intensity is derived separately so even faithful personas keep catchphrases, lore, titles, and iconic gestures contextual instead of repeating them in ordinary chat. Private-person references remain traits-only and may use only facts supplied by the user.
+- confirmed fictional and public references default to public-source verification. The user may disable network research except when requesting faithful presence, may supply up to four public reference URLs, and can review or correct the canonical name, work, and version when public evidence changes or leaves the identity ambiguous. Original and private-person personas never send reference material to web tools.
+- the research decision is based on requested fidelity, identity confidence, prior coverage, source volatility, explicit user preference, and supplied URLs. With research enabled, natural presence always performs representative behavioral research even when the model's existing profile looks complete; traits-only may skip behavioral research when confidence is sufficient, and faithful presence always requires full research. It must not branch on hand-maintained categories such as celebrity, streamer, actor, or animation character.
+- trial chat must disclose whether the draft used verified public sources, only model prior knowledge, unavailable research, or insufficient evidence. Source titles and destinations remain inspectable, and refreshing research regenerates the same stable onboarding persona instead of creating a duplicate.
+- persona selection defaults to the lightweight trial chat and offers an optional read-only detail view sourced from the same preset or generated persona config; switching views must preserve the trial transcript, and revealing closeness growth still requires explicit spoiler confirmation. After five user turns, trial chat shows non-blocking guidance toward the next step while keeping the composer available
+- generated reference metadata remains visible and editable during trial chat; changing the reference regenerates the same onboarding draft and keeps its stable persona identity rather than creating a duplicate
+- trial chat keeps persona adjustment separate from ordinary messages; applying an adjustment creates a new draft revision, preserves the previous answer for comparison, and re-answers the latest user turn without sending both answer variants back as conversation history
+- the selected persona must be present in the registry and successfully activated before onboarding can leave the persona step; a failure keeps the user on that step with a retry path instead of silently selecting a default
+- onboarding-generated personas must keep one stable identity across timeouts and retries so repeated or late create requests resolve to the same persona instead of adding duplicates
+- unfinished custom descriptions, confirmed references, generation job IDs, generated drafts, and the visible persona subview must survive onboarding navigation and refresh; retaining a custom draft must not replace the selected persona preview when the user navigates backward and forward, and generation start requests use a stable request ID so a network retry cannot launch duplicate jobs
+- a generation failure may clear its job and request IDs only when the server explicitly reports a terminal failed job; timeouts, lost start responses, and polling failures keep the known IDs so retry resumes the same work
+- a dedicated first-context step that gives equal weight to answering one lightweight personal or ordinary-life question, importing past personal writing, or connecting optional user-approved activity sources
+- a final completion handoff whose only job is to enter the main app; when the user answers a question, the answer starts the first real chat directly instead of showing a static success screen
+
+Onboarding should not reuse the full Settings LLM editor as the default path. Expert fields such as service-specific endpoints, image generation services, per-scenario model routing, model metadata overrides, and detailed memory/tool settings should remain collapsed or move to Settings after onboarding.
+
+The advanced core and auxiliary model fields use searchable catalogue selections for built-in providers, excluding hidden models. Custom providers keep editable model IDs.
+
+The user-authored path should ask one concrete question at a time, allow the user to switch questions, and keep the answer optional. It starts with the lowest-effort personal anchor: the user's preferred form of address. Other questions are selected without repetition within each pass from interest and ordinary-life groups rather than presented as a questionnaire. If the user cycles through every available question, switching should start a new pass and must never become an inert action. One answer is enough to finish onboarding and enter the real chat. After Magi has responded, the chat may offer an optional "answer another" action: the next prompt should cover an interest before moving to an ordinary-life moment, and the product should make at most two such proactive follow-up offers. The user can stop at any point, and a dismissed follow-up must stay dismissed after refresh. The question pool should balance low-effort personal anchors, such as a preferred form of address or a current interest, with concrete ordinary-life moments. Questions must not assume that the user is employed, managing a project, or using Magi for work. A broad prompt such as "Who are you?" should not be the default because it asks the user to summarize themselves before the product has earned that effort. The submitted text must remain the user's exact visible chat message; the selected question is carried as hidden turn context so a short answer such as a nickname still makes sense without fabricating words in the transcript. The reply model must first decide whether the message actually answers the optional question. Relevant short answers may use the question for interpretation, while refusals, questions directed at Magi, topic changes, unrelated content, and meaningless input must ignore it and receive an ordinary in-persona response without pressure to return to onboarding. For a relevant answer, the reply should demonstrate attention through one grounded detail, preserve the active persona and relationship distance, avoid survey-like paraphrase or unsupported personality inference, and leave any additional onboarding prompt to the product UI. These personal anchors must not be written into onboarding-owned profile fields or parsed by a separate bootstrap path. Submission and optional follow-up answers use the normal chat persistence and memory pipeline, with one stable session and turn identity across retries. The server owns the canonical session identity. The client persists a separate session-creation idempotency key and reuses it until the server returns that canonical identity; retries of the same key must return the same active session without treating the key itself as a session ID. They must not run a second onboarding-only profile parser or claim that Magi has remembered something when the normal memory pipeline extracted no durable signal. A successful answer consumes the persona's first-contact state and opens that same chat, preventing a duplicate bootstrap greeting. Once submission begins, the question and visible answer stay locked until the outcome is known; after the server accepts it, they remain locked even if final onboarding completion fails, and retry performs only the completion handoff. Empty answers stay on the step, while runtime, network, or completion failures preserve the draft and allow a safe retry without duplicating the message.
+
+Users can import personal writing or supported chat archives during onboarding. Confirmation makes a recent selection available for the first chat. Imports can be reopened under Memory → Sources. See [History imports](history-imports.md) for accepted formats, participant selection, job recovery and deletion.
+
+Plugin and source activation should stay progressive. The first-run flow may explain that data sources improve context and surface direct connection cards as an equal first-context option, but it should not require plugin choices before the user enters the main app. Before showing the first-context step, onboarding should persist the selected LLM configuration and allow the backend runtime to start so source sync jobs and the optional first-chat answer are actually consumed instead of only queued. These first-context cards should prioritize historical sources that can immediately backfill useful context; purely forward-looking incremental sources, such as continuous screen capture, belong in later suggestions or Settings. History-heavy sources should use a lightweight first-context sample by default and leave full backfill controls to Settings or later background work. The first-context connect flow should finish once the synced L1 sample count is available, because the first conversation only needs raw samples; L2/L3 organization and full historical backfill must not block onboarding. The connect flow should explain the lightweight first-chat sample and leave full-history guidance there rather than repeating it above the source list. Memory → Sources must show the shared install/connect recommendations directly only when the source ledger is empty. Once sources exist, it should replace inline recommendations with an Add source entry that opens the source catalog. Selecting a manual entry opens its own connection form using the installed manifest fields. Registry installation requires review before configuration. The catalog also links to the full marketplace. That source-originated marketplace opens on the source category and treats package installation as an intermediate step: after the user explicitly selects one or more entries, each entry continues through configuration and enablement, with initial sync for active pull-capable sources. Completing one entry returns to that source's detail view, while completing multiple entries returns to the source list. Opening the marketplace directly from Settings remains a package-management flow. After onboarding, each pull-capable source should expose a backfill action in both Memory → Sources and Settings → Timeline/Plugins; those actions should offer bounded ranges first, include an explicit custom date range when the source can honor date-bounded backfill, run in the background, and be idempotent for the same source/range so repeated clicks do not duplicate imports. Lightweight first-context import settings should be declared by the plugin activation metadata rather than hardcoded by plugin id in the host UI. The generated first conversation should sample recent L1 evidence by the event's own timestamp, not by when it was imported, so old photos or old browser items do not become first-contact context merely because they were just backfilled. Installable source suggestions should start loading before the first-context step so the page can show connection cards immediately. First-context recommendations must only render sources confirmed available on the service device and must never manufacture fallback cards. Present up to three distinct categories in a restrained, narrower list: app icon, name, one line of plugin-declared first-conversation rationale, and a neutral outlined connection action. Do not label the first result Recommended. A View all apps action opens a searchable source-only catalogue within the same step, without category merging or a three-item cap. Keep the shared onboarding footer aligned with the other steps, independently of the narrower content column. Onboarding only displays available and connected sources, retaining connections completed during the current session. Sources unavailable on the service device and sources requiring setup in Settings are omitted. Required file selection, accounts, and authorization remain part of the normal connect flow for available entries. Recommendations use the first-context surface rationale when provided; the full catalogue uses the manifest description to explain the available records. The initial time range and fields belong in the connection dialog. Source availability uses the service platform, including in remote mode, never the browser platform. The catalogue inherits official-registry probe rules and falls back to installed sources when the registry is unavailable. For first-context siblings, retain the connected representative once chosen; otherwise prioritize the surface order before connector installation state and estimated setup time. Plugin metadata prioritizes browsing, coding conversations, then calendar, with Codex ahead of the other coding-conversation source when both are available. Lower-priority notes, repository activity, and photos remain discoverable in View all apps and may fill unused recommendation slots. Other empty-state surfaces continue to prefer installed siblings. Availability checks do not imply measured usage frequency or nonempty recent records. Keep completed sources in place with a Connected status instead of removing them or adding a separate success banner. Use one short introduction; omit repeated optionality, availability, locality badges, and setup-time estimates from the list. Permission and external-access disclosures remain in the shared install/connect flow before authorization. The first-context connection dialog shows the plugin-declared initial read scope, required paths/accounts, and an explicit automatic-sync choice. Interval controls are available under Sync settings; optional first-import defaults stay hidden. Initial reading requires the Connect confirmation even when no fields are needed. User-selected sync mode and interval take precedence over first-context metadata defaults. The footer offers Skip for now until context is connected or imported, then Continue. While availability is loading the UI should show progress; on failure it should offer retry or skip, and a successful empty result should say honestly that no suitable source is available. A selected source finishing its connect flow should keep the user on the first-context step so they can add more sources; skipping the step or explicitly finishing it should mark the first-context prompt complete so the main app does not ask the same question again.
+
+If the remote marketplace and its local cache are both unavailable, the first-context step must distinguish that degraded state from a genuine empty result. It should say that the plugin marketplace cannot be reached, keep any locally installed source cards visible, offer retry, and make clear that onboarding can continue.
+
+The pre-context persistence described above must use the scoped onboarding save rather than replace the full configuration document.
+
+After a first-context answer and its assistant reply, the continuation offer
+shows at most two complete, current portrait items supported by that answer's
+chat event IDs. It excludes stale portraits, review candidates, unrelated facts
+and inferred traits; recent context is labeled separately from lasting traits.
+The preview checks at most six times automatically, then offers an explicit
+refresh without claiming that low-signal input became durable memory. Existing
+evidence and correction controls remain the owners of source inspection and
+editing. Follow-up actions only append a question to the composer and preserve
+any existing draft; they never send a message automatically.
+
+After the user enters the main application for the first time, there is no blocking post-onboarding modal; initial persona bootstrap waits only for session history resolution, and users who skipped first-context setup can add sources anytime from Memory → Sources. Missing vector-model guidance remains a non-blocking warning in first-run model setup and the first-context step.
+
+Source connection errors must remain actionable. A permission denial ends the
+current sync attempt immediately instead of consuming the transient retry budget.
+The connect dialog surfaces a failed sync without waiting for the background
+sync timeout, preserves the connection for retry, and allows skipping. The OS
+owns permission prompts; Magi must not imitate an OS authorization dialog or
+claim it can reopen a previously denied prompt. For macOS file access failures,
+provide a Files & Folders settings link and a retry action. Other authorization
+flows use the source's declared authorization callback. Remote connections direct
+the user to the device running the service rather than changing client permissions.
+
+Memory → Sources shows the current failure reason and expandable technical
+details. Each connection has a paginated Recent syncs table with time, outcome,
+attempt count, and error. This reads the existing scheduler job ledger, so a
+successful retry clears the current error without erasing earlier failures.
+A failed attempt must not appear as the latest successful sync time.

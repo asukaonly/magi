@@ -48,8 +48,18 @@ The [Product Configuration Guide](./product-configuration-guide.md) owns
 owns `docs/memory-system/`. Each guide introduces the domain and links to its
 chapter contracts. New chapters must be linked from this index and the owning root guide.
 
-- [History imports](./product-configuration/history-imports.md) covers source formats, authorship, progress, recovery and deletion.
-- [Model downloads](./product-configuration/model-downloads.md) covers transfer progress, cancellation, verification and installation.
+### Memory system
+
+- **Inputs and retention.** [Events and ingestion](memory-system/ingestion.md), [L0 — Short-Term Attention](memory-system/attention.md), [L1 facts and manual entries](memory-system/event-facts.md), [Imported history and authorship](memory-system/history-imports.md), [Retention, Compression, and Deletion](memory-system/retention.md).
+- **Structured cognition.** [L2 — Structured Cognition](memory-system/structured-cognition.md), [L2 Projection Pipeline](memory-system/projection.md), [Grounded claims and write policy](memory-system/grounded-claims.md), [Entity extraction and resolution](memory-system/entity-resolution.md), [Profiles and portraits](memory-system/profiles-and-portraits.md).
+- **Recall and reflection.** [Embedding identities and index rebuilds](memory-system/vector-indexes.md), [Retrieval and evidence consumption](memory-system/retrieval.md), [L3 — Reflection and Summaries](memory-system/reflection.md), [L4 — Procedural Memory](memory-system/procedures.md).
+- **Correction and diagnostics.** [Source withdrawal and chat correction](memory-system/source-deletion.md), [Correction, review and user agency](memory-system/corrections.md), [Memory correctness and diagnostics](memory-system/quality.md).
+
+### Product configuration
+
+- **Getting started.** [Console Setup](product-configuration/console-setup.md), [Onboarding Flow](product-configuration/onboarding.md), [History imports](product-configuration/history-imports.md), [Center connections and devices](product-configuration/centers-and-devices.md), [Desktop settings and lifecycle](product-configuration/desktop-settings.md).
+- **Models and conversation.** [LLM Configuration](product-configuration/language-models.md), [Model downloads](product-configuration/model-downloads.md), [Chat and code agent settings](product-configuration/chat-and-agents.md), [AI Personality](product-configuration/personas.md), [Speech input](product-configuration/speech-input.md), [Text-to-speech service](product-configuration/speech-output.md).
+- **Tools, sources and data.** [Tool And Plugin Management](product-configuration/tools-and-plugins.md), [Timeline sources and review](product-configuration/timeline.md), [Memory configuration and data management](product-configuration/memory-settings.md), [Background sync diagnostics](product-configuration/background-sync.md), [Personal tasks and delivery](product-configuration/tasks-and-delivery.md).
 
 ## Scoped Architecture References
 
@@ -109,7 +119,7 @@ and rationale, but new temporary plans should still start in local-only
   Read [Persona Runtime Architecture](./persona-runtime-architecture.md), then [Product Configuration Guide](./product-configuration-guide.md) for user-facing configuration behavior.
 
 - Memory maintainers
-  Trace a new note or conversation through [memory ingestion](./memory-system-design.md#how-data-enters-the-memory-system). For a withdrawal, follow [source deletion](./memory-system-design.md#canonical-source-deletion). For an interrupted restore, start with [vault recovery](./memory-data-portability.md#recover-and-rebuild). The [memory change and test index](./memory-system-design.md#find-the-owner-of-a-change) lists the implementing modules and focused tests.
+  Trace a new note or conversation through [memory ingestion](memory-system/ingestion.md#how-data-enters-the-memory-system). For a withdrawal, follow [source deletion](memory-system/source-deletion.md#canonical-source-deletion). For an interrupted restore, start with [vault recovery](./memory-data-portability.md#recover-and-rebuild). The [memory change and test index](./memory-system-design.md#find-the-owner-of-a-change) lists the implementing modules and focused tests.
 
 - Schema and storage maintainers
   Read [Persistence & Migrations](./persistence-and-migrations.md) before touching any SQLite DDL or migration file.

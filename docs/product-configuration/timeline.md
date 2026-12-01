@@ -1,0 +1,101 @@
+# Timeline sources and review
+
+[Product Configuration Guide](../product-configuration-guide.md)
+
+## Timeline Source Management
+
+Timeline source management uses plugin-contributed Sources (data sources).
+Each Source belongs to a connection: the connection identifies an account,
+folder, or independently configured instance, while `source_type` describes
+the kind of data and `source_id` identifies the contribution. Sources of the
+same type can therefore belong to different connections. Operational status
+and sync actions use `/api/sources`; timeline consumes their ingested output.
+
+Expected product behavior:
+
+- the Data sources overview and navigation combine installed source packages with
+  backend-registered Source contributions. Packages without a registered source
+  remain visible as installed and needing setup, grouped by their declared display
+  group. Their detail page exposes connection creation, configuration, authorization,
+  and enablement, including the real state of existing disabled or failed connections.
+- active source settings render backend-registered Source contributions with `domain="timeline"`
+- the frontend should not assume a fixed source list when the backend can provide dynamic source contributions
+- per-source controls govern collection, and the timeline displays retained events for the selected period
+- per-source behavior such as sync mode, retention, and source-specific fields should be persisted through plugin settings
+
+This split is intentional:
+
+- source-specific runtime settings belong to the contribution within its owning connection
+
+Timeline sync behavior is now backed by the unified scheduler runtime.
+
+Expected product behavior:
+
+- manual sync should enqueue a one-shot scheduler job for the selected source
+- interval sync should register a recurring schedule when the source is enabled
+- watch mode may be offered as a source capability, but a source without native watch support may fall back to interval semantics
+- source status may expose scheduler-backed state such as last sync, next run, last error, and the latest sync operation's mode, requested backfill range, progress state, and terminal result; source pages should poll while a backfill is active, preserve the selected range across reloads, notify on completion or failure, and then return to the source's ordinary health status
+- source actions must represent the next valid operation, not only static source capabilities: unavailable sources lead to their issue details, unconfigured sources lead to configuration, configured but disabled sources lead to enablement, and only operational pull-capable sources expose sync or historical backfill; active or retrying jobs must block duplicate sync requests, and the backend must reject sync requests for unconfigured or disabled sources
+
+## Timeline Review Surface
+
+The main timeline page is a semantic-zoom review surface for the user's own activity and state patterns.
+
+Expected product behavior:
+
+- the day page prioritizes a compact date/overview, chronological activity rows,
+  and readable evidence; source icons use installed plugin artwork when available
+- the primary timeline experience should support `month`, `week`, `day`, and `hour` scales without compatibility views for the older feed-style layout
+- `month` shows up to three recurring themes, four to six intersecting week
+  summaries, and up to three moments worth revisiting. `week` shows ongoing
+  themes and seven daily summaries. `day` shows chronological activities
+- day/week/month share a compact date picker, typography, source artwork, and
+  reading width. The calendar opens from the date heading; it does not occupy a
+  permanent sidebar. Scale changes keep the selected historical period in view
+- month → week → day navigation keeps return breadcrumbs and restores the
+  previous scroll position and focus. Evidence loads only after selecting a day
+  activity
+- week/month first reads contain aggregates and bounded short previews, never
+  a complete event list or raw captured metadata. Existing L3 summaries provide
+  the overview and themes; missing summaries leave a usable calendar outline
+  with available previews and an explicit pending-overview label. Opening the
+  page does not synchronously invoke a model
+- `hour` should reveal raw evidence and fine-grained events
+- selecting a day activity opens a wide detail column or a full-width reading
+  view in narrower windows, backed by the shared context bundle. Back/Escape
+  restore the list position and focus. Source links and captured requests are
+  available within details, with a load-more action for long groups
+- internal IDs, source keys, and injected runtime envelopes are not activity
+  titles or user requests; missing source content is reported without fabrication
+- experience organization is an optional detail action. A day does not need an
+  experience status banner to be a useful record
+- the product may add more source types over time, but the timeline surface should stay source-agnostic at the page-structure level
+
+## Explicit attention watches
+
+Tasks → Watching (`/tasks/watches`) holds explicit “keep an eye on this” requests.
+Users can create one in chat or the page, choose a condition and saved-source
+scope, optionally set an expiry, and edit/pause/resume/stop/delete it. Personal
+task detail can open a linked watch; closing or deleting that item stops the
+watch. No assistant-inferred interest silently becomes a standing instruction.
+
+The page explains the operating limits: only material captured after creation or
+resume, no autonomous website search, at most one hourly inspection while the
+service runs, two model evaluations per watch per rolling day, and 24 captured
+records per evaluation. High-volume sources can accumulate a backlog. Delayed
+device records older than the capture cursor are not checked retrospectively.
+There are at most ten active watches. The existing memory-summarizer model handles condition
+checks and a second review for positive results; usage is billed through the
+existing provider and usage reporting.
+
+A match appears with its evidence and a discussion action. An application-center
+notification links to it, and the watch finishes until the user resumes it.
+This explicit delegation is independent of persona background-reflection and
+proactive-sharing switches. Disabling persona sharing does not cancel requested
+watches or reminders. Results invalidated by source deletion/correction are
+withdrawn; the page distinguishes failed evaluation, withdrawn results, empty
+state and unavailable reads. Offline time does not promise real-time monitoring.
+When discussing explicit watches, the assistant must query their current state
+before claiming progress or a last check. No notification does not prove that
+the watched event has not happened: source freshness, service availability and
+check budgets limit coverage.

@@ -1,6 +1,6 @@
 # History imports
 
-[Product Configuration Guide](../product-configuration-guide.md#onboarding-flow)
+[Product Configuration Guide](onboarding.md#onboarding-flow)
 
 ## Personal writing
 
