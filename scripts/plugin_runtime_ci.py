@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
 """Run bounded native worker gates for an explicitly identified repository pair.
 
 Host CI pins MAGI_PLUGINS_SHA in .github/workflows/ci.yml. Update that full SHA
 in a reviewed host change after the companion package commit is published.
-Companion CI resolves its host from scripts/registry-requirements.txt, then runs
-this helper from that exact host checkout. Publish the host before the SDK pin.
+Companion CI selects the SDK and shared chat store from one exact host revision.
+Publish that host revision before publishing the companion pins.
 Local runs omit expected SHAs and record both working-tree states as evidence.
 """
 
@@ -15,35 +14,42 @@ import hashlib
 import importlib.metadata
 import json
 import os
-from pathlib import Path
 import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SDK_PIN = re.compile(
-    r"magi-plugin-sdk\s*@\s*git\+https://github\.com/asukaonly/magi\.git@"
-    r"([0-9a-f]{40})#subdirectory=sdk"
-)
+HOST_VCS = r"git\+https://github\.com/asukaonly/magi\.git@([0-9a-f]{40})"
+
+
+def _package_pin(requirements: Path, package: str, subdirectory: str) -> str:
+    candidates = [
+        line.strip()
+        for line in requirements.read_text(encoding="utf-8").splitlines()
+        if re.match(rf"\s*{package}(?![\w-])", line, re.IGNORECASE)
+    ]
+    pattern = rf"{package}\s*@\s*{HOST_VCS}#subdirectory={subdirectory}"
+    match = re.fullmatch(pattern, candidates[0]) if len(candidates) == 1 else None
+    if match is None:
+        raise ValueError(f"Require one exact {package} VCS pin in {requirements.name}")
+    return match[1]
 
 
 def resolve_host_pin(requirements: Path) -> str:
-    """Reject missing, ambiguous, mutable, or foreign SDK requirements."""
-    lines = [
-        line.strip()
-        for line in requirements.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    candidates = [line for line in lines if "magi-plugin-sdk" in line.lower()]
-    match = SDK_PIN.fullmatch(candidates[0]) if len(candidates) == 1 else None
-    if match is None:
-        raise ValueError(
-            "Require one exact Magi SDK VCS pin ending in #subdirectory=sdk"
-        )
-    return match[1]
+    """Require registry and conformance jobs to exercise the same host revision."""
+    sdk = _package_pin(requirements, "magi-plugin-sdk", "sdk")
+    storage = _package_pin(
+        requirements.with_name("conformance-requirements.txt"),
+        "magi-chat-storage",
+        "chat-storage",
+    )
+    if sdk != storage:
+        raise ValueError("SDK and chat storage must use the same host revision")
+    return sdk
 
 
 def native_platform() -> str:
@@ -205,8 +211,11 @@ def main() -> int:
                     str(worker_python),
                     "-I",
                     "-c",
-                    "import importlib.util; "
-                    "assert importlib.util.find_spec('magi') is None; import magi_plugin_sdk, magi_chat_storage.relational_store",
+                    (
+                        "import importlib.util\n"
+                        "assert importlib.util.find_spec('magi') is None\n"
+                        "import magi_plugin_sdk, magi_chat_storage.relational_store"
+                    ),
                 ],
                 ROOT,
                 30,

@@ -57,7 +57,7 @@ jobs:
     env:
       # Reviewed companion package snapshot. Update only to a published full SHA;
       # scripts/plugin_runtime_ci.py records both revisions and the SDK pin.
-      MAGI_PLUGINS_SHA: c9ac626458d97faf5f0ed9e2b394f96944e68fc1
+      MAGI_PLUGINS_SHA: 71019b4aa092f502156256a816b01c41ebe8ef9b
       PYTHONUTF8: "1"
     steps:
       - name: Checkout host under test

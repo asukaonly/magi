@@ -26,7 +26,7 @@ def test_mutable_or_short_sdk_pin_is_rejected(tmp_path, reference):
     requirements.write_text(
         f"magi-plugin-sdk @ git+https://github.com/asukaonly/magi.git@{reference}#subdirectory=sdk\n"
     )
-    with pytest.raises(ValueError, match="exact Magi SDK VCS pin"):
+    with pytest.raises(ValueError, match="exact magi-plugin-sdk VCS pin"):
         gate.resolve_host_pin(requirements)
 
 
@@ -35,6 +35,9 @@ def test_sdk_pin_resolution_rejects_duplicate_and_foreign_repositories(tmp_path)
     pin = "a" * 40
     line = f"magi-plugin-sdk @ git+https://github.com/asukaonly/magi.git@{pin}#subdirectory=sdk\n"
     requirements.write_text("# Public contract\npydantic==2.13.4\n" + line)
+    (tmp_path / "conformance-requirements.txt").write_text(
+        f"magi-chat-storage @ git+https://github.com/asukaonly/magi.git@{pin}#subdirectory=chat-storage\n"
+    )
     assert gate.resolve_host_pin(requirements) == pin
     for invalid in [
         line + line,
@@ -44,6 +47,24 @@ def test_sdk_pin_resolution_rejects_duplicate_and_foreign_repositories(tmp_path)
         requirements.write_text(invalid)
         with pytest.raises(ValueError):
             gate.resolve_host_pin(requirements)
+
+
+@pytest.mark.parametrize("invalid", ["other_revision", "missing", "duplicate", "wrong_directory"])
+def test_shared_chat_storage_must_match_registry_sdk(tmp_path, invalid):
+    pin = "a" * 40
+    repo = "git+https://github.com/asukaonly/magi.git@"
+    registry = tmp_path / "registry-requirements.txt"
+    registry.write_text(f"magi-plugin-sdk @ {repo}{pin}#subdirectory=sdk\n")
+    line = f"magi-chat-storage @ {repo}{pin}#subdirectory=chat-storage\n"
+    conformance = tmp_path / "conformance-requirements.txt"
+    conformance.write_text("-r registry-requirements.txt\n" + {
+        "other_revision": line.replace(pin, "b" * 40),
+        "missing": "",
+        "duplicate": line + line,
+        "wrong_directory": line.replace("=chat-storage", "=sdk"),
+    }[invalid])
+    with pytest.raises(ValueError):
+        gate.resolve_host_pin(registry)
 
 
 def test_checkout_sha_must_match_exactly():
