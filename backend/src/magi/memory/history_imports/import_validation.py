@@ -140,7 +140,7 @@ def _bounded_history_import_payload(value: Any) -> dict[str, Any]:
 def _known_import_fields(value: Any, fields: tuple[str, ...]) -> dict[str, Any]:
     if isinstance(value, BaseModel):
         source = value.__dict__
-    elif type(value) is dict:  # noqa: E721 - exclude plugin-defined mappings
+    elif type(value) is dict:  # Only built-in mappings may supply fields.
         source = value
     else:
         raise _HistoryImporterOutputInvalid
@@ -156,7 +156,7 @@ def _required_import_field(payload: dict[str, Any], field: str) -> Any:
 
 def _import_sequence(value: Any) -> list[Any] | tuple[Any, ...]:
     # Exact built-ins exclude plugin-defined containers with untrusted length behavior.
-    if type(value) not in {list, tuple}:  # noqa: E721
+    if type(value) not in {list, tuple}:
         raise _HistoryImporterOutputInvalid
     return value
 

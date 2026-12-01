@@ -346,7 +346,7 @@ class HistoryImportProcessing:
                 consistent=consistent,
                 audit_truncated=audit_truncated,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning(
                 "History import integrity audit unavailable",
                 process_id=os.getpid(),
@@ -361,7 +361,7 @@ class HistoryImportProcessing:
             return None
         try:
             return int(await counter(source_filters=[HISTORY_IMPORT_SOURCE]))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning(
                 "History import L1 count unavailable",
                 process_id=os.getpid(),
