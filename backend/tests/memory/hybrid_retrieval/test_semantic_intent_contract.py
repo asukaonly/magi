@@ -95,7 +95,7 @@ async def test_semantic_mode_and_shape_reach_service_without_new_provider_call()
     memory = SimpleNamespace(l0=None, l1=None, l2=None, l2_entity_catalog=None, l3=None, l4=None)
     service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
     service._intent_decider = decider
-    payload = await service.query(RetrievalQuery(query="How many photos?"))
+    payload = await service.query(RetrievalQuery(query="Summarize how many photos I took compared with last year."))
     assert payload.trace["resolved_query_mode"] == "summary"
     assert payload.trace["mode_source"] == "semantic"
     assert payload.trace["mode_explicit"] is False

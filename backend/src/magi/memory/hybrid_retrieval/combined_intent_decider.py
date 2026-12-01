@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from magi.utils.calendar_timezone import local_calendar_timezone_id
 
+from .explicit_intent import explicit_record_intent, rejected_operation, visible_request
 from .query_temporal import resolve_query_temporal
 from .answerability import extract_query_tokens
 from .intent_evaluation import EvaluationRecord, compute_diff
@@ -151,8 +152,24 @@ class IntentDecider:
         """Produce final intent decision: typed semantic intent + host-owned routing."""
         query_anchor = time.time()
         query_timezone = local_calendar_timezone_id()
-        rule_decision = self._rule_engine.evaluate(inp)
+        if self._fast_path_enabled and inp.query_mode_hint in {None, "event_stream", "exact_fact"}:
+            explicit = explicit_record_intent(inp.query)
+            if explicit is not None:
+                mode = inp.query_mode_hint or explicit.mode
+                direct = self._rule_engine.evaluate(replace(inp, query_mode_hint=mode))
+                if inp.raw_time_range is None and explicit.temporal is not None:
+                    direct.time_range = resolve_query_temporal(
+                        explicit.temporal, query=inp.query, anchor_timestamp=query_anchor,
+                        timezone_id=query_timezone,
+                    )
+                    for plan in direct.plans:
+                        plan.time_range = direct.time_range
+                direct.recall_shape = explicit.shape
+                direct.source = "rule_fast_path"
+                direct.reasoning = "Explicit record operation or time window"
+                return direct
 
+        rule_decision = self._rule_engine.evaluate(inp)
         if self._fast_path_enabled and _is_simple_direct_lookup(inp, rule_decision):
             rule_decision.source = "rule_fast_path"
             rule_decision.reasoning = (
@@ -190,9 +207,13 @@ class IntentDecider:
             if inp.raw_time_range is None:
                 time_range = resolve_query_temporal(
                     llm_refinement.query_temporal,
-                    query=inp.query,
+                    query=visible_request(inp.query),
                     anchor_timestamp=query_anchor,
                     timezone_id=query_timezone,
+                )
+            if rejected_operation(inp.query, final_decision.recall_shape.operation):
+                final_decision.recall_shape = replace(
+                    final_decision.recall_shape, operation="search", desired_coverage="sample",
                 )
             final_decision.time_range = time_range
             for plan in final_decision.plans:

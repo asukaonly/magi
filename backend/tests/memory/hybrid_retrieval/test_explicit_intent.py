@@ -1,0 +1,121 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from magi.memory.hybrid_retrieval.combined_intent_decider import IntentDecider
+from magi.memory.hybrid_retrieval.llm_intent import LLMIntentDecider
+from magi.memory.hybrid_retrieval.models import IntentDeciderInput
+from magi.memory.hybrid_retrieval.rule_intent_decider import RuleBasedIntentDecider
+
+
+def _classifier(response=None, **options):
+    chat = AsyncMock(return_value=json.dumps(response or {}))
+    decider = IntentDecider(
+        rule_engine=RuleBasedIntentDecider(),
+        llm_decider=LLMIntentDecider(SimpleNamespace(chat=chat)),
+        **options,
+    )
+    return decider, chat
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "operation", "domain", "days"),
+    [
+        ("What was my latest parking spot?", "latest_observation", "unknown", None),
+        ("Which song did I play most recently?", "latest_observation", "music", None),
+        ("我最近一次听的是哪首歌？", "latest_observation", "music", None),
+        ("显示我的最新停车记录", "latest_observation", "unknown", None),
+        ("Find my notes from the last 7 days", "search", "notes", 7),
+        ("查过去7天的笔记", "search", "notes", 7),
+        ("最近7天我有几个浏览记录？", "count", "browser", 7),
+        ("How many photos did I take in the past 2 weeks?", "count", "photo", 14),
+        ("我过去2周听过多少次《最新》？", "count", "music", 14),
+        ('Find notes titled "most recent"', "search", "notes", None),
+        ("检索题为《过去7天》的笔记", "search", "notes", None),
+        ("Do not count, show my latest parking record", "latest_observation", "unknown", None),
+        ("不用统计次数，找最近一次停车记录", "latest_observation", "unknown", None),
+    ],
+)
+async def test_direct_requests_bypass_model_and_keep_original_evidence(
+    query, operation, domain, days
+):
+    decider, chat = _classifier()
+    result = await decider.decide(IntentDeciderInput(query=query))
+    chat.assert_not_awaited()
+    assert result.source == "rule_fast_path"
+    assert result.recall_shape.operation == operation
+    assert result.recall_shape.domain_hint == domain
+    assert all(plan.conditions.content_query == query for plan in result.plans)
+    assert all(plan.time_range == result.time_range for plan in result.plans)
+    if days is None:
+        assert result.time_range is None
+    else:
+        assert result.time_range.end - result.time_range.start == days * 86_400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Why were my latest browser visits different?",
+        "Compare the last 7 days with the past 2 weeks",
+        "最近7天浏览最多的网站与去年相比有什么变化？",
+        "Read the attachments in my latest email",
+        "What was the latest temperature recorded at Harbor Station?",
+        "How many tracks excluding jazz?",
+        "Show the latest 5 tracks",
+        "我同事最近一次听的歌是什么？",
+    ],
+)
+async def test_requests_needing_semantic_details_still_call_model(query):
+    decider, chat = _classifier({"query_mode": "summary"})
+    decision = await decider.decide(IntentDeciderInput(query=query))
+    chat.assert_awaited_once()
+    assert decision.source == "llm"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "phrase", "operation"),
+    [
+        ("不要限制最近7天，查所有记录", "最近7天", "search"),
+        ("Find the phrase ‘last 7 days’ without a time restriction", "last 7 days", "search"),
+        ("Don't ask how many; give me a summary", "how many", "count"),
+        ("Explain what the title 《最新》 refers to", "最新", "latest_observation"),
+    ],
+)
+async def test_semantic_path_rejects_quoted_or_negated_model_cues(query, phrase, operation):
+    decider, chat = _classifier(
+        {
+            "recall_shape": {"domain_hint": "unknown", "operation": operation},
+            "query_temporal": {
+                "kind": "rolling_window",
+                "raw_expression": phrase,
+                "unit": "day",
+                "count": 7,
+            },
+        },
+        fast_path_enabled=False,
+    )
+    result = await decider.decide(IntentDeciderInput(query=query))
+    chat.assert_awaited_once()
+    assert result.recall_shape.operation == "search"
+    assert result.time_range is None
+
+
+@pytest.mark.asyncio
+async def test_caller_time_range_and_mode_stay_authoritative_on_explicit_time_window():
+    decider, chat = _classifier()
+    result = await decider.decide(
+        IntentDeciderInput(
+            query="How many photos in the last 7 days?",
+            query_mode_hint="exact_fact",
+            raw_time_range={"start": 10, "end": 11},
+        )
+    )
+    chat.assert_not_awaited()
+    assert result.query_mode == "exact_fact"
+    assert (result.time_range.start, result.time_range.end) == (10, 11)

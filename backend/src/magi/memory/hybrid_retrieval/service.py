@@ -242,6 +242,8 @@ class HybridRetrievalService(
             effective_l1=effective_l1,
             mode_plan=mode_plan,
         )
+        if decision.time_range is not None:
+            request = dc_replace(request, time_range=payload.trace["resolved_time_range"])
         return await self._finalize_query_result(
             request=request,
             recall_shape=recall_shape,

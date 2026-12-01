@@ -1,0 +1,149 @@
+"""Recognize explicit record queries while preserving quoted or rejected instructions."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .query_temporal import QueryTemporalJudgment
+from .recall_shape import RecallDomain, RecallOperation, RecallShape, parse_recall_shape
+
+_QUOTES = re.compile(
+    r""""[^"\n]*"|(?<!\w)'[^'\n]+'(?!\w)|“[^”\n]*”|‘[^’\n]*’|《[^》\n]*》|「[^」\n]*」|『[^』\n]*』"""
+)
+_NEGATED = re.compile(
+    r"\b(?:not|never|don['’]t|do not|without|excluding|except|ignore)\b[^,;.!?，；。！？]*?"
+    r"(?=\b(?:but|instead)\b|[,;.!?，；。！？]|$)"
+    r"|(?:不要|不用|并非|别看|不包括|排除|不是|而非)[^,;.!?，；。！？]*?(?=而是|改为|[,;.!?，；。！？]|$)",
+    re.I,
+)
+_WINDOW = re.compile(
+    r"\b(?:last|past)\s+(?P<en>[0-9]{1,5})\s+(?P<unit>days?|weeks?)\b"
+    r"|(?:最近|过去|近)\s*(?P<zh>[0-9]{1,5})\s*(?P<zh_unit>天|周|个?星期)",
+    re.I,
+)
+_LATEST = re.compile(r"\b(?:latest|most recently|most recent)\b|最近一次|最新", re.I)
+_COUNT = re.compile(
+    r"\b(?:how many|how often|number of)\b|(?:^|[,;]\s*)count\b|多少次|几个|几次|多少(?:首|张|封|条|个)|统计数量",
+    re.I,
+)
+# A date or operation alone cannot decide these questions' scope, constraints or answer type.
+_COMPLEX = re.compile(
+    r"\b(?:why|compare|compared|versus|difference|before|after|since|until|older|ago|yesterday|today|"
+    r"tomorrow|between|if|whether|recommend|prefer\w*|favorite|summary|summarize|on average|"
+    r"distinct|unique|different|colleague|coworker|neighbor|boss|friend|live|unread|reply|replied|attachment\w*|hours?|minutes?|miles?|kilometers?|percent)\b"
+    r"|\b(?:this|next|last)\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|week|month|year)\b"
+    r"|\b(?:19|20)\d{2}\b|比较|对比|还是|不同|同事|朋友|老板|邻居|之前|以后|截至|如果|为什么|原因|推荐|喜欢|偏好|总结|平均|未读|附件|回复|公里|小时|昨天|今天|上周|上月|去年",
+    re.I,
+)
+_DOMAINS: tuple[tuple[RecallDomain, re.Pattern[str]], ...] = (
+    (
+        "music",
+        re.compile(
+            r"\b(?:songs?|tracks?|music|listened|listening)\b|歌曲|首歌|听歌|听了|听过|听的是|音乐|播放",
+            re.I,
+        ),
+    ),
+    ("browser", re.compile(r"\b(?:websites?|webpages?|browser|browsed)\b|浏览|网页|网站", re.I)),
+    ("photo", re.compile(r"\b(?:photos?|pictures?)\b|照片|相片", re.I)),
+    ("notes", re.compile(r"\b(?:notes?|notebooks?)\b|笔记", re.I)),
+    ("mail", re.compile(r"\b(?:emails?|mail|gmail|outlook)\b|邮件|邮箱", re.I)),
+    ("calendar", re.compile(r"\b(?:calendar|appointments?)\b|日历|日程", re.I)),
+)
+# Named property questions need the semantic frame that links aliases and subjects.
+_NAMED_OBSERVATION = re.compile(
+    r"\b(?:recorded|observed|measured)\s+(?:at|for|by|from|in|on)\b|"
+    r"\b(?:of|for|at)\s+(?:the\s+)?[A-Z][a-z]+|"
+    r"^(?!我|最近|最新|请|查询|查找|显示)[\u3400-\u9fff]{1,24}(?:最近一次|最新)"
+)
+_LITERAL_LOOKUP = re.compile(
+    r"\b(?:find|search|look up|titled|named)\b|查找|检索|搜索|名为|题为", re.I
+)
+
+
+def visible_request(query: str) -> str:
+    """Mask literal spans and rejected clauses without moving the other characters."""
+
+    def spaces(match: re.Match[str]) -> str:
+        return " " * len(match.group())
+
+    return _NEGATED.sub(spaces, _QUOTES.sub(spaces, query))
+
+
+@dataclass(frozen=True)
+class ExplicitIntent:
+    mode: str
+    shape: RecallShape
+    temporal: QueryTemporalJudgment | None
+
+
+def explicit_record_intent(query: str) -> ExplicitIntent | None:
+    """Recognize a single direct operation and, optionally, one fixed-duration interval."""
+    if not query.strip() or len(query) > 500:
+        return None
+    active = visible_request(query)
+    if _COMPLEX.search(active):
+        return None
+    windows = list(_WINDOW.finditer(active))
+    if len(windows) > 1:
+        return None
+    temporal = None
+    if windows:
+        window = windows[0]
+        count = int(window["en"] or window["zh"])
+        if not 1 <= count <= 10000:
+            return None
+        temporal = QueryTemporalJudgment(
+            kind="rolling_window",
+            raw_expression=window.group(),
+            unit="day"
+            if (window["unit"] or window["zh_unit"]).casefold() in {"day", "days", "天"}
+            else "week",
+            count=count,
+        )
+    latest, count_requested = bool(_LATEST.search(active)), bool(_COUNT.search(active))
+    if latest and (
+        count_requested or re.search(r"(?:latest|most recent|最新)(?:的|\s)*[0-9]+", active, re.I)
+    ):
+        return None
+    literals = _QUOTES.findall(query)
+    if not (temporal or latest or count_requested or (literals and _LITERAL_LOOKUP.search(active))):
+        return None
+    domains = [name for name, pattern in _DOMAINS if pattern.search(active)]
+    if latest and not domains and _NAMED_OBSERVATION.search(active):
+        return None
+    # Live mail and calendar tools also need provider, account, freshness and field semantics.
+    if len(domains) > 1 or any(name in {"mail", "calendar"} for name in domains):
+        return None
+    # Excluding an artist or other subject needs semantic refinement. A rejected
+    # lookup operation or time filter can be masked when the user asks for another.
+    if any(
+        not (
+            _COUNT.search(clause)
+            or _LATEST.search(clause)
+            or _WINDOW.search(clause)
+            or re.search(r"\bcount\b|计数|统计", clause, re.I)
+        )
+        for clause in _NEGATED.findall(_QUOTES.sub(" ", query))
+    ):
+        return None
+
+    subject = _WINDOW.sub("", _LATEST.sub("", _COUNT.sub("", active)))
+    if not literals and not re.search(r"[a-zA-Z\u3400-\u9fff]", subject):
+        return None
+    operation: RecallOperation = "search"
+    if latest:
+        operation = "latest_observation"
+    elif count_requested:
+        operation = "count"
+    mode = "exact_fact" if latest or (temporal is None and not count_requested) else "event_stream"
+    shape = parse_recall_shape(
+        {"operation": operation, "domain_hint": domains[0] if domains else "unknown"}
+    )
+    return ExplicitIntent(mode=mode, shape=shape, temporal=temporal)
+
+
+def rejected_operation(query: str, operation: str) -> bool:
+    """Reject model-selected cues found exclusively in a title or negative clause."""
+    cue = {"count": _COUNT, "latest_observation": _LATEST}.get(operation)
+    return bool(cue and cue.search(query) and not cue.search(visible_request(query)))

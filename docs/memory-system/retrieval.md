@@ -82,6 +82,14 @@ containment after channel merging, so vector or structured results cannot bypass
 the topology constraint. Platform checks may follow a person's `PRESENCE_OF`
 links to verify an `ON_PLATFORM` relation. Unproven targets are excluded.
 
+The intent router recognizes direct requests for the latest retained record,
+counts, and numeric day/week windows in English and Chinese. Quoted titles
+and rejected clauses cannot create a date filter or select an operation.
+Explicit caller modes and date ranges take precedence. Named subjects that
+need catalog resolution, comparisons, live mailbox state and ambiguous scopes
+continue through the semantic classifier. Structured source counts use the
+same resolved date interval as layer queries.
+
 The semantic retrieval classifier sends its fixed schema and predicate catalog as
 a cacheable system prefix. OpenAI requests share a stable classifier routing
 key and Anthropic requests mark the system content as ephemeral. Each user's

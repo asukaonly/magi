@@ -289,3 +289,36 @@ async def test_service_structured_recall_excludes_corrected_l1_events(tmp_path) 
     assert payload.trace["structured_recall"] == "miss"
     assert payload.trace["structured_recall_correction_governance"] == "applied"
     assert payload.trace["structured_recall_correction_governance_dropped_count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", [
+    "How many browser visits to example.com in the last 7 days?",
+    "过去7天我浏览 example.com 多少次？",
+])
+async def test_count_window_reaches_structured_source_with_no_classifier(tmp_path, query) -> None:
+    import time
+    from magi.memory.hybrid_retrieval.models import RetrievalConfig
+
+    store = build_l1_store(db_path=str(_migrated_l1_db_path(tmp_path)), vector_enabled=False)
+    await store.initialize()
+    now = time.time()
+    try:
+        for days, visits in ((1, 3), (6, 2), (9, 19)):
+            await store.store(_event(
+                f"visit-{days}", source="browser_history", content="Visited example.com.",
+                timestamp=now - days * 86400,
+                metadata_json={"source_facets": [
+                    {"name": "browser.domain", "text": "example.com"},
+                    {"name": "browser.visit_count", "numeric": visits},
+                ]},
+            ))
+        memory = SimpleNamespace(l1=store, l0=None, l2=None, l3=None, l4=None)
+        service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
+        payload = await service.query(RetrievalQuery(query=query, user_id="user-1"))
+        assert payload.trace["intent_source"] == "rule_fast_path"
+        result, = payload.structured_results
+        assert result["summary"]["metric_total"] == 5
+        assert {row["event_id"] for row in result["items"]} == {"visit-1", "visit-6"}
+    finally:
+        await store.shutdown()
