@@ -217,7 +217,7 @@ async def create_server(payload: CreateOrUpdatePayload) -> dict[str, Any]:
         reject_masked_mcp_transport(raw["transport"])
         cfg = MCPServerConfig.model_validate(raw)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=redact_mcp_log_text(exc))
+        raise HTTPException(status_code=400, detail=redact_mcp_log_text(exc)) from exc
     async with mgr.server_operation(cfg.server.id):
         if cfg.server.id in {c.server.id for c in mgr.list_configs()}:
             raise HTTPException(
@@ -260,7 +260,7 @@ async def update_server(server_id: str, payload: CreateOrUpdatePayload) -> dict[
             register_mcp_transport_secrets(raw)
             cfg = MCPServerConfig.model_validate(raw)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=redact_mcp_log_text(exc))
+            raise HTTPException(status_code=400, detail=redact_mcp_log_text(exc)) from exc
 
         was_running = mgr.is_running(server_id)
         if was_running:
@@ -310,7 +310,7 @@ async def start_server(server_id: str) -> dict[str, Any]:
         try:
             await mgr.start_server_in_operation(server_id)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=redact_mcp_log_text(exc))
+            raise HTTPException(status_code=400, detail=redact_mcp_log_text(exc)) from exc
         return _serialize_status(mgr, cfg)
 
 
@@ -374,7 +374,7 @@ async def read_resource(payload: ResourceReadPayload) -> dict[str, Any]:
     try:
         return await mgr.read_resource(payload.server_id, payload.uri)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=redact_mcp_log_text(exc))
+        raise HTTPException(status_code=502, detail=redact_mcp_log_text(exc)) from exc
 
 
 @mcp_router.get("/resource-templates")
@@ -410,4 +410,4 @@ async def get_prompt(payload: PromptGetPayload) -> dict[str, Any]:
     try:
         return await mgr.get_prompt(payload.server_id, payload.name, payload.arguments)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=redact_mcp_log_text(exc))
+        raise HTTPException(status_code=502, detail=redact_mcp_log_text(exc)) from exc

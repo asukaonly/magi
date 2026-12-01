@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from threading import Lock
-from typing import Callable
+from typing import Annotated, Callable
 
 from fastapi import APIRouter, Body, Query
 
@@ -116,7 +116,7 @@ def create_availability_router(
 
     @router.post("/availability/refresh", response_model=AvailabilityRefreshResponse)
     async def refresh_availability(
-        body: dict = Body(default_factory=dict),
+        body: Annotated[dict, Body(default_factory=dict)],
     ) -> AvailabilityRefreshResponse:
         def refresh() -> AvailabilityRefreshResponse:
             resolver = resolver_dep()

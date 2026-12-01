@@ -86,7 +86,7 @@ async def run_command(request: RunCommandRequest) -> dict[str, Any]:
         )
     except Exception as exc:
         logger.exception("Command run failed: %s", request.tool_name)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {
         "success": result.success,
         "message_id": result.message_id,

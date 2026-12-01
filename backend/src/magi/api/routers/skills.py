@@ -58,7 +58,7 @@ async def list_skills():
             detail=core_i18n.t(
                 "skills.errors.module_uninitialized", fallback="Skills module not initialized"
             ),
-        )
+        ) from None
 
     skills = skill_indexer.scan_all()
     enabled_skills = _get_enabled_skill_names_service()

@@ -31,12 +31,15 @@ message_content_router = APIRouter()
 logger = get_logger(__name__)
 
 
+_ATTACHMENT_FILE = File(...)
+
+
 @message_content_router.post("/session/{session_id}/attachments", response_model=Dict[str, Any])
 async def upload_chat_attachment(
     session_id: str,
     user_id: str = Form(default=DEFAULT_USER_ID),
     turn_id: str = Form(...),
-    file: UploadFile = File(...),
+    file: UploadFile = _ATTACHMENT_FILE,
 ):
     """Upload one desktop chat attachment into managed local storage."""
     resolved_session_id = require_session_id(session_id)
@@ -121,7 +124,7 @@ async def get_chat_attachment_content(
                 "chat.attachments.invalid_request",
                 fallback="The attachment request is invalid.",
             ),
-        )
+        ) from None
     read_service = require_chat_read_service()
     attachment = await read_service.aget_attachment_payload(
         user_id,

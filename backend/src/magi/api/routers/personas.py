@@ -258,7 +258,7 @@ async def set_active_persona(request: Request, payload: ActivePersonaRequest):
                     language=_request_language(request),
                     fallback="Persona not found",
                 ),
-            )
+            ) from None
 
         memory = None
         try:
@@ -330,7 +330,7 @@ async def create_persona(request: Request, payload: PersonaCreateRequest):
                 language=_request_language(request),
                 fallback="Invalid config_json",
             ),
-        )
+        ) from None
     persona_id = await repo.create(
         config_json=payload.config_json,
         locale=payload.locale,
@@ -378,7 +378,7 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
                 language=_request_language(request),
                 fallback="Persona not found",
             ),
-        )
+        ) from None
     return PersonaDetailResponse(
         data=PersonaDetailModel(
             persona_id=record.persona_id,
@@ -446,7 +446,7 @@ async def _update_persona_snapshot(
             if not refresh_started:
                 raise
             await finish_cleanup(restore_committed())
-            raise RuntimeError("Failed to refresh the active persona")
+            raise RuntimeError("Failed to refresh the active persona") from None
         except (Exception, asyncio.CancelledError):
             if refresh_started:
                 await finish_cleanup(restore_committed())
@@ -472,7 +472,7 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
                 language=_request_language(request),
                 fallback="Persona not found",
             ),
-        )
+        ) from None
     except Exception as exc:
         logger.exception("Could not save persona %s", persona_id)
         raise HTTPException(status_code=503, detail=core_i18n.t(
@@ -521,7 +521,7 @@ async def delete_persona(
                 language=_request_language(request),
                 fallback="Persona not found",
             ),
-        )
+        ) from None
     except ValueError:
         raise HTTPException(
             status_code=409,
@@ -530,7 +530,7 @@ async def delete_persona(
                 language=_request_language(request),
                 fallback="Cannot delete the currently active persona",
             ),
-        )
+        ) from None
     return {"success": True}
 
 
@@ -553,7 +553,7 @@ async def get_persona_relationship(
                 language=_request_language(request),
                 fallback="Persona not found",
             ),
-        )
+        ) from None
 
     uid = str(canonicalize_user_id(user_id))
     growth_db_path = get_runtime_paths().growth_db_path
@@ -614,7 +614,7 @@ async def delete_persona_relationship_norm(
                 language=_request_language(request),
                 fallback="Persona not found",
             ),
-        )
+        ) from None
 
     uid = str(canonicalize_user_id(user_id))
     growth_db_path = get_runtime_paths().growth_db_path

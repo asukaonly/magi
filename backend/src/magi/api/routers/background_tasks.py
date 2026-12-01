@@ -15,7 +15,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -48,7 +48,7 @@ def _serialize_task(task: Any) -> dict[str, Any]:
 async def list_background_tasks(
     user_id: Optional[str] = Query(default=None),
     session_id: Optional[str] = Query(default=None),
-    status_filter: Optional[list[str]] = Query(default=None, alias="status"),
+    status_filter: Annotated[Optional[list[str]], Query(alias="status")] = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:

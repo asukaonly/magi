@@ -95,7 +95,7 @@ async def send_user_message(request: UserMessageRequest, http_request: Request):
     except Exception as e:
         logger.error(f"Failed to queue message: {e}")
         agent_logger.error(f"Queue failed | User: {request.user_id} | error: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 def _log_runtime_not_ready(

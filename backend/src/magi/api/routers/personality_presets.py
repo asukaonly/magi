@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -154,7 +154,7 @@ async def get_personality_preset(
                 fallback="Failed to parse personality preset '{preset_id}'",
                 preset_id=preset_id,
             ),
-        )
+        ) from None
 
 
 @personality_presets_router.post(
@@ -164,7 +164,7 @@ async def get_personality_preset(
 )
 async def upload_personality_avatar(
     request: Request,
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File()],
 ):
     allowed_suffixes = {".jpg", ".jpeg", ".png", ".webp"}
     suffix = Path(file.filename or "").suffix.lower()

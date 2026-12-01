@@ -59,7 +59,7 @@ async def list_l2_pending_reviews(
     proposals = await unified_memory.l2.presentation.decorate_assertions(
         [item["proposed"] for item in page]
     )
-    page = [{**item, "proposed": proposal} for item, proposal in zip(page, proposals)]
+    page = [{**item, "proposed": proposal} for item, proposal in zip(page, proposals, strict=True)]
     return {"items": page, "total": len(items), "limit": limit, "offset": offset}
 
 

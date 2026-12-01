@@ -104,7 +104,7 @@ async def create_new_session(
     except ChatSessionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="Conversation session unavailable") from exc
 
@@ -123,9 +123,9 @@ async def rename_session(session_id: str, request: RenameSessionRequest):
     except ChatSessionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @message_sessions_router.patch("/session/{session_id}/workspace", response_model=Dict[str, Any])
@@ -146,9 +146,9 @@ async def update_session_workspace(session_id: str, request: UpdateSessionWorksp
     except ChatSessionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @message_sessions_router.delete(
@@ -183,9 +183,9 @@ async def delete_session(session_id: str, user_id: str = DEFAULT_USER_ID):
     except ChatSessionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @message_sessions_router.get("/sessions", response_model=SessionPageResponse)

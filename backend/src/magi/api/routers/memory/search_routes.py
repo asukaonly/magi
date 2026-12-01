@@ -52,6 +52,6 @@ async def search_memory(request: RetrievalRequest):
     facts = await decorate_assertion_display(
         getattr(l2, "db_path", None), [response[group][index] for group, index in locations]
     )
-    for (group, index), fact in zip(locations, facts):
+    for (group, index), fact in zip(locations, facts, strict=True):
         response[group][index] = fact
     return response

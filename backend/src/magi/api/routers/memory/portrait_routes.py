@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -53,10 +53,10 @@ def build_router() -> APIRouter:
 
     @router.get("/portrait")
     async def get_portrait(
-        session_id: str = Query(..., min_length=1),
-        user_id: str = Query(..., min_length=1),
-        force: bool = Query(False),
-        service: Any = Depends(get_service),
+        session_id: Annotated[str, Query(min_length=1)],
+        user_id: Annotated[str, Query(min_length=1)],
+        service: Annotated[Any, Depends(get_service)],
+        force: bool = False,
     ) -> dict:
         payload = await service.get_portrait(
             user_id=user_id,

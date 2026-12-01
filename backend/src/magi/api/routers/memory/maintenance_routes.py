@@ -92,7 +92,7 @@ async def get_memory_maintenance_tasks() -> MemoryMaintenanceResponse:
         if scheduler
         else []
     )
-    latest_by_id = dict(zip(sorted(task_ids), executions))
+    latest_by_id = dict(zip(sorted(task_ids), executions, strict=False))
     tasks = []
     for task_id, parts in groups.items():
         states = []

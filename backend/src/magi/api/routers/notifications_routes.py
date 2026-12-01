@@ -130,7 +130,7 @@ def _list_notifications_endpoint(
             memory = (unified_memory_dep or _default_unified_memory_dep)()
             store = memory.l2 if memory is not None else None
             projected = await project_profile_conflict_notifications(store, [item.payload for item in conflicts])
-            for item, (title, body) in zip(conflicts, projected):
+            for item, (title, body) in zip(conflicts, projected, strict=True):
                 item.title, item.body = title, body
         return ListResponse(items=items, unread_count=result["unread_count"], total=result["total"])
 

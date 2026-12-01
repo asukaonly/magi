@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -232,8 +232,8 @@ async def list_schedule_activity(
     offset: int = Query(default=0, ge=0),
     since: float | None = None,
     until: float | None = None,
-    target_types: list[str] | None = Query(default=None),
-    statuses: list[str] | None = Query(default=None),
+    target_types: Annotated[list[str] | None, Query()] = None,
+    statuses: Annotated[list[str] | None, Query()] = None,
 ) -> dict[str, Any]:
     return await _repository().list_activity_page(
         since=since, until=until, target_types=target_types or [], statuses=statuses or [],
@@ -336,7 +336,7 @@ async def delete_schedule(schedule_id: str, revision: float | None = Query(defau
 @schedules_router.post("/{schedule_id}/run")
 async def run_schedule_now(
     schedule_id: str,
-    body: ScheduleRunBody | None = Body(default=None),
+    body: Annotated[ScheduleRunBody | None, Body()] = None,
 ) -> dict[str, Any]:
     repository = _repository()
     await repository.initialize()

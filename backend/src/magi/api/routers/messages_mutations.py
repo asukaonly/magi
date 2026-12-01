@@ -41,7 +41,7 @@ async def set_message_label(
             label=label,
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if not updated:
         raise HTTPException(
@@ -80,7 +80,7 @@ async def delete_message(session_id: str, message_id: str, user_id: str = DEFAUL
         deleted = True
         cleanup_pending = True
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if not deleted:
         raise HTTPException(

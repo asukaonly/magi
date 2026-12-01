@@ -32,7 +32,7 @@ async def cancel_session_run(session_id: str, request: CancelSessionRunRequest):
             anchor_turn_id=request.turn_id,
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if outcome is None:
         return {
@@ -72,7 +72,7 @@ async def detach_session_run(session_id: str, request: DetachSessionRunRequest):
             anchor_turn_id=request.turn_id,
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if outcome is None:
         return {

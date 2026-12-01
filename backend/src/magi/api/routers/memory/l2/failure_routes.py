@@ -1,7 +1,7 @@
 """On-demand failure diagnostics for the memory overview."""
 
 import asyncio
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -102,7 +102,7 @@ async def get_projection_failures() -> ProjectionFailureSummary:
 async def get_projection_failure_records(
     status: Literal["failed", "ignored"] = Query(default="failed"),
     source: str | None = Query(default=None, min_length=1, max_length=512),
-    reason: ProjectionFailureReason | None = Query(default=None),
+    reason: Annotated[ProjectionFailureReason | None, Query()] = None,
     event_id: str | None = Query(default=None, min_length=1, max_length=512),
     include_content: bool = Query(default=False),
     limit: int = Query(default=20, ge=1, le=100),

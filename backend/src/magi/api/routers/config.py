@@ -428,7 +428,7 @@ async def update_config(request: Request, config: SystemConfigModel):
         raise
     except Exception as exc:
         logger.exception("Failed to update config")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @config_router.put("/preferences/language", response_model=ConfigResponse)
@@ -453,7 +453,7 @@ async def update_language_preference(
         raise
     except Exception as exc:
         logger.exception("Failed to update language preference")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @config_router.post("/embedding-preflight")
@@ -473,7 +473,7 @@ async def embedding_config_preflight(request: Request, config: SystemConfigModel
         }
     except Exception as exc:
         logger.exception("Failed to check embedding config preflight")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @config_router.get("/template", response_model=ConfigResponse)
@@ -586,7 +586,7 @@ async def update_onboarding_draft(
         raise
     except Exception as exc:
         logger.exception("Failed to update onboarding draft")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @config_router.post("/channels/telegram/test", response_model=TestTelegramConnectionResponse)
@@ -615,7 +615,7 @@ async def test_telegram_connection(request: Request, payload: TestTelegramConnec
                 "config.telegram.dependency_missing",
                 "python-telegram-bot is not installed",
             ),
-        )
+        ) from None
 
     proxy_url = payload.proxy.strip() or None
     if not proxy_url:
@@ -693,7 +693,7 @@ async def complete_onboarding(
         raise
     except Exception as exc:
         logger.exception("Failed to complete onboarding")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @config_router.get("/security-status", response_model=SecurityStatusResponse)

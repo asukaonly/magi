@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Annotated
 
 from fastapi import HTTPException, Query, status
 
@@ -23,7 +24,7 @@ async def list_l2_relations(
     offset: int = Query(default=0, ge=0),
     query: str | None = Query(default=None),
     include_inactive: bool = Query(default=False),
-    status_group: KnowledgeStatusGroup | None = Query(default=None),
+    status_group: Annotated[KnowledgeStatusGroup | None, Query()] = None,
     entity_type: str | None = Query(default=None),
     triple_id: str | None = Query(default=None),
 ):
@@ -73,7 +74,7 @@ async def list_l2_assertions(
     offset: int = Query(default=0, ge=0),
     query: str | None = Query(default=None),
     include_inactive: bool = Query(default=False),
-    status_group: KnowledgeStatusGroup | None = Query(default=None),
+    status_group: Annotated[KnowledgeStatusGroup | None, Query()] = None,
     entity_type: str | None = Query(default=None),
     assertion_id: str | None = Query(default=None),
 ):
