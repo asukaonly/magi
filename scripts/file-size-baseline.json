@@ -67,7 +67,6 @@
   "frontend/src-tauri/src/connections/runtime.rs": 898,
   "frontend/src/api/modules/config.ts": 831,
   "frontend/src/components/config-forms/LLMForm.tsx": 842,
-  "frontend/src/components/config-forms/LLMProviderConfigurationSection.tsx": 1261,
   "frontend/src/components/layout/Sidebar.tsx": 1018,
   "frontend/src/components/memory/correction/MemoryCorrectionDialog.tsx": 987,
   "frontend/src/components/onboarding/LLMSetupStep.tsx": 1222,

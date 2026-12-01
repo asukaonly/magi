@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
@@ -1262,6 +1262,29 @@ describe('config forms', () => {
       expect(within(dialog).getByRole('button', { name: /fetched-model-1/ })).toBeInTheDocument();
       expect(within(dialog).getByRole('button', { name: /fetched-model-2/ })).toBeInTheDocument();
     });
+  });
+
+  it('keeps a late discovery result out of the next provider draft', async () => {
+    type Discovery = Awaited<ReturnType<typeof configApi.discoverLLMProviderModels>>;
+    let finish!: (result: Discovery) => void;
+    const pending = new Promise<Discovery>((resolve) => { finish = resolve; });
+    vi.mocked(configApi.discoverLLMProviderModels).mockReturnValueOnce(pending);
+    const user = userEvent.setup();
+    render(<LLMFormHarness initialValue={llmValue} surface="settings" view="providers" showSectionIntro={false} />);
+
+    await user.click(await screen.findByRole('button', { name: 'llm.providerConfiguration.addProvider' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'llm.providerConfiguration.providerKinds.custom' }));
+    await user.click(dialog.getByRole('button', { name: 'llm.actions.fetchModels' }));
+    await user.click(dialog.getByRole('button', { name: 'Z.ai' }));
+    await user.click(dialog.getByRole('button', { name: /llm.providerConfiguration.serviceLabels.chat/ }));
+    await act(async () => {
+      finish({ models: ['previous-draft-only'], default_model: 'previous-draft-only' });
+      await pending;
+    });
+
+    expect(dialog.getAllByText('GLM-5').length).toBeGreaterThan(0);
+    expect(dialog.queryAllByText('previous-draft-only')).toHaveLength(0);
   });
 
   it('previews inferred vendor for draft models before the provider is saved', async () => {

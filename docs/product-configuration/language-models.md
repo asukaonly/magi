@@ -98,3 +98,5 @@ At a minimum, the product should support:
 
 The exact provider list may evolve, but the product architecture should keep provider configuration extensible rather than hardcoding one vendor path.
 The frontend may preview unsaved provider edits, but backend-owned catalog resolution remains the source of truth for how manual models, service-specific availability, and override metadata are interpreted.
+
+The [provider settings editor](../../frontend/src/components/config-forms/LLMProviderConfigurationSection.tsx) owns the unsaved provider draft. Its [service editor](../../frontend/src/components/config-forms/ProviderServicesEditor.tsx) handles model discovery, selection and connection testing for the current draft. Switching provider templates clears that editor and discards pending discovery results from the previous template.
