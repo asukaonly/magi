@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -20,9 +21,10 @@ from magi.agent.task_agents.common import (
 from magi.chat.projector import ChatProjector
 from magi.config.memory_models import PrivacyFilterSettings
 from magi.i18n import t
+from magi.chat.task_agent.forget_handler import ForgetHandler
 from magi.chat.task_agent.remember_handler import RememberHandler
 from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
-from magi.events.explicit_memory import explicit_memory_request
+from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 from magi.memory.event_translation import translate
 from magi.memory.l2.corrections.models import CorrectionKind
 from magi.memory.l2.store import L2CognitionStore
@@ -52,7 +54,7 @@ def test_only_standalone_user_requests_are_admitted(text):
     assert explicit_memory_request(text) is None
 
 
-def make_request(text, *, user="owner"):
+def make_request(text, *, user="owner", mode=ExecutionMode.REMEMBER):
     turn = UserMessagePayload(user_id=user, session_id="session-a", turn_id="turn-a", content=text)
     context = SimpleNamespace(
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
@@ -64,7 +66,7 @@ def make_request(text, *, user="owner"):
         user_id=user,
     )
     admission = ChatTurnAdmissionService().resolve(context)
-    assert admission.execution_mode == ExecutionMode.REMEMBER
+    assert admission.execution_mode == mode
     return ExecutionRequest(
         mode=admission.execution_mode,
         admission=admission,
@@ -77,6 +79,7 @@ class ChatRows:
     def __init__(self, text):
         self.row = SimpleNamespace(
             message_id="message-a",
+            created_at_ms=1700000000000,
             session_id="session-a",
             turn_id="turn-a",
             user_id="owner",
@@ -258,3 +261,64 @@ async def test_chat_receipt_cross_session_read_and_retraction(
         assert not (await retrieval.query(RetrievalQuery(query=term, user_id="owner"))).l1_events
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.parametrize(("text", "topic"), [
+    ("忘记我的停车位", "停车位"),
+    ("请忘记我的停车位信息，把这条记忆撤回。", "停车位"),
+    ("Please forget my parking spot.", "parking spot"),
+    ("不要忘记我的停车位", None),
+    ("她说“忘记我的停车位”", None),
+    ("忘记我的停车位了吗？", None),
+    ("忘记我的停车位，然后记住我的地址", None),
+    ("Forget my parking spot and my address", None),
+    ("Forget my parking spot unless I need it later", None),
+])
+def test_forget_only_admits_a_direct_single_topic(text, topic):
+    assert explicit_forget_topic(text) == topic
+    make_request(text, mode=ExecutionMode.FORGET if topic else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "ids", "expected"), [
+    ("withdrawn", ("old", "current"), "withdrawn"),
+    ("withdrawn", (), "unconfirmed"),
+    ("not_found", (), "not_found"),
+    ("ambiguous", (), "ambiguous"),
+    ("failed", (), "unconfirmed"),
+])
+async def test_forget_receipt_follows_the_completed_operation(monkeypatch, status, ids, expected):
+    text = "忘记我的停车位"
+    service = AsyncMock(return_value=SimpleNamespace(status=status, event_ids=ids))
+    if status == "failed":
+        service.side_effect = RuntimeError("Withdrawal failed")
+    monkeypatch.setattr("magi.chat.task_agent.forget_handler.withdraw_chat_memory", service)
+    memory = object()
+    request = make_request(text, mode=ExecutionMode.FORGET)
+    result = await ForgetHandler(ChatRows(text), memory).execute(request)
+    service.assert_awaited_once_with(memory, user_id="owner", topic="停车位", before=1700000000)
+    assert result.response_text == t(f"chat.forget.{expected}", count=len(ids))
+    assert not result.message_payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["hidden", "other_user", "replaced", "changed", "different_payload"])
+async def test_forget_requires_the_unchanged_committed_user_command(monkeypatch, reason):
+    text = "忘记我的停车位"
+    chat = ChatRows(text)
+    request = make_request(text, mode=ExecutionMode.FORGET)
+    if reason == "hidden":
+        chat.row.is_visible = False
+    elif reason == "other_user":
+        chat.row.user_id = "other"
+    elif reason == "replaced":
+        chat.row.replaced_by_message_id = "new"
+    elif reason == "changed":
+        chat.row.content_text = "我的车停几号位？"
+    else:
+        request.context.latest_payload.content = "忘记我的地址"
+    service = AsyncMock()
+    monkeypatch.setattr("magi.chat.task_agent.forget_handler.withdraw_chat_memory", service)
+    result = await ForgetHandler(chat, object()).execute(request)
+    service.assert_not_awaited()
+    assert result.response_text == t("chat.forget.unconfirmed")

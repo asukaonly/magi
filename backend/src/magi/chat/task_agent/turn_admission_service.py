@@ -10,7 +10,7 @@ from magi.agent.task_agents.handlers.contracts import (
     TurnUXPlan,
 )
 from magi.agent.execution.reasoning import ReasoningPreference
-from magi.events.explicit_memory import explicit_memory_request
+from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
 
 class ChatTurnAdmissionService:
@@ -28,12 +28,17 @@ class ChatTurnAdmissionService:
         if (
             isinstance(payload, UserMessagePayload)
             and not any((payload.attachments, payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
-            and explicit_memory_request(payload.content) is not None
         ):
-            return _decision(
-                "explicit_memory", ExecutionMode.REMEMBER,
-                "The user requested a receipt for an explicit memory.",
-            )
+            if explicit_memory_request(payload.content) is not None:
+                return _decision(
+                    "explicit_memory", ExecutionMode.REMEMBER,
+                    "The user requested a receipt for an explicit memory.",
+                )
+            if explicit_forget_topic(payload.content) is not None:
+                return _decision(
+                    "memory_withdrawal", ExecutionMode.FORGET,
+                    "The user requested withdrawal of a named personal memory.",
+                )
         return _decision(
             "unified_agent_run",
             None,

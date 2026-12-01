@@ -7,7 +7,7 @@ from ..events.domain_payloads import (
     TaskContext,
     UserMessageReceived,
 )
-from ..events.explicit_memory import explicit_memory_request
+from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND, explicit_forget_topic, explicit_memory_request
 from ..events.events import (
     Event,
     EventLevel,
@@ -54,6 +54,8 @@ class ChatProjector:
         command = explicit_memory_request(normalized_content) if standalone_text and not interaction_kind else None
         if command is not None and command.statement:
             event_metadata["explicit_memory"] = True
+        if standalone_text and not interaction_kind and explicit_forget_topic(normalized_content) is not None:
+            interaction_kind = FORGET_MEMORY_INTERACTION_KIND
         payload = UserMessageReceived(
             content=normalized_content,
             context=TaskContext(

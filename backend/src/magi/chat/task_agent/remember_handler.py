@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from magi.agent.task_agents.common import ExecutionMode, ExecutionRequest, ExecutionResult
+from magi.chat.contracts import ChatMessageRecord
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
@@ -82,20 +83,8 @@ class RememberHandler:
             return None
         if self._memory is None or self._memory.l1 is None:
             return None
-        messages = await self._chat.list_messages_for_turn(turn_id=turn_id)
-        message = next(
-            (
-                item
-                for item in messages
-                if item.role == "user"
-                and item.user_id == user_id
-                and item.session_id == session_id
-                and item.turn_id == turn_id
-                and item.is_visible
-                and not item.replaced_by_message_id
-                and (item.content_text or "").strip() == text.strip()
-            ),
-            None,
+        message = await committed_memory_command(
+            self._chat, user_id=user_id, session_id=session_id, turn_id=turn_id, text=text
         )
         if message is None:
             return None
@@ -130,3 +119,24 @@ class RememberHandler:
                 )
                 return event_id, local_only
         return None
+
+
+async def committed_memory_command(
+    chat: ChatRepository, *, user_id: str, session_id: str, turn_id: str, text: str
+) -> ChatMessageRecord | None:
+    """Locate the caller's visible, unchanged command before acting on it."""
+    messages = await chat.list_messages_for_turn(turn_id=turn_id)
+    return next(
+        (
+            item
+            for item in messages
+            if item.role == "user"
+            and item.user_id == user_id
+            and item.session_id == session_id
+            and item.turn_id == turn_id
+            and item.is_visible
+            and not item.replaced_by_message_id
+            and (item.content_text or "").strip() == text.strip()
+        ),
+        None,
+    )

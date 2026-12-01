@@ -30,6 +30,7 @@ class ExecutionMode(str, Enum):
 
     FACT_ONLY = "fact_only"
     REMEMBER = "remember"
+    FORGET = "forget"
 
 
 @dataclass(slots=True)

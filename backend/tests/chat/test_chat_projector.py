@@ -137,3 +137,18 @@ async def test_only_plain_remember_commands_own_the_explicit_marker(text, standa
         metadata={"explicit_memory": True},
     )
     assert "explicit_memory" not in bus.events[0].data.metadata
+
+
+@pytest.mark.asyncio
+async def test_forget_command_projects_as_an_interaction_without_factual_authority():
+    from magi.memory.evidence.classifier import classify_event_evidence
+    from magi.memory.event_translation import translate
+
+    bus = _FakeEventBus()
+    await ChatProjector(event_bus=bus).project_user_message(
+        message_id="user-message", session_id="session", turn_id="turn", user_id="user",
+        content="忘记我的停车位", created_at_ms=1000,
+    )
+    event = translate(bus.events[0])
+    assert event.cognition_eligible is False
+    assert classify_event_evidence(event).evidence_class == "user_request"

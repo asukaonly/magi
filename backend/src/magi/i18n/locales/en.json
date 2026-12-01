@@ -10,6 +10,12 @@
     "internal_server_error": "Internal server error"
   },
   "chat": {
+    "forget": {
+      "withdrawn": "I withdrew the matching memory sources ({count}).",
+      "not_found": "I couldn't find a memory source that clearly matches that topic.",
+      "ambiguous": "I couldn't determine which sources to withdraw. Which original message did you mean?",
+      "unconfirmed": "I couldn't confirm that all matching memories were withdrawn."
+    },
     "remember": {
       "local_only": "Saved on this device. Your current cloud chat model cannot access this memory.",
       "saved": "Saved. You can ask me about it in another conversation.",

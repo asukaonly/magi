@@ -20,6 +20,13 @@ def build_attachment_preparation_guidance_block(selected_tools: list[str]) -> st
     return "\n".join(lines)
 
 
+MEMORY_WITHDRAWAL_GUIDANCE = (
+    "Only confirm a memory withdrawal after the host reports success for this request. "
+    "For an unconfirmed withdrawal, suggest a standalone command such as "
+    "'Forget my <topic>' or '忘记我的<主题>'."
+)
+
+
 MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
     [
         "# Memory Query Guidance",

@@ -23,7 +23,7 @@ Last reviewed against the implementation: 2026-08-25.
    step proposes a final response and passes the completion gate. It is not a
    separate execution mode or handler.
 2. **No ordinary-turn semantic pre-router.** `ChatTurnAdmissionService` only
-   recognizes non-user domain facts and the standalone explicit-memory command.
+   recognizes non-user domain facts and standalone commands to remember or forget.
    All remaining user turns go to the model. `CapabilityResolver`
    builds an initial bounded capability surface deterministically.
 3. **Code governs invariants, not task semantics.** Permissions, destructive
@@ -559,6 +559,14 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   chat can search the explicit-save label with the existing memory-only factual
   query. L2 extraction remains asynchronous. Forgetting the source also retires
   the saved memory;
+- a standalone “forget my …” or “忘记我的…” request identifies a personal topic.
+  The handler verifies the committed user message and withdraws the matching
+  original chat evidence by event ID, including earlier values in other
+  sessions and retained archives. The command's timestamp bounds the search.
+  If a matching original contains multiple facts, the handler asks for
+  clarification before withdrawing any evidence. The receipt gives the count
+  only after durable withdrawal completes. Chat history has its own deletion
+  operation.
 - other ordinary user messages return the `unified_agent_run` admission with no
   route-derived execution mode;
 - every ordinary model-facing run deterministically requests a collapsible trace

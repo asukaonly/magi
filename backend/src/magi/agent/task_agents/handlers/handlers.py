@@ -38,6 +38,7 @@ from ..common.service_protocols import (
 from .runtime_control import FunctionCallingRuntimeControlMixin
 from .handler_helpers import (
     MEMORY_QUERY_GUIDANCE_BLOCK,
+    MEMORY_WITHDRAWAL_GUIDANCE,
     MEMORY_UNAVAILABLE_GUIDANCE_BLOCK,
     PERSONAL_COMMITMENTS_GUIDANCE_BLOCK,
     PICTURE_STICKERS_GUIDANCE_BLOCK,
@@ -333,7 +334,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
     ) -> str:
         """Append byte-stable capability rules above SYSTEM_PROMPT_CACHE_BOUNDARY."""
         tool_set = set(selected_tools)
-        static_blocks: list[str] = []
+        static_blocks = [MEMORY_WITHDRAWAL_GUIDANCE]
         if "memory_query" in tool_set:
             static_blocks.append(MEMORY_QUERY_GUIDANCE_BLOCK)
         if "personal_task_query" in tool_set:

@@ -6,6 +6,7 @@ import time
 from typing import Any, Dict, Optional
 
 from ..events.events import Event, EventTypes
+from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
 from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 
 from magi_plugin_sdk.storage_models.events import (
@@ -254,7 +255,7 @@ def _classify_event(event: Event) -> Dict[str, Any]:
 def _is_user_interaction_event(event: Event) -> bool:
     payload = event.data if isinstance(event.data, dict) else {}
     interaction_kind = str(payload.get("interaction_kind") or "").strip().lower()
-    return interaction_kind in {RECALL_FEEDBACK_INTERACTION_KIND}
+    return interaction_kind in {RECALL_FEEDBACK_INTERACTION_KIND, FORGET_MEMORY_INTERACTION_KIND}
 
 
 def _classification(

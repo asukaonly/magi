@@ -115,6 +115,7 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
     expected_count = 1 if "memory_query" in selected_tools else 0
+    assert "Only confirm a memory withdrawal after the host reports success for this request." in request.system_prompt
     assert request.system_prompt.count(MEMORY_QUERY_GUIDANCE_BLOCK) == expected_count
     assert request.working_context.startswith("working")
     assert MEMORY_QUERY_GUIDANCE_BLOCK not in request.working_context

@@ -10,6 +10,12 @@
     "internal_server_error": "服务器内部错误"
   },
   "chat": {
+    "forget": {
+      "withdrawn": "已撤回 {count} 条相关的原始记忆。",
+      "not_found": "没找到能确认属于这个主题的原始记忆。",
+      "ambiguous": "没法确定应该撤回哪些原文。请具体说明你想撤回的那条记忆。",
+      "unconfirmed": "这次没能确认相关记忆已全部撤回。"
+    },
     "remember": {
       "local_only": "已保存在本机。当前使用的云端聊天模型无法读取这条记忆。",
       "saved": "记住了。换个会话也可以问我。",

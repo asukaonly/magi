@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from ...events.explicit_memory import explicit_memory_request
+from ...events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND, explicit_memory_request
 from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from ...events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from ..event_contracts import MemoryDomain, MemoryEvent
@@ -239,6 +239,11 @@ EVIDENCE_RULES: tuple[_EvidenceRule, ...] = (
         name="user_authored_history_archive",
         evidence_class=EvidenceClass.USER_SELF_REPORT,
         matches=lambda ctx: ctx.user_authored_history,
+    ),
+    _EvidenceRule(
+        name="user_memory_withdrawal",
+        evidence_class=EvidenceClass.USER_REQUEST,
+        matches=lambda ctx: _is_user(ctx) and ctx.interaction_kind == FORGET_MEMORY_INTERACTION_KIND,
     ),
     _EvidenceRule(
         name="user_recall_feedback_interaction",
