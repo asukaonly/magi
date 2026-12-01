@@ -41,6 +41,11 @@ for the offline scorer. Model-facing prompts and raw runtime traces retain the
 opaque IDs. Replay the dataset into a fresh run before querying it with this
 adapter. Existing published prediction files can still be scored directly.
 
+Replayed user and assistant turns use the production chat source and retain
+their original author roles. The isolated user and session IDs scope retrieval.
+L2 applies its chat extraction policy to user statements and treats assistant
+replies as assistant-authored evidence.
+
 Phase 1 scope:
 
 - replay LongMemEval history into isolated benchmark namespaces
@@ -154,8 +159,11 @@ Replay the same frozen questions on two isolated services at the same Magi
 revision. Configure the same core and auxiliary model revisions in both, keep
 `--mode` identical, and query each with `--top-k 5 --answer-with-llm`.
 The gateway generates each answer from its own retrieved context. Its prompt
-can include evidence bundles, temporal summaries and L2 context in addition
-to the original turns. The adapter sends opaque session and turn IDs during
+can include evidence bundles, temporal summaries, L2 context and eligible L3
+reflections in addition to the original turns. Each L3 reflection must have
+visible, permitted originals within the evaluated namespace. The answer trace
+counts the reflections supplied after retrieval filtering and budgeting. The
+adapter sends opaque session and turn IDs during
 retrieval and exposes the annotated answers only on the scoring side.
 
 From the repository root, prepare the blind review in a new directory:

@@ -11,6 +11,7 @@ from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
 from magi.memory.eval_support.contracts import EvalMemoryWriteRecord
 from magi.memory.eval_support.writer import EvalMemoryWriter
+from magi.memory.l2.extraction_profiles import resolve_extraction_profile
 
 
 @pytest.mark.asyncio
@@ -47,12 +48,24 @@ async def test_writer_maps_user_and_assistant_roles_into_ingest_events() -> None
     assert first_event.data["session_id"] == "session-1"
     assert first_event.data["content"] == "hello"
     assert first_event.data["turn_id"] == "turn-1"
+    user_event = normalize_runtime_event(first_event)
+    assert user_event.source == "chat"
+    assert user_event.author_type == "user"
+    assert first_event.metadata["eval_namespace"] == user_record.namespace
+    profile = resolve_extraction_profile(user_event)
+    assert profile.profile_id == "chat.user_message"
+    assert profile.allow_assertion
 
     assert second_event.type == EventTypes.AI_RESPONSE
     assert second_event.data["user_id"] == assistant_record.namespace
     assert second_event.data["session_id"] == "session-1"
     assert second_event.data["content"] == "hi"
     assert second_event.data["turn_id"] == "turn-2"
+    assistant_event = normalize_runtime_event(second_event)
+    assert assistant_event.source == "chat"
+    assert assistant_event.author_type == "assistant"
+    assistant_policy = resolve_l2_policy(classify_event_evidence(assistant_event))
+    assert not assistant_policy.allow_assertion_write
 
 
 @pytest.mark.asyncio
@@ -81,6 +94,8 @@ async def test_writer_maps_external_role_into_observation_event() -> None:
     assert event.data["content"] == 'Caroline said, "I like counseling."'
 
     memory_event = normalize_runtime_event(event)
+    assert memory_event.source == "benchmark.eval_support"
+    assert resolve_extraction_profile(memory_event).profile_id == "source.default"
     classification = classify_event_evidence(memory_event)
     policy = resolve_l2_policy(classification)
 

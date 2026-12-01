@@ -38,7 +38,7 @@ class EvalMemoryWriter:
             type=event_type,
             data=payload,
             timestamp=float(record.timestamp),
-            source="benchmark.eval_support",
+            source="benchmark.eval_support" if author_type == "external" else "chat",
             level=EventLevel.INFO,
             metadata=metadata,
             correlation_id=str(record.turn_id or f"{record.session_id}:{record.timestamp}"),
