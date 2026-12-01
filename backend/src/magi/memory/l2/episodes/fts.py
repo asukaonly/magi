@@ -18,8 +18,8 @@ class L2EpisodeFtsMixin(L2EpisodeStoreBaseMixin):
         self, *, episode_id: str, summary: str, label: str, user_label: str
     ) -> None:
         """Insert or replace FTS content for an episode."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute(
                 "DELETE FROM episodes_fts WHERE episode_id = ?",
                 (episode_id,),
@@ -39,7 +39,7 @@ class L2EpisodeFtsMixin(L2EpisodeStoreBaseMixin):
         would require all terms to appear adjacently, which kills recall
         for multi-term queries (e.g. entity names joined by spaces).
         """
-        await self.initialize()
+        await self._database.initialize()
         terms = [term for term in query.split() if term.strip()]
         if not terms:
             return []
@@ -47,7 +47,7 @@ class L2EpisodeFtsMixin(L2EpisodeStoreBaseMixin):
             '"{}"'.format(term.replace('"', '""')) for term in terms
         )
         status_ph = ", ".join("?" for _ in RETRIEVAL_EXCLUDED_STATUSES)
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""

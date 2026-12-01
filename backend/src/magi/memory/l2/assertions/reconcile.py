@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ..assertion_display import FactCompleteness, decorate_assertion_display, render_assertion_fact
 from ..models import ReconciledTraitOutcome
+from ..retrieval.assertions import AssertionQueries
 from .occurrence_stats import materialized_assertion_stats
-from .reconcile_state import L2ReconcileStateMixin, _MOMENTARY_TRAITS
-from .snapshot_evolution import L2SnapshotEvolutionMixin, _SNAPSHOT_HISTORY_LIMIT
+from .reconcile_state import recommend_snapshot_field
+from .state_machine import derive_validation_state
 from .support import active_assertion_evidence, assertion_evidence_records
 
 logger = get_logger(__name__)
@@ -29,27 +31,19 @@ class _ReconciledAssertionWrite:
     expected: dict[str, Any]
 
 
-class _L2StoreReconcileHostProtocol(Protocol):
-    db_path: str
+class AssertionReconciler:
+    """Recompute assertion state from its independent evidence."""
 
-    async def resolve_independent_evidence_keys(
-        self, event_ids: list[str]
-    ) -> dict[str, str]: ...
-
-    async def list_tom_assertions(
+    def __init__(
         self,
+        db_path: str,
         *,
-        entity_id: str | None = None,
-        entity_type: str | None = None,
-        limit: int = 100,
-    ) -> list[dict[str, Any]]: ...
-
-
-class L2StoreReconcileMixin(
-    L2SnapshotEvolutionMixin,
-    L2ReconcileStateMixin,
-):
-    """Compose L2 snapshot evolution and assertion reconcile helpers."""
+        assertions: AssertionQueries,
+        evidence_keys: Callable[[list[str]], Awaitable[dict[str, str]]],
+    ) -> None:
+        self._db_path = db_path
+        self._assertions = assertions
+        self._evidence_keys = evidence_keys
 
     async def reconcile_entity(
         self,
@@ -65,11 +59,10 @@ class L2StoreReconcileMixin(
         )
         if not assertions:
             return []
-        host = cast(_L2StoreReconcileHostProtocol, self)
-        assertions = await decorate_assertion_display(host.db_path, assertions)
+        assertions = await decorate_assertion_display(self._db_path, assertions)
 
         assertion_ids = [row["assertion_id"] for row in assertions]
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._db_path) as db:
             await db.execute("BEGIN")
             routed = await materialized_assertion_stats(db, assertion_ids)
             direct = await assertion_evidence_records(
@@ -83,7 +76,7 @@ class L2StoreReconcileMixin(
             if row["assertion_id"] not in routed
         }
         source_ids = {event_id for ids in direct_support.values() for event_id in ids}
-        groups = await host.resolve_independent_evidence_keys(sorted(source_ids)) if source_ids else {}
+        groups = await self._evidence_keys(sorted(source_ids)) if source_ids else {}
         normalized_entity_type = entity_type or assertions[0]["entity_type"]
         writes = []
         for assertion in assertions:
@@ -118,8 +111,7 @@ class L2StoreReconcileMixin(
         entity_id: str,
         entity_type: str | None,
     ) -> list[dict[str, Any]]:
-        host = cast(_L2StoreReconcileHostProtocol, self)
-        assertions = await host.list_tom_assertions(
+        assertions = await self._assertions.list_tom_assertions(
             entity_id=entity_id,
             entity_type=entity_type,
             limit=500,
@@ -148,7 +140,7 @@ class L2StoreReconcileMixin(
             evidence_timestamps=evidence_timestamps,
         )
         time_span_hours = max(0.0, (last_seen - first_seen) / 3600.0)
-        status, confidence, stability_kind = self._derive_reconcile_state(
+        status, confidence, stability_kind = derive_validation_state(
             current_state=str(assertion["validation_state"]),
             current_confidence=float(assertion["confidence_score"]),
             evidence_count=evidence_count,
@@ -198,7 +190,7 @@ class L2StoreReconcileMixin(
             evidence_event_ids=evidence_events,
             time_span_hours=round(time_span_hours, 2),
             stability_kind=stability_kind,
-            recommended_snapshot_field=self._recommend_snapshot_field(
+            recommended_snapshot_field=recommend_snapshot_field(
                 trait_name=trait_name,
                 status=status,
             ),
@@ -218,8 +210,7 @@ class L2StoreReconcileMixin(
         """Publish only results whose source snapshot still matches storage."""
         now = time.time()
         committed: list[ReconciledTraitOutcome] = []
-        host = cast(_L2StoreReconcileHostProtocol, self)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._db_path) as db:
             for write in writes:
                 expected = write.expected
                 result = await db.execute(
@@ -288,12 +279,3 @@ def _log_reconcile_outcomes(
         outcome_count=len(outcomes),
         status_counts=status_counts,
     )
-
-
-__all__ = [
-    "L2StoreReconcileMixin",
-    "L2SnapshotEvolutionMixin",
-    "L2ReconcileStateMixin",
-    "_MOMENTARY_TRAITS",
-    "_SNAPSHOT_HISTORY_LIMIT",
-]

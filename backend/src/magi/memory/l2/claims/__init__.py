@@ -1,19 +1,19 @@
 """Grounded Claim persistence and provenance contracts."""
 
 from .models import (
-    ClaimEvidenceInput,
     ClaimEntityRefInput,
+    ClaimEvidenceInput,
     GroundedClaimInput,
     ProjectionOutcomeInput,
 )
 from .outcomes import ClaimTargetOutcomeContext
-from .repository import L2GroundedClaimStoreMixin
+from .repository import GroundedClaimRepository
 
 __all__ = [
     "ClaimEvidenceInput",
     "ClaimEntityRefInput",
     "ClaimTargetOutcomeContext",
     "GroundedClaimInput",
-    "L2GroundedClaimStoreMixin",
+    "GroundedClaimRepository",
     "ProjectionOutcomeInput",
 ]

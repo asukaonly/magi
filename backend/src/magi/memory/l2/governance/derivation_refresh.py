@@ -4,17 +4,29 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import Protocol
 
 import aiosqlite
 
 from ....core.logger import get_logger
+from ...embedding.ports import VectorIndex
 from ..corrections.derivations import CorrectionDerivationRunner
 from ..corrections.forget_governance import ForgottenClaim
 from ..corrections.repository import MemoryCorrectionRepository
+from ..projection.entity_links import EventEntityLinkOutbox
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ForgetProjections:
+    """Projection dependencies shared by source and entity withdrawal."""
+
+    entity_links: EventEntityLinkOutbox
+    edge_vector_index: Callable[[], VectorIndex | None]
+    rebuild_subjects: Callable[[Mapping[str, int]], Awaitable[None]]
 
 
 class ForgetDerivationHost(Protocol):

@@ -10,7 +10,7 @@ from typing import Any, Dict, List
 import aiosqlite
 
 from ..corrections.fingerprints import scope_specificity
-from .common import L2RetrievalQueryHostProtocol
+from ..storage.rows import relation_row_to_dict
 
 
 def _relationship_version_to_dict(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -66,10 +66,9 @@ def _relationship_version_to_dict(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _current_relationship_snapshot(
-    host: L2RetrievalQueryHostProtocol,
     row: aiosqlite.Row,
 ) -> Dict[str, Any]:
-    result = host._relation_row_to_dict(row)
+    result = relation_row_to_dict(row)
     result["_governed_version_id"] = f"current:{result['triple_id']}"
     result["_version_recorded_at"] = float(result.get("updated_at") or time.time())
     return result

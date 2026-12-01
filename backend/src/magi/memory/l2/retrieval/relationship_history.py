@@ -13,8 +13,8 @@ from ....core.sqlite import sqlite_connection_async
 from ..corrections.fingerprints import scope_matches
 from ..corrections.forget_governance import forget_rules_for_claims
 from ..corrections.models import CorrectionTargetKind
+from ..storage.database import CognitionDatabase
 from .common import (
-    L2RetrievalQueryHostProtocol,
     bounded_scoped_candidate_limit,
     matching_scope_keys,
     select_governed_range_rows,
@@ -29,7 +29,7 @@ from .relationship_version_history import (
 
 
 async def _list_governed_relationship_history(
-    host: L2RetrievalQueryHostProtocol,
+    database: CognitionDatabase,
     *,
     subject_id: str | None,
     entity_ids: List[str] | None,
@@ -45,7 +45,7 @@ async def _list_governed_relationship_history(
     limit: int,
 ) -> List[Dict[str, Any]]:
     candidate_triple_ids = await _select_historical_candidate_triple_ids(
-        host,
+        database,
         subject_id=subject_id,
         entity_ids=entity_ids,
         direction=direction,
@@ -76,7 +76,7 @@ async def _list_governed_relationship_history(
     )
     current_args = list(candidate_triple_ids)
 
-    async with sqlite_connection_async(host.db_path) as db:
+    async with sqlite_connection_async(database.db_path) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
             version_sql + " ORDER BY v.triple_id, v.created_at, v.version_id",
@@ -87,9 +87,9 @@ async def _list_governed_relationship_history(
             current_rows = await cursor.fetchall()
 
     snapshots = [_relationship_version_to_dict(dict(row)) for row in version_rows]
-    snapshots.extend(_current_relationship_snapshot(host, row) for row in current_rows)
+    snapshots.extend(_current_relationship_snapshot(row) for row in current_rows)
     relationships = _materialize_relationship_states(snapshots)
-    relationships = await _apply_relationship_forget_rules(host, relationships)
+    relationships = await _apply_relationship_forget_rules(database, relationships)
     relationships = [
         relationship
         for relationship in relationships
@@ -132,7 +132,7 @@ async def _list_governed_relationship_history(
 
 
 async def _batch_list_governed_relationship_history(
-    host: L2RetrievalQueryHostProtocol,
+    database: CognitionDatabase,
     *,
     entity_ids: List[str],
     direction: str,
@@ -161,7 +161,7 @@ async def _batch_list_governed_relationship_history(
         effective_range=effective_range,
         limit_per_entity=limit_per_entity,
     )
-    async with sqlite_connection_async(host.db_path) as db:
+    async with sqlite_connection_async(database.db_path) as db:
         async with db.execute(candidate_sql, tuple(candidate_args)) as cursor:
             candidate_rows = await cursor.fetchall()
     candidates_by_entity: dict[str, set[str]] = {entity_id: set() for entity_id in unique_ids}
@@ -176,7 +176,7 @@ async def _batch_list_governed_relationship_history(
         return {entity_id: [] for entity_id in unique_ids}
 
     candidate_placeholders = ", ".join("?" for _ in candidate_triple_ids)
-    async with sqlite_connection_async(host.db_path) as db:
+    async with sqlite_connection_async(database.db_path) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
             f"""
@@ -197,9 +197,9 @@ async def _batch_list_governed_relationship_history(
             current_rows = await cursor.fetchall()
 
     snapshots = [_relationship_version_to_dict(dict(row)) for row in version_rows]
-    snapshots.extend(_current_relationship_snapshot(host, row) for row in current_rows)
+    snapshots.extend(_current_relationship_snapshot(row) for row in current_rows)
     materialized = _materialize_relationship_states(snapshots)
-    materialized = await _apply_relationship_forget_rules(host, materialized)
+    materialized = await _apply_relationship_forget_rules(database, materialized)
     result: Dict[str, List[Dict[str, Any]]] = {}
     requested_limit = max(1, int(limit_per_entity))
     for entity_id in unique_ids:
@@ -247,12 +247,12 @@ async def _batch_list_governed_relationship_history(
 
 
 async def _apply_relationship_forget_rules(
-    host: L2RetrievalQueryHostProtocol,
+    database: CognitionDatabase,
     relationships: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     if not relationships:
         return relationships
-    async with sqlite_connection_async(host.db_path) as db:
+    async with sqlite_connection_async(database.db_path) as db:
         rules_by_claim = await forget_rules_for_claims(
             db,
             target_kind=CorrectionTargetKind.EDGE,
@@ -644,7 +644,7 @@ def _batch_entity_join_clause(*, alias: str, direction: str) -> str:
 
 
 async def _select_historical_candidate_triple_ids(
-    host: L2RetrievalQueryHostProtocol,
+    database: CognitionDatabase,
     *,
     subject_id: str | None,
     entity_ids: List[str] | None,
@@ -674,7 +674,7 @@ async def _select_historical_candidate_triple_ids(
         effective_range=effective_range,
         limit=limit,
     )
-    async with sqlite_connection_async(host.db_path) as db:
+    async with sqlite_connection_async(database.db_path) as db:
         async with db.execute(candidate_sql, tuple(args)) as cursor:
             rows = await cursor.fetchall()
     return [str(row[0]) for row in rows]

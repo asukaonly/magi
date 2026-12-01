@@ -739,13 +739,17 @@ successful entity-pair writes across all selected siblings, not just the
 number of sibling events. Higher-similarity siblings are considered first;
 entity pairs within a sibling use stable identity order.
 
-Implementation boundary: `L2CognitionStore` remains the public storage facade
-and transaction coordinator in `memory/l2/store.py`, while its mixins are grouped
-by L2 domain rather than by generic helper status: `storage/`, `graph/`,
-`assertions/`, `entities/`, `episodes/`, `projection/`, `extraction/`,
-`retrieval/`, and `governance/`. Entity-domain code lives under
-`memory/l2/entities/`: `catalog/` owns canonical entities and aliases,
-`maintenance/` owns offline cleanup, `models.py` owns entity contracts, and
+The public `L2CognitionStore` composes repositories for claims, entity facets,
+episodes, experiences, assertions, relationships, snapshots, and edge embeddings.
+They share a database path and lazy initialization. Reconciliation, snapshot
+materialization, feedback, and source withdrawal declare their own dependencies.
+The graph conflict repository owns the rule matrix, its lock, and rule updates.
+Projection jobs pass their open transaction to the claim repository to record
+terminal failures and to the entity-link outbox to publish completed links.
+A rollback therefore covers both the queue transition and its dependent writes.
+
+Entity-domain code lives under `memory/l2/entities/`. The catalog owns
+canonical entities and aliases, maintenance handles offline cleanup, and
 `facets.py` owns sidecar entity attributes.
 
 For user-authored chat, durable self-descriptive profile facts such as identity,

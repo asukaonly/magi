@@ -7,7 +7,7 @@ import json
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any, cast
 
 import aiosqlite
 
@@ -23,6 +23,7 @@ from ...entity_link_projection import (
     normalize_desired_entity_links,
 )
 from ..batch_models import L2ProjectionLease, derive_projection_attempt_key
+from ..storage.database import CognitionDatabase
 from .fencing import assert_current_projection_attempt, normalize_projection_leases
 
 
@@ -58,14 +59,11 @@ class _AuthoritativeEntityLinkRevision:
     desired_links: tuple[DesiredEntityLink, ...]
 
 
-class _L2EventEntityLinkOutboxHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
-
-
-class L2EventEntityLinkOutboxMixin:
+class EventEntityLinkOutbox:
     """Stage and reconcile L1 entity links without cross-database TOCTOU."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def stage_event_entity_link_projections(
         self,
@@ -86,11 +84,10 @@ class L2EventEntityLinkOutboxMixin:
             for lease in leases
         }
         batch_key = projection_entity_link_batch_key(leases)
-        host = cast(_L2EventEntityLinkOutboxHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
         staged: list[L2EventEntityLinkOutboxItem] = []
-        async with sqlite_connection_async(host.db_path, profile="hot_write") as db:
+        async with sqlite_connection_async(self._database.db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -165,10 +162,9 @@ class L2EventEntityLinkOutboxMixin:
     ) -> list[L2EventEntityLinkOutboxBatch]:
         """Discard stale pending batches and return completion-published batches."""
 
-        host = cast(_L2EventEntityLinkOutboxHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(host.db_path, profile="hot_write") as db:
+        async with sqlite_connection_async(self._database.db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -241,10 +237,9 @@ class L2EventEntityLinkOutboxMixin:
         expected = {item.event_id: (item.revision, item.clear_generation) for item in batch.items}
         if len(expected) != len(batch.items):
             raise ValueError("entity-link outbox batch must contain unique event IDs")
-        host = cast(_L2EventEntityLinkOutboxHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(host.db_path, profile="hot_write") as db:
+        async with sqlite_connection_async(self._database.db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -287,7 +282,7 @@ class L2EventEntityLinkOutboxMixin:
                 await db.rollback()
                 raise
 
-    async def _finalize_event_entity_link_outbox_on_connection(
+    async def finalize_event_entity_link_outbox_on_connection(
         self,
         db: aiosqlite.Connection,
         *,
@@ -335,7 +330,7 @@ class L2EventEntityLinkOutboxMixin:
             )
         return finalized
 
-    async def _stage_source_event_link_forget_on_connection(
+    async def stage_source_event_link_forget_on_connection(
         self,
         db: aiosqlite.Connection,
         *,
@@ -389,7 +384,7 @@ class L2EventEntityLinkOutboxMixin:
         await _redact_source_event_link_payloads(db, normalized)
         return appended
 
-    async def _stage_entity_link_forget_on_connection(
+    async def stage_entity_link_forget_on_connection(
         self,
         db: aiosqlite.Connection,
         *,
@@ -909,7 +904,7 @@ __all__ = [
     "DesiredEntityLink",
     "L2EventEntityLinkOutboxBatch",
     "L2EventEntityLinkOutboxItem",
-    "L2EventEntityLinkOutboxMixin",
+    "EventEntityLinkOutbox",
     "begin_event_entity_link_projection_clear",
     "clear_event_entity_link_projection_recovery",
     "projection_entity_link_batch_key",

@@ -28,10 +28,10 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
         expected_status: str | None = None,
     ) -> int:
         """Add events when the episode's current status matches."""
-        await self.initialize()
+        await self._database.initialize()
         now = time.time()
         added = 0
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 status_clause = "" if expected_status is None else " AND status = ?"
@@ -114,8 +114,8 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
         re-adding an already-present event (``INSERT OR IGNORE``) never inflates
         the count.
         """
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute(
                 "SELECT COUNT(*) FROM episode_events WHERE episode_id = ?",
                 (episode_id,),
@@ -127,8 +127,8 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
         self, *, episode_id: str, limit: int = 500
     ) -> List[Dict[str, Any]]:
         """List event memberships for an episode."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM episode_events WHERE episode_id = ? ORDER BY added_at ASC LIMIT ?",
@@ -148,8 +148,8 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
 
     async def find_episode_for_event(self, *, event_id: str) -> Optional[Dict[str, Any]]:
         """Find the episode that contains a given event."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
@@ -176,9 +176,9 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
         """Remove events when the episode's current status matches."""
         if not event_ids:
             return 0
-        await self.initialize()
+        await self._database.initialize()
         placeholders = ", ".join("?" for _ in event_ids)
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             status_clause = ""
             args: tuple[Any, ...] = (episode_id, *event_ids)
             if expected_status is not None:

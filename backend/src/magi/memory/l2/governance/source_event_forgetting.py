@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterable, Mapping
-from typing import Any, Protocol, cast
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager
 
 import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
-from ...embedding.ports import VectorIndex
 from ...source_event_governance import (
     normalize_source_event_ids,
     source_event_tombstone_ids,
@@ -37,44 +36,38 @@ from ..experiences.source_event_forgetting import forget_experience_evidence
 from ..graph.edge_vector_cleanup import clean_invalidated_edge_vectors, stage_edge_vector_cleanup
 from ..graph.source_event_claims import relationship_claims_for_events
 from ..graph.source_event_forgetting import remove_relationship_evidence
+from ..storage.database import CognitionDatabase
 from .derivation_refresh import (
+    ForgetProjections,
     invalidate_forgotten_derivations,
-    rebuild_forgotten_subject_views,
 )
 
 logger = get_logger(__name__)
 
 
-class _SourceEventForgettingHostProtocol(Protocol):
-    db_path: str
-    _edge_vector_index: VectorIndex | None
-
-    async def initialize(self) -> None: ...
-
-    async def resolve_independent_evidence_keys(self, event_ids: list[str]) -> dict[str, str]: ...
-
-    def memory_correction_job_guard(self) -> Any: ...
-
-    async def _stage_source_event_link_forget_on_connection(
-        self,
-        db: aiosqlite.Connection,
-        *,
-        event_ids: tuple[str, ...],
-        reason: str,
-    ) -> int: ...
-
-
-class L2StoreSourceEventForgettingMixin:
+class SourceEventForgetting:
     """Remove L2 support from user-deleted source events."""
+
+    def __init__(
+        self,
+        database: CognitionDatabase,
+        *,
+        projections: ForgetProjections,
+        correction_guard: Callable[[], AbstractAsyncContextManager[None]],
+        evidence_keys: Callable[[list[str]], Awaitable[dict[str, str]]],
+    ) -> None:
+        self._database = database
+        self._projections = projections
+        self._correction_guard = correction_guard
+        self._evidence_keys = evidence_keys
 
     async def is_source_event_tombstoned(self, event_id: str) -> bool:
         """Return whether an event has completed durable delete governance."""
-        host = cast(_SourceEventForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         normalized = normalize_source_event_ids([event_id])
         if not normalized:
             return False
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             return bool(await source_event_tombstone_ids(db, normalized))
 
     async def tombstone_source_events(
@@ -84,14 +77,13 @@ class L2StoreSourceEventForgettingMixin:
         reason: str,
     ) -> int:
         """Block source events and reconcile Claim-backed assertions atomically."""
-        host = cast(_SourceEventForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         normalized = normalize_source_event_ids(event_ids)
         if not normalized:
             return 0
         affected_subjects: dict[str, int] = {}
-        async with host.memory_correction_job_guard():
-            async with sqlite_connection_async(host.db_path) as db:
+        async with self._correction_guard():
+            async with sqlite_connection_async(self._database.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 await db.execute("BEGIN IMMEDIATE")
                 try:
@@ -138,7 +130,7 @@ class L2StoreSourceEventForgettingMixin:
                             db,
                             claims=routed,
                             forgotten_by_claim=forgotten_events,
-                            resolve_independent_evidence_keys=host.resolve_independent_evidence_keys,
+                            resolve_independent_evidence_keys=self._evidence_keys,
                             preserve_lifecycle_for=assertion_route_keys.keys(),
                             now=now,
                         )
@@ -163,7 +155,7 @@ class L2StoreSourceEventForgettingMixin:
                         )
                     affected_subjects = await invalidate_forgotten_derivations(
                         db,
-                        repository=MemoryCorrectionRepository(host.db_path),
+                        repository=MemoryCorrectionRepository(self._database.db_path),
                         forgotten_assertions={key: routed[key] for key in changed} | reconciled_assertions,
                         forgotten_edges={},
                         now=now,
@@ -173,8 +165,8 @@ class L2StoreSourceEventForgettingMixin:
                     await db.rollback()
                     raise
         for subject_key in affected_subjects:
-            mark_subject_changed(host.db_path, subject_key)
-        await rebuild_forgotten_subject_views(host=host, revisions=affected_subjects)
+            mark_subject_changed(self._database.db_path, subject_key)
+        await self._projections.rebuild_subjects(affected_subjects)
         return inserted
 
     async def forget_source_events(
@@ -186,16 +178,15 @@ class L2StoreSourceEventForgettingMixin:
         retain_replay_barriers: bool = True,
     ) -> dict[str, int]:
         """Forget source events and govern whether their stable IDs may replay."""
-        host = cast(_SourceEventForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         normalized = normalize_source_event_ids(event_ids)
         if not normalized:
             return _empty_result()
 
         affected_subjects: dict[str, int] = {}
         result = _empty_result()
-        async with host.memory_correction_job_guard():
-            async with sqlite_connection_async(host.db_path) as db:
+        async with self._correction_guard():
+            async with sqlite_connection_async(self._database.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 await db.execute("BEGIN IMMEDIATE")
                 try:
@@ -257,7 +248,7 @@ class L2StoreSourceEventForgettingMixin:
                         db,
                         claims=assertion_claims,
                         forgotten_by_claim=assertion_events,
-                        resolve_independent_evidence_keys=host.resolve_independent_evidence_keys,
+                        resolve_independent_evidence_keys=self._evidence_keys,
                         preserve_lifecycle_for=assertion_route_keys.keys(),
                         now=now,
                     )
@@ -307,14 +298,14 @@ class L2StoreSourceEventForgettingMixin:
                     forgotten_assertions.update(reconciled_assertions)
                     affected_subjects = await invalidate_forgotten_derivations(
                         db,
-                        repository=MemoryCorrectionRepository(host.db_path),
+                        repository=MemoryCorrectionRepository(self._database.db_path),
                         forgotten_assertions=forgotten_assertions,
                         forgotten_edges=_claims_by_record_id(edge_claims),
                         now=now,
                         explicit_subject_keys=correction_subjects,
                     )
                     result["event_entity_links"] = (
-                        await host._stage_source_event_link_forget_on_connection(
+                        await self._projections.entity_links.stage_source_event_link_forget_on_connection(
                             db,
                             event_ids=normalized,
                             reason=reason,
@@ -326,10 +317,10 @@ class L2StoreSourceEventForgettingMixin:
                     await db.rollback()
                     raise
 
-        await clean_invalidated_edge_vectors(host.db_path, host._edge_vector_index, stale_edge_ids)
+        await clean_invalidated_edge_vectors(self._database.db_path, self._projections.edge_vector_index(), stale_edge_ids)
         for subject_key in affected_subjects:
-            mark_subject_changed(host.db_path, subject_key)
-        await rebuild_forgotten_subject_views(host=host, revisions=affected_subjects)
+            mark_subject_changed(self._database.db_path, subject_key)
+        await self._projections.rebuild_subjects(affected_subjects)
         result["affected_subjects"] = len(affected_subjects)
         logger.info(
             "L2 source events forgotten",
@@ -610,4 +601,4 @@ def _event_json(event_ids: tuple[str, ...]) -> str:
     return json.dumps(event_ids, ensure_ascii=False, separators=(",", ":"))
 
 
-__all__ = ["L2StoreSourceEventForgettingMixin"]
+__all__ = ["SourceEventForgetting"]

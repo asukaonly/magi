@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 import time
 import uuid
-from typing import Any
+from typing import Any, Protocol
 
 from ....core.sqlite import sqlite_transaction_async
-from .codec import L2ExperienceStoreBaseMixin
+from .codec import experience_draft_row_to_dict
 from .store import (
     _EXPERIENCE_INSERT_SQL,
     _assert_draft_sources_are_active,
@@ -18,6 +18,12 @@ from .store import (
     _read_experience_counts,
     _write_experience_chapters,
 )
+
+
+class _DraftDatabase(Protocol):
+    db_path: str
+
+    async def initialize(self) -> None: ...
 
 
 def _ordered_unique(values: list[Any]) -> list[str]:
@@ -36,7 +42,7 @@ def _experience_id_for_draft(draft_id: str) -> str:
 
 
 async def create_experience_from_draft(
-    store: L2ExperienceStoreBaseMixin, *, draft_id: str,
+    store: _DraftDatabase, *, draft_id: str,
     expected_updated_at: float | None = None,
 ) -> str:
     """Atomically promote the approved snapshot and retain its retry receipt."""
@@ -46,7 +52,7 @@ async def create_experience_from_draft(
         rows = await db.execute_fetchall("SELECT * FROM experience_drafts WHERE draft_id = ?", (draft_id,))
         if not rows:
             raise ValueError(f"Experience draft not found: {draft_id}")
-        draft = store._experience_draft_row_to_dict(rows[0])
+        draft = experience_draft_row_to_dict(rows[0])
         created_id = str(draft.get("created_experience_id") or "").strip()
         if draft["status"] == "completed" and created_id:
             active_rows = await db.execute_fetchall("SELECT 1 FROM experiences WHERE experience_id = ? AND status = 'active'", (created_id,))

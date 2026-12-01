@@ -23,14 +23,14 @@ async def test_stale_reconcile_is_neither_written_nor_published(l2_store_with_sc
     assertion_id = await store.upsert_assertion_candidate(candidate)
     original = await store.get_tom_assertion(assertion_id=assertion_id)
     read_complete, resume_write = asyncio.Event(), asyncio.Event()
-    original_write = store._write_reconciled_assertions
+    original_write = store.reconciliation._write_reconciled_assertions
 
     async def delayed(writes):
         read_complete.set()
         await resume_write.wait()
         return await original_write(writes)
 
-    monkeypatch.setattr(store, "_write_reconciled_assertions", delayed)
+    monkeypatch.setattr(store.reconciliation, "_write_reconciled_assertions", delayed)
     task = asyncio.create_task(store.reconcile_entity(entity_id="user:local_user"))
     try:
         await asyncio.wait_for(read_complete.wait(), timeout=2)

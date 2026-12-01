@@ -328,7 +328,7 @@ async def test_terminal_callback_failure_rolls_back_outcome_and_job_transition(
             (lease.event_id,),
         )
         await db.commit()
-    original = store._append_terminal_claim_projection_failure_outcomes_on_connection
+    original = store.claims.append_terminal_claim_projection_failure_outcomes_on_connection
 
     async def _insert_then_fail(db, *, context, terminal_leases):  # type: ignore[no-untyped-def]
         await original(
@@ -339,8 +339,8 @@ async def test_terminal_callback_failure_rolls_back_outcome_and_job_transition(
         raise RuntimeError("terminal callback failed")
 
     monkeypatch.setattr(
-        store,
-        "_append_terminal_claim_projection_failure_outcomes_on_connection",
+        store.claims,
+        "append_terminal_claim_projection_failure_outcomes_on_connection",
         _insert_then_fail,
     )
 

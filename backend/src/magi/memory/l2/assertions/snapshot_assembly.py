@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, cast
-
+from typing import Any, Dict, List
 
 from ..assertion_family_policy import get_assertion_family_policy
 from ..storage.utils import MOOD_TRAJECTORY_FAMILIES, mood_trajectory_limit
-from .snapshot_protocols import _SnapshotHostProtocol
+from .reconcile_state import engagement_value, is_assertion_expired
 from .source_tier import source_tier
 
 
@@ -80,7 +79,6 @@ class L2SnapshotAssemblyMixin:
         active_by_trait: dict[str, dict[str, Any]],
         stable_by_trait: dict[str, dict[str, Any]],
     ) -> _SnapshotProfileFields:
-        host = cast(_SnapshotHostProtocol, self)
         profile = _SnapshotProfileFields()
 
         stress_assertion = active_by_trait.get("stress_level") or stable_by_trait.get(
@@ -98,7 +96,7 @@ class L2SnapshotAssemblyMixin:
 
         engagement_assertion = active_by_trait.get("engagement")
         if engagement_assertion:
-            profile.current_engagement = host._engagement_value(
+            profile.current_engagement = engagement_value(
                 str(engagement_assertion["trait_value"])
             )
 
@@ -276,7 +274,6 @@ class L2SnapshotAssemblyMixin:
         assertions: List[Dict[str, Any]],
         all_raw_assertions: List[Dict[str, Any]] | None,
     ) -> list[dict[str, Any]]:
-        host = cast(_SnapshotHostProtocol, self)
         prev_trajectory: list[dict[str, Any]] = (
             list(existing_snapshot.get("mood_trajectory", [])) if existing_snapshot else []
         )
@@ -284,7 +281,7 @@ class L2SnapshotAssemblyMixin:
             family = item.get("trait_family")
             if family not in MOOD_TRAJECTORY_FAMILIES:
                 continue
-            if host._is_assertion_expired(item):
+            if is_assertion_expired(item):
                 continue
             value = str(item["trait_value"])
             same_family = [entry for entry in prev_trajectory if entry.get("family") == family]

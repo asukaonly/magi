@@ -254,7 +254,7 @@ async def test_snapshot_refresh_discards_sources_superseded_during_build(
             await continue_build.wait()
         return assertions
 
-    monkeypatch.setattr(store, "list_current_assertions", paused_list_assertions)
+    monkeypatch.setattr(store.assertions, "list_current_assertions", paused_list_assertions)
     refresh = asyncio.create_task(
         store.refresh_entity_snapshot(entity_id="user:u1", entity_type="user")
     )
@@ -278,7 +278,7 @@ async def test_snapshot_refresh_discards_sources_superseded_during_build(
         async with db.execute("SELECT COUNT(*) FROM tom_snapshots") as cursor:
             assert int((await cursor.fetchone())[0]) == 0
 
-    monkeypatch.setattr(store, "list_current_assertions", original_list_assertions)
+    monkeypatch.setattr(store.assertions, "list_current_assertions", original_list_assertions)
     rebuilt = await store.refresh_entity_snapshot(
         entity_id="user:u1",
         entity_type="user",
@@ -317,7 +317,7 @@ async def test_derivation_runner_marks_mid_build_revision_change_superseded(
             await continue_build.wait()
         return assertions
 
-    monkeypatch.setattr(store, "list_current_assertions", paused_list_assertions)
+    monkeypatch.setattr(store.assertions, "list_current_assertions", paused_list_assertions)
     running = asyncio.create_task(
         CorrectionDerivationRunner(db_path=store.db_path, l2_store=store).run_pending(
             limit=1

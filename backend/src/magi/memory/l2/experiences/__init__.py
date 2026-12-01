@@ -1,5 +1,5 @@
 """L2 experience persistence domain."""
 
-from .store import L2ExperienceStoreMixin
+from .store import ExperienceRepository
 
-__all__ = ["L2ExperienceStoreMixin"]
+__all__ = ["ExperienceRepository"]

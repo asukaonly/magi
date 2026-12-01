@@ -5,18 +5,18 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import AsyncIterator, Mapping
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional
 
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ...sql_search import build_like_search_clause
 from ..assertions.state_machine import RETRIEVAL_EXCLUDED_STATUSES
 from ..corrections.fingerprints import scope_matches, scope_specificity
-from ...sql_search import build_like_search_clause
-from .knowledge_filters import KnowledgeStatusGroup, ASSERTION_STATUS_GROUP_SQL, status_group_clause
+from ..storage.database import CognitionDatabase
+from ..storage.rows import assertion_row_to_dict
 from .assertion_targets import hydrate_assertion_targets
 from .common import (
-    L2RetrievalQueryHostProtocol,
     bounded_committed_candidates_sql,
     bounded_normal_candidates_sql,
     bounded_scoped_candidate_limit,
@@ -26,6 +26,7 @@ from .common import (
     select_bounded_committed_candidates,
     select_governed_range_rows,
 )
+from .knowledge_filters import ASSERTION_STATUS_GROUP_SQL, KnowledgeStatusGroup, status_group_clause
 
 _ASSERTION_SLOT_SQL = (
     "COALESCE(NULLIF(slot_key, ''), entity_type || char(31) || entity_id || char(31) "
@@ -81,8 +82,11 @@ def _assertion_list_search_clause(search_query: str | None) -> tuple[str, list[A
     )
 
 
-class L2StoreAssertionQueryMixin:
+class AssertionQueries:
     """Read and batch-query ToM assertions."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def list_current_assertions(
         self,
@@ -110,8 +114,7 @@ class L2StoreAssertionQueryMixin:
         this keeps future-dated situation changes continuous without reviving
         legacy superseded rows that have no governed validity interval.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         at = float(effective_at if effective_at is not None else time.time())
         read_committed_only = (
             effective_at is None and effective_range is None
@@ -259,7 +262,7 @@ class L2StoreAssertionQueryMixin:
             )
             args.extend((*committed_normal_args, candidate_limit))
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             if committed_current_read:
                 assert normal_query is not None
@@ -279,7 +282,7 @@ class L2StoreAssertionQueryMixin:
                 async with db.execute(query, tuple(args)) as cursor:
                     rows = await cursor.fetchall()
 
-        assertions = [host._assertion_row_to_dict(row) for row in rows]
+        assertions = [assertion_row_to_dict(row) for row in rows]
         assertions = [
             assertion
             for assertion in assertions
@@ -354,8 +357,7 @@ class L2StoreAssertionQueryMixin:
         before a caller can score them. A slot is never split across pages, so a
         losing global/older value cannot win merely by matching the query better.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         page_size = max(1, int(page_size))
         at = float(effective_at if effective_at is not None else time.time())
         scope = dict(context_scope or {})
@@ -388,7 +390,7 @@ class L2StoreAssertionQueryMixin:
                 f"FROM tom_trait_assertions WHERE {' AND '.join(page_where)} "
                 "GROUP BY recall_slot ORDER BY recall_slot LIMIT ?"
             )
-            async with sqlite_connection_async(host.db_path) as db:
+            async with sqlite_connection_async(self._database.db_path) as db:
                 async with db.execute(sql, (*page_args, page_size)) as result:
                     slots = await result.fetchall()
             if not slots:
@@ -407,7 +409,7 @@ class L2StoreAssertionQueryMixin:
             for start in range(0, len(governed), page_size):
                 page = governed[start:start + page_size]
                 await hydrate_assertion_targets(
-                    host.db_path, page, effective_at=at, effective_range=effective_range,
+                    self._database.db_path, page, effective_at=at, effective_range=effective_range,
                 )
                 yield page
 
@@ -427,8 +429,7 @@ class L2StoreAssertionQueryMixin:
         limit_per_entity: int = 100,
     ) -> Dict[str, List[Dict[str, Any]]]:
         """Return governed assertions for many entities using one SQL query."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         unique_ids = list(dict.fromkeys(str(item) for item in entity_ids if item))
         if not unique_ids:
             return {}
@@ -580,7 +581,7 @@ class L2StoreAssertionQueryMixin:
                 ORDER BY entity_id, governed_entity_rank
             """
             args.append(candidate_limit)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             if committed_current_read:
                 assert normal_ranked_query is not None
@@ -602,7 +603,7 @@ class L2StoreAssertionQueryMixin:
 
         candidates: Dict[str, List[Dict[str, Any]]] = {entity_id: [] for entity_id in unique_ids}
         for row in rows:
-            assertion = host._assertion_row_to_dict(row)
+            assertion = assertion_row_to_dict(row)
             candidates[str(assertion["entity_id"])].append(assertion)
 
         result: Dict[str, List[Dict[str, Any]]] = {}
@@ -680,8 +681,7 @@ class L2StoreAssertionQueryMixin:
         assertion_id: str | None = None,
     ) -> int:
         """Count ToM assertions with the same filters as list_tom_assertions."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         search_query = query
         sql = "SELECT COUNT(*) FROM tom_trait_assertions WHERE 1=1"
         sql += _FORGOTTEN_ASSERTION_EXCLUSION_SQL
@@ -725,7 +725,7 @@ class L2StoreAssertionQueryMixin:
         search_sql, search_args = _assertion_list_search_clause(search_query)
         sql += search_sql
         args.extend(search_args)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute(sql, tuple(args)) as cursor:
                 row = await cursor.fetchone()
         return int(row[0]) if row else 0
@@ -753,8 +753,7 @@ class L2StoreAssertionQueryMixin:
         By default non-current rows are excluded; pass ``include_superseded=True``
         for historical reads or ``include_inactive=True`` for admin/debug reads.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         search_query = query
         query = "SELECT * FROM tom_trait_assertions WHERE 1=1"
         query += _FORGOTTEN_ASSERTION_EXCLUSION_SQL
@@ -802,11 +801,11 @@ class L2StoreAssertionQueryMixin:
         args.append(int(limit))
         args.append(int(offset))
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
-        return [host._assertion_row_to_dict(row) for row in rows]
+        return [assertion_row_to_dict(row) for row in rows]
 
     async def list_assertions_for_episode(
         self,
@@ -822,10 +821,9 @@ class L2StoreAssertionQueryMixin:
         rows. Keep the event-id set bounded so this query stays a detail-page
         lookup instead of becoming an unbounded scan.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute(
                 """
                 SELECT event_id
@@ -856,11 +854,11 @@ class L2StoreAssertionQueryMixin:
         """
         args: list[Any] = [*event_ids, *status_args, int(limit)]
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
-        return [host._assertion_row_to_dict(row) for row in rows]
+        return [assertion_row_to_dict(row) for row in rows]
 
     async def expire_session_decay_assertions(
         self,
@@ -870,11 +868,10 @@ class L2StoreAssertionQueryMixin:
         """Mark tentative session-decay assertions as expired for the given entities."""
         if not entity_ids:
             return 0
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
         placeholders = ", ".join("?" for _ in entity_ids)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             cursor = await db.execute(
                 f"""
                 UPDATE tom_trait_assertions
@@ -903,8 +900,7 @@ class L2StoreAssertionQueryMixin:
         ``RETRIEVAL_EXCLUDED_STATUSES`` filter intentionally — for example, to
         fetch ``status='shadow'`` rows that the normal read path hides.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         query = "SELECT * FROM tom_trait_assertions WHERE status = ?"
         args: list[Any] = [status]
         if entity_id:
@@ -912,24 +908,23 @@ class L2StoreAssertionQueryMixin:
             args.append(entity_id)
         query += " ORDER BY updated_at DESC LIMIT ?"
         args.append(int(limit))
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
-        return [host._assertion_row_to_dict(row) for row in rows]
+        return [assertion_row_to_dict(row) for row in rows]
 
     async def get_tom_assertion(self, *, assertion_id: str) -> Optional[Dict[str, Any]]:
         """Fetch one ToM assertion by id."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
-        async with aiosqlite.connect(host.db_path) as db:
+        await self._database.initialize()
+        async with aiosqlite.connect(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM tom_trait_assertions WHERE assertion_id = ?",
                 (assertion_id,),
             ) as cursor:
                 row = await cursor.fetchone()
-        return host._assertion_row_to_dict(row) if row else None
+        return assertion_row_to_dict(row) if row else None
 
     async def batch_list_tom_assertions(
         self,
@@ -950,8 +945,7 @@ class L2StoreAssertionQueryMixin:
         Non-current rows are excluded by default; pass ``include_superseded=True``
         for historical reads or ``include_inactive=True`` for admin/debug reads.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         if not entity_ids:
             return {}
 
@@ -990,14 +984,14 @@ class L2StoreAssertionQueryMixin:
                 args.extend(tc_params)
         query += " ORDER BY updated_at DESC"
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
 
         result: Dict[str, List[Dict[str, Any]]] = {eid: [] for eid in unique_ids}
         for row in rows:
-            assertion = host._assertion_row_to_dict(row)
+            assertion = assertion_row_to_dict(row)
             eid = assertion["entity_id"]
             if eid in result and len(result[eid]) < limit_per_entity:
                 result[eid].append(assertion)

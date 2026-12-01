@@ -7,14 +7,14 @@ from typing import Any, Dict
 
 import aiosqlite
 
+from ..storage.database import CognitionDatabase
+
 
 class L2EpisodeStoreBaseMixin:
     """Shared base for L2 episode persistence mixins."""
 
-    db_path: str
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     def _episode_row_to_dict(self, row: aiosqlite.Row) -> Dict[str, Any]:
         return {

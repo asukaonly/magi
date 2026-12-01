@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional
 
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ...sql_search import build_like_search_clause
-from .common import L2RetrievalQueryHostProtocol
+from ..storage.database import CognitionDatabase
+from ..storage.rows import snapshot_row_to_dict
 
 
-class L2StoreSnapshotQueryMixin:
+class SnapshotQueries:
     """Read and batch-query materialized ToM snapshots."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def get_tom_snapshot(self, *, entity_id: str, entity_type: str) -> Optional[Dict[str, Any]]:
         """Fetch the current stable snapshot for an entity."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
-        async with sqlite_connection_async(host.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
@@ -35,12 +38,11 @@ class L2StoreSnapshotQueryMixin:
                 (entity_id, entity_type),
             ) as cursor:
                 row = await cursor.fetchone()
-        return host._snapshot_row_to_dict(row) if row else None
+        return snapshot_row_to_dict(row) if row else None
 
     async def count_tom_snapshots(self, *, query: str | None = None) -> int:
         """Count all ToM snapshots."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         sql = """
             SELECT COUNT(*)
             FROM tom_snapshots AS snapshot
@@ -77,7 +79,7 @@ class L2StoreSnapshotQueryMixin:
         )
         sql += search_sql
         args.extend(search_args)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute(sql, tuple(args)) as cursor:
                 row = await cursor.fetchone()
         return int(row[0]) if row else 0
@@ -94,8 +96,7 @@ class L2StoreSnapshotQueryMixin:
         end_time: float | None = None,
     ) -> List[Dict[str, Any]]:
         """List materialized ToM snapshots ordered by recency."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         search_query = query
         query = """
             SELECT snapshot.*
@@ -149,11 +150,11 @@ class L2StoreSnapshotQueryMixin:
         args.append(int(limit))
         args.append(int(offset))
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
-        return [host._snapshot_row_to_dict(row) for row in rows]
+        return [snapshot_row_to_dict(row) for row in rows]
 
     async def batch_get_tom_snapshots(
         self,
@@ -161,8 +162,7 @@ class L2StoreSnapshotQueryMixin:
         entities: List[Dict[str, str]],
     ) -> List[Dict[str, Any]]:
         """Batch-fetch snapshots for multiple entity_id+entity_type pairs."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         if not entities:
             return []
 
@@ -184,8 +184,8 @@ class L2StoreSnapshotQueryMixin:
               AND snapshot.source_revision = COALESCE(revision.revision, 0)
               AND snapshot.source_generation = clear_state.generation
         """
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
-        return [host._snapshot_row_to_dict(row) for row in rows]
+        return [snapshot_row_to_dict(row) for row in rows]

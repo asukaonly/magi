@@ -25,6 +25,7 @@ from ..projection.fencing import (
     assert_current_projection_attempt,
     normalize_projection_leases,
 )
+from ..storage.database import CognitionDatabase
 from ..storage.utils import (
     accumulate_confidence,
     max_evidence_event_ids,
@@ -33,13 +34,11 @@ from ..storage.utils import (
 )
 
 
-class L2EntityFacetStoreMixin:
+class EntityFacetRepository:
     """CRUD and filtering helpers for entity sidecar facets."""
 
-    db_path: str
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def upsert_entity_facet(
         self,
@@ -56,7 +55,7 @@ class L2EntityFacetStoreMixin:
         projection_leases: Iterable[L2ProjectionLease] = (),
     ) -> str:
         """Insert or refresh a sidecar facet for one entity."""
-        await self.initialize()
+        await self._database.initialize()
         (
             facet_id,
             normalized_entity_id,
@@ -72,7 +71,7 @@ class L2EntityFacetStoreMixin:
         now = time.time()
         lease_items = normalize_projection_leases(projection_leases, required=False)
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -264,7 +263,7 @@ class L2EntityFacetStoreMixin:
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
         """List persisted entity facets."""
-        await self.initialize()
+        await self._database.initialize()
         sql = f"""
             SELECT * FROM entity_facets AS facets
             WHERE facets.status = 'active'
@@ -287,7 +286,7 @@ class L2EntityFacetStoreMixin:
         sql += " ORDER BY updated_at DESC LIMIT ?"
         args.append(max(1, int(limit)))
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(sql, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
@@ -301,7 +300,7 @@ class L2EntityFacetStoreMixin:
         facet_values: List[str],
     ) -> List[str]:
         """Filter candidate entity IDs by matching sidecar facets."""
-        await self.initialize()
+        await self._database.initialize()
         normalized_entity_ids = [str(item).strip() for item in entity_ids if str(item).strip()]
         normalized_values = [
             str(item).strip().casefold() for item in facet_values if str(item).strip()
@@ -323,7 +322,7 @@ class L2EntityFacetStoreMixin:
             GROUP BY entity_id
         """
         args: list[Any] = [*normalized_entity_ids, normalized_facet_name, *normalized_values]
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(sql, tuple(args)) as cursor:
                 rows = await cursor.fetchall()

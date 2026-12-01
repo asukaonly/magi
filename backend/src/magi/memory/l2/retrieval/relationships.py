@@ -10,10 +10,11 @@ from typing import Any, Dict, List, Optional, cast
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
-from ..corrections.fingerprints import scope_matches, scope_specificity
 from ...sql_search import build_like_search_clause
+from ..corrections.fingerprints import scope_matches, scope_specificity
+from ..storage.database import CognitionDatabase
+from ..storage.rows import relation_row_to_dict
 from .common import (
-    L2RetrievalQueryHostProtocol,
     bounded_committed_candidates_sql,
     bounded_normal_candidates_sql,
     bounded_scoped_candidate_limit,
@@ -23,9 +24,11 @@ from .common import (
     select_bounded_committed_candidates,
     select_governed_range_rows,
 )
-from .knowledge_filters import KnowledgeStatusGroup, RELATION_STATUS_GROUP_SQL, status_group_clause
-from .relationship_history import _list_governed_relationship_history
-from .relationship_history import _batch_list_governed_relationship_history
+from .knowledge_filters import RELATION_STATUS_GROUP_SQL, KnowledgeStatusGroup, status_group_clause
+from .relationship_history import (
+    _batch_list_governed_relationship_history,
+    _list_governed_relationship_history,
+)
 
 _FORGOTTEN_RELATIONSHIP_EXCLUSION_SQL = (
     " AND COALESCE(authority_ref, '') NOT LIKE 'forget:%'"
@@ -33,8 +36,11 @@ _FORGOTTEN_RELATIONSHIP_EXCLUSION_SQL = (
 )
 
 
-class L2StoreRelationshipQueryMixin:
+class RelationshipQueries:
     """Read and batch-query L2 knowledge-graph relationships."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def list_current_relationships(
         self,
@@ -61,8 +67,7 @@ class L2StoreRelationshipQueryMixin:
         ``valid_to`` so a scheduled situation change does not create a gap.
         Rejected, conflicted, archived, and legacy deprecated rows never pass.
         """
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         requested_scope = dict(context_scope or {})
         history_requested = (
             effective_at is not None or effective_range is not None
@@ -78,7 +83,7 @@ class L2StoreRelationshipQueryMixin:
         committed_current_read = read_committed_only and effective_range is None
         if history_requested:
             return await _list_governed_relationship_history(
-                host,
+                self._database,
                 subject_id=subject_id,
                 entity_ids=entity_ids,
                 direction=direction,
@@ -227,7 +232,7 @@ class L2StoreRelationshipQueryMixin:
                 ordering_sql=committed_ordering,
             )
             args.extend((*committed_normal_args, candidate_limit))
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             if committed_current_read:
                 assert normal_sql is not None
@@ -246,7 +251,7 @@ class L2StoreRelationshipQueryMixin:
             else:
                 async with db.execute(sql, tuple(args)) as cursor:
                     rows = await cursor.fetchall()
-        relationships = [host._relation_row_to_dict(row) for row in rows]
+        relationships = [relation_row_to_dict(row) for row in rows]
         relationships = [
             relationship
             for relationship in relationships
@@ -313,8 +318,7 @@ class L2StoreRelationshipQueryMixin:
         limit_per_entity: int = 100,
     ) -> Dict[str, List[Dict[str, Any]]]:
         """Return governed relationships for many entities with fixed query count."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         unique_ids = list(dict.fromkeys(str(item) for item in entity_ids if item))
         if not unique_ids:
             return {}
@@ -333,7 +337,7 @@ class L2StoreRelationshipQueryMixin:
         committed_current_read = read_committed_only and effective_range is None
         if history_requested:
             return await _batch_list_governed_relationship_history(
-                host,
+                self._database,
                 entity_ids=unique_ids,
                 direction=direction,
                 object_id=object_id,
@@ -502,7 +506,7 @@ class L2StoreRelationshipQueryMixin:
                 ORDER BY governed_bucket_entity_id, governed_entity_rank
             """
             query_args = [requested_json, *args, candidate_limit]
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             if committed_current_read:
                 assert normal_ranked_query is not None
@@ -527,7 +531,7 @@ class L2StoreRelationshipQueryMixin:
         }
         for row in rows:
             candidates_by_entity[str(row["governed_bucket_entity_id"])].append(
-                host._relation_row_to_dict(row)
+                relation_row_to_dict(row)
             )
         result: Dict[str, List[Dict[str, Any]]] = {}
         for entity_id, relationships in candidates_by_entity.items():
@@ -601,8 +605,7 @@ class L2StoreRelationshipQueryMixin:
         triple_id: str | None = None,
     ) -> int:
         """Count relationships, optionally including governed historical rows."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         sql = "SELECT COUNT(*) FROM knowledge_graph WHERE 1=1"
         sql += _FORGOTTEN_RELATIONSHIP_EXCLUSION_SQL
         args: list[Any] = []
@@ -640,7 +643,7 @@ class L2StoreRelationshipQueryMixin:
         )
         sql += search_sql
         args.extend(search_args)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute(sql, tuple(args)) as cursor:
                 row = await cursor.fetchone()
         return int(row[0]) if row else 0
@@ -665,8 +668,7 @@ class L2StoreRelationshipQueryMixin:
         triple_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """Query the knowledge graph."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         search_query = query
         if include_inactive:
             sql = "SELECT * FROM knowledge_graph WHERE 1=1"
@@ -739,29 +741,27 @@ class L2StoreRelationshipQueryMixin:
         sql += " ORDER BY updated_at DESC, triple_id ASC LIMIT ? OFFSET ?"
         args.append(int(limit))
         args.append(int(offset))
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(sql, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
-        return [host._relation_row_to_dict(row) for row in rows]
+        return [relation_row_to_dict(row) for row in rows]
 
     async def get_relationship(self, *, triple_id: str) -> Optional[Dict[str, Any]]:
         """Fetch one graph edge by id."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
-        async with aiosqlite.connect(host.db_path) as db:
+        await self._database.initialize()
+        async with aiosqlite.connect(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM knowledge_graph WHERE triple_id = ?",
                 (triple_id,),
             ) as cursor:
                 row = await cursor.fetchone()
-        return host._relation_row_to_dict(row) if row else None
+        return relation_row_to_dict(row) if row else None
 
     async def find_edges_by_event_ids(self, event_ids: List[str]) -> List[Dict[str, Any]]:
         """Return deduplicated active graph edges citing any of ``event_ids`` in one query."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         unique_ids = [str(eid) for eid in dict.fromkeys(event_ids) if str(eid)]
         if not unique_ids:
             return []
@@ -772,7 +772,7 @@ class L2StoreRelationshipQueryMixin:
             clauses.append("evidence_event_ids LIKE ?")
             params.append(f'%"{escaped}"%')
         where_or = " OR ".join(clauses)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"SELECT * FROM knowledge_graph WHERE status = 'active' AND ({where_or}) "
@@ -790,16 +790,15 @@ class L2StoreRelationshipQueryMixin:
             evidence = set(json.loads(row["evidence_event_ids"] or "[]"))
             if evidence & wanted:
                 seen_triples.add(triple_id)
-                results.append(host._relation_row_to_dict(row))
+                results.append(relation_row_to_dict(row))
         return results
 
     async def find_edges_by_event_id(self, event_id: str) -> List[Dict[str, Any]]:
         """Return graph edges that cite a specific event as evidence."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         escaped = str(event_id).replace('"', '""')
         pattern = f'%"{escaped}"%'
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM knowledge_graph WHERE evidence_event_ids LIKE ? AND status = 'active' ORDER BY updated_at DESC LIMIT 500",
@@ -807,7 +806,7 @@ class L2StoreRelationshipQueryMixin:
             ) as cursor:
                 rows = await cursor.fetchall()
         return [
-            host._relation_row_to_dict(row)
+            relation_row_to_dict(row)
             for row in rows
             if event_id in json.loads(row["evidence_event_ids"] or "[]")
         ]
@@ -827,8 +826,7 @@ class L2StoreRelationshipQueryMixin:
         evidence_classes: Optional[List[str]] = None,
     ) -> Dict[str, List[Dict[str, Any]]]:
         """Batch-fetch relationships for multiple entities in one query."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         if not entity_ids:
             return {}
 
@@ -844,9 +842,8 @@ class L2StoreRelationshipQueryMixin:
             temporal_clause=temporal_clause,
             evidence_classes=evidence_classes,
         )
-        rows = await self._fetch_relationship_rows(host, query, args)
+        rows = await self._fetch_relationship_rows(query, args)
         return self._bucket_relationship_rows(
-            host=host,
             rows=rows,
             entity_ids=entity_ids,
             direction=direction,
@@ -952,11 +949,10 @@ class L2StoreRelationshipQueryMixin:
 
     async def _fetch_relationship_rows(
         self,
-        host: L2RetrievalQueryHostProtocol,
         query: str,
         args: list[Any],
     ) -> list[aiosqlite.Row]:
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 return cast(list[aiosqlite.Row], await cursor.fetchall())
@@ -964,7 +960,6 @@ class L2StoreRelationshipQueryMixin:
     def _bucket_relationship_rows(
         self,
         *,
-        host: L2RetrievalQueryHostProtocol,
         rows: list[aiosqlite.Row],
         entity_ids: List[str],
         direction: str,
@@ -972,7 +967,7 @@ class L2StoreRelationshipQueryMixin:
     ) -> Dict[str, List[Dict[str, Any]]]:
         result: Dict[str, List[Dict[str, Any]]] = {eid: [] for eid in dict.fromkeys(entity_ids)}
         for row in rows:
-            edge = host._relation_row_to_dict(row)
+            edge = relation_row_to_dict(row)
             self._append_edge_to_relationship_bucket(
                 result=result,
                 edge=edge,

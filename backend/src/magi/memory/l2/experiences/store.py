@@ -16,7 +16,15 @@ from ...source_event_governance import (
     source_event_time_range_block_predicate,
     source_event_tombstone_ids,
 )
-from .codec import L2ExperienceStoreBaseMixin
+from ..storage.database import CognitionDatabase
+from .codec import (
+    experience_chapter_row_to_dict,
+    experience_draft_row_to_dict,
+    experience_member_row_to_dict,
+    experience_row_to_dict,
+    experience_seed_evidence_row_to_dict,
+    experience_seed_row_to_dict,
+)
 from .models import ExperienceMemberWrite, ExperienceSeedEvidenceWrite
 from .source_event_forgetting import (
     collect_experience_draft_source_references,
@@ -681,8 +689,11 @@ def _seed_evidence_value(
     return evidence.get(key, default)
 
 
-class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
+class ExperienceRepository:
     """Create, update, list, and curate L2 experiences."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def summary_sources_are_active(
         self,
@@ -756,8 +767,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         event_ids: Iterable[str] = (),
     ) -> None:
         """Fail when selected evidence is terminal or globally forgotten."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 for episode_id in dict.fromkeys(str(item).strip() for item in episode_ids):
@@ -787,8 +798,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         normalized = normalize_source_event_ids(event_ids)
         if not normalized:
             return 0
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 deleted = await delete_experience_drafts_for_source_events(
@@ -821,8 +832,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         if not draft_id.strip() or not query_text.strip() or not title.strip():
             raise ValueError("Experience draft id, query, and title are required")
         now = time.time()
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 await _assert_draft_sources_are_active(
@@ -862,8 +873,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
 
     async def get_experience_draft(self, *, draft_id: str) -> dict[str, Any] | None:
         """Return one experience draft."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM experience_drafts WHERE draft_id = ?",
@@ -872,7 +883,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 row = await cursor.fetchone()
             if row is not None and not await _draft_row_is_active(db, row):
                 row = None
-        return self._experience_draft_row_to_dict(row) if row else None
+        return experience_draft_row_to_dict(row) if row else None
 
     async def list_experience_drafts(
         self,
@@ -882,7 +893,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List experience drafts ordered by latest edit."""
-        await self.initialize()
+        await self._database.initialize()
         query = "SELECT * FROM experience_drafts WHERE 1=1"
         args: list[Any] = []
         if status:
@@ -891,13 +902,13 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
             query += " AND status = ?"
             args.append(status)
         query += " ORDER BY updated_at DESC"
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
             active_rows = [row for row in rows if await _draft_row_is_active(db, row)]
         page = active_rows[max(0, int(offset)) : max(0, int(offset)) + max(1, int(limit))]
-        return [self._experience_draft_row_to_dict(row) for row in page]
+        return [experience_draft_row_to_dict(row) for row in page]
 
     async def update_experience_draft(
         self,
@@ -954,8 +965,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
             values.append(
                 json.dumps(value, ensure_ascii=False) if key in _DRAFT_JSON_FIELDS else value
             )
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 async with db.execute(
@@ -991,7 +1002,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                         tuple(values),
                     )
                 async with db.execute("SELECT * FROM experience_drafts WHERE draft_id = ?", (draft_id,)) as cursor:
-                    snapshot = self._experience_draft_row_to_dict(await cursor.fetchone())
+                    snapshot = experience_draft_row_to_dict(await cursor.fetchone())
                 await db.commit()
             except BaseException:
                 await db.rollback()
@@ -1007,8 +1018,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
     ) -> bool:
         """Replace the user-facing chapter structure for an experience."""
         now = time.time()
-        await self.initialize()
-        async with sqlite_transaction_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_transaction_async(self._database.db_path) as db:
             if expected_status is not None:
                 async with db.execute(
                     """
@@ -1036,8 +1047,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
 
     async def list_experience_chapters(self, *, experience_id: str) -> list[dict[str, Any]]:
         """List the durable chapter structure for an experience."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             if not await _experience_row_is_active(db, experience_id=experience_id):
                 return []
@@ -1050,7 +1061,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 (experience_id,),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [self._experience_chapter_row_to_dict(row) for row in rows]
+        return [experience_chapter_row_to_dict(row) for row in rows]
 
     async def create_experience_seed(
         self,
@@ -1078,8 +1089,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         if not seed_id.strip():
             raise ValueError("Experience seed_id is required")
         now = time.time()
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 normalized_source_type = str(source_ref_type or "").strip()
@@ -1138,8 +1149,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
 
     async def get_experience_seed(self, *, seed_id: str) -> dict[str, Any] | None:
         """Return one experience seed by ID."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM experience_seeds WHERE seed_id = ?",
@@ -1152,7 +1163,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 and not await _seed_row_is_active(db, row)
             ):
                 row = None
-        return self._experience_seed_row_to_dict(row) if row else None
+        return experience_seed_row_to_dict(row) if row else None
 
     async def list_experience_seeds(
         self,
@@ -1164,7 +1175,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List experience seeds with optional filters."""
-        await self.initialize()
+        await self._database.initialize()
         query = "SELECT * FROM experience_seeds WHERE 1=1"
         args: list[Any] = []
         if status:
@@ -1179,7 +1190,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
             args.append(seed_type)
         query += " ORDER BY created_at DESC, updated_at DESC"
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
@@ -1190,7 +1201,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 or await _seed_row_is_active(db, row)
             ]
         page = active_rows[max(0, int(offset)) : None if limit is None else max(0, int(offset)) + max(1, int(limit))]
-        return [self._experience_seed_row_to_dict(row) for row in page]
+        return [experience_seed_row_to_dict(row) for row in page]
 
     async def update_experience_seed(
         self,
@@ -1227,8 +1238,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
             where_clause += f" AND status IN ({placeholders})"
             values.extend(normalized_expected)
 
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -1277,10 +1288,10 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         evidence: Iterable[ExperienceSeedEvidenceWrite | dict[str, Any]],
     ) -> int:
         """Add evidence references for a seed. Returns newly inserted count."""
-        await self.initialize()
+        await self._database.initialize()
         now = time.time()
         added = 0
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -1337,8 +1348,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         limit: int = 500,
     ) -> list[dict[str, Any]]:
         """List evidence references for a seed."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM experience_seeds WHERE seed_id = ?",
@@ -1373,7 +1384,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 (seed_id, limit),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [self._experience_seed_evidence_row_to_dict(row) for row in rows]
+        return [experience_seed_evidence_row_to_dict(row) for row in rows]
 
     async def create_experience(
         self,
@@ -1403,7 +1414,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         validate_source_seed: bool = False,
     ) -> str:
         """Create a new experience row."""
-        await self.initialize()
+        await self._database.initialize()
         now = time.time()
         row = dict(
             experience_id=experience_id,
@@ -1444,7 +1455,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         *,
         validate_source_seed: bool,
     ) -> None:
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 source_seed_id = str(row.get("source_seed_id") or "").strip()
@@ -1461,8 +1472,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
 
     async def get_experience(self, *, experience_id: str) -> dict[str, Any] | None:
         """Return one experience by ID."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""
@@ -1481,7 +1492,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 row = None
         if row is None:
             return None
-        experience = self._experience_row_to_dict(row)
+        experience = experience_row_to_dict(row)
         experience["chapters"] = await self.list_experience_chapters(experience_id=experience_id)
         return experience
 
@@ -1496,7 +1507,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List experiences with optional status and time-window filters."""
-        await self.initialize()
+        await self._database.initialize()
         query = f"""
             SELECT * FROM experiences AS experience
             WHERE {_active_experience_predicate("experience")}
@@ -1517,7 +1528,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
             args.append(time_end)
         query += " ORDER BY time_start DESC, time_end DESC"
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
@@ -1528,7 +1539,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 or await _experience_source_seed_is_active(db, row)
             ]
         page = active_rows[max(0, int(offset)) : max(0, int(offset)) + max(1, int(limit))]
-        return [self._experience_row_to_dict(row) for row in page]
+        return [experience_row_to_dict(row) for row in page]
 
     async def annotate_experience(
         self, *, experience_id: str, expected_revision: str, **fields: Any,
@@ -1540,8 +1551,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         updates = dict(fields)
         if "user_pinned" in updates:
             updates["user_pinned"] = int(bool(updates["user_pinned"]))
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -1550,7 +1561,7 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                     return None
                 async with db.execute("SELECT * FROM experiences WHERE experience_id = ?", (experience_id,)) as cursor:
                     row = await cursor.fetchone()
-                current = self._experience_row_to_dict(row)
+                current = experience_row_to_dict(row)
                 if current["annotation_revision"] != expected_revision:
                     await db.rollback()
                     return None
@@ -1558,9 +1569,9 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 assignments = ", ".join(f"{key} = ?" for key in updates)
                 await db.execute(f"UPDATE experiences SET {assignments} WHERE experience_id = ?", (*updates.values(), experience_id))
                 async with db.execute("SELECT * FROM experiences WHERE experience_id = ?", (experience_id,)) as cursor:
-                    saved = self._experience_row_to_dict(await cursor.fetchone())
+                    saved = experience_row_to_dict(await cursor.fetchone())
                 async with db.execute("SELECT * FROM experience_chapters WHERE experience_id = ? ORDER BY position ASC", (experience_id,)) as cursor:
-                    saved["chapters"] = [self._experience_chapter_row_to_dict(row) for row in await cursor.fetchall()]
+                    saved["chapters"] = [experience_chapter_row_to_dict(row) for row in await cursor.fetchall()]
                 await db.commit()
                 return saved
             except BaseException:
@@ -1591,8 +1602,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
             where_clause += " AND status = ?"
             values.append(str(expected_status))
 
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 if "source_seed_id" in updates:
@@ -1617,11 +1628,11 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         expected_status: str | None = None,
     ) -> int:
         """Add source episode/event memberships. Returns newly inserted count."""
-        await self.initialize()
+        await self._database.initialize()
         normalized_members = list(members)
         now = time.time()
         added = 0
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 if expected_status is not None:
@@ -1680,13 +1691,13 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         expected_status: str | None = None,
     ) -> int:
         """Replace all source memberships in one transaction."""
-        await self.initialize()
+        await self._database.initialize()
         values = _experience_member_insert_values(
             members,
             experience_id=experience_id,
             added_at=time.time(),
         )
-        async with sqlite_transaction_async(self.db_path) as db:
+        async with sqlite_transaction_async(self._database.db_path) as db:
             if expected_status is not None:
                 async with db.execute(
                     "SELECT 1 FROM experiences WHERE experience_id = ? AND status = ?",
@@ -1728,8 +1739,8 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         self, *, experience_id: str, limit: int = 500
     ) -> list[dict[str, Any]]:
         """List source memberships for an experience."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             if not await _experience_row_is_active(db, experience_id=experience_id):
                 return []
@@ -1744,12 +1755,12 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
                 (experience_id, limit),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [self._experience_member_row_to_dict(row) for row in rows]
+        return [experience_member_row_to_dict(row) for row in rows]
 
     async def count_experience_members(self, *, experience_id: str) -> int:
         """Count non-excluded source memberships for an experience."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             if not await _experience_row_is_active(db, experience_id=experience_id):
                 return 0
             async with db.execute(
@@ -1765,9 +1776,9 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
 
     async def recompute_experience_counts(self, *, experience_id: str) -> dict[str, int]:
         """Recompute source episode and distinct source event counts."""
-        await self.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 if not await _experience_row_is_active(
@@ -1799,4 +1810,4 @@ class L2ExperienceStoreMixin(L2ExperienceStoreBaseMixin):
         }
 
 
-__all__ = ["L2ExperienceStoreMixin"]
+__all__ = ["ExperienceRepository"]

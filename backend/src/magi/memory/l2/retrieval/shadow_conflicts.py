@@ -5,13 +5,14 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol
 
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ..assertions.state_machine import RETRIEVAL_EXCLUDED_STATUSES
-from .common import L2RetrievalQueryHostProtocol
+from ..storage.database import CognitionDatabase
+from ..storage.rows import assertion_row_to_dict
 
 _AUTHORITATIVE_EXCLUDED = (
     *RETRIEVAL_EXCLUDED_STATUSES,
@@ -93,7 +94,6 @@ def _pair(shadow: _Assertion | None, authoritative: _Assertion | None) -> Shadow
 
 
 async def _read_live_sides(
-    host: L2RetrievalQueryHostProtocol,
     db: aiosqlite.Connection,
     *,
     role: _ConflictRole,
@@ -111,13 +111,12 @@ async def _read_live_sides(
             [*batch, *live_args],
         ) as cursor:
             for row in await cursor.fetchall():
-                assertion = host._assertion_row_to_dict(row)
+                assertion = assertion_row_to_dict(row)
                 rows[assertion["assertion_id"]] = assertion
     return rows
 
 
 async def _read_slot_authorities(
-    host: L2RetrievalQueryHostProtocol,
     db: aiosqlite.Connection,
     *,
     shadows: Sequence[_Assertion],
@@ -136,13 +135,16 @@ async def _read_slot_authorities(
             [*(value for slot in batch for value in slot), *live_args],
         ) as cursor:
             for row in await cursor.fetchall():
-                assertion = host._assertion_row_to_dict(row)
+                assertion = assertion_row_to_dict(row)
                 authorities.setdefault(_slot(assertion), assertion)
     return authorities
 
 
-class L2StoreShadowConflictQueryMixin:
+class ConflictQueries:
     """Keep conflict visibility and pairing in the L2 query boundary."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def get_shadow_conflict_pairs(
         self, *, references: Sequence[ShadowConflictRef]
@@ -150,21 +152,18 @@ class L2StoreShadowConflictQueryMixin:
         """Resolve exact stored references without replacing a missing conflict side."""
         if not references:
             return []
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN")
             shadows = await _read_live_sides(
-                host,
                 db,
                 role="shadow",
                 now=now,
                 assertion_ids=[ref.shadow_id for ref in references if ref.shadow_id],
             )
             authorities = await _read_live_sides(
-                host,
                 db,
                 role="authoritative",
                 now=now,
@@ -179,10 +178,9 @@ class L2StoreShadowConflictQueryMixin:
         self, *, entity_id: str, entity_type: str, limit: int = 500
     ) -> ShadowConflictScan:
         """Select the latest visible authority for each live shadow's existing slot."""
-        host = cast(L2RetrievalQueryHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN")
             # This count preserves the maintenance scan metric before visibility filtering.
@@ -194,10 +192,10 @@ class L2StoreShadowConflictQueryMixin:
             ) as cursor:
                 shadow_ids = [str(row["assertion_id"]) for row in await cursor.fetchall()]
             shadows = await _read_live_sides(
-                host, db, role="shadow", assertion_ids=shadow_ids, now=now
+                db, role="shadow", assertion_ids=shadow_ids, now=now
             )
             authorities = await _read_slot_authorities(
-                host, db, shadows=list(shadows.values()), now=now
+                db, shadows=list(shadows.values()), now=now
             )
         pairs = [
             _pair(shadows[identity], authorities.get(_slot(shadows[identity])))

@@ -2,33 +2,29 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Protocol, cast
+from typing import Any, Dict, List, Optional, cast
 
 import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
+from ..storage.database import CognitionDatabase
+from ..storage.rows import relation_row_to_dict
 
 logger = get_logger(__name__)
 _MAX_SQL_IN_PARAMS = 900
 
 
-class _EdgeEmbeddingHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
-
-    def _relation_row_to_dict(self, row: aiosqlite.Row) -> Dict[str, Any]: ...
-
-
-class L2StoreEdgeEmbeddingMixin:
+class EdgeEmbeddingRepository:
     """Manage edge embedding readiness and vector-backed edge lookups."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def get_pending_edge_embeddings(self, *, limit: int = 200) -> List[Dict[str, Any]]:
         """Return active edges whose embedding_status is 'pending'."""
-        host = cast(_EdgeEmbeddingHostProtocol, self)
-        await host.initialize()
-        async with sqlite_connection_async(host.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM knowledge_graph WHERE embedding_status = 'pending' AND status = 'active' "
@@ -36,7 +32,7 @@ class L2StoreEdgeEmbeddingMixin:
                 (limit,),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [host._relation_row_to_dict(row) for row in rows]
+        return [relation_row_to_dict(row) for row in rows]
 
     async def update_edge_embedding_status(
         self,
@@ -47,10 +43,9 @@ class L2StoreEdgeEmbeddingMixin:
         """Mark edges as embedded or failed."""
         if not triple_ids:
             return 0
-        host = cast(_EdgeEmbeddingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         placeholders = ", ".join("?" for _ in triple_ids)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             cursor = await db.execute(
                 f"UPDATE knowledge_graph SET embedding_status = ? WHERE triple_id IN ({placeholders})",
                 (status, *triple_ids),
@@ -70,8 +65,7 @@ class L2StoreEdgeEmbeddingMixin:
         """Find graph edges similar to *embedding* via the edge vector index."""
         if vector_index is None or embedding is None:
             return []
-        host = cast(_EdgeEmbeddingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         try:
             hits = await self._search_edge_vectors(vector_index, embedding, limit)
         except Exception as exc:
@@ -91,8 +85,8 @@ class L2StoreEdgeEmbeddingMixin:
             status_filters=status_filters,
             predicates=predicates,
         )
-        rows = await self._fetch_edge_search_rows(host, query, args)
-        return self._rank_edge_search_rows(host, rows, distance_by_id, limit)
+        rows = await self._fetch_edge_search_rows(query, args)
+        return self._rank_edge_search_rows(rows, distance_by_id, limit)
 
     async def _search_edge_vectors(
         self, vector_index: Any, embedding: Any, limit: int
@@ -161,23 +155,21 @@ class L2StoreEdgeEmbeddingMixin:
 
     async def _fetch_edge_search_rows(
         self,
-        host: _EdgeEmbeddingHostProtocol,
         query: str,
         args: list[Any],
     ) -> list[aiosqlite.Row]:
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 return cast(list[aiosqlite.Row], await cursor.fetchall())
 
     def _rank_edge_search_rows(
         self,
-        host: _EdgeEmbeddingHostProtocol,
         rows: list[aiosqlite.Row],
         distance_by_id: dict[str, Any],
         limit: int,
     ) -> List[Dict[str, Any]]:
-        edges = [host._relation_row_to_dict(row) for row in rows]
+        edges = [relation_row_to_dict(row) for row in rows]
         for edge in edges:
             edge["vector_distance"] = distance_by_id.get(edge["triple_id"])
         edges.sort(

@@ -6,8 +6,9 @@ import json
 import math
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from typing import Any, Dict, Mapping, Optional, Protocol, cast
+from typing import Any, Dict, Mapping, Optional
 
 import aiosqlite
 
@@ -39,12 +40,15 @@ from ..experiences.episode_forgetting import (
     invalidate_episode_dependencies,
     invalidate_episode_dependencies_many,
 )
+from ..graph.conflicts import GraphConflictRepository
 from ..graph.edge_vector_cleanup import clean_invalidated_edge_vectors, stage_edge_vector_cleanup
-from ..graph_conflicts import GraphConflictRule
+from ..retrieval.relationships import RelationshipQueries
+from ..storage.database import CognitionDatabase
+from ..storage.rows import relation_row_to_dict
 from ..storage.utils import confidence_after_evidence_removal, max_evidence_event_ids
 from .derivation_refresh import (
+    ForgetProjections,
     invalidate_forgotten_derivations,
-    rebuild_forgotten_subject_views,
 )
 
 logger = get_logger(__name__)
@@ -53,35 +57,25 @@ _FORGET_AUTHORITY_PREFIX = "forget:"
 _EVIDENCE_TIMESTAMP_REFRESH_BATCH_SIZE = 500
 
 
-class _ForgettingHostProtocol(Protocol):
-    db_path: str
-    _graph_conflict_rules: Mapping[str, GraphConflictRule]
-    _edge_vector_index: Any | None
-
-    async def initialize(self) -> None: ...
-
-    async def get_relationship(self, *, triple_id: str) -> Optional[Dict[str, Any]]: ...
-
-    def _relation_row_to_dict(self, row: Any) -> Dict[str, Any]: ...
-
-    async def wake_memory_correction_jobs(self) -> bool: ...
-
-    async def resolve_evidence_timestamps(
-        self,
-        event_ids: list[str],
-    ) -> Dict[str, float]: ...
-
-    async def _stage_entity_link_forget_on_connection(
-        self,
-        db: aiosqlite.Connection,
-        *,
-        entity_id: str,
-        operation_key: str,
-    ) -> int: ...
-
-
-class L2StoreForgettingMixin:
+class CognitionForgetting:
     """Apply user rejection and forgetting actions to L2 records."""
+
+    def __init__(
+        self,
+        database: CognitionDatabase,
+        *,
+        projections: ForgetProjections,
+        relationships: RelationshipQueries,
+        graph_rules: GraphConflictRepository,
+        wake_jobs: Callable[[], Awaitable[bool]],
+        evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
+    ) -> None:
+        self._database = database
+        self._projections = projections
+        self._relationships = relationships
+        self._graph_rules = graph_rules
+        self._wake_jobs = wake_jobs
+        self._evidence_timestamps = evidence_timestamps
 
     async def reject_edge(
         self,
@@ -90,9 +84,8 @@ class L2StoreForgettingMixin:
         audit_event_id: str | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Reject a KG edge through durable correction governance."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
-        existing = await host.get_relationship(triple_id=triple_id)
+        await self._database.initialize()
+        existing = await self._relationships.get_relationship(triple_id=triple_id)
         if existing is None:
             return None
         if existing["status"] == "user_rejected":
@@ -104,7 +97,7 @@ class L2StoreForgettingMixin:
             correction_kind=CorrectionKind.RECORD_ERROR,
             audit_event_id=audit_event_id,
         )
-        return await host.get_relationship(triple_id=triple_id)
+        return await self._relationships.get_relationship(triple_id=triple_id)
 
     async def apply_relationship_correction(
         self,
@@ -122,22 +115,21 @@ class L2StoreForgettingMixin:
         expected_updated_at: float | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Apply a governed correction to one relationship."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
-        existing_request = await MemoryCorrectionRepository(host.db_path).get_by_request_id(
+        await self._database.initialize()
+        existing_request = await MemoryCorrectionRepository(self._database.db_path).get_by_request_id(
             request_id
         )
         current = (
             existing_request.before
             if existing_request is not None
             and existing_request.target_kind == CorrectionTargetKind.EDGE
-            else await host.get_relationship(triple_id=triple_id)
+            else await self._relationships.get_relationship(triple_id=triple_id)
         )
         if current is None and existing_request is None:
             return None
         normalized_replacement = dict(replacement) if replacement is not None else None
         source_event_timestamps = (
-            await host.resolve_evidence_timestamps([source_event_id])
+            await self._evidence_timestamps([source_event_id])
             if source_event_id is not None
             else {}
         )
@@ -147,9 +139,9 @@ class L2StoreForgettingMixin:
             else None
         )
         result = await MemoryCorrectionService(
-            host.db_path,
-            graph_conflict_rules=host._graph_conflict_rules,
-            edge_vector_index=getattr(host, "_edge_vector_index", None),
+            self._database.db_path,
+            graph_conflict_rules=self._graph_rules.rules,
+            edge_vector_index=self._projections.edge_vector_index(),
         ).apply_relationship_correction(
             ApplyRelationshipCorrectionCommand(
                 triple_id=triple_id,
@@ -168,9 +160,9 @@ class L2StoreForgettingMixin:
         )
         if result is None:
             return None
-        await host.wake_memory_correction_jobs()
+        await self._wake_jobs()
         current_relationship = (
-            host._relation_row_to_dict(result.current_claim)
+            relation_row_to_dict(result.current_claim)
             if result.current_claim is not None
             else None
         )
@@ -197,11 +189,10 @@ class L2StoreForgettingMixin:
         actor_id: str = "local_user",
     ) -> Optional[Dict[str, Any]]:
         """Revert one relationship correction."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         result = await MemoryCorrectionService(
-            host.db_path,
-            edge_vector_index=getattr(host, "_edge_vector_index", None),
+            self._database.db_path,
+            edge_vector_index=self._projections.edge_vector_index(),
         ).revert_relationship_correction(
             correction_id=correction_id,
             request_id=request_id,
@@ -209,9 +200,9 @@ class L2StoreForgettingMixin:
         )
         if result is None:
             return None
-        await host.wake_memory_correction_jobs()
+        await self._wake_jobs()
         current_relationship = (
-            host._relation_row_to_dict(result.current_claim)
+            relation_row_to_dict(result.current_claim)
             if result.current_claim is not None
             else None
         )
@@ -228,9 +219,8 @@ class L2StoreForgettingMixin:
         triple_id: str,
     ) -> Dict[str, Any]:
         """Return immutable versions and corrections for a relationship."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
-        history = await MemoryCorrectionService(host.db_path).get_relationship_correction_history(
+        await self._database.initialize()
+        history = await MemoryCorrectionService(self._database.db_path).get_relationship_correction_history(
             triple_id=triple_id
         )
         return {
@@ -245,9 +235,8 @@ class L2StoreForgettingMixin:
         limit: int = 100,
     ) -> list[Dict[str, Any]]:
         """List corrections originally applied to one relationship."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
-        corrections = await MemoryCorrectionRepository(host.db_path).list_for_target(
+        await self._database.initialize()
+        corrections = await MemoryCorrectionRepository(self._database.db_path).list_for_target(
             target_kind=CorrectionTargetKind.EDGE,
             target_id=triple_id,
             limit=limit,
@@ -261,11 +250,10 @@ class L2StoreForgettingMixin:
         operation_key: str | None = None,
     ) -> Dict[str, int]:
         """Cascade soft-delete everything derived from an entity."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         counts: Dict[str, int] = {}
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             now = time.time()
@@ -419,7 +407,7 @@ class L2StoreForgettingMixin:
 
             affected_subjects = await invalidate_forgotten_derivations(
                 db,
-                repository=MemoryCorrectionRepository(host.db_path),
+                repository=MemoryCorrectionRepository(self._database.db_path),
                 forgotten_assertions=forgotten_assertions,
                 forgotten_edges=forgotten_edges,
                 explicit_subject_keys=(
@@ -430,7 +418,7 @@ class L2StoreForgettingMixin:
             )
 
             counts["event_entity_links"] = (
-                await host._stage_entity_link_forget_on_connection(
+                await self._projections.entity_links.stage_entity_link_forget_on_connection(
                     db,
                     entity_id=entity_id,
                     operation_key=operation_key or f"direct:{entity_id}",
@@ -440,13 +428,10 @@ class L2StoreForgettingMixin:
 
             await db.commit()
 
-        await clean_invalidated_edge_vectors(host.db_path, host._edge_vector_index, stale_edge_ids)
+        await clean_invalidated_edge_vectors(self._database.db_path, self._projections.edge_vector_index(), stale_edge_ids)
         for subject_key in affected_subjects:
-            mark_subject_changed(host.db_path, subject_key)
-        await rebuild_forgotten_subject_views(
-            host=host,
-            revisions=affected_subjects,
-        )
+            mark_subject_changed(self._database.db_path, subject_key)
+        await self._projections.rebuild_subjects(affected_subjects)
         logger.info("L2 entity forgotten", entity_id=entity_id, counts=counts)
         return counts
 
@@ -460,15 +445,14 @@ class L2StoreForgettingMixin:
         if not math.isfinite(start) or not math.isfinite(end) or end <= start:
             raise ValueError("end must be greater than start")
 
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         counts: Dict[str, int] = {}
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             now = time.time()
-            await _refresh_canonical_evidence_times(db, host=host)
+            await _refresh_canonical_evidence_times(db, evidence_timestamps=self._evidence_timestamps)
             forgotten_assertions = await _assertion_claims(
                 db,
                 """
@@ -635,7 +619,7 @@ class L2StoreForgettingMixin:
 
             affected_subjects = await invalidate_forgotten_derivations(
                 db,
-                repository=MemoryCorrectionRepository(host.db_path),
+                repository=MemoryCorrectionRepository(self._database.db_path),
                 forgotten_assertions=forgotten_assertions,
                 forgotten_edges=forgotten_edges,
                 now=now,
@@ -644,13 +628,10 @@ class L2StoreForgettingMixin:
 
             await db.commit()
 
-        await clean_invalidated_edge_vectors(host.db_path, host._edge_vector_index, stale_edge_ids)
+        await clean_invalidated_edge_vectors(self._database.db_path, self._projections.edge_vector_index(), stale_edge_ids)
         for subject_key in affected_subjects:
-            mark_subject_changed(host.db_path, subject_key)
-        await rebuild_forgotten_subject_views(
-            host=host,
-            revisions=affected_subjects,
-        )
+            mark_subject_changed(self._database.db_path, subject_key)
+        await self._projections.rebuild_subjects(affected_subjects)
         logger.info("L2 time range forgotten", start=start, end=end, counts=counts)
         return counts
 
@@ -661,11 +642,10 @@ class L2StoreForgettingMixin:
         delete_events: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Invalidate an episode and every dependent user-visible derivation."""
-        host = cast(_ForgettingHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         now = time.time()
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -1020,7 +1000,7 @@ def _merge_forgotten_claims(
 async def _refresh_canonical_evidence_times(
     db: aiosqlite.Connection,
     *,
-    host: _ForgettingHostProtocol,
+    evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
 ) -> None:
     """Refresh legacy approximate evidence times from canonical L1 events."""
     after_event_id = ""
@@ -1038,7 +1018,7 @@ async def _refresh_canonical_evidence_times(
             event_ids = [str(row[0]) for row in await cursor.fetchall()]
         if not event_ids:
             return
-        timestamps = await host.resolve_evidence_timestamps(event_ids)
+        timestamps = await evidence_timestamps(event_ids)
         await refresh_claim_evidence_timestamps(db, timestamps=timestamps)
         after_event_id = event_ids[-1]
 

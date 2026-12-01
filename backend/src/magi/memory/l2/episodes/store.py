@@ -1,4 +1,4 @@
-"""Episode persistence mixin facade for the L2 cognition store."""
+"""Episode persistence for the L2 cognition store."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from .fts import L2EpisodeFtsMixin
 from .memberships import L2EpisodeMembershipMixin
 
 
-class L2EpisodeStoreMixin(
+class EpisodeRepository(
     L2EpisodeCrudMixin,
     L2EpisodeMembershipMixin,
     L2EpisodeFtsMixin,
@@ -15,4 +15,4 @@ class L2EpisodeStoreMixin(
     """CRUD, membership, and FTS helpers for L2 episodes."""
 
 
-__all__ = ["L2EpisodeStoreMixin"]
+__all__ = ["EpisodeRepository"]

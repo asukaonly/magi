@@ -6,13 +6,13 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from itertools import combinations
-from typing import Any, Dict, Protocol
+from typing import Any, Dict
 
 import aiosqlite
 
 from ...context_scope.models import context_conditions
-from ..corrections.fingerprints import scope_specificity
 from ..corrections.fingerprints import scope_key as correction_scope_key
+from ..corrections.fingerprints import scope_specificity
 
 SCOPED_QUERY_OVERFETCH_FACTOR = 8
 SCOPED_QUERY_MIN_CANDIDATES = 32
@@ -563,15 +563,3 @@ def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, 
         previous_start, previous_end = merged[-1]
         merged[-1] = (previous_start, max(previous_end, end))
     return merged
-
-
-class L2RetrievalQueryHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
-
-    def _assertion_row_to_dict(self, row: aiosqlite.Row) -> Dict[str, Any]: ...
-
-    def _snapshot_row_to_dict(self, row: aiosqlite.Row) -> Dict[str, Any]: ...
-
-    def _relation_row_to_dict(self, row: aiosqlite.Row) -> Dict[str, Any]: ...

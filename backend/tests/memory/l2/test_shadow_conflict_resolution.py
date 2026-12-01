@@ -1,4 +1,4 @@
-"""Tests for resolve_shadow_conflict in L2StoreFeedbackMixin.
+"""Tests for resolve_shadow_conflict in AssertionFeedback.
 
 Shadow rows are created when an inferred candidate conflicts with a
 user-authoritative row (see write.py upsert guard). The resolution function

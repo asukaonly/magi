@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Dict, Protocol, cast
+from typing import Any, Dict
 
 import aiosqlite
 
@@ -17,6 +17,8 @@ from ..projection.fencing import (
     assert_current_projection_attempt,
     normalize_projection_leases,
 )
+from ..storage.database import CognitionDatabase
+from .reconcile_state import contradicted_confidence
 
 logger = get_logger(__name__)
 
@@ -28,16 +30,6 @@ _ALLOWED_ACTIONS_BY_TARGET = {
 }
 
 
-class _ContradictionHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
-
-    def _contradicted_confidence(
-        self, *, current_confidence: float, hint_confidence: float, action: str
-    ) -> float: ...
-
-
 @dataclass(frozen=True)
 class _ContradictionPayload:
     target_record_type: str
@@ -46,8 +38,11 @@ class _ContradictionPayload:
     confidence: float
 
 
-class L2StoreContradictionMixin:
+class ContradictionService:
     """Apply contradiction hints to persisted graph and assertion records."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def apply_contradiction_hint(
         self,
@@ -56,7 +51,6 @@ class L2StoreContradictionMixin:
         projection_leases: Iterable[L2ProjectionLease] = (),
     ) -> bool:
         """Apply a contradiction hint to an existing graph edge or ToM assertion."""
-        host = cast(_ContradictionHostProtocol, self)
         payload = self._contradiction_payload(hint)
         if not payload.target_record_id or not payload.target_record_type:
             return False
@@ -73,9 +67,9 @@ class L2StoreContradictionMixin:
             return False
 
         now = time.time()
-        await host.initialize()
+        await self._database.initialize()
         lease_items = normalize_projection_leases(projection_leases, required=False)
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -84,7 +78,6 @@ class L2StoreContradictionMixin:
                 if payload.target_record_type == "tom_trait_assertion":
                     applied = await self._apply_assertion_contradiction(
                         db,
-                        host=host,
                         payload=payload,
                         now=now,
                     )
@@ -120,7 +113,6 @@ class L2StoreContradictionMixin:
         self,
         db: aiosqlite.Connection,
         *,
-        host: _ContradictionHostProtocol,
         payload: _ContradictionPayload,
         now: float,
     ) -> bool:
@@ -135,7 +127,6 @@ class L2StoreContradictionMixin:
             )
         return await self._update_contradicted_assertion(
             db,
-            host=host,
             payload=payload,
             row=row,
             now=now,
@@ -178,12 +169,11 @@ class L2StoreContradictionMixin:
     async def _update_contradicted_assertion(
         db: aiosqlite.Connection,
         *,
-        host: _ContradictionHostProtocol,
         payload: _ContradictionPayload,
         row: aiosqlite.Row,
         now: float,
     ) -> bool:
-        next_confidence = host._contradicted_confidence(
+        next_confidence = contradicted_confidence(
             current_confidence=float(row["confidence_score"]),
             hint_confidence=payload.confidence,
             action=payload.action,

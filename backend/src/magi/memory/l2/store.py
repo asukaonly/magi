@@ -2,106 +2,78 @@
 
 from __future__ import annotations
 
-from magi_plugin_sdk.runtime_paths import get_magi_home
 import asyncio
-import json
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Mapping
 
 import aiosqlite
+from magi_plugin_sdk.runtime_paths import get_magi_home
 
-from ...core.sqlite import sqlite_connection_async
 from ...core.logger import get_logger
-from ..event_contracts import MemoryEvent
+from ...core.sqlite import sqlite_connection_async
 from ..clear_generation import (
     advance_memory_clear_generation,
     current_memory_clear_generation,
     memory_clear_generation_on_connection,
 )
+from ..context_scope import ContextCatalog
 from ..context_scope.cache_epoch import invalidate_context_caches
 from ..context_scope.catalog import clear_user_contexts
-from .corrections.fingerprints import (
-    relationship_claim_fingerprint,
-    relationship_slot_key,
-)
-from .graph_conflicts import (
-    GraphConflictRule,
-    build_exclusive_group_index,
-    build_graph_conflict_matrix,
-    relationship_predicate_slot,
-)
-from .models import L2KnowledgeEdgeWrite
+from ..derivation_revision import DerivationRevision
+from ..event_contracts import MemoryEvent
+from .assertions.contradictions import ContradictionService
+from .assertions.feedback import AssertionFeedback
+from .assertions.reconcile import AssertionReconciler
+from .assertions.snapshots import SnapshotMaterializer
+from .assertions.write import AssertionWriter
 from .batch_models import L2ProjectionLease
+from .claims.outcomes import ClaimTargetOutcomeContext
+from .claims.repository import GroundedClaimRepository
+from .claims.self_reports import SelfReportRepository
+from .corrections.cache_signals import mark_all_subjects_changed, mark_subject_changed
 from .corrections.ports import DerivationDependencyRepository
 from .corrections.repository import (
     DEFAULT_DERIVATION_MAX_ATTEMPTS,
     DEFAULT_DERIVATION_STALE_RUNNING_SECONDS,
     MemoryCorrectionRepository,
 )
-from .corrections.cache_signals import mark_all_subjects_changed, mark_subject_changed
-from .claims.repository import L2GroundedClaimStoreMixin
-from .claims.outcomes import ClaimTargetOutcomeContext
-from .projection.queue import ProjectionJobQueue
-from .reviews import PendingReviewProposal, PendingReviewRepository, PendingReviewWriteResult
-from .reviews.models import PendingReviewAction, PendingReviewResolution
-from .assertions.contradictions import L2StoreContradictionMixin
-from .assertions.feedback import L2StoreFeedbackMixin
-from .assertions.reconcile import L2StoreReconcileMixin
-from .assertions.snapshots import L2StoreSnapshotMixin
-from .assertions.write import AssertionWriter
-from .entities.facets import L2EntityFacetStoreMixin
-from .episodes.store import L2EpisodeStoreMixin
-from .experiences.store import L2ExperienceStoreMixin
-from .extraction.candidates import L2StoreCandidateExtractionMixin
-from .governance.forgetting import L2StoreForgettingMixin
-from .governance.source_event_forgetting import L2StoreSourceEventForgettingMixin
-from .graph.conflicts import L2StoreGraphConflictMixin
-from .graph.edge_embeddings import L2StoreEdgeEmbeddingMixin
-from .graph.relationship_rekey_coordinator import RelationshipIdentityRekeyCoordinator
-from .graph.relationship_rekey_history import (
-    refresh_relationship_governance_history_for_predicate,
-)
-from .graph.rule_convergence import converge_existing_graph_conflicts
+from .entities.facets import EntityFacetRepository
+from .episodes.store import EpisodeRepository
+from .experiences.store import ExperienceRepository
+from .extraction.candidates import extract_graph_candidates
+from .governance.derivation_refresh import ForgetProjections, rebuild_forgotten_subject_views
+from .governance.forgetting import CognitionForgetting
+from .governance.source_event_forgetting import SourceEventForgetting
+from .graph.conflicts import GraphConflictRepository
+from .graph.edge_embeddings import EdgeEmbeddingRepository
 from .graph.writes import RelationshipObservation, RelationshipWriter
-from .projection.jobs import L2ProjectionJobStoreMixin
+from .graph_conflicts import (
+    GraphConflictRule,
+)
+from .models import L2KnowledgeEdgeWrite
 from .projection.entity_links import (
-    L2EventEntityLinkOutboxMixin,
+    EventEntityLinkOutbox,
     _clear_projection_recovery_on_connection,
     _count_projection_recovery_rows,
 )
-from .retrieval.queries import L2StoreQueryMixin
-from .storage.rows import L2StoreRowMappingMixin
+from .projection.jobs import ProjectionJobs
+from .read_ports import MemoryContextRepository, MemoryPresentationRepository
+from .retrieval.assertions import AssertionQueries
+from .retrieval.relationships import RelationshipQueries
+from .retrieval.shadow_conflicts import ConflictQueries
+from .retrieval.snapshots import SnapshotQueries
+from .reviews import PendingReviewProposal, PendingReviewRepository, PendingReviewWriteResult
+from .reviews.models import PendingReviewAction, PendingReviewResolution
+from .storage.database import CognitionDatabase
 from .storage.public_reads import SqliteMemoryPresentationRepository
 from .storage.self_reports import SqliteSelfReportRepository
-from .claims.self_reports import SelfReportRepository
-from .read_ports import MemoryContextRepository, MemoryPresentationRepository
-from ..context_scope import ContextCatalog
 
 logger = get_logger(__name__)
 
 
-class L2CognitionStore(
-    L2GroundedClaimStoreMixin,
-    L2EventEntityLinkOutboxMixin,
-    L2EntityFacetStoreMixin,
-    L2EpisodeStoreMixin,
-    L2ExperienceStoreMixin,
-    L2StoreGraphConflictMixin,
-    L2ProjectionJobStoreMixin,
-    L2StoreReconcileMixin,
-    L2StoreRowMappingMixin,
-    L2StoreCandidateExtractionMixin,
-    L2StoreContradictionMixin,
-    L2StoreSnapshotMixin,
-    L2StoreSourceEventForgettingMixin,
-    L2StoreForgettingMixin,
-    L2StoreFeedbackMixin,
-    L2StoreQueryMixin,
-    L2StoreEdgeEmbeddingMixin,
-):
+class L2CognitionStore:
     """Persists structured cognition artifacts derived from L1 events."""
 
     def __init__(
@@ -122,9 +94,66 @@ class L2CognitionStore(
             self.db_path, evidence_timestamps=self.resolve_evidence_timestamps,
         )
         self._initialized = False
-        self._projection_queue = ProjectionJobQueue(db_path=self.db_path)
+        database = CognitionDatabase(self.db_path, self.initialize)
+        self.claims = GroundedClaimRepository(database)
+        self.entity_links = EventEntityLinkOutbox(database)
+        self.facets = EntityFacetRepository(database)
+        self.episodes = EpisodeRepository(database)
+        self.experiences = ExperienceRepository(database)
+        self.assertions = AssertionQueries(database)
+        self.relationships = RelationshipQueries(database)
+        self.snapshot_queries = SnapshotQueries(database)
+        self.conflicts = ConflictQueries(database)
+        self.edge_embeddings = EdgeEmbeddingRepository(database)
+        self.reconciliation = AssertionReconciler(
+            self.db_path,
+            assertions=self.assertions,
+            evidence_keys=self.resolve_independent_evidence_keys,
+        )
+        self.snapshots = SnapshotMaterializer(
+            self.db_path,
+            assertions=self.assertions,
+            relationships=self.relationships,
+            capture_revision=lambda subject: DerivationRevision.capture(self, subject),
+        )
+        self.contradictions = ContradictionService(database)
+        self.feedback = AssertionFeedback(
+            database,
+            assertions=self.assertions,
+            snapshots=self.snapshots,
+            notify_change=self._notify_assertion_changed,
+            wake_jobs=self.wake_memory_correction_jobs,
+            evidence_timestamps=self.resolve_evidence_timestamps,
+        )
+        self.graph_rules = GraphConflictRepository(database, graph_conflict_rules)
+
+        forget_projections = ForgetProjections(
+            entity_links=self.entity_links,
+            edge_vector_index=lambda: self._edge_vector_index,
+            rebuild_subjects=lambda revisions: rebuild_forgotten_subject_views(host=self, revisions=revisions),
+        )
+        self.source_forgetting = SourceEventForgetting(
+            database,
+            projections=forget_projections,
+            correction_guard=lambda: self.memory_correction_job_guard(),
+            evidence_keys=self.resolve_independent_evidence_keys,
+        )
+        self.forgetting = CognitionForgetting(
+            database,
+            projections=forget_projections,
+            relationships=self.relationships,
+            graph_rules=self.graph_rules,
+            wake_jobs=self.wake_memory_correction_jobs,
+            evidence_timestamps=self.resolve_evidence_timestamps,
+        )
+        self.projection_jobs = ProjectionJobs(
+            database,
+            claims=self.claims,
+            links=self.entity_links,
+            correction_guard=lambda: self.memory_correction_job_guard(),
+        )
         self._relationship_writer = RelationshipWriter(
-            self.db_path, rules=self, evidence_timestamps=self.resolve_evidence_timestamps,
+            self.db_path, rules=self.graph_rules, evidence_timestamps=self.resolve_evidence_timestamps,
         )
         self._assertion_writer = AssertionWriter(
             self.db_path,
@@ -135,19 +164,160 @@ class L2CognitionStore(
             ),
             notify_change=self._notify_assertion_changed,
         )
-        self._seed_graph_conflict_rules = build_graph_conflict_matrix(graph_conflict_rules)
-        self._graph_conflict_rules = dict(self._seed_graph_conflict_rules)
-        self._exclusive_group_index = build_exclusive_group_index(self._graph_conflict_rules)
         self._assertion_change_callback: Callable[[Dict[str, Any]], Awaitable[None]] | None = None
         self._memory_correction_job_handlers: Dict[
             str, Callable[[Mapping[str, Any]], Awaitable[None]]
         ] = {}
         self._memory_correction_job_wakeup: Callable[[], Awaitable[None]] | None = None
         self._memory_correction_job_lock = asyncio.Lock()
-        self._graph_conflict_rule_lock = asyncio.Lock()
         self._evidence_timestamp_resolver = evidence_timestamp_resolver
         self._evidence_record_resolver = evidence_record_resolver
         self._edge_vector_index: Any | None = None
+        self._bind_public_operations()
+
+    def _bind_public_operations(self) -> None:
+        """Expose typed domain operations on the public cognition facade."""
+        self.upsert_grounded_claim = self.claims.upsert_grounded_claim
+        self.get_grounded_claim = self.claims.get_grounded_claim
+        self.upsert_claim_entity_ref = self.claims.upsert_claim_entity_ref
+        self.list_claim_entity_refs = self.claims.list_claim_entity_refs
+        self.get_claim_quality_counts = self.claims.get_claim_quality_counts
+        self.list_grounded_claims = self.claims.list_grounded_claims
+        self.append_claim_projection_outcome = self.claims.append_claim_projection_outcome
+        self.list_claim_projection_outcomes = self.claims.list_claim_projection_outcomes
+
+        self.stage_event_entity_link_projections = self.entity_links.stage_event_entity_link_projections
+        self.prepare_event_entity_link_outbox = self.entity_links.prepare_event_entity_link_outbox
+        self.acknowledge_event_entity_link_projection_batch = self.entity_links.acknowledge_event_entity_link_projection_batch
+
+        self.upsert_entity_facet = self.facets.upsert_entity_facet
+        self.list_entity_facets = self.facets.list_entity_facets
+        self.filter_entity_ids_by_facet = self.facets.filter_entity_ids_by_facet
+
+        self.create_episode = self.episodes.create_episode
+        self.get_episode = self.episodes.get_episode
+        self.update_episode = self.episodes.update_episode
+        self.list_episodes = self.episodes.list_episodes
+        self.count_episodes = self.episodes.count_episodes
+        self.merge_episodes = self.episodes.merge_episodes
+        self.split_episode = self.episodes.split_episode
+        self.find_recent_candidate_episode = self.episodes.find_recent_candidate_episode
+        self.list_standout_episodes = self.episodes.list_standout_episodes
+        self.index_episode_fts = self.episodes.index_episode_fts
+        self.search_episodes_fts = self.episodes.search_episodes_fts
+        self.add_episode_events = self.episodes.add_episode_events
+        self.count_episode_events = self.episodes.count_episode_events
+        self.list_episode_events = self.episodes.list_episode_events
+        self.find_episode_for_event = self.episodes.find_episode_for_event
+        self.remove_episode_events = self.episodes.remove_episode_events
+
+        self.summary_sources_are_active = self.experiences.summary_sources_are_active
+        self.validate_experience_sources = self.experiences.validate_experience_sources
+        self.forget_experience_drafts_for_source_events = self.experiences.forget_experience_drafts_for_source_events
+        self.create_experience_draft = self.experiences.create_experience_draft
+        self.get_experience_draft = self.experiences.get_experience_draft
+        self.list_experience_drafts = self.experiences.list_experience_drafts
+        self.update_experience_draft = self.experiences.update_experience_draft
+        self.edit_experience_draft = self.experiences.edit_experience_draft
+        self.replace_experience_chapters = self.experiences.replace_experience_chapters
+        self.list_experience_chapters = self.experiences.list_experience_chapters
+        self.create_experience_seed = self.experiences.create_experience_seed
+        self.get_experience_seed = self.experiences.get_experience_seed
+        self.list_experience_seeds = self.experiences.list_experience_seeds
+        self.update_experience_seed = self.experiences.update_experience_seed
+        self.add_experience_seed_evidence = self.experiences.add_experience_seed_evidence
+        self.list_experience_seed_evidence = self.experiences.list_experience_seed_evidence
+        self.create_experience = self.experiences.create_experience
+        self.get_experience = self.experiences.get_experience
+        self.list_experiences = self.experiences.list_experiences
+        self.annotate_experience = self.experiences.annotate_experience
+        self.update_experience = self.experiences.update_experience
+        self.add_experience_members = self.experiences.add_experience_members
+        self.replace_experience_members = self.experiences.replace_experience_members
+        self.list_experience_members = self.experiences.list_experience_members
+        self.count_experience_members = self.experiences.count_experience_members
+        self.recompute_experience_counts = self.experiences.recompute_experience_counts
+
+        self.list_current_assertions = self.assertions.list_current_assertions
+        self.iter_current_assertions = self.assertions.iter_current_assertions
+        self.batch_list_current_assertions = self.assertions.batch_list_current_assertions
+        self.count_tom_assertions = self.assertions.count_tom_assertions
+        self.list_tom_assertions = self.assertions.list_tom_assertions
+        self.list_assertions_for_episode = self.assertions.list_assertions_for_episode
+        self.expire_session_decay_assertions = self.assertions.expire_session_decay_assertions
+        self.list_assertions_by_status = self.assertions.list_assertions_by_status
+        self.get_tom_assertion = self.assertions.get_tom_assertion
+        self.batch_list_tom_assertions = self.assertions.batch_list_tom_assertions
+
+        self.list_current_relationships = self.relationships.list_current_relationships
+        self.batch_list_current_relationships = self.relationships.batch_list_current_relationships
+        self.count_relationships = self.relationships.count_relationships
+        self.get_relationships = self.relationships.get_relationships
+        self.get_relationship = self.relationships.get_relationship
+        self.find_edges_by_event_ids = self.relationships.find_edges_by_event_ids
+        self.find_edges_by_event_id = self.relationships.find_edges_by_event_id
+        self.batch_get_relationships = self.relationships.batch_get_relationships
+
+        self.get_tom_snapshot = self.snapshot_queries.get_tom_snapshot
+        self.count_tom_snapshots = self.snapshot_queries.count_tom_snapshots
+        self.list_tom_snapshots = self.snapshot_queries.list_tom_snapshots
+        self.batch_get_tom_snapshots = self.snapshot_queries.batch_get_tom_snapshots
+
+        self.get_shadow_conflict_pairs = self.conflicts.get_shadow_conflict_pairs
+        self.list_shadow_conflicts = self.conflicts.list_shadow_conflicts
+
+        self.get_pending_edge_embeddings = self.edge_embeddings.get_pending_edge_embeddings
+        self.update_edge_embedding_status = self.edge_embeddings.update_edge_embedding_status
+        self.search_edges_by_embedding = self.edge_embeddings.search_edges_by_embedding
+
+        self.reconcile_entity = self.reconciliation.reconcile_entity
+
+        self.refresh_entity_snapshot = self.snapshots.refresh_entity_snapshot
+
+        self.apply_contradiction_hint = self.contradictions.apply_contradiction_hint
+
+        self.apply_user_feedback = self.feedback.apply_user_feedback
+        self.apply_assertion_correction = self.feedback.apply_assertion_correction
+        self.revert_assertion_correction = self.feedback.revert_assertion_correction
+        self.get_assertion_correction_history = self.feedback.get_assertion_correction_history
+        self.list_assertion_corrections = self.feedback.list_assertion_corrections
+        self.resolve_shadow_conflict = self.feedback.resolve_shadow_conflict
+
+        self.resolve_graph_conflicts = self.graph_rules.resolve_graph_conflicts
+        self.list_graph_conflict_rules = self.graph_rules.list_graph_conflict_rules
+        self.upsert_graph_conflict_rule = self.graph_rules.upsert_graph_conflict_rule
+        self.relationship_slot_key_for = self.graph_rules.relationship_slot_key_for
+
+        self.is_source_event_tombstoned = self.source_forgetting.is_source_event_tombstoned
+        self.tombstone_source_events = self.source_forgetting.tombstone_source_events
+        self.forget_source_events = self.source_forgetting.forget_source_events
+
+        self.reject_edge = self.forgetting.reject_edge
+        self.apply_relationship_correction = self.forgetting.apply_relationship_correction
+        self.revert_relationship_correction = self.forgetting.revert_relationship_correction
+        self.get_relationship_correction_history = self.forgetting.get_relationship_correction_history
+        self.list_relationship_corrections = self.forgetting.list_relationship_corrections
+        self.forget_entity = self.forgetting.forget_entity
+        self.forget_time_range = self.forgetting.forget_time_range
+        self.forget_episode = self.forgetting.forget_episode
+
+        self.enqueue_projection_job = self.projection_jobs.enqueue_projection_job
+        self.has_projection_job = self.projection_jobs.has_projection_job
+        self.claim_ready_projection_jobs = self.projection_jobs.claim_ready_projection_jobs
+        self.claim_projection_jobs = self.projection_jobs.claim_projection_jobs
+        self.request_projection_replay = self.projection_jobs.request_projection_replay
+        self.retry_failed_projection_jobs = self.projection_jobs.retry_failed_projection_jobs
+        self.recover_foreign_projection_jobs = self.projection_jobs.recover_foreign_projection_jobs
+        self.mark_projection_jobs_running = self.projection_jobs.mark_projection_jobs_running
+        self.bind_projection_job_batch = self.projection_jobs.bind_projection_job_batch
+        self.complete_projection_jobs = self.projection_jobs.complete_projection_jobs
+        self.touch_running_projection_jobs = self.projection_jobs.touch_running_projection_jobs
+        self.fail_projection_jobs = self.projection_jobs.fail_projection_jobs
+        self.requeue_stale_projection_jobs = self.projection_jobs.requeue_stale_projection_jobs
+        self.get_projection_backlog_stats = self.projection_jobs.get_projection_backlog_stats
+        self.get_projection_failure_summary = self.projection_jobs.get_projection_failure_summary
+        self.list_projection_failure_records = self.projection_jobs.list_projection_failure_records
+        self.set_projection_failure_disposition = self.projection_jobs.set_projection_failure_disposition
 
     def set_edge_vector_index(self, edge_vector_index: Any | None) -> None:
         """Bind the optional vec_l2_edges vector index for immediate cleanup on forget/correction."""
@@ -189,169 +359,9 @@ class L2CognitionStore(
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         async with sqlite_connection_async(self.db_path) as db:
             await memory_clear_generation_on_connection(db)
-            await self._reload_graph_conflict_rules(db)
+            await self.graph_rules.reload_on_connection(db)
             await db.commit()
         self._initialized = True
-
-    async def list_graph_conflict_rules(self) -> List[Dict[str, Any]]:
-        """List graph conflict rules from the persisted matrix."""
-        await self.initialize()
-        return [rule.to_record() for _, rule in sorted(self._graph_conflict_rules.items())]
-
-    async def upsert_graph_conflict_rule(
-        self,
-        rule: GraphConflictRule | Mapping[str, Any],
-    ) -> Dict[str, Any]:
-        """Persist and activate a graph conflict rule."""
-        async with self._graph_conflict_rule_lock:
-            return await self._upsert_graph_conflict_rule_locked(rule)
-
-    async def _upsert_graph_conflict_rule_locked(
-        self,
-        rule: GraphConflictRule | Mapping[str, Any],
-    ) -> Dict[str, Any]:
-        normalized = (
-            rule if isinstance(rule, GraphConflictRule) else GraphConflictRule.from_mapping(rule)
-        )
-        now = time.time()
-        await self.initialize()
-        previous_rules = dict(self._graph_conflict_rules)
-        previous_exclusive_index = dict(self._exclusive_group_index)
-        next_rules = dict(previous_rules)
-        next_rules[normalized.predicate] = normalized
-        affected_subjects: set[str] = set()
-        async with sqlite_connection_async(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                await db.execute(
-                    """
-                    INSERT INTO graph_conflict_rules(
-                        predicate, opposite_predicates, opposite_resolution, exclusive_group,
-                        exclusive_scope, exclusive_resolution, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(predicate) DO UPDATE SET
-                        opposite_predicates = excluded.opposite_predicates,
-                        opposite_resolution = excluded.opposite_resolution,
-                        exclusive_group = excluded.exclusive_group,
-                        exclusive_scope = excluded.exclusive_scope,
-                        exclusive_resolution = excluded.exclusive_resolution,
-                        updated_at = excluded.updated_at
-                    """,
-                    (
-                        normalized.predicate,
-                        json.dumps(list(normalized.opposite_predicates), ensure_ascii=False),
-                        normalized.opposite_resolution,
-                        normalized.exclusive_group,
-                        normalized.exclusive_scope,
-                        normalized.exclusive_resolution,
-                        now,
-                        now,
-                    ),
-                )
-                # Converge before identity rekeying: rekey reconciliation can
-                # apply the new rule, which must not hide an ambiguous pair of
-                # user-authoritative claims from the safety check.
-                convergence = await converge_existing_graph_conflicts(
-                    db,
-                    rule=normalized,
-                    rules=next_rules,
-                    now=now,
-                )
-                async with db.execute(
-                    """
-                    SELECT triple_id, subject_id, predicate, object_id, slot_key,
-                           claim_fingerprint, scope_key
-                    FROM knowledge_graph
-                    WHERE predicate = ?
-                    ORDER BY triple_id
-                    """,
-                    (normalized.predicate,),
-                ) as cursor:
-                    affected_edges = await cursor.fetchall()
-                for edge in affected_edges:
-                    expected_slot = relationship_slot_key(
-                        subject_id=str(edge["subject_id"]),
-                        predicate=str(edge["predicate"]),
-                        object_id=str(edge["object_id"]),
-                        predicate_slot=relationship_predicate_slot(
-                            next_rules,
-                            predicate=str(edge["predicate"]),
-                            object_id=str(edge["object_id"]),
-                        ),
-                    )
-                    expected_fingerprint = relationship_claim_fingerprint(
-                        slot_key_value=expected_slot,
-                        subject_id=str(edge["subject_id"]),
-                        predicate=str(edge["predicate"]),
-                        object_id=str(edge["object_id"]),
-                        scope_key_value=str(edge["scope_key"] or "global"),
-                    )
-                    if (
-                        str(edge["slot_key"] or "") == expected_slot
-                        and str(edge["claim_fingerprint"] or "") == expected_fingerprint
-                    ):
-                        continue
-                    await RelationshipIdentityRekeyCoordinator(db).rekey(
-                        source_triple_id=str(edge["triple_id"]),
-                        subject_id=str(edge["subject_id"]),
-                        predicate=str(edge["predicate"]),
-                        object_id=str(edge["object_id"]),
-                        now=now,
-                    )
-                await refresh_relationship_governance_history_for_predicate(
-                    db,
-                    predicate=normalized.predicate,
-                )
-                if convergence.loser_ids:
-                    repository = MemoryCorrectionRepository(self.db_path)
-                    l3_subjects = await repository.invalidate_l3_insights_on_connection(
-                        db,
-                        source_kind="edge",
-                        source_ids=convergence.loser_ids,
-                        subject_keys=convergence.subject_keys,
-                        updated_at=now,
-                    )
-                    affected_subjects.update(convergence.subject_keys)
-                    affected_subjects.update(l3_subjects)
-                    for subject_key in sorted(affected_subjects):
-                        await repository.bump_subject_revision(
-                            db,
-                            subject_key=subject_key,
-                            updated_at=now,
-                        )
-                await self._reload_graph_conflict_rules(db)
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                self._graph_conflict_rules = previous_rules
-                self._exclusive_group_index = previous_exclusive_index
-                raise
-        for subject_key in sorted(affected_subjects):
-            mark_subject_changed(self.db_path, subject_key)
-        return normalized.to_record()
-
-    def relationship_slot_key_for(
-        self,
-        *,
-        subject_id: str,
-        predicate: str,
-        object_id: str,
-    ) -> str:
-        """Return the governed slot for a relationship candidate."""
-        normalized_predicate = str(predicate).strip().upper()
-        return str(
-            relationship_slot_key(
-                subject_id=subject_id,
-                predicate=normalized_predicate,
-                object_id=object_id,
-                predicate_slot=relationship_predicate_slot(
-                    self._graph_conflict_rules,
-                    predicate=normalized_predicate,
-                    object_id=object_id,
-                ),
-            )
-        )
 
     async def upsert_knowledge_edge(
         self,
@@ -444,7 +454,7 @@ class L2CognitionStore(
 
     def build_rule_graph_candidates(self, event: MemoryEvent) -> list[L2KnowledgeEdgeWrite]:
         """Build deterministic graph candidates from lightweight rules."""
-        return self._extract_graph_candidates(event)
+        return extract_graph_candidates(event)
 
     async def upsert_assertion_candidate(
         self,

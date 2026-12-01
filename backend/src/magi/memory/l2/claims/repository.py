@@ -7,7 +7,7 @@ import json
 import time
 import uuid
 from collections.abc import Iterable
-from typing import Any, Protocol, cast
+from typing import Any, cast
 
 import aiosqlite
 
@@ -19,6 +19,7 @@ from ..projection.fencing import (
     normalize_projection_leases,
 )
 from ..projection.models import TerminalClaimFailureContext
+from ..storage.database import CognitionDatabase
 from .identity import canonical_json, derive_claim_identity_key, projection_outcome_id
 from .models import (
     ClaimEntityRefInput,
@@ -27,12 +28,6 @@ from .models import (
     ProjectionOutcomeInput,
 )
 from .outcomes import ClaimTargetOutcomeContext, append_claim_target_outcomes_on_connection
-
-
-class _GroundedClaimHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
 
 
 def _required_text(value: Any, *, field_name: str) -> str:
@@ -72,8 +67,11 @@ def _record(row: aiosqlite.Row | None) -> dict[str, Any] | None:
     return result
 
 
-class L2GroundedClaimStoreMixin:
+class GroundedClaimRepository:
     """Persist normalized Claim semantics separately from projection lifecycle."""
+
+    def __init__(self, database: CognitionDatabase) -> None:
+        self._database = database
 
     async def upsert_grounded_claim(
         self,
@@ -84,8 +82,7 @@ class L2GroundedClaimStoreMixin:
     ) -> dict[str, Any]:
         """Create one Claim idempotently and attach normalized evidence occurrences."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         identity_key = _required_text(claim.identity_key, field_name="identity_key")
         claim_id = f"clm_{uuid.uuid4().hex}"
         evidence_items = tuple(evidence)
@@ -146,7 +143,7 @@ class L2GroundedClaimStoreMixin:
             raise ValueError("identity_key does not match the grounded Claim contract")
         now = time.time()
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -300,10 +297,9 @@ class L2GroundedClaimStoreMixin:
     ) -> dict[str, Any] | None:
         """Return a Claim and its active evidence links."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         availability_clause = "" if include_forgotten else "AND availability = 'active'"
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""
@@ -336,14 +332,13 @@ class L2GroundedClaimStoreMixin:
     ) -> dict[str, Any] | None:
         """Append one versioned resolver result for an active Claim."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         lease_items = normalize_projection_leases(projection_leases, required=True)
         claim_id = _required_text(ref.claim_id, field_name="claim_id")
         ref_role = _required_text(ref.ref_role, field_name="ref_role")
         entity_id = _required_text(ref.entity_id, field_name="entity_id")
         resolution_version = max(1, int(ref.resolution_version))
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -389,9 +384,8 @@ class L2GroundedClaimStoreMixin:
     async def list_claim_entity_refs(self, *, claim_id: str) -> list[dict[str, Any]]:
         """List active resolver enrichments for one Claim."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
-        async with sqlite_connection_async(host.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
@@ -405,9 +399,8 @@ class L2GroundedClaimStoreMixin:
 
     async def get_claim_quality_counts(self, *, user_id: str) -> dict[str, Any]:
         """Count active Claims and their latest route decisions, excluding replay history."""
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
-        async with sqlite_connection_async(host.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute("SELECT COUNT(*) FROM l2_grounded_claims WHERE user_id = ? AND availability = 'active'", (user_id,)) as cursor:
                 grounded = int((await cursor.fetchone())[0])
             async with db.execute("""
@@ -439,15 +432,14 @@ class L2GroundedClaimStoreMixin:
     ) -> list[dict[str, Any]]:
         """List Claim semantic bodies for governance and deterministic recomputation."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         clauses = ["availability = ?"]
         params: list[Any] = [_required_text(availability, field_name="availability")]
         if user_id is not None:
             clauses.append("user_id = ?")
             params.append(_required_text(user_id, field_name="user_id"))
         params.append(max(1, min(int(limit), 5000)))
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""
@@ -474,7 +466,7 @@ class L2GroundedClaimStoreMixin:
             projection_leases=lease_items,
         )
 
-    async def _append_terminal_claim_projection_failure_outcomes_on_connection(
+    async def append_terminal_claim_projection_failure_outcomes_on_connection(
         self,
         db: aiosqlite.Connection,
         *,
@@ -560,8 +552,7 @@ class L2GroundedClaimStoreMixin:
     ) -> dict[str, Any] | None:
         """Write one outcome, optionally fenced by a live extraction attempt."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         claim_id = _required_text(outcome.claim_id, field_name="claim_id")
         attempt_key = _required_text(outcome.attempt_key, field_name="attempt_key")
         if projection_leases:
@@ -579,7 +570,7 @@ class L2GroundedClaimStoreMixin:
             target_kind=target_kind,
             target_id=target_id,
         )
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -663,9 +654,8 @@ class L2GroundedClaimStoreMixin:
     ) -> list[dict[str, Any]]:
         """List immutable outcomes for one Claim in creation order."""
 
-        host = cast(_GroundedClaimHostProtocol, self)
-        await host.initialize()
-        async with sqlite_connection_async(host.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
@@ -875,7 +865,7 @@ def _empty_claim_redaction_counts() -> dict[str, int]:
 
 
 __all__ = [
-    "L2GroundedClaimStoreMixin",
+    "GroundedClaimRepository",
     "redact_grounded_claims_by_ids",
     "redact_grounded_claims_for_source_events",
 ]

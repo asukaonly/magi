@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, Optional, Protocol, cast
+from typing import Any, Dict, Optional, cast
 
 import aiosqlite
 
@@ -18,12 +19,16 @@ from ..corrections.models import (
 )
 from ..corrections.repository import MemoryCorrectionRepository
 from ..corrections.service import MemoryCorrectionConflictError, MemoryCorrectionService
+from ..retrieval.assertions import AssertionQueries
+from ..storage.database import CognitionDatabase
+from ..storage.rows import assertion_row_to_dict
 from .logging import assertion_value_log_preview
 from .settings import (
     CONFIDENCE_CEILING,
     USER_CONFIRMED_CONFIDENCE_FLOOR,
     assertion_float_setting,
 )
+from .snapshots import SnapshotMaterializer
 
 logger = get_logger(__name__)
 
@@ -48,34 +53,25 @@ class _ShadowPromotionResult:
     new_confidence: float
 
 
-class _FeedbackHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
-
-    async def get_tom_assertion(self, *, assertion_id: str) -> Optional[Dict[str, Any]]: ...
-
-    def _assertion_row_to_dict(self, row: Any) -> Dict[str, Any]: ...
-
-    async def refresh_entity_snapshot(
-        self,
-        *,
-        entity_id: str,
-        entity_type: Optional[str] = None,
-    ) -> Optional[Dict[str, Any]]: ...
-
-    async def _notify_assertion_changed(self, assertion: Dict[str, Any]) -> None: ...
-
-    async def wake_memory_correction_jobs(self) -> bool: ...
-
-    async def resolve_evidence_timestamps(
-        self,
-        event_ids: list[str],
-    ) -> Dict[str, float]: ...
-
-
-class L2StoreFeedbackMixin:
+class AssertionFeedback:
     """Apply user feedback and user-initiated assertion corrections."""
+
+    def __init__(
+        self,
+        database: CognitionDatabase,
+        *,
+        assertions: AssertionQueries,
+        snapshots: SnapshotMaterializer,
+        notify_change: Callable[[dict[str, Any]], Awaitable[None]],
+        wake_jobs: Callable[[], Awaitable[bool]],
+        evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
+    ) -> None:
+        self._database = database
+        self._assertions = assertions
+        self._snapshots = snapshots
+        self._notify_change = notify_change
+        self._wake_jobs = wake_jobs
+        self._evidence_timestamps = evidence_timestamps
 
     async def apply_user_feedback(
         self,
@@ -88,9 +84,8 @@ class L2StoreFeedbackMixin:
         if feedback not in {"confirmed", "rejected"}:
             raise ValueError(f"Invalid feedback value: {feedback!r}")
 
-        host = cast(_FeedbackHostProtocol, self)
-        await host.initialize()
-        existing_assertion = await host.get_tom_assertion(assertion_id=assertion_id)
+        await self._database.initialize()
+        existing_assertion = await self._assertions.get_tom_assertion(assertion_id=assertion_id)
         if existing_assertion is None:
             return None
         if feedback == "rejected":
@@ -105,7 +100,7 @@ class L2StoreFeedbackMixin:
             )
             if correction_result is None:
                 return None
-            return await host.get_tom_assertion(assertion_id=assertion_id)
+            return await self._assertions.get_tom_assertion(assertion_id=assertion_id)
 
         if existing_assertion.get("user_feedback") == "confirmed" and existing_assertion.get(
             "status"
@@ -119,7 +114,7 @@ class L2StoreFeedbackMixin:
 
         now = time.time()
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM tom_trait_assertions WHERE assertion_id = ?",
@@ -175,8 +170,8 @@ class L2StoreFeedbackMixin:
             old_state=current_state,
             new_state=new_state,
         )
-        result = await host.get_tom_assertion(assertion_id=assertion_id)
-        await _notify_feedback_assertion_changed(host, result)
+        result = await self._assertions.get_tom_assertion(assertion_id=assertion_id)
+        await _notify_feedback_assertion_changed(self._notify_change, result)
         return result
 
     async def apply_assertion_correction(
@@ -195,10 +190,9 @@ class L2StoreFeedbackMixin:
         expected_updated_at: float | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Apply one governed assertion correction and return its current claim."""
-        host = cast(_FeedbackHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
         source_event_timestamps = (
-            await host.resolve_evidence_timestamps([source_event_id])
+            await self._evidence_timestamps([source_event_id])
             if source_event_id is not None
             else {}
         )
@@ -207,7 +201,7 @@ class L2StoreFeedbackMixin:
             if source_event_id is not None
             else None
         )
-        service = MemoryCorrectionService(host.db_path)
+        service = MemoryCorrectionService(self._database.db_path)
         result = await service.apply_assertion_correction(
             ApplyAssertionCorrectionCommand(
                 assertion_id=assertion_id,
@@ -226,14 +220,14 @@ class L2StoreFeedbackMixin:
         )
         if result is None:
             return None
-        await host.wake_memory_correction_jobs()
+        await self._wake_jobs()
         current_assertion = (
-            host._assertion_row_to_dict(result.current_claim)
+            assertion_row_to_dict(result.current_claim)
             if result.current_claim is not None
             else None
         )
         if result.subject_revision is not None:
-            await _notify_feedback_assertion_changed(host, current_assertion)
+            await _notify_feedback_assertion_changed(self._notify_change, current_assertion)
         logger.info(
             "L2 assertion correction applied",
             correction_id=result.correction.correction_id,
@@ -257,23 +251,22 @@ class L2StoreFeedbackMixin:
         actor_id: str = "local_user",
     ) -> Optional[Dict[str, Any]]:
         """Revert one correction and return the restored current assertion."""
-        host = cast(_FeedbackHostProtocol, self)
-        await host.initialize()
-        result = await MemoryCorrectionService(host.db_path).revert_assertion_correction(
+        await self._database.initialize()
+        result = await MemoryCorrectionService(self._database.db_path).revert_assertion_correction(
             correction_id=correction_id,
             request_id=request_id,
             actor_id=actor_id,
         )
         if result is None:
             return None
-        await host.wake_memory_correction_jobs()
+        await self._wake_jobs()
         current_assertion = (
-            host._assertion_row_to_dict(result.current_claim)
+            assertion_row_to_dict(result.current_claim)
             if result.current_claim is not None
             else None
         )
         if result.subject_revision is not None:
-            await _notify_feedback_assertion_changed(host, current_assertion)
+            await _notify_feedback_assertion_changed(self._notify_change, current_assertion)
         return {
             "correction": asdict(result.correction),
             "current_assertion": current_assertion,
@@ -287,14 +280,13 @@ class L2StoreFeedbackMixin:
         slot_key: str,
     ) -> Dict[str, Any]:
         """Return assertion versions and user corrections for one logical slot."""
-        host = cast(_FeedbackHostProtocol, self)
-        await host.initialize()
-        history = await MemoryCorrectionService(host.db_path).get_assertion_history(
+        await self._database.initialize()
+        history = await MemoryCorrectionService(self._database.db_path).get_assertion_history(
             slot_key_value=slot_key
         )
         assertions: list[Dict[str, Any]] = []
         for row in history["assertions"]:
-            assertion = await host.get_tom_assertion(assertion_id=str(row["assertion_id"]))
+            assertion = await self._assertions.get_tom_assertion(assertion_id=str(row["assertion_id"]))
             if assertion is not None:
                 assertions.append(assertion)
         return {
@@ -309,9 +301,8 @@ class L2StoreFeedbackMixin:
         limit: int = 100,
     ) -> list[Dict[str, Any]]:
         """List corrections originally applied to one assertion version."""
-        host = cast(_FeedbackHostProtocol, self)
-        await host.initialize()
-        corrections = await MemoryCorrectionRepository(host.db_path).list_for_target(
+        await self._database.initialize()
+        corrections = await MemoryCorrectionRepository(self._database.db_path).list_for_target(
             target_kind=CorrectionTargetKind.ASSERTION,
             target_id=assertion_id,
             limit=limit,
@@ -337,10 +328,9 @@ class L2StoreFeedbackMixin:
         if action not in {"confirm", "reject"}:
             raise ValueError(f"Invalid action value: {action!r}")
 
-        host = cast(_FeedbackHostProtocol, self)
-        await host.initialize()
+        await self._database.initialize()
 
-        shadow_row = await _load_assertion_row(host.db_path, shadow_id)
+        shadow_row = await _load_assertion_row(self._database.db_path, shadow_id)
         if shadow_row is None or str(shadow_row["status"]) != "shadow":
             # Missing or already resolved — idempotent return.
             return None
@@ -350,7 +340,7 @@ class L2StoreFeedbackMixin:
             return await self.apply_user_feedback(assertion_id=shadow_id, feedback="rejected")
 
         context = _build_shadow_conflict_context(shadow_id, shadow_row)
-        authoritative_row = await _load_current_authoritative_row(host.db_path, context)
+        authoritative_row = await _load_current_authoritative_row(self._database.db_path, context)
         if authoritative_row is not None and authoritative_row["authority_ref"]:
             correction_result = await self.apply_assertion_correction(
                 assertion_id=str(authoritative_row["assertion_id"]),
@@ -364,15 +354,15 @@ class L2StoreFeedbackMixin:
                 return None
             replacement = cast(Dict[str, Any], correction_result["current_assertion"])
             await _archive_confirmed_shadow(
-                host.db_path,
+                self._database.db_path,
                 shadow_id=shadow_id,
                 replacement_id=str(replacement["assertion_id"]),
                 now=context.now,
             )
-            await _refresh_snapshot_after_shadow_confirmation(host, context)
+            await _refresh_snapshot_after_shadow_confirmation(self._snapshots, context)
             return replacement
 
-        promotion = await _confirm_shadow_conflict(host.db_path, context)
+        promotion = await _confirm_shadow_conflict(self._database.db_path, context)
 
         logger.info(
             "L2 shadow conflict confirmed: shadow promoted to authoritative",
@@ -385,20 +375,21 @@ class L2StoreFeedbackMixin:
             new_confidence=promotion.new_confidence,
         )
 
-        await _refresh_snapshot_after_shadow_confirmation(host, context)
+        await _refresh_snapshot_after_shadow_confirmation(self._snapshots, context)
 
-        result = await host.get_tom_assertion(assertion_id=shadow_id)
-        await _notify_feedback_assertion_changed(host, result)
+        result = await self._assertions.get_tom_assertion(assertion_id=shadow_id)
+        await _notify_feedback_assertion_changed(self._notify_change, result)
         return result
 
+
 async def _notify_feedback_assertion_changed(
-    host: _FeedbackHostProtocol,
+    notify_change: Callable[[dict[str, Any]], Awaitable[None]],
     assertion: Dict[str, Any] | None,
 ) -> None:
     if assertion is None:
         return
     try:
-        await host._notify_assertion_changed(assertion)
+        await notify_change(assertion)
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning(
             "L2 feedback assertion change notification failed",
@@ -590,11 +581,11 @@ def _confirmed_shadow_confidence(current_confidence: float) -> float:
 
 
 async def _refresh_snapshot_after_shadow_confirmation(
-    host: _FeedbackHostProtocol,
+    snapshots: SnapshotMaterializer,
     context: _ShadowConflictContext,
 ) -> None:
     try:
-        await host.refresh_entity_snapshot(
+        await snapshots.refresh_entity_snapshot(
             entity_id=context.entity_id,
             entity_type=context.entity_type,
         )

@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import time
-from typing import Any, Callable, Dict, List, Protocol, cast
+from collections.abc import Awaitable
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List
 
 import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ...derivation_revision import DerivationRevision
+from ..retrieval.assertions import AssertionQueries
+from ..retrieval.relationships import RelationshipQueries
+from ..storage.rows import snapshot_row_to_dict
+from .reconcile_state import is_assertion_expired
 from .snapshot_assembly import L2SnapshotAssemblyMixin
+from .snapshot_evolution import L2SnapshotEvolutionMixin
 from .snapshot_persistence import L2SnapshotPersistenceMixin
-from .snapshot_protocols import _SnapshotHostProtocol
 
 logger = get_logger(__name__)
 
@@ -34,43 +39,25 @@ class _SnapshotRefreshAssertions:
     stable: List[Dict[str, Any]]
 
 
-class _SnapshotRefreshHostProtocol(_SnapshotHostProtocol, Protocol):
-    async def list_current_assertions(
-        self,
-        *,
-        entity_id: str | None = None,
-        entity_type: str | None = None,
-        context_scope: dict[str, Any] | None = None,
-        effective_at: float | None = None,
-        include_expired: bool = False,
-        limit: int = 100,
-    ) -> List[Dict[str, Any]]: ...
-
-    async def list_current_relationships(
-        self,
-        *,
-        subject_id: str | None = None,
-        object_id: str | None = None,
-        context_scope: dict[str, Any] | None = None,
-        effective_at: float | None = None,
-        limit: int = 100,
-    ) -> List[Dict[str, Any]]: ...
-
-    async def batch_get_relationships(
-        self,
-        *,
-        entity_ids: List[str],
-        direction: str = "outgoing",
-        status_filters: List[str] | None = None,
-        limit_per_entity: int = 100,
-    ) -> Dict[str, List[Dict[str, Any]]]: ...
-
-
-class L2StoreSnapshotMixin(
+class SnapshotMaterializer(
+    L2SnapshotEvolutionMixin,
     L2SnapshotAssemblyMixin,
     L2SnapshotPersistenceMixin,
 ):
     """Persist ToM snapshots derived from assertions and graph relations."""
+
+    def __init__(
+        self,
+        db_path: str,
+        *,
+        assertions: AssertionQueries,
+        relationships: RelationshipQueries,
+        capture_revision: Callable[[str], Awaitable[DerivationRevision]],
+    ) -> None:
+        self._db_path = db_path
+        self._assertions = assertions
+        self._relationships = relationships
+        self._capture_revision = capture_revision
 
     async def refresh_entity_snapshot(
         self,
@@ -79,15 +66,14 @@ class L2StoreSnapshotMixin(
         entity_type: str | None = None,
     ) -> Dict[str, Any] | None:
         """Rebuild one snapshot from reconciled assertions and graph edges."""
-        host = cast(_SnapshotRefreshHostProtocol, self)
         if not entity_id.startswith("user:"):
-            async with sqlite_connection_async(host.db_path) as db:
+            async with sqlite_connection_async(self._db_path) as db:
                 async with db.execute("SELECT entity_type FROM entity_catalog WHERE entity_id = ?", (entity_id,)) as cursor:
                     catalog_row = await cursor.fetchone()
             if catalog_row is not None:
                 entity_type = str(catalog_row[0])
-        derivation_revision = await DerivationRevision.capture(host, entity_id)
-        assertions = await host.list_current_assertions(
+        derivation_revision = await self._capture_revision(entity_id)
+        assertions = await self._assertions.list_current_assertions(
             entity_id=entity_id,
             entity_type=entity_type,
             context_scope=None,
@@ -95,12 +81,10 @@ class L2StoreSnapshotMixin(
             limit=500,
         )
         relations = await self._snapshot_refresh_relations(
-            host=host,
             entity_id=entity_id,
         )
         if _snapshot_refresh_is_empty(assertions=assertions, relations=relations):
             await self._delete_empty_snapshot(
-                host=host,
                 entity_id=entity_id,
                 entity_type=entity_type,
                 derivation_revision=derivation_revision,
@@ -109,7 +93,7 @@ class L2StoreSnapshotMixin(
 
         assertion_groups = _group_snapshot_refresh_assertions(
             assertions=assertions,
-            is_expired=host._is_assertion_expired,
+            is_expired=is_assertion_expired,
         )
         normalized_entity_type = _snapshot_refresh_entity_type(
             entity_id=entity_id,
@@ -142,13 +126,12 @@ class L2StoreSnapshotMixin(
     async def _delete_empty_snapshot(
         self,
         *,
-        host: _SnapshotRefreshHostProtocol,
         entity_id: str,
         entity_type: str | None,
         derivation_revision: DerivationRevision,
     ) -> None:
         """Remove a materialized snapshot after its final source disappears."""
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
                 await derivation_revision.ensure_current_on_connection(db)
@@ -170,20 +153,19 @@ class L2StoreSnapshotMixin(
     async def _snapshot_refresh_relations(
         self,
         *,
-        host: _SnapshotRefreshHostProtocol,
         entity_id: str,
     ) -> _SnapshotRefreshRelations:
-        outgoing = await host.list_current_relationships(
+        outgoing = await self._relationships.list_current_relationships(
             subject_id=entity_id,
             context_scope=None,
             limit=400,
         )
-        incoming = await host.list_current_relationships(
+        incoming = await self._relationships.list_current_relationships(
             object_id=entity_id,
             context_scope=None,
             limit=400,
         )
-        batch_result = await host.batch_get_relationships(
+        batch_result = await self._relationships.batch_get_relationships(
             entity_ids=[entity_id],
             direction="both",
             status_filters=["deprecated", "conflicted"],
@@ -218,7 +200,6 @@ class L2StoreSnapshotMixin(
         superseded_incoming_relations: List[Dict[str, Any]],
         derivation_revision: DerivationRevision,
     ) -> Dict[str, Any]:
-        host = cast(_SnapshotHostProtocol, self)
         now = time.time()
         state = self._build_snapshot_state(
             assertions=assertions,
@@ -230,7 +211,7 @@ class L2StoreSnapshotMixin(
             now=now,
         )
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -240,7 +221,7 @@ class L2StoreSnapshotMixin(
                     (entity_id, entity_type),
                 ) as cursor:
                     existing = await cursor.fetchone()
-                existing_snapshot = host._snapshot_row_to_dict(existing) if existing else None
+                existing_snapshot = snapshot_row_to_dict(existing) if existing else None
                 if existing_snapshot is not None and (
                     int(existing_snapshot.get("source_generation") or 0)
                     != int(derivation_revision.clear_generation or 0)
@@ -255,7 +236,7 @@ class L2StoreSnapshotMixin(
                     all_raw_assertions=all_raw_assertions,
                 )
 
-                evolution_payload = host._build_snapshot_evolution_payload(
+                evolution_payload = self._build_snapshot_evolution_payload(
                     existing_snapshot=existing_snapshot,
                     core_traits=state["core_traits"],
                     preferences=state["preferences"],
@@ -286,7 +267,7 @@ class L2StoreSnapshotMixin(
                 ) as cursor:
                     stored = await cursor.fetchone()
                 assert stored is not None
-                snapshot = host._snapshot_row_to_dict(stored)
+                snapshot = snapshot_row_to_dict(stored)
                 await db.commit()
             except Exception:
                 await db.rollback()
@@ -397,8 +378,7 @@ def _log_snapshot_refreshed(
 
 
 __all__ = [
-    "L2StoreSnapshotMixin",
+    "SnapshotMaterializer",
     "L2SnapshotAssemblyMixin",
     "L2SnapshotPersistenceMixin",
-    "_SnapshotHostProtocol",
 ]

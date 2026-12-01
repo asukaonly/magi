@@ -405,8 +405,8 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         representative_asset_ref: Optional[str] = None,
     ) -> str:
         """Create a new episode record."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             barriers = await matching_time_range_forget_barriers(
                 db,
                 observed_from=float(time_start),
@@ -447,14 +447,14 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         return episode_id
 
     async def _insert_episode_row(self, row: dict[str, Any]) -> None:
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             await db.execute(_EPISODE_INSERT_SQL, _episode_insert_values(row))
             await db.commit()
 
     async def get_episode(self, *, episode_id: str) -> Optional[Dict[str, Any]]:
         """Get a single episode by ID."""
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 "SELECT * FROM episodes WHERE episode_id = ?", (episode_id,)
@@ -525,8 +525,8 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
             where_clause += " AND status = ?"
             values.append(str(expected_status))
 
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
             cursor = await db.execute(
                 f"UPDATE episodes SET {set_clause} WHERE {where_clause}",
                 tuple(values),
@@ -547,7 +547,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         offset: int = 0,
     ) -> List[Dict[str, Any]]:
         """List episodes with optional filters."""
-        await self.initialize()
+        await self._database.initialize()
         query = "SELECT * FROM episodes WHERE 1=1"
         args: list[Any] = []
         if status:
@@ -572,7 +572,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         query += " ORDER BY time_start DESC LIMIT ? OFFSET ?"
         args.extend([limit, offset])
 
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(query, tuple(args)) as cursor:
                 rows = await cursor.fetchall()
@@ -585,7 +585,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         statuses: Optional[List[str]] = None,
     ) -> int:
         """Count episodes with optional status filter."""
-        await self.initialize()
+        await self._database.initialize()
         query = "SELECT COUNT(*) FROM episodes WHERE 1=1"
         args: list[Any] = []
         if status:
@@ -595,7 +595,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
             placeholders = ", ".join("?" for _ in statuses)
             query += f" AND status IN ({placeholders})"
             args.extend(statuses)
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             async with db.execute(query, tuple(args)) as cursor:
                 row = await cursor.fetchone()
         return int(row[0]) if row else 0
@@ -615,9 +615,9 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         if survivor_id == absorbed_id:
             return None
 
-        await self.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -697,9 +697,9 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         if not split_request.is_valid():
             return None
 
-        await self.initialize()
+        await self._database.initialize()
         now = time.time()
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -734,9 +734,9 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         entity_ids: Optional[List[str]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Find the most recent candidate episode that ends within max_gap of before_time."""
-        await self.initialize()
+        await self._database.initialize()
         cutoff = before_time - max_gap
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
@@ -779,7 +779,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         first instant of the next period as the upper bound without double-counting.
         If both are None, returns the most-recent ``limit`` standouts regardless of date.
         """
-        await self.initialize()
+        await self._database.initialize()
         # Terminal-state episodes (merged into a survivor / invalidated) must never
         # leak into the standout sidebar even if their magi_standout flag is still 1
         # — the merge/invalidate transitions only flip status, not the flag (#16).
@@ -800,7 +800,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
             + " AND ".join(clauses)
             + " ORDER BY time_start DESC LIMIT ?"
         )
-        async with sqlite_connection_async(self.db_path) as db:
+        async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(sql, params) as cursor:
                 rows = await cursor.fetchall()
