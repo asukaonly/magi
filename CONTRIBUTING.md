@@ -137,6 +137,11 @@ layer checks, the standard smoke suite and your selected tests. During iteration
 omitting `--check` runs just the tests. CI uses the [complete change set](scripts/ci_scope.py)
 to select broader suites.
 
+The [backend type gate](scripts/run-backend-type-gate.sh) also applies Ruff's
+`B` and `ASYNC` rules to selected asynchronous I/O paths. For changes to model
+transfers, run the [slow-write, cancellation and resume tests](docs/product-configuration/model-downloads.md)
+to check how the service responds while a file write is in progress.
+
 The frontend command runs type checks, lint, module boundaries, generated
 contracts, translation consistency, tests and the production build. Use
 `npm --prefix frontend run check` for static checks. For faster feedback on
