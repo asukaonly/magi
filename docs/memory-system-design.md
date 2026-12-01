@@ -3828,6 +3828,13 @@ An explicit resolved entity ID is not replaced merely because a catalog row shar
 
 Name and alias indexes omit ambiguous labels instead of selecting the first row. Maintenance never chooses among ambiguous ghost targets by popularity, and does not merge mention/source-scoped identities by name. This intentionally prefers separate or unresolved concrete entities over false identity merges; new source integrations should provide stable object keys. No existing catalog data is rewritten by this change.
 
+An affirmative chat introduction can establish a person’s name and nickname in
+one source event. Both mentions retain that event ID. A later introduction of a
+different person can establish the same nickname on a second identity. Claims
+from each introduction resolve their person references against that event.
+A later bare nickname shared by those people remains unresolved until evidence
+identifies its owner. The message alone cannot add a relationship to either person.
+
 Ordinary chat can look up an explicitly mentioned name in the person catalog.
 Each candidate needs a readable introduction from the current user containing
 both names in their own prose. The prompt receives the name and a short excerpt.

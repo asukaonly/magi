@@ -28,6 +28,7 @@ from ..models import L2Phase1FactClaim, L2ProjectionLease, ResolvedEntityMention
 from ..ontology_aliases import canonicalize_predicate
 from ..semantic_routing import (
     ROUTE_CONTRACT_VERSION,
+    RouteDisposition,
     SemanticRouteDecision,
     SemanticRouteInput,
     derive_semantic_route,
@@ -73,6 +74,40 @@ def _resolved_grounded_surface_id(
         return None
     identities = {mention.resolved_entity_id for mention in matching_mentions}
     return next(iter(identities)) if len(identities) == 1 else None
+
+
+def _declared_person_binding(
+    claim: L2Phase1FactClaim, mentions: list[ResolvedEntityMention], *, role: str,
+) -> tuple[bool, str | None]:
+    """Override a conflicting catalog proposal only in its own naming event."""
+    if (claim.object_type if role == "object" else claim.subject_type) != "person":
+        return False, None
+    raw_ref = claim.object_ref if role == "object" else claim.subject_ref
+    surface = claim.object_surface if role == "object" else claim.subject_surface
+    affected = [
+        mention for mention in mentions
+        if mention.declared_person
+        and set(claim.supporting_event_ids).intersection(mention.evidence_event_ids)
+    ]
+    rejected_names = {mention.rejected_reference_names[raw_ref] for mention in affected
+                      if raw_ref in mention.rejected_reference_names}
+    if rejected_names:
+        # A surface inferred from this very ID is circular. The catalog name of
+        # the rejected candidate may still identify a separately mentioned actor.
+        if len(rejected_names) == 1:
+            old_name = rejected_names.pop()
+            if surface == old_name and old_name not in {
+                mention.mention_text for mention in affected
+            }:
+                return True, raw_ref
+        return True, None
+    matching = {
+        mention.resolved_entity_id for mention in affected
+        if mention.mention_text == (surface or raw_ref)
+    }
+    if not matching:
+        return False, None
+    return True, matching.pop() if len(matching) == 1 else None
 
 
 class _ClaimPersistenceStoreProtocol(Protocol):
@@ -192,6 +227,7 @@ class L2ClaimPersistenceMixin:
                     if event_id in antecedent_events
                 ],
             )
+            claim.subject_surface = subject_surface
             event_links = [
                 replace(
                     link,
@@ -344,12 +380,17 @@ class L2ClaimPersistenceMixin:
             if current_subject is not None:
                 claim.subject_ref = str(current_subject["entity_id"])
             elif subject_ref != batch.self_entity_id:
-                subject_id = host._resolve_grounded_object_id(
-                    raw_object_ref=subject_ref,
-                    object_type=host._normalize_entity_type(claim.subject_type),
-                    resolved_mentions=resolved_mentions,
-                    catalog_name_index=batch.catalog_name_index,
+                declared, subject_id = _declared_person_binding(
+                    claim, resolved_mentions, role="subject",
                 )
+                claim.subject_binding_blocked = declared and not subject_id
+                if not declared:
+                    subject_id = host._resolve_grounded_object_id(
+                        raw_object_ref=subject_ref,
+                        object_type=host._normalize_entity_type(claim.subject_type),
+                        resolved_mentions=resolved_mentions,
+                        catalog_name_index=batch.catalog_name_index,
+                    )
                 if subject_id:
                     stored_subject = await host._cognition_store.upsert_claim_entity_ref(
                         ClaimEntityRefInput(
@@ -372,16 +413,18 @@ class L2ClaimPersistenceMixin:
                     object_type or str(claim.object_type or "other"),
                 )
                 continue
-            object_id = host._resolve_grounded_object_id(
-                raw_object_ref=claim.object_ref,
-                object_type=object_type,
-                resolved_mentions=resolved_mentions,
-                catalog_name_index=batch.catalog_name_index,
-            )
-            if not object_id:
-                object_id = _resolved_grounded_surface_id(
-                    claim, object_type=object_type, resolved_mentions=resolved_mentions
+            declared, object_id = _declared_person_binding(claim, resolved_mentions, role="object")
+            if not declared:
+                object_id = host._resolve_grounded_object_id(
+                    raw_object_ref=claim.object_ref,
+                    object_type=object_type,
+                    resolved_mentions=resolved_mentions,
+                    catalog_name_index=batch.catalog_name_index,
                 )
+                if not object_id:
+                    object_id = _resolved_grounded_surface_id(
+                        claim, object_type=object_type, resolved_mentions=resolved_mentions
+                    )
             if not object_id:
                 continue
             stored_ref = await host._cognition_store.upsert_claim_entity_ref(
@@ -462,6 +505,11 @@ class L2ClaimPersistenceMixin:
                     time_frame=claim.raw_time_frame,
                 )
             )
+            if claim.subject_binding_blocked:
+                decision = SemanticRouteDecision(
+                    claim_id=claim.claim_id, disposition=RouteDisposition.DEFERRED,
+                    reason_code="unresolved_subject",
+                )
             async with sqlite_connection_async(host._cognition_store.db_path) as route_db:
                 route_db.row_factory = aiosqlite.Row
                 decision = await apply_occurrence_conflict(route_db, decision)

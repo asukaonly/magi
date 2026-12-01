@@ -5,13 +5,14 @@ from __future__ import annotations
 import unicodedata
 import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Optional
 
 from .....core.logger import get_logger
+from .....events.events import EventTypes
 from ....event_contracts import MemoryEvent
 from ...entity_names import valid_entity_name
-from ...phase1_models import L2EntityReferentKind
+from ...phase1_models import L2EntityReferentKind, PersonAliasDeclaration
 from ...entities.identity import entity_hint_id, normalized_entity_name
 from ...llm_json_client import L2LLMJsonError
 from ...models import (
@@ -28,6 +29,7 @@ from ...models import (
 from ...ontology import is_vague_entity_reference
 from ...entity_types import EXTRACTABLE_ENTITY_TYPES
 from .id_resolution import L2EntityIdResolutionMixin
+from .person_aliases import explicitly_selected_person, personal_alias_declarations
 from ...storage.utils import normalize_event_ids
 
 if TYPE_CHECKING:
@@ -104,6 +106,20 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             return []
         lease_items = tuple(projection_leases)
 
+        source_events = {source.event_id: source for source in evidence_events or [event]}
+        declarations = personal_alias_declarations(tuple(source_events.values()), phase1_result)
+        if allowed_entity_types and "person" not in allowed_entity_types:
+            declarations = []
+        declared_mentions = []
+        owned_sources: dict[str, set[str]] = {}
+        for declaration, offset in declarations:
+            owned_sources.setdefault(declaration.alias.casefold(), set()).add(declaration.event_id)
+            if declaration.assertion_mode != "asserted" or declaration.polarity != "positive":
+                continue
+            owned_sources.setdefault(declaration.name.casefold(), set()).add(declaration.event_id)
+            declared_mentions.extend(await self._resolve_declared_person_alias(
+                declaration, offset, phase1_result, lease_items,
+            ))
         (
             pending,
             llm_batch_items,
@@ -116,6 +132,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             allowed_entity_types=allowed_entity_types,
             profile_signal_object_refs=profile_signal_object_refs,
             projection_leases=lease_items,
+            owned_sources=owned_sources,
         )
         llm_results = await self._resolve_phase1_entity_batch(
             llm_batch_items,
@@ -129,7 +146,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             if "entity_resolution" not in degraded_stages:
                 degraded_stages.append("entity_resolution")
 
-        resolved_mentions = list(context_only_mentions)
+        resolved_mentions = declared_mentions + context_only_mentions
         for pending_item in pending:
             await self._finalize_phase1_entity_resolution(
                 pending_item,
@@ -146,6 +163,68 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                 resolved_mentions.append(resolved)
         return resolved_mentions
 
+    async def _resolve_declared_person_alias(
+        self, declaration: PersonAliasDeclaration, offset: int,
+        result: L2Phase1Result,
+        projection_leases: tuple[L2ProjectionLease, ...],
+    ) -> list[ResolvedEntityMention]:
+        """Bind both source spans to the introduced person within this event."""
+        assert self._entity_catalog is not None
+        name, alias = declaration.name, declaration.alias
+        source_ids = (declaration.event_id,)
+        source_mentions = [
+            entity for entity in result.entities if entity.entity_type == "person"
+            and entity.surface in {name, alias}
+        ]
+        proposed_ids = {entity.resolved_id for entity in source_mentions if entity.resolved_id}
+        canonical_proposals = {entity.resolved_id for entity in source_mentions if entity.surface == name}
+        matches = [
+            row["entity_id"] for row in await self._entity_catalog.find_by_canonical_name(
+                name, entity_type="person",
+            ) if row["entity_id"] in canonical_proposals
+        ]
+        entity_id = matches[0] if len(matches) == 1 else None
+        for surface in (name, alias):
+            active = await self._entity_catalog.filter_projection_source_event_ids(
+                target_entity_id=entity_id, normalized_surface=surface, entity_type="person",
+                event_ids=source_ids, projection_leases=projection_leases,
+            )
+            if not active:
+                return []
+        if not matches:
+            # The same source span may be projected again after a retry or restart.
+            # Neither the person's spelling nor the nickname is an identity key.
+            entity_id, _ = await self._finalize_unresolved_entity(
+                mention={"canonical_name_hint": name, "is_new": True,
+                         "allocation_key": f"person-declaration:{declaration.event_id}:{offset}"},
+                entity_type="person", mention_text=name, mention_confidence=1.0,
+                source_event_ids=source_ids, projection_leases=projection_leases,
+            )
+        if entity_id and not await self._entity_catalog.list_entities(entity_ids=[entity_id], limit=1):
+            return []
+        rejected_ids = [value for value in proposed_ids if value and value != entity_id]
+        rejected_names = {
+            row["entity_id"]: row["canonical_name"]
+            for row in await self._entity_catalog.list_entities(entity_ids=rejected_ids, limit=None)
+        } if rejected_ids else {}
+        mentions = []
+        for surface in (name, alias):
+            mention = L2Phase1Entity(surface=surface, normalized_name=surface, entity_type="person")
+            pending = _PendingPhase1EntityResolution(
+                entity=mention, mention_text=surface, normalized_surface=surface,
+                entity_type="person", mention_confidence=1.0, resolved_entity_id=entity_id,
+                resolved_confidence=1.0 if entity_id else 0.0, source_event_ids=source_ids,
+            )
+            recorded = await self._record_phase1_entity_mention(
+                pending, evidence_events=None, evidence_event_ids=list(source_ids),
+                projection_leases=projection_leases,
+            )
+            if recorded is not None:
+                recorded.declared_person = True
+                recorded.rejected_reference_names = rejected_names
+                mentions.append(recorded)
+        return mentions
+
     async def _prepare_phase1_entity_resolution_plan(
         self,
         *,
@@ -156,6 +235,7 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
         allowed_entity_types: frozenset[str] | None,
         profile_signal_object_refs: set[str] | None,
         projection_leases: tuple[L2ProjectionLease, ...],
+        owned_sources: dict[str, set[str]],
     ) -> tuple[
         list[_PendingPhase1EntityResolution],
         list[L2BatchEntityResolutionItem],
@@ -188,6 +268,27 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
                     fallback_event_ids=evidence_event_ids,
                 )
             )
+            if pending_item.entity_type == "person" and pending_item.source_event_ids:
+                pending_item.entity = replace(
+                    pending_item.entity,
+                    alias_signals=[
+                        alias for alias in pending_item.entity.alias_signals
+                        if not owned_sources.get(alias.casefold(), set()).intersection(pending_item.source_event_ids)
+                    ],
+                )
+                covered = owned_sources.get(pending_item.mention_text.casefold(), set())
+                pending_item.source_event_ids = tuple(
+                    source_id for source_id in pending_item.source_event_ids if source_id not in covered
+                )
+                if not pending_item.source_event_ids:
+                    continue
+            if pending_item.entity_type == "person" and pending_item.source_event_ids:
+                shared = await self._record_shared_person_alias(
+                    pending_item, evidence_events or [event], projection_leases,
+                )
+                if shared is not None:
+                    context_only_mentions.extend(shared)
+                    continue
             if not pending_item.source_event_ids:
                 context_only_mention = await self._resolve_context_only_existing_entity(
                     pending_item,
@@ -204,6 +305,54 @@ class L2EntityResolutionMixin(L2EntityIdResolutionMixin):
             )
             pending.append(pending_item)
         return pending, llm_batch_items, context_only_mentions
+
+    async def _record_shared_person_alias(
+        self, pending: _PendingPhase1EntityResolution,
+        events: Sequence[MemoryEvent | L2BatchEvent],
+        leases: tuple[L2ProjectionLease, ...],
+    ) -> list[ResolvedEntityMention] | None:
+        """Require independent current or clarified identity for a shared nickname."""
+        sources = [event for event in events if event.event_id in pending.source_event_ids]
+        if not sources or any(
+            source.source != "chat" or source.event_type != EventTypes.USER_MESSAGE
+            or source.author_type != "user" for source in sources
+        ):
+            return None
+        assert self._entity_catalog is not None
+        owners = await self._entity_catalog.person_alias_owners(pending.mention_text)
+        if len(owners) < 2:
+            return None
+        recorded_mentions = []
+        for source in sources:
+            if pending.mention_text not in source.content:
+                continue
+            owner_ids = self._grounded_person_owners(source, pending.mention_text, owners)
+            entity_id = next(iter(owner_ids)) if len(owner_ids) == 1 else None
+            scoped = replace(
+                pending, normalized_surface=pending.mention_text, source_event_ids=(source.event_id,),
+                resolved_entity_id=entity_id, resolved_confidence=pending.mention_confidence if entity_id else 0.0,
+            )
+            mention = await self._record_phase1_entity_mention(
+                scoped, evidence_events=[source], evidence_event_ids=[source.event_id], projection_leases=leases,
+            )
+            if mention is not None:
+                mention.declared_person = True
+                mention.rejected_reference_names = {key: name for key, name in owners.items() if key != entity_id}
+                recorded_mentions.append(mention)
+        return recorded_mentions
+
+    @staticmethod
+    def _grounded_person_owners(
+        source: MemoryEvent | L2BatchEvent, surface: str, owners: dict[str, str],
+    ) -> set[str]:
+        matches = explicitly_selected_person(source.content, surface, owners)
+        for hint in (source.metadata_json or {}).get("structured_entity_hints", []):
+            if (isinstance(hint, dict) and hint.get("source_entity_key")
+                and hint.get("mention_text") == surface and hint.get("entity_type") == "person"):
+                entity_id = entity_hint_id(hint, source=source.source, event_id=source.event_id)
+                if entity_id in owners:
+                    matches.add(entity_id)
+        return matches
 
     async def _resolve_context_only_existing_entity(
         self,

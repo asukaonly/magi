@@ -22,6 +22,12 @@ def evidence_ref_labels(
 def restore_evidence_refs(payload: dict[str, Any], labels: dict[str, str]) -> None:
     """Decode only reference fields, never quotes, names or other evidence text."""
     reverse = {label: event_id for event_id, label in labels.items()}
+    declarations = payload.get("person_alias_declarations")
+    if isinstance(declarations, list):
+        for item in declarations:
+            if isinstance(item, dict) and isinstance(item.get("event_id"), str):
+                value = item["event_id"]
+                item["event_id"] = reverse.get(value.lstrip("#"), value)
     for family in ("fact_claims", "resolved_refs"):
         items = payload.get(family)
         if not isinstance(items, list):

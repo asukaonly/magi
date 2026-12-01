@@ -372,6 +372,20 @@ class L2EntityCatalog(
             await db.commit()
         await self._maybe_embed_entity(entity_id)
 
+    async def person_alias_owners(self, surface: str) -> dict[str, str]:
+        """Return the current person identities that own an exact nickname."""
+        await self.initialize()
+        async with sqlite_connection_async(self.db_path) as db:
+            rows = await db.execute_fetchall(
+                """
+                SELECT ec.entity_id, ec.canonical_name
+                FROM entity_aliases ea JOIN entity_catalog ec USING(entity_id)
+                WHERE ea.normalized_alias = ? AND ec.entity_type = 'person'
+                """,
+                (_normalize_alias(surface),),
+            )
+        return {str(row[0]): str(row[1]) for row in rows}
+
     async def resolve_alias(
         self,
         alias_text: str,

@@ -30,6 +30,8 @@ class ResolvedEntityMention:
     resolved_entity_id: str | None
     confidence: float | None
     evidence_event_ids: list[str] = field(default_factory=list)
+    declared_person: bool = False
+    rejected_reference_names: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.mention_text = _non_empty_text(self.mention_text, field_name="mention_text")

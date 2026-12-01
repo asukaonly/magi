@@ -697,7 +697,7 @@ class L2PipelineExtractionMixin(L2ClaimPersistenceMixin, L2ProjectionFlowMixin):
         phase1_result: Any,
         profile_signal_object_refs: set[str],
     ) -> list[ResolvedEntityMention]:
-        if not batch.policy.allow_entity_extraction or not phase1_result.entities:
+        if not batch.policy.allow_entity_extraction:
             return []
         primary_evidence = next(
             event for event in batch.event_window.events

@@ -167,6 +167,8 @@ class L2Phase1FactClaim:
     raw_time_frame: dict[str, Any] | None = None
     # Host-grounded source name; never accepted from the model payload.
     object_surface: str | None = None
+    subject_surface: str | None = None
+    subject_binding_blocked: bool = False
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1FactClaim":
@@ -263,6 +265,30 @@ class L2Phase1ResolvedRef:
         return asdict(self)
 
 
+@dataclass(frozen=True, slots=True)
+class PersonAliasDeclaration:
+    """A model-proposed, event-local statement of a person's name and nickname."""
+
+    event_id: str
+    name: str
+    alias: str
+    evidence_text: str
+    assertion_mode: str = "asserted"
+    polarity: str = "positive"
+
+    @classmethod
+    def from_dict(cls, value: object) -> PersonAliasDeclaration | None:
+        if not isinstance(value, dict):
+            return None
+        fields: list[str] = []
+        for key in ("event_id", "name", "alias", "evidence_text", "assertion_mode", "polarity"):
+            text = value.get(key)
+            if not isinstance(text, str) or not text.strip():
+                return None
+            fields.append(text.strip())
+        return cls(*fields)
+
+
 @dataclass(slots=True)
 class L2Phase1Result:
     """Full Phase 1 extraction result."""
@@ -272,9 +298,15 @@ class L2Phase1Result:
     resolved_refs: list[L2Phase1ResolvedRef] = field(default_factory=list)
     diagnostics: dict[str, Any] = field(default_factory=lambda: {"entity_status": "none"})
 
+    person_alias_declarations: list[PersonAliasDeclaration] = field(default_factory=list)
+
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1Result":
         return cls(
+            person_alias_declarations=[
+                item for raw in (payload.get("person_alias_declarations") or [])
+                if (item := PersonAliasDeclaration.from_dict(raw)) is not None
+            ] if isinstance(payload.get("person_alias_declarations"), list) else [],
             entities=[
                 L2Phase1Entity.from_dict(e)
                 for e in payload.get("entities", [])
@@ -326,6 +358,9 @@ class L2Phase1Result:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "person_alias_declarations": [
+                asdict(item) for item in self.person_alias_declarations
+            ],
             "entities": [e.to_dict() for e in self.entities],
             "fact_claims": [f.to_dict() for f in self.fact_claims],
             "resolved_refs": [r.to_dict() for r in self.resolved_refs],
@@ -334,7 +369,7 @@ class L2Phase1Result:
 
     @property
     def has_content(self) -> bool:
-        return bool(self.entities or self.fact_claims)
+        return bool(self.entities or self.fact_claims or self.person_alias_declarations)
 
 
 __all__ = [
