@@ -18,7 +18,6 @@
   "backend/src/magi/memory/forgetting/runner.py": 941,
   "backend/src/magi/memory/history_imports/store.py": 1778,
   "backend/src/magi/memory/l0/working/workbench.py": 946,
-  "backend/src/magi/memory/l2/assertions/derived_rules.py": 1000,
   "backend/src/magi/memory/l2/assertions/write.py": 1324,
   "backend/src/magi/memory/l2/claims/repository.py": 871,
   "backend/src/magi/memory/l2/claims/reprojection_write.py": 1498,

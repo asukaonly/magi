@@ -2,6 +2,8 @@
 
 [Memory System Design](../memory-system-design.md)
 
+[Graph rule profiles](../../backend/src/magi/memory/l2/assertions/graph_rule_profiles.py) map eligible predicates and source types to trait rules. The derived assertion evaluator applies those rules to the available observations.
+
 `user_profile_projection` in `memory.db` is the product-facing read model for the
 local user profile. It is rebuilt from current L2 profile assertions, records
 field sources/conflicts, and derives deterministic fields such as `birth_year`
