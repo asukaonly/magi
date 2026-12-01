@@ -101,3 +101,49 @@ async def test_public_eval_query_keeps_the_ranked_answer_in_an_8k_window(
         + output
         <= 8192
     )
+
+
+@pytest.mark.asyncio
+async def test_public_eval_exposes_unrepresentable_anchor_for_queries_and_refuses_wrong_answer(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+    from magi.memory.hybrid_retrieval.models import RetrievalPayload
+    from magi.memory.hybrid_retrieval.result_fusion import ResultFusion
+
+    fusion = ResultFusion(
+        RetrievalConfig(answer_model_context=ModelContextProfile("local", "8k", 8192, 512))
+    )
+    raw = RetrievalPayload(
+        l1_events=[
+            {"event_id": "primary", "content": "source " * 8000},
+            {"event_id": "lower", "content": "unrelated answer"},
+        ]
+    )
+    fusion.fit_window(raw, "Which?")
+    monkeypatch.setattr(
+        dependencies,
+        "_resolve_hybrid_retrieval_service",
+        lambda: SimpleNamespace(query=AsyncMock(return_value=raw)),
+    )
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: None)
+    chat = AsyncMock()
+    monkeypatch.setattr(
+        dependencies, "_resolve_eval_answer_adapter", lambda: SimpleNamespace(chat=chat)
+    )
+    app = FastAPI()
+    app.include_router(
+        _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
+    )
+    params = {"query": "Which?", "namespace": "isolated-test", "mode": "detail"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        query = await client.post("/api/memory/eval/query", json=params)
+        answer = await client.post(
+            "/api/memory/eval/query", json={**params, "answer_with_llm": True}
+        )
+    assert query.status_code == 200 and query.json()["hits"] == []
+    assert query.json()["trace"]["answer_anchor_exceeds_window"]
+    assert answer.status_code == 422 and "highest-ranked" in answer.json()["detail"]
+    chat.assert_not_awaited()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
+from .answering.window import ANCHOR_EXCEEDS_WINDOW
 from .context_scope.models import normalize_context_resolution_signals
 from .hybrid_retrieval.models import HistoricalRecallPayload, RetrievalPayload, RetrievalQuery
 from .retrieval_projection_findings import build_findings as _build_findings
@@ -46,6 +47,14 @@ def project_historical_recall(
     """
     normalized_payload = _coerce_payload(payload)
     normalized_request = _coerce_request(request)
+    if normalized_payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
+        return HistoricalRecallPayload(
+            status="ambiguous", query_mode=_projected_query_mode(normalized_payload, normalized_request),
+            summary="The highest-ranked evidence exceeds the model input budget. Narrow the question to retrieve it.",
+            insufficient_evidence=True,
+            coverage={"kind": "partial", "reason": ANCHOR_EXCEEDS_WINDOW, "can_claim_total": False},
+            answering_hints={"must_not_claim_absence": True, "prefer_direct_findings": False, "can_claim_total": False},
+        )
     parts = _build_projection_parts(
         normalized_payload=normalized_payload,
         normalized_request=normalized_request,

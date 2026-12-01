@@ -8,12 +8,8 @@ from typing import Any
 
 from magi.llm.window_budget import ContextWindowBudget, measure_provider_prompt_usage
 from magi.memory.answering.prompt_builder import AnswerPromptPayload
-from magi.memory.answering.window import newest_timeline_first
+from magi.memory.answering.window import MemoryPromptTooLarge, newest_timeline_first
 from .contracts import EvalReflection
-
-
-class MemoryPromptTooLarge(ValueError):
-    """An indivisible required part of the answer prompt exceeds the model window."""
 
 
 @dataclass

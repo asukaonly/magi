@@ -6,7 +6,8 @@ from dataclasses import fields
 from typing import Any
 
 from magi.llm.window_budget import ContextWindowBudget, estimate_context_tokens
-from magi.memory.answering.window import newest_timeline_first
+from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW, newest_timeline_first
+from magi.memory.privacy_filter import parse_event_metadata, should_exclude_event_from_llm
 
 from .models import RetrievalPayload
 
@@ -29,10 +30,56 @@ _PRIORITY = (
 )
 
 
+def compact_anchor_metadata(anchor: dict[str, Any]) -> dict[str, Any]:
+    """Keep source ownership, turn identity, privacy and the complete original text."""
+    if not anchor.get("content") or not (anchor.get("metadata") or anchor.get("metadata_json")):
+        return anchor
+    metadata = parse_event_metadata(anchor.get("metadata") or anchor.get("metadata_json"))
+    compact = {k: v for k, v in anchor.items() if k not in {"metadata", "metadata_json"}}
+    compact["metadata"] = {
+        name: metadata[name]
+        for name in (
+            "source_connection_id",
+            "source_id",
+            "source_object_id",
+            "source_object_version",
+            "source_domain",
+            "source_provider",
+            "source_account",
+            "source_content_fields",
+            "thread_id",
+            "turn_id",
+            "author_type",
+            "speaker",
+            "correction_status",
+            "evidence_semantics",
+            "evidence_class",
+        )
+        if name in metadata
+    }
+    if not compact.get("turn_id") and metadata.get("turn_id"):
+        compact["turn_id"] = metadata["turn_id"]
+    # Preserve the egress decision made with all original metadata, including URLs
+    # or privacy policies that the compact representation no longer needs to render.
+    if should_exclude_event_from_llm(anchor, is_local_provider=False):
+        compact["exclude_from_llm"] = True
+    return compact
+
+
+def mark_anchor_overflow(payload: RetrievalPayload) -> None:
+    payload.trace[ANCHOR_EXCEEDS_WINDOW] = True
+    for field in fields(payload):
+        if field.name != "trace":
+            setattr(payload, field.name, [])
+
+
 def fit_fusion_window(
     payload: RetrievalPayload, question: str, budget: ContextWindowBudget
 ) -> None:
     """Keep complete ranked records inside the answering model's estimated input limit."""
+    if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
+        mark_anchor_overflow(payload)
+        return
     sections = {
         field.name: getattr(payload, field.name)
         for field in fields(payload)
@@ -48,9 +95,20 @@ def fit_fusion_window(
     for name in _PRIORITY:
         latest_first = name == "l1_timeline_summary" and newest_timeline_first(question)
         ordered = reversed(sections[name]) if latest_first else sections[name]
-        for item in ordered:
-            # JSON serializes each additional record as its object plus a comma and space.
+        for index, item in enumerate(ordered):
+            # JSON adds a comma and space between records. The complete empty envelope
+            # has already been charged, including its question and all section names.
             cost = estimate_context_tokens(item) + 1
+            if name == "l1_events" and index == 0 and used + cost > budget.input_capacity:
+                kept[name].append(item)
+                used = estimate_context_tokens(envelope)
+                if used > budget.input_capacity:
+                    kept[name][0] = compact_anchor_metadata(item)
+                    used = estimate_context_tokens(envelope)
+                if used > budget.input_capacity:
+                    mark_anchor_overflow(payload)
+                    return
+                continue
             if used + cost <= budget.input_capacity:
                 kept[name].append(item)
                 used += cost

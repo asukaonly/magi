@@ -405,3 +405,17 @@ async def test_latest_reading_cannot_borrow_subject_support_from_an_older_page_i
     second_page = await service.retrieve(RetrievalQuery(query="Nora's latest count?", limit=1, page_offset=1))
     assert [item["memory_ref"] for item in second_page["recall"]["findings"]] == ["nora"]
     assert second_page["recall"]["answering_hints"]["latest_observation_scope"] == "unresolved"
+
+
+@pytest.mark.asyncio
+async def test_facade_preserves_anchor_overflow_and_does_not_substitute_a_live_answer(tmp_path):
+    payload = RetrievalPayload(trace={'answer_anchor_exceeds_window': True})
+    service, registry, connections = setup_service(tmp_path, payload)
+    lookup = AsyncMock()
+    make_source(registry, connections, query=lookup)
+    result = await service.retrieve(RetrievalQuery(query='Which trip?', user_id='u'))
+    recall = result['recall']
+    assert recall['coverage']['reason'] == 'answer_anchor_exceeds_window'
+    assert recall['insufficient_evidence'] and not recall['findings']
+    assert recall['answering_hints']['must_not_claim_absence']
+    lookup.assert_not_awaited()

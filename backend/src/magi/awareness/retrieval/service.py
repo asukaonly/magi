@@ -9,6 +9,7 @@ from typing import Any
 
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
+from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import named_subject_unconfirmed, project_historical_recall
@@ -115,6 +116,8 @@ class PersonalRetrievalService:
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
         ))
+        if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
+            return {"recall": recall, "debug": {"retrieval_trace": payload.trace}}
         annotate_local_findings(recall, payload)
         fields = list(shape.required_fields)
         current = shape.freshness == "current" or retrieval_policy == "verify_source"

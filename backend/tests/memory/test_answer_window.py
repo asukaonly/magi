@@ -8,7 +8,7 @@ from magi.llm.window_budget import estimate_context_tokens, measure_provider_pro
 from magi.llm.model_context import ModelContextProfile
 from magi.memory.answering.window import memory_window_budget
 from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
-from magi.memory.eval_support.answer_window import MemoryPromptTooLarge
+from magi.memory.answering.window import MemoryPromptTooLarge
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayload
 from magi.memory.hybrid_retrieval.result_fusion import ResultFusion
 from magi.memory.hybrid_retrieval.service import build_retrieval_config_from_app_config
@@ -129,3 +129,66 @@ async def test_knowledge_only_answer_reserves_the_first_graph_fact_before_a_long
         adapter=adapter,
     )
     assert fact.strip() in capture.await_args.kwargs["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("entrypoint", ["apply", "enriched"])
+def test_metadata_overflow_preserves_primary_text_source_and_local_privacy(entrypoint):
+    from magi.memory.privacy_filter import is_excluded_from_llm
+
+    profile = ModelContextProfile("local", "8k", 8192, 2048)
+    fusion = ResultFusion(RetrievalConfig(answer_model_context=profile))
+    anchor = {
+        "event_id": "head",
+        "content": "Full evidence: the transit code is OAK-39.",
+        "retrieval_score": 1,
+        "metadata": {
+            "turn_id": "original-turn",
+            "source_connection_id": "connection",
+            "source_id": "metro",
+            "source_object_id": "record",
+            "source_object_version": "2",
+            "source_domain": "travel",
+            "exclude_from_llm": True,
+            "provider_debug": "very long telemetry " * 3500,
+        },
+    }
+    lower = {"event_id": "tail", "content": "Different code: BAY-65.", "retrieval_score": 0.1}
+    payload = RetrievalPayload(l1_events=[anchor, lower])
+    question = "Which transit code?"
+    if entrypoint == "apply":
+        fusion.apply(payload, question=question)
+    else:
+        fusion.fit_window(payload, question)
+    first = payload.l1_events[0]
+    assert first["event_id"] == "head"
+    assert first["content"] == anchor["content"] and first["turn_id"] == "original-turn"
+    assert first["metadata"]["source_object_id"] == "record" and is_excluded_from_llm(first)
+    assert "provider_debug" not in first["metadata"] and "provider_debug" in anchor["metadata"]
+    assert not payload.trace.get("answer_anchor_exceeds_window")
+
+
+@pytest.mark.parametrize("entrypoint", ["apply", "enriched"])
+def test_required_anchor_overflow_propagates_partial_coverage_without_a_substitute(entrypoint):
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
+    from magi.memory.retrieval_projection import project_historical_recall
+
+    profile = ModelContextProfile("local", "8k", 8192, 2048)
+    fusion = ResultFusion(RetrievalConfig(answer_model_context=profile, default_max_tokens=5000))
+    payload = RetrievalPayload(
+        l1_events=[
+            {"event_id": "head", "content": "required sentence " * 3000, "retrieval_score": 1},
+            {"event_id": "tail", "content": "unrelated answer", "retrieval_score": 0.1},
+        ]
+    )
+    if entrypoint == "apply":
+        fusion.apply(payload, question="Which?")
+    else:
+        fusion.fit_window(payload, "Which?")
+    assert payload.trace["answer_anchor_exceeds_window"] and not payload.l1_events
+    payload.l1_evidence_bundles = [{"session_id": "s", "events": [{"content": "unrelated answer"}]}]
+    fusion.fit_window(payload, "Which?")
+    assert not payload.l1_evidence_bundles
+    recall = project_historical_recall(payload=payload, request=RetrievalQuery(query="Which?"))
+    assert recall.insufficient_evidence and not recall.findings
+    assert recall.coverage["reason"] == "answer_anchor_exceeds_window"
+    assert recall.answering_hints["must_not_claim_absence"]

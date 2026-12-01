@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 from magi.llm.window_budget import estimate_context_tokens
 from magi.memory.answering.window import memory_window_budget
-from .fusion_window import fit_fusion_window
+from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
 
 logger = logging.getLogger(__name__)
@@ -88,24 +88,25 @@ class ResultFusion:
         budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
         primary = next(iter(self._rank_l1_items(payload.l1_events)), None)
         cpt = self._config.char_per_token_ratio
-        payload = self._apply_budget(
-            payload,
-            budget,
-            cpt,
-            self._config.l0_max_tokens,
-            self._config.l0_budget_ratio,
-            self._config.l1_budget_ratio,
-            self._config.l2_budget_ratio,
-            self._config.l3_budget_ratio,
-        )
+        def select(available: int) -> None:
+            self._apply_budget(
+                payload, available, cpt, self._config.l0_max_tokens, self._config.l0_budget_ratio,
+                self._config.l1_budget_ratio, self._config.l2_budget_ratio, self._config.l3_budget_ratio,
+            )
 
-        if primary is not None and budget < ceiling:
-            # A per-layer quota may drop a large first hit even though the complete record fits the window.
-            if estimate_context_tokens(primary) <= budget:
-                payload.l1_events = [primary, *(item for item in payload.l1_events if item is not primary)]
+        select(budget)
+        if primary is not None and (not payload.l1_events or payload.l1_events[0] is not primary):
+            candidate = primary
+            if estimate_tokens([candidate], cpt) > budget:
+                candidate = compact_anchor_metadata(primary)
+            cost = min(estimate_tokens([candidate], cpt), estimate_context_tokens(candidate))
+            if cost > budget:
+                mark_anchor_overflow(payload)
+                return payload
+            payload.l1_events = [item for item in payload.l1_events if item is not primary]
+            select(budget - cost)
+            payload.l1_events.insert(0, candidate)
         self.fit_window(payload, question)
-        if primary is not None and budget < ceiling and primary not in payload.l1_events:
-            payload.trace["answer_anchor_exceeds_window"] = True
         return payload
 
     def fit_window(self, payload: RetrievalPayload, question: str) -> None:

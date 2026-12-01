@@ -10,8 +10,8 @@ from fastapi import HTTPException, status
 
 from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm import LLMProviderBridge
+from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW, MemoryPromptTooLarge
 from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
-from magi.memory.eval_support.answer_window import MemoryPromptTooLarge
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
 from magi.memory.eval_support.reader import EvalMemoryReader
 from magi.memory.eval_support.writer import EvalMemoryWriter
@@ -116,9 +116,9 @@ async def query_eval_memory(body: EvalQueryRequest):
         duration_ms=round((time.perf_counter() - started_at) * 1000, 2),
     )
     if body.answer_with_llm:
-        if result.trace.get("answer_anchor_exceeds_window"):
+        if result.trace.get(ANCHOR_EXCEEDS_WINDOW):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="The highest-ranked retrieved record exceeds the answer model input capacity.",
             )
         try:
@@ -139,7 +139,7 @@ async def query_eval_memory(body: EvalQueryRequest):
                 show_prompt=body.show_prompt,
             )
         except MemoryPromptTooLarge as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
         result.answer = answer
         result.answer_trace = answer_trace
     return asdict(result)
