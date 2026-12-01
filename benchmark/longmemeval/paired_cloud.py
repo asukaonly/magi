@@ -459,6 +459,10 @@ def run_case(args: argparse.Namespace, row: dict[str, Any], work: Path) -> None:
         previous = json.loads(output.read_text())
         if args.stage == "query" and previous.get("product_revision") != revision:
             raise RuntimeError("Existing formal prediction was produced by a different product revision")
+        if args.stage in {"probe", "query"} and (
+            previous.get("trace", {}).get("egress_privacy", {}).get("is_local_provider") is not False
+        ):
+            raise RuntimeError("Existing prediction did not apply the cloud egress policy")
         print(args.arm, args.case, args.stage, "already recorded", flush=True)
         return
     if args.stage in {"query", "probe"} and not (work / "ingest.json").is_file():

@@ -134,6 +134,20 @@ def test_resume_rejects_a_prediction_from_another_product_revision(tmp_path):
         run_case(args, {"question_id": "case"}, tmp_path)
 
 
+@pytest.mark.parametrize("stage", ["probe", "query"])
+def test_resume_rejects_a_local_recipient_prediction(tmp_path, stage):
+    import subprocess
+
+    from benchmark.longmemeval.paired_cloud import ROOT, run_case
+
+    args = SimpleNamespace(embedding=tmp_path, product_root=ROOT, stage=stage, arm="l1", case="case")
+    revision = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    result = {"product_revision": revision, "trace": {"egress_privacy": {"is_local_provider": True}}}
+    (tmp_path / (stage + ".json")).write_text(json.dumps(result))
+    with pytest.raises(RuntimeError, match="did not apply the cloud egress policy"):
+        run_case(args, {"question_id": "case"}, tmp_path)
+
+
 def test_physical_vector_comparison_reports_roundoff_and_rejects_different_chunks():
     import numpy as np
     from benchmark.longmemeval.paired_cloud_corpus import compare_vectors
