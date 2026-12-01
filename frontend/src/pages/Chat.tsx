@@ -1,9 +1,15 @@
-import { asEventHandler } from '@/utils/as-event-handler';
-import { getErrorMessage } from '@/utils/error-handler';
-import { reportStartupMilestone } from '@/runtime/startup-diagnostics';
 /**
  * Chat page - desktop-focused conversation workspace
  */
+import { useChatPresentationClock } from '@/hooks/useChatPresentationClock';
+import { useChatPageCommands } from '@/hooks/useChatPageCommands';
+import { useChatHistoryViewport } from '@/hooks/useChatHistoryViewport';
+import { useChatPendingTurnRecovery } from '@/hooks/useChatPendingTurnRecovery';
+import { useChatPageAdmission } from '@/hooks/useChatPageAdmission';
+import { useChatFirstContext } from '@/hooks/useChatFirstContext';
+import { useChatPendingAsk } from '@/hooks/useChatPendingAsk';
+import { asEventHandler } from '@/utils/as-event-handler';
+import { reportStartupMilestone } from '@/runtime/startup-diagnostics';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -11,7 +17,6 @@ import { useChatComposerController } from '@/hooks/useChatComposerController';
 import { ComposerDeliveryControl } from '@/components/chat/ComposerDeliveryControl';
 import { SuggestedChatDraft } from '@/components/chat/SuggestedChatDraft';
 import { QuietThoughtSuggestion } from '@/components/chat/QuietThoughtSuggestion';
-import type { PendingAskAnswerPayload } from '@/hooks/useChatSendMessage';
 import { useChatMessageOverlays } from '@/hooks/useChatMessageOverlays';
 import { useChatMessageMutations } from '@/hooks/useChatMessageMutations';
 import { useChatRealtimeEffects } from '@/hooks/useChatRealtimeEffects';
@@ -21,9 +26,10 @@ import { useChatExecutionControls } from '@/hooks/useChatExecutionControls';
 import { useChatInlineSkillSend } from '@/hooks/useChatInlineSkillSend';
 import { useChatDestructiveCleanupEvents } from '@/hooks/useChatDestructiveCleanupEvents';
 import { useConversationStore } from '@/stores';
-import { useContextUsageStore } from '@/stores/context-usage';
-import { useDelegationsStore } from '@/stores/delegations-store';
-import { ComposerVoiceRecorder, type ComposerVoiceRecorderHandle } from '@/components/chat/ComposerVoiceRecorder';
+import {
+  ComposerVoiceRecorder,
+  type ComposerVoiceRecorderHandle,
+} from '@/components/chat/ComposerVoiceRecorder';
 import { ChatComposerPane } from '@/components/chat/ChatComposerPane';
 import { ChatClearHistoryDialog } from '@/components/chat/ChatClearHistoryDialog';
 import { SystemSuggestionTopBar } from '@/components/chat/SystemSuggestionTopBar';
@@ -42,63 +48,14 @@ import { ComposerSlashPicker } from '@/components/chat/ComposerSlashPicker';
 import { SkillArgsDialog } from '@/components/chat/SkillArgsDialog';
 import { ToolArgsDialog } from '@/components/chat/ToolArgsDialog';
 import { useChatComposerMentions } from '@/hooks/useChatComposerMentions';
+import { clearPersistedChatRetriesForTurn } from '@/hooks/chatRetryLifecycle';
+import { buildSystemSuggestionTriggerText, type ChatTimelineMessage } from '@/domain/chat/state';
+import { applyReasoningModifier, type ReasoningPreference } from '@/domain/chat/reasoning';
 import {
-  useChatComposerCommands,
-  type SlashInternalAction,
-} from '@/hooks/useChatComposerCommands';
-import { commandsApi, messagesApi, type CommandDescriptor, type SkillCommandDescriptor } from '@/api';
-import { DEFAULT_USER_ID } from '@/constants';
-import { APP_EVENTS, dispatchAppEvent } from '@/constants/events';
-import {
-  captureBrowserContentGeneration,
-  isBrowserContentGenerationCurrent,
-} from '@/lib/browserContentGeneration';
-import {
-  clearPersistedChatRetriesForSession,
-  clearPersistedChatRetriesForTurn,
-} from '@/hooks/chatRetryLifecycle';
-import {
-  activateRealtimeChatSession,
-  retireRealtimeChatDelegations,
-  retireRealtimeChatHistory,
-  retireRealtimeChatMessageIds,
-  retireRealtimeChatTurns,
-} from '@/realtime/chat-projection-retirement';
-import { toast } from 'sonner';
-import {
-  buildSystemSuggestionTriggerText,
-  type ChatTimelineMessage,
-} from '@/domain/chat/state';
-import {
-  applyReasoningModifier,
-  type ReasoningPreference,
-} from '@/domain/chat/reasoning';
-import {
-  answeredFirstContextQuestionIds,
   readFirstContextQuestionId,
   canOfferFirstContextContinuation,
-  chooseAlternativeFirstContextQuestion,
-  chooseNextFirstContextQuestion,
-  clearFirstChatSourceHandoff,
-  loadFirstChatSourceHandoff,
-  loadFirstContextContinuationSelection,
-  saveFirstContextContinuationSelection,
-  type FirstChatSourceHandoff,
-  type FirstContextContinuationSelection,
-  type FirstContextQuestionContext,
 } from '@/domain/chat/first-context';
-import {
-  ChatTurnAdmissionCoordinator,
-  type ExistingTurnAdmissionCheck,
-  type RunWithChatTurnAdmission,
-} from '@/hooks/chatTurnAdmission';
-import {
-  findLatestPendingResponseTurn,
-  getNextRhythmPresentationAt,
-  isTerminalRunState,
-  messagesReadyForPresentation,
-  resolvePendingTurnFromHistory,
-} from '@/domain/chat/turn-completion';
+import { isTerminalRunState } from '@/domain/chat/turn-completion';
 
 const EMPTY_CHAT_MESSAGES: ChatTimelineMessage[] = [];
 
@@ -122,76 +79,6 @@ interface HistoryImagePreview {
   name: string;
   url: string;
 }
-type PendingAskComposerState = {
-  requestId: string;
-  sessionId: string;
-  messageId: string | null;
-  question: string;
-  options: string[];
-  allowFreeText: boolean;
-  expiresAtMs: number | null;
-};
-
-const numberOrNull = (value: unknown): number | null => {
-  if (value === null || value === undefined || value === '') {
-    return null;
-  }
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-};
-
-const normalizeAskOptions = (value: unknown): string[] => (
-  Array.isArray(value)
-    ? value.map((item) => String(item || '').trim()).filter(Boolean)
-    : []
-);
-
-const resolvePendingAskComposerState = (
-  messages: ChatTimelineMessage[],
-  currentSessionId: string | null,
-  nowMs: number,
-): PendingAskComposerState | null => {
-  const sessionId = String(currentSessionId || '').trim();
-  if (!sessionId) {
-    return null;
-  }
-  for (const message of [...messages].reverse()) {
-    if (message.messageKind !== 'ask_request') {
-      continue;
-    }
-    const payload = message.payload && typeof message.payload === 'object'
-      ? message.payload as Record<string, unknown>
-      : {};
-    const payloadSessionId = String(payload.session_id || '').trim();
-    if (payloadSessionId && payloadSessionId !== sessionId) {
-      continue;
-    }
-    const status = String(payload.status || 'pending').trim().toLowerCase();
-    if (status !== 'pending') {
-      continue;
-    }
-    const expiresAtMs = numberOrNull(payload.expires_at_ms);
-    if (expiresAtMs !== null && expiresAtMs <= nowMs) {
-      continue;
-    }
-    const requestId = String(payload.ask_request_id || '').trim();
-    if (!requestId) {
-      continue;
-    }
-    const messageId = String(message.messageId || message.id || '').trim() || null;
-    const question = String(payload.question || message.content || '').trim();
-    return {
-      requestId,
-      sessionId,
-      messageId,
-      question,
-      options: normalizeAskOptions(payload.options),
-      allowFreeText: payload.allow_free_text !== false,
-      expiresAtMs,
-    };
-  }
-  return null;
-};
 
 export const ChatPage: React.FC = () => {
   useEffect(() => { reportStartupMilestone('chat.mounted'); }, []);
@@ -210,105 +97,12 @@ export const ChatPage: React.FC = () => {
       ? (state.messagesBySession[state.currentSessionId] || EMPTY_CHAT_MESSAGES)
       : EMPTY_CHAT_MESSAGES
   );
-  const [presentationNowMs, setPresentationNowMs] = useState(() => Date.now());
-  const [pendingAskNowMs, setPendingAskNowMs] = useState(() => Date.now());
-  const nextRhythmPresentationAt = useMemo(
-    () => getNextRhythmPresentationAt(storedMessages, presentationNowMs),
-    [presentationNowMs, storedMessages],
-  );
-  const messages = useMemo(
-    () => messagesReadyForPresentation(storedMessages, presentationNowMs),
-    [presentationNowMs, storedMessages],
-  );
-  const [firstContextSelectionState, setFirstContextSelectionState] = useState<{
-    sessionId: string | null;
-    selection: FirstContextContinuationSelection | null;
-  }>(() => ({
-    sessionId: currentSessionId,
-    selection: loadFirstContextContinuationSelection(currentSessionId),
-  }));
-  const [firstChatSourceHandoff, setFirstChatSourceHandoff] = useState<FirstChatSourceHandoff | null>(
-    () => loadFirstChatSourceHandoff(),
-  );
-  const userMessageCount = useMemo(
-    () => messages.filter((message) => message.role === 'user').length,
-    [messages],
-  );
-  const handleDismissSourceHandoff = React.useCallback(() => {
-    clearFirstChatSourceHandoff();
-    setFirstChatSourceHandoff(null);
-  }, []);
-
-  useEffect(() => {
-    setFirstChatSourceHandoff(loadFirstChatSourceHandoff());
-  }, [currentSessionId]);
-
-  useEffect(() => {
-    const handleClear = () => {
-      clearFirstChatSourceHandoff();
-      setFirstChatSourceHandoff(null);
-    };
-    window.addEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, handleClear);
-    return () => {
-      window.removeEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, handleClear);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (firstChatSourceHandoff && userMessageCount >= 2) {
-      clearFirstChatSourceHandoff();
-      setFirstChatSourceHandoff(null);
-    }
-  }, [firstChatSourceHandoff, userMessageCount]);
-  const firstContextSelection = (
-    firstContextSelectionState.sessionId === currentSessionId
-      ? firstContextSelectionState.selection
-      : null
-  );
-  const answeredFirstContextQuestions = useMemo(
-    () => answeredFirstContextQuestionIds(messages),
-    [messages],
-  );
-  const activeFirstContextQuestion = useMemo<FirstContextQuestionContext | null>(() => {
-    if (
-      firstContextSelection?.mode !== 'active'
-      || answeredFirstContextQuestions.includes(firstContextSelection.questionId)
-    ) {
-      return null;
-    }
-    return {
-      questionId: firstContextSelection.questionId,
-      questionText: tOnboarding(
-        `firstContext.story.questions.${firstContextSelection.questionId}`,
-      ),
-    };
-  }, [answeredFirstContextQuestions, firstContextSelection, tOnboarding]);
-
-  useEffect(() => {
-    setFirstContextSelectionState({
-      sessionId: currentSessionId,
-      selection: loadFirstContextContinuationSelection(currentSessionId),
-    });
-  }, [currentSessionId]);
-
-  useEffect(() => {
-    if (
-      !currentSessionId
-      || firstContextSelection?.mode !== 'active'
-      || !answeredFirstContextQuestions.includes(firstContextSelection.questionId)
-    ) {
-      return;
-    }
-    saveFirstContextContinuationSelection(currentSessionId, null);
-    setFirstContextSelectionState({
-      sessionId: currentSessionId,
-      selection: null,
-    });
-  }, [
-    answeredFirstContextQuestions,
-    currentSessionId,
-    firstContextSelection,
-  ]);
+  const { messages, presentationNowMs } = useChatPresentationClock(storedMessages, currentSessionId);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const {
+    activeFirstContextQuestion, firstContextSelection, firstChatSourceHandoff, userMessageCount,
+    handleDismissSourceHandoff, continueFirstContext, handleChangeFirstContextQuestion, handleDismissFirstContext,
+  } = useChatFirstContext(currentSessionId, messages, composerTextareaRef);
   const appendPendingTurnToStore = useConversationStore((state) => state.appendPendingTurn);
   const upsertMessage = useConversationStore((state) => state.upsertMessage);
   const applyMessageLabel = useConversationStore((state) => state.applyMessageLabel);
@@ -317,9 +111,6 @@ export const ChatPage: React.FC = () => {
   const resetConversation = useConversationStore((state) => state.reset);
 
   const [historyImagePreview, setHistoryImagePreview] = useState<HistoryImagePreview | null>(null);
-  const timelineScrollRef = useRef<HTMLDivElement>(null);
-  const timelineContentRef = useRef<HTMLDivElement>(null);
-  const lastTimelineScrollKeyRef = useRef<string | null>(null);
   const wasAtTimelineBottomRef = useRef(true);
   const historyScrollAnchorRef = useRef<{ sessionId: string | null; row: HTMLElement; offset: number } | null>(null);
   const appendPendingTurn = React.useCallback<typeof appendPendingTurnToStore>((payload) => {
@@ -329,21 +120,6 @@ export const ChatPage: React.FC = () => {
     }
     appendPendingTurnToStore(payload);
   }, [appendPendingTurnToStore]);
-
-  useEffect(() => {
-    setPresentationNowMs(Date.now());
-  }, [currentSessionId]);
-
-  useEffect(() => {
-    if (nextRhythmPresentationAt === null) {
-      return;
-    }
-    const delayMs = Math.max(1, nextRhythmPresentationAt - Date.now() + 1);
-    const timer = window.setTimeout(() => {
-      setPresentationNowMs(Date.now());
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [nextRhythmPresentationAt]);
 
   const {
     loadingTrace,
@@ -402,93 +178,7 @@ export const ChatPage: React.FC = () => {
     return null;
   }, [executionControlByTurnId, messages]);
 
-  const activePendingAsk = React.useMemo(
-    () => resolvePendingAskComposerState(
-      messages,
-      currentSessionId,
-      pendingAskNowMs,
-    ),
-    [currentSessionId, messages, pendingAskNowMs],
-  );
-  useEffect(() => {
-    setPendingAskNowMs(Date.now());
-  }, [currentSessionId, messages]);
-  useEffect(() => {
-    const expiresAtMs = activePendingAsk?.expiresAtMs;
-    if (expiresAtMs === null || expiresAtMs === undefined) {
-      return undefined;
-    }
-    const timeout = window.setTimeout(
-      () => setPendingAskNowMs(Date.now()),
-      Math.max(1, expiresAtMs - Date.now() + 1),
-    );
-    return () => window.clearTimeout(timeout);
-  }, [activePendingAsk?.expiresAtMs]);
-
-  const handleAskAnswerSent = React.useCallback((answerPayload: PendingAskAnswerPayload) => {
-    const state = useConversationStore.getState();
-    const sessionMessages = state.messagesBySession[answerPayload.sessionId] || [];
-    const askMessage = sessionMessages.find((message) => {
-      const messageId = String(message.messageId || message.id || '').trim();
-      return messageId === answerPayload.messageId;
-    }) || null;
-    const askMessageId = answerPayload.messageId || `ask:${answerPayload.requestId}`;
-    const askQuestion = String(askMessage?.content || answerPayload.question || '').trim();
-    const askPayload = askMessage?.payload && typeof askMessage.payload === 'object'
-      ? askMessage.payload as Record<string, unknown>
-      : {};
-
-    upsertMessage(answerPayload.sessionId, askMessage ? {
-      ...askMessage,
-      payload: {
-        ...askPayload,
-        status: 'answered',
-        answer: answerPayload.answer,
-        answered_at_ms: answerPayload.timestamp,
-      },
-    } : {
-      id: askMessageId,
-      messageId: askMessageId,
-      role: 'assistant',
-      kind: 'assistant',
-      messageKind: 'ask_request',
-      content: askQuestion,
-      timestamp: Math.max(0, answerPayload.timestamp - 1),
-      payload: {
-        ask_request_id: answerPayload.requestId,
-        session_id: answerPayload.sessionId,
-        status: 'answered',
-        question: askQuestion,
-        answer: answerPayload.answer,
-        answered_at_ms: answerPayload.timestamp,
-      },
-    });
-
-    upsertMessage(answerPayload.sessionId, {
-      id: `ask-response:${answerPayload.requestId}`,
-      messageId: `ask-response:${answerPayload.requestId}`,
-      role: 'user',
-      kind: 'user',
-      messageKind: 'ask_response',
-      content: answerPayload.answer,
-      timestamp: answerPayload.timestamp,
-      replyTo: askQuestion ? {
-        messageId: askMessageId,
-        role: 'assistant',
-        messageKind: 'ask_request',
-        contentExcerpt: askQuestion.length > 140 ? `${askQuestion.slice(0, 137)}...` : askQuestion,
-      } : null,
-      payload: {
-        ask_request_id: answerPayload.requestId,
-        session_id: answerPayload.sessionId,
-        answer: answerPayload.answer,
-      },
-      traceDisplayMode: null,
-      allowTraceCollapse: false,
-    });
-  }, [upsertMessage]);
-
-
+  const { activePendingAsk, handleAskAnswerSent } = useChatPendingAsk(currentSessionId, messages);
   const {
     labelPopoverState,
     labelPopoverDraft,
@@ -504,96 +194,10 @@ export const ChatPage: React.FC = () => {
     handleLabelDraftCompositionEnd,
   } = useChatMessageOverlays(currentSessionId);
 
-  const inlineSkillReconciliationRef = useRef<(
-    sessionId: string,
-    excludedRetryKey?: string,
-  ) => Promise<ExistingTurnAdmissionCheck>>(async () => ({
-    kind: 'unconfirmed',
-  }));
-  const reconcileInlineSkillBeforeComposerTurn = React.useCallback((
-    sessionId: string,
-    excludedRetryKey?: string,
-  ) => inlineSkillReconciliationRef.current(
-    sessionId,
-    excludedRetryKey,
-  ), []);
-  const turnAdmissionCoordinatorRef = useRef<ChatTurnAdmissionCoordinator | null>(
-    null,
-  );
-  if (!turnAdmissionCoordinatorRef.current) {
-    turnAdmissionCoordinatorRef.current = new ChatTurnAdmissionCoordinator();
-  }
-  const ensureAdmissionHistoryReady = React.useCallback(async (
-    sessionId: string,
-  ): Promise<boolean> => {
-    const historyState = await ensureSessionHistoryReady(sessionId);
-    if (!historyState.loaded) {
-      return false;
-    }
-    const pendingTurnId = findLatestPendingResponseTurn(
-      historyState.messages,
-      Date.now(),
-    );
-    if (pendingTurnId) {
-      turnAdmissionCoordinatorRef.current!.markPendingTurn(
-        sessionId,
-        pendingTurnId,
-      );
-      return true;
-    }
-    const trackedTurnId = turnAdmissionCoordinatorRef.current!
-      .getPendingTurnId(sessionId);
-    if (
-      trackedTurnId
-      && resolvePendingTurnFromHistory(
-        historyState.messages,
-        trackedTurnId,
-        Date.now(),
-        { resolveMissing: false },
-      ).resolved
-    ) {
-      turnAdmissionCoordinatorRef.current!.clearPendingTurn(
-        sessionId,
-        trackedTurnId,
-      );
-    }
-    return true;
-  }, [ensureSessionHistoryReady]);
-  const runWithTurnAdmission = React.useCallback<RunWithChatTurnAdmission>(
-    (sessionId, kind, operation) => (
-      turnAdmissionCoordinatorRef.current!.run(
-        sessionId,
-        kind,
-        ensureAdmissionHistoryReady,
-        operation,
-      )
-    ),
-    [ensureAdmissionHistoryReady],
-  );
-  const markAdmissionPendingTurn = React.useCallback((
-    sessionId: string,
-    turnId: string,
-  ) => {
-    turnAdmissionCoordinatorRef.current!.markPendingTurn(
-      sessionId,
-      turnId,
-    );
-  }, []);
-  const clearAdmissionPendingTurn = React.useCallback((
-    sessionId: string,
-    turnId?: string,
-  ) => {
-    turnAdmissionCoordinatorRef.current!.clearPendingTurn(
-      sessionId,
-      turnId,
-    );
-  }, []);
-  useLayoutEffect(() => {
-    turnAdmissionCoordinatorRef.current!.setInterjectionPolicy({
-      loaded: interjectionSettingLoaded,
-      allow: allowInterjection,
-    });
-  }, [allowInterjection, interjectionSettingLoaded]);
+  const {
+    turnAdmissionCoordinatorRef, reconcileInlineSkillBeforeComposerTurn, inlineSkillReconciliationRef,
+    markAdmissionPendingTurn, clearAdmissionPendingTurn, clearAllAdmissionPendingTurns, runWithTurnAdmission,
+  } = useChatPageAdmission({ ensureSessionHistoryReady, interjectionSettingLoaded, allowInterjection });
   const {
     attachmentMenuOpen,
     clearAllPendingResponseTurns,
@@ -681,15 +285,12 @@ export const ChatPage: React.FC = () => {
   useLayoutEffect(() => {
     inlineSkillReconciliationRef.current =
       reconcileInlineSkillOperationsBeforeComposerTurn;
-  }, [reconcileInlineSkillOperationsBeforeComposerTurn]);
+  }, [inlineSkillReconciliationRef, reconcileInlineSkillOperationsBeforeComposerTurn]);
 
   const getCurrentSessionId = React.useCallback(
     () => useConversationStore.getState().currentSessionId,
     [],
   );
-  const clearAllAdmissionPendingTurns = React.useCallback(() => {
-    turnAdmissionCoordinatorRef.current!.clearAllPendingTurns();
-  }, []);
   useChatDestructiveCleanupEvents({
     clearAdmissionPendingTurn,
     clearAllAdmissionPendingTurns,
@@ -708,59 +309,10 @@ export const ChatPage: React.FC = () => {
     setCurrentSessionId,
   });
 
-  const recoveredPendingResponseTurnId = useMemo(() => (
-    allowInterjection
-      ? null
-      : findLatestPendingResponseTurn(storedMessages, presentationNowMs)
-  ), [allowInterjection, presentationNowMs, storedMessages]);
-
-  useLayoutEffect(() => {
-    if (!currentSessionId || !recoveredPendingResponseTurnId) {
-      return;
-    }
-    trackPendingResponseTurn(currentSessionId, recoveredPendingResponseTurnId);
-  }, [
-    currentSessionId,
-    recoveredPendingResponseTurnId,
-    trackPendingResponseTurn,
-  ]);
-
-  const pendingTurnHistoryResolution = useMemo(() => (
-    currentSessionId && pendingResponseTurnId
-      ? resolvePendingTurnFromHistory(
-        storedMessages,
-        pendingResponseTurnId,
-        presentationNowMs,
-        { resolveMissing: false },
-      )
-      : null
-  ), [
-    currentSessionId,
-    pendingResponseTurnId,
-    presentationNowMs,
-    storedMessages,
-  ]);
-
-  useEffect(() => {
-    if (
-      !currentSessionId
-      || !pendingResponseTurnId
-      || !pendingTurnHistoryResolution?.resolved
-    ) {
-      return;
-    }
-    clearPendingResponseTurn({
-      sessionId: currentSessionId,
-      turnId: pendingResponseTurnId,
-    });
-  }, [
-    clearPendingResponseTurn,
-    currentSessionId,
-    pendingResponseTurnId,
-    pendingTurnHistoryResolution,
-  ]);
-
-  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingTurnHistoryResolution = useChatPendingTurnRecovery({
+    allowInterjection, currentSessionId, storedMessages, presentationNowMs, trackPendingResponseTurn,
+    pendingResponseTurnId, clearPendingResponseTurn,
+  });
 
   // System suggestions: fire after each completed user→assistant turn.
   const triggerText = useMemo(() => buildSystemSuggestionTriggerText(messages), [messages]);
@@ -780,250 +332,18 @@ export const ChatPage: React.FC = () => {
     addMcpResourceDraft,
   });
 
-  const [toolDialogDescriptor, setToolDialogDescriptor] = useState<CommandDescriptor | null>(null);
-  const [skillDialogDescriptor, setSkillDialogDescriptor] = useState<SkillCommandDescriptor | null>(null);
-  const [clearHistorySessionId, setClearHistorySessionId] = useState<string | null>(null);
-  const [clearHistoryLoading, setClearHistoryLoading] = useState(false);
-  const [clearHistoryError, setClearHistoryError] = useState<string | null>(null);
-  const clearHistoryInFlightRef = useRef(false);
-
-  const handleConfirmClearHistory = React.useCallback(async () => {
-    const targetSessionId = String(clearHistorySessionId || '').trim();
-    if (!targetSessionId || clearHistoryInFlightRef.current) return;
-
-    const contentGeneration = captureBrowserContentGeneration();
-    const operationIsCurrent = () => (
-      isBrowserContentGenerationCurrent(contentGeneration)
-    );
-    clearHistoryInFlightRef.current = true;
-    setClearHistoryLoading(true);
-    setClearHistoryError(null);
-    let cleanupPending = false;
-    try {
-      const admission = await turnAdmissionCoordinatorRef.current!.runExclusive(
-        targetSessionId,
-        async () => {
-          const result = await messagesApi.clearHistory(
-            DEFAULT_USER_ID,
-            targetSessionId,
-          );
-          if (!operationIsCurrent()) {
-            return;
-          }
-          if (!result.success) {
-            throw new Error('Clear history request was not completed');
-          }
-          if (String(result.session_id || '').trim() !== targetSessionId) {
-            throw new Error('Clear history request returned another session');
-          }
-          cleanupPending = result.cleanup_pending;
-          retireRealtimeChatMessageIds(
-            targetSessionId,
-            result.cleared_message_ids,
-          );
-          retireRealtimeChatTurns(
-            targetSessionId,
-            result.cleared_turn_ids,
-          );
-          retireRealtimeChatHistory(
-            targetSessionId,
-            useConversationStore.getState().messagesBySession[targetSessionId] || [],
-          );
-          useContextUsageStore.getState().clear(targetSessionId);
-          retireRealtimeChatDelegations(
-            targetSessionId,
-            Object.keys(
-              useDelegationsStore.getState().delegationsBySession[targetSessionId]
-              || {},
-            ),
-          );
-          useDelegationsStore.getState().clearSession(targetSessionId);
-          clearSessionHistory(targetSessionId);
-          clearSessionLifecycleState(targetSessionId);
-          clearPersistedChatRetriesForSession(targetSessionId);
-          clearRetryableSendsForSession(targetSessionId);
-          clearInlineSkillRetriesForSession(targetSessionId);
-          clearPendingResponseTurn({ sessionId: targetSessionId });
-          if (currentSessionId === targetSessionId) {
-            clearHistoryBoundDraftState();
-            resetTraceDrawer();
-          }
-          dispatchAppEvent.chatHistoryCleared(targetSessionId);
-        },
-      );
-      if (!operationIsCurrent()) {
-        return;
-      }
-      if (!admission.entered) {
-        throw new Error('Clear history admission was not completed');
-      }
-      setClearHistorySessionId(null);
-      if (cleanupPending) {
-        toast.warning(t('chat.clearHistoryDialog.cleanupPending'));
-      } else {
-        toast.success(t('chat.clearHistoryDialog.success'));
-      }
-    } catch {
-      if (operationIsCurrent()) {
-        const message = t('chat.clearHistoryDialog.error');
-        setClearHistoryError(message);
-        toast.error(message);
-      }
-    } finally {
-      clearHistoryInFlightRef.current = false;
-      setClearHistoryLoading(false);
-    }
-  }, [
-    clearHistorySessionId,
-    clearPendingResponseTurn,
-    clearInlineSkillRetriesForSession,
-    clearRetryableSendsForSession,
-    clearSessionLifecycleState,
-    clearSessionHistory,
-    clearHistoryBoundDraftState,
-    currentSessionId,
-    resetTraceDrawer,
-    t,
-  ]);
-
-  const handleInternalCommand = React.useCallback(
-    async (action: SlashInternalAction) => {
-      const contentGeneration = captureBrowserContentGeneration();
-      const operationIsCurrent = () => (
-        isBrowserContentGenerationCurrent(contentGeneration)
-      );
-      try {
-        if (action === 'clear') {
-          if (!currentSessionId) {
-            toast.warning(t('chat.sessionRequired'));
-            return;
-          }
-          setClearHistoryError(null);
-          setClearHistorySessionId(currentSessionId);
-          return;
-        }
-        if (action === 'new-session') {
-          const created = await messagesApi.createNewSession(DEFAULT_USER_ID);
-          if (!operationIsCurrent()) {
-            return;
-          }
-          const newId = created?.session_id ?? null;
-          if (newId) {
-            activateRealtimeChatSession(newId);
-            setCurrentSessionId(String(newId));
-            toast.success(t('chat.sessionSwitched'));
-          }
-          return;
-        }
-        if (action === 'cancel') {
-          if (!allowInterjection || !activeCancelableTurnId) {
-            return;
-          }
-          await requestRunCancel(activeCancelableTurnId);
-          return;
-        }
-        if (action === 'help') {
-          const list = await commandsApi.list();
-          if (!operationIsCurrent()) {
-            return;
-          }
-          const lines = list
-            .filter((command) => (
-              (command.visibility ?? 'composer') === 'composer'
-              && (
-                command.name !== 'cancel'
-                || (allowInterjection && Boolean(activeCancelableTurnId))
-              )
-            ))
-            .map((command) => `/${command.name} — ${command.description}`)
-            .join('\n');
-          toast.message('Commands', {
-            description: lines || t('chat.commands.empty', { defaultValue: 'No matching commands.' }),
-          });
-        }
-      } catch (exc) {
-        if (operationIsCurrent()) {
-          toast.error(getErrorMessage(exc) ?? String(exc));
-        }
-      }
-    },
-    [
-      activeCancelableTurnId,
-      allowInterjection,
-      currentSessionId,
-      requestRunCancel,
-      setCurrentSessionId,
-      t,
-    ],
-  );
-
-  const handleToolPicked = React.useCallback((descriptor: CommandDescriptor) => {
-    setToolDialogDescriptor(descriptor);
-  }, []);
-
-  const handleSkillPicked = React.useCallback(
-    async (descriptor: SkillCommandDescriptor) => {
-      // If the skill declares no argument_hint, expand immediately and submit.
-      // Otherwise open a small dialog so the user can fill them in.
-      if (!descriptor.argument_hint) {
-        try {
-          const outcome = await runSkillExpansion(descriptor, '');
-          if (outcome.kind === 'not_sent') {
-            toast.warning(outcome.message);
-          }
-        } catch (exc) {
-          toast.error(getErrorMessage(exc) ?? String(exc));
-        }
-      } else {
-        setSkillDialogDescriptor(descriptor);
-      }
-    },
-    [runSkillExpansion],
-  );
-
-  const handleRunTool = React.useCallback(
-    async (descriptor: CommandDescriptor, args: Record<string, unknown>, invocationText: string) => {
-      if (!currentSessionId) {
-        throw new Error(t('chat.sessionRequired'));
-      }
-      const result = await commandsApi.run({
-        user_id: DEFAULT_USER_ID,
-        session_id: currentSessionId,
-        tool_name: descriptor.name,
-        arguments: args,
-        invocation_text: invocationText,
-        workspace_path: currentSession?.workspace_path ?? null,
-      });
-      if (!result.success && result.error) {
-        toast.error(result.error);
-      }
-    },
-    [currentSession?.workspace_path, currentSessionId, t],
-  );
-
-  const commands = useChatComposerCommands({
-    setInputValue,
-    textareaRef: composerTextareaRef,
-    allowInlineSkills: !activePendingAsk && !activeFirstContextQuestion,
-    allowMessageModifiers: !activePendingAsk && !recallFeedbackDraft,
-    allowCancelAction: allowInterjection && Boolean(activeCancelableTurnId),
-    onPickInternal: handleInternalCommand,
-    onPickTool: handleToolPicked,
-    onPickSkill: asEventHandler(handleSkillPicked),
+  const {
+    handleInputChangeWithMentions, commands, toolDialogDescriptor, setToolDialogDescriptor,
+    handleRunTool, skillDialogDescriptor, setSkillDialogDescriptor, clearHistorySessionId,
+    clearHistoryLoading, clearHistoryError, setClearHistorySessionId, setClearHistoryError, handleConfirmClearHistory,
+  } = useChatPageCommands({
+  turnAdmissionCoordinatorRef, clearSessionHistory, clearSessionLifecycleState,
+  clearRetryableSendsForSession, clearInlineSkillRetriesForSession, clearPendingResponseTurn,
+  currentSessionId, clearHistoryBoundDraftState, resetTraceDrawer, setCurrentSessionId,
+  allowInterjection, activeCancelableTurnId, requestRunCancel, runSkillExpansion,
+  currentWorkspacePath: currentSession?.workspace_path, setInputValue, composerTextareaRef, activePendingAsk: Boolean(activePendingAsk), activeFirstContextQuestion: Boolean(activeFirstContextQuestion),
+  recallFeedbackDraft, mentions,
   });
-
-  const handleInputChangeWithMentions = React.useCallback(
-    (next: string) => {
-      setInputValue(next);
-      if (recallFeedbackDraft) {
-        return;
-      }
-      mentions.onValueChange(next);
-      commands.onValueChange(next);
-    },
-    [commands, mentions, recallFeedbackDraft, setInputValue],
-  );
-
   const handleReasoningPreferenceChange = React.useCallback((
     preference: ReasoningPreference,
   ) => {
@@ -1048,79 +368,10 @@ export const ChatPage: React.FC = () => {
     [handleInputChangeWithMentions],
   );
 
-  const updateFirstContextSelection = React.useCallback((
-    selection: FirstContextContinuationSelection | null,
-  ) => {
-    saveFirstContextContinuationSelection(currentSessionId, selection);
-    setFirstContextSelectionState({
-      sessionId: currentSessionId,
-      selection,
-    });
-  }, [currentSessionId]);
-
-  const handleContinueFirstContext = React.useCallback(() => {
-    if (!currentSessionId) {
-      return;
-    }
-    const questionId = chooseNextFirstContextQuestion(
-      currentSessionId,
-      answeredFirstContextQuestions,
-    );
-    if (!questionId) {
-      updateFirstContextSelection({ mode: 'dismissed' });
-      return;
-    }
+  const handleContinueFirstContext = () => continueFirstContext(() => {
     setReplyTarget(null);
     setAttachmentMenuOpen(false);
-    updateFirstContextSelection({
-      mode: 'active',
-      questionId,
-      seenQuestionIds: [questionId],
-    });
-    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-  }, [
-    answeredFirstContextQuestions,
-    currentSessionId,
-    setAttachmentMenuOpen,
-    setReplyTarget,
-    updateFirstContextSelection,
-  ]);
-
-  const handleChangeFirstContextQuestion = React.useCallback(() => {
-    if (!currentSessionId || !activeFirstContextQuestion) {
-      return;
-    }
-    const seenQuestionIds = firstContextSelection?.mode === 'active'
-      ? firstContextSelection.seenQuestionIds
-      : [activeFirstContextQuestion.questionId];
-    const questionId = chooseAlternativeFirstContextQuestion(
-      activeFirstContextQuestion.questionId,
-      currentSessionId,
-      answeredFirstContextQuestions,
-      seenQuestionIds,
-    );
-    const startsNewCycle = seenQuestionIds.includes(questionId);
-    updateFirstContextSelection({
-      mode: 'active',
-      questionId,
-      seenQuestionIds: startsNewCycle
-        ? Array.from(new Set([activeFirstContextQuestion.questionId, questionId]))
-        : [...seenQuestionIds, questionId],
-    });
-    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-  }, [
-    activeFirstContextQuestion,
-    answeredFirstContextQuestions,
-    currentSessionId,
-    firstContextSelection,
-    updateFirstContextSelection,
-  ]);
-
-  const handleDismissFirstContext = React.useCallback(() => {
-    updateFirstContextSelection({ mode: 'dismissed' });
-    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-  }, [updateFirstContextSelection]);
-
+  });
   const handleKeyDownWithMentions = React.useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (recallFeedbackDraft) {
@@ -1134,117 +385,10 @@ export const ChatPage: React.FC = () => {
     [commands, handleComposerKeyDown, mentions, recallFeedbackDraft],
   );
 
-  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-  const lastReasoningFootprint = (lastMessage?.reasoning || [])
-    .map((item) => `${item.source}:${item.content.length}`)
-    .join('|');
-  const lastToolFootprint = (lastMessage?.toolCalls || [])
-    .map((item) => `${item.toolCallId || ''}:${item.status}:${item.toolArgsText?.length || 0}`)
-    .join('|');
-  const timelineScrollKey = [
-    currentSessionId || 'none',
-    messages.length,
-    lastMessage?.id || 'empty',
-    lastMessage?.messageId || '',
-    lastMessage?.messageKind || '',
-    lastMessage?.role || '',
-    lastMessage?.kind || '',
-    lastMessage?.content?.length || 0,
-    lastMessage?.streaming ? 'streaming' : 'settled',
-    waitingForReply ? 'waiting' : 'ready',
-    lastReasoningFootprint,
-    lastToolFootprint,
-  ].join('::');
-
-  const previousScrollSessionRef = useRef(currentSessionId);
-  const handleLoadOlderHistory = React.useCallback(async () => {
-    if (loadingOlderHistory) return;
-    const timeline = timelineScrollRef.current;
-    if (timeline) {
-      const viewport = timeline.getBoundingClientRect();
-      const row = Array.from(timeline.querySelectorAll<HTMLElement>('[data-chat-history-row]'))
-        .find((element) => {
-          const bounds = element.getBoundingClientRect();
-          return bounds.bottom > viewport.top && bounds.top < viewport.bottom;
-        });
-      historyScrollAnchorRef.current = row
-        ? { sessionId: currentSessionId, row, offset: row.getBoundingClientRect().top - viewport.top }
-        : null;
-      wasAtTimelineBottomRef.current = false;
-    }
-    await loadOlderHistory();
-  }, [currentSessionId, loadingOlderHistory, loadOlderHistory]);
-
-  useLayoutEffect(() => {
-    const anchor = historyScrollAnchorRef.current;
-    if (anchor?.sessionId !== currentSessionId) historyScrollAnchorRef.current = null;
-    if (!anchor || anchor.sessionId !== currentSessionId || loadingOlderHistory) return;
-    const timeline = timelineScrollRef.current;
-    historyScrollAnchorRef.current = null;
-    if (timeline?.contains(anchor.row)) {
-      // Follow the visible row, independent of replies growing below it.
-      const offset = anchor.row.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
-      timeline.scrollTop += offset - anchor.offset;
-    }
-  }, [currentSessionId, loadingOlderHistory, messages]);
-
-  useEffect(() => {
-    const timeline = timelineScrollRef.current;
-    if (!timeline) return;
-    const STICKY_THRESHOLD = 32;
-    const updateStickiness = () => {
-      const distanceFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
-      wasAtTimelineBottomRef.current = distanceFromBottom <= STICKY_THRESHOLD;
-    };
-    updateStickiness();
-    const handleScroll = () => {
-      historyScrollAnchorRef.current = null;
-      updateStickiness();
-    };
-    timeline.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      timeline.removeEventListener('scroll', handleScroll);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    if (lastTimelineScrollKeyRef.current === timelineScrollKey) {
-      return;
-    }
-    lastTimelineScrollKeyRef.current = timelineScrollKey;
-    const sessionChanged = previousScrollSessionRef.current !== currentSessionId;
-    previousScrollSessionRef.current = currentSessionId;
-    if (!sessionChanged && (!wasAtTimelineBottomRef.current || historyScrollAnchorRef.current)) return;
-    const timeline = timelineScrollRef.current;
-    if (!timeline) {
-      return;
-    }
-    // Smooth scrolling emits intermediate positions that look like the reader scrolled away.
-    timeline.scrollTop = timeline.scrollHeight;
-    wasAtTimelineBottomRef.current = true;
-  }, [currentSessionId, timelineScrollKey]);
-
-  useEffect(() => {
-    const timeline = timelineScrollRef.current;
-    if (!timeline || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (!wasAtTimelineBottomRef.current) return;
-      timeline.scrollTop = timeline.scrollHeight;
-    });
-    observer.observe(timeline);
-    if (timelineContentRef.current) observer.observe(timelineContentRef.current);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const timeline = timelineScrollRef.current;
-    if (!timeline) return;
-    if (!wasAtTimelineBottomRef.current) return;
-    timeline.scrollTop = timeline.scrollHeight;
-  }, [inputValue]);
-
+  const { timelineScrollRef, timelineContentRef, handleLoadOlderHistory } = useChatHistoryViewport({
+    currentSessionId, messages, waitingForReply, inputValue,
+    historyScrollAnchorRef, wasAtTimelineBottomRef, loadingOlderHistory, loadOlderHistory,
+  });
   useChatRealtimeEffects({
     allowInterjection,
     pendingResponseTurnsBySession,
@@ -1547,7 +691,6 @@ export const ChatPage: React.FC = () => {
     </motion.div>
     </TTSChatProvider>
   );
-
 };
 
 export default ChatPage;

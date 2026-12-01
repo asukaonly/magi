@@ -84,7 +84,6 @@
   "frontend/src/components/timeline/manual-entries/QuickEntrySheet.tsx": 1111,
   "frontend/src/hooks/useChatSendMessage.ts": 940,
   "frontend/src/hooks/useMemory.ts": 944,
-  "frontend/src/pages/Chat.tsx": 1553,
   "frontend/src/pages/memory-pages/MemorySourceDetailPage.tsx": 1091,
   "frontend/src/pages/memory-pages/episodes/MemoryExperienceDraftPage.tsx": 906,
   "frontend/src/pages/memory-pages/governanceModel.ts": 882,
