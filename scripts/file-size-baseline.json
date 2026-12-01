@@ -34,7 +34,6 @@
   "backend/src/magi/memory/l2/projection/entity_links.py": 957,
   "backend/src/magi/memory/l2/projection/queue.py": 1210,
   "backend/src/magi/memory/l2/retrieval/assertions.py": 998,
-  "backend/src/magi/memory/l2/retrieval/relationship_history.py": 1022,
   "backend/src/magi/memory/l2/retrieval/relationships.py": 1007,
   "backend/src/magi/memory/l2/semantic_routing.py": 936,
   "backend/src/magi/memory/l2/store.py": 826,

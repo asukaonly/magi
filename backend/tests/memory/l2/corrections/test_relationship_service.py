@@ -16,7 +16,7 @@ from magi.memory.l2.corrections.service import (
     MemoryCorrectionValidationError,
 )
 from magi.memory.l2.retrieval.common import bounded_scoped_candidate_limit
-from magi.memory.l2.retrieval.relationship_history import (
+from magi.memory.l2.retrieval.relationship_history_sql import (
     _build_historical_candidate_query,
 )
 

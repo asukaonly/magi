@@ -4,6 +4,8 @@
 
 ## User Agency and Privacy
 
+For as-of relationship reads, [historical candidate queries](../../backend/src/magi/memory/l2/retrieval/relationship_history_sql.py) apply identity, direction and time filters before the relationship reader resolves evidence.
+
 Retrieval treats the answer model and each auxiliary adapter as separate recipients.
 Cloud-bound intent, query expansion, assertion selection, manifest ranking and grounding
 apply egress policy before the provider call. When a ranker cannot see a candidate,
