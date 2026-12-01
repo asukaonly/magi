@@ -442,7 +442,14 @@ def main() -> None:
 def run_case(args: argparse.Namespace, row: dict[str, Any], work: Path) -> None:
     if not args.embedding.is_dir():
         raise ValueError("Expected the local BGE model directory")
-    if (work / (args.stage + ".json")).exists():
+    revision = subprocess.check_output(
+        ["git", "-C", str(args.product_root), "rev-parse", "HEAD"], text=True
+    ).strip()
+    output = work / (args.stage + ".json")
+    if output.is_file():
+        previous = json.loads(output.read_text())
+        if args.stage == "query" and previous.get("product_revision") != revision:
+            raise RuntimeError("Existing formal prediction was produced by a different product revision")
         print(args.arm, args.case, args.stage, "already recorded", flush=True)
         return
     if args.stage in {"query", "probe"} and not (work / "ingest.json").is_file():
@@ -453,10 +460,11 @@ def run_case(args: argparse.Namespace, row: dict[str, Any], work: Path) -> None:
 
     namespace = longmemeval_namespace(benchmark_name="longmemeval", run_id=RUN, question_id=args.case)
     # Verify any checkpoint before the service can resume queued cloud work.
-    pending_records(work, adapt_longmemeval_entry(row, namespace=namespace).replay_records, namespace)
-    revision = subprocess.check_output(
-        ["git", "-C", str(args.product_root), "rev-parse", "HEAD"], text=True
-    ).strip()
+    missing = pending_records(work, adapt_longmemeval_entry(row, namespace=namespace).replay_records, namespace)
+    if args.stage != "ingest":
+        recorded = json.loads((work / "ingest.json").read_text())
+        if missing or physical_vector_count(work) != recorded["vectors"]:
+            raise RuntimeError("Measured source corpus or vector index changed since ingestion")
     print(args.arm, args.case, args.stage, model, revision, flush=True)
     if args.stage == "query" and args.arm == "full" and not (work / "historical-windows.json").exists():
         cutoff = json.loads((work / "ingest.json").read_text())["summary_as_of"]

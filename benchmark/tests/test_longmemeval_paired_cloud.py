@@ -123,3 +123,12 @@ def test_relay_keeps_official_window_and_only_ephemeral_worker_credentials(tmp_p
     assert selected["limits"] == {"context_window": 1050000, "max_output_tokens": 128000}
     assert settings["providers"]["openai"]["api_key"] == "run-token"
     assert "not-for-worker" not in json.dumps(settings)
+
+
+def test_resume_rejects_a_prediction_from_another_product_revision(tmp_path):
+    from benchmark.longmemeval.paired_cloud import ROOT, run_case
+
+    args = SimpleNamespace(embedding=tmp_path, product_root=ROOT, stage="query", arm="full", case="case")
+    (tmp_path / "query.json").write_text(json.dumps({"product_revision": "other-build"}))
+    with pytest.raises(RuntimeError, match="different product revision"):
+        run_case(args, {"question_id": "case"}, tmp_path)
