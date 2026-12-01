@@ -32,7 +32,7 @@ class L0CheckpointMixin:
 
         scheduled = getattr(self, "_checkpoint_tasks", {}).get(session_id)
         if scheduled is not None and scheduled is not asyncio.current_task():
-            getattr(self, "_cancel_scheduled_checkpoint")(session_id)
+            self._cancel_scheduled_checkpoint(session_id)
         async with self._checkpoint_lock:
             session = self._sessions.get(session_id)
             if session is None:
@@ -161,7 +161,7 @@ class L0CheckpointMixin:
                 await clear_l0_checkpoint_tables(db)
                 await db.commit()
             for session_id in list(self._sessions):
-                getattr(self, "_cancel_scheduled_checkpoint")(session_id)
+                self._cancel_scheduled_checkpoint(session_id)
             self._sessions.clear()
             self._attention_items.clear()
         return count

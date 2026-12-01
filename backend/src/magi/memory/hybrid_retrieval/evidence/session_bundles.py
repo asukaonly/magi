@@ -55,7 +55,7 @@ class EvidenceBundleMixin:
                 neighbor_window=neighbor_window,
                 session_best_score=session_best_score[session_id],
             )
-            for session_id, session_events in zip(qualified_ids, session_events_list)
+            for session_id, session_events in zip(qualified_ids, session_events_list, strict=True)
         ]
 
         bundles.sort(key=lambda bundle: bundle.get("session_best_score", 0.0), reverse=True)
@@ -117,7 +117,7 @@ class EvidenceBundleMixin:
                     limit=limit,
                     user_id=user_id,
                 )
-                for session_id, limit in zip(session_ids, session_limits)
+                for session_id, limit in zip(session_ids, session_limits, strict=True)
             ),
         )
 

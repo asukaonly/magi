@@ -18,6 +18,7 @@ class LLMAdapter(ABC):
     """
 
     model_context: ModelContextProfile | None = None
+    _provider_instance_id: str | None = None
 
     @abstractmethod
     async def generate(
@@ -123,7 +124,7 @@ class LLMAdapter(ABC):
     @property
     def provider_instance_id(self) -> Optional[str]:
         """Get the configured provider instance id, if available."""
-        return getattr(self, "_provider_instance_id", None)
+        return self._provider_instance_id
 
     async def get_embedding(
         self,

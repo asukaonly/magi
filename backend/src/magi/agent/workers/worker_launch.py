@@ -406,7 +406,7 @@ class WorkerLaunchMixin:
             return run_states
 
         try:
-            for run_state, start_gate in zip(run_states, start_gates):
+            for run_state, start_gate in zip(run_states, start_gates, strict=True):
                 start_gate.set()
                 await _await_foreground_worker(host, run_state)
         except BaseException:

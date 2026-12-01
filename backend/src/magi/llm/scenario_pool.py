@@ -60,7 +60,7 @@ class ScenarioLLMPool:
             self._last_provider_revision = revision
         if scenario not in self._cache:
             adapter = self._build_adapter(scenario)
-            setattr(adapter, "model_context", self._context_for_scenario(scenario))
+            adapter.model_context = self._context_for_scenario(scenario)
             self._cache[scenario] = adapter
         return self._cache[scenario]
 
@@ -145,7 +145,7 @@ class ScenarioLLMPool:
                 model=selection.model,
                 timeout=self._config.llm.timeout,
             )
-            setattr(adapter, "_provider_instance_id", selection.provider_id)
+            adapter._provider_instance_id = selection.provider_id
             for configurator in self._adapter_configurators:
                 configurator(adapter)
             return adapter
@@ -218,7 +218,7 @@ class ScenarioLLMPool:
         if provider_plan:
             adapter_kwargs["provider_plan"] = provider_plan
         adapter = self._adapter_factory(**adapter_kwargs)
-        setattr(adapter, "_provider_instance_id", selection.provider_id)
+        adapter._provider_instance_id = selection.provider_id
         for configurator in self._adapter_configurators:
             configurator(adapter)
         return adapter

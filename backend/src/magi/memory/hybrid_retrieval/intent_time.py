@@ -54,7 +54,7 @@ def _coerce_time_boundary(value: Any, *, boundary: str) -> float:
             if parsed is None:
                 raise ValueError(
                     f"Invalid time boundary {value!r}; expected unix seconds, ISO8601, or common date/time text"
-                )
+                ) from None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     if _DATE_ONLY_BOUNDARY_RE.fullmatch(text):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import re
 from typing import Any, Mapping, Sequence
 
@@ -96,7 +98,7 @@ def _passes_repeated_goal_gate(features: Sequence[_EpisodeSeedFeatures]) -> bool
     start, end = _time_bounds(ordered)
     if end - start > max_window:
         return False
-    for left, right in zip(ordered, ordered[1:]):
+    for left, right in pairwise(ordered):
         gap = float(right.episode["time_start"]) - float(left.episode["time_end"])
         if gap > max_gap:
             return False

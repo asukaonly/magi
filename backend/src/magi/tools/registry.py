@@ -105,11 +105,11 @@ class ToolRegistry(
         with self._registration_lock:
             if tool_name in self._tools or tool_name in self._tool_aliases:
                 raise ValueError(f"Tool already registered: {tool_name}")
-            setattr(temp_instance, "_tool_registry_ref", self)
+            temp_instance._tool_registry_ref = self
             if plugin_id is not None:
-                setattr(temp_instance, "_plugin_package_id", plugin_id)
+                temp_instance._plugin_package_id = plugin_id
             if isinstance(owner_id, str):
-                setattr(temp_instance, "_plugin_connection_id", owner_id)
+                temp_instance._plugin_connection_id = owner_id
             self._tools[tool_name] = tool_class
             self._tool_instances[tool_name] = temp_instance
             self._tool_owners[tool_name] = owner_id

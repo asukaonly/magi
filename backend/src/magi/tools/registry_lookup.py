@@ -149,7 +149,7 @@ class ToolRegistryLookupMixin:
                 continue
             tools_info.append(self.get_tool_info(tool_name))
 
-        for skill_name, skill_metadata in self._skills.items():
+        for _skill_name, skill_metadata in self._skills.items():
             tools_info.append(
                 {
                     "name": skill_metadata.name,

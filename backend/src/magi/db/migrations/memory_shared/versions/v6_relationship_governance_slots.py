@@ -35,7 +35,7 @@ def _digest(*parts: Any) -> str:
 def _row_dicts(connection: Any, query: str) -> list[dict[str, Any]]:
     cursor = connection.execute(query)
     columns = [item[0] for item in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 def _rules(connection: Any) -> dict[str, dict[str, Any]]:

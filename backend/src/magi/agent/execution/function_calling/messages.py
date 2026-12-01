@@ -102,7 +102,7 @@ class FunctionCallingMessageHistoryMixin:
         if not isinstance(tool_calls, list):
             tool_calls = []
         summaries: list[str] = []
-        for call, tool_message in zip(tool_calls, block.tool_messages):
+        for call, tool_message in zip(tool_calls, block.tool_messages, strict=False):
             tool_name = call.get("function", {}).get("name", "unknown")
             summaries.append(self._build_tool_summary(tool_name, tool_message, call))
         return summaries

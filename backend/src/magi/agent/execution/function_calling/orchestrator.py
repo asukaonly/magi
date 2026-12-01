@@ -190,15 +190,22 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         self.step_executor = FunctionCallingStepExecutor(self)
         self._loop_runner = FunctionCallingLoopRunner(self)
         self._current_messages: List[Dict[str, Any]] = []
-        self._model_resources = ContextVar(
-            "function_calling_model_resources",
-            default=_RunModelResources(
-                adapter=llm_adapter,
-                context=unknown_model_context(llm_adapter),
-                bridge=LLMProviderBridge(llm_adapter) if llm_adapter else None,
-                compactor=self._new_context_compactor(),
-            ),
+        self._initial_adapter = llm_adapter
+        self._model_resources: ContextVar[_RunModelResources | None] = ContextVar(
+            "function_calling_model_resources", default=None,
         )
+
+    def _current_model_resources(self) -> _RunModelResources:
+        resources = self._model_resources.get()
+        if resources is None:
+            adapter = self._initial_adapter
+            resources = _RunModelResources(
+                adapter=adapter, context=unknown_model_context(adapter),
+                bridge=LLMProviderBridge(adapter) if adapter else None,
+                compactor=self._new_context_compactor(),
+            )
+            self._model_resources.set(resources)
+        return resources
 
     def _new_context_compactor(self) -> ContextCompactor:
         return ContextCompactor(
@@ -209,23 +216,23 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
 
     @property
     def llm(self) -> LLMAdapter | None:
-        return self._model_resources.get().adapter
+        return self._current_model_resources().adapter
 
     @property
     def provider_bridge(self) -> LLMProviderBridge | None:
-        return self._model_resources.get().bridge
+        return self._current_model_resources().bridge
 
     @property
     def _active_model_context(self) -> ModelContextProfile:
-        return self._model_resources.get().context
+        return self._current_model_resources().context
 
     @_active_model_context.setter
     def _active_model_context(self, context: ModelContextProfile) -> None:
-        self._model_resources.set(replace(self._model_resources.get(), context=context))
+        self._model_resources.set(replace(self._current_model_resources(), context=context))
 
     @property
     def _context_compactor(self) -> ContextCompactor:
-        return self._model_resources.get().compactor
+        return self._current_model_resources().compactor
 
     def __getattr__(self, name: str) -> Any:
         operations = self.__dict__.get("_operations")
@@ -351,7 +358,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
     def _resolve_llm(self) -> LLMAdapter:
         if self._active_model_provider is not None:
             resolved = self._active_model_provider()
-            current = self._model_resources.get()
+            current = self._current_model_resources()
             self._model_resources.set(replace(
                 current,
                 adapter=resolved.adapter,
@@ -365,7 +372,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
     async def run(self, request: AgentRunRequest) -> ExecutionOutcome:
         """Run one bounded LLM/tool lifecycle through the only engine entry."""
         model_token = self._model_resources.set(replace(
-            self._model_resources.get(), compactor=self._new_context_compactor(),
+            self._current_model_resources(), compactor=self._new_context_compactor(),
         ))
         try:
             async with task_execution_budget_scope():

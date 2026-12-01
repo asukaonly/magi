@@ -92,7 +92,7 @@ class LocalEmbeddingManager(
         raw_vectors = await asyncio.to_thread(self._encode_sync, non_empty_texts)
 
         results: list[Optional[list[float]]] = [None] * len(texts)
-        for idx, vec in zip(non_empty_indices, raw_vectors):
+        for idx, vec in zip(non_empty_indices, raw_vectors, strict=False):
             results[idx] = vec
         return results
 

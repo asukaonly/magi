@@ -50,7 +50,7 @@ class SqliteAskRepository:
         async with sqlite_connection_async(self._db_path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
             rows = await db.execute_fetchall("SELECT session_id,request_id,state_json FROM control_asks WHERE resolution IS NULL")
-            for session_id, request_id, value in rows:
+            for _session_id, request_id, value in rows:
                 ask = _decode(value)
                 if ask.status == "pending":
                     ask.resolution = "timeout" if ask.expires_at is not None and ask.expires_at <= now else "cancelled"

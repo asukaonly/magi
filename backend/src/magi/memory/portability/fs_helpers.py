@@ -33,7 +33,7 @@ def ensure_private_directory(path: Path) -> None:
                     "candidate_invalid",
                     "A private restore staging directory is invalid.",
                     status_code=500,
-                )
+                ) from None
             cursor = cursor.parent
         except OSError as exc:
             raise MemoryPortabilityError(

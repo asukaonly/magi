@@ -28,7 +28,7 @@ class NotificationService:
     def materialize(self, *, user_id: str, locale: str, proposals: Iterable[Any]) -> None:
         loc = "zh" if str(locale).startswith("zh") else "en"
         for p in proposals:
-            dedupe_key = getattr(p, "dedupe_key", None) or getattr(p, "category")
+            dedupe_key = getattr(p, "dedupe_key", None) or p.category
             rationale = getattr(p, "rationale", {}) or {}
             body = rationale.get(loc) or rationale.get("en") or ""
             title = body  # v1: title == localized rationale (short, single line)

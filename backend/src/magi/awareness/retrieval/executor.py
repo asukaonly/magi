@@ -67,7 +67,7 @@ class SourceQueryExecutor:
         omitted = False
         assessment: dict[str, Any] = {}
         async with plugin_runtime_operation():
-            for page in range(max_pages):
+            for _page in range(max_pages):
                 await check_cancellation(cancellation)
                 connection = self.admit(candidate)
                 remaining = deadline - time.monotonic()

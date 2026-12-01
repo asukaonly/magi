@@ -213,7 +213,7 @@ class MemoryEmbeddingPipeline:
     ) -> list[dict[str, Any]]:
         vector_items: list[dict[str, Any]] = []
         for result in results:
-            for chunk, embedding in zip(result.chunks, result.embeddings):
+            for chunk, embedding in zip(result.chunks, result.embeddings, strict=True):
                 metadata = dict(result.metadata)
                 metadata.setdefault("chunk_index", chunk.chunk_index)
                 vector_items.append(
@@ -279,7 +279,7 @@ class MemoryEmbeddingPipeline:
                 "embedding": embedding,
                 "metadata": {**result.metadata, "chunk_index": chunk.chunk_index},
             }
-            for chunk, embedding in zip(result.chunks, result.embeddings)
+            for chunk, embedding in zip(result.chunks, result.embeddings, strict=True)
         ]
 
     async def _embed_texts(self, texts: list[str]) -> list[EmbeddingResult | None]:

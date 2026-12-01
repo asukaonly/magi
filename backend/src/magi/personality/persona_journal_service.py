@@ -59,7 +59,7 @@ def _tokenize_reflection_text(text: str) -> set[str]:
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     if not vec_a or not vec_b or len(vec_a) != len(vec_b):
         return 0.0
-    dot = sum(a * b for a, b in zip(vec_a, vec_b))
+    dot = sum(a * b for a, b in zip(vec_a, vec_b, strict=True))
     norm_a = math.sqrt(sum(a * a for a in vec_a))
     norm_b = math.sqrt(sum(b * b for b in vec_b))
     if norm_a <= 0.0 or norm_b <= 0.0:
@@ -256,7 +256,7 @@ class PersonaJournalService:
                     ]
             except Exception:
                 return {}
-            for (item, cache_key, _text), result in zip(missing_items, results or []):
+            for (item, cache_key, _text), result in zip(missing_items, results or [], strict=False):
                 vec = getattr(result, "vector", None) if result is not None else None
                 if isinstance(vec, list) and vec:
                     if len(self._reflection_embedding_cache) >= _REFLECTION_EMBEDDING_CACHE_LIMIT:
@@ -363,7 +363,7 @@ class PersonaJournalService:
                     review = ReflectionReview.model_validate_json(await asyncio.wait_for(self._verify(review_input), timeout=60))
                     if len(review.supported) != len(batch.thoughts):
                         raise ValueError("Reflection review did not cover every thought")
-                    batch.thoughts = [thought for thought, supported in zip(batch.thoughts, review.supported) if supported]
+                    batch.thoughts = [thought for thought, supported in zip(batch.thoughts, review.supported, strict=True) if supported]
                 async with memory.memory_operation_guard():
                     current_settings = get_config().agent.personality
                     current_persona = await self.personas.get(persona_id)

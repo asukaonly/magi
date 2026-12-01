@@ -132,7 +132,7 @@ class AssertionSemanticSelector:
         try:
             selected = await asyncio.wait_for(
                 asyncio.gather(
-                    *(self._select_batch(prompt, batch) for prompt, batch in zip(prompts, batches)), return_exceptions=True
+                    *(self._select_batch(prompt, batch) for prompt, batch in zip(prompts, batches, strict=True)), return_exceptions=True
                 ),
                 timeout=self._timeout,
             )

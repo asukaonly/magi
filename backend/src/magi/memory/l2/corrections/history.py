@@ -222,7 +222,8 @@ async def _decorate_normalized_corrections(
     display_values = dict(zip(
         display_keys, await decorate_assertion_display(
             db_path, display_inputs, summary_policy=SummaryPolicy.STRUCTURED_ONLY
-        )
+        ),
+        strict=True,
     ))
     records: list[dict[str, Any]] = []
     for correction in corrections:

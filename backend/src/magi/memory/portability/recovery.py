@@ -446,7 +446,7 @@ def read_restore_journal(runtime_paths: RuntimePaths) -> RestoreJournal | None:
             if not temporaries:
                 return None
             if len(temporaries) != 1:
-                raise _journal_invalid("Multiple restore journal candidates were found.")
+                raise _journal_invalid("Multiple restore journal candidates were found.") from None
             journal = _read_journal_file(temporaries[0])
             os.replace(temporaries[0], target)
             fsync_directory(directory)

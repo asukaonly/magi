@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextvars import Context
 from types import SimpleNamespace
 
 import pytest
@@ -62,6 +63,17 @@ def _patch_trace_and_event_helpers(monkeypatch, orchestrator: FunctionCallingOrc
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
+
+
+def test_independent_run_contexts_do_not_share_the_default_compactor():
+    orchestrator = _build_orchestrator()
+    first, second = Context(), Context()
+
+    def compactor():
+        return orchestrator._context_compactor
+
+    assert first.run(compactor) is first.run(compactor)
+    assert first.run(compactor) is not second.run(compactor)
 
 
 @pytest.mark.asyncio

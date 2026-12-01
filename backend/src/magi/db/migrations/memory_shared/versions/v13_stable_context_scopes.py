@@ -201,7 +201,7 @@ def _relationship_triple_id(
 def _row_dicts(connection: Any, query: str, args: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
     cursor = connection.execute(query, args)
     columns = [str(item[0]) for item in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 def _seed_builtin_contexts(connection: Any) -> None:

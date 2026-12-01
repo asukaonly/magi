@@ -241,7 +241,7 @@ class L2PipelineWorkerMixin:
                 topic_keys=result.get("touched_topic_keys", []) or [],
                 episode_type_hint=episode_type_for_event(str(evt.get("event_type") or "")),
             )
-            for eid, evt in zip(job.event_ids, job.events)
+            for eid, evt in zip(job.event_ids, job.events, strict=True)
             if str(
                 (evt.get("metadata_json") or {}).get("interaction_kind")
                 if isinstance(evt.get("metadata_json"), dict)

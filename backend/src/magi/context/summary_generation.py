@@ -63,7 +63,7 @@ async def generate_cumulative_summary(
             remaining,
             system_prompt=system_prompt,
             input_limit=safe_input_limit,
-            build_prompt=lambda candidate: build_prompt(cumulative_summary, candidate),
+            build_prompt=lambda candidate, previous=cumulative_summary: build_prompt(previous, candidate),
         )
         prompt = build_prompt(cumulative_summary, chunk)
         generated = await call_chunk(

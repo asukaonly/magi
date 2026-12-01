@@ -183,7 +183,7 @@ class CrossEncoderReranker(BaseRetrievalReranker):
         )
         return [
             self._score_cross_encoder_item(item, ce_score)
-            for item, ce_score in zip(rerank_slice, ce_scores)
+            for item, ce_score in zip(rerank_slice, ce_scores, strict=True)
         ]
 
     def _cross_encoder_pairs(

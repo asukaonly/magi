@@ -79,7 +79,7 @@ class WorkerStatusMixin:
         )
         missing_ids = [
             worker_id
-            for worker_id, result in zip(worker_ids, results)
+            for worker_id, result in zip(worker_ids, results, strict=True)
             if result.error_code == ToolErrorCode.TOOL_NOT_FOUND.value
         ]
         if missing_ids:

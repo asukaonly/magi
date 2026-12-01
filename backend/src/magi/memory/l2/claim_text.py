@@ -166,7 +166,7 @@ async def load_claim_texts(
         (json.dumps(list(claim_ids)),),
     ) as cursor:
         columns = [item[0] for item in cursor.description or ()]
-        rows = [dict(zip(columns, row)) for row in await cursor.fetchall()]
+        rows = [dict(zip(columns, row, strict=True)) for row in await cursor.fetchall()]
     texts: dict[str, ResolvedClaimText] = {}
     for row in rows:
         subject_id = row["resolved_subject_id"] or row["subject_ref"]

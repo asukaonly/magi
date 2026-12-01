@@ -353,8 +353,6 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
         )
 
     async def _load_extension(self, db: aiosqlite.Connection) -> None:
-        if getattr(db, "_sqlite_vec_loaded", False):
-            return
         if not hasattr(db, "enable_load_extension"):
             raise RuntimeError("SQLite loadable extensions are not enabled in this Python runtime")
         await db.enable_load_extension(True)
@@ -362,7 +360,6 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
             await db.execute("SELECT load_extension(?)", (sqlite_vec.loadable_path(),))
         finally:
             await db.enable_load_extension(False)
-        setattr(db, "_sqlite_vec_loaded", True)
 
     async def _table_exists(self, db: aiosqlite.Connection, table_name: str) -> bool:
         async with db.execute(

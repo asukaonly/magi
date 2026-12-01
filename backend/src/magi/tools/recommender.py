@@ -183,7 +183,7 @@ class ToolRecommender:
         words = intent_clean.split()
 
         # Filter stopwords
-        stopwords = {"的", "is", "在", "and", "与", "或", "the", "is", "at", "which", "on"}
+        stopwords = {"的", "is", "在", "and", "与", "或", "the", "at", "which", "on"}
         keywords = [w for w in words if len(w) > 1 and w not in stopwords]
 
         return keywords

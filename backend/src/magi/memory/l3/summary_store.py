@@ -312,7 +312,7 @@ def _stratified_event_sample(
 
     def _flatten() -> list[str]:
         flattened: list[str] = []
-        for (_, event_ids), selected_ids in zip(groups, selected_by_group):
+        for (_, event_ids), selected_ids in zip(groups, selected_by_group, strict=True):
             selected = set(selected_ids)
             flattened.extend(event_id for event_id in event_ids if event_id in selected)
         return _ordered_unique_event_ids(flattened)

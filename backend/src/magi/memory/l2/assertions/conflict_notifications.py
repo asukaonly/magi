@@ -86,7 +86,7 @@ async def materialize_shadow_conflict_notifications(
         language=locale,
     )
     notifications_emitted = 0
-    for pair, (title, body) in zip(scan.pairs, texts):
+    for pair, (title, body) in zip(scan.pairs, texts, strict=True):
         assert pair.shadow is not None and pair.authoritative is not None
         fields = _shadow_conflict_fields(pair.shadow)
         authoritative_id = str(pair.authoritative["assertion_id"])

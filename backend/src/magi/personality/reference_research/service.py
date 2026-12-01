@@ -305,7 +305,7 @@ async def _fetch_sources(
     )
     documents: list[dict[str, Any]] = []
     fetch_errors: list[ReferenceFetchError] = []
-    for source, result in zip(selected, fetched):
+    for source, result in zip(selected, fetched, strict=True):
         if isinstance(result, ReferenceFetchError):
             fetch_errors.append(result)
             continue

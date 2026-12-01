@@ -336,7 +336,7 @@ class OpenAIAdapter(LLMAdapter):
 
             # Build result
             result = [None] * len(texts)
-            for (i, _), embedding in zip(valid_texts, response.data):
+            for (i, _), embedding in zip(valid_texts, response.data, strict=False):
                 result[i] = embedding.embedding
 
             return result
@@ -418,7 +418,7 @@ class OpenAIAdapter(LLMAdapter):
 
             # Build result
             result = [None] * len(texts)
-            for (i, _), embedding in zip(valid_texts, response.data):
+            for (i, _), embedding in zip(valid_texts, response.data, strict=False):
                 result[i] = embedding.embedding
 
             return (result, prompt_tokens)

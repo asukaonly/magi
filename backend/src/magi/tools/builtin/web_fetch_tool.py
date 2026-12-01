@@ -609,7 +609,7 @@ class WebFetchTool(MultiProviderTool):
             pattern = rf"(?is)<h{level}[^>]*>(.*?)</h{level}>"
             prefix = "#" * level
             content = re.sub(
-                pattern, lambda m: f"\n{prefix} {self._to_text(m.group(1))}\n", content
+                pattern, lambda m, prefix=prefix: f"\n{prefix} {self._to_text(m.group(1))}\n", content
             )
 
         content = re.sub(

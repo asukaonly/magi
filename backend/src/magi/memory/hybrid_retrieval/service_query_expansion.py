@@ -79,7 +79,7 @@ class HybridRetrievalQueryExpansionMixin:
             return_exceptions=True,
         )
         added = 0
-        for plan, result in zip(expansion_plans, expansion_results):
+        for plan, result in zip(expansion_plans, expansion_results, strict=True):
             if isinstance(result, Exception):
                 logger.warning("Query expansion plan failed: %s", result)
                 continue

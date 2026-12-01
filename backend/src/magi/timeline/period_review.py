@@ -1,6 +1,8 @@
 """Bounded calendar review projections for week and month viewports."""
 from __future__ import annotations
 
+from itertools import pairwise
+
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time, timedelta
@@ -153,7 +155,7 @@ class TimelinePeriodReviewBuilder:
 
     def _days(self, boundaries: list[float], facts: EventOverview, summaries: list[dict[str, Any]]) -> list[ReviewPeriod]:
         days: list[ReviewPeriod] = []
-        for bucket, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
+        for bucket, (start, end) in enumerate(pairwise(boundaries)):
             counts = sorted((item for item in facts.counts if item.bucket == bucket), key=lambda item: (-item.count, item.source))
             summary = self._matching_summary(summaries, 'day', start, end) if counts else None
             previews = list(dict.fromkeys(

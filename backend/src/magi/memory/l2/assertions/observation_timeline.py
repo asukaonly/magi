@@ -259,7 +259,7 @@ async def rebuild_observation_timeline(
         )
     await _bind_receipts(db, assigned, existing_ids, context, candidate["slot_key"], now)
     await _bind_exclusions(db, assigned, existing_ids, candidate["entity_id"], now)
-    for index, (segment, identity) in enumerate(assigned):
+    for index, (_, identity) in enumerate(assigned):
         await db.execute(
             "UPDATE tom_trait_assertions SET version_root_id = ?, previous_version_id = ?, superseded_by = ? WHERE assertion_id = ?",
             (assigned[0][1], assigned[index-1][1] if index else None,

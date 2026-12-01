@@ -57,7 +57,7 @@ def _ensure_real_root(root: Path) -> None:
         root.parent.mkdir(parents=True, exist_ok=True)
         parent_stat = os.lstat(root.parent)
         if _is_link_or_reparse(parent_stat) or not stat.S_ISDIR(parent_stat.st_mode):
-            raise PrivateDataProtectionError("Magi data root parent must be a real directory")
+            raise PrivateDataProtectionError("Magi data root parent must be a real directory") from None
         try:
             root.mkdir(mode=0o700)
         except FileExistsError:

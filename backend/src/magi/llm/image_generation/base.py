@@ -23,7 +23,8 @@ class ImageGenerationAdapter(ABC):
         """Generate images from a provider-independent request."""
 
     async def aclose(self) -> None:
-        """Release provider adapter resources."""
+        """Release provider resources when the adapter holds an open transport."""
+        return None
 
     def normalize_size(self, raw: str) -> str:
         value = str(raw or "").strip().lower()

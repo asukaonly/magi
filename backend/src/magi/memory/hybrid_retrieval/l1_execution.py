@@ -473,7 +473,7 @@ class L1ExecutionMixin:
                 "graph": {},
                 "temporal_bm25": base_paths.temporal_bm25_details,
             },
-            "weights": dict(zip(path_names, weights)),
+            "weights": dict(zip(path_names, weights, strict=True)),
         }
 
     async def _hydrate_and_rerank(

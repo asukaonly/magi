@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import abc
 import asyncio
 import logging
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -27,13 +26,13 @@ def rrf_fuse(
     Returns (id, score) pairs sorted by descending score.
     """
     scores: Dict[str, float] = {}
-    for ranked_ids, weight in zip(ranked_lists, weights):
+    for ranked_ids, weight in zip(ranked_lists, weights, strict=True):
         for rank_1based, doc_id in enumerate(ranked_ids, start=1):
             scores[doc_id] = scores.get(doc_id, 0.0) + weight / (k + rank_1based)
     return sorted(scores.items(), key=lambda x: x[1], reverse=True)
 
 
-class RRFSearchHandler(abc.ABC):
+class RRFSearchHandler:
     """Template for handlers that fuse BM25, vector, and keyword paths via RRF.
 
     Subclasses override the three search paths and the hydration step.

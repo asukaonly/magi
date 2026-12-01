@@ -190,7 +190,7 @@ def _build_portrait_projection_scheduler(
         refresh_callback=refresh,
         delay_seconds=lambda: _configured_delay_seconds(unified_memory),
     )
-    setattr(unified_memory, "_portrait_projection_scheduler", scheduler)
+    unified_memory._portrait_projection_scheduler = scheduler
     return scheduler
 
 

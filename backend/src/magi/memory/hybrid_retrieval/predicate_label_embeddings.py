@@ -51,7 +51,7 @@ async def get_predicate_label_embeddings(embedding_service: Any) -> dict[str, li
         return {}
 
     vectors: dict[str, list[float]] = {}
-    for canonical, result in zip(canonicals, results):
+    for canonical, result in zip(canonicals, results, strict=False):
         if result is not None and getattr(result, "vector", None):
             vectors[canonical] = list(result.vector)
     _CACHE[cache_key] = vectors

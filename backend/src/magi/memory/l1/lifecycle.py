@@ -52,7 +52,7 @@ class L1EventLifecycleMixin:
 
         if start_workers and self._embedding_queue is not None and not self._embedding_workers:
             self._embedding_workers = [
-                asyncio.create_task(getattr(self, "_run_embedding_worker")())
+                asyncio.create_task(self._run_embedding_worker())
                 for _ in range(self._embedding_worker_count)
             ]
 

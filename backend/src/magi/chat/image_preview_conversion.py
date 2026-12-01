@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PillowImage
 
 
 class HeicPreviewConverter(Protocol):
@@ -47,15 +50,15 @@ class PillowHeicPreviewConverter:
             raise RuntimeError(f"HEIC image conversion failed for {display_name}.") from exc
 
 
-def _prepare_for_jpeg(image: object) -> object:
-    mode = str(getattr(image, "mode", "") or "")
+def _prepare_for_jpeg(image: PillowImage) -> PillowImage:
+    mode = image.mode
     if mode == "RGB":
         return image
-    bands = set(getattr(image, "getbands")())
+    bands = set(image.getbands())
     if "A" in bands:
         from PIL import Image
 
-        background = Image.new("RGB", getattr(image, "size"), (255, 255, 255))
-        background.paste(image, mask=getattr(image, "getchannel")("A"))
+        background = Image.new("RGB", image.size, (255, 255, 255))
+        background.paste(image, mask=image.getchannel("A"))
         return background
-    return getattr(image, "convert")("RGB")
+    return image.convert("RGB")

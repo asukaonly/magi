@@ -37,7 +37,7 @@ class HybridRetrievalPlanExecutionMixin:
         host = cast(Any, self)
         self._log_plan_batch(plans=plans, request=request, label=label)
         results = await self._execute_plan_batch(plans=plans, l1=l1, request=request)
-        for plan, result in zip(plans, results):
+        for plan, result in zip(plans, results, strict=True):
             self._record_plan_result(
                 host=host,
                 payload=payload,

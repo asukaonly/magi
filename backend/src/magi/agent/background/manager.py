@@ -231,7 +231,7 @@ class BackgroundTaskManager:
 
         # Snapshot to avoid mutating during iteration when tasks finish.
         in_flight = list(self._running.items())
-        for task_id, (token, attempt_task) in in_flight:
+        for _, (token, attempt_task) in in_flight:
             token.cancel(reason="shutdown")
             if not attempt_task.done():
                 attempt_task.cancel()

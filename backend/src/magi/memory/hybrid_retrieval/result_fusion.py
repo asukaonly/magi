@@ -58,7 +58,7 @@ def preserve_l1_rerank_window(items: list[dict[str, Any]], backend_for: Callable
             continue
         slots.append(index)
     if reviewed and tail:
-        for index, item in zip(slots, reviewed + tail):
+        for index, item in zip(slots, reviewed + tail, strict=True):
             items[index] = item
 
 
