@@ -6,12 +6,20 @@ import asyncio
 import logging
 from collections import defaultdict
 from dataclasses import asdict, dataclass
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, TypedDict
 
 from .backend import MessageBusBackend
 from .events import Event, REQUIRE_SUBSCRIBER_DELIVERY_METADATA_KEY
 
 logger = logging.getLogger(__name__)
+
+
+class _Subscription(TypedDict):
+    id: str
+    event_type: str
+    handler: Callable[[Event], object]
+    mode: str
+    filter_func: Callable[[Event], bool] | None
 
 
 @dataclass
@@ -44,8 +52,8 @@ class InMemoryMessageBusBackend(MessageBusBackend):
         self.broadcast_max_concurrency = broadcast_max_concurrency
         self.handler_timeout_seconds = handler_timeout_seconds
 
-        self._subscriptions: Dict[str, List[Dict[str, object]]] = defaultdict(list)
-        self._subscription_index: Dict[str, Dict[str, object]] = {}
+        self._subscriptions: Dict[str, List[_Subscription]] = defaultdict(list)
+        self._subscription_index: Dict[str, _Subscription] = {}
         self._handler_pending: Dict[Callable, int] = defaultdict(int)
         self._workers: List[asyncio.Task] = []
         self._running = False
@@ -91,7 +99,7 @@ class InMemoryMessageBusBackend(MessageBusBackend):
     ) -> str:
         """Register a local subscriber for one event type."""
         subscription_id = f"{event_type}_{id(handler)}_{asyncio.get_running_loop().time()}"
-        subscription = {
+        subscription: _Subscription = {
             "id": subscription_id,
             "event_type": event_type,
             "handler": handler,
@@ -214,7 +222,7 @@ class InMemoryMessageBusBackend(MessageBusBackend):
 
         return all_success
 
-    async def _handle_event_with_timeout(self, subscription: Dict[str, object], event: Event) -> bool:
+    async def _handle_event_with_timeout(self, subscription: _Subscription, event: Event) -> bool:
         handler = subscription["handler"]
         semaphore = self._broadcast_semaphore
 
@@ -245,12 +253,12 @@ class InMemoryMessageBusBackend(MessageBusBackend):
             )
             return False
 
-    def _matching_subscriptions(self, event: Event) -> List[Dict[str, object]]:
+    def _matching_subscriptions(self, event: Event) -> List[_Subscription]:
         subscriptions = list(self._subscriptions.get(event.type, []))
         if not subscriptions:
             return []
 
-        matches: List[Dict[str, object]] = []
+        matches: List[_Subscription] = []
         for subscription in subscriptions:
             filter_func = subscription.get("filter_func")
             if filter_func is None:

@@ -70,12 +70,12 @@ class PluginIngressRegistry:
         with self._lock:
             owner = self._owners.get(connection_id)
             entry = owner.entries.get((target, event_type)) if owner and owner.epoch == epoch else None
-            if entry is not None:
+            if owner is not None and entry is not None:
                 owner.active += 1
         try:
             yield entry
         finally:
-            if entry is not None:
+            if owner is not None and entry is not None:
                 with self._lock:
                     owner.active -= 1
                     if owner.closed and owner.active == 0:

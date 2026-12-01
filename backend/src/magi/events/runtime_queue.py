@@ -1150,7 +1150,7 @@ def _payload_fingerprint(payload: dict[str, object]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _normalize_delivery_attempt_no(value: object) -> int:
+def _normalize_delivery_attempt_no(value: int) -> int:
     if isinstance(value, bool):
         raise ValueError("Delivery attempt number must be a non-negative integer")
     try:

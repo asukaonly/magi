@@ -55,17 +55,15 @@ class Span(TraceContext):
         context: TraceContext,
         started_at_ms: int,
     ) -> None:
-        object.__setattr__(self, "trace_id", context.trace_id)
-        object.__setattr__(self, "span_id", context.span_id)
-        object.__setattr__(self, "parent_span_id", context.parent_span_id)
-        object.__setattr__(self, "_node_type", node_type)
-        object.__setattr__(self, "_name", name)
-        object.__setattr__(self, "_started_at_ms", started_at_ms)
-        object.__setattr__(self, "_attributes", {})
-        object.__setattr__(self, "_status", "ok")
-        object.__setattr__(self, "_error", None)
-        object.__setattr__(self, "_result_preview", None)
-        object.__setattr__(self, "_turn_id", None)
+        super().__init__(context.trace_id, context.span_id, context.parent_span_id)
+        self._node_type = node_type
+        self._name = name
+        self._started_at_ms = started_at_ms
+        self._attributes: dict[str, Any] = {}
+        self._status = "ok"
+        self._error: ToolError | None = None
+        self._result_preview: str | None = None
+        self._turn_id: str | None = None
 
     def __setattr__(self, key: str, value: Any) -> None:
         object.__setattr__(self, key, value)

@@ -13,7 +13,8 @@ from ..bootstrap.lifecycle import LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..core.logger import get_logger
 from magi_plugin_sdk.ingress import PluginIngressEventRecord
-from .contracts import RuntimeCommandType
+from .backend import MessageBusBackend
+from .contracts import RuntimeCommandType, RuntimeQueuedCommand
 from .plugin_ingress import PluginIngressRegistry
 from .events import (
     Event,
@@ -334,7 +335,7 @@ class RuntimeCommandProcessorModule(LifecycleModule):
                 error_text="LOCAL_MESSAGE_BUS_PUBLISH_FAILED",
             )
 
-    async def _publish_user_message_command(self, command: Any, message_bus: Any) -> bool:
+    async def _publish_user_message_command(self, command: RuntimeQueuedCommand, message_bus: MessageBusBackend) -> bool:
         user_message = command.as_user_message()
         event_identity = (
             f"{user_message.correlation_id}:"
