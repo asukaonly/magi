@@ -6,7 +6,7 @@ import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import IntEnum
+from typing import Protocol
 
 _Decoder = Callable[[object], object]
 
@@ -71,11 +71,16 @@ def _json_field(
     return _field(name, value_type, source, decoder=_json_decoder(value_type))
 
 
-def _optional_enum_label(enum_type: type[IntEnum]) -> _Decoder:
+class _LabeledValue(Protocol):
+    @property
+    def label(self) -> str: ...
+
+
+def _optional_enum_label(parse: Callable[[int | str], _LabeledValue]) -> _Decoder:
     def decode(value: object) -> object:
         if value is None:
             return None
-        return enum_type.from_value(value).label  # type: ignore[attr-defined]
+        return parse(value if isinstance(value, int) else str(value)).label
 
     return decode
 
