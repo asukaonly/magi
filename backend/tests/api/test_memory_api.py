@@ -1158,7 +1158,7 @@ async def test_eval_replay_persists_namespace_role_and_content(monkeypatch, tmp_
                     )
                     for offset, role in enumerate(["user", "assistant"])
                 }
-                assert {row["source"] for row in rows} == {"benchmark.eval_support"}
+                assert {row["source"] for row in rows} == {"chat"}
     finally:
         await memory.shutdown()
 
