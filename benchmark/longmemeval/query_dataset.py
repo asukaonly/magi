@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,7 +23,11 @@ from magi.memory.eval_support.contracts import EvalMemoryQueryResult
 
 from benchmark.common.io import write_jsonl
 from benchmark.common.paths import build_run_output_dir, resolve_backend_url
-from benchmark.longmemeval.adapter import adapt_longmemeval_entry, longmemeval_namespace
+from benchmark.longmemeval.adapter import (
+    adapt_longmemeval_entry,
+    dataset_row_sha256,
+    longmemeval_namespace,
+)
 from benchmark.longmemeval.backend_client import BackendEvalService
 from benchmark.longmemeval.report import (
     compute_session_recall_summary,
@@ -102,6 +107,8 @@ async def query_longmemeval_rows(
             query_obj = replace(query_obj, top_k=top_k)
         query_result: EvalMemoryQueryResult | None = None
         last_error: str | None = None
+        request_start_epoch = time.time()
+        started_at = time.perf_counter()
         for attempt in range(1, MAX_QUERY_RETRIES + 1):
             try:
                 query_result = await eval_service.query_memory(query_obj)
@@ -115,6 +122,8 @@ async def query_longmemeval_rows(
                 if attempt < MAX_QUERY_RETRIES:
                     await asyncio.sleep(1.0 * attempt)
 
+        elapsed = time.perf_counter() - started_at
+        request_end_epoch = time.time()
         if query_result is None:
             print(
                 f"[Query skipped] question_id={question_id} all {MAX_QUERY_RETRIES} attempts failed, marking as {ERROR_HYPOTHESIS}",
@@ -164,6 +173,14 @@ async def query_longmemeval_rows(
                 "answer_session_ids": adapted.answer_session_ids,
                 "namespace": namespace,
                 "hypothesis": hypothesis,
+                "model_answer": query_result.answer,
+                "query_elapsed_seconds": elapsed,
+                "request_start_epoch": request_start_epoch,
+                "request_end_epoch": request_end_epoch,
+                "query_attempts": attempt,
+                "requested_top_k": query_obj.top_k,
+                "query_mode": query_obj.mode,
+                "dataset_row_sha256": dataset_row_sha256(row),
                 "haystack_total_chars": haystack_total_chars,
                 "retrieved_chars": retrieved_chars,
                 "retrieval_ratio": round(retrieval_ratio, 4),

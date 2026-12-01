@@ -147,3 +147,42 @@ then writes:
 
 The report buckets wrong answers into retrieval misses, same-session bundle misses, and synthesis/judge misses using
 the same local bundle-window heuristic as the current evaluation query path.
+
+### Blind paired answer review
+
+Replay the same frozen questions on two isolated services at the same Magi
+revision. Configure the same core and auxiliary model revisions in both, keep
+`--mode` identical, and query each with `--top-k 5 --answer-with-llm`.
+The gateway generates each answer from its own retrieved context. Its prompt
+can include evidence bundles, temporal summaries and L2 context in addition
+to the original turns. The adapter sends opaque session and turn IDs during
+retrieval and exposes the annotated answers only on the scoring side.
+
+From the repository root, prepare the blind review in a new directory:
+
+```sh
+python -m benchmark.longmemeval.compare_answers prepare \
+  --dataset sample.json --baseline baseline/predictions_with_trace.jsonl \
+  --candidate candidate/predictions_with_trace.jsonl --out paired-review
+```
+
+Give the reviewer only `paired-review/review.jsonl`. Grade each shuffled answer
+on whether it answers the question accurately and completely against its
+reference, accepting equivalent wording. Set only `correct` to `true` or
+`false`. Keep `key.json` private until every answer has been graded.
+
+```sh
+python -m benchmark.longmemeval.compare_answers score \
+  --review paired-review/review.jsonl --key paired-review/key.json
+```
+
+The report gives correct-answer counts and original-turn evidence hits
+separately. Median and nearest-rank P95 cover the full retrieval and answer
+request, including retries. To include recorded query costs in tokens, pass
+`--baseline-usage` and `--candidate-usage` with their respective Magi usage
+database paths at preparation. Use the same clock for the benchmark client and
+both services, run one question at a time on each isolated instance, and wait
+for usage writes to finish first. Token totals count measured retrieval and
+answer calls within those request windows. The report shows the number of
+calls with usage and leaves usage unmeasured if no databases were supplied.
+Replay and background derivation costs are outside these query totals.

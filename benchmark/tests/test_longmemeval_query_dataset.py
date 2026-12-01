@@ -164,6 +164,11 @@ def test_query_script_prefers_llm_answer_when_present(tmp_path) -> None:
     traced = read_jsonl(artifacts.predictions_with_trace_path)[0]
     assert traced["hypothesis"] == "Sushi"
     assert traced["answer_trace"]["answer_source"] == "llm"
+    assert traced["model_answer"] == "Sushi"
+    assert traced["query_elapsed_seconds"] >= 0
+    assert traced["request_end_epoch"] >= traced["request_start_epoch"]
+    assert traced["query_attempts"] == 1
+    assert len(traced["dataset_row_sha256"]) == 64
 
 
 def test_query_script_propagates_explicit_mode(tmp_path) -> None:

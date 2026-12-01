@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -9,6 +11,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
 from magi.memory.eval_support.namespace import build_eval_namespace
+
+
+def dataset_row_sha256(row: dict[str, Any]) -> str:
+    """Bind scoring artifacts to the exact question, history and reference labels."""
+    canonical = json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def longmemeval_namespace(*, benchmark_name: str, run_id: str, question_id: str) -> str:
