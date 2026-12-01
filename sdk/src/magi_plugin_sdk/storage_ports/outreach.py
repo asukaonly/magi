@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Protocol
-from ..channels import ChannelSessionMapping
-from ..delivery import DeliveryReceipt
-from ..storage_models.channels import ChannelBindingSettings, OutboxEnqueueResult
+from ..storage_models.channels import OutboxEnqueueResult
 
 class OutreachOutboxRepository(Protocol):
     async def enqueue(

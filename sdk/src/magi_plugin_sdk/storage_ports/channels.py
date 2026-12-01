@@ -1,10 +1,10 @@
 """Complete channel storage operation signatures."""
 
 from __future__ import annotations
-from typing import Any, Protocol
+from typing import Protocol
 from ..channels import ChannelSessionMapping
 from ..delivery import DeliveryReceipt
-from ..storage_models.channels import ChannelBindingSettings, OutboxEnqueueResult
+from ..storage_models.channels import ChannelBindingSettings
 
 class ChannelSessionRepository(Protocol):
     """Persist bindings without exposing a driver, connection, or path."""

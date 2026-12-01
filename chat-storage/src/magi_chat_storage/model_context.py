@@ -16,11 +16,12 @@ from uuid import uuid4
 
 from time import time
 
-def now_wall_ms() -> int:
-    return int(time() * 1000)
-
 from magi_plugin_sdk.storage_models.model_message_protocol import protocol_complete_message_indexes
 from magi_plugin_sdk.storage_models.chat_model_context import ModelContextBoundary, ModelContextCallSnapshot, ModelContextEpoch, ModelContextEvent, ModelContextItem, ModelContextItemKind, ModelContextRevisionConflictError, ModelContextRunClosedError, ModelContextScope, ModelContextSnapshot
+
+
+def now_wall_ms() -> int:
+    return int(time() * 1000)
 
 
 @dataclass(frozen=True, slots=True)

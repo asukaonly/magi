@@ -1,7 +1,7 @@
 """Portable persistence values and deterministic row normalization."""
 
 from __future__ import annotations
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import json
 import re
 import time

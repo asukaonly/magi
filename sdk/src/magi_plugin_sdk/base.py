@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from abc import ABC
 from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -32,7 +31,7 @@ if TYPE_CHECKING:
     from .storage import StorageProvider, StorageProviderSpec
 
 
-class Plugin(ABC):
+class Plugin:
     """Base class for Magi plugin packages.
 
     Subclass this and implement one or more capability hooks to contribute

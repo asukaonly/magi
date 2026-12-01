@@ -1,13 +1,12 @@
 """Complete atomic event storage operation contract."""
 
 from __future__ import annotations
-from typing import Any, Literal, Protocol, List, Dict, Optional, TypedDict, Tuple
+from typing import Any, Protocol, List, Dict, Optional, Tuple
 from ..storage_models.events import MemoryEvent
-from ..storage_models.event_records import EventEvidence, EventAppend, EventAppendResult, EventDeletionPlan, EventVisibility, MemoryEventRecord, EventQuery, EventEvidenceReference, EventSourceIdentity
+from ..storage_models.event_records import EventAppend, EventAppendResult, EventDeletionPlan, EventVisibility, MemoryEventRecord, EventQuery, EventEvidenceReference, EventSourceIdentity
 from ..storage_models.event_maintenance import EvidenceAnnotationUpdate, EvidenceBackfillQuery, EventClearState, EventScanItem
 from ..storage_models.event_embeddings import EventChunkRecord, EventEmbeddingPublication, EventEmbeddingSource
 from ..storage_models.event_overview import EventOverview, EventOverviewQuery
-from ..storage_models.evidence import EvidenceClass, EvidenceStatus, L1RetrievalScope
 from ..storage_models.source_facets import SourceFacet
 
 class EventStorageOperations(Protocol):

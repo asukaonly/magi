@@ -400,7 +400,7 @@ class RelationalChatReadRepository(
         rows_by_message_id = {
             str(row["message_id"]): row for row in rows if row["message_id"] is not None
         }
-        for row, message in zip(rows, messages):
+        for row, message in zip(rows, messages, strict=True):
             reply_to_message_id = str(row["reply_to_message_id"] or "").strip()
             if not reply_to_message_id:
                 message.reply_to = None

@@ -5,7 +5,6 @@ from __future__ import annotations
 from magi_chat_storage.relational import ChatRow
 
 import json
-from pathlib import Path
 from typing import Literal
 
 

@@ -381,6 +381,7 @@ class Tool(ABC):
         user-derived values in memory must override this hook. Configuration,
         credentials, and provider clients should be preserved.
         """
+        return None
 
     def get_schema(self) -> ToolSchema:
         """Get tool schema."""

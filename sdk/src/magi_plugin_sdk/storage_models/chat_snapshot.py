@@ -1,6 +1,6 @@
 """Shared chat persistence contracts and value codecs."""
 
-from typing import Literal, Protocol
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 

@@ -1,7 +1,7 @@
 """Portable persistence values and deterministic row normalization."""
 
 from __future__ import annotations
-from typing import Literal, Protocol
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .events import AuthorType, ContentType, MemoryDomain, RetentionClass
 from .embedding_status import EmbeddingStatus
