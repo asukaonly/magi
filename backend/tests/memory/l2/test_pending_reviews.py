@@ -5,6 +5,7 @@ from __future__ import annotations
 from _shared.memory_api import MemoryApiStub
 
 import asyncio
+import sqlite3
 
 import pytest
 
@@ -334,6 +335,44 @@ async def test_confirm_review_atomically_creates_authoritative_assertion(
     assert assertion["source_domain"] == "user_feedback"
     outcomes = await l2_store_with_schema.list_claim_projection_outcomes(claim_id=claim_id)
     assert {item["target_kind"] for item in outcomes} == {"route", "review", "assertion"}
+
+
+@pytest.mark.asyncio
+async def test_confirmation_rolls_back_assertion_when_claim_receipt_fails(
+    l2_store_with_schema,
+) -> None:
+    store = l2_store_with_schema
+    review, claim_id, _lease = await _create_review(store)
+    before = await store.list_claim_projection_outcomes(claim_id=claim_id)
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute(
+            """
+            CREATE TRIGGER fail_assertion_receipt BEFORE INSERT ON l2_claim_projection_outcomes
+            WHEN NEW.target_kind = 'assertion' AND EXISTS (
+                SELECT 1 FROM tom_trait_assertions
+                WHERE assertion_id = NEW.target_id AND source_domain = 'user_feedback'
+                  AND user_feedback = 'confirm'
+            )
+            BEGIN SELECT RAISE(ABORT, 'assertion receipt failed'); END
+            """
+        )
+        await db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="assertion receipt failed"):
+        await store.resolve_pending_review(
+            review_id=review.review_id,
+            action="confirm",
+            expected_version=1,
+            resolved_by="user:u1",
+            resolution_event_id="review-event-rollback",
+            route_contract_version=5,
+            evidence_rule_version=2,
+        )
+
+    (pending,) = await store.list_pending_reviews()
+    assert (pending["review_id"], pending["version"]) == (review.review_id, 1)
+    assert await store.list_current_assertions(entity_id="user:u1") == []
+    assert await store.list_claim_projection_outcomes(claim_id=claim_id) == before
 
 
 @pytest.mark.asyncio

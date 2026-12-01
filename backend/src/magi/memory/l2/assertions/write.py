@@ -1,31 +1,24 @@
-"""ToM assertion upsert helpers for the L2 cognition store."""
+"""Transactional writes for L2 assertions and their supporting evidence."""
 
 from __future__ import annotations
 
-import ast
 import json
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, Protocol, cast
+from typing import Any, Dict
 
 import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
-from ...context_scope.models import normalize_context_scope
 from ..batch_models import L2ProjectionLease
 from ..claims.outcomes import (
     ClaimTargetOutcomeContext,
     append_claim_target_outcomes_on_connection,
 )
-from ..corrections.fingerprints import (
-    assertion_claim_fingerprint,
-    assertion_slot_key,
-    canonical_scope_json,
-    scope_key,
-)
+from ..corrections.fingerprints import assertion_claim_fingerprint
 from ..corrections.evidence_ledger import append_claim_evidence_event_ids
 from ..corrections.forget_governance import (
     append_forget_evidence_event_ids,
@@ -44,11 +37,11 @@ from ..projection.fencing import (
     assert_projection_attempt_key,
     normalize_projection_leases,
 )
-from ..storage.utils import (
-    max_evidence_event_ids,
-    normalize_event_ids,
-    normalize_store_entity_ref,
-    normalize_store_entity_type,
+from ..storage.utils import max_evidence_event_ids
+from .candidate_normalization import (
+    canonicalize_trait_value,
+    coerce_assertion_expires_at,
+    normalize_assertion_candidate,
 )
 from .logging import assertion_value_log_preview
 from .settings import (
@@ -60,67 +53,6 @@ from .state_machine import compute_confidence, derive_validation_state
 from .support import active_assertion_evidence, assertion_evidence_records, link_assertion_evidence
 
 logger = get_logger(__name__)
-
-
-def _canonicalize_trait_value(value: Any) -> str:
-    """Normalize structured assertion values into a stable serialized form."""
-    if value is None:
-        return ""
-    if isinstance(value, (list, dict)):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True)
-
-    text = str(value)
-    if not text.strip():
-        return ""
-
-    parsed: Any | None = None
-    try:
-        parsed = json.loads(text)
-    except (TypeError, ValueError):
-        try:
-            parsed = ast.literal_eval(text)
-        except (SyntaxError, ValueError):
-            parsed = None
-
-    if isinstance(parsed, (list, dict)):
-        return json.dumps(parsed, ensure_ascii=False, sort_keys=True)
-    return text
-
-
-class _AssertionHostProtocol(Protocol):
-    db_path: str
-
-    async def initialize(self) -> None: ...
-
-    async def count_independent_evidence(self, event_ids: list[str]) -> int: ...
-
-    async def resolve_evidence_timestamps(
-        self,
-        event_ids: list[str],
-    ) -> Dict[str, float]: ...
-
-    def _derive_trait_family(self, trait_name: str) -> str: ...
-
-    def _optional_text(self, value: Any) -> str | None: ...
-
-    def _coerce_expires_at(
-        self,
-        value: Any,
-        *,
-        trait_family: str,
-        trait_name: str,
-        target_entity_id: str,
-        anchor_at: float,
-    ) -> float | None: ...
-
-    async def refresh_entity_snapshot(
-        self,
-        *,
-        entity_id: str,
-        entity_type: str | None = None,
-    ) -> Dict[str, Any] | None: ...
-
-    async def _notify_assertion_changed(self, assertion: Dict[str, Any]) -> None: ...
 
 
 _INSERT_SQL = """
@@ -179,112 +111,6 @@ WHERE assertion_id = ?
 """
 
 
-def _normalized_assertion_identity(
-    candidate: Dict[str, Any],
-    host: _AssertionHostProtocol,
-) -> Dict[str, Any]:
-    trait_name = str(candidate.get("trait_name", "")).strip()
-    normalized_entity_type = normalize_store_entity_type(candidate.get("entity_type")) or "other"
-    return {
-        "entity_type": normalized_entity_type,
-        "trait_family": str(candidate.get("trait_family", "")).strip().lower()
-        or host._derive_trait_family(trait_name),
-    }
-
-
-def _normalized_assertion_target(candidate: Dict[str, Any]) -> Dict[str, Any]:
-    target_entity_type = normalize_store_entity_type(candidate.get("target_entity_type")) or ""
-    return {
-        "target_entity_type": target_entity_type,
-        "target_entity_id": (
-            normalize_store_entity_ref(candidate.get("target_entity_id"), target_entity_type) or ""
-        ),
-        "target_scope": str(candidate.get("target_scope", "global")).strip() or "global",
-        "temporal_scope": str(candidate.get("temporal_scope", "session")).strip() or "session",
-    }
-
-
-def _normalized_assertion_context(
-    candidate: Dict[str, Any],
-    host: _AssertionHostProtocol,
-    normalized_candidate: Dict[str, Any],
-    *,
-    now: float,
-) -> Dict[str, Any]:
-    decay_anchor_at = float(
-        candidate.get("decay_anchor_at", candidate.get("last_validated_at", now)) or now
-    )
-    trait_name = str(candidate.get("trait_name", "")).strip()
-    raw_target_window = candidate.get("target_window")
-    target_window = dict(raw_target_window) if isinstance(raw_target_window, dict) else {}
-    return {
-        "decay_policy": host._optional_text(candidate.get("decay_policy")),
-        "decay_anchor_at": decay_anchor_at,
-        "context_ref_id": host._optional_text(candidate.get("context_ref_id")) or "",
-        "expires_at": host._coerce_expires_at(
-            candidate.get("expires_at"),
-            trait_family=normalized_candidate["trait_family"],
-            trait_name=trait_name,
-            target_entity_id=normalized_candidate["target_entity_id"],
-            anchor_at=decay_anchor_at,
-        ),
-        "memory_subdomain": str(candidate.get("memory_subdomain", "")).strip() or "",
-        "natural_summary": str(candidate.get("natural_summary", "") or "").strip()[:500],
-        "semantic_lineage_key": str(candidate.get("semantic_lineage_key") or "").strip(),
-        "target_window_json": json.dumps(
-            target_window,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ),
-    }
-
-
-def _normalized_assertion_governance(candidate: Dict[str, Any]) -> Dict[str, Any]:
-    raw_scope = candidate.get("scope")
-    scope = normalize_context_scope(raw_scope if raw_scope is not None else {})
-    semantic_route_slot_key = str(candidate.get("semantic_route_slot_key") or "").strip()
-    slot_key_value = semantic_route_slot_key or assertion_slot_key(
-        entity_type=str(candidate["entity_type"]),
-        entity_id=str(candidate["entity_id"]),
-        trait_name=str(candidate.get("trait_name") or ""),
-        target_entity_id=str(candidate["target_entity_id"]),
-    )
-    scope_key_value = scope_key(scope)
-    return {
-        "slot_key": slot_key_value,
-        "claim_fingerprint": assertion_claim_fingerprint(
-            slot_key_value=slot_key_value,
-            trait_value=candidate.get("trait_value"),
-            scope_key_value=scope_key_value,
-        ),
-        "scope": scope,
-        "scope_key": scope_key_value,
-        "scope_json": canonical_scope_json(scope),
-    }
-
-
-def normalize_assertion_candidate(
-    candidate: Dict[str, Any],
-    host: _AssertionHostProtocol,
-    *,
-    now: float,
-) -> Dict[str, Any]:
-    """Prepare an assertion candidate for durable L2 upsert decisions."""
-    normalized_candidate = dict(candidate)
-    normalized_candidate.update(_normalized_assertion_identity(candidate, host))
-    normalized_candidate.update(_normalized_assertion_target(candidate))
-    normalized_candidate.update(
-        _normalized_assertion_context(candidate, host, normalized_candidate, now=now)
-    )
-    normalized_candidate["evidence_events"] = normalize_event_ids(
-        candidate.get("evidence_events") or []
-    )
-    normalized_candidate["trait_value"] = _canonicalize_trait_value(candidate.get("trait_value"))
-    normalized_candidate.update(_normalized_assertion_governance(normalized_candidate))
-    return normalized_candidate
-
-
 @dataclass(slots=True)
 class AssertionMergeContext:
     """Computed comparison between an existing assertion and a new candidate."""
@@ -341,7 +167,7 @@ def build_assertion_merge_context(
     normalized_candidate: Dict[str, Any],
 ) -> AssertionMergeContext:
     """Compare an existing assertion row with a normalized candidate."""
-    same_value = _canonicalize_trait_value(existing["trait_value"]) == _canonicalize_trait_value(
+    same_value = canonicalize_trait_value(existing["trait_value"]) == canonicalize_trait_value(
         normalized_candidate["trait_value"]
     )
     merged_evidence = sorted(
@@ -354,8 +180,8 @@ def build_assertion_merge_context(
         merged_evidence = merged_evidence[-evidence_cap:]
 
     return AssertionMergeContext(
-        existing_value=_canonicalize_trait_value(existing["trait_value"]),
-        next_value=_canonicalize_trait_value(normalized_candidate["trait_value"]),
+        existing_value=canonicalize_trait_value(existing["trait_value"]),
+        next_value=canonicalize_trait_value(normalized_candidate["trait_value"]),
         existing_temporal_scope=str(existing["temporal_scope"] or "session"),
         merged_evidence=merged_evidence,
         first_inferred_at=min(
@@ -600,10 +426,25 @@ def _merged_assertion_state(
     return validation_state, confidence
 
 
-class L2StoreAssertionMixin:
-    """Persist and update ToM assertion records."""
+class AssertionWriter:
+    """Write assertions, their evidence and projection receipts atomically."""
 
-    async def _upsert_assertion(
+    def __init__(
+        self,
+        db_path: str,
+        *,
+        count_independent_evidence: Callable[[list[str]], Awaitable[int]],
+        evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
+        refresh_snapshot: Callable[[str, str], Awaitable[dict[str, Any] | None]],
+        notify_change: Callable[[dict[str, Any]], Awaitable[None]],
+    ) -> None:
+        self._db_path = db_path
+        self._count_independent_evidence = count_independent_evidence
+        self._evidence_timestamps = evidence_timestamps
+        self._refresh_snapshot = refresh_snapshot
+        self._notify_change = notify_change
+
+    async def upsert(
         self,
         candidate: Dict[str, Any],
         *,
@@ -611,23 +452,22 @@ class L2StoreAssertionMixin:
         projection_leases: Iterable[L2ProjectionLease] = (),
         post_turn_effect_key: str | None = None,
     ) -> _AssertionWriteResult:
-        host = cast(_AssertionHostProtocol, self)
+        """Persist the candidate, its evidence and any requested receipt in one transaction."""
         now = time.time()
-        await host.initialize()
         lease_items = normalize_projection_leases(projection_leases, required=False)
         if claim_outcome_context is not None:
             assert_projection_attempt_key(claim_outcome_context.attempt_key, lease_items)
-        normalized_candidate = normalize_assertion_candidate(candidate, host, now=now)
+        normalized_candidate = normalize_assertion_candidate(candidate, now=now)
         normalized_candidate["forget_fingerprint"] = assertion_claim_fingerprint(
             slot_key_value=str(normalized_candidate["slot_key"]),
             trait_value=normalized_candidate["trait_value"],
         )
         trait_name = str(candidate.get("trait_name", "")).strip()
-        evidence_timestamps = await host.resolve_evidence_timestamps(
+        evidence_timestamps = await self._evidence_timestamps(
             list(normalized_candidate["evidence_events"])
         )
 
-        async with sqlite_connection_async(host.db_path) as db:
+        async with sqlite_connection_async(self._db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -692,7 +532,7 @@ class L2StoreAssertionMixin:
                     normalized_candidate["last_validated_at"] = last_validated_at
                     normalized_candidate["decay_anchor_at"] = last_validated_at
                     if candidate.get("expires_at") is None:
-                        normalized_candidate["expires_at"] = host._coerce_expires_at(
+                        normalized_candidate["expires_at"] = coerce_assertion_expires_at(
                             None,
                             trait_family=str(normalized_candidate["trait_family"]),
                             trait_name=trait_name,
@@ -728,7 +568,6 @@ class L2StoreAssertionMixin:
                 )
                 await self._record_governed_candidate_evidence(
                     db,
-                    host=host,
                     policy=policy,
                     candidate=normalized_candidate,
                     now=now,
@@ -817,18 +656,56 @@ class L2StoreAssertionMixin:
                 raise
 
         await self._refresh_snapshot_after_stable(
-            host=host,
             candidate=normalized_candidate,
             trait_name=trait_name,
             result=result,
         )
         await self._notify_assertion_change_after_write(
-            host=host,
             candidate=normalized_candidate,
             trait_name=trait_name,
             result=result,
         )
         return result
+
+    async def confirm_review_on_connection(
+        self,
+        db: aiosqlite.Connection,
+        candidate: dict[str, Any],
+        *,
+        review_id: str,
+        action: str,
+        now: float,
+    ) -> tuple[str, str]:
+        """Write the confirmed assertion inside the pending review's transaction."""
+        normalized = normalize_assertion_candidate(candidate, now=now)
+        existing = await self._fetch_active_assertion(db, normalized)
+        trait_name = str(normalized["trait_name"])
+        if existing is None:
+            result = await self._insert_new_assertion(
+                db=db, candidate=normalized, trait_name=trait_name, now=now,
+            )
+        else:
+            result = await self._merge_existing_assertion(
+                db=db, existing=existing, candidate=normalized, trait_name=trait_name, now=now,
+            )
+        await db.execute(
+            """
+            UPDATE tom_trait_assertions
+            SET authority_ref = ?, user_feedback = ?, user_feedback_at = ?,
+                source_domain = 'user_feedback', validation_state = 'stable',
+                status = 'stable', confidence_score = MAX(confidence_score, 0.95),
+                updated_at = ?
+            WHERE assertion_id = ?
+            """,
+            (
+                review_id,
+                action,
+                now,
+                now,
+                result.assertion_id,
+            ),
+        )
+        return result.assertion_id, str(normalized["slot_key"])
 
     @staticmethod
     async def _append_atomic_claim_outcomes(
@@ -857,7 +734,6 @@ class L2StoreAssertionMixin:
         self,
         db: aiosqlite.Connection,
         *,
-        host: _AssertionHostProtocol,
         policy: CorrectionPolicyDecision,
         candidate: Dict[str, Any],
         now: float,
@@ -876,7 +752,7 @@ class L2StoreAssertionMixin:
             return
         if not policy.correction_id:
             raise RuntimeError("Governed assertion write has no correction identity")
-        await MemoryCorrectionRepository(host.db_path).append_evidence_event_ids(
+        await MemoryCorrectionRepository(self._db_path).append_evidence_event_ids(
             db,
             correction_id=policy.correction_id,
             target_kind=CorrectionTargetKind.ASSERTION,
@@ -1059,7 +935,11 @@ class L2StoreAssertionMixin:
     ) -> _AssertionWriteResult:
         """Insert a brand-new assertion row using the shared state machine."""
         evidence_count = len(candidate["evidence_events"])
-        validation_state, confidence = _initial_assertion_state(candidate, trait_name=trait_name, evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(candidate["evidence_events"]))
+        validation_state, confidence = _initial_assertion_state(
+            candidate,
+            trait_name=trait_name,
+            evidence_count=await self._count_independent_evidence(candidate["evidence_events"]),
+        )
         assertion_id = f"assert_{uuid.uuid4().hex}"
         await db.execute(
             _INSERT_SQL,
@@ -1067,7 +947,7 @@ class L2StoreAssertionMixin:
                 assertion_id=assertion_id,
                 candidate=candidate,
                 trait_name=trait_name,
-                trait_value=_canonicalize_trait_value(candidate["trait_value"]),
+                trait_value=canonicalize_trait_value(candidate["trait_value"]),
                 confidence=confidence,
                 evidence_events=candidate["evidence_events"],
                 validation_state=validation_state,
@@ -1147,7 +1027,9 @@ class L2StoreAssertionMixin:
                 candidate=candidate,
                 trait_name=trait_name,
                 trait_value=merge_context.next_value,
-                confidence=compute_confidence(await cast(_AssertionHostProtocol, self).count_independent_evidence(candidate["evidence_events"])),
+                confidence=compute_confidence(
+                    await self._count_independent_evidence(candidate["evidence_events"])
+                ),
                 evidence_events=candidate["evidence_events"],
                 validation_state="shadow",
                 first_inferred_at=float(candidate["first_inferred_at"]),
@@ -1216,7 +1098,7 @@ class L2StoreAssertionMixin:
         validation_state, confidence = _merged_assertion_state(
             merge_context=merge_context,
             trait_name=trait_name,
-            evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(candidate["evidence_events"]),
+            evidence_count=await self._count_independent_evidence(candidate["evidence_events"]),
             current_state="tentative",
             current_confidence=0.0,
             user_feedback=None,
@@ -1318,7 +1200,7 @@ class L2StoreAssertionMixin:
         validation_state, confidence = _merged_assertion_state(
             merge_context=merge_context,
             trait_name=trait_name,
-            evidence_count=await cast(_AssertionHostProtocol, self).count_independent_evidence(complete_ids),
+            evidence_count=await self._count_independent_evidence(complete_ids),
             current_state=str(existing["validation_state"] or "tentative"),
             current_confidence=float(existing["confidence_score"]),
             user_feedback=existing["user_feedback"],
@@ -1396,7 +1278,6 @@ class L2StoreAssertionMixin:
     async def _refresh_snapshot_after_stable(
         self,
         *,
-        host: _AssertionHostProtocol,
         candidate: Dict[str, Any],
         trait_name: str,
         result: _AssertionWriteResult,
@@ -1404,10 +1285,7 @@ class L2StoreAssertionMixin:
         if not result.triggered_stable:
             return
         try:
-            await host.refresh_entity_snapshot(
-                entity_id=candidate["entity_id"],
-                entity_type=candidate["entity_type"],
-            )
+            await self._refresh_snapshot(candidate["entity_id"], candidate["entity_type"])
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning(
                 "L2 snapshot refresh after stable assertion failed",
@@ -1419,7 +1297,6 @@ class L2StoreAssertionMixin:
     async def _notify_assertion_change_after_write(
         self,
         *,
-        host: _AssertionHostProtocol,
         candidate: Dict[str, Any],
         trait_name: str,
         result: _AssertionWriteResult,
@@ -1427,7 +1304,7 @@ class L2StoreAssertionMixin:
         if not result.should_notify:
             return
         try:
-            await host._notify_assertion_changed(
+            await self._notify_change(
                 {
                     "assertion_id": result.assertion_id,
                     "entity_id": candidate["entity_id"],

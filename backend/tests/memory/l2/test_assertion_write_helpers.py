@@ -1,45 +1,4 @@
-from __future__ import annotations
-
-from typing import Any, Dict
-
-from magi.memory.l2.assertions.write import (
-    normalize_assertion_candidate,
-)
-
-
-class _FakeAssertionHost:
-    db_path = ":memory:"
-
-    async def initialize(self) -> None:
-        pass
-
-    def _derive_trait_family(self, trait_name: str) -> str:
-        return f"derived:{trait_name}"
-
-    def _optional_text(self, value: Any) -> str | None:
-        text = str(value or "").strip()
-        return text or None
-
-    def _coerce_expires_at(
-        self,
-        value: Any,
-        *,
-        trait_family: str,
-        trait_name: str,
-        target_entity_id: str,
-        anchor_at: float,
-    ) -> float | None:
-        if value == "ttl":
-            return anchor_at + 60.0
-        return None
-
-    async def refresh_entity_snapshot(
-        self,
-        *,
-        entity_id: str,
-        entity_type: str | None = None,
-    ) -> Dict[str, Any] | None:
-        return None
+from magi.memory.l2.assertions.candidate_normalization import normalize_assertion_candidate
 
 
 def test_normalize_assertion_candidate_prepares_write_shape() -> None:
@@ -58,16 +17,15 @@ def test_normalize_assertion_candidate_prepares_write_shape() -> None:
             "decay_policy": " evidence_only ",
             "last_validated_at": 1234.0,
             "context_ref_id": " ctx-9 ",
-            "expires_at": "ttl",
+            "expires_at": "1294",
             "memory_subdomain": " profile ",
             "natural_summary": f"  {'x' * 520}  ",
         },
-        _FakeAssertionHost(),
         now=2000.0,
     )
 
     assert normalized["entity_type"] == "other"
-    assert normalized["trait_family"] == "derived:favorite_food"
+    assert normalized["trait_family"] == "preference_profile"
     assert normalized["trait_value"] == '{"a": 1, "b": 2}'
     assert normalized["evidence_events"] == ["evt-2", "evt-1"]
     assert normalized["target_entity_type"] == "place"

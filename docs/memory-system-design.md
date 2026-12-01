@@ -2241,7 +2241,14 @@ last support archives the relationship. A repeated deletion leaves its version
 and confidence intact. [Graph retraction](../backend/src/magi/memory/l2/graph/source_event_forgetting.py)
 and [SQLite regressions](../backend/tests/memory/l2/test_relationship_evidence_retraction.py).
 
-For user preferences, the same operation starts with the deleted event IDs.
+The [assertion writer](../backend/src/magi/memory/l2/assertions/write.py)
+owns candidate writes, including preference assertions. The L2 store supplies
+the L1 evidence clock and independent-source counter. For Claim projections,
+the assertion, supporting evidence and Claim outcome commit together. When a
+user confirms a pending review, the writer uses the review transaction's
+connection so a failed receipt rolls back the assertion and review together.
+
+For user preferences, the source-forget operation starts with the deleted event IDs.
 It locates the assertion rows that admitted those events, their user corrections,
 and any grounded Claims that depended on them. Each affected preference is
 reevaluated using its surviving independent sources. Multiple imports of the

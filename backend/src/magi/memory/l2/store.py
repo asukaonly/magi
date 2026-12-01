@@ -51,7 +51,7 @@ from .assertions.contradictions import L2StoreContradictionMixin
 from .assertions.feedback import L2StoreFeedbackMixin
 from .assertions.reconcile import L2StoreReconcileMixin
 from .assertions.snapshots import L2StoreSnapshotMixin
-from .assertions.write import L2StoreAssertionMixin
+from .assertions.write import AssertionWriter
 from .entities.facets import L2EntityFacetStoreMixin
 from .episodes.store import L2EpisodeStoreMixin
 from .experiences.store import L2ExperienceStoreMixin
@@ -96,7 +96,6 @@ class L2CognitionStore(
     L2StoreCandidateExtractionMixin,
     L2StoreContradictionMixin,
     L2StoreSnapshotMixin,
-    L2StoreAssertionMixin,
     L2StoreSourceEventForgettingMixin,
     L2StoreForgettingMixin,
     L2StoreFeedbackMixin,
@@ -126,6 +125,15 @@ class L2CognitionStore(
         self._projection_queue = ProjectionJobQueue(db_path=self.db_path)
         self._relationship_writer = RelationshipWriter(
             self.db_path, rules=self, evidence_timestamps=self.resolve_evidence_timestamps,
+        )
+        self._assertion_writer = AssertionWriter(
+            self.db_path,
+            count_independent_evidence=self.count_independent_evidence,
+            evidence_timestamps=self.resolve_evidence_timestamps,
+            refresh_snapshot=lambda entity_id, entity_type: self.refresh_entity_snapshot(
+                entity_id=entity_id, entity_type=entity_type
+            ),
+            notify_change=self._notify_assertion_changed,
         )
         self._seed_graph_conflict_rules = build_graph_conflict_matrix(graph_conflict_rules)
         self._graph_conflict_rules = dict(self._seed_graph_conflict_rules)
@@ -446,7 +454,8 @@ class L2CognitionStore(
         post_turn_effect_key: str | None = None,
     ) -> str:
         """Persist a normalized assertion candidate."""
-        result = await self._upsert_assertion(
+        await self.initialize()
+        result = await self._assertion_writer.upsert(
             candidate,
             projection_leases=projection_leases,
             post_turn_effect_key=post_turn_effect_key,
@@ -465,7 +474,8 @@ class L2CognitionStore(
         lease_items = list(projection_leases)
         if not lease_items:
             raise ValueError("projection_leases are required for assertion receipts")
-        result = await self._upsert_assertion(
+        await self.initialize()
+        result = await self._assertion_writer.upsert(
             candidate,
             claim_outcome_context=claim_outcome_context,
             projection_leases=lease_items,
@@ -533,7 +543,7 @@ class L2CognitionStore(
 
         await self.initialize()
         resolution = await PendingReviewRepository(self.db_path).resolve(
-            store=self,
+            assertion_writer=self._assertion_writer,
             review_id=review_id,
             action=action,
             expected_version=expected_version,

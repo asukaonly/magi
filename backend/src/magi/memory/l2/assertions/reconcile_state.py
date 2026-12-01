@@ -5,13 +5,11 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from ..assertion_family_policy import get_assertion_family_policy
 from ..storage.utils import MOMENTARY_TRAITS as _MOMENTARY_TRAITS
 from .settings import (
     CONTRADICTED_CONFIDENCE_CEILING,
     USER_REJECTED_CONFIDENCE,
     assertion_float_setting,
-    momentary_ttl_seconds,
 )
 from .state_machine import (
     _TEMPORARY_STATE_TRAITS,
@@ -21,61 +19,6 @@ from .state_machine import (
 
 class L2ReconcileStateMixin:
     """Derive assertion state, snapshot targets, and confidence adjustments."""
-
-    def _derive_trait_family(self, trait_name: str) -> str:
-        normalized = trait_name.strip().lower()
-        if normalized == "stress_level":
-            return "stress"
-        if normalized in {"mood", "annoyance", "irritation", "frustration"}:
-            return "mood"
-        if normalized == "engagement":
-            return "engagement"
-        if normalized.startswith("trigger."):
-            return "trigger"
-        if normalized == "taste_preference":
-            return "preference_profile"
-        if normalized.startswith("identity."):
-            return "identity_profile"
-        if normalized.startswith("communication."):
-            return "communication_profile"
-        if normalized.startswith("preference."):
-            return "preference_profile"
-        if normalized.startswith("interest."):
-            return "interest_profile"
-        if normalized.startswith("project."):
-            return "project_profile"
-        if normalized.startswith("goal."):
-            return "goal_profile"
-        if normalized.startswith("routine."):
-            return "routine_profile"
-        if normalized.startswith("state."):
-            return "state_profile"
-        return "preference_profile"
-
-    def _optional_text(self, value: Any) -> str | None:
-        if value is None:
-            return None
-        text = str(value).strip()
-        return text or None
-
-    def _coerce_expires_at(
-        self,
-        value: Any,
-        *,
-        trait_family: str,
-        trait_name: str,
-        target_entity_id: str,
-        anchor_at: float,
-    ) -> float | None:
-        if value is not None:
-            return float(value)
-        normalized_trait_name = trait_name.strip().lower()
-        if target_entity_id and normalized_trait_name in _MOMENTARY_TRAITS:
-            return anchor_at + momentary_ttl_seconds()
-        policy = get_assertion_family_policy(trait_family)
-        if policy is not None and policy.default_ttl_seconds is not None:
-            return anchor_at + policy.default_ttl_seconds
-        return None
 
     def _is_assertion_expired(self, assertion: Dict[str, Any], *, now: float | None = None) -> bool:
         expires_at = assertion.get("expires_at")

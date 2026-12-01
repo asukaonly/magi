@@ -24,7 +24,7 @@ from ..projection.fencing import (
     assert_projection_attempt_key,
     normalize_projection_leases,
 )
-from ..assertions.write import normalize_assertion_candidate
+from ..assertions.write import AssertionWriter
 from .models import (
     PendingReviewAction,
     PendingReviewProposal,
@@ -214,7 +214,7 @@ class PendingReviewRepository:
     async def resolve(
         self,
         *,
-        store: Any,
+        assertion_writer: AssertionWriter,
         review_id: str,
         action: PendingReviewAction,
         expected_version: int,
@@ -281,46 +281,12 @@ class PendingReviewRepository:
                         edit=edit,
                         now=now,
                     )
-                    normalized_candidate = normalize_assertion_candidate(
+                    assertion_id, assertion_slot_key = await assertion_writer.confirm_review_on_connection(
+                        db,
                         candidate,
-                        store,
+                        review_id=normalized_review_id,
+                        action=normalized_action,
                         now=now,
-                    )
-                    existing = await store._fetch_active_assertion(db, normalized_candidate)
-                    trait_name = str(normalized_candidate["trait_name"])
-                    if existing is None:
-                        result = await store._insert_new_assertion(
-                            db=db,
-                            candidate=normalized_candidate,
-                            trait_name=trait_name,
-                            now=now,
-                        )
-                    else:
-                        result = await store._merge_existing_assertion(
-                            db=db,
-                            existing=existing,
-                            candidate=normalized_candidate,
-                            trait_name=trait_name,
-                            now=now,
-                        )
-                    assertion_id = result.assertion_id
-                    assertion_slot_key = str(normalized_candidate["slot_key"])
-                    await db.execute(
-                        """
-                        UPDATE tom_trait_assertions
-                        SET authority_ref = ?, user_feedback = ?, user_feedback_at = ?,
-                            source_domain = 'user_feedback', validation_state = 'stable',
-                            status = 'stable', confidence_score = MAX(confidence_score, 0.95),
-                            updated_at = ?
-                        WHERE assertion_id = ?
-                        """,
-                        (
-                            normalized_review_id,
-                            normalized_action,
-                            now,
-                            now,
-                            assertion_id,
-                        ),
                     )
 
                 receipt_context = ClaimTargetOutcomeContext(

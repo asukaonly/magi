@@ -482,7 +482,7 @@ def test_contradiction_confidence_honors_state_threshold_overrides(monkeypatch):
 def test_host_assertion_decay_reads_configured_family_ttl(monkeypatch):
     import magi.config
     from magi.memory.l2.assertion_family_policy import get_assertion_family_policy
-    from magi.memory.l2.assertions.reconcile_state import L2ReconcileStateMixin
+    from magi.memory.l2.assertions.candidate_normalization import coerce_assertion_expires_at
 
     cfg = AppConfig()
     cfg.agent.memory.l2.assertion.momentary_ttl_seconds = 45.0
@@ -495,7 +495,7 @@ def test_host_assertion_decay_reads_configured_family_ttl(monkeypatch):
     assert mood.default_decay_policy == "session_decay"
     assert mood.default_ttl_seconds == 123.0
 
-    expires_at = L2ReconcileStateMixin()._coerce_expires_at(
+    expires_at = coerce_assertion_expires_at(
         None,
         trait_family="mood",
         trait_name="annoyance",

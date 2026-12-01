@@ -9,6 +9,7 @@ from typing import Any
 
 import aiosqlite
 
+from .candidate_normalization import canonicalize_trait_value
 from ..claims.outcomes import ClaimTargetOutcomeContext, append_claim_target_outcomes_on_connection
 from ..claims.route_selection import CURRENT_ENTITY_REF_VERSIONS_CTE, LATEST_ROUTE_ORDER_SQL
 from ..corrections.evidence_ledger import restore_claim_evidence
@@ -90,7 +91,7 @@ async def rebuild_observation_timeline(
     if context is None or candidate.get("valid_to") is not None:
         return None
     from .write import (
-        _AssertionWriteResult, _canonicalize_trait_value, _merged_assertion_state,
+        _AssertionWriteResult, _merged_assertion_state,
         _assertion_insert_values, _INSERT_SQL, build_assertion_merge_context,
     )
     async with db.execute(
@@ -170,7 +171,7 @@ async def rebuild_observation_timeline(
     for segment in segments:
         event_ids = sorted({item.event_id for item in segment.observations})
         matching = [row for row in existing if row["assertion_id"] not in used
-                    and _canonicalize_trait_value(row["trait_value"]) == segment.value
+                    and canonicalize_trait_value(row["trait_value"]) == segment.value
                     and prior_event_ids[row["assertion_id"]].intersection(event_ids)]
         # Preserve the identifier most strongly associated with this segment.
         match = max(matching, key=lambda row: (
@@ -178,7 +179,7 @@ async def rebuild_observation_timeline(
             row["valid_from"] == segment.start,
             row["assertion_id"],
         )) if matching else None
-        template = match or next((row for row in existing if _canonicalize_trait_value(row["trait_value"]) == segment.value), None)
+        template = match or next((row for row in existing if canonicalize_trait_value(row["trait_value"]) == segment.value), None)
         material = dict(candidate if segment.value == candidate["trait_value"] else template or candidate)
         material.update(trait_value=segment.value, evidence_events=event_ids,
                         valid_from=segment.start, valid_to=segment.end,
@@ -330,8 +331,7 @@ async def _observations(db, existing, candidate, context):
         value = decision.object_surface if decision.family == "goal_profile" else decision.canonical_value
         if value is None:
             continue
-        from .write import _canonicalize_trait_value
-        value = _canonicalize_trait_value(str(value).strip())
+        value = canonicalize_trait_value(str(value).strip())
         if claim_id in context.claim_ids and value != candidate["trait_value"]:
             continue
         observations.append(Observation(float(at), str(event_id), str(claim_id), value))
