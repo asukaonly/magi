@@ -141,8 +141,13 @@ imported types. Storage and asynchronous I/O boundaries also have a strict
 pass. CI checks that the selected modules cover at least 40% of backend
 sources and at least 750 non-initializer files.
 
-The [backend type gate](scripts/run-backend-type-gate.sh) also applies Ruff's
-`B` and `ASYNC` rules to selected asynchronous I/O paths. For changes to model
+Production source files have an 800-line limit. Existing larger files have
+individual ceilings in [the size baseline](scripts/file-size-baseline.json).
+Lower the ceiling after a split, or remove its entry when the file drops below
+800 lines. Run `python scripts/check-file-size-ratchet.py` to check the tree.
+
+Ruff applies the `B` and `ASYNC` rules to the backend, the shared chat
+storage package and the plugin SDK. For changes to model
 transfers, run the [slow-write, cancellation and resume tests](docs/product-configuration/model-downloads.md)
 to check how the service responds while a file write is in progress.
 

@@ -20,7 +20,8 @@ export PYTHONPATH="$ROOT_DIR/backend/src:$ROOT_DIR/sdk/src:$ROOT_DIR/chat-storag
 
 if [[ "${1:-}" == "--check" ]]; then
   shift
-  python -m ruff check src/magi
+  python "$ROOT_DIR/scripts/check-file-size-ratchet.py"
+  python -m ruff check --config pyproject.toml src/magi ../chat-storage/src ../sdk/src
   "$ROOT_DIR/scripts/run-backend-type-gate.sh"
   lint-imports
 fi
