@@ -313,8 +313,10 @@ replays any missing turns. Under `out/<arm>/<question_id>/`, `ingest.json`
 records physical storage counts, `query.json` contains the prediction with
 its original retrieval trace, and `usage.jsonl` records each upstream call's
 stage, model, HTTP status, timing and provider-reported tokens. Missing provider
-usage stays unknown. The worker's loopback credential is generated for that run.
-The relay resolves the configured cloud credential in memory.
+usage stays unknown. The worker addresses a remote `.invalid` hostname through its configured loopback
+HTTP proxy. The runner checks that retrieval applied the cloud egress policy.
+The proxy accepts only its generated run credential, the expected destination,
+endpoint and model. It resolves the configured HTTPS provider credential in memory.
 
 After both arms finish, export the corpus audit. It checks every visible row
 against the frozen source, compares physical float32 vectors by original turn

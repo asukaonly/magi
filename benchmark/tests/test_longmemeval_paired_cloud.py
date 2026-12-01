@@ -99,7 +99,7 @@ def test_summary_audit_checks_each_historical_window_and_its_own_links(tmp_path)
 
 
 def test_relay_keeps_official_window_and_only_ephemeral_worker_credentials(tmp_path):
-    from benchmark.longmemeval.cloud_meter import isolated_llm_settings
+    from benchmark.longmemeval.cloud_meter import CLOUD_API, isolated_llm_settings
     from benchmark.longmemeval.paired_cloud import ROOT
 
     config = tmp_path / "llm.yaml"
@@ -115,7 +115,7 @@ def test_relay_keeps_official_window_and_only_ephemeral_worker_credentials(tmp_p
         config,
         "auxiliary",
         ROOT / "backend/configs/llm_providers.yaml",
-        "http://127.0.0.1:10001/v1",
+        CLOUD_API,
         "run-token",
     )
     selected = settings["selections"]["core"]
@@ -147,3 +147,59 @@ def test_physical_vector_comparison_reports_roundoff_and_rejects_different_chunk
     assert 0.99999 < result["min_cosine_similarity"] < 1
     with pytest.raises(ValueError, match="chunk identities or texts"):
         compare_vectors(left, {key: ("other", right[key][1])})
+
+
+def test_meter_preserves_remote_classification_and_only_forwards_the_expected_requests(tmp_path):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    import httpx
+
+    from benchmark.longmemeval.cloud_meter import CLOUD_API, meter
+    from magi.memory.privacy_filter import is_local_llm_endpoint
+
+    received = []
+    usage = {"input_tokens": 43, "output_tokens": 7}
+
+    class Upstream(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append((self.path, self.headers["Authorization"], payload))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"usage": usage}).encode())
+
+        def log_message(self, *_args):
+            pass
+
+    assert not is_local_llm_endpoint(CLOUD_API)
+    payload = {"model": "test-model"}
+    with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with meter(
+                f"http://127.0.0.1:{server.server_port}/v1",
+                "upstream-token",
+                "test-model",
+                tmp_path,
+                "query",
+            ) as (proxy, token):
+                with httpx.Client(proxy=proxy, trust_env=False) as client:
+                    route = CLOUD_API + "/responses"
+                    headers = {"Authorization": "Bearer " + token}
+                    assert client.post(route, json=payload).status_code == 403
+                    assert (
+                        client.post(
+                            "http://other.invalid/v1/responses", headers=headers, json=payload
+                        ).status_code
+                        == 404
+                    )
+                    assert client.post(route, headers=headers, json={"model": "wrong"}).status_code == 400
+                    assert client.post(route, headers=headers, json=payload).json() == {"usage": usage}
+        finally:
+            server.shutdown()
+            thread.join()
+    assert received == [("/v1/responses", "Bearer upstream-token", payload)]
+    ledger = json.loads((tmp_path / "usage.jsonl").read_text())
+    assert (ledger["path"], ledger["status"], ledger["usage"]) == ("/v1/responses", 200, usage)

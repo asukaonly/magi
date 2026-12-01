@@ -18,6 +18,10 @@ import yaml
 from magi.core.secret_store import OSSecretStore, is_secret_ref
 
 
+# The reserved host identifies the remote recipient while HTTPX connects through loopback.
+CLOUD_API = "http://magi-benchmark.invalid/v1"
+
+
 def configured_cloud(path: Path, selection: str) -> tuple[str, str, str]:
     """Resolve only the selected provider, keeping its real credential in memory."""
     settings = yaml.safe_load(path.read_text())
@@ -47,7 +51,7 @@ def configured_cloud(path: Path, selection: str) -> tuple[str, str, str]:
     raise RuntimeError("Selected provider has no available credential")
 
 
-def isolated_llm_settings(config: Path, selection: str, registry: Path, proxy_url: str, token: str) -> dict:
+def isolated_llm_settings(config: Path, selection: str, registry: Path, recipient_url: str, token: str) -> dict:
     """Copy the model's resolved public metadata, using only the run's relay credential."""
     from magi.config.llm_registry import LLMProviderRegistryModel, resolve_llm_profile
     from magi.config.models import LLMProviderSettings, LLMSelectionSettings
@@ -65,7 +69,7 @@ def isolated_llm_settings(config: Path, selection: str, registry: Path, proxy_ur
         "display_name": "Paired cloud benchmark",
         "enabled": True,
         "api_key": token,
-        "base_url": proxy_url,
+        "base_url": recipient_url,
     }
     if provider.provider_type.value == "custom":
         settings.update(custom_models=[selected.model], custom_default_model=selected.model)
@@ -120,7 +124,9 @@ def meter(upstream: str, secret: str, model: str, work: Path, stage: str) -> Ite
                 if not secrets.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token):
                     self.send_error(403)
                     return
-                if self.path not in ("/v1/chat/completions", "/v1/responses"):
+                destination = urlsplit(self.path)
+                allowed = {CLOUD_API + "/chat/completions", CLOUD_API + "/responses"}
+                if self.path not in allowed or self.headers.get("Host") != destination.netloc:
                     self.send_error(404)
                     return
                 length = int(self.headers.get("Content-Length", "0"))
@@ -137,7 +143,7 @@ def meter(upstream: str, secret: str, model: str, work: Path, stage: str) -> Ite
                 try:
                     with client.stream(
                         "POST",
-                        upstream + self.path.removeprefix("/v1"),
+                        upstream + destination.path.removeprefix("/v1"),
                         content=body,
                         headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"},
                     ) as response:
@@ -162,7 +168,7 @@ def meter(upstream: str, secret: str, model: str, work: Path, stage: str) -> Ite
                 finally:
                     entry = dict(
                         stage=stage,
-                        path=self.path,
+                        path=destination.path,
                         model=model,
                         status=status,
                         start=started,
@@ -176,7 +182,7 @@ def meter(upstream: str, secret: str, model: str, work: Path, stage: str) -> Ite
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                yield f"http://127.0.0.1:{server.server_port}/v1", token
+                yield f"http://127.0.0.1:{server.server_port}", token
             finally:
                 server.shutdown()
                 thread.join()

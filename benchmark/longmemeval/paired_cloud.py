@@ -20,10 +20,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import yaml
 
-from benchmark.longmemeval.cloud_meter import configured_cloud, isolated_llm_settings, meter
+from benchmark.longmemeval.cloud_meter import CLOUD_API, configured_cloud, isolated_llm_settings, meter
 from benchmark.longmemeval.paired_cloud_audit import audit_historical_summaries
 
 if TYPE_CHECKING:
@@ -137,7 +138,7 @@ def service(
                     "enabled": True,
                     "display_name": "Paired cloud benchmark",
                     "api_format": "openai",
-                    "base_url": proxy_url,
+                    "base_url": CLOUD_API,
                     "api_key": token,
                     "custom_models": [model],
                     "custom_default_model": model,
@@ -151,7 +152,7 @@ def service(
             args.config,
             args.selection,
             args.product_root / "backend/configs/llm_providers.yaml",
-            proxy_url,
+            CLOUD_API,
             token,
         )
         limits = llm["selections"]["core"]["limits"]
@@ -160,6 +161,12 @@ def service(
         "llm": llm,
         "agent": {
             "agent": {"memory": mem},
+            "network": {
+                "enabled": True,
+                "proxy_type": "http",
+                "host": "127.0.0.1",
+                "port": urlsplit(proxy_url).port,
+            },
             "preferences": {"onboarding_completed": True, "ambient_ip_location_enabled": False},
         },
     }
@@ -365,6 +372,8 @@ async def query(
         and not trace["trace"].get("skipped")
         and states.get("answer_source") == "llm"
     )
+    if trace["trace"].get("egress_privacy", {}).get("is_local_provider") is not False:
+        raise RuntimeError("Measured retrieval did not apply the cloud egress policy")
     if passed:
         limits = json.loads((work / "model-limits.json").read_text())
         budget = states.get("window_budget", {})
