@@ -1,0 +1,131 @@
+"""Export contracts for source events and their evidence."""
+
+from __future__ import annotations
+
+from ..event_contracts import AuthorType, ContentType, MemoryDomain, RetentionClass
+from ..evidence import EvidenceClass, EvidenceStatus, L1RetrievalScope
+from .export_fields import (
+    _as_bool,
+    _ExportSpec,
+    _field,
+    _json_field,
+    _optional_enum_label,
+    _status_from_deleted_at,
+)
+
+EVENT_RECORDS = (
+    _ExportSpec(
+        database="l1",
+        archive_path="l1/events.jsonl",
+        table="fact_events",
+        visibility_sql="deleted_at IS NULL",
+        record_type="l1_event",
+        layer="L1",
+        description="Durable source events and their evidence classification.",
+        fields=(
+            _field("event_id", "string"),
+            _field("occurred_at", "number", "timestamp"),
+            _field("created_at", "number"),
+            _field("category", "string", "event_type"),
+            _field("source", "string"),
+            _field("source_item_id", "string|null"),
+            _field(
+                "memory_domain",
+                "string",
+                decoder=_optional_enum_label(MemoryDomain),
+            ),
+            _field("cognition_eligible", "boolean", decoder=_as_bool),
+            _field(
+                "retention_class",
+                "string",
+                decoder=_optional_enum_label(RetentionClass),
+            ),
+            _field("session_id", "string|null"),
+            _field("turn_id", "string|null"),
+            _field("session_sequence", "integer|null", "session_seq"),
+            _field("user_id", "string|null"),
+            _field("content", "string"),
+            _field("author_type", "string", decoder=_optional_enum_label(AuthorType)),
+            _field("content_type", "string", decoder=_optional_enum_label(ContentType)),
+            _field("importance_score", "number"),
+            _field("media_reference", "string|null", "media_path"),
+            _field("status", "string", "deleted_at", decoder=_status_from_deleted_at),
+            _field("deleted_at", "number|null"),
+            _field(
+                "evidence_status",
+                "string",
+                decoder=_optional_enum_label(EvidenceStatus),
+            ),
+            _field(
+                "evidence_class",
+                "string",
+                decoder=_optional_enum_label(EvidenceClass),
+            ),
+            _field("evidence_rule_version", "integer"),
+            _field(
+                "retrieval_scope",
+                "string",
+                "l1_retrieval_scope",
+                decoder=_optional_enum_label(L1RetrievalScope),
+            ),
+        ),
+        order_by=("timestamp", "event_id"),
+    ),
+    _ExportSpec(
+        database="l1",
+        archive_path="l1/source_payloads.jsonl",
+        table="l1_event_payload",
+        visibility_sql="event_id IN (SELECT event_id FROM fact_events WHERE deleted_at IS NULL)",
+        record_type="l1_source_payload",
+        layer="L1",
+        description="Pinned source text retained for an L1 event.",
+        fields=(
+            _field("event_id", "string"),
+            _field("content", "string"),
+            _field("created_at", "number"),
+        ),
+        order_by=("created_at", "event_id"),
+    ),
+    _ExportSpec(
+        database="l1",
+        archive_path="l1/event_entities.jsonl",
+        table="l1_event_entities",
+        visibility_sql="event_id IN (SELECT event_id FROM fact_events WHERE deleted_at IS NULL)",
+        record_type="l1_event_entity",
+        layer="L1",
+        description="Entity links attached directly to an L1 event.",
+        fields=(
+            _field("event_id", "string"),
+            _field("entity_id", "string"),
+            _field("entity_type", "string|null"),
+            _field("confidence", "number|null"),
+            _field("created_at", "number"),
+        ),
+        order_by=("event_id", "entity_id"),
+    ),
+    _ExportSpec(
+        database="l1",
+        archive_path="l1/source_facets.jsonl",
+        table="l1_source_facets",
+        visibility_sql="event_id IN (SELECT event_id FROM fact_events WHERE deleted_at IS NULL)",
+        record_type="l1_source_facet",
+        layer="L1",
+        description="Typed source attributes associated with an L1 event.",
+        fields=(
+            _field("event_id", "string"),
+            _field("source", "string"),
+            _field("category", "string", "facet_name"),
+            _field("text_value", "string|null"),
+            _field("normalized_text_value", "string|null"),
+            _field("numeric_value", "number|null"),
+            _field("timestamp_value", "number|null"),
+            _json_field(
+                "structured_value",
+                "object|array|string|number|boolean|null",
+                "json_value",
+            ),
+            _field("created_at", "number"),
+        ),
+        order_by=("event_id", "facet_name"),
+    ),
+)

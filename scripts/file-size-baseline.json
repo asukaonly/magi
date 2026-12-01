@@ -45,7 +45,6 @@
   "backend/src/magi/memory/l3/storage/operations.py": 1083,
   "backend/src/magi/memory/l3/summary_store.py": 1435,
   "backend/src/magi/memory/manual_entries/workflow.py": 883,
-  "backend/src/magi/memory/portability/export.py": 1919,
   "backend/src/magi/memory/portability/recovery.py": 1119,
   "backend/src/magi/memory/portability/restore.py": 1078,
   "backend/src/magi/memory/portability/service.py": 848,
