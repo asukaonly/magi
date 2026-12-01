@@ -62,8 +62,6 @@
   "backend/src/magi/tools/builtin/image_generation_tool.py": 924,
   "backend/src/magi/tools/builtin/web_search_tool.py": 987,
   "chat-storage/src/magi_chat_storage/delivery_outcomes.py": 825,
-  "chat-storage/src/magi_chat_storage/model_context.py": 1224,
-  "chat-storage/src/magi_chat_storage/schema.py": 812,
   "crates/magi-server-runtime/src/maintenance.rs": 890,
   "crates/magi-server-runtime/src/supervisor.rs": 873,
   "frontend/src-tauri/src/connections/runtime.rs": 898,

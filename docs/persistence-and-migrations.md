@@ -884,6 +884,10 @@ Chat model context is intentionally separate from the visible transcript:
 - `chat_model_context_boundaries` binds each actual model call to one surface
   revision and one epoch.
 
+The shared model-context store controls the accepted and working surfaces. Its
+revision and boundary operations receive the active database connection so the
+event rows, surface index and head revision advance in the same transaction.
+
 The runtime synchronizes the surface before a model call and after every output
 that can affect a later call. Surface replacement records new events instead of
 mutating earlier log rows. Raw attachment bytes are not stored in context JSON;
