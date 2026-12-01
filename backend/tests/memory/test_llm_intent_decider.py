@@ -500,3 +500,11 @@ class TestApplyRefinement:
         )
 
         assert result.plans[0].conditions.content_query == "rule query"
+
+
+def test_static_prompt_budget_includes_the_registered_predicate_catalog():
+    from magi.memory.hybrid_retrieval.llm_intent import _LLM_SYSTEM_PROMPT
+
+    # The previous complete UTF-8 system prefix, including catalog entries, was 12,271 bytes.
+    assert len(_LLM_SYSTEM_PROMPT.encode("utf-8")) <= 12_271 // 2
+    assert "Registered assertion predicates" in _LLM_SYSTEM_PROMPT

@@ -190,3 +190,22 @@ async def test_tool_loop_marks_pre_turn_history_and_tool_result_tail() -> None:
     assert "cache_control" not in str(sent[4])
     # the tool-result tail IS a breakpoint (5m), so the next loop iteration hits.
     assert sent[5]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+@pytest.mark.asyncio
+async def test_retrieval_intent_marks_only_the_static_system_prefix() -> None:
+    from magi.memory.hybrid_retrieval.llm_intent import LLMIntentDecider, _LLM_SYSTEM_PROMPT
+    from magi.memory.hybrid_retrieval.models import IntentDeciderInput
+
+    response = _text_response()
+    response.content[0].text = '{"query_mode":"summary"}'
+    client = _RecordingMessagesClient(response)
+    intent = LLMIntentDecider(_bridge(client))
+    for query in ("What changed in our project?", "Compare last year and this year"):
+        result = await intent.evaluate(IntentDeciderInput(query=query))
+        assert result is not None
+        (system_prefix,) = client.kwargs["system"]
+        assert system_prefix["text"] == _LLM_SYSTEM_PROMPT
+        assert system_prefix["cache_control"]["type"] == "ephemeral"
+        assert "cache_control" not in str(client.kwargs["messages"])
+        assert query in str(client.kwargs["messages"])

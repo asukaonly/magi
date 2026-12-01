@@ -22,14 +22,18 @@ from ...config.models import ModelVendor
 
 
 def routing_key_from_event_context(event_context: dict[str, Any] | None) -> str | None:
-    """The stable per-conversation routing key, or None.
+    """The stable task-prefix or per-conversation routing key, or None.
 
-    Prefers ``session_id``; falls back to ``correlation_id`` (the turn id) so a
-    routing hint is still emitted when no session id is threaded.
+    A shared static classifier may give its non-personal prefix a stable scope.
+    Conversation prompts otherwise route by session or turn identifier.
     """
     if not event_context:
         return None
-    raw = event_context.get("session_id") or event_context.get("correlation_id")
+    raw = (
+        event_context.get("prompt_cache_scope")
+        or event_context.get("session_id")
+        or event_context.get("correlation_id")
+    )
     key = str(raw).strip() if raw is not None else ""
     return key or None
 

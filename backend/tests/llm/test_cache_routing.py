@@ -218,3 +218,19 @@ async def test_vendor_cache_policy_reaches_actual_request_payload(
     assert completions.kwargs["messages"][0] == {"role": "system", "content": expected}
     assert "VOLATILE TAIL" not in str(completions.kwargs["messages"][0])
     assert SYSTEM_PROMPT_CACHE_BOUNDARY not in str(completions.kwargs)
+
+
+@pytest.mark.asyncio
+async def test_retrieval_intent_reuses_static_routing_key_for_distinct_queries() -> None:
+    from magi.memory.hybrid_retrieval.llm_intent import LLMIntentDecider, _LLM_SYSTEM_PROMPT
+    from magi.memory.hybrid_retrieval.models import IntentDeciderInput
+
+    bridge, completions = _bridge(ModelVendor.OPENAI)
+    completions.response.choices[0].message.content = '{"query_mode":"summary"}'
+    intent = LLMIntentDecider(bridge)
+    for query in ("Who are my teammates?", "Compare my two projects"):
+        result = await intent.evaluate(IntentDeciderInput(query=query))
+        assert result is not None
+        assert completions.kwargs["extra_body"]["prompt_cache_key"] == "magi-retrieval-intent-v1"
+        assert completions.kwargs["messages"][0]["content"] == _LLM_SYSTEM_PROMPT
+        assert query in completions.kwargs["messages"][-1]["content"]

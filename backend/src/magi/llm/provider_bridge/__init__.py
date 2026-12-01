@@ -173,6 +173,8 @@ class LLMProviderBridge:
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
+        *,
+        cache_system: bool = False,
     ) -> str:
         """
         Unified non-tool chat call with system prompt.
@@ -188,6 +190,7 @@ class LLMProviderBridge:
             event_context=event_context,
             thinking_depth=depth,
             priority=priority,
+            cache_system=cache_system,
         )
         return response.content
 

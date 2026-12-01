@@ -82,6 +82,11 @@ containment after channel merging, so vector or structured results cannot bypass
 the topology constraint. Platform checks may follow a person's `PRESENCE_OF`
 links to verify an `ON_PLATFORM` relation. Unproven targets are excluded.
 
+The semantic retrieval classifier sends its fixed schema and predicate catalog as
+a cacheable system prefix. OpenAI requests share a stable classifier routing
+key and Anthropic requests mark the system content as ephemeral. Each user's
+query and source filters remain in a separate message.
+
 **Query execution pipeline** conceptually follows this shape:
 
 ```text

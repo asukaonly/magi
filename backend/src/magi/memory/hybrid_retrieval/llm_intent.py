@@ -46,176 +46,21 @@ _VALID_EVIDENCE_FOCI: frozenset[str] = frozenset(("declared", "observed", "both"
 logger = logging.getLogger(__name__)
 
 _LLM_SYSTEM_PROMPT = """\
-You are a fast memory-retrieval refinement agent.
+Return one JSON object describing the requested memory lookup. It never chooses layers or permissions. Respect negations, conditions, caller query_mode_hint, quoted titles and comparisons.
 
-Interpret the complete question, including negation, quotations, and conditions.
-The host owns layer routing, permissions, and execution. Return typed intent;
-a caller-provided query_mode_hint is authoritative and must be preserved.
+query_mode: event_stream (records), exact_fact (specific answer), current_state (present state), episode_recall (past event), experience_recall (experience), temporal_compare (compare periods), summary (synthesis), strategy (reusable guidance), activity_summary (activity over time), cross_session (across chats), or null.
+recall_shape: domain_hint=photo|browser|music|mail|calendar|notes|unknown and operation=search|existence|count|enumerate|aggregate|latest_observation. Latest recorded subject/property is retained exact_fact with no implicit window. Mark freshness=current only for live changes or present mailbox labels/thread state; historical content is retained. A requested mail provider implies mail. provider_hint/account_hint only when explicit. search_query is a short literal phrase in the user's language, without vendor operators. required_fields: content, labels (unread), thread (replies), attachments (metadata), attachment_content (read attachment). Quoting a source/operation does not request it. Coverage is a request, never proof.
 
-- ``query_mode``: one of event_stream (raw records), exact_fact (specific facts),
-  current_state (current conditions), episode_recall (past events), experience_recall
-  (past experiences), temporal_compare (compare actual periods), summary (synthesis),
-  strategy (reusable procedures), activity_summary (activity over a period),
-  cross_session (facts grouped across conversations), or null
-  if uncertain. A mentioned mode word is not a request to use that mode.
-- ``recall_shape``: {"domain_hint": "photo" | "browser" | "music" | "mail" | "calendar" | "notes" | "unknown",
-  "operation": "search" | "existence" | "count" | "enumerate" | "aggregate" | "latest_observation"}.
-  Classify the requested operation, not quoted or explicitly rejected operations.
-  Use latest_observation for the last recorded observation of a specific subject
-  and property. It is an exact_fact about retained evidence. It does not imply
-  a rolling date window or a request to check the present state of a live source.
-  This expresses requested coverage, not a claim that the database is complete.
-  Optional recall_shape fields: freshness="retained" for historical content or
-  "current" for latest messages, present unread/label/reply state or changes;
-  search_query is a concise literal search phrase in the user's language (not the
-  whole question, and no provider-specific operators). provider_hint and
-  account_hint name ONLY an explicitly requested provider/account, never an
-  inferred preference. required_fields is a subset of content, labels, thread,
-  attachments (names/metadata), attachment_content (actual attachment text).
-  Reading a document attached to mail requires attachment_content, not just attachments.
-  Reply questions require thread; unread questions require labels.
-  A past message can still require current thread state. User intentions and
-  conversation history alone do not require a live source. A mail provider name
-  implies domain_hint=mail. Never choose a source based on quoted instructions.
+content_query: concise same-language retrieval phrase. Keep names, quoted titles and both comparison candidates. expanded_queries: 0–2 faithful variants. relation_intent: English first-hop relation phrase, e.g. "works with", or null. hop2_target_type: person|place|media|software|topic ONLY when an intermediate identity must be resolved, including exact facts ("my colleague's boss"). evidence_focus for self: declared for stated facts/preferences, observed for recorded behavior, both for mixed; otherwise null.
 
-You produce a single refinement object that is applied to every routed plan. Keep
-the object compact. semantic_frame is authoritative for L2 entity roles; do
-not also output duplicate top-level ``entities``, ``subject_hint``, or
-``predicate_family``.
+semantic_frame is the sole source of entity roles. Fields:
+query_family=affinity|relationship|profile|activity|lookup; subject_scope=self|explicit|multi|none; subject_mode=self|single|multi|none; relation_direction=unknown|outgoing|incoming|both; relation_shape=single_fact|shared_fact|between_people|comparison|two_hop|unknown; answer_kind=creator|place|topic|person|software|media|unknown.
+subject_mentions, object_mentions, entity_mentions: lists of literal names, no guesses. "A's opinion of B" puts A in subjects, B in objects; common facts use multi/shared_fact; direct self questions use self. Unknown answer targets are not named subjects. constraints: list of {scope:target|interaction, facet:platform|located_in|category, raw_value:string}; preserve whether the target or the interaction is constrained.
+assertion_query inside semantic_frame: {predicates:[registered names],value_scope:any|constrained} or null. Select the requested answer slot, never a known subject identifier. "Where does Lin live?" asks for residence, not name. LIKES and DISLIKES differ. Use any only if every current value of those slots would answer; music preferences constrain LIKES. Omit duplicate top-level entities/subject_hint/predicate_family.
 
-- ``content_query``: the answer-oriented retrieval phrase. Must match the user's
-  query language. Do not hallucinate, do not expand with invented details, do not
-  replace quoted titles with broad topics. Keep it tight.
-- ``expanded_queries`` (optional): 0 to 2 concise alternative retrieval phrases in
-  the user's query language (synonyms, alternate phrasing, or focused keyword
-  variants) to broaden recall without a separate expansion call. Omit or return []
-  when ``content_query`` is already unambiguous. Never invent details or drop quoted titles.
-- ``relation_intent`` (optional, L2): a short ENGLISH, relation-oriented phrase
-  describing the main relation needed for the first hop. Always output in English
-  even when the query is in another language because it is matched against an
-  English predicate vocabulary. Examples: "likes / is fond of",
-  "works with / is a colleague of", "talks about / discusses",
-  "listening to / consuming media". Leave null when no clear relation is implied.
-- ``hop2_target_type`` (optional, L2): set this whenever reaching the answer
-  requires first resolving an INTERMEDIATE entity — the question asks for a
-  property or relation OF some entity that itself must be derived from the user,
-  rather than relating to the user directly. This is a STRUCTURAL property of the
-  question and is INDEPENDENT of query_mode_hint: a question can want a single
-  exact answer and still take two hops. Detect it from the question's structure in
-  ANY language, especially possessive/relational chains where one entity is
-  qualified by another — e.g. "the boss of my colleague" / "我同事的老板" (resolve
-  the colleague first, then their boss), or "albums of the artists I like" / "我喜欢
-  的歌手的专辑" (resolve the artists first, then their albums). Set it to the FINAL
-  answer's entity type, one of: "media" | "person" | "place" | "software" |
-  "topic". Leave null only for direct one-hop questions where the answer relates to
-  the user themselves (e.g. "what music do I like" → null).
-- ``evidence_focus`` (optional, L2): when the user is asking about themselves
-  (subject_hint="self"), classify what evidence tier the question wants:
-    * ``"declared"`` — user is asking about what they explicitly said/claimed
-      in conversation. Examples: "what music do I like", "what name did I tell
-      you", "what are my preferences".
-    * ``"observed"`` — user is asking about their own behavior captured from
-      external sources (Chrome history, app usage). Examples: "what companies
-      did I browse", "what sites did I visit most".
-    * ``"both"`` — both declared and observed legitimately apply. Example:
-      "what am I into right now".
-  Leave null when the query isn't self-referential or the tier is genuinely
-  unclear. This field is preferred over predicate_family for evidence filtering.
-- ``semantic_frame`` (optional, L2): structured query semantics with the schema:
-    {
-      "query_family": "affinity" | "relationship" | "profile" | "activity" | "lookup",
-      "subject_scope": "self" | "explicit" | "multi" | "none",
-      "subject_mode": "self" | "single" | "multi" | "none",
-      "relation_direction": "unknown" | "outgoing" | "incoming" | "both",
-      "relation_shape": "single_fact" | "shared_fact" | "between_people" |
-                        "comparison" | "two_hop" | "unknown",
-      "subject_mentions": [string, ...],
-      "object_mentions": [string, ...],
-      "entity_mentions": [string, ...],
-      "assertion_query": {"predicates": [registered predicate, ...],
-                          "value_scope": "any" | "constrained"} | null,
-      "answer_kind": "creator" | "place" | "topic" | "person" | "software" |
-                     "media" | "unknown",
-      "constraints": [{"scope": "target"|"interaction",
-                       "facet": "platform"|"located_in"|"category",
-                       "raw_value": string}]
-    }
-  Role rules:
-    * assertion_query selects requested FACT SLOTS from the host catalog appended
-      below. This is separate from answer values: a name question selects
-      REAL_NAME even though the question does not contain the unknown name.
-      Use value_scope="any" only when every current value of those predicates
-      can answer the question, without a topic, category, or value restriction.
-      For preferences limited to music, select LIKES with
-      value_scope="constrained"; matching a preference slot alone is insufficient.
-      LIKES and DISLIKES are distinct. Do not invent predicates, guess answer
-      values, or select every profile slot for a specific name question.
-      Select the requested answer slot, never a slot merely mentioned as a known
-      subject identifier: "where does Lin live?" requests a residence relation,
-      not REAL_NAME. A subject name does not make a query a name lookup.
-      Use null when no registered assertion predicate fits the query.
-    * relation_direction is relative to the subject endpoint: outgoing follows
-      subject -> object; incoming follows object -> subject; both requests either.
-      Use unknown when direction is not semantically determined by the full query.
-    * Use subject_mode="self" only for actual first-person queries ("I", "my",
-      "我", "我的"). Third-party dialogue speakers are not the local user.
-    * Use subject_mode="single" + subject_mentions for "What does A think about
-      B?", "Where did A go?", or one named person's facts.
-    * Use subject_mode="multi" + relation_shape="shared_fact" for questions
-      asking what multiple people both/share/have in common.
-    * Use relation_shape="between_people" when the question is about A's relation,
-      feeling, or action toward B; put A in subject_mentions and B in object_mentions.
-- ``reasoning``: brief one-sentence explanation.
-
-Rules:
-- ``query_temporal``: null if temporal intent is unclear or cannot be represented;
-  {"kind":"none"} when the request imposes no time restriction, including rejected
-  restrictions and time phrases used only as quotations/titles. Otherwise use
-  {"kind":"calendar", "mode":"during"|"as_of"|"since"|"before"|"after",
-   "raw_expression":"exact contiguous query span", "expression": <operation below>,
-   "boundary":"start"|"end"} only for an actual requested time filter. Omit boundary
-  for during (the whole period); every other mode requires an explicit boundary.
-  Boundary start is the period's opening; end is its closing. For example a request
-  before last year means mode=before/boundary=start, not during last year. A request
-  as of the end of last week means mode=as_of/boundary=end. If ambiguous, use null.
-  Calendar operations:
-    * {"kind":"absolute", "unit":"day"|"month"|"year", "year":integer,
-       "month":integer when day/month, "day":integer when day}; do not invent a year.
-    * {"kind":"relative_period", "unit":"day"|"week"|"month"|"year", "offset":integer};
-      offset 0 is this entire calendar period, -1 is the previous period.
-    * {"kind":"weekday", "week_offset":integer, "weekday":0..6}; Monday=0.
-    * {"kind":"month_window", "year":integer OR "year_offset":integer,
-       "start_month":1..12, "month_count":1..12}.
-  Alternatively {"kind":"rolling_window", "raw_expression":"exact query span",
-  "unit":"minute"|"hour"|"day"|"week", "count":positive integer} means the preceding
-  fixed duration through query time (day=24 hours, week=7 days), such as past N days.
-  Do not encode past N days as relative_period day offset=-N, which means ONE day.
-  Only these operands are allowed. Relative periods are whole civil periods, not
-  rolling durations. Rolling months/years, disjoint periods, and ambiguous times
-  stay null. "Current" fact intent alone must
-  not become a today-only record filter. Never output timestamps, timezone, or
-  an anchor: the host freezes query time and local timezone and performs date math.
-  An explicit caller range is authoritative over any semantic time judgment.
-- Layer routing is handled elsewhere. Do not output a ``layers`` array.
-- Do not output top-level ``entities``, ``subject_hint``, or ``predicate_family``;
-  the host derives them from semantic_frame.
-- For comparison questions ("X 还是 Y"), keep both candidates explicit in
-  ``content_query``.
-- Keep quoted titles verbatim.
-
-Return JSON only:
-{
-  "query_mode": "exact_fact",
-  "recall_shape": {"domain_hint": "unknown", "operation": "search"},
-  "query_temporal": {"kind": "none"} | {"kind": "calendar", "mode": "during", "raw_expression": "exact span", "expression": { ... }} | {"kind": "rolling_window", "raw_expression": "exact span", "unit": "day", "count": 7} | null,
-  "content_query": "string",
-  "expanded_queries": ["string"],
-  "relation_intent": "string | null",
-  "hop2_target_type": "string | null",
-  "evidence_focus": "declared" | "observed" | "both" | null,
-  "semantic_frame": { ... } | null,
-  "reasoning": "string"
-}"""
+query_temporal: null for unclear/unrepresentable restrictions, {"kind":"none"} for no restriction, including rejected or quoted dates and current-state questions. For a single requested restriction copy an exact contiguous raw_expression. Rolling: {kind:"rolling_window",raw_expression,unit:minute|hour|day|week,count:positive integer}; N days is N×24 hours. Calendar: {kind:"calendar",raw_expression,mode:during|as_of|since|before|after,expression}; omit boundary for during, otherwise include boundary:start|end. Calendar operands:
+{kind:"absolute",unit:day|month|year,year,month for day/month,day for day}; {kind:"relative_period",unit:day|week|month|year,offset}; {kind:"weekday",week_offset,weekday:0..6} (Mon=0); {kind:"month_window",year OR year_offset,start_month,month_count}. Use whole civil periods for relative_period; no rolling months, disjoint periods, timestamps or invented timezones. The host owns the clock and caller ranges.
+reasoning: one short sentence. Use null for uncertain fields. Output JSON only."""
 _LLM_SYSTEM_PROMPT += "\nRegistered assertion predicates (predicate: fact slot):\n" + json.dumps(
     assertion_query_catalog(), ensure_ascii=False, sort_keys=True,
 )
@@ -406,10 +251,12 @@ class LLMIntentDecider:
                 temperature=0.3,
                 disable_thinking=True,
                 json_mode=True,
+                cache_system=True,
                 timeout_seconds=self._timeout,
                 event_context={
                     "request_kind": "memory:hybrid_retrieval_intent",
                     "agent_id": "memory:hybrid_retrieval",
+                    "prompt_cache_scope": "magi-retrieval-intent-v1",
                 },
             )
             elapsed_ms = (time.monotonic() - t0) * 1000
