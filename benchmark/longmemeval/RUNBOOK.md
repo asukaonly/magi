@@ -316,6 +316,17 @@ stage, model, HTTP status, timing and provider-reported tokens. Missing provider
 usage stays unknown. The worker's loopback credential is generated for that run.
 The relay resolves the configured cloud credential in memory.
 
+After both arms finish, export the corpus audit. It checks every visible row
+against the frozen source, compares physical float32 vectors by original turn
+and chunk position, and resolves every historical summary link to the public
+dialogue. Earlier-window dependencies and out-of-scope links are listed
+separately.
+
+```bash
+.venv/bin/python -m benchmark.longmemeval.paired_cloud_corpus \
+  --dataset "$LONGMEM_OUT/sample.json" --work "$LONGMEM_OUT" --output "$LONGMEM_OUT/corpus-audit.json"
+```
+
 ## Blindly grade two completed runs
 
 Use the same frozen dataset, requested top five, retrieval mode, answering model

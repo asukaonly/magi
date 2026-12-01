@@ -132,3 +132,18 @@ def test_resume_rejects_a_prediction_from_another_product_revision(tmp_path):
     (tmp_path / "query.json").write_text(json.dumps({"product_revision": "other-build"}))
     with pytest.raises(RuntimeError, match="different product revision"):
         run_case(args, {"question_id": "case"}, tmp_path)
+
+
+def test_physical_vector_comparison_reports_roundoff_and_rejects_different_chunks():
+    import numpy as np
+    from benchmark.longmemeval.paired_cloud_corpus import compare_vectors
+
+    key = ("original-turn", 0)
+    left = {key: ("same", np.array([1.0, 0.125], dtype="<f4").tobytes())}
+    right = {key: ("same", np.array([1.0, 0.12504], dtype="<f4").tobytes())}
+    result = compare_vectors(left, right)
+    assert result["matched_chunks"] == 1 and result["byte_identical_vectors"] == 0
+    assert 0.00003 < result["max_absolute_difference"] < 0.00005
+    assert 0.99999 < result["min_cosine_similarity"] < 1
+    with pytest.raises(ValueError, match="chunk identities or texts"):
+        compare_vectors(left, {key: ("other", right[key][1])})
