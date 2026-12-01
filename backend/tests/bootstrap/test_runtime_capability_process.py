@@ -37,7 +37,7 @@ async def main():
         await initialize_agent_runtime()
         context = get_container().runtime_bootstrap_context()
         store, chat, bus = context.memory.unified_memory, context.chat.store, context.message_bus.message_bus
-        assert store is not None and not store.l2_pipeline._stats.is_running
+        assert store is not None and not store.l2_pipeline.is_running
         assert (await get_runtime_system_status(app))['storage_ready']
         from magi.memory.event_contracts import MemoryEvent, MemoryDomain, IngestTarget, TomDepth, RetentionClass
         import time
@@ -71,7 +71,7 @@ async def main():
             assert status['runtime_ready'] == expected, status
             assert context.memory.unified_memory is store
             assert context.chat.store is chat and context.message_bus.message_bus is bus
-            assert store.l2_pipeline._stats.is_running == expected
+            assert store.l2_pipeline.is_running == expected
             assert (await store.l1.get_memory_event(event.event_id)).content == event.content
     finally:
         await shutdown_agent_runtime(strict=True)
