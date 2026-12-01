@@ -23,7 +23,6 @@ def test_eval_system_prompt_declares_speaker_attribution_policy():
 async def test_synthesis_composes_temporal_evidence_without_claiming_answer_quality(
     monkeypatch, question, temporal
 ):
-    from types import SimpleNamespace
     from magi.memory.eval_support import answer_synthesis
     from magi.memory.answering import build_answer_prompt_payload
 
@@ -105,7 +104,7 @@ async def test_synthesis_composes_temporal_evidence_without_claiming_answer_qual
         timeline_summary=timeline,
         query_timestamp=1680722700.0,
         show_prompt=True,
-        llm_pool=SimpleNamespace(get=lambda _: Adapter()),
+        adapter=Adapter(),
     )
     prompt = captured[-1]["content"]
     assert prompt.startswith(relative_instruction)
@@ -119,3 +118,5 @@ async def test_synthesis_composes_temporal_evidence_without_claiming_answer_qual
     assert captured[0]["content"] == _build_eval_answer_system_prompt()
     assert trace["prompt"] == prompt
     assert trace["evidence_timeline_count"] == 2
+    assert trace["l3_reflection_count"] == 0
+    assert "Temporal Memory Summaries:" not in prompt

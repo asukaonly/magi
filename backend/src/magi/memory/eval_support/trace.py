@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .contracts import EvalMemoryHit, EvalMemoryQueryResult
+from .contracts import EvalMemoryHit, EvalMemoryQueryResult, EvalReflection
 
 
 def build_eval_hits_from_payload(payload: Any) -> list[EvalMemoryHit]:
@@ -29,6 +29,13 @@ def build_eval_query_result(payload: Any) -> EvalMemoryQueryResult:
     """Build a normalized eval query result from retrieval payload data."""
     trace = dict(getattr(payload, "trace", {}) or {})
     trace.setdefault("l1_hit_count", len(getattr(payload, "l1_events", []) or []))
+    reflections = []
+    for item in getattr(payload, "l3_reflections", []) or []:
+        text = item.get("summary") or item.get("content")
+        refs = item.get("source_event_ids")
+        if (isinstance(text, str) and text.strip() and isinstance(refs, list) and refs
+                and all(isinstance(ref, str) and ref.strip() for ref in refs)):
+            reflections.append(EvalReflection(text.strip(), list(dict.fromkeys(refs))))
     return EvalMemoryQueryResult(
         hits=build_eval_hits_from_payload(payload),
         evidence_bundles=[
@@ -42,6 +49,7 @@ def build_eval_query_result(payload: Any) -> EvalMemoryQueryResult:
         l2_assertions=[dict(a) for a in (getattr(payload, "l2_assertions", []) or [])],
         l2_episodes=[dict(ep) for ep in (getattr(payload, "l2_episodes", []) or [])],
         l2_experiences=[dict(exp) for exp in (getattr(payload, "l2_experiences", []) or [])],
+        l3_reflections=reflections,
         trace=trace,
     )
 

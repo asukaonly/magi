@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timezone
 import re
 from typing import Any
@@ -13,6 +14,7 @@ from magi.memory.answering import build_answer_prompt_payload
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .answer_normalization import normalize_eval_answer
+from .contracts import EvalReflection
 
 logger = get_logger(__name__)
 
@@ -85,14 +87,14 @@ async def synthesize_eval_answer(
     l2_assertions: list[dict[str, Any]] | None = None,
     l2_episodes: list[dict[str, Any]] | None = None,
     l2_experiences: list[dict[str, Any]] | None = None,
+    l3_reflections: list[EvalReflection] | None = None,
     query_timestamp: float | None = None,
     show_prompt: bool = False,
-    llm_pool: Any,
+    adapter: Any,
     log: Any | None = None,
 ) -> tuple[str, dict[str, Any]]:
     _ = l2_experiences
     active_logger = log if log is not None else logger
-    adapter = llm_pool.get(LLMScenario.CORE)
     bridge = LLMProviderBridge(adapter)
     prompt_payload = build_answer_prompt_payload(
         question=question,
@@ -113,6 +115,12 @@ async def synthesize_eval_answer(
         l2_context_text=l2_context_text,
         question_date_line=_build_question_date_line(query_timestamp),
     )
+    if l3_reflections:
+        summaries = "\n".join(
+            f"- {item.summary} [original events: {', '.join(item.source_event_ids)}]"
+            for item in l3_reflections
+        )
+        user_prompt += f"\nTemporal Memory Summaries:\n{summaries}\n"
     _log_answer_synthesis_started(
         active_logger,
         question=question,
@@ -140,6 +148,9 @@ async def synthesize_eval_answer(
         l2_entity_cards=l2_entity_cards,
         l2_relationships=l2_relationships,
         l2_assertions=l2_assertions,
+        l3_reflection_count=len(l3_reflections or []),
+        answer_model=adapter.model_name,
+        system_prompt=system_prompt,
         show_prompt=show_prompt,
         user_prompt=user_prompt,
     )
@@ -347,6 +358,9 @@ def _build_answer_trace(
     l2_entity_cards: list[dict[str, Any]] | None,
     l2_relationships: list[dict[str, Any]] | None,
     l2_assertions: list[dict[str, Any]] | None,
+    l3_reflection_count: int,
+    answer_model: str,
+    system_prompt: str,
     show_prompt: bool,
     user_prompt: str,
 ) -> dict[str, Any]:
@@ -354,9 +368,12 @@ def _build_answer_trace(
     answer_trace = {
         "answer_source": "llm",
         "llm_scenario": LLMScenario.CORE.value,
+        "model": answer_model,
+        "system_prompt_sha256": hashlib.sha256(system_prompt.encode()).hexdigest(),
         "evidence_hit_count": len(hits) + l2_count,
         "evidence_bundle_count": len(evidence_bundles or []),
         "evidence_timeline_count": len(timeline_summary or []),
+        "l3_reflection_count": l3_reflection_count,
     }
     if show_prompt:
         answer_trace["prompt"] = user_prompt

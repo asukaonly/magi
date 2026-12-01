@@ -10,8 +10,12 @@ from dataclasses import asdict
 from typing import Any
 from urllib import error, request
 
-from magi.memory.eval_support.contracts import EvalMemoryHit, EvalMemoryQuery, EvalMemoryQueryResult
-
+from magi.memory.eval_support.contracts import (
+    EvalMemoryHit,
+    EvalMemoryQuery,
+    EvalMemoryQueryResult,
+    EvalReflection,
+)
 
 SESSION_TOKEN_ENV = "MAGI_DESKTOP_SESSION_TOKEN"
 SESSION_TOKEN_HEADER = "X-Magi-Session-Token"
@@ -56,6 +60,7 @@ class BackendEvalService:
             hits=hits,
             evidence_bundles=[dict(item) for item in response.get("evidence_bundles") or []],
             timeline_summary=[dict(item) for item in response.get("timeline_summary") or []],
+            l3_reflections=[EvalReflection(**item) for item in response.get("l3_reflections") or []],
             trace=dict(response.get("trace") or {}),
             answer=_normalize_optional_text(response.get("answer")),
             answer_trace=dict(response.get("answer_trace") or {}),

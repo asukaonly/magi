@@ -12,7 +12,7 @@ from magi.agent.background.provider import get_optional_background_task_manager
 from magi.core.runtime_bindings import get_optional_agent_runtime, require_runtime_command_queue
 from magi.scheduler.provider import require_scheduler_service
 from magi.llm.provider import get_scenario_llm_pool
-from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
+from magi.config.models import LLMScenario
 from magi.memory.provider import (
     get_history_import_service,
     get_hybrid_retrieval_service,
@@ -205,7 +205,7 @@ def _resolve_scenario_llm_pool():
         return None
 
 
-async def _synthesize_eval_answer(**kwargs: Any) -> tuple[str, dict[str, Any]]:
+def _resolve_eval_answer_adapter() -> Any:
     llm_pool = _resolve_scenario_llm_pool()
     if llm_pool is None:
         raise HTTPException(
@@ -215,8 +215,4 @@ async def _synthesize_eval_answer(**kwargs: Any) -> tuple[str, dict[str, Any]]:
                 "Scenario LLM pool is not initialized",
             ),
         )
-    return await synthesize_eval_answer(
-        **kwargs,
-        llm_pool=llm_pool,
-        log=logger,
-    )
+    return llm_pool.get(LLMScenario.CORE)

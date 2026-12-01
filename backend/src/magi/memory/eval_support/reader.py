@@ -173,7 +173,9 @@ class EvalMemoryReader:
         self._retrieval_service = retrieval_service
         self._l1_store = l1_store
 
-    async def query_memory(self, query: EvalMemoryQuery) -> EvalMemoryQueryResult:
+    async def query_memory(
+        self, query: EvalMemoryQuery, *, is_local_llm: bool | None = None
+    ) -> EvalMemoryQueryResult:
         if query.mode == "l1_only":
             return await self._query_l1_only(query)
 
@@ -196,6 +198,7 @@ class EvalMemoryReader:
             source_filters=[],
             domain_filters=[],
             limit=query.top_k,
+            is_local_llm=is_local_llm,
         )
         payload = await self._retrieval_service.query(request)
         return build_eval_query_result(payload)

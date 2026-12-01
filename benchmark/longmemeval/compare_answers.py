@@ -74,6 +74,7 @@ def prepare(dataset: Path, baseline: Path, candidate: Path, out: Path,
     review = []
     mapping = {}
     settings = set()
+    answer_settings = set()
     models = set()
     for arm, trace, db_path in (("baseline", baseline, baseline_usage), ("candidate", candidate, candidate_usage)):
         predictions = _index(read_jsonl(trace), "question_id")
@@ -90,6 +91,11 @@ def prepare(dataset: Path, baseline: Path, candidate: Path, out: Path,
             if (result["trace"].get("skipped") or result["answer_trace"].get("answer_source") != "llm"
                     or not isinstance(answer, str) or not answer.strip()):
                 raise ValueError(f"{arm} missing measured model answer for {qid}")
+            trace_model = result["answer_trace"]["model"]
+            system_prompt = result["answer_trace"]["system_prompt_sha256"]
+            if not trace_model or not system_prompt:
+                raise ValueError(f"{arm} missing answering model or prompt identity for {qid}")
+            answer_settings.add((trace_model, system_prompt))
             elapsed = result["query_elapsed_seconds"]
             if not math.isfinite(elapsed) or elapsed < 0:
                 raise ValueError(f"Invalid query duration for {qid}")
@@ -106,10 +112,11 @@ def prepare(dataset: Path, baseline: Path, candidate: Path, out: Path,
             mapping[blind_id] = {
                 "arm": arm, "question_id": qid, "question_type": ref["question_type"],
                 "review_sha256": dataset_row_sha256(item), "evidence": _evidence_hits(ref, result),
+                "l3_reflection_count": result["answer_trace"]["l3_reflection_count"],
                 "query_elapsed_seconds": elapsed, "query_attempts": result["query_attempts"], "usage": usage,
             }
-    if len(settings) != 1 or len(models) > 1:
-        raise ValueError("Paired runs require the same retrieval mode and answering model")
+    if len(settings) != 1 or len(answer_settings) != 1 or len(models) > 1:
+        raise ValueError("Paired runs require the same retrieval mode, answering model and system prompt")
     secrets.SystemRandom().shuffle(review)
     out.mkdir(parents=True, exist_ok=False)
     write_jsonl(out / "review.jsonl", review)
@@ -122,6 +129,7 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "questions": len(rows),
         "correct_answers": sum(row["correct"] for row in rows),
         "query_attempts": sum(row["query_attempts"] for row in rows),
+        "answers_receiving_l3": sum(row["l3_reflection_count"] > 0 for row in rows),
         "median_seconds": statistics.median(latencies),
         "p95_seconds": latencies[math.ceil(0.95 * len(rows)) - 1],
         **{name: sum(row["evidence"][name] for row in rows) for name in rows[0]["evidence"]},

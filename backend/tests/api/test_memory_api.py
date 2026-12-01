@@ -1242,6 +1242,11 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
                     "score": 0.9,
                 }
             ],
+            l3_reflections=[
+                {"summary": "An approved weekly reflection.", "source_event_ids": ["evt-1", "evt-1"],
+                 "metadata": {"internal": "hidden metadata canary"}},
+                {"content": "Ungrounded reflection canary.", "source_event_ids": []},
+            ],
             trace={"intent_source": "rule"},
         )
     )
@@ -1249,6 +1254,7 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
 
     class Adapter:
         model_name = "fake-model"
+        base_url = "http://127.0.0.1:11434/v1" if mode == "auto" else "https://example.test/v1"
 
         async def chat(self, messages, **kwargs):
             messages_seen.extend(messages)
@@ -1281,9 +1287,17 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
     assert request.query == question
     assert request.query_mode == query_mode
     assert request.limit == 7
+    assert request.is_local_llm is (mode == "auto")
     prompt = messages_seen[-1]["content"]
     assert question in prompt and evidence in prompt
     body = response.json()
+    assert body["l3_reflections"] == [
+        {"summary": "An approved weekly reflection.", "source_event_ids": ["evt-1"]}
+    ]
+    assert "An approved weekly reflection. [original events: evt-1]" in prompt
+    assert "hidden metadata canary" not in prompt
+    assert "Ungrounded reflection canary." not in prompt
+    assert body["answer_trace"]["l3_reflection_count"] == 1
     assert body["answer"] == answer
     assert body["answer_trace"]["answer_source"] == "llm"
     if show_prompt:

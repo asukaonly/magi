@@ -628,6 +628,34 @@ class TestServiceLayerRouting:
         assert result.trace["resolved_query_mode"] == "summary"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("local,budget,expected", [
+        (True, 16384, {"public", "private"}), (False, 16384, {"public"}), (True, 10, set()),
+    ])
+    async def test_eval_reflections_follow_retrieval_scope_egress_and_budget(self, tmp_path, local, budget, expected):
+        from magi.memory.eval_support.contracts import EvalMemoryQuery
+        from magi.memory.eval_support.reader import EvalMemoryReader
+
+        sources = [
+            {"event_id": "allowed", "user_id": "user1"},
+            {"event_id": "device", "user_id": "user1", "metadata_json": {"exclude_from_llm": True}},
+            {"event_id": "foreign", "user_id": "someone-else"},
+        ]
+        l1 = _make_l1_store([event | {"l1_retrieval_scope": "fact_authoritative"} for event in sources])
+        l3 = _make_l3_store(tmp_path, [
+            {"summary_id": text, "content": text, "source_event_ids": [source]}
+            for text, source in [("public", "allowed"), ("private", "device"), ("foreign", "foreign")]
+        ])
+        service = HybridRetrievalService(
+            _make_memory(l1=l1, l2=_make_governance_l2_store(), l3=l3),
+            config=RetrievalConfig(intent_decider_llm_enabled=False, default_max_tokens=budget),
+        )
+        reader = EvalMemoryReader(service)
+        result = await reader.query_memory(
+            EvalMemoryQuery(namespace="user1", query="summary", mode="summary"), is_local_llm=local,
+        )
+        assert {reflection.summary for reflection in result.l3_reflections} == expected
+
+    @pytest.mark.asyncio
     async def test_summary_mode_picks_up_l3_initialized_after_service_construction(self, tmp_path):
         mem = _make_memory(l3=None)
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))

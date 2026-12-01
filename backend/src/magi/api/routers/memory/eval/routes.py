@@ -10,9 +10,11 @@ from fastapi import HTTPException, status
 
 from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm import LLMProviderBridge
+from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
 from magi.memory.eval_support.reader import EvalMemoryReader
 from magi.memory.eval_support.writer import EvalMemoryWriter
+from magi.memory.privacy_filter import is_local_llm_endpoint
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .. import dependencies
@@ -89,6 +91,7 @@ async def query_eval_memory(body: EvalQueryRequest):
         answer_with_llm=body.answer_with_llm,
         **query_fields,
     )
+    answer_adapter = dependencies._resolve_eval_answer_adapter() if body.answer_with_llm else None
     started_at = time.perf_counter()
     result = await reader.query_memory(
         EvalMemoryQuery(
@@ -99,7 +102,8 @@ async def query_eval_memory(body: EvalQueryRequest):
             mode=body.mode,
             answer_with_llm=body.answer_with_llm,
             show_prompt=body.show_prompt,
-        )
+        ),
+        is_local_llm=is_local_llm_endpoint(getattr(answer_adapter, "base_url", None)) if body.answer_with_llm else None,
     )
     dependencies.logger.info(
         "Eval memory query completed",
@@ -111,7 +115,7 @@ async def query_eval_memory(body: EvalQueryRequest):
         duration_ms=round((time.perf_counter() - started_at) * 1000, 2),
     )
     if body.answer_with_llm:
-        answer, answer_trace = await dependencies._synthesize_eval_answer(
+        answer, answer_trace = await synthesize_eval_answer(
             question=body.query,
             hits=[asdict(hit) for hit in result.hits],
             evidence_bundles=list(result.evidence_bundles),
@@ -121,6 +125,9 @@ async def query_eval_memory(body: EvalQueryRequest):
             l2_assertions=list(result.l2_assertions),
             l2_episodes=list(result.l2_episodes),
             l2_experiences=list(result.l2_experiences),
+            l3_reflections=result.l3_reflections,
+            adapter=answer_adapter,
+            log=dependencies.logger,
             query_timestamp=body.query_timestamp,
             show_prompt=body.show_prompt,
         )

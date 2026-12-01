@@ -45,6 +45,14 @@ class EvalMemoryHit:
 
 
 @dataclass(slots=True)
+class EvalReflection:
+    """A retrieved summary and its governed original-event references."""
+
+    summary: str
+    source_event_ids: list[str]
+
+
+@dataclass(slots=True)
 class EvalMemoryQueryResult:
     """Normalized query result plus retrieval-trace identifiers."""
 
@@ -56,6 +64,7 @@ class EvalMemoryQueryResult:
     l2_assertions: list[dict[str, Any]] = field(default_factory=list)
     l2_episodes: list[dict[str, Any]] = field(default_factory=list)
     l2_experiences: list[dict[str, Any]] = field(default_factory=list)
+    l3_reflections: list[EvalReflection] = field(default_factory=list)
     trace: dict[str, Any] = field(default_factory=dict)
     answer: str | None = None
     answer_trace: dict[str, Any] = field(default_factory=dict)

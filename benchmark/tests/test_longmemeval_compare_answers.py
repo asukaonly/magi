@@ -19,7 +19,9 @@ def runs(tmp_path):
     dataset.write_text(json.dumps([ref]))
     row = {
         "question_id": ref["question_id"], "dataset_row_sha256": dataset_row_sha256(ref),
-        "trace": {}, "answer_trace": {"answer_source": "llm"}, "model_answer": "Mint tea",
+        "trace": {}, "answer_trace": {"answer_source": "llm", "model": "model",
+                                      "system_prompt_sha256": "a" * 64, "l3_reflection_count": 0},
+        "model_answer": "Mint tea",
         "requested_top_k": 5, "query_mode": "auto", "retrieved_turn_ids": ["new:turn-1", "old:turn-1"],
         "query_attempts": 1, "query_elapsed_seconds": 1.25, "request_start_epoch": 100,
         "request_end_epoch": 101,
@@ -60,6 +62,8 @@ def test_reviews_are_blinded_and_evidence_is_scored_separately(runs):
     {"dataset_row_sha256": "another corpus"},
     {"requested_top_k": 10},
     {"query_mode": "l1_only"},
+    {"answer_trace": {"answer_source": "llm", "model": "other",
+                      "system_prompt_sha256": "a" * 64, "l3_reflection_count": 1}},
 ])
 def test_incomparable_or_unmeasured_answers_cannot_enter_review(runs, changes):
     dataset, baseline, candidate, out = runs
