@@ -222,6 +222,8 @@ _PORT_CONTRACTS = [
     ("test_assistant_memory_projection", name, "runtime_paths_with_schema") for name in (
         "test_assistant_outcome_allows_explicit_no_message_completion",
         "test_outbox_lease_expiry_and_completion_are_owner_scoped",
+        "test_startup_recovery_drains_pending_projection",
+        "test_crash_after_publish_replays_by_confirmation_without_republish",
     )
 ]
 

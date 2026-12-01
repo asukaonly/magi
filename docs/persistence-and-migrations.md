@@ -677,6 +677,13 @@ reply uses the first segment ID as the stable identity and the ordered segment
 texts joined with newlines as the canonical content. Reaction-only and other
 legal no-message outcomes create no projection work.
 
+The [assistant outcome writer](../chat-storage/src/magi_chat_storage/delivery_outcomes.py)
+passes its open transaction to the repository's
+[assistant-memory outbox](../chat-storage/src/magi_chat_storage/assistant_memory_outbox.py).
+After the commit succeeds, the writer signals the worker. The outbox owns
+claims, retries and acknowledgements. The [projection tests](../backend/tests/chat/test_assistant_memory_projection.py)
+cover rollback, recovery after reopening the store and a clear during processing.
+
 The same accepted-outcome transaction stores one context-usage snapshot when a
 provider input measurement is available. The snapshot keeps the used input,
 the exact model window and input capacity used for that turn, the compaction

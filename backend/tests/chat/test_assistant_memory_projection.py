@@ -235,12 +235,34 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
         replaces_message_id=None,
         replaced_by_message_id=None,
     )
+    visible_at_wake: list[list[tuple[str, str]]] = []
+
+    def observe_committed_rows() -> None:
+        with sqlite3.connect(store.db_path) as reader:
+            visible_at_wake.append(reader.execute(
+                """
+                SELECT m.content_text, o.content_text
+                FROM chat_messages AS m
+                JOIN chat_assistant_memory_outbox AS o
+                    ON o.canonical_message_id = m.message_id
+                WHERE m.message_id = 'assistant-managed'
+                """
+            ).fetchall())
+
+    store.set_assistant_memory_outbox_waker(observe_committed_rows)
     with sqlite3.connect(store.db_path) as conn:
         conn.execute(
-            "CREATE TRIGGER fail_projection BEFORE INSERT ON chat_assistant_memory_outbox BEGIN SELECT RAISE(ABORT, 'injected outbox failure'); END"
+            """
+            CREATE TRIGGER fail_projection BEFORE UPDATE OF status ON chat_turns
+            WHEN NEW.turn_id = 'turn-managed' AND NEW.status = 'completed'
+                AND EXISTS (SELECT 1 FROM chat_assistant_memory_outbox
+                            WHERE canonical_message_id = 'assistant-managed')
+                AND EXISTS (SELECT 1 FROM chat_messages WHERE message_id = 'assistant-managed')
+            BEGIN SELECT RAISE(ABORT, 'injected completion failure'); END
+            """
         )
     with pytest.raises(PersistenceConflictError, match="constraint"):
-        committed = await store.commit_user_turn_assistant_outcome(
+        await store.commit_user_turn_assistant_outcome(
             turn_id="turn-managed",
             delivery_attempt_no=created.delivery_attempt_no,
             command_id=41,
@@ -256,6 +278,7 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
             run_revision=0,
             run_disposition=None,
         )
+    assert visible_at_wake == []
     with sqlite3.connect(store.db_path) as conn:
         assert (
             conn.execute(
@@ -290,6 +313,7 @@ async def test_managed_outcome_atomically_commits_transcript_and_outbox(
 
     assert committed is not None
     assert [item.message_id for item in committed] == ["assistant-managed"]
+    assert visible_at_wake == [[("answer", "answer")]]
     projection = await store.get_assistant_memory_projection("assistant-managed")
     assert projection is not None
     assert projection.content == "answer"
@@ -746,8 +770,11 @@ async def test_claimed_projection_cannot_repopulate_l1_after_full_clear(
 async def test_startup_recovery_drains_pending_projection(
     runtime_paths_with_schema,
 ) -> None:
-    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    db_path = str(runtime_paths_with_schema.chat_db_path)
+    store = ChatStore(db_path=db_path)
     await _create_unmanaged_projection(store)
+    await store.shutdown()
+    store = ChatStore(db_path=db_path)
     l1 = _FakeL1()
     service = ChatAssistantMemoryProjectionService(
         outbox=store,
@@ -776,7 +803,8 @@ async def test_startup_recovery_drains_pending_projection(
 async def test_crash_after_publish_replays_by_confirmation_without_republish(
     runtime_paths_with_schema,
 ) -> None:
-    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    db_path = str(runtime_paths_with_schema.chat_db_path)
+    store = ChatStore(db_path=db_path)
     await _create_unmanaged_projection(store)
     claimed = await store.claim_assistant_memory_projections(
         limit=1,
@@ -786,6 +814,8 @@ async def test_crash_after_publish_replays_by_confirmation_without_republish(
     assert len(claimed) == 1
     l1 = _FakeL1()
     l1.message_ids.add("assistant-1")
+    await store.shutdown()
+    store = ChatStore(db_path=db_path)
     projector = _FakeProjector(l1=l1)
     service = ChatAssistantMemoryProjectionService(
         outbox=store,

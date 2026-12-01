@@ -27,6 +27,7 @@ STRICT_STORAGE_FILES=(
   magi/memory/l2/storage/database.py
   magi/memory/l2/graph/writes.py
   magi/memory/l2/assertions/write.py
+  "$ROOT_DIR/chat-storage/src/magi_chat_storage/assistant_memory_outbox.py"
   "$ROOT_DIR/chat-storage/src/magi_chat_storage/relational_read/session_summaries.py"
 )
 

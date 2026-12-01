@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
+from magi_chat_storage.assistant_memory_outbox import AssistantMemoryOutbox
 
 import json
 from dataclasses import replace
@@ -29,6 +30,7 @@ _NONTERMINAL_DELIVERY_STATES = (
 
 class _ChatAssistantOutcomeHost(Protocol):
     database: ChatDatabase
+    assistant_memory_outbox: AssistantMemoryOutbox
 
     async def initialize(self) -> None: ...
 
@@ -38,14 +40,6 @@ class _ChatAssistantOutcomeHost(Protocol):
         *,
         message: ChatMessageRecord,
         attachment_payloads: list[dict[str, object]] | None,
-    ) -> None: ...
-
-    async def _insert_assistant_memory_projection(
-        self,
-        db: AsyncChatConnection,
-        projection: ChatAssistantMemoryProjection,
-        *,
-        updated_at_ms: int,
     ) -> None: ...
 
     async def _promote_model_context_run_with_connection(
@@ -60,8 +54,6 @@ class _ChatAssistantOutcomeHost(Protocol):
         persona_id: str | None,
         completed_at_ms: int,
     ) -> Any: ...
-
-    def _notify_assistant_memory_outbox(self) -> None: ...
 
 
 class ChatDeliveryOutcomePersistenceMixin:
@@ -339,7 +331,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                     else None
                 )
                 if assistant_memory_projection is not None:
-                    await host._insert_assistant_memory_projection(
+                    await host.assistant_memory_outbox.enqueue(
                         db,
                         assistant_memory_projection,
                         updated_at_ms=int(completed_at_ms),
@@ -470,7 +462,7 @@ class ChatDeliveryOutcomePersistenceMixin:
                 await db.rollback()
                 raise
         if should_notify_projection:
-            host._notify_assistant_memory_outbox()
+            host.assistant_memory_outbox.notify_after_commit()
         return committed_messages
 
     async def cancel_user_turn_delivery_if_active(

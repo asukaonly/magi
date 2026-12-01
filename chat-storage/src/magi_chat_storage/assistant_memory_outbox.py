@@ -2,30 +2,40 @@
 
 from __future__ import annotations
 
-from magi_chat_storage.statements import statement
-
-from magi_chat_storage.relational import AsyncChatConnection, ChatRow, ChatDatabase
-
+import logging
 import time
 import uuid
-from typing import Protocol, cast
-
+from collections.abc import Awaitable, Callable
 
 from magi_plugin_sdk.storage_models.chat import ChatAssistantMemoryOutboxRecord, ChatAssistantMemoryProjection
 
+from .relational import AsyncChatConnection, ChatDatabase, ChatRow
+from .statements import statement
 
-class _AssistantMemoryOutboxHost(Protocol):
-    database: ChatDatabase
-
-    async def initialize(self) -> None: ...
-
-    def _notify_assistant_memory_outbox(self) -> None: ...
+logger = logging.getLogger(__name__)
 
 
-class ChatAssistantMemoryOutboxPersistenceMixin:
-    """Persist, lease, retry, and cancel assistant-memory projection work."""
+class AssistantMemoryOutbox:
+    """Persist assistant reply handoffs and signal the worker after a successful commit."""
 
-    async def claim_assistant_memory_projections(
+    def __init__(self, database: ChatDatabase, initialize: Callable[[], Awaitable[None]]) -> None:
+        self._database = database
+        self._initialize = initialize
+        self._waker: Callable[[], None] | None = None
+
+    def set_waker(self, waker: Callable[[], None] | None) -> None:
+        self._waker = waker
+
+    def notify_after_commit(self) -> None:
+        waker = self._waker
+        if waker is None:
+            return
+        try:
+            waker()
+        except Exception:
+            logger.exception("Assistant-memory outbox wake failed")
+
+    async def claim(
         self,
         *,
         limit: int = 10,
@@ -34,15 +44,13 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
     ) -> list[ChatAssistantMemoryOutboxRecord]:
         """Claim a bounded due page and recover expired leases atomically."""
 
-        host = cast(_AssistantMemoryOutboxHost, self)
-        await host.initialize()
+        await self._initialize()
         normalized_now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
         page_size = max(1, min(int(limit), 100))
         lease_ms = max(1_000, int(float(lease_seconds) * 1000))
         lease_token = uuid.uuid4().hex
         lease_expires_at_ms = normalized_now_ms + lease_ms
-        async with host.database.session() as db:
-
+        async with self._database.session() as db:
             await db.begin_write()
             try:
                 await db.execute(
@@ -121,7 +129,7 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
                 raise
         return [self._row_to_assistant_memory_outbox(row) for row in rows]
 
-    async def complete_assistant_memory_projection(
+    async def complete(
         self,
         *,
         canonical_message_id: str,
@@ -129,9 +137,8 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
     ) -> bool:
         """Delete one confirmed row only while the caller still owns its lease."""
 
-        host = cast(_AssistantMemoryOutboxHost, self)
-        await host.initialize()
-        async with host.database.session() as db:
+        await self._initialize()
+        async with self._database.session() as db:
             cursor = await db.execute(
                 """
                 DELETE FROM chat_assistant_memory_outbox
@@ -144,7 +151,7 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
             await db.commit()
         return int(cursor.rowcount or 0) == 1
 
-    async def retry_assistant_memory_projection(
+    async def retry(
         self,
         *,
         canonical_message_id: str,
@@ -155,11 +162,10 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
     ) -> bool:
         """Release one owned lease back to pending with bounded retry metadata."""
 
-        host = cast(_AssistantMemoryOutboxHost, self)
-        await host.initialize()
+        await self._initialize()
         normalized_now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
         next_attempt_at_ms = normalized_now_ms + max(0, int(retry_delay_ms))
-        async with host.database.session() as db:
+        async with self._database.session() as db:
             cursor = await db.execute(
                 """
                 UPDATE chat_assistant_memory_outbox
@@ -184,7 +190,7 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
             await db.commit()
         return int(cursor.rowcount or 0) == 1
 
-    async def cancel_assistant_memory_projection(
+    async def cancel(
         self,
         *,
         canonical_message_id: str,
@@ -192,12 +198,12 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
         """Cancel pending or claimed work after a durable forget barrier exists."""
 
         return bool(
-            await self.cancel_assistant_memory_projections(
+            await self.cancel_many(
                 canonical_message_ids=[canonical_message_id],
             )
         )
 
-    async def cancel_assistant_memory_projections(
+    async def cancel_many(
         self,
         *,
         canonical_message_ids: list[str] | tuple[str, ...] = (),
@@ -205,8 +211,7 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
     ) -> int:
         """Delete exact or session-scoped outbox rows."""
 
-        host = cast(_AssistantMemoryOutboxHost, self)
-        await host.initialize()
+        await self._initialize()
         normalized_ids = tuple(
             dict.fromkeys(
                 value
@@ -226,7 +231,7 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
         if normalized_session_id:
             clauses.append("session_id = ?")
             args.append(normalized_session_id)
-        async with host.database.session() as db:
+        async with self._database.session() as db:
             cursor = await db.execute(
                 "DELETE FROM chat_assistant_memory_outbox WHERE "
                 + " OR ".join(clauses),
@@ -235,28 +240,25 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
             await db.commit()
         return int(cursor.rowcount or 0)
 
-    async def count_assistant_memory_projections(self) -> int:
+    async def count(self) -> int:
         """Return the current pending and claimed outbox size."""
 
-        host = cast(_AssistantMemoryOutboxHost, self)
-        await host.initialize()
-        async with host.database.session() as db:
+        await self._initialize()
+        async with self._database.session() as db:
             cursor = await db.execute(
                 "SELECT COUNT(*) FROM chat_assistant_memory_outbox"
             )
             row = await cursor.fetchone()
         return int(row[0] or 0) if row is not None else 0
 
-    async def get_assistant_memory_projection(
+    async def get(
         self,
         canonical_message_id: str,
     ) -> ChatAssistantMemoryProjection | None:
         """Load one outbox projection for validation and diagnostics."""
 
-        host = cast(_AssistantMemoryOutboxHost, self)
-        await host.initialize()
-        async with host.database.session() as db:
-
+        await self._initialize()
+        async with self._database.session() as db:
             cursor = await db.execute(
                 """
                 SELECT canonical_message_id, user_id, session_id, turn_id,
@@ -271,7 +273,7 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
             return None
         return self._row_to_assistant_memory_projection(row)
 
-    async def _insert_assistant_memory_projection(
+    async def enqueue(
         self,
         db: AsyncChatConnection,
         projection: ChatAssistantMemoryProjection,
@@ -395,4 +397,4 @@ class ChatAssistantMemoryOutboxPersistenceMixin:
         )
 
 
-__all__ = ["ChatAssistantMemoryOutboxPersistenceMixin"]
+__all__ = ["AssistantMemoryOutbox"]
