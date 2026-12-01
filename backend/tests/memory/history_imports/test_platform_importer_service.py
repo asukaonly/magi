@@ -24,7 +24,7 @@ from magi.db.migrations.memory_shared.versions.v46_history_import_adapters impor
     SCHEMA_SQL as IMPORTER_SCHEMA_SQL,
 )
 from magi.core.operation_barrier import AsyncOperationBarrier
-from magi.memory.history_imports import service as history_import_service_module
+from magi.memory.history_imports import import_previews, import_validation
 from magi.memory.history_imports.service import (
     HistoryImportService,
     HistoryImportValidationError,
@@ -452,7 +452,7 @@ async def stored_platform_service(platform_service):
     )
     await memory.initialize(start_workers=False)
     service = HistoryImportService(
-        store=stub_service._store, memory=memory, importer_registry=stub_service._importer_registry
+        store=stub_service._store, memory=memory, importer_registry=stub_service.previews._importer_registry
     )
     try:
         yield service, importer, memory, tmp_path
@@ -539,7 +539,7 @@ async def test_concurrent_confirmation_preserves_one_append_and_exact_memory_eff
     stored_platform_service, identical
 ):
     service, _importer, memory, tmp_path = stored_platform_service
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="branching-archive",
         importer_id="export",
@@ -681,7 +681,7 @@ async def test_export_scoped_participants_merge_reused_raw_speaker_ids(
 ) -> None:
     service, importer, memory, tmp_path = platform_service
     importer.include_second_source = True
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="export-scoped-archive",
         importer_id="export",
@@ -749,7 +749,7 @@ async def test_platform_importer_cannot_use_reserved_document_participant_id(
                 ]
             )
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="reserved-participant",
         importer_id="export",
@@ -824,7 +824,7 @@ async def test_platform_timestamp_contract_anchors_only_untimed_records(
 ) -> None:
     service, _importer, _memory, tmp_path = platform_service
     importer = _TimestampContractImporter()
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="timestamp-archive",
         importer_id="export",
@@ -872,7 +872,7 @@ async def test_platform_import_preserves_source_order_when_timestamps_regress(
     platform_service,
 ) -> None:
     service, _importer, memory, tmp_path = platform_service
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="out-of-order-archive",
         importer_id="export",
@@ -918,7 +918,7 @@ async def test_platform_quick_selection_prefers_recent_sessions_then_source_orde
     platform_service,
 ) -> None:
     service, _importer, _memory, tmp_path = platform_service
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="recent-sessions-archive",
         importer_id="export",
@@ -967,7 +967,7 @@ async def test_importer_message_identity_rejects_mutation_without_partial_ledger
     )
     plugin_id = "timestamp-archive" if changed_field == "inferred_timestamp" else "chat-archive"
     if changed_field == "inferred_timestamp":
-        service._importer_registry.register(
+        service.previews._importer_registry.register(
             connection_id="archive-connection",
             plugin_id=plugin_id,
             importer_id="export",
@@ -1068,7 +1068,7 @@ async def test_display_labels_and_host_timezone_do_not_change_message_identity(
     export = tmp_path / "export.json"
     export.write_text('{"version":1}', encoding="utf-8")
     monkeypatch.setattr(
-        "magi.memory.history_imports.service.local_calendar_timezone_id",
+        "magi.memory.history_imports.import_previews.local_calendar_timezone_id",
         lambda: "Asia/Shanghai",
     )
     first = await service.preview_importer_paths(
@@ -1087,7 +1087,7 @@ async def test_display_labels_and_host_timezone_do_not_change_message_identity(
     importer.user_display_name = "Me"
     export.write_text('{"version":2}', encoding="utf-8")
     monkeypatch.setattr(
-        "magi.memory.history_imports.service.local_calendar_timezone_id",
+        "magi.memory.history_imports.import_previews.local_calendar_timezone_id",
         lambda: "America/Los_Angeles",
     )
     second = await service.preview_importer_paths(
@@ -1158,7 +1158,7 @@ async def test_importer_preview_times_out_with_stable_reason(
         await asyncio.sleep(0.01)
         heartbeat_seen.set()
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="slow-archive",
         importer_id="export",
@@ -1171,7 +1171,7 @@ async def test_importer_preview_times_out_with_stable_reason(
         ),
     )
     monkeypatch.setattr(
-        "magi.memory.history_imports.service.IMPORTER_PARSE_TIMEOUT_SECONDS",
+        "magi.memory.history_imports.import_previews.IMPORTER_PARSE_TIMEOUT_SECONDS",
         0.03,
     )
     export = tmp_path / "slow.json"
@@ -1225,7 +1225,7 @@ async def test_importer_preview_limits_timed_out_workers_to_two(
                     if active_count == 0:
                         all_workers_finished.set()
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="blocking-archive",
         importer_id="export",
@@ -1238,7 +1238,7 @@ async def test_importer_preview_limits_timed_out_workers_to_two(
         ),
     )
     monkeypatch.setattr(
-        "magi.memory.history_imports.service.IMPORTER_PARSE_TIMEOUT_SECONDS",
+        "magi.memory.history_imports.import_previews.IMPORTER_PARSE_TIMEOUT_SECONDS",
         0.1,
     )
     export = tmp_path / "blocking.json"
@@ -1263,7 +1263,7 @@ async def test_importer_preview_limits_timed_out_workers_to_two(
         assert await asyncio.to_thread(all_workers_finished.wait, 1)
 
         async def wait_for_worker_cleanup() -> None:
-            while service._importer_parse_tasks:
+            while service.previews._importer_parse_tasks:
                 await asyncio.sleep(0.01)
 
         await asyncio.wait_for(wait_for_worker_cleanup(), timeout=1)
@@ -1276,7 +1276,7 @@ async def test_importer_preview_limits_timed_out_workers_to_two(
     ]
     assert started_count == 2
     assert max_active_count == 2
-    assert not service._importer_parse_tasks
+    assert not service.previews._importer_parse_tasks
 
 
 @pytest.mark.asyncio
@@ -1298,7 +1298,7 @@ async def test_importer_output_budget_is_checked_before_deep_revalidation(
             )
             return HistoryImportParseResult.model_construct(sources=[source], warnings=[])
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="oversized-archive",
         importer_id="export",
@@ -1310,7 +1310,7 @@ async def test_importer_output_budget_is_checked_before_deep_revalidation(
             format_version="1",
         ),
     )
-    monkeypatch.setattr(history_import_service_module, "MAX_IMPORTER_TOTAL_RECORDS", 1)
+    monkeypatch.setattr(import_validation, "MAX_IMPORTER_TOTAL_RECORDS", 1)
     export = tmp_path / "oversized.json"
     export.write_text("{}", encoding="utf-8")
 
@@ -1333,14 +1333,14 @@ async def test_importer_output_revalidation_runs_in_parser_worker(
     service, _importer, _memory, tmp_path = platform_service
     caller_thread_id = threading.get_ident()
     validation_thread_ids: list[int] = []
-    original = history_import_service_module._revalidate_importer_output
+    original = import_validation._revalidate_importer_output
 
     def observed_revalidation(value):  # type: ignore[no-untyped-def]
         validation_thread_ids.append(threading.get_ident())
         return original(value)
 
     monkeypatch.setattr(
-        history_import_service_module,
+        import_validation,
         "_revalidate_importer_output",
         observed_revalidation,
     )
@@ -1386,7 +1386,7 @@ async def test_importer_preview_rejects_a_file_changed_during_parse(
                 ]
             )
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="mutating-archive",
         importer_id="export",
@@ -1443,7 +1443,7 @@ async def test_importer_parse_does_not_block_clear_and_rejects_stale_result(
                 ]
             )
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="paused-archive",
         importer_id="export",
@@ -1520,7 +1520,7 @@ async def test_stop_generation_fences_an_inflight_importer_result_after_restart(
                 ]
             )
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="stopped-archive",
         importer_id="export",
@@ -1533,7 +1533,7 @@ async def test_stop_generation_fences_an_inflight_importer_result_after_restart(
         ),
     )
     monkeypatch.setattr(
-        history_import_service_module,
+        import_previews,
         "IMPORTER_PARSE_SHUTDOWN_GRACE_SECONDS",
         0.01,
     )
@@ -1551,7 +1551,7 @@ async def test_stop_generation_fences_an_inflight_importer_result_after_restart(
     try:
         assert await asyncio.to_thread(parse_started.wait, 1)
         await service.stop()
-        assert service._importer_parse_tasks
+        assert service.previews._importer_parse_tasks
         await service.start()
     finally:
         release_parse.set()
@@ -1609,7 +1609,7 @@ async def test_importer_failures_are_mapped_to_stable_host_reasons(
                 raise parse_result
             return parse_result
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="boundary",
         importer_id="export",
@@ -1701,7 +1701,7 @@ async def test_importer_preview_deeply_revalidates_pydantic_results(
                 record.parent_message_key = "missing"
             return result
 
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         connection_id="archive-connection",
         plugin_id="corrupted-model",
         importer_id="export",
@@ -1734,10 +1734,10 @@ async def test_same_package_importers_keep_connection_data_separate(platform_ser
     archive.write_text("{}")
     second_importer = _ArchiveImporter()
     second_importer.change_first_message = True
-    first_registration = service._importer_registry.get(
+    first_registration = service.previews._importer_registry.get(
         "chat-archive", "export", connection_id="archive-connection"
     )
-    service._importer_registry.register(
+    service.previews._importer_registry.register(
         plugin_id="chat-archive", importer_id="export", connection_id="second-account",
         importer=second_importer, spec=first_registration.spec,
     )

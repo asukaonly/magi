@@ -16,7 +16,6 @@
   "backend/src/magi/memory/embedding/vector_admin.py": 1300,
   "backend/src/magi/memory/forgetting/repository.py": 1483,
   "backend/src/magi/memory/forgetting/runner.py": 941,
-  "backend/src/magi/memory/history_imports/service.py": 1920,
   "backend/src/magi/memory/history_imports/store.py": 1778,
   "backend/src/magi/memory/l0/working/workbench.py": 946,
   "backend/src/magi/memory/l2/assertions/derived_rules.py": 1000,

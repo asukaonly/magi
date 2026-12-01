@@ -1,5 +1,7 @@
 # Imported history and authorship
 
+The [import service](../../backend/src/magi/memory/history_imports/service.py) owns job selection, locks and recovery. The [preview reader](../../backend/src/magi/memory/history_imports/import_previews.py) owns importer admission and parser shutdown. The [processing worker](../../backend/src/magi/memory/history_imports/import_processing.py) saves raw records and hands them to memory.
+
 [Memory System Design](../memory-system-design.md)
 
 Historical imports use the same memory pipeline with an additional source

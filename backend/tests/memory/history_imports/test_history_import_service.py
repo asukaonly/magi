@@ -28,7 +28,7 @@ from magi.db.migrations.memory_shared.versions.v46_history_import_adapters impor
 )
 from magi.core.operation_barrier import AsyncOperationBarrier
 from magi.memory import MemoryStoreTuning, UnifiedMemoryStore
-from magi.memory.history_imports import service as history_import_service_module
+from magi.memory.history_imports import import_content, import_previews, import_processing
 from magi.memory.history_imports.service import (
     SOURCE_PREVIEW_MAX_CHARS,
     HistoryImportNotFoundError,
@@ -231,7 +231,7 @@ async def test_confirmed_markdown_persists_one_author_document_and_one_prompt_oc
     from magi.memory.l2.pipeline.source_time_policy import resolve_event_time_semantics
 
     monkeypatch.setattr(
-        history_import_service_module, "local_calendar_timezone_id", lambda: "Asia/Shanghai"
+        import_content, "local_calendar_timezone_id", lambda: "Asia/Shanghai"
     )
     markdown = tmp_path / "document.md"
     markdown.write_text(body, encoding="utf-8")
@@ -366,7 +366,7 @@ async def test_background_checkpoints_use_lightweight_progress_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        history_import_service_module,
+        import_content,
         "local_calendar_timezone_id",
         lambda: "Asia/Shanghai",
     )
@@ -387,7 +387,7 @@ async def test_background_checkpoints_use_lightweight_progress_reads(
 
     monkeypatch.setattr(history_store, "get_job", fail_hydration)
 
-    await service._run_background(preview.job_id)
+    await service.processing.run_background(preview.job_id)
 
     completed = await history_store.get_job_progress(preview.job_id)
     assert completed is not None
@@ -464,7 +464,7 @@ async def test_start_recovers_partially_finished_quick_import_without_rewriting_
             included_source_ids=preview.included_source_ids,
         )
         quick_records = await history_store.select_quick_records(job_id=preview.job_id)
-        await initial_service._store_raw_record(
+        await initial_service.processing._store_raw_record(
             quick_records[0],
             quick=True,
             expected_epoch=memory.memory_operation_epoch(),
@@ -529,7 +529,7 @@ async def test_completed_import_retries_a_skipped_memory_handoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        history_import_service_module,
+        import_content,
         "local_calendar_timezone_id",
         lambda: "Asia/Shanghai",
     )
@@ -573,7 +573,7 @@ async def test_existing_l2_job_counts_as_a_completed_memory_handoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        history_import_service_module,
+        import_content,
         "local_calendar_timezone_id",
         lambda: "Asia/Shanghai",
     )
@@ -608,7 +608,7 @@ async def test_governed_skip_is_not_overridden_by_an_existing_l2_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        history_import_service_module,
+        import_content,
         "local_calendar_timezone_id",
         lambda: "Asia/Shanghai",
     )
@@ -1175,7 +1175,7 @@ async def test_diagnostics_trace_import_and_detect_a_missing_l1_projection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     logger = Mock()
-    monkeypatch.setattr(history_import_service_module, "logger", logger)
+    monkeypatch.setattr(import_processing, "logger", logger)
     memory_db_path = tmp_path / "memory.db"
     memory = _build_real_memory(tmp_path)
     await memory.initialize()
@@ -1327,7 +1327,7 @@ async def test_full_clear_cancels_import_workers_before_shared_table_deletion(
             await asyncio.sleep(0)
             worker_finished.set()
 
-    monkeypatch.setattr(service, "_run_background", pending_worker)
+    monkeypatch.setattr(service.processing, "run_background", pending_worker)
     original_clear_shared = store_lifecycle.clear_shared_structured_memory
 
     async def observed_clear_shared(*args: Any, **kwargs: Any):

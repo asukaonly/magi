@@ -73,7 +73,7 @@ def test_rejects_client_paths_oversized_chunks_and_reservation_overflow(client, 
 
 @pytest.mark.asyncio
 async def test_uploaded_markdown_retains_relative_names_and_stable_fingerprints(client):
-    from magi.memory.history_imports.service import _parse_markdown_selection
+    from magi.memory.history_imports.import_content import _parse_markdown_selection
     ids = []
     raw = b"Today I finished an important project."
     for source_name in ("diary/notes.md", "work/notes.md"):

@@ -15,11 +15,9 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from magi.memory import MemoryStoreTuning, UnifiedMemoryStore
-from magi.memory.history_imports import service as history_import_service_module
-from magi.memory.history_imports.service import (
-    HISTORY_IMPORT_SOURCE,
-    HistoryImportService,
-)
+from magi.memory.history_imports import import_content, import_previews
+from magi.memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
+from magi.memory.history_imports.service import HistoryImportService
 from magi.memory.history_imports.store import HistoryImportStore
 from _shared.self_report_review import supported_review_response
 
@@ -101,7 +99,7 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        history_import_service_module,
+        import_content,
         "local_calendar_timezone_id",
         lambda: "Asia/Shanghai",
     )
