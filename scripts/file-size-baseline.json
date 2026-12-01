@@ -1,7 +1,7 @@
 {
   "backend/src/magi/agent/background/manager.py": 962,
   "backend/src/magi/agent/execution/function_calling/step_tool_batch.py": 807,
-  "backend/src/magi/agent/workers/worker_launch.py": 1016,
+  "backend/src/magi/agent/workers/worker_launch.py": 953,
   "backend/src/magi/api/services/l2_episode_review_service.py": 841,
   "backend/src/magi/channels/lifecycle.py": 842,
   "backend/src/magi/chat/asset_gc.py": 822,

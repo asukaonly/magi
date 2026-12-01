@@ -1188,6 +1188,8 @@ truth outside `run_plans`.
 
 ## Child Runs
 
+For batched launches, [worker launch options](../backend/src/magi/agent/workers/worker_launch_options.py) resolve per-worker overrides and validate iteration and retry limits before dispatch.
+
 The parent model decides whether decomposition is useful by calling the `agent`
 tool. Its model-facing description recommends delegation for a concrete,
 self-contained subtask when parallel progress, isolation of substantial work,
@@ -1672,7 +1674,7 @@ metrics.
 - `backend/src/magi/chat/task_agent/coordinator.py`
 - `backend/src/magi/chat/model_context.py`
 - `backend/src/magi/chat/task_agent/model_context_port.py`
-- `backend/src/magi/chat/storage/model_context.py`
+- `chat-storage/src/magi_chat_storage/model_context.py`
 - `backend/src/magi/chat/task_agent/persona_boundary.py`
 - `backend/src/magi/agent/execution/function_calling/run_input.py`
 - `backend/src/magi/agent/execution/function_calling/loop_runner.py`

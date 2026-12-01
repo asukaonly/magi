@@ -8,24 +8,31 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Protocol, cast
 
-from ..cancel import EventCancelToken
-from ..execution.task_budget import reserve_task_worker_launches
 from ...core.logger import get_logger
 from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ..background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
-from .worker_state import (
-    DEFAULT_WORKER_MAX_ITERATIONS,
-    MAX_WORKER_MAX_ITERATIONS,
-    WorkerRunState,
-    optional_string,
-)
-from .worker_prompting import WorkerPromptLayers
+from ..cancel import EventCancelToken
+from ..execution.task_budget import reserve_task_worker_launches
 from .child_preset import (
     ChildRunPreset,
     parent_reasoning_policy_from_env,
     parent_reasoning_state_from_env,
     parse_child_preset,
     resolve_child_reasoning_policy,
+)
+from .worker_launch_options import (
+    _build_batch_worker_params,
+    _invalid_start_spec,
+    _resolve_batch_options,
+    _resolve_max_iterations,
+    _resolve_retry_count,
+    _validated_batch_workers,
+    _WorkerBatchOptions,
+)
+from .worker_prompting import WorkerPromptLayers
+from .worker_state import (
+    WorkerRunState,
+    optional_string,
 )
 
 logger = get_logger(__name__)
@@ -61,13 +68,6 @@ class _WorkerStartSpec:
     reasoning_policy: Any
     user_message_generation: int | None
     execution_workspace: str
-
-
-@dataclass(frozen=True, slots=True)
-class _WorkerBatchOptions:
-    run_in_background: bool
-    parallel: bool
-    default_max_iterations: Any
 
 
 class _WorkerLaunchHostProtocol(Protocol):
@@ -877,17 +877,6 @@ def _mark_cancelled_worker_state(run_state: WorkerRunState) -> None:
     run_state.completed_at = run_state.updated_at
 
 
-def _validated_batch_workers(parameters: Dict[str, Any]) -> List[Any] | ToolResult:
-    workers = parameters.get("workers")
-    if isinstance(workers, list) and workers:
-        return workers
-    return ToolResult(
-        success=False,
-        error="workers must be a non-empty array",
-        error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-    )
-
-
 def _preflight_batch_workers(
     host: _WorkerLaunchHostProtocol,
     workers: List[Any],
@@ -906,58 +895,6 @@ def _preflight_batch_workers(
             return _invalid_start_spec(f"workers[{index}]: {resolved.error}")
         prepared.append(worker_params)
     return prepared
-
-
-def _resolve_batch_options(parameters: Dict[str, Any]) -> _WorkerBatchOptions:
-    return _WorkerBatchOptions(
-        run_in_background=bool(parameters.get("run_in_background", False)),
-        parallel=bool(parameters.get("parallel", True)),
-        default_max_iterations=parameters.get("max_iterations"),
-    )
-
-
-def _build_batch_worker_params(
-    worker: Any,
-    parameters: Dict[str, Any],
-    options: _WorkerBatchOptions,
-) -> Dict[str, Any]:
-    worker_params = dict(parameters)
-    worker_params.update(worker)
-    if isinstance(worker, dict) and "max_iterations" in worker:
-        worker_params["max_iterations"] = worker["max_iterations"]
-    elif options.default_max_iterations is not None:
-        worker_params["max_iterations"] = options.default_max_iterations
-    return worker_params
-
-
-def _resolve_max_iterations(value: Any) -> int | ToolResult:
-    if value is None:
-        return DEFAULT_WORKER_MAX_ITERATIONS
-    if isinstance(value, bool) or not isinstance(value, int):
-        return _invalid_start_spec("max_iterations must be an integer")
-    if not 1 <= value <= MAX_WORKER_MAX_ITERATIONS:
-        return _invalid_start_spec(
-            f"max_iterations must be between 1 and {MAX_WORKER_MAX_ITERATIONS}"
-        )
-    return value
-
-
-def _resolve_retry_count(value: Any) -> int | ToolResult:
-    if value is None:
-        return 0
-    if isinstance(value, bool) or not isinstance(value, int):
-        return _invalid_start_spec("retry_count must be an integer")
-    if not 0 <= value <= 3:
-        return _invalid_start_spec("retry_count must be between 0 and 3")
-    return value
-
-
-def _invalid_start_spec(message: str) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=message,
-        error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-    )
 
 
 async def _await_parallel_batch_if_needed(
