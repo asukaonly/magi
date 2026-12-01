@@ -30,6 +30,7 @@ from magi_plugin_sdk.versioning import validate_sdk_requirement
 from magi_plugin_sdk.tools import Tool
 
 from ..config import PluginSettings, get_config, save_config
+from . import package_preconditions, package_publication
 from .base import Plugin
 from .contribution_registration import PluginContributionRegistrar
 from .contracts import (
@@ -45,7 +46,8 @@ from .discovery import (
     placeholder_contributions,
     resolve_plugin_search_paths as _resolve_search_paths,
 )
-from .installation import PluginDirectoryInstallOutcome, PluginInstallationMixin
+from .install_types import PluginDirectoryInstallOutcome
+from .installation import PluginInstallationMixin
 from .package_integrity import package_install_record_error
 from .provisional_dependencies import ProvisionalLibraryReceipt
 from .projections import PluginProjectionService
@@ -348,8 +350,7 @@ class PluginManager(PluginInstallationMixin):
         **kwargs: Any,
     ) -> Any:
         """Capture an install target without racing lifecycle mutations."""
-
-        return super()._capture_plugin_install_target(*args, **kwargs)
+        return package_preconditions.capture_plugin_install_target(self, *args, **kwargs)
 
     def _commit_staged_plugin_package(
         self,
@@ -357,14 +358,13 @@ class PluginManager(PluginInstallationMixin):
         **kwargs: Any,
     ) -> tuple[PluginDirectoryInstallOutcome, Path | None]:
         """Commit one prepared package without interleaving lifecycle writes."""
-
         self._guard_storage(plan.plugin_id)
         had_loaded_connections = plan.plugin_id in self._instance_packages.values()
         self.unload_plugin(plan.plugin_id)
         self._drain_shutdowns_sync(plan.plugin_id)
         try:
             with self._lifecycle_write_lock:
-                result = super()._commit_staged_plugin_package(plan, **kwargs)
+                result = package_publication.commit_staged_plugin_package(self, plan, **kwargs)
                 state = self.get_package(plan.plugin_id)
                 if state is not None and state.trusted:
                     self.load_plugin(plan.plugin_id)

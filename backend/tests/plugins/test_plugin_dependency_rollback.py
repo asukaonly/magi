@@ -75,9 +75,9 @@ def _patch_config(
 
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
     monkeypatch.setattr("magi.plugins.manager.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.delete_plugin_package", delete)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.save_config", save)
+    monkeypatch.setattr("magi.config.delete_plugin_package", delete)
     monkeypatch.setattr("magi.plugins.install_service.get_config", lambda: config)
 
 
@@ -257,6 +257,19 @@ def _manager(
     return _new_manager(user_root), config, user_root
 
 
+@pytest.fixture(autouse=True)
+def validate_fixture_publication(monkeypatch):
+    from magi.plugins import package_publication
+
+    original = package_publication.build_directory_install_outcome
+
+    def validate_outcome(manager, state, **kwargs):
+        manager._fixture_commit_check(state.manifest.plugin_id)
+        return original(manager, state, **kwargs)
+
+    monkeypatch.setattr(package_publication, "build_directory_install_outcome", validate_outcome)
+
+
 def _new_manager(user_root: Path) -> PluginManager:
     manager = PluginManager(
         instance_factory=instantiate_fixture_plugin,
@@ -265,7 +278,6 @@ def _new_manager(user_root: Path) -> PluginManager:
         request_source_schedule_refresh=lambda: None,
         search_paths=[user_root],
     )
-    original_outcome = manager._build_directory_install_outcome
 
     def validate_fixture_commit(plugin_id):
         # Simulate host commit validation failure independently of worker startup.
@@ -274,12 +286,7 @@ def _new_manager(user_root: Path) -> PluginManager:
         if source.is_file() and "target commit failed" in source.read_text():
             raise RuntimeError("target commit failed")
 
-    def validate_outcome(state, **kwargs):
-        manager._fixture_commit_check(state.manifest.plugin_id)
-        return original_outcome(state, **kwargs)
-
     manager._fixture_commit_check = validate_fixture_commit
-    manager._build_directory_install_outcome = validate_outcome
 
     return manager
 
@@ -636,19 +643,21 @@ async def test_identity_capture_failure_rolls_back_published_library(
     snapshot = _snapshot(library, target)
     manager, config, user_root = _manager(monkeypatch, tmp_path)
     coordinator = ProvisionalDependencyCoordinator()
-    original_build_outcome = manager._build_directory_install_outcome
+    from magi.plugins import package_publication
 
-    def fail_library_identity_capture(state, *, created_by_this_commit: bool):
+    original_build_outcome = package_publication.build_directory_install_outcome
+
+    def fail_library_identity_capture(owner, state, *, created_by_this_commit: bool):
         if state.manifest.plugin_id == library.plugin_id:
             raise RuntimeError("failed to freeze published generation identity")
         return original_build_outcome(
-            state,
+            owner, state,
             created_by_this_commit=created_by_this_commit,
         )
 
     monkeypatch.setattr(
-        manager,
-        "_build_directory_install_outcome",
+        package_publication,
+        "build_directory_install_outcome",
         fail_library_identity_capture,
     )
 
@@ -1294,12 +1303,14 @@ async def test_generation_replaced_before_receipt_registration_is_preserved(
     snapshot = _snapshot(library, target)
     manager, config, user_root = _manager(monkeypatch, tmp_path)
     coordinator = ProvisionalDependencyCoordinator()
-    original_replace = manager._replace_plugin_package
+    from magi.plugins import installation
+
+    original_replace = installation.replace_plugin_package
     replacement_completed = False
 
-    def replace_generation_after_commit(plan, *args, **kwargs):
+    def replace_generation_after_commit(owner, plan, *args, **kwargs):
         nonlocal replacement_completed
-        outcome = original_replace(plan, *args, **kwargs)
+        outcome = original_replace(owner, plan, *args, **kwargs)
         if plan.plugin_id == library.plugin_id:
             library_dir = user_root / library.plugin_id
             replacement_dir = tmp_path / "pre-receipt-replacement"
@@ -1311,8 +1322,8 @@ async def test_generation_replaced_before_receipt_registration_is_preserved(
         return outcome
 
     monkeypatch.setattr(
-        manager,
-        "_replace_plugin_package",
+        installation,
+        "replace_plugin_package",
         replace_generation_after_commit,
     )
 

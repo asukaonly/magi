@@ -10,7 +10,8 @@ import pytest
 from magi_plugin_sdk import Plugin
 
 from magi.config.models import AppConfig, PluginSettings
-from magi.plugins import installation, package_files, package_integrity
+from magi import config as install_config
+from magi.plugins import package_files, package_integrity
 from magi.plugins.connections import PluginConnectionStore
 from magi.plugins.install_service import (
     PluginDependencyConflictError,
@@ -106,7 +107,7 @@ async def runtime(monkeypatch, tmp_path, request):
         }
         return True
 
-    monkeypatch.setattr(installation, "save_config", save)
+    monkeypatch.setattr(install_config, "save_config", save)
     monkeypatch.setattr("magi.plugins.manager.save_config", save)
     root = tmp_path / "plugins"
     monkeypatch.setattr(package_files, "user_plugins_root", lambda: root)
@@ -394,7 +395,7 @@ async def test_failure_restores_entire_old_closure(runtime, monkeypatch, failure
                 return False
             return True
 
-        monkeypatch.setattr(installation, "save_config", fail_save)
+        monkeypatch.setattr(install_config, "save_config", fail_save)
     elif failure == "scan":
         original = runtime.manager.scan
         failed = False
@@ -746,7 +747,7 @@ async def test_late_cancellation_reports_completed_commit(runtime, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_cancellation_does_not_hide_rollback_failure(runtime, monkeypatch):
-    from magi.plugins.installation import PluginInstallRollbackError
+    from magi.plugins.install_types import PluginInstallRollbackError
     import threading
 
     reached = asyncio.Event()

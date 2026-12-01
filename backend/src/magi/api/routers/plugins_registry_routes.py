@@ -17,7 +17,7 @@ from ...plugins.dependency_installation import (
     DependencyInstallResourceLimitError,
     PluginInstallWorkflowTimeoutError,
 )
-from ...plugins.installation import PluginInstallRollbackError
+from ...plugins.install_types import PluginInstallRollbackError
 from ...plugins.install_service import (
     BuiltinPluginUpdateError,
     PluginDependencyConflictError,

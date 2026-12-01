@@ -1664,6 +1664,8 @@ Magi.
 
 ### Installation Flow
 
+The [registry transaction](../backend/src/magi/plugins/registry_transaction.py) stages an approved dependency closure. [Package preconditions](../backend/src/magi/plugins/package_preconditions.py) identify the package and its dependencies before publication. The plugin manager drains active connections before a [package swap](../backend/src/magi/plugins/package_publication.py) and [package removal](../backend/src/magi/plugins/package_removal.py) checks managed dependents.
+
 1. Before a marketplace install or update, the frontend requests
    `POST /api/plugins/install/registry/plan` with `plugin_id` and `update`.
    The public router exposes the complete plan without loading plugin code.

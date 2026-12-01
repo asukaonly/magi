@@ -32,7 +32,7 @@ from ...plugins.install_admission import (
     PluginInstallCapacityError,
     PluginInstallConflictError,
 )
-from ...plugins.installation import PluginInstallRollbackError
+from ...plugins.install_types import PluginInstallRollbackError
 from ...plugins.install_service import (
     DirectLibraryInstallError,
     PluginDependencyConflictError,

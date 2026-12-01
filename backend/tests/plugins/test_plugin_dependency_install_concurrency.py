@@ -57,9 +57,9 @@ def _patch_config(
 
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
     monkeypatch.setattr("magi.plugins.manager.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.delete_plugin_package", delete)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.save_config", save)
+    monkeypatch.setattr("magi.config.delete_plugin_package", delete)
     monkeypatch.setattr("magi.plugins.install_service.get_config", lambda: config)
 
 

@@ -9,7 +9,7 @@ import pytest
 from magi.utils.runtime import RuntimePaths
 
 from magi.config.models import AppConfig, PluginSettings
-from magi.plugins import installation as installation_module
+from magi import config as install_config
 from magi.plugins import manager as manager_module
 from magi.plugins import package_files
 from magi.plugins.contracts import PluginCapability
@@ -102,9 +102,9 @@ def _patch_config(
 
     monkeypatch.setattr(manager_module, "get_config", lambda: config)
     monkeypatch.setattr(manager_module, "save_config", save)
-    monkeypatch.setattr(installation_module, "get_config", lambda: config)
-    monkeypatch.setattr(installation_module, "save_config", save)
-    monkeypatch.setattr(installation_module, "delete_plugin_package", delete)
+    monkeypatch.setattr(install_config, "get_config", lambda: config)
+    monkeypatch.setattr(install_config, "save_config", save)
+    monkeypatch.setattr(install_config, "delete_plugin_package", delete)
     return saved
 
 
@@ -143,7 +143,7 @@ async def test_archive_install_commits_reviewed_state_as_disabled(
     monkeypatch.setattr(package_files, "user_plugins_root", lambda: user_root)
     manager = _manager(user_root)
     consent = [PluginCapability(capability="network", scope=["example.com"])]
-    persist = installation_module.save_config
+    persist = install_config.save_config
     staged_paths: list[Path] = []
     install_staged_dependencies = manager._install_staged_dependencies
 
@@ -167,7 +167,7 @@ async def test_archive_install_commits_reviewed_state_as_disabled(
         return persist(updates)
 
     monkeypatch.setattr(manager, "_install_staged_dependencies", record_staging_path)
-    monkeypatch.setattr(installation_module, "save_config", persist_before_publish)
+    monkeypatch.setattr(install_config, "save_config", persist_before_publish)
 
     inspection = manager.inspect_plugin_archive(archive_path)
     service = PluginInstallService(registry_client=object(), plugin_manager=manager)

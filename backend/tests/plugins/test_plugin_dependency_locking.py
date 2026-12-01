@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from magi.plugins import dependency_installation as dependency_installation_module
-from magi.plugins.installation import (
+from magi.plugins.dependency_installation import (
     ALLOW_UNLOCKED_DEPS_ENV,
     UnlockedDependencyError,
     _build_dependency_install_command,

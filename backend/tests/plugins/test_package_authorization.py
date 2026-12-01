@@ -8,7 +8,8 @@ from unittest.mock import Mock
 import pytest
 
 from magi.config.models import AppConfig, PluginSettings
-from magi.plugins import installation, manager as manager_module, package_files, package_integrity
+from magi import config as install_config
+from magi.plugins import manager as manager_module, package_files, package_integrity
 from magi.plugins.connections import PluginConnectionStore
 from magi.plugins.manager import PluginManager
 from magi.plugins.operation_authorization import InstalledOperationAuthorizer
@@ -56,8 +57,8 @@ def runtime(tmp_path, monkeypatch):
 
     monkeypatch.setattr(manager_module, "get_config", lambda: config)
     monkeypatch.setattr(manager_module, "save_config", save)
-    monkeypatch.setattr(installation, "get_config", lambda: config)
-    monkeypatch.setattr(installation, "save_config", save)
+    monkeypatch.setattr(install_config, "get_config", lambda: config)
+    monkeypatch.setattr(install_config, "save_config", save)
     monkeypatch.setattr(package_files, "user_plugins_root", lambda: root)
     store = PluginConnectionStore(
         runtime_paths=RuntimePaths(base_dir=tmp_path / "runtime"),

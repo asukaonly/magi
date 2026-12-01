@@ -336,8 +336,8 @@ def _build_manager(
     monkeypatch.setattr(package_files_module, "user_plugins_root", lambda: plugin_root)
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
     monkeypatch.setattr("magi.plugins.manager.save_config", save_config_updates)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.save_config", save_config_updates)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.save_config", save_config_updates)
     paths = RuntimePaths(tmp_path / "runtime")
     monkeypatch.setattr("magi.plugins.connections.get_runtime_paths", lambda: paths)
 

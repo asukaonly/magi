@@ -77,9 +77,9 @@ def _patch_config(monkeypatch: pytest.MonkeyPatch, config: AppConfig) -> None:
 
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
     monkeypatch.setattr("magi.plugins.manager.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.delete_plugin_package", delete)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.save_config", save)
+    monkeypatch.setattr("magi.config.delete_plugin_package", delete)
 
 
 def _make_manager(search_path: Path, *, real_admission: bool = False) -> PluginManager:

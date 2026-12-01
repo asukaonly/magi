@@ -48,7 +48,6 @@
   "backend/src/magi/personality/turn_planner.py": 927,
   "backend/src/magi/plugins/dependency_installation.py": 971,
   "backend/src/magi/plugins/install_service.py": 1228,
-  "backend/src/magi/plugins/installation.py": 1649,
   "backend/src/magi/plugins/manager.py": 1454,
   "backend/src/magi/plugins/package_files.py": 916,
   "backend/src/magi/plugins/process_runtime.py": 1389,

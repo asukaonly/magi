@@ -27,7 +27,7 @@ from .install_admission import (
     PluginInstallAdmissionLease,
     plugin_install_admission,
 )
-from .installation import (
+from .install_types import (
     PluginDirectoryInstallOutcome,
     PluginDependencyValidationError,
     PluginPackageConflictError,

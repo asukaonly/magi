@@ -20,7 +20,7 @@ from magi.plugins.dependency_installation import (
     _filter_installable_dependencies,
     _run_dependency_install_with_progress,
 )
-from magi.plugins.installation import _resolve_plugin_destination
+from magi.plugins.package_staging import _resolve_plugin_destination
 from magi.plugins.discovery import load_plugin_manifest
 from magi.plugins.package_files import replace_plugin_directory
 from magi.plugins.package_identity import (
@@ -79,10 +79,10 @@ def _patch_plugin_config(
 
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
     monkeypatch.setattr("magi.plugins.manager.save_config", apply)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.save_config", apply)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.save_config", apply)
     monkeypatch.setattr(
-        "magi.plugins.installation.delete_plugin_package",
+        "magi.config.delete_plugin_package",
         lambda plugin_id: config.plugins.packages.pop(plugin_id, None) is not None,
     )
 
@@ -630,7 +630,7 @@ def test_plugin_lifecycle_prepares_concurrently_but_rejects_stale_commit(
     )
     config = AppConfig()
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
     monkeypatch.setattr(package_files_module, "user_plugins_root", lambda: user_root)
 
     config_versions: list[str] = []
@@ -644,7 +644,7 @@ def test_plugin_lifecycle_prepares_concurrently_but_rejects_stale_commit(
         return True
 
     monkeypatch.setattr("magi.plugins.manager.save_config", record_config)
-    monkeypatch.setattr("magi.plugins.installation.save_config", record_config)
+    monkeypatch.setattr("magi.config.save_config", record_config)
 
     manager = PluginManager(
         instance_factory=instantiate_fixture_plugin,
@@ -757,7 +757,7 @@ def test_plugin_install_rejects_state_changed_during_preparation(
     )
     config = AppConfig()
     monkeypatch.setattr("magi.plugins.manager.get_config", lambda: config)
-    monkeypatch.setattr("magi.plugins.installation.get_config", lambda: config)
+    monkeypatch.setattr("magi.config.get_config", lambda: config)
     monkeypatch.setattr(package_files_module, "user_plugins_root", lambda: user_root)
 
     def save(updates: dict[str, object]) -> bool:
@@ -765,7 +765,7 @@ def test_plugin_install_rejects_state_changed_during_preparation(
         return True
 
     monkeypatch.setattr("magi.plugins.manager.save_config", save)
-    monkeypatch.setattr("magi.plugins.installation.save_config", save)
+    monkeypatch.setattr("magi.config.save_config", save)
     manager = PluginManager(
         instance_factory=instantiate_fixture_plugin,
         tool_registry=ToolRegistry(),

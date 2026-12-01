@@ -43,7 +43,7 @@ from magi.plugins.install_service import (
     PluginSideloadConflictError,
 )
 from magi.plugins.install_admission import PluginInstallAdmissionCoordinator
-from magi.plugins.installation import PluginArchiveInspection
+from magi.plugins.install_types import PluginArchiveInspection
 from magi.plugins.package_identity import compute_package_sha256
 
 
@@ -591,7 +591,7 @@ async def test_archive_install_rejects_manifest_changed_after_approval(tmp_path)
 async def test_registry_jobs_preserve_plan_and_rollback_outcomes(
     monkeypatch, operation, failure, code
 ):
-    from magi.plugins.installation import PluginInstallRollbackError
+    from magi.plugins.install_types import PluginInstallRollbackError
 
     entered = asyncio.Event()
     error = {

@@ -458,7 +458,7 @@ async def test_cancelled_drain_retains_shutdown_and_blocks_load(tmp_path, monkey
 
 @pytest.mark.asyncio
 async def test_package_swap_waits_for_shutdown_before_touching_files(tmp_path, monkeypatch):
-    from magi.plugins.installation import PluginInstallationMixin
+    from magi.plugins import package_publication
 
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -477,7 +477,7 @@ async def test_package_swap_waits_for_shutdown_before_touching_files(tmp_path, m
         swaps.append(plan.plugin_id)
         return (SimpleNamespace(plugin_id=plan.plugin_id), None)
 
-    monkeypatch.setattr(PluginInstallationMixin, "_commit_staged_plugin_package", swap)
+    monkeypatch.setattr(package_publication, "commit_staged_plugin_package", swap)
     swapping = asyncio.create_task(
         asyncio.to_thread(manager._commit_staged_plugin_package, SimpleNamespace(plugin_id="a"))
     )

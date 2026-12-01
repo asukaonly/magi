@@ -44,7 +44,7 @@ from ...plugins.install_service import (
     PluginRegistryVersionError,
 )
 from ...plugins.package_files import InvalidPluginArchiveError
-from ...plugins.installation import PluginInstallRollbackError
+from ...plugins.install_types import PluginInstallRollbackError
 from .plugins_common import (
     _get_registry_client,
     _require_plugin_manager,
