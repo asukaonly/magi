@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from ..config import get_config, get_loader
 from ..config.models import effective_service_base_url
 from ..config.memory_models import PrivacyFilterSettings
-from ..utils.log_redaction import MASKED_LOG_VALUE, redact_log_text
+from ..utils.log_redaction import MASKED_LOG_VALUE, is_sensitive_log_field, redact_log_text
 
 PrivacyAction = Literal["allow", "local_only", "drop"]
 
@@ -257,7 +257,10 @@ def redact_structured_for_cloud(value: Any) -> tuple[Any, bool]:
         changed = False
         out_dict: dict[Any, Any] = {}
         for k, v in value.items():
-            redacted_val, val_changed = redact_structured_for_cloud(v)
+            if isinstance(k, str) and is_sensitive_log_field(k) and v is not None:
+                redacted_val, val_changed = MASKED_LOG_VALUE, v != MASKED_LOG_VALUE
+            else:
+                redacted_val, val_changed = redact_structured_for_cloud(v)
             changed = changed or val_changed
             out_dict[k] = redacted_val
         return out_dict, changed

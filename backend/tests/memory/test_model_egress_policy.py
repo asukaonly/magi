@@ -44,3 +44,19 @@ def test_cloud_evaluates_whole_sources_and_masks_remaining_input_without_mutatin
     assert source["metadata"]["extra"]["note"] == token
     prompt = policy.prepare_text(f"Reading group draft using {token}")
     assert prompt is not None and "Reading group draft" in prompt and token not in prompt
+
+
+def test_cloud_masks_named_credential_fields_even_when_their_values_have_no_pattern():
+    source = {
+        "account": {"password": "blue notebook"},
+        "accessToken": "reading club",
+        "input_tokens": 25,
+    }
+    cloud = MemoryModelEgress(is_local=False, settings=PrivacyFilterSettings())
+    assert cloud.prepare_record(source) == {
+        "account": {"password": "[REDACTED]"},
+        "accessToken": "[REDACTED]",
+        "input_tokens": 25,
+    }
+    local = MemoryModelEgress(is_local=True, settings=cloud.settings)
+    assert local.prepare_record(source)["account"]["password"] == "blue notebook"

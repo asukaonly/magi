@@ -45,7 +45,8 @@ class MemoryModelEgress:
         if not self.allows(record):
             return None
         if self.masks_text:
-            return {key: redact_structured_for_cloud(value)[0] for key, value in record.items()}
+            prepared: dict[str, Any] = redact_structured_for_cloud(dict(record))[0]
+            return prepared
         return dict(record)
 
     def prepare_text(self, text: str) -> str | None:
