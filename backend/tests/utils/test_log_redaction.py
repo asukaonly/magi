@@ -189,6 +189,13 @@ def test_environment_pwd_is_not_registered_as_a_secret() -> None:
     assert environment_secret not in redacted
 
 
+def test_secret_store_mode_preserves_memory_fields_and_actual_credentials_stay_masked() -> None:
+    refresh_known_log_secrets({}, environment={"MAGI_SECRET_STORE": "memory"})
+    assert redact_log_text("memory_domain") == "memory_domain"
+    refresh_known_log_secrets({}, environment={"PROVIDER_API_KEY": "memory"})
+    assert redact_log_text("memory") == MASKED_LOG_VALUE
+
+
 def test_binary_data_urls_and_private_keys_are_never_logged() -> None:
     image_data = "A" * 64
     private_key = (

@@ -73,7 +73,7 @@ _EXACT_SENSITIVE_FIELDS = frozenset(
     }
 )
 
-_NON_SECRET_ENVIRONMENT_FIELDS = frozenset({"pwd"})
+_NON_SECRET_ENVIRONMENT_FIELDS = frozenset({"pwd", "magi_secret_store"})
 
 _TEXTUAL_SECRET_KEY = (
     r"(?:"
