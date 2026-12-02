@@ -82,5 +82,5 @@ async def test_default_service_uses_model_intent_and_passes_budget_to_real_fusio
     assert "my recent notes" in calls[0]["messages"][0]["content"]
     assert calls[0]["json_mode"] is True
     fuse.assert_called_once()
-    assert fuse.call_args.kwargs == {"max_tokens": 16384}
+    assert fuse.call_args.kwargs == {"max_tokens": 16384, "question": "my recent notes"}
     assert result.l1_events == []
