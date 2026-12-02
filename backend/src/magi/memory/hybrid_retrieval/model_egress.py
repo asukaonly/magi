@@ -3,14 +3,8 @@
 from collections.abc import Iterable
 from typing import Any
 
-from ..privacy_filter import (
-    evaluate_source_privacy,
-    is_local_llm_endpoint,
-    redact_cloud_egress_text,
-    redact_structured_for_cloud,
-    resolve_privacy_filter_settings,
-    should_exclude_event_from_llm,
-)
+from ..model_egress import MemoryModelEgress
+from ..privacy_filter import is_local_llm_endpoint, redact_structured_for_cloud
 
 
 def is_local_retrieval_model(bridge: Any) -> bool:
@@ -20,10 +14,7 @@ def is_local_retrieval_model(bridge: Any) -> bool:
 
 def should_mask_model_previews(bridge: Any) -> bool:
     """Mask complete values before shortening them into model-facing candidate previews."""
-    settings = resolve_privacy_filter_settings()
-    return (
-        not is_local_retrieval_model(bridge) and settings.enabled and settings.redact_cloud_egress
-    )
+    return MemoryModelEgress.for_adapter(getattr(bridge, "llm", None)).masks_text
 
 
 def prepare_model_prompt(
@@ -33,18 +24,10 @@ def prepare_model_prompt(
     records: Iterable[dict[str, Any]] = (),
 ) -> str | None:
     """Return a cloud-safe prompt, or skip the optional call to retain local-only candidates."""
-    if is_local_retrieval_model(bridge):
-        return text
-    settings = resolve_privacy_filter_settings()
-    if any(
-        should_exclude_event_from_llm(row, is_local_provider=False, settings=settings)
-        for row in records
-    ):
+    policy = MemoryModelEgress.for_adapter(getattr(bridge, "llm", None))
+    if not policy.is_local and any(not policy.allows(row) for row in records):
         return None
-    if settings.enabled and settings.redact_cloud_egress:
-        text, _ = redact_cloud_egress_text(text)
-    decision = evaluate_source_privacy(content=text, settings=settings)
-    return text if decision.action == "allow" else None
+    return policy.prepare_text(text)
 
 
 def redact_recall_record(

@@ -7,7 +7,7 @@ from typing import Any
 
 from magi.llm.window_budget import ContextWindowBudget, estimate_context_tokens
 from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW, newest_timeline_first
-from magi.memory.privacy_filter import evaluate_source_privacy, parse_event_metadata, should_exclude_event_from_llm
+from magi.memory.privacy_filter import parse_event_metadata, should_exclude_event_from_llm
 
 from .models import RetrievalPayload
 
@@ -61,9 +61,7 @@ def compact_anchor_metadata(anchor: dict[str, Any]) -> dict[str, Any]:
         compact["turn_id"] = metadata["turn_id"]
     # Preserve the egress decision made with all original metadata, including URLs
     # or privacy policies that the compact representation no longer needs to render.
-    if should_exclude_event_from_llm(anchor, is_local_provider=False) or (
-        anchor.get("metadata") and evaluate_source_privacy(metadata=metadata).action != "allow"
-    ):
+    if should_exclude_event_from_llm(anchor, is_local_provider=False):
         compact["exclude_from_llm"] = True
     return compact
 

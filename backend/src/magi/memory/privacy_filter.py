@@ -441,16 +441,23 @@ def should_exclude_event_from_llm(
     """Return True if an already-stored event must be omitted from the target LLM provider."""
     if is_local_provider:
         return False
-    meta = parse_event_metadata(event.get("metadata_json"))
-    if is_excluded_from_llm(event) or is_excluded_from_llm(meta):
+    if is_excluded_from_llm(event):
         return True
+    stored = parse_event_metadata(event.get("metadata_json"))
+    projected = parse_event_metadata(event.get("metadata"))
+    cfg = resolve_privacy_filter_settings(settings)
     decision = evaluate_source_privacy(
         source_name=str(event.get("source") or ""),
         content=str(event.get("content") or ""),
-        metadata=meta,
-        settings=settings,
+        metadata=stored or projected,
+        settings=cfg,
     )
-    return decision.action != "allow"
+    if decision.action != "allow":
+        return True
+    # When both representations are present neither may override the other's restriction.
+    if stored and projected and stored != projected:
+        return evaluate_source_privacy(metadata=projected, settings=cfg).action != "allow"
+    return False
 
 
 __all__ = [

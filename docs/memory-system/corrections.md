@@ -16,6 +16,20 @@ before counting or rendering details. The retrieval trace and governed claim sco
 retain the canonical context IDs resolved for the request. Free text and source
 metadata still pass through the normal cloud masking rules.
 
+Retrieval, background L2 extraction and L3 summary generation share the same
+recipient policy. The receiving adapter's configured endpoint determines whether
+cloud rules apply. Loopback, private IP addresses, `.local` hosts and
+`host.docker.internal` are treated as local. An unknown endpoint uses cloud rules.
+The policy sees the configured endpoint only, including when it is a proxy.
+
+For a cloud request, check each complete original before truncating or rendering
+evidence. An explicit local-only flag excludes the whole record even when automatic
+filtering is disabled. When enabled, configured domain and file path patterns
+and recognizable credentials or identity/payment numbers also exclude the record.
+The optional final text mask covers recognizable sensitive values in the remaining
+model input. These checks run locally without sending text to a classifier. An
+unmarked personal detail with no matching rule can reach a cloud model.
+
 Users can interact with L2 artifacts directly:
 
 - **Pending-memory decision**: confirm, reject, or confirm with a literal-value/summary edit through the versioned review command; the host creates any resulting authoritative Assertion atomically.
