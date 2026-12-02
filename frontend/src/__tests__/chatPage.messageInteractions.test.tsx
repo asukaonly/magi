@@ -87,6 +87,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
   });
 
   it('renders a theme-aware editor-style composer shell', async () => {
+    const user = userEvent.setup();
     render(<ChatPage />);
 
     const composerInput = await screen.findByTestId('chat-composer-input');
@@ -98,30 +99,37 @@ defineChatPageSuite('ChatPage message interactions', () => {
     const sendButton = screen.getByRole('button', { name: 'chat.send' });
     const textarea = screen.getByPlaceholderText('chat.inputPlaceholder') as HTMLTextAreaElement;
 
-    expect(composerRoot).toHaveClass('rounded-xl', 'bg-[hsl(var(--composer-background)/0.94)]');
-    expect(composerRoot?.className).toContain('inset_0_0_0_1px_hsl(var(--composer-border)/0.38)');
+    expect(composerRoot).toHaveClass('rounded-xl', 'bg-[hsl(var(--composer-background))]');
+    expect(composerRoot?.className).toContain('inset_0_0_0_1px_hsl(var(--composer-border)/0.72)');
     expect(composerRoot).not.toHaveClass('rounded-[28px]');
     expect(toolbar).not.toHaveClass('border-t');
-    expect(toolbar).toHaveClass('items-end', 'px-3', 'pb-3');
+    expect(toolbar).toHaveClass('items-end', 'px-2.5', 'pb-2.5');
     expect(options).not.toContainElement(contextUsage);
     expect(primaryAction).toContainElement(contextUsage);
+    expect(contextUsage).toBeEmptyDOMElement();
     expect(contextUsage.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(primaryAction).not.toHaveClass('pb-2');
     expect(sendButton).toHaveClass(
-      'h-9',
-      'w-9',
+      'h-8',
+      'w-8',
+      'bg-[hsl(var(--secondary))]',
+      'text-muted-foreground',
+    );
+    expect(textarea.style.height).toBe('48px');
+
+    await user.type(textarea, 'Hello');
+    expect(sendButton).toHaveClass(
       'bg-primary',
       'text-primary-foreground',
     );
-    expect(textarea.style.height).toBe('72px');
   });
 
-  it('opens an opaque reasoning menu from a brain icon trigger', async () => {
+  it('opens an opaque reasoning menu from a lightbulb icon trigger', async () => {
     const user = userEvent.setup();
     render(<ChatPage />);
 
     const reasoningTrigger = await screen.findByRole('button', { name: 'chat.reasoning.controlLabel' });
-    expect(reasoningTrigger.querySelector('.lucide-brain')).toBeInTheDocument();
+    expect(reasoningTrigger.querySelector('.lucide-lightbulb')).toBeInTheDocument();
 
     await user.click(reasoningTrigger);
 
@@ -942,11 +950,12 @@ defineChatPageSuite('ChatPage message interactions', () => {
     const replyStrip = screen.getByText('引用条预览').parentElement;
 
     expect(userBubble).toHaveClass(
-      'bg-[hsl(var(--chat-user-background)/0.88)]',
+      'bg-[hsl(var(--chat-user-background)/0.82)]',
       'text-[hsl(var(--chat-user-foreground))]',
+      'rounded-2xl',
       'rounded-tr-md',
     );
-    expect(userBubble?.className).toContain('inset_0_0_0_1px_hsl(var(--chat-user-border)/0.22)');
+    expect(userBubble?.className).toContain('inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)');
     expect(userBubble?.className).not.toContain('bg-[#f6e7de]');
     expect(replyStrip).toHaveClass('bg-background/80', 'border-border/45', 'text-foreground');
   });

@@ -246,12 +246,13 @@ describe('TranscriptTimelineRow', () => {
       />,
     );
 
-    const bubble = screen.getByText('Answer with memory').closest('div.rounded-xl');
+    const bubble = screen.getByTestId('transcript-message-body');
     const memoryDisclosure = screen.getByRole('button', { name: 'chat.recalledMemories.summary' });
 
-    expect(bubble).not.toBeNull();
+    expect(bubble).toContainElement(screen.getByText('Answer with memory'));
+    expect(bubble).toHaveClass('bg-transparent');
     expect(bubble).not.toContainElement(memoryDisclosure);
-    expect(bubble?.parentElement).toContainElement(memoryDisclosure);
+    expect(bubble.parentElement).toContainElement(memoryDisclosure);
   });
 
   it('hydrates a persisted delegation after reopening a session with an empty runtime store', async () => {

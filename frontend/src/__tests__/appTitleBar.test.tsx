@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppTitleBar } from '@/components/layout/AppTitleBar';
+import { getCompactWorkspaceLabel } from '@/components/layout/ChatWorkspacePicker';
 
 vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/' }),
@@ -40,5 +41,15 @@ describe('AppTitleBar', () => {
 
     expect(screen.getByTestId('desktop-title-bar')).toBeInTheDocument();
     expect(screen.queryByText(i18n.t('connections.local', { ns: 'app' }))).not.toBeInTheDocument();
+  });
+
+  it('hides default managed chat-workspace paths and compacts custom project paths to basename', () => {
+    expect(getCompactWorkspaceLabel(null)).toBeNull();
+    expect(getCompactWorkspaceLabel('')).toBeNull();
+    expect(getCompactWorkspaceLabel('/Users/asuka/.magi/chat-workspace')).toBeNull();
+    expect(getCompactWorkspaceLabel('~/.magi/chat-workspace/')).toBeNull();
+    expect(getCompactWorkspaceLabel('C:\\Users\\asuka\\.magi\\chat-workspace')).toBeNull();
+    expect(getCompactWorkspaceLabel('/Users/asuka/code/magi')).toBe('magi');
+    expect(getCompactWorkspaceLabel('C:\\Projects\\my-app\\')).toBe('my-app');
   });
 });

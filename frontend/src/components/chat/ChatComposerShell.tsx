@@ -1,7 +1,9 @@
 import type { ClipboardEventHandler, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { ArrowUp, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import { SessionSafetyControl } from '@/components/control';
+import { useContextUsageStore } from '@/stores/context-usage';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { RecallFeedbackDraft } from '@/domain/chat/recall-feedback';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
@@ -118,11 +120,19 @@ export const ChatComposerShell = ({
   const feedbackMode = recallFeedbackDraft !== null;
   const effectiveWaitingForReply = waitingForReply && !feedbackMode;
   const inputDisabled = effectiveWaitingForReply || choiceOnlyAsk;
+  const hasContextSnapshot = useContextUsageStore((state) => Boolean(sessionId && state.usage[sessionId]));
+  const hasActionableContent = (
+    Boolean(inputValue.trim())
+    || attachments.length > 0
+    || effectiveWaitingForReply
+    || feedbackMode
+    || (choiceOnlyAsk && validChoiceSelected)
+  );
 
   return (
     <div
       ref={composerRef}
-      className="rounded-xl bg-[hsl(var(--composer-background)/0.94)] shadow-[0_18px_48px_hsl(var(--foreground)/0.08),inset_0_0_0_1px_hsl(var(--composer-border)/0.38)] backdrop-blur-xs"
+      className="rounded-xl bg-[hsl(var(--composer-background))] shadow-[0_2px_10px_-2px_hsl(var(--foreground)/0.05),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)] transition-shadow duration-200 focus-within:shadow-[0_6px_20px_-4px_hsl(var(--foreground)/0.08),inset_0_0_0_1px_hsl(var(--primary)/0.34)]"
     >
       {recallFeedbackDraft && onCancelRecallFeedback && onConvertRecallFeedbackToNormal ? (
         <ComposerRecallFeedbackBanner
@@ -147,7 +157,7 @@ export const ChatComposerShell = ({
 
       <div
         data-testid="chat-composer-input"
-        className={`relative ${attachments.length > 0 ? 'px-5 pb-0 pt-2.5' : 'px-5 pb-0 pt-3.5'}`}
+        className={`relative ${attachments.length > 0 ? 'px-4 pb-0 pt-2' : 'px-4 pb-0 pt-3'}`}
       >
         {askAnswerSlot}
         {pickerSlot}
@@ -167,21 +177,21 @@ export const ChatComposerShell = ({
           onKeyDown={onKeyDown}
           onPaste={feedbackMode || answeringAsk ? undefined : onPaste}
           disabled={inputDisabled}
-          minHeight={72}
-          className="max-h-64 resize-none border-0 bg-transparent p-0 text-[15px] leading-7 shadow-none placeholder:text-muted-foreground/48 focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-muted-foreground"
+          minHeight={48}
+          className="max-h-64 resize-none border-0 bg-transparent p-0 text-[15px] leading-7 shadow-none placeholder:text-muted-foreground/45 focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-muted-foreground"
         />
       </div>
       {draftSaveWarning && !answeringAsk && !feedbackMode ? (
-        <p role="status" className="px-5 pb-2 text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="px-4 pb-1.5 text-xs text-amber-700 dark:text-amber-300">
           {t(draftSaveWarning === 'clear_failed' ? 'offline.draftClearUnsaved'
             : draftSaveWarning === 'unavailable' ? 'offline.draftUnavailable' : 'offline.draftUnsaved')}
         </p>
       ) : null}
       <div
         data-testid="chat-composer-toolbar"
-        className="flex items-end justify-between px-3 pb-3 pt-1"
+        className="flex items-end justify-between px-2.5 pb-2.5 pt-1"
       >
-        <div data-testid="chat-composer-options" className="flex items-center gap-1">
+        <div data-testid="chat-composer-options" className="flex items-center gap-0.5">
           {voiceSlot}
           {deliverySlot}
           <ComposerAttachmentMenu
@@ -203,10 +213,12 @@ export const ChatComposerShell = ({
         </div>
         <div data-testid="chat-composer-primary-action" className="flex items-center gap-2">
           <div data-testid="chat-composer-context-usage" className="shrink-0">
-            <ContextUsageRing
-              sessionId={sessionId}
-              configuredWindowSize={coreModelContextWindow}
-            />
+            {hasContextSnapshot ? (
+              <ContextUsageRing
+                sessionId={sessionId}
+                configuredWindowSize={coreModelContextWindow}
+              />
+            ) : null}
           </div>
           <button
             type="button"
@@ -216,7 +228,12 @@ export const ChatComposerShell = ({
               || stoppingReply
               || (choiceOnlyAsk && !validChoiceSelected)
             }
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_8px_18px_hsl(var(--primary)/0.14)] transition-[background-color,box-shadow,color] duration-200 hover:bg-[hsl(var(--primary)/0.92)] hover:shadow-[0_10px_22px_hsl(var(--primary)/0.18)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:bg-[hsl(var(--muted))] disabled:text-muted-foreground disabled:shadow-none"
+            className={cn(
+              'flex h-8 w-8 items-center justify-center rounded-lg transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:bg-[hsl(var(--muted))] disabled:text-muted-foreground disabled:shadow-none',
+              hasActionableContent
+                ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_hsl(var(--primary)/0.16)] hover:bg-[hsl(var(--primary)/0.92)]'
+                : 'bg-[hsl(var(--secondary))] text-muted-foreground hover:bg-[hsl(var(--sidebar-hover))] hover:text-foreground',
+            )}
             aria-label={feedbackMode
               ? t('chat.recallFeedback.send')
               : effectiveWaitingForReply ? t('chat.stop') : t('chat.send')}
@@ -227,9 +244,9 @@ export const ChatComposerShell = ({
             {sendingMessage || stoppingReply ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : effectiveWaitingForReply ? (
-              <span aria-hidden="true" className="h-3.5 w-3.5 rounded-[2px] bg-current" />
+              <span aria-hidden="true" className="h-3 w-3 rounded-[2px] bg-current" />
             ) : (
-              <ArrowUp className="h-3.5 w-3.5" />
+              <ArrowUp className="h-4 w-4" />
             )}
           </button>
         </div>

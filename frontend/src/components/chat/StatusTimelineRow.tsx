@@ -26,7 +26,7 @@ export const StatusTimelineRow = ({
     <RuntimeStatusCard
       message={message}
       shouldReduceMotion={shouldReduceMotion}
-      avatar={<ChatRoleAvatar role="assistant" assistantName={assistant.name} assistantAvatar={assistant.avatar} avatarState={isPendingRunState(projectedMessage.executionProgress?.executionState) ? 'streaming' : 'static'} />}
+      avatar={<ChatRoleAvatar role="assistant" assistantName={assistant.name} assistantAvatar={assistant.avatar} avatarState={isPendingRunState(projectedMessage.executionProgress?.executionState) ? 'streaming' : 'static'} size="sm" />}
       executionPanel={(
         <TimelineExecutionPanel
           message={message}

@@ -3,7 +3,7 @@ import { useLocation } from 'react-router';
 import { useChatShellStore, useConversationStore } from '@/stores';
 import { isMacPlatform } from '@/lib/platform';
 import { cn } from '@/lib/utils';
-import { Search, Sparkles } from 'lucide-react';
+import { PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { shouldRenderChatWorkspace } from '@/domain/chat/shell-routing';
 import { ChatWorkspacePicker } from './ChatWorkspacePicker';
@@ -193,7 +193,7 @@ export const AppTitleBar = () => {
           <div className="min-w-0 flex-1" />
 
           {/* Interactive actions are excluded from dragging by DesktopTitleBar. */}
-          <div className="flex shrink-0 items-center gap-2 pr-2">
+          <div className="flex shrink-0 items-center gap-1 pr-1.5">
             {chatChromeVisible ? (
               <>
                 <ChatWorkspacePicker />
@@ -205,12 +205,12 @@ export const AppTitleBar = () => {
                   title={t('chat.portrait.toggleAria')}
                   data-testid="chat-portrait-toggle"
                   className={cn(
-                    'flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors',
-                    'hover:bg-[hsl(var(--app-chrome-elevated)/0.78)] hover:text-foreground',
-                    portraitRailOpen && 'text-foreground',
+                    'flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors',
+                    'hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground',
+                    portraitRailOpen && 'bg-[hsl(var(--sidebar-active)/0.58)] text-foreground',
                   )}
                 >
-                  <Sparkles className="h-4 w-4" />
+                  <PanelRight className="h-4 w-4" />
                 </button>
               </>
             ) : null}

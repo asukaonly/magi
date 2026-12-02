@@ -304,7 +304,7 @@ export const ChatTimelinePane = ({
   return (
     <div
       ref={timelineRef}
-      className="min-h-0 flex-1 overflow-y-auto px-2 py-5 scrollbar-thin scrollbar-thumb-[hsl(var(--border)/0.58)] scrollbar-track-transparent"
+      className="min-h-0 flex-1 overflow-y-auto px-4 py-6 scrollbar-thin scrollbar-thumb-[hsl(var(--border)/0.58)] scrollbar-track-transparent"
     >
       <ChatMessageContextMenuOverlay
         messageContextMenu={messageContextMenu}
@@ -314,7 +314,7 @@ export const ChatTimelinePane = ({
         onCopyMessage={onCopyMessage}
         onDeleteMessage={onDeleteMessage}
       />
-      <div ref={timelineContentRef} className="mx-auto flex w-full max-w-[1080px] flex-col px-1">
+      <div ref={timelineContentRef} className="mx-auto flex w-full max-w-[760px] flex-col px-2">
         {historyReadState?.stale ? (
           <p role="status" className="mb-3 text-center text-xs text-muted-foreground">
             {t('chat.cachedHistory', { time: new Date(historyReadState.checkedAt).toLocaleString() })}

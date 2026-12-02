@@ -19,6 +19,7 @@ type ChatRoleAvatarProps = {
    * static halo. User avatars ignore this prop.
    */
   avatarState?: ChatAvatarState;
+  size?: 'sm' | 'md';
 };
 
 const resolveAvatarSrc = (assistantAvatar: string): string => {
@@ -41,9 +42,11 @@ export const ChatRoleAvatar = ({
   assistantName,
   assistantAvatar,
   avatarState = 'static',
+  size = 'md',
 }: ChatRoleAvatarProps) => {
   const avatarSrc = resolveAvatarSrc(assistantAvatar);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const dimensionClass = size === 'sm' ? 'h-7 w-7 text-xs' : 'h-9 w-9 text-sm';
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -51,8 +54,8 @@ export const ChatRoleAvatar = ({
 
   if (role === 'user') {
     return (
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/55 bg-card text-muted-foreground shadow-xs">
-        <UserRound className="h-4 w-4" />
+      <div className={cn('flex shrink-0 items-center justify-center rounded-full border border-border/55 bg-card text-muted-foreground shadow-xs', dimensionClass)}>
+        <UserRound className={size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
       </div>
     );
   }
@@ -65,7 +68,7 @@ export const ChatRoleAvatar = ({
   const animatedState = avatarState === 'static' ? undefined : avatarState;
 
   const content = avatarSrc && canRenderImage(avatarSrc) && !avatarFailed ? (
-    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full">
+    <div className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-full', dimensionClass)}>
       <ProtectedImage
         src={avatarSrc}
         alt={assistantName}
@@ -77,14 +80,14 @@ export const ChatRoleAvatar = ({
       />
     </div>
   ) : (
-    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+    <div className={cn('flex shrink-0 items-center justify-center rounded-full bg-primary font-medium text-primary-foreground', dimensionClass)}>
       {initial}
     </div>
   );
 
   return (
     <span
-      className={cn('chat-avatar-shell h-9 w-9 shrink-0 self-start')}
+      className={cn('chat-avatar-shell shrink-0 self-start', dimensionClass, size === 'sm' && 'mt-0.5')}
       data-avatar-state={animatedState}
       aria-hidden="true"
     >

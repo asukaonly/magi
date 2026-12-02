@@ -55,7 +55,7 @@ export const PersonaHeader = ({ onCreateChat }: PersonaHeaderProps) => {
 
   return (
     <div
-      className="flex items-center gap-3 px-4 py-4"
+      className="flex items-center gap-3 px-3.5 pb-2 pt-2.5"
       data-testid="sidebar-persona-header"
       title={tooltipLabel}
     >
@@ -66,10 +66,10 @@ export const PersonaHeader = ({ onCreateChat }: PersonaHeaderProps) => {
         avatarState="idle"
       />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold text-[hsl(var(--sidebar-active-foreground))]">
+        <div className="truncate text-[13.5px] font-semibold tracking-tight text-[hsl(var(--sidebar-active-foreground))]">
           {persona.name}
         </div>
-        <div className="truncate text-xs leading-5 text-[hsl(var(--sidebar-muted))]">
+        <div className="truncate text-[11.5px] leading-4 text-[hsl(var(--sidebar-muted))]">
           {companionLabel}
         </div>
       </div>
@@ -79,9 +79,9 @@ export const PersonaHeader = ({ onCreateChat }: PersonaHeaderProps) => {
           onClick={onCreateChat}
           aria-label={t('shell.newChat')}
           title={t('shell.newChat')}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[hsl(var(--sidebar-foreground))] transition-colors duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-colors duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.68)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
         >
-          <Plus className="h-[18px] w-[18px]" />
+          <Plus className="h-4 w-4" />
         </button>
       ) : null}
     </div>

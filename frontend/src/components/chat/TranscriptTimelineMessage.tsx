@@ -71,9 +71,17 @@ export const TranscriptTimelineMessage = ({
       {headerExtras}
     </span>
   ) : null;
-  const headerTime = <span className="text-[11px] text-muted-foreground/80">{timestampLabel}</span>;
+  const headerTime = (
+    <span className="text-[11px] tabular-nums text-muted-foreground/70 opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100">
+      {timestampLabel}
+    </span>
+  );
   const headerName = (
-    <span className="text-[13px] font-semibold text-[hsl(var(--foreground)/0.62)]">
+    <span
+      className={isUserMessage
+        ? 'text-[12px] font-medium text-[hsl(var(--foreground)/0.5)] opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100'
+        : 'text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)]'}
+    >
       {displayName}
     </span>
   );
@@ -84,12 +92,12 @@ export const TranscriptTimelineMessage = ({
     initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
-    className={isUserMessage ? 'group/message mb-6 flex justify-end' : 'group/message mb-7 flex justify-start'}
+    className={isUserMessage ? 'group/message mb-5 flex justify-end' : 'group/message mb-7 flex justify-start'}
   >
-    <div className={isUserMessage ? 'flex max-w-2xl flex-row-reverse gap-3' : 'flex max-w-3xl gap-3'}>
+    <div className={isUserMessage ? 'flex max-w-[82%] flex-row-reverse gap-3' : 'flex w-full gap-3.5'}>
       {isUserMessage ? null : avatar}
-      <div className={isUserMessage ? 'flex flex-col items-end' : 'flex flex-col items-start'}>
-        <div className="mb-1.5 flex items-center gap-2">
+      <div className={isUserMessage ? 'flex flex-col items-end' : 'flex min-w-0 flex-1 flex-col items-start'}>
+        <div className="mb-1 flex items-center gap-2">
           {isUserMessage ? (
             <>
               {headerActions}
@@ -105,10 +113,11 @@ export const TranscriptTimelineMessage = ({
           )}
         </div>
         <div
+          data-testid="transcript-message-body"
           onContextMenu={onContextMenu}
           className={isUserMessage
-            ? 'w-fit max-w-full rounded-xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.88)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.22)]'
-            : 'w-fit max-w-full rounded-xl rounded-tl-md bg-[hsl(var(--chat-assistant-background)/0.68)] px-5 py-3 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--chat-assistant-border)/0.32)]'}
+            ? 'w-fit max-w-full rounded-2xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.82)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)]'
+            : 'w-full max-w-none bg-transparent py-0.5 text-foreground'}
         >
           {bubbleTop}
           {message.role === 'assistant' ? (

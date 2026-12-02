@@ -31,22 +31,19 @@ export const PendingAssistantBubble = ({
     transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
     className="group/message mb-5 flex justify-start"
   >
-    <div className="flex max-w-[75%] gap-3">
+    <div className="flex w-full gap-3.5">
       <ChatRoleAvatar
         role="assistant"
         assistantName={assistantName}
         assistantAvatar={assistantAvatar}
         avatarState={shouldReduceMotion ? 'idle' : 'streaming'}
+        size="sm"
       />
-      <div className="flex flex-col items-start">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
         <div className="mb-1 flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">{assistantName}</span>
+          <span className="text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)]">{assistantName}</span>
         </div>
-        <div
-          className={
-            'w-fit max-w-full rounded-xl rounded-tl-sm border border-border/55 bg-card px-4 py-3 shadow-xs'
-          }
-        >
+        <div className="w-fit max-w-full py-1.5">
           <ChatProgressDots shouldReduceMotion={shouldReduceMotion} />
         </div>
       </div>

@@ -28,7 +28,7 @@ export const MemoryPortraitRail = ({
 
   return (
     <aside
-      className="flex h-full min-h-0 w-[320px] shrink-0 flex-col border-l border-border/60 bg-background/70"
+      className="flex h-full min-h-0 w-[320px] shrink-0 flex-col border-l border-border/50 bg-[hsl(var(--app-chrome-surface)/0.45)]"
       data-testid="memory-portrait-rail"
       aria-label={t('chat.portrait.title')}
     >

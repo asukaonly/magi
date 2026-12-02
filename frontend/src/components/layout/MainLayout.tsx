@@ -125,40 +125,38 @@ const MainLayout: React.FC = () => {
     return () => mql.removeEventListener('change', listener);
   }, [setViewportIsNarrow]);
 
-  // Portrait rail is chat-shell scoped. Hide it (and collapse the grid
-  // back to two columns) whenever the user navigates to timeline, memory,
-  // settings, or any other non-chat route.
+  // Portrait rail is chat-shell scoped. Hide it whenever the user navigates
+  // to timeline, memory, settings, or any other non-chat route.
   const isChatRoute = shouldRenderChatWorkspace(location.pathname);
   const railVisible = isChatRoute && portraitRailOpen;
   const railColumnVisible = railVisible && !viewportIsNarrow;
-  const gridColsClass = railColumnVisible
-    ? 'grid-cols-[auto_minmax(0,1fr)_auto]'
-    : 'grid-cols-[auto_minmax(0,1fr)]';
 
   return (
     <AppShellProviders>
       <ChatWorkspaceProvider>
-        <div className="flex h-screen w-screen flex-col overflow-hidden">
+        <div className="flex h-screen w-screen flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))]">
           <AppTitleBar />
-          <div className={`desktop-surface relative grid min-h-0 w-full flex-1 ${gridColsClass} grid-rows-[minmax(0,1fr)] overflow-hidden`}>
+          <div className="desktop-surface relative grid min-h-0 w-full flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden">
             <ErrorBoundary resetKey={location.pathname} fallback={<SidebarErrorFallback />}>
               <Sidebar />
             </ErrorBoundary>
-            <div className="col-start-2 flex min-h-0 min-w-0 flex-col">
-              <BackendHealthBanner />
-              <main className="min-h-0 flex-1 overflow-hidden">
-                <div key={memoryClearEpoch} className="page-enter h-full overflow-hidden">
-                  <ErrorBoundary resetKey={`${location.pathname}:${memoryClearEpoch}`} fallback={<PageContentErrorFallback />}>
-                    <Outlet />
-                  </ErrorBoundary>
-                </div>
-              </main>
+            <div className="col-start-2 mb-2 mr-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-[hsl(var(--app-chrome-divider)/0.65)] bg-[hsl(var(--chat-surface))] shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <BackendHealthBanner />
+                <main className="min-h-0 flex-1 overflow-hidden">
+                  <div key={memoryClearEpoch} className="page-enter h-full overflow-hidden">
+                    <ErrorBoundary resetKey={`${location.pathname}:${memoryClearEpoch}`} fallback={<PageContentErrorFallback />}>
+                      <Outlet />
+                    </ErrorBoundary>
+                  </div>
+                </main>
+              </div>
+              {railColumnVisible ? (
+                <ErrorBoundary resetKey={currentSessionId} fallback={null}>
+                  <PortraitRailHost />
+                </ErrorBoundary>
+              ) : null}
             </div>
-            {railColumnVisible ? (
-              <ErrorBoundary resetKey={currentSessionId} fallback={null}>
-                <PortraitRailHost />
-              </ErrorBoundary>
-            ) : null}
             {viewportIsNarrow && railVisible ? (
               <ErrorBoundary resetKey={currentSessionId} fallback={null}>
                 <PortraitRailHost />

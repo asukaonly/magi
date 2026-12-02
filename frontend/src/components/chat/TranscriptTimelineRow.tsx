@@ -310,7 +310,7 @@ export const TranscriptTimelineRow = ({
               shouldReduceMotion={shouldReduceMotion}
             />
           ) : undefined}
-          avatar={<ChatRoleAvatar role={message.role} assistantName={messageAssistant.name} assistantAvatar={messageAssistant.avatar} avatarState={avatarState} />}
+          avatar={<ChatRoleAvatar role={message.role} assistantName={messageAssistant.name} assistantAvatar={messageAssistant.avatar} avatarState={avatarState} size="sm" />}
           headerExtras={(
             <>
               <AskTranscriptBadge message={message} />

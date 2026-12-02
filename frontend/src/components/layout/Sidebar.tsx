@@ -512,23 +512,23 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   const sessionMenuSession = sessionMenu ? sessionsById[sessionMenu.sessionId] : null;
 
   const panelNavButtonClass = (active: boolean) => cn(
-    'relative flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] transition-colors duration-150 ease-out before:pointer-events-none before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[2px] before:rounded-full before:bg-transparent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]',
+    'relative flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]',
     active
-      ? 'bg-[hsl(var(--sidebar-active)/0.52)] text-[hsl(var(--sidebar-active-foreground))] before:bg-[hsl(var(--primary))]'
-      : 'text-[hsl(var(--sidebar-foreground))] hover:bg-[hsl(var(--sidebar-hover)/0.68)] hover:text-[hsl(var(--sidebar-active-foreground))]'
+      ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))]'
+      : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.56)] hover:text-[hsl(var(--sidebar-active-foreground))]'
   );
 
   const memoryNavButtonClass = (active: boolean) => cn(
-    'group/session relative flex h-9 w-full items-center gap-2 rounded-md px-3 text-left text-[13px] transition-colors duration-150 ease-out before:pointer-events-none before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[2px] before:rounded-full before:bg-transparent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]',
+    'group/session relative flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]',
     active
-      ? 'text-[hsl(var(--sidebar-active-foreground))] before:bg-[hsl(var(--primary)/0.78)]'
-      : 'text-[hsl(var(--sidebar-foreground))] hover:bg-[hsl(var(--sidebar-hover)/0.46)] hover:text-[hsl(var(--sidebar-active-foreground))]'
+      ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))]'
+      : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.56)] hover:text-[hsl(var(--sidebar-active-foreground))]'
   );
 
   const activityButtonClass = (active: boolean, open: boolean) => cn(
-    'relative flex h-11 w-11 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-colors duration-150 ease-out before:pointer-events-none before:absolute before:bottom-2 before:left-[-6px] before:top-2 before:w-[2px] before:rounded-full before:bg-transparent hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.2)]',
-    active && 'text-[hsl(var(--sidebar-active-foreground))] before:bg-[hsl(var(--primary))]',
-    open && 'bg-[hsl(var(--sidebar-active)/0.52)] shadow-[0_10px_24px_hsl(var(--sidebar-shadow)/0.06)]'
+    'relative flex h-9 w-9 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-[background-color,color,box-shadow] duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.58)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.2)]',
+    active && !open && 'bg-[hsl(var(--sidebar-active)/0.45)] text-[hsl(var(--sidebar-active-foreground))]',
+    open && 'bg-[hsl(var(--sidebar-active)/0.72)] text-[hsl(var(--sidebar-active-foreground))] shadow-[0_1px_2px_hsl(var(--sidebar-shadow)/0.06)]'
   );
 
   const handleActivityClick = (panel: ActivityPanel) => {
@@ -629,10 +629,10 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
                   <div
                     key={session.session_id}
                     className={cn(
-                      'group/session relative flex h-9 items-center rounded-md transition-colors duration-150 ease-out before:pointer-events-none before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[2px] before:rounded-full before:bg-transparent',
+                      'group/session relative flex h-9 items-center rounded-lg transition-colors duration-150 ease-out',
                       active
-                        ? 'text-[hsl(var(--sidebar-active-foreground))] before:bg-[hsl(var(--primary)/0.78)]'
-                        : 'text-[hsl(var(--sidebar-foreground))] hover:bg-[hsl(var(--sidebar-hover)/0.46)] hover:text-[hsl(var(--sidebar-active-foreground))]'
+                        ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))]'
+                        : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))]'
                     )}
                   >
                     <button
@@ -649,10 +649,10 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
                       }}
                       aria-label={displayLabel}
                       aria-current={active ? 'page' : undefined}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 text-left text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
                       title={displayLabel}
                     >
-                      <span className={cn('min-w-0 flex-1 truncate', active ? 'font-semibold' : 'font-medium')}>
+                      <span className={cn('min-w-0 flex-1 truncate', active ? 'font-semibold' : 'font-normal')}>
                         {displayLabel}
                       </span>
                       {unreadCount > 0 ? (
@@ -660,7 +660,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
                           {Math.min(unreadCount, 99)}
                         </span>
                       ) : null}
-                      <span className="shrink-0 text-[11px] text-[hsl(var(--sidebar-muted))]">
+                      <span className="shrink-0 text-[11px] tabular-nums text-[hsl(var(--sidebar-muted))] opacity-0 transition-opacity duration-150 group-hover/session:opacity-100 group-focus-within/session:opacity-100">
                         {formatSessionTime(session.last_timestamp, i18n.language)}
                       </span>
                     </button>
@@ -847,7 +847,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   return (
     <aside
       className={cn(
-        'relative flex h-full min-h-0 overflow-hidden bg-[hsl(var(--app-chrome-surface))] shadow-[inset_-1px_0_0_hsl(var(--app-chrome-divider)/0.46)] transition-[width] duration-150 ease-out',
+        'relative flex h-full min-h-0 overflow-hidden bg-[hsl(var(--app-chrome-surface))] transition-[width] duration-150 ease-out',
         openPanel === 'memory' ? 'w-[248px]' : openPanel ? 'w-[284px]' : 'w-14'
       )}
     >
@@ -881,43 +881,43 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
         </div>
       ) : null}
       <div
-        className="flex w-14 shrink-0 flex-col bg-[hsl(var(--app-chrome-surface))] px-1.5 pb-3 pt-3 shadow-[inset_-1px_0_0_hsl(var(--app-chrome-divider)/0.34)]"
+        className="flex w-14 shrink-0 flex-col items-center bg-[hsl(var(--app-chrome-surface))] px-2 pb-3 pt-1.5"
         data-testid="sidebar-activity-bar"
       >
-        <div className="flex min-h-0 flex-1 flex-col items-center gap-1">
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5">
           {renderActivityButton(
             'conversation',
             t('shell.conversation'),
-            <MessageCircle className="h-[18px] w-[18px]" />,
+            <MessageCircle className="h-[17px] w-[17px]" />,
             conversationActive,
             totalConversationUnread,
           )}
           {renderActivityButton(
             'timeline',
             t('shell.timeline'),
-            <Activity className="h-[18px] w-[18px]" />,
+            <Activity className="h-[17px] w-[17px]" />,
             timelineActive,
           )}
           {renderActivityButton(
             'memory',
             t('shell.memory'),
-            <Brain className="h-[18px] w-[18px]" />,
+            <Brain className="h-[17px] w-[17px]" />,
             memoryActive,
           )}
         </div>
 
-        <div className="flex shrink-0 flex-col items-center gap-1">
+        <div className="flex shrink-0 flex-col items-center gap-1.5">
           {renderActivityButton(
             'tasks',
             t('shell.tasks.label'),
-            <ListChecks className="h-[18px] w-[18px]" />,
+            <ListChecks className="h-[17px] w-[17px]" />,
             tasksActive,
             tasksActiveCount + runningSchedulesCount,
           )}
           {renderActivityButton(
             'settings',
             t('shell.settings'),
-            <Settings className="h-[18px] w-[18px]" />,
+            <Settings className="h-[17px] w-[17px]" />,
             settingsActive,
           )}
         </div>
@@ -926,7 +926,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
       {openPanel ? (
         <div
           className={cn(
-            'flex min-h-0 shrink-0 flex-col bg-[hsl(var(--app-chrome-surface))]',
+            'relative flex min-h-0 shrink-0 flex-col bg-[hsl(var(--app-chrome-surface))] before:pointer-events-none before:absolute before:bottom-3 before:left-0 before:top-1.5 before:w-px before:bg-[hsl(var(--app-chrome-divider)/0.42)]',
             openPanel === 'memory' ? 'w-[192px]' : 'w-[228px]'
           )}
         >

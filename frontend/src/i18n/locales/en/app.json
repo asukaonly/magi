@@ -1077,7 +1077,7 @@
     "you": "You",
     "system": "System",
     "connectingHint": "Connecting to server...",
-    "inputPlaceholder": "Type your message... (Enter to send, Shift+Enter for new line)",
+    "inputPlaceholder": "Say something, or drop what's on your mind…",
     "send": "Send",
     "stop": "Stop",
     "waitingForReply": "Waiting for reply…",

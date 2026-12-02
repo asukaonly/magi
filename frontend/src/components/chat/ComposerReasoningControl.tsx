@@ -1,5 +1,6 @@
-import { Brain, Check } from 'lucide-react';
+import { Check, Lightbulb } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import type { ReasoningPreference } from '@/domain/chat/reasoning';
 import {
   DropdownMenu,
@@ -32,9 +33,12 @@ export const ComposerReasoningControl = ({
           disabled={disabled}
           aria-label={t('chat.reasoning.controlLabel')}
           title={t('chat.reasoning.controlTitle', { mode: label })}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-45"
+          className={cn(
+            'flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-45',
+            value === 'auto' ? 'text-muted-foreground' : 'text-primary',
+          )}
         >
-          <Brain className="h-4 w-4" aria-hidden="true" />
+          <Lightbulb className="h-4 w-4" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

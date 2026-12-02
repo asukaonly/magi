@@ -1,5 +1,6 @@
 import { Check, ChevronDown, FolderOpen, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,6 +9,18 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useChatWorkspaceContext } from '@/stores/chat-workspace-context';
+
+const MANAGED_DEFAULT_WORKSPACE_PATTERN = /(?:^~|[\\/])\.magi[\\/]chat-workspace[\\/]*$/i;
+
+export const getCompactWorkspaceLabel = (workspacePath: string | null | undefined): string | null => {
+  const trimmed = String(workspacePath || '').trim();
+  if (!trimmed || MANAGED_DEFAULT_WORKSPACE_PATTERN.test(trimmed)) {
+    return null;
+  }
+  const normalized = trimmed.replace(/[\\/]+$/, '');
+  const segments = normalized.split(/[\\/]/).filter(Boolean);
+  return segments[segments.length - 1] || trimmed;
+};
 
 /**
  * Workspace selector. Lives in the AppTitleBar right slot when on the
@@ -32,6 +45,7 @@ export const ChatWorkspacePicker = () => {
   } = ctx;
 
   const normalizedCurrent = String(currentWorkspacePath || '').trim();
+  const compactLabel = getCompactWorkspaceLabel(currentWorkspacePath);
 
   return (
     <DropdownMenu>
@@ -42,18 +56,25 @@ export const ChatWorkspacePicker = () => {
           disabled={updatingWorkspace}
           aria-label={t('chat.workspace.recentMenu')}
           title={workspaceDisplayPath}
-          className="group flex h-7 min-w-0 max-w-[min(40vw,28rem)] items-center gap-1.5 rounded-md px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.78)] hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 data-[state=open]:bg-[hsl(var(--app-chrome-elevated)/0.88)] data-[state=open]:text-foreground disabled:pointer-events-none disabled:opacity-60"
+          className={cn(
+            'group flex h-7 min-w-0 items-center rounded-md text-[12px] text-muted-foreground transition-colors hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 data-[state=open]:bg-[hsl(var(--sidebar-active)/0.58)] data-[state=open]:text-foreground disabled:pointer-events-none disabled:opacity-60',
+            compactLabel ? 'max-w-[min(28vw,16rem)] gap-1.5 px-2' : 'w-7 justify-center px-0',
+          )}
         >
-          <span
-            data-testid="chat-workspace-path"
-            aria-label={t('chat.workspace.label')}
-            className="min-w-0 flex-1 truncate text-[12px] font-medium tracking-normal"
-            title={workspaceDisplayPath}
-          >
-            {workspaceDisplayPath}
-          </span>
-          <FolderOpen className="h-3.5 w-3.5 shrink-0 opacity-70 transition-opacity group-hover:opacity-100" />
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60 transition-all group-data-[state=open]:rotate-180" />
+          <FolderOpen className="h-3.5 w-3.5 shrink-0 opacity-75 transition-opacity group-hover:opacity-100" />
+          {compactLabel ? (
+            <>
+              <span
+                data-testid="chat-workspace-path"
+                aria-label={t('chat.workspace.label')}
+                className="min-w-0 flex-1 truncate font-medium tracking-normal"
+                title={workspaceDisplayPath}
+              >
+                {compactLabel}
+              </span>
+              <ChevronDown className="h-3 w-3 shrink-0 opacity-55 transition-transform group-data-[state=open]:rotate-180" />
+            </>
+          ) : null}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

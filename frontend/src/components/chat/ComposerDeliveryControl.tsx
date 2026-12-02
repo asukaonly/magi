@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Send } from 'lucide-react';
+import { Check, Radio } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   channelEndpointsApi, endpointKey, type EndpointRef, type EndpointView,
@@ -51,7 +51,7 @@ export function ComposerDeliveryControl({ value, onChange, disabled = false }: P
       <button type="button" disabled={disabled}
         aria-label={t('chat.delivery.controlLabel')} title={summary}
         className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45">
-        <Send className="h-4 w-4" aria-hidden="true" />
+        <Radio className="h-4 w-4" aria-hidden="true" />
         {value !== null && <span>{summary}</span>}
       </button>
     </DropdownMenuTrigger>
