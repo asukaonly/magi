@@ -33,6 +33,7 @@ from .temporal_llm_service import TemporalSummaryLLMService
 from .validator import validate_candidate
 from .models import (
     L3Candidate,
+    SummaryGenerationAttempt,
     TemporalEvidencePack,
     TemporalGenerationResult,
     ThematicEvidencePack,
@@ -904,6 +905,7 @@ class L3SummaryStore(
         l2_store: Any,
         episode: Dict[str, Any],
         episode_event_ids: List[str],
+        attempt: SummaryGenerationAttempt | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Build an L3 'episodic' thematic summary for one L2 episode.
 
@@ -925,10 +927,18 @@ class L3SummaryStore(
             l1_store=l1_store,
             event_ids=episode_event_ids,
         )
+        attempt = attempt or SummaryGenerationAttempt()
         service = self._episodic_llm_service
         with service.recipient.bind(enabled=service.enabled) as cloud:
             if cloud is not None:
-                events = cloud.rows(events)
+                if not cloud.policy.allows(episode):
+                    attempt.skipped_for_privacy = True
+                    return None
+                prepared = cloud.rows(events)
+                if events and not prepared:
+                    attempt.skipped_for_privacy = True
+                    return None
+                events = prepared
                 timestamps = [float(event["timestamp"]) for event in events if event.get("timestamp") is not None]
                 episode = {"episode_id": episode_id, "time_start": min(timestamps, default=0), "time_end": max(timestamps, default=0)}
             if not events:
@@ -1047,12 +1057,16 @@ class L3SummaryStore(
                     deferred += 1
                     continue
                 attempted += 1
+                attempt = SummaryGenerationAttempt()
                 summary = await self.generate_episodic_summary(
                     l1_store=l1_store,
                     l2_store=l2_store,
                     episode=episode,
                     episode_event_ids=event_ids,
+                    attempt=attempt,
                 )
+                if attempt.skipped_for_privacy:
+                    attempted -= 1
                 if summary is not None:
                     await backwrite_episode_summary(
                         l2_store,
@@ -1076,12 +1090,17 @@ class L3SummaryStore(
         l2_store: Any,
         experience: Dict[str, Any],
         experience_members: List[Dict[str, Any]],
+        attempt: SummaryGenerationAttempt | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Build an L3 episodic review for one L2 experience."""
         await self.initialize()
+        attempt = attempt or SummaryGenerationAttempt()
         service = self._episodic_llm_service
         with service.recipient.bind(enabled=service.enabled) as cloud:
             if cloud is not None:
+                if not cloud.policy.allows(experience):
+                    attempt.skipped_for_privacy = True
+                    return None
                 experience = {"experience_id": experience.get("experience_id")}
             context = await self._build_experience_summary_context(
                 l1_store=l1_store,
@@ -1089,6 +1108,7 @@ class L3SummaryStore(
                 experience=experience,
                 experience_members=experience_members,
                 cloud=cloud,
+                attempt=attempt,
             )
             if context is None:
                 return None
@@ -1132,6 +1152,7 @@ class L3SummaryStore(
         experience: Dict[str, Any],
         experience_members: List[Dict[str, Any]],
         cloud: SummaryCloudEvidence | None = None,
+        attempt: SummaryGenerationAttempt,
     ) -> _ExperienceSummaryContext | None:
         experience_id = str(experience.get("experience_id") or "").strip()
         if not experience_id:
@@ -1148,7 +1169,11 @@ class L3SummaryStore(
 
         events = await self._load_experience_events(l1_store=l1_store, event_ids=event_ids)
         if cloud is not None:
-            events = cloud.rows(events)
+            prepared = cloud.rows(events)
+            if events and not prepared:
+                attempt.skipped_for_privacy = True
+                return None
+            events = prepared
             event_ids = [str(event["event_id"]) for event in events]
             eligible = set(cloud.source_ids(event_ids))
             episode_ids = [key for key in episode_ids if eligible.intersection(events_by_episode[key])]

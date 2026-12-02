@@ -35,6 +35,13 @@ SummaryCategory = Literal[
 ]
 
 
+@dataclass
+class SummaryGenerationAttempt:
+    """Report a privacy skip independently from a failed generation attempt."""
+
+    skipped_for_privacy: bool = False
+
+
 @dataclass(slots=True)
 class TaskOutcomePacket:
     """Normalized task completion facts for downstream L3 reflection."""

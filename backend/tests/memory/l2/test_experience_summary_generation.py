@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+from magi.memory.l3.models import SummaryGenerationAttempt
+
 import pytest
 
 
@@ -192,7 +194,8 @@ async def test_each_invalid_review_field_independently_triggers_refresh_and_back
     l2_store.get_experience.assert_awaited_once_with(experience_id="exp-review")
     l2_store.list_experience_members.assert_awaited_once_with(experience_id="exp-review")
     l3_store.generate_experience_summary.assert_awaited_once_with(
-        l1_store=l1_store, l2_store=l2_store, experience=experience, experience_members=members
+        l1_store=l1_store, l2_store=l2_store, experience=experience, experience_members=members,
+        attempt=SummaryGenerationAttempt(),
     )
     l2_store.update_experience.assert_awaited_once_with(
         experience_id="exp-review",

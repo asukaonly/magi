@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any
 
+from ...l3.models import SummaryGenerationAttempt
 from ...l3.episode_backwrite import backwrite_experience_review
 
 _PLACEHOLDER_LABELS = {
@@ -164,12 +165,16 @@ async def generate_missing_experience_summaries(
                 continue
             members = await list_members(experience_id=experience_id)
             attempted += 1
+            attempt = SummaryGenerationAttempt()
             result = await generate_review(
                 l1_store=l1_store,
                 l2_store=l2_store,
                 experience=experience,
                 experience_members=members,
+                attempt=attempt,
             )
+            if attempt.skipped_for_privacy:
+                attempted -= 1
             if result is not None:
                 await backwrite_experience_review(
                     l2_store,
