@@ -76,6 +76,8 @@ sidecar-dist/
 frontend/src-tauri/plugin-python/
 frontend/src-tauri/server-dist/*
 !frontend/src-tauri/server-dist/.gitkeep
+/runtime/bin/ripgrep/**/rg
+/runtime/bin/ripgrep/**/rg.exe
 
 # Cache
 .cache/
