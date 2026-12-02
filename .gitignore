@@ -93,6 +93,10 @@ gateway-cli/.magi/
 # Claude Code local workspace
 .claude/
 
+# Project-local development skills
+/.agents/skills/
+/skills-lock.json
+
 # Cargo / Tauri build artifacts
 target/
 frontend/src-tauri/target/
