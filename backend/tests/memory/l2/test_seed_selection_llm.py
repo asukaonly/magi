@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from _shared.memory_model_transport import summary_transport
 
 
 def _seed() -> dict[str, object]:
@@ -90,7 +92,7 @@ async def test_llm_selector_returns_validated_selection():
         "primary_topic_keys": ["travel"],
     })
     service = ExperienceSeedSelectionLLMService(enabled=True, scenario_llm_pool=object())
-    service._get_llm_target = lambda: (SimpleNamespace(provider_name="fake", model_name="fake"), bridge)  # type: ignore[method-assign]
+    service._get_llm_target = lambda: (SimpleNamespace(base_url="http://localhost"), bridge)  # type: ignore[method-assign]
 
     result = await service.select(dict(_seed()), _evidence_pack())
 
@@ -122,7 +124,7 @@ async def test_model_selection_failure_falls_back_to_grounded_evidence(failure):
     bridge = _FakeBridge(payload)
     service = ExperienceSeedSelectionLLMService(enabled=True, scenario_llm_pool=object())
     service._get_llm_target = lambda: (
-        SimpleNamespace(provider_name="fake", model_name="fake"),
+        SimpleNamespace(base_url="http://localhost"),
         bridge,
     )
     evidence = _evidence_pack()
@@ -163,7 +165,7 @@ async def test_selector_rejection_is_not_replaced_by_default_selection():
 
     service = ExperienceSeedSelectionLLMService(enabled=True, scenario_llm_pool=object())
     service._get_llm_target = lambda: (  # type: ignore[method-assign]
-        SimpleNamespace(provider_name="fake", model_name="fake"),
+        SimpleNamespace(base_url="http://localhost"),
         _FakeBridge({
             "is_experience": False,
             "title": "东京行前规划",
@@ -182,3 +184,91 @@ async def test_selector_rejection_is_not_replaced_by_default_selection():
 
     assert selection.is_experience is False
     assert selection.reason == "Low-information browsing does not form a real experience."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("local", [False, True])
+async def test_seed_selector_checks_original_members_at_the_sdk_boundary(local):
+    from magi.memory.l2.experiences.seed_selection_llm import build_experience_seed_selector
+
+    seed = {**_seed(), "description": "PRIVATE_SEED_DERIVATION"}
+    pack = _evidence_pack()
+    episodes = pack["candidate_episodes"]
+    ticket_id = "ep-4111111111111111"
+    episodes[0]["episode_id"] = ticket_id
+    pack["trigger_episode_ids"] = [ticket_id]
+    episodes[0]["summary"] = "OLD_DERIVED_SUMMARY_FROM_REMOVED_MEMBER"
+    episodes[1]["summary"] = "PRIVATE_HOTEL_SUMMARY"
+    episodes.append({**episodes[1], "episode_id": "ep-missing", "summary": "UNKNOWN_ORIGIN"})
+    public = {"event_id": "ticket", "content": "Public train reservation evidence"}
+    rows = {f"h-{i}": {"event_id": f"h-{i}", "content": "Regular lodging event"} for i in range(501)}
+    rows["h-500"] = {"event_id": "h-500", "content": "PRIVATE_HOTEL_ORIGINAL",
+                     "metadata_json": {"exclude_from_llm": True}}
+    links = {ticket_id: ["ticket"], "ep-hotel": list(rows), "ep-missing": ["gone"]}
+    rows["ticket"] = public
+    l1 = SimpleNamespace(fetch_events=AsyncMock(side_effect=lambda ids: [rows[i] for i in ids if i in rows]))
+    l2 = SimpleNamespace(list_episode_events=AsyncMock(side_effect=lambda *, episode_id, limit: [
+        {"event_id": i} for i in (links[episode_id] if limit < 0 else links[episode_id][:limit])
+    ]))
+    reply = json.dumps({"is_experience": True, "included_episode_ids": [ticket_id if local else "E1", "ep-hotel"],
+                        "title": "Train journey", "one_sentence_review": "The tickets were booked."})
+    async with summary_transport(local=local, replies=[reply]) as (pool, bodies):
+        selector = build_experience_seed_selector(
+            scenario_llm_pool=pool, timeout_seconds=10, enabled=True, l1_store=l1, l2_store=l2,
+        )
+        result = await selector(seed, pack)
+    assert len(bodies) == 1
+    if local:
+        assert "PRIVATE_HOTEL_SUMMARY" in bodies[0]
+        assert "PRIVATE_SEED_DERIVATION" in bodies[0]
+        assert result["included_episode_ids"] == [ticket_id, "ep-hotel"]
+        l1.fetch_events.assert_not_awaited()
+    else:
+        assert "Public train reservation evidence" in bodies[0]
+        for forbidden in ("PRIVATE_", "OLD_DERIVED_", "UNKNOWN_ORIGIN", "ep-hotel", "ep-missing", ticket_id):
+            assert forbidden not in bodies[0]
+        assert result["included_episode_ids"] == [ticket_id]
+
+
+@pytest.mark.asyncio
+async def test_private_trigger_falls_back_without_a_provider_request_or_model_failure():
+    from magi.memory.l2.experiences.seed_selection_llm import ExperienceSeedSelectionLLMService
+
+    diagnostics = {}
+    async with summary_transport() as (pool, bodies):
+        service = ExperienceSeedSelectionLLMService(
+            scenario_llm_pool=pool, diagnostics=diagnostics,
+            l2_store=SimpleNamespace(list_episode_events=AsyncMock(return_value=[{"event_id": "private"}])),
+            l1_store=SimpleNamespace(fetch_events=AsyncMock(return_value=[
+                {"event_id": "private", "content": "Private browsing", "metadata": {"domain": "paypal.com"}},
+            ])),
+        )
+        result = await service.select(_seed(), _evidence_pack())
+    assert bodies == []
+    assert diagnostics == {"fallbacks": 1}
+    assert result["included_episode_ids"] == ["ep-ticket", "ep-hotel"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query, expected_calls", [
+    ("Find my rail journey", 1), ("Find my visit to https://paypal.com/login", 0),
+])
+async def test_manual_organization_checks_the_authored_query_at_the_sdk_boundary(query, expected_calls):
+    from magi.memory.l2.experiences.draft_organizer import organize_experience_draft
+
+    episode = _evidence_pack()["candidate_episodes"][0]
+    row = {"event_id": "ticket", "content": "Reserved train tickets", "timestamp": 101}
+    async with summary_transport(replies=[json.dumps({"is_experience": False})]) as (pool, bodies):
+        memory = SimpleNamespace(
+            scenario_llm_pool=pool,
+            l1=SimpleNamespace(search_events=AsyncMock(return_value=[row]), fetch_events=AsyncMock(return_value=[row])),
+            l2=SimpleNamespace(
+                list_episodes=AsyncMock(return_value=[episode]),
+                find_episode_for_event=AsyncMock(return_value=episode),
+                list_episode_events=AsyncMock(return_value=[{"event_id": "ticket"}]),
+            ),
+        )
+        await organize_experience_draft(memory, query_text=query)
+    assert len(bodies) == expected_calls
+    if expected_calls:
+        assert query in bodies[0]

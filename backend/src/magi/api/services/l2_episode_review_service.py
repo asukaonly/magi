@@ -693,15 +693,13 @@ async def reconsolidate_episode_reviews(unified_memory: Any) -> dict[str, Any]:
         l2_cfg = get_config().agent.memory.l2
         selector = build_experience_seed_selector(
             scenario_llm_pool=scenario_llm_pool_from_unified_memory(unified_memory),
+            l1_store=unified_memory.l1,
+            l2_store=unified_memory.l2,
             enabled=bool(l2_cfg.experience_seed_llm_selection_enabled),
             timeout_seconds=float(l2_cfg.experience_seed_llm_timeout_seconds),
         )
-        promotion_kwargs: dict[str, Any] = {}
-        if selector is not None:
-            promotion_kwargs["selector"] = selector
         experience_stats = await promote_experiences_from_episodes(
-            unified_memory.l2,
-            **promotion_kwargs,
+            unified_memory.l2, selector=selector,
         )
         if unified_memory.l3 is not None and unified_memory.l1 is not None:
             experience_summary_result = await generate_missing_experience_summaries(

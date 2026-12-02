@@ -10,6 +10,8 @@ from typing import Any, Mapping
 
 from ....i18n import llm_language_label
 from ....llm import LLMProviderBridge, LLMRequestPriority, LLMScenario, ScenarioLLMPool
+from ...model_egress import MemoryModelEgress
+from .seed_egress import cloud_seed_evidence
 from .seed_selection import _default_selection
 
 logger = logging.getLogger(__name__)
@@ -22,6 +24,8 @@ def build_experience_seed_selector(
     scenario_llm_pool: ScenarioLLMPool | None,
     enabled: bool,
     timeout_seconds: float,
+    l1_store: Any,
+    l2_store: Any,
     diagnostics: dict[str, int] | None = None,
 ) -> Any | None:
     """Build a SelectionProvider when LLM seed selection is enabled."""
@@ -32,6 +36,8 @@ def build_experience_seed_selector(
         llm_timeout_seconds=timeout_seconds,
         scenario_llm_pool=scenario_llm_pool,
         diagnostics=diagnostics,
+        l1_store=l1_store,
+        l2_store=l2_store,
     )
     return service.select
 
@@ -55,11 +61,17 @@ class ExperienceSeedSelectionLLMService:
         llm_timeout_seconds: float = 30.0,
         scenario_llm_pool: ScenarioLLMPool | None = None,
         diagnostics: dict[str, int] | None = None,
+        l1_store: Any = None,
+        l2_store: Any = None,
+        user_query: str | None = None,
     ) -> None:
         self._diagnostics = diagnostics if diagnostics is not None else {}
         self._enabled = bool(enabled)
         self._llm_timeout_seconds = float(llm_timeout_seconds)
         self._scenario_llm_pool = scenario_llm_pool
+        self._l1_store = l1_store
+        self._l2_store = l2_store
+        self._user_query = user_query
 
     async def select(
         self,
@@ -69,19 +81,18 @@ class ExperienceSeedSelectionLLMService:
         """Return a validated selector mapping, falling back on any unsafe output."""
         if not self._enabled or self._scenario_llm_pool is None:
             return self._default(seed, evidence_pack)
-        self._diagnostics["calls"] = self._diagnostics.get("calls", 0) + 1
         try:
-            payload = await asyncio.wait_for(
-                self._call_selector_model(seed, evidence_pack),
+            result = await asyncio.wait_for(
+                self._select_with_model(seed, evidence_pack),
                 timeout=self._llm_timeout_seconds,
             )
         except Exception as exc:
             self._diagnostics["failures"] = self._diagnostics.get("failures", 0) + 1
             logger.warning("L2 experience seed selection LLM failed", extra={"error": str(exc)})
             return self._default(seed, evidence_pack)
-        return self._validated_payload(payload, seed=seed, evidence_pack=evidence_pack)
+        return result if result is not None else self._default(seed, evidence_pack)
 
-    async def _call_selector_model(
+    async def _select_with_model(
         self,
         seed: dict[str, Any],
         evidence_pack: dict[str, Any],
@@ -90,15 +101,29 @@ class ExperienceSeedSelectionLLMService:
         if llm_target is None:
             return None
         adapter, bridge = llm_target
+        policy = MemoryModelEgress.for_adapter(adapter)
+        model_seed, model_pack = seed, evidence_pack
+        if not policy.is_local:
+            inputs = await cloud_seed_evidence(
+                policy, seed, evidence_pack, l1_store=self._l1_store, l2_store=self._l2_store,
+                episode_limit=_MAX_PROMPT_EPISODES, user_query=self._user_query,
+            )
+            if inputs is None:
+                return None
+            model_seed, model_pack = inputs
+        prompt = policy.prepare_text(_render_user_prompt(model_seed, model_pack))
+        if prompt is None:
+            return None
         provider = str(getattr(adapter, "provider_name", "unknown") or "unknown")
         model = str(getattr(adapter, "model_name", "unknown") or "unknown")
         logger.info(
             "L2 experience seed selection LLM call started",
             extra={"provider": provider, "model": model, "seed_id": seed.get("seed_id")},
         )
+        self._diagnostics["calls"] = self._diagnostics.get("calls", 0) + 1
         response = await bridge.chat_response(
             system_prompt=_system_prompt(),
-            messages=[{"role": "user", "content": _render_user_prompt(seed, evidence_pack)}],
+            messages=[{"role": "user", "content": prompt}],
             json_mode=True,
             temperature=0.0,
             disable_thinking=True,
@@ -119,7 +144,15 @@ class ExperienceSeedSelectionLLMService:
         except json.JSONDecodeError:
             logger.warning("L2 experience seed selection LLM returned invalid JSON")
             return None
-        return parsed if isinstance(parsed, dict) else None
+        if not isinstance(parsed, dict):
+            return None
+        selection = self._validated_payload(parsed, seed=model_seed, evidence_pack=model_pack)
+        if selection is not None and not policy.is_local:
+            refs = {item["episode_id"]: item["_source_episode_id"] for item in model_pack["candidate_episodes"]}
+            selection["included_episode_ids"] = [refs[ref] for ref in selection["included_episode_ids"]]
+            for excluded in selection["excluded_refs"]:
+                excluded["ref_id"] = refs[excluded["ref_id"]]
+        return selection
 
     def _get_adapter(self) -> Any | None:
         if self._scenario_llm_pool is None:
@@ -143,14 +176,11 @@ class ExperienceSeedSelectionLLMService:
 
     def _validated_payload(
         self,
-        payload: Mapping[str, Any] | None,
+        payload: Mapping[str, Any],
         *,
         seed: dict[str, Any],
         evidence_pack: dict[str, Any],
-    ) -> dict[str, Any]:
-        if not isinstance(payload, Mapping):
-            return self._default(seed, evidence_pack)
-
+    ) -> dict[str, Any] | None:
         candidate_episodes = _candidate_episode_map(evidence_pack)
         if not bool(payload.get("is_experience")):
             return {
@@ -175,13 +205,13 @@ class ExperienceSeedSelectionLLMService:
             if episode_id in candidate_episodes
         ]
         if not included_ids:
-            return self._default(seed, evidence_pack)
+            return None
 
         included_episodes = [candidate_episodes[episode_id] for episode_id in included_ids]
         title = str(payload.get("title") or "").strip()
         review = str(payload.get("one_sentence_review") or "").strip()
         if not title or not review:
-            return self._default(seed, evidence_pack)
+            return None
         return {
             "is_experience": True,
             "title": title,

@@ -228,6 +228,9 @@ async def organize_experience_draft(
     }
     active_selector = selector or ExperienceSeedSelectionLLMService(
         scenario_llm_pool=getattr(unified_memory, "scenario_llm_pool", None),
+        l1_store=unified_memory.l1,
+        l2_store=unified_memory.l2,
+        user_query=query,
     )
     selection = dict(await active_selector.select(seed, evidence_pack))
     if not selection.get("is_experience"):

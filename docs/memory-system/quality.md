@@ -179,6 +179,15 @@ and target lock as periodic consolidation. Requests preserve the configured
 per-run model budget and existing promotion gates; they do not declare an import
 understood or repair historical records.
 
+For a cloud experience selector, Magi verifies each candidate episode's current
+L1 members before admitting the episode. The model sees short excerpts of
+permitted members and per-request episode references for selection. Magi maps
+the returned references back to stored episode IDs. Stored seed descriptions and
+episode labels can reflect earlier membership, so they stay on the host.
+A manual draft may also supply its directly authored query through the same
+egress rules. If there is insufficient permitted evidence, selection uses the
+local deterministic fallback.
+
 `GET /memory/l2/consolidation` exposes waiting, queued, running, disabled,
 unavailable, insufficient-evidence, ready, and failed states. The response uses
 persisted scheduler results plus the current projection backlog. Partial failures

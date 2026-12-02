@@ -191,6 +191,8 @@ async def _promote_experiences_and_summaries(
             enabled=bool(l2_cfg.experience_seed_llm_selection_enabled),
             timeout_seconds=float(l2_cfg.experience_seed_llm_timeout_seconds),
             diagnostics=stats.selector_diagnostics,
+            l1_store=stores.l1_store,
+            l2_store=stores.cognition_store,
         )
         promotion_kwargs: dict[str, Any] = {}
         if selector is not None:
