@@ -13,6 +13,8 @@ from ...llm import LLMProviderBridge, LLMRequestPriority, LLMScenario, ScenarioL
 from .episodic_evidence import EpisodicEvidencePackMixin
 from .episodic_prompts import EPISODIC_SUMMARY_OUTPUT_SCHEMA, EPISODIC_SUMMARY_SYSTEM_PROMPT
 from .experience_prompts import EXPERIENCE_REVIEW_OUTPUT_SCHEMA, EXPERIENCE_REVIEW_SYSTEM_PROMPT
+from ..model_egress import MemoryModelEgress
+from .model_recipient import SummaryModelRecipient
 from .models import (
     EpisodicEvidencePack,
     EpisodicGenerationResult,
@@ -46,6 +48,11 @@ class EpisodicSummaryLLMService(EpisodicEvidencePackMixin):
         self._enabled = bool(enabled)
         self._llm_timeout_seconds = float(llm_timeout_seconds)
         self._scenario_llm_pool = scenario_llm_pool
+        self.recipient = SummaryModelRecipient(lambda: self._get_adapter())
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
 
     async def generate_episodic_candidate(
         self,
@@ -188,7 +195,10 @@ class EpisodicSummaryLLMService(EpisodicEvidencePackMixin):
             return None
 
         adapter, bridge = llm_target
-        prompt = self._render_structure_prompt(pack, prose_content=prose_content)
+        safe_prose = MemoryModelEgress.for_adapter(adapter).prepare_text(prose_content)
+        if safe_prose is None:
+            return None
+        prompt = self._render_structure_prompt(pack, prose_content=safe_prose)
         provider = str(getattr(adapter, "provider_name", "unknown") or "unknown")
         model = str(getattr(adapter, "model_name", "unknown") or "unknown")
         log_context = {
@@ -299,10 +309,7 @@ class EpisodicSummaryLLMService(EpisodicEvidencePackMixin):
         return None
 
     def _get_llm_target(self) -> tuple[Any, LLMProviderBridge] | None:
-        adapter = self._get_adapter()
-        if adapter is None:
-            return None
-        return adapter, LLMProviderBridge(adapter)
+        return self.recipient.target()
 
     def _render_context_prompt(self, pack: EpisodicEvidencePack) -> str:
         entity_label = ", ".join(_render_entity(eid) for eid in pack.primary_entity_ids) or "(none)"

@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from .model_recipient import SummaryCloudEvidence
 from ..l1.event_store import L1EventStore
 
 SELECTION_POLICY_VERSION = "source_aware_compaction_v1"
@@ -429,3 +430,43 @@ def _selection_policy(
         "quota_strategy": "per_source_floor_plus_sqrt_weighted_remainder",
         "representative_strategy": "recent_plus_importance_plus_time_spread",
     }
+
+
+def select_cloud_evidence(
+    selection: TemporalEvidenceSelection, policy: SummaryCloudEvidence,
+) -> TemporalEvidenceSelection:
+    """Rebuild representatives, plugin input, and coverage from eligible full rows."""
+    by_source: dict[str, list[dict[str, Any]]] = {}
+    pool = _dedupe_events([*selection.feature_events, *selection.selected_events])
+    for event in pool:
+        prepared = policy.prepare_record(event)
+        if prepared is not None:
+            by_source.setdefault(str(prepared.get("source") or ""), []).append(prepared)
+
+    stats = [{"source": source, "event_count": len(events)} for source, events in by_source.items()]
+    settings = {**selection.selection_policy, "count_scope": "eligible_sample"}
+    max_selected = int(settings.get("max_selected_events", DEFAULT_MAX_SELECTED_EVENTS))
+    quotas = _allocate_source_quotas(
+        stats, max_selected_events=max_selected,
+        min_events_per_source=int(settings.get("min_events_per_source", DEFAULT_MIN_EVENTS_PER_SOURCE)),
+    )
+    collection = _SourceEvidenceCollection()
+    for source, events in by_source.items():
+        timestamps = [float(row["timestamp"]) for row in events if row.get("timestamp") is not None]
+        collection.add_source(
+            source_type=source,
+            stats={
+                "event_count": len(events),
+                "min_timestamp": min(timestamps, default=None),
+                "max_timestamp": max(timestamps, default=None),
+                "avg_importance": sum(float(row.get("importance_score") or 0) for row in events) / len(events),
+            },
+            total_count=len(events),
+            pool=events,
+            selected=_select_source_representatives(events, quotas.get(source, 0)),
+            max_feature_events_per_source=int(settings.get("max_feature_events_per_source", DEFAULT_MAX_FEATURE_EVENTS_PER_SOURCE)),
+        )
+    return _temporal_evidence_selection(
+        collection=collection, source_event_total=sum(len(events) for events in by_source.values()),
+        max_selected_events=max_selected, selection_policy=settings,
+    )

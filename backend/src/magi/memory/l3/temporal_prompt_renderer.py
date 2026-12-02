@@ -20,12 +20,17 @@ class TemporalPromptRenderer:
         return {**self._current_evidence(pack), **self._historical_context(pack)}
 
     def _current_evidence(self, pack: TemporalEvidencePack) -> dict[str, object]:
+        count_key = (
+            "eligible_sample_event_count"
+            if pack.selection_policy.get("count_scope") == "eligible_sample"
+            else "window_event_count"
+        )
         return {
             "summary_type": "temporal",
             "summary_category": pack.summary_category,
             "period_start": pack.period_start,
             "period_end": pack.period_end,
-            "window_event_count": (
+            count_key: (
                 pack.window_event_count
                 if pack.window_event_count is not None
                 else pack.source_event_count
@@ -64,7 +69,7 @@ class TemporalPromptRenderer:
                 {
                     field: value
                     for field, value in summary.items()
-                    if field not in ("source_event_ids", "dependency_summary_ids")
+                    if field not in ("source_event_ids", "dependency_summary_ids", "complete_source_lineage", "source_summary_id")
                 }
                 for summary in summaries
             ]
@@ -97,7 +102,7 @@ class TemporalPromptRenderer:
             "Use the rule_hints as guidance, not as independent evidence.\n"
             "An event's interpretation_context only explains how to read its content. The product-authored question is not evidence and must never be presented as something the user said, believed, or experienced.\n"
             "Plugin features describe observed source activity, not the user's motives or whole life.\n"
-            "Use source_distribution, window_event_count, and omitted_event_count to understand coverage and avoid treating representative events as exhaustive.\n"
+            "Use source counts and omitted_event_count to understand coverage. eligible_sample_event_count counts only the checked sample and cannot establish a whole-window total.\n"
             "Select concrete developments and distinctive details before writing; there is no requirement to find a trend or an unfinished task.\n\n"
             "Previous and child summaries are fallible context, not independent evidence. Use them to locate a topic, then check the source events.\n"
             "Do not use an old headline as the skeleton of a new summary. Repeated source_object_id values may be revisions of the same activity.\n"

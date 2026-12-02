@@ -8,6 +8,7 @@ from typing import Any
 
 from ...llm import LLMProviderBridge, LLMScenario, ScenarioLLMPool
 from ...llm.background_budget import get_background_llm_budget_guard
+from .model_recipient import SummaryModelRecipient
 from .models import (
     L3Candidate,
     TemporalEvidencePack,
@@ -51,6 +52,7 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin, TemporalOutputParsing
         )
         self._min_event_count_for_llm = max(1, int(min_event_count_for_llm))
         self._scenario_llm_pool = scenario_llm_pool
+        self.recipient = SummaryModelRecipient(lambda: self._get_adapter())
         self._policy = TemporalSummaryPolicy(timeout_override_seconds=self._llm_timeout_seconds)
         self._prompt_renderer = TemporalPromptRenderer(policy=self._policy)
         self._fallback_builder = TemporalFallbackBuilder()
@@ -154,9 +156,12 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin, TemporalOutputParsing
             return None
 
     def _should_use_temporal_llm(self, pack: TemporalEvidencePack) -> bool:
-        if not self._enabled or pack.source_event_count < self._min_event_count_for_llm:
+        return self.uses_model_for(pack.summary_category, pack.source_event_count)
+
+    def uses_model_for(self, category: str, event_count: int) -> bool:
+        if not self._enabled or event_count < self._min_event_count_for_llm:
             return False
-        if str(pack.summary_category or "").strip().lower() == "hour" and not self._hour_llm_enabled:
+        if str(category or "").strip().lower() == "hour" and not self._hour_llm_enabled:
             return False
         return True
 
@@ -439,10 +444,7 @@ class TemporalSummaryLLMService(TemporalEvidencePackMixin, TemporalOutputParsing
             return None
 
     def _get_llm_target(self) -> tuple[Any, LLMProviderBridge] | None:
-        adapter = self._get_adapter()
-        if adapter is None:
-            return None
-        return adapter, LLMProviderBridge(adapter)
+        return self.recipient.target()
 
 
 __all__ = [

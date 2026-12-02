@@ -11,6 +11,8 @@ from typing import Any
 from ...i18n import llm_language_label
 from ...llm import LLMProviderBridge, LLMRequestPriority, LLMScenario, ScenarioLLMPool
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from ..model_egress import MemoryModelEgress
+from .model_recipient import SummaryModelRecipient
 from .models import L3Candidate, ThematicEvidencePack, ThematicGenerationResult
 from .topic_evidence import TopicEvidencePackMixin
 from .topic_output import TopicOutputParsingMixin
@@ -42,6 +44,11 @@ class TopicSummaryLLMService(TopicEvidencePackMixin, TopicOutputParsingMixin):
             float(llm_timeout_seconds) if llm_timeout_seconds is not None else 180.0
         )
         self._scenario_llm_pool = scenario_llm_pool
+        self.recipient = SummaryModelRecipient(lambda: self._get_adapter())
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
 
     async def generate_topic_candidate(
         self,
@@ -169,7 +176,10 @@ class TopicSummaryLLMService(TopicEvidencePackMixin, TopicOutputParsingMixin):
         if llm_target is None:
             return None
         adapter, provider_bridge = llm_target
-        prompt = self.render_topic_structure_prompt(pack, prose_content=prose_content)
+        safe_prose = MemoryModelEgress.for_adapter(adapter).prepare_text(prose_content)
+        if safe_prose is None:
+            return None
+        prompt = self.render_topic_structure_prompt(pack, prose_content=safe_prose)
         started_at = time.perf_counter()
         provider = str(getattr(adapter, "provider_name", "unknown") or "unknown")
         model = str(getattr(adapter, "model_name", "unknown") or "unknown")
@@ -417,10 +427,7 @@ class TopicSummaryLLMService(TopicEvidencePackMixin, TopicOutputParsingMixin):
             return None
 
     def _get_llm_target(self) -> tuple[Any, LLMProviderBridge] | None:
-        adapter = self._get_adapter()
-        if adapter is None:
-            return None
-        return adapter, LLMProviderBridge(adapter)
+        return self.recipient.target()
 
 
 __all__ = [

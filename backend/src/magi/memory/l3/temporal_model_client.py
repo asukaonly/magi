@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ...llm import LLMProviderBridge, LLMRequestPriority
+from ..model_egress import MemoryModelEgress
 from .models import TemporalEvidencePack
 from .temporal_language import render_temporal_summary_system_prompt
 from .temporal_policy import TemporalSummaryPolicy
@@ -70,12 +71,15 @@ class TemporalSummaryModelClient:
         if llm_target is None:
             return None
         adapter, provider_bridge = llm_target
+        safe_prose = MemoryModelEgress.for_adapter(adapter).prepare_text(prose_content)
+        if safe_prose is None:
+            return None
         raw = await self._chat_completion(
             adapter=adapter,
             provider_bridge=provider_bridge,
             pack=pack,
             request_kind="memory:l3_temporal_summary_structure",
-            prompt=self._prompt_renderer.render_structure_prompt(pack, prose_content=prose_content),
+            prompt=self._prompt_renderer.render_structure_prompt(pack, prose_content=safe_prose),
             json_mode=True,
             timeout_seconds=timeout_seconds,
             disable_thinking=disable_thinking,
@@ -97,13 +101,18 @@ class TemporalSummaryModelClient:
         if target is None:
             return None
         adapter, provider_bridge = target
+        policy = MemoryModelEgress.for_adapter(adapter)
+        safe_draft = policy.prepare_text(draft)
+        safe_issues = policy.prepare_text(json.dumps(issues, ensure_ascii=False))
+        if safe_draft is None or safe_issues is None:
+            return None
         return (
             await self._chat_completion(
                 adapter=adapter,
                 provider_bridge=provider_bridge,
                 pack=pack,
                 request_kind="memory:l3_temporal_summary_repair",
-                prompt=self._prompt_renderer.render_repair_prompt(pack, draft=draft, issues=issues),
+                prompt=self._prompt_renderer.render_repair_prompt(pack, draft=safe_draft, issues=json.loads(safe_issues)),
                 json_mode=False,
                 timeout_seconds=timeout_seconds,
                 disable_thinking=disable_thinking,

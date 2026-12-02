@@ -24,10 +24,11 @@ from ..l1.event_store import L1EventStore
 from ..embedding.ports import VectorIndex, VectorIndexFactory
 from ..embedding.sqlite_factory import SqliteVectorIndexFactory
 from .episode_backwrite import backwrite_episode_summary, episode_needs_summary_backfill
-from .evidence_selector import TemporalEvidenceSelection, select_temporal_evidence
+from .evidence_selector import TemporalEvidenceSelection, select_temporal_evidence, select_cloud_evidence
 from .episodic_service import EpisodicSummaryLLMService
-from .source_event_governance import active_summary_predicate
 from .topic_llm_service import TopicSummaryLLMService
+from .model_recipient import SummaryCloudEvidence, prepare_derived_record
+from .temporal_history import TemporalSummaryHistory
 from .temporal_llm_service import TemporalSummaryLLMService
 from .validator import validate_candidate
 from .models import (
@@ -45,29 +46,6 @@ from .storage.review_operations import L3ReviewOperationsMixin
 
 logger = logging.getLogger(__name__)
 
-_PREVIOUS_PERIOD_CONTEXT_LIMITS = {
-    "hour": 1,
-    "day": 1,
-    "week": 3,
-    "month": 3,
-    "quarter": 2,
-    "year": 2,
-}
-_CHILD_PERIOD_CONTEXT_CATEGORIES = {
-    "day": ["hour"],
-    "week": ["day"],
-    "month": ["week"],
-    "quarter": ["month"],
-    "year": ["quarter"],
-}
-_CHILD_PERIOD_CONTEXT_LIMIT_BY_PARENT = {
-    "day": 24,
-    "week": 8,
-    "month": 6,
-    "quarter": 4,
-    "year": 5,
-}
-_CHILD_PERIOD_CONTEXT_LIMIT_DEFAULT = 6
 _EXPERIENCE_PLACEHOLDER_TEXTS = {
     "untitled",
     "untitled episode",
@@ -561,27 +539,47 @@ class L3SummaryStore(
             period_end=period_end,
             source_filter=source_filter,
         )
-        events = list(selection.selected_events)
-        if len(events) < max(1, int(min_events)):
-            return None
+        service = self._temporal_llm_service
+        use_model = service.uses_model_for(summary_category, len(selection.selected_events))
+        with service.recipient.bind(enabled=use_model) as cloud:
+            if cloud is not None:
+                selection = select_cloud_evidence(selection, cloud)
+                if source_filter:
+                    source_filter = [source for source in source_filter if source in selection.source_distribution]
+            events = list(selection.selected_events)
+            if len(events) < max(1, int(min_events)):
+                return None
 
-        evidence_pack = await self._build_temporal_summary_evidence_pack(
-            selection=selection,
-            events=events,
-            summary_category=summary_category,
-            period_start=period_start,
-            period_end=period_end,
-            source_filter=source_filter,
-        )
-        if not evidence_pack.source_event_ids:
-            return None
-        await self._attach_temporal_summary_context(evidence_pack)
+            evidence_pack = await self._build_temporal_summary_evidence_pack(
+                selection=selection,
+                events=events,
+                summary_category=summary_category,
+                period_start=period_start,
+                period_end=period_end,
+                source_filter=source_filter,
+            )
+            if not evidence_pack.source_event_ids:
+                return None
+            if cloud is not None and evidence_pack.plugin_summary_features:
+                evidence_pack.plugin_summary_features = {
+                    source: safe for source, features in evidence_pack.plugin_summary_features.items()
+                    if isinstance(features, dict) and (safe := prepare_derived_record(cloud.policy, features)) is not None
+                    and cloud.policy.prepare_text(source) == source
+                }
+            await TemporalSummaryHistory(self.db_path, self._row_to_dict).attach(
+                evidence_pack, l1_store=l1_store, cloud=cloud.policy if cloud else None,
+            )
 
-        generation = await self._generate_accepted_temporal_candidate(
-            evidence_pack=evidence_pack,
-            events=events,
-            fallback_summary=_temporal_fallback_summary(events),
-        )
+            generation = await self._generate_accepted_temporal_candidate(
+                evidence_pack=evidence_pack,
+                events=events,
+                fallback_summary=_temporal_fallback_summary(events),
+            )
+            if cloud is not None:
+                evidence_pack.source_event_ids = cloud.source_ids(evidence_pack.source_event_ids)
+                evidence_pack.dependency_event_ids = cloud.source_ids(evidence_pack.dependency_event_ids)
+                if generation is not None:
+                    generation.candidate.source_event_ids = cloud.source_ids(generation.candidate.source_event_ids)
         if generation is None:
             return None
         summary = await self.upsert_candidate(
@@ -639,12 +637,11 @@ class L3SummaryStore(
             period_end=period_end,
             source_filter=source_filter,
         )
-        evidence_pack.dependency_event_ids = list(evidence_pack.source_event_ids)
-        if evidence_pack.plugin_summary_features:
-            evidence_pack.dependency_event_ids = list(dict.fromkeys([
-                *evidence_pack.dependency_event_ids,
-                *(str(event["event_id"]) for event in selection.feature_events if event.get("event_id")),
-            ]))
+        # Sampled rows also contribute to aggregate counts even without a plugin.
+        evidence_pack.dependency_event_ids = list(dict.fromkeys([
+            *evidence_pack.source_event_ids,
+            *(str(event["event_id"]) for event in selection.feature_events if event.get("event_id")),
+        ]))
         return evidence_pack
 
     async def _temporal_plugin_summary_features(
@@ -704,6 +701,13 @@ class L3SummaryStore(
         period_start: float,
         period_end: float,
     ) -> dict[str, Any]:
+        scoped_sample = selection.selection_policy.get("count_scope") == "eligible_sample"
+        count_key = "eligible_sample_event_count" if scoped_sample else "window_event_count"
+        sampled_ids = {
+            str(event["event_id"])
+            for event in [*selection.selected_events, *selection.feature_events]
+            if event.get("event_id")
+        }
         summary_overrides: dict[str, Any] = {
             "summary_id": f"summary_{uuid.uuid4().hex}",
             "summary_type": "temporal",
@@ -722,7 +726,7 @@ class L3SummaryStore(
             "generation_prompt": None,
             "generation_reason": f"temporal:{summary_category}",
             "evidence_selection": {
-                "window_event_count": int(selection.source_event_total),
+                count_key: int(selection.source_event_total),
                 "selected_event_count": int(evidence_pack.source_event_count),
                 "omitted_event_count": int(selection.omitted_event_count),
                 "source_distribution": dict(selection.source_distribution),
@@ -737,119 +741,14 @@ class L3SummaryStore(
         metadata.update({
             "cited_event_ids": list(evidence_pack.source_event_ids),
             "dependency_summary_ids": list(evidence_pack.dependency_summary_ids),
+            "complete_source_lineage": len(sampled_ids) == selection.source_event_total and all(
+                context["complete_source_lineage"]
+                for context in [*evidence_pack.previous_period_summaries, *evidence_pack.child_period_summaries]
+            ),
             "evidence_selection": dict(summary_overrides["evidence_selection"]),
         })
         summary_overrides["insight_metadata"] = metadata
         return summary_overrides
-
-    async def _attach_temporal_summary_context(self, pack: Any) -> None:
-        category = str(pack.summary_category)
-        previous_limit = _PREVIOUS_PERIOD_CONTEXT_LIMITS.get(category, 0)
-        if previous_limit:
-            pack.previous_period_summaries = await self._list_previous_temporal_context(
-                summary_category=category,
-                before=float(pack.period_start),
-                limit=previous_limit,
-            )
-        child_categories = _CHILD_PERIOD_CONTEXT_CATEGORIES.get(category, [])
-        if child_categories:
-            child_limit = _CHILD_PERIOD_CONTEXT_LIMIT_BY_PARENT.get(
-                category, _CHILD_PERIOD_CONTEXT_LIMIT_DEFAULT
-            )
-            pack.child_period_summaries = await self._list_child_temporal_context(
-                summary_categories=child_categories,
-                period_start=float(pack.period_start),
-                period_end=float(pack.period_end),
-                limit=child_limit,
-            )
-
-        for context in [*pack.previous_period_summaries, *pack.child_period_summaries]:
-            pack.dependency_event_ids.extend(context.get("source_event_ids", []))
-            pack.dependency_summary_ids.extend(context.get("dependency_summary_ids", []))
-            if context.get("summary_id"):
-                pack.dependency_summary_ids.append(str(context["summary_id"]))
-        pack.dependency_event_ids = list(dict.fromkeys(pack.dependency_event_ids))
-        pack.dependency_summary_ids = list(dict.fromkeys(pack.dependency_summary_ids))
-
-    async def _list_previous_temporal_context(
-        self,
-        *,
-        summary_category: str,
-        before: float,
-        limit: int,
-    ) -> list[dict[str, object]]:
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(
-                f"""
-                SELECT * FROM summaries
-                WHERE {active_summary_predicate()}
-                  AND summary_type = 'temporal'
-                  AND summary_category = ?
-                  AND period_end <= ?
-                ORDER BY period_end DESC, updated_at DESC
-                LIMIT ?
-                """,
-                (summary_category, float(before), int(limit)),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        return [self._summary_context_item(self._row_to_dict(row)) for row in rows]
-
-    async def _list_child_temporal_context(
-        self,
-        *,
-        summary_categories: list[str],
-        period_start: float,
-        period_end: float,
-        limit: int,
-    ) -> list[dict[str, object]]:
-        normalized = [
-            str(category).strip() for category in summary_categories if str(category).strip()
-        ]
-        if not normalized:
-            return []
-        await self.initialize()
-        placeholders = ", ".join("?" for _ in normalized)
-        args: list[object] = [*normalized, float(period_start), float(period_end), int(limit)]
-        async with sqlite_connection_async(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(
-                f"""
-                SELECT * FROM summaries
-                WHERE {active_summary_predicate()}
-                  AND summary_type = 'temporal'
-                  AND summary_category IN ({placeholders})
-                  AND period_end >= ?
-                  AND period_start <= ?
-                ORDER BY period_start ASC, period_end ASC, updated_at DESC
-                LIMIT ?
-                """,
-                tuple(args),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        return [self._summary_context_item(self._row_to_dict(row)) for row in rows]
-
-    def _summary_context_item(self, summary: dict[str, Any]) -> dict[str, object]:
-        item: dict[str, object] = {
-            "summary_id": str(summary.get("summary_id") or ""),
-            "summary_category": str(summary.get("summary_category") or ""),
-            "period_start": float(summary.get("period_start") or 0.0),
-            "period_end": float(summary.get("period_end") or 0.0),
-            "content": str(summary.get("content") or ""),
-            "generated_by_model": str(summary.get("generated_by_model") or ""),
-            "source_event_ids": list(summary.get("source_event_ids") or []),
-            "dependency_summary_ids": list(
-                (summary.get("insight_metadata") or {}).get("dependency_summary_ids") or []
-            ),
-        }
-        key_topics = summary.get("key_topics")
-        if isinstance(key_topics, list) and key_topics:
-            item["key_topics"] = [str(topic) for topic in key_topics[:6] if str(topic).strip()]
-        change_and_pattern = summary.get("change_and_pattern")
-        if isinstance(change_and_pattern, dict) and change_and_pattern:
-            item["change_and_pattern"] = change_and_pattern
-        return item
 
     async def generate_thematic_summary(
         self,
@@ -872,23 +771,36 @@ class L3SummaryStore(
             period_start=period_start,
             period_end=period_end,
         )
-        if len(topic_events) < max(1, int(min_source_count)):
-            return None
+        service = self._topic_llm_service
+        with service.recipient.bind(enabled=service.enabled) as cloud:
+            if cloud is not None:
+                safe_topic = cloud.policy.prepare_text(topic)
+                if not safe_topic:
+                    return None
+                topic = safe_topic
+                normalized_topic = topic.strip().lower()
+                topic_events = cloud.rows(topic_events)
+            if len(topic_events) < max(1, int(min_source_count)):
+                return None
 
-        evidence_pack = self._topic_llm_service.build_evidence_pack(
-            topic=topic,
-            events=topic_events,
-        )
-        source_event_ids = list(evidence_pack.source_event_ids)
-        generation = await self._generate_accepted_topic_candidate(
-            evidence_pack=evidence_pack,
-            topic_events=topic_events,
-            fallback_summary=_topic_fallback_summary(
+            evidence_pack = self._topic_llm_service.build_evidence_pack(
                 topic=topic,
-                source_event_count=len(source_event_ids),
+                events=topic_events,
+            )
+            source_event_ids = list(evidence_pack.source_event_ids)
+            generation = await self._generate_accepted_topic_candidate(
+                evidence_pack=evidence_pack,
                 topic_events=topic_events,
-            ),
-        )
+                fallback_summary=_topic_fallback_summary(
+                    topic=topic,
+                    source_event_count=len(source_event_ids),
+                    topic_events=topic_events,
+                ),
+            )
+            if cloud is not None:
+                source_event_ids = cloud.source_ids(source_event_ids)
+                if generation is not None:
+                    generation.candidate.source_event_ids = cloud.source_ids(generation.candidate.source_event_ids)
         if generation is None:
             return None
 
@@ -1013,26 +925,35 @@ class L3SummaryStore(
             l1_store=l1_store,
             event_ids=episode_event_ids,
         )
-        if not events:
-            return None
+        service = self._episodic_llm_service
+        with service.recipient.bind(enabled=service.enabled) as cloud:
+            if cloud is not None:
+                events = cloud.rows(events)
+                timestamps = [float(event["timestamp"]) for event in events if event.get("timestamp") is not None]
+                episode = {"episode_id": episode_id, "time_start": min(timestamps, default=0), "time_end": max(timestamps, default=0)}
+            if not events:
+                return None
 
-        pack = self._episodic_llm_service.build_episodic_evidence_pack(
-            episode=episode,
-            events=events,
-        )
+            pack = self._episodic_llm_service.build_episodic_evidence_pack(
+                episode=episode,
+                events=events,
+            )
 
-        # Build deterministic fallback strings.
-        primary_entity_label = ", ".join(str(e) for e in pack.primary_entity_ids[:3]) or "活动"
-        fallback_label = primary_entity_label[:16]
-        snippets = [e.content for e in pack.events[:2] if e.content]
-        joined = "；".join(snippets)
-        fallback_content = (joined or f"持续 {len(pack.events)} 个事件的活动片段")[:200]
+            # Build deterministic fallback strings.
+            primary_entity_label = ", ".join(str(e) for e in pack.primary_entity_ids[:3]) or "活动"
+            fallback_label = primary_entity_label[:16]
+            snippets = [e.content for e in pack.events[:2] if e.content]
+            joined = "；".join(snippets)
+            fallback_content = (joined or f"持续 {len(pack.events)} 个事件的活动片段")[:200]
 
-        generation = await self._episodic_llm_service.generate_episodic_candidate(
-            pack,
-            fallback_label=fallback_label,
-            fallback_content=fallback_content,
-        )
+            generation = await self._episodic_llm_service.generate_episodic_candidate(
+                pack,
+                fallback_label=fallback_label,
+                fallback_content=fallback_content,
+            )
+
+            if cloud is not None:
+                generation.candidate.source_event_ids = cloud.source_ids(generation.candidate.source_event_ids)
 
         async def source_guard(db: aiosqlite.Connection) -> bool:
             return await l2_store.summary_sources_are_active(
@@ -1050,6 +971,8 @@ class L3SummaryStore(
                     "summary_category": "episodic",
                     "period_start": pack.time_start,
                     "period_end": pack.time_end,
+                    "source_event_ids": list(generation.candidate.source_event_ids),
+                    "source_event_count": len(generation.candidate.source_event_ids),
                     "generated_by_model": (
                         "rule-summary" if generation.used_fallback else "episodic-llm"
                     ),
@@ -1156,19 +1079,27 @@ class L3SummaryStore(
     ) -> Optional[Dict[str, Any]]:
         """Build an L3 episodic review for one L2 experience."""
         await self.initialize()
-        context = await self._build_experience_summary_context(
-            l1_store=l1_store,
-            l2_store=l2_store,
-            experience=experience,
-            experience_members=experience_members,
-        )
-        if context is None:
-            return None
+        service = self._episodic_llm_service
+        with service.recipient.bind(enabled=service.enabled) as cloud:
+            if cloud is not None:
+                experience = {"experience_id": experience.get("experience_id")}
+            context = await self._build_experience_summary_context(
+                l1_store=l1_store,
+                l2_store=l2_store,
+                experience=experience,
+                experience_members=experience_members,
+                cloud=cloud,
+            )
+            if context is None:
+                return None
 
-        draft = await self._generate_experience_summary_draft(
-            experience=experience,
-            context=context,
-        )
+            draft = await self._generate_experience_summary_draft(
+                experience=experience,
+                context=context,
+            )
+            if cloud is not None:
+                draft.source_event_ids = cloud.source_ids(draft.source_event_ids)
+                context.event_ids = cloud.source_ids(context.event_ids)
         candidate = self._build_experience_summary_candidate(
             context=context,
             draft=draft,
@@ -1200,19 +1131,29 @@ class L3SummaryStore(
         l2_store: Any,
         experience: Dict[str, Any],
         experience_members: List[Dict[str, Any]],
+        cloud: SummaryCloudEvidence | None = None,
     ) -> _ExperienceSummaryContext | None:
         experience_id = str(experience.get("experience_id") or "").strip()
         if not experience_id:
             return None
 
+        events_by_episode: dict[str, set[str]] = {}
         episode_ids, event_ids = await self._collect_experience_member_event_ids(
             l2_store=l2_store,
             experience_members=experience_members,
+            events_by_episode=events_by_episode if cloud is not None else None,
         )
         if not event_ids:
             return None
 
         events = await self._load_experience_events(l1_store=l1_store, event_ids=event_ids)
+        if cloud is not None:
+            events = cloud.rows(events)
+            event_ids = [str(event["event_id"]) for event in events]
+            eligible = set(cloud.source_ids(event_ids))
+            episode_ids = [key for key in episode_ids if eligible.intersection(events_by_episode[key])]
+            if not event_ids:
+                return None
         fallback_label = _experience_fallback_label(experience, events)
         fallback_content = _experience_fallback_content(
             experience,
@@ -1240,6 +1181,7 @@ class L3SummaryStore(
         *,
         l2_store: Any,
         experience_members: List[Dict[str, Any]],
+        events_by_episode: dict[str, set[str]] | None = None,
     ) -> tuple[list[str], list[str]]:
         episode_ids: list[str] = []
         event_groups: list[tuple[str, list[str]]] = []
@@ -1254,9 +1196,13 @@ class L3SummaryStore(
                 continue
             if member_type == "episode":
                 episode_ids.append(member_id)
+                if events_by_episode is not None:
+                    events_by_episode[member_id] = set()
                 episode_event_ids: list[str] = []
                 for link in await l2_store.list_episode_events(episode_id=member_id):
                     event_id = str(link.get("event_id") or "").strip()
+                    if event_id and events_by_episode is not None:
+                        events_by_episode[member_id].add(event_id)
                     if event_id and event_id not in seen_events:
                         seen_events.add(event_id)
                         episode_event_ids.append(event_id)
@@ -1414,6 +1360,8 @@ class L3SummaryStore(
             "period_end": context.period_end,
             "generated_by_model": "rule-summary" if used_fallback else "episodic-llm",
             "generation_reason": "experience:episodic",
+            "source_event_ids": list(context.event_ids),
+            "source_event_count": len(context.event_ids),
         }
 
     def get_statistics(self) -> Dict[str, Any]:
