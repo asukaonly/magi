@@ -12,7 +12,9 @@ from magi.memory.l2.pipeline.utils import ProjectionValues
 from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
 from ...entities.identity import entity_hint_id
+from ...model_egress import extraction_policy, review_source_metadata
 from ...models import (
+    L2BatchEvent,
     L2Phase1FactClaim,
     L2Phase1Result,
     L2ProjectionLease,
@@ -286,7 +288,7 @@ class StructuredEntityHints:
 
     def inject_structured_entity_hints(
         self,
-        event: MemoryEvent,
+        event: MemoryEvent | L2BatchEvent,
         existing_entities: list[dict[str, Any]],
     ) -> None:
         """Inject structured entity hints into existing_entities as Phase 1 context."""
@@ -297,6 +299,7 @@ class StructuredEntityHints:
         if not hints or not isinstance(hints, list):
             return
 
+        source_metadata = review_source_metadata(extraction_policy(), event.to_dict())
         existing_ids = {str(e.get("entity_id", "")) for e in existing_entities}
         injected_count = 0
         for source_ordinal, hint in enumerate(hints):
@@ -322,6 +325,7 @@ class StructuredEntityHints:
                     "entity_type": entity_type,
                     "aliases": [canonical_name],
                     "hint_only": True,
+                    **({"exclude_from_llm": True} if source_metadata.get("exclude_from_llm") else {}),
                 }
             )
             existing_ids.add(entity_id)

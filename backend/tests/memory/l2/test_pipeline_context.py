@@ -136,7 +136,7 @@ async def test_context_messages_are_closest_prior_events_with_provenance() -> No
             "window": 4,
             "user_id": "user-1",
             "limit": 9,
-            "include_metadata_json": False,
+            "include_metadata_json": True,
             "include_embedding_fields": False,
         }
     ]

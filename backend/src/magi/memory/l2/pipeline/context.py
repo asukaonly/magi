@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Iterable, cast
 
+from magi.memory.l2.model_egress import extraction_policy, review_source_metadata
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
@@ -16,6 +17,7 @@ from ...event_contracts import (
     RetentionClass,
     TomDepth,
 )
+from ..batch_models import source_metadata
 from ..context_bundle import ContextBundle, ResolvedContextRef
 from ..context_collector import collect_context_bundle
 from ..entities.catalog.lookup import get_canonical_names
@@ -113,6 +115,10 @@ def _history_context_from_row(
     seen_event_ids: set[str],
 ) -> L2HistoryContext | None:
     event_id = values.non_empty_text(row.get("event_id"))
+    clean = extraction_policy().prepare_record(row)
+    if clean is None:
+        return None
+    row = clean
     content = values.non_empty_text(row.get("content"))
     if not event_id or not content or event_id in seen_event_ids:
         return None
@@ -126,10 +132,18 @@ def _history_context_from_row(
         timestamp=float(row.get("timestamp", 0.0) or 0.0),
         content=content,
         matched_entity_id=values.non_empty_text(match.get("entity_id")),
-        matched_text=term,
-        canonical_name=values.non_empty_text(match.get("canonical_name")),
+        matched_text=_visible_history_name(term, content),
+        canonical_name=_visible_history_name(match.get("canonical_name"), content),
         match_source=values.non_empty_text(match.get("match_source")),
+        metadata_json=review_source_metadata(extraction_policy(), row),
     )
+
+
+def _visible_history_name(name: object, content: str) -> str | None:
+    canonical = str(name or "").strip()
+    if not extraction_policy().is_local and canonical.casefold() not in content.casefold():
+        return None
+    return canonical or None
 
 
 def _entity_history_contexts_from_events(
@@ -142,8 +156,11 @@ def _entity_history_contexts_from_events(
     seen_event_ids: set[str],
 ) -> list[L2HistoryContext]:
     contexts: list[L2HistoryContext] = []
-    for row in events:
-        event_id = str(row.get("event_id") or "").strip()
+    for raw in events:
+        row = extraction_policy().prepare_record(raw)
+        if row is None:
+            continue
+        event_id = str(raw.get("event_id") or "").strip()
         content = str(row.get("content") or "").strip()
         if not event_id or not content or event_id in seen_event_ids:
             continue
@@ -161,9 +178,10 @@ def _entity_history_contexts_from_events(
                 timestamp=float(row.get("timestamp", 0.0) or 0.0),
                 content=content,
                 matched_entity_id=matched_entity_id,
-                matched_text=canonical_names.get(matched_entity_id, matched_entity_id),
-                canonical_name=canonical_names.get(matched_entity_id),
+                matched_text=_visible_history_name(canonical_names.get(matched_entity_id, matched_entity_id), content),
+                canonical_name=_visible_history_name(canonical_names.get(matched_entity_id), content),
                 match_source="l1_event_entities",
+                metadata_json=review_source_metadata(extraction_policy(), raw),
             )
         )
     return contexts
@@ -275,6 +293,7 @@ class ProjectionContext:
             importance_score=float(payload.get("importance_score", 0.5) or 0.5),
             level=int(payload.get("level", 1) or 1),
             media_path=self.values.non_empty_text(payload.get("media_path")),
+            metadata_json=source_metadata(payload),
         )
 
     async def _load_context_texts(
@@ -305,7 +324,7 @@ class ProjectionContext:
                 window=search_radius,
                 user_id=event.user_id,
                 limit=(search_radius * 2) + 1,
-                include_metadata_json=False,
+                include_metadata_json=True,
                 include_embedding_fields=False,
             )
         elif event.user_id and _allows_user_context_fallback(event):
@@ -314,7 +333,7 @@ class ProjectionContext:
                 cognition_eligible=True,
                 end_time=event.timestamp,
                 limit=search_radius,
-                include_metadata_json=False,
+                include_metadata_json=True,
                 include_embedding_fields=False,
                 order_by="timestamp_desc",
             )
@@ -329,6 +348,7 @@ class ProjectionContext:
             if str(row.get("event_id") or "") not in excluded
             and _context_row_precedes_event(row, event)
             and _is_allowed_conversation_context_row(row)
+            and extraction_policy().allows(row)
             and str(row.get("content") or "").strip()
         ]
         context_rows.sort(key=_context_row_order_key)
@@ -339,8 +359,10 @@ class ProjectionContext:
             if not content:
                 continue
             role = str(row.get("author_type", "user")).strip() or "user"
+            metadata = review_source_metadata(extraction_policy(), row)
             messages.append(
                 {
+                    **({"metadata_json": metadata} if metadata else {}),
                     "event_id": str(row.get("event_id") or "").strip(),
                     "session_seq": row.get("session_seq"),
                     "timestamp": float(row.get("timestamp", 0.0) or 0.0),

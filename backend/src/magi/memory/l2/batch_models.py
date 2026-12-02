@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
+from ..privacy_filter import evaluate_source_privacy, is_excluded_from_llm, parse_event_metadata
+
 
 PROJECTION_ATTEMPT_DESCRIPTOR_VERSION = 1
 
@@ -120,6 +122,19 @@ class L2EventWindowSummary:
         return asdict(self)
 
 
+def source_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+    """Carry stored and projected source restrictions through typed L2 windows."""
+    stored: dict[str, Any] = parse_event_metadata(payload.get("metadata_json"))
+    projected: dict[str, Any] = parse_event_metadata(payload.get("metadata"))
+    metadata = dict(stored or projected)
+    if is_excluded_from_llm(payload) or (
+        stored and projected and stored != projected
+        and evaluate_source_privacy(metadata=projected).action != "allow"
+    ):
+        metadata["exclude_from_llm"] = True
+    return metadata
+
+
 @dataclass(slots=True)
 class L2BatchEvent:
     """One event's frozen evidence text shared by extraction and grounding."""
@@ -147,11 +162,7 @@ class L2BatchEvent:
             event_type=payload.get("event_type", ""),
             author_type=payload.get("author_type", "user"),
             content_source=payload.get("content_source", "event_content"),
-            metadata_json=(
-                dict(payload.get("metadata_json") or {})
-                if isinstance(payload.get("metadata_json"), dict)
-                else {}
-            ),
+            metadata_json=source_metadata(payload),
         )
 
     def __post_init__(self) -> None:
@@ -165,9 +176,7 @@ class L2BatchEvent:
         self.source = _optional_text(self.source) or "unknown"
         self.event_type = _optional_text(self.event_type) or ""
         self.author_type = _optional_text(self.author_type) or "user"
-        self.metadata_json = (
-            dict(self.metadata_json) if isinstance(self.metadata_json, dict) else {}
-        )
+        self.metadata_json = dict(parse_event_metadata(self.metadata_json))
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -185,6 +194,7 @@ class L2HistoryContext:
     matched_text: str | None = None
     canonical_name: str | None = None
     match_source: str | None = None
+    metadata_json: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2HistoryContext":
@@ -197,6 +207,7 @@ class L2HistoryContext:
             matched_text=payload.get("matched_text"),
             canonical_name=payload.get("canonical_name"),
             match_source=payload.get("match_source"),
+            metadata_json=source_metadata(payload),
         )
 
     def __post_init__(self) -> None:

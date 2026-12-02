@@ -296,6 +296,7 @@ class L2EntityResolutionMention:
     mention_text: str
     entity_type: str | None = None
     context_text: str | None = None
+    source_metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.mention_text = _non_empty_text(self.mention_text, field_name="mention_text")
@@ -303,7 +304,7 @@ class L2EntityResolutionMention:
         self.context_text = _optional_text(self.context_text)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {"mention_text": self.mention_text, "entity_type": self.entity_type, "context_text": self.context_text}
 
 
 @dataclass(slots=True)

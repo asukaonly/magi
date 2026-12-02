@@ -6,7 +6,7 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Protocol, cast
 
@@ -18,6 +18,8 @@ from ...llm import (
     ProviderResponse,
     ScenarioLLMPool,
 )
+from ..model_egress import MemoryModelEgress
+from .model_egress import bound_recipient
 from ...llm.background_budget import get_background_llm_budget_guard
 from ...llm.error_classifier import ClassifiedError, classify_exception, is_rate_limit_exception
 
@@ -119,6 +121,7 @@ class L2LLMJsonClientMixin:
         required_fields: dict[str, type] | None = None,
         contract_normalizer: Callable[[dict[str, Any]], list[str]] | None = None,
         contract_validator: Callable[[dict[str, Any]], list[str]] | None = None,
+        source_records: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
         call = _L2JsonCall(
             system_prompt=system_prompt,
@@ -145,6 +148,19 @@ class L2LLMJsonClientMixin:
             raise L2LLMUnavailableError(
                 f"No L2 LLM adapter is available for {call.request_kind}"
             )
+        recipient = bound_recipient(self)
+        policy = (
+            recipient.policy if recipient and recipient.target and recipient.target[0] is target.adapter
+            else MemoryModelEgress.for_adapter(target.adapter)
+        )
+        safe_prompt = policy.prepare_text(call.prompt)
+        if recipient and recipient.policy.is_local and not policy.is_local:
+            # A local draft can repeat any source field, including a restricted alias or credential.
+            if any(policy.prepare_record(row) != row for row in source_records):
+                safe_prompt = None
+        if safe_prompt is None:
+            return {key: value_type() for key, value_type in (required_fields or {}).items()}
+        call.prompt = safe_prompt
         context = self._json_log_context(call, target=target, log_context=log_context)
         started_at = time.perf_counter()
         response = await self._call_json_with_retries(
@@ -176,6 +192,10 @@ class L2LLMJsonClientMixin:
             call,
             prompt=f"{call.prompt}\n\n{correction_suffix}",
         )
+        safe_retry = policy.prepare_text(retry_call.prompt)
+        if safe_retry is None:
+            return {key: value_type() for key, value_type in (required_fields or {}).items()}
+        retry_call.prompt = safe_retry
         retry_context = dict(context)
         retry_context.update(
             {
@@ -205,7 +225,8 @@ class L2LLMJsonClientMixin:
         )
 
     def _get_json_target(self, call: _L2JsonCall) -> _L2JsonTarget | None:
-        llm_target = self._get_llm_target(scenario=call.scenario)
+        recipient = bound_recipient(self) if call.scenario == LLMScenario.AUXILIARY else None
+        llm_target = recipient.target if recipient else self._get_llm_target(scenario=call.scenario)
         if llm_target is None:
             logger.warning(
                 "L2 LLM call skipped: no adapter available",

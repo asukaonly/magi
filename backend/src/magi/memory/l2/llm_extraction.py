@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+from functools import partial
 from typing import Any
 
 from ...core.logger import get_logger
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from .model_egress import bind_recipient, prepare_window
 from .models import L2EventWindow, L2Phase1Result
 from .prompt_evidence_refs import evidence_ref_labels, restore_evidence_refs
 from .llm_priority import l2_llm_priority_for_event_window
@@ -39,6 +41,33 @@ class L2LLMExtractionMixin:
         extraction_instructions: str | None = None,
     ) -> L2Phase1Result:
         """Phase 1: extract entities, resolve references, produce fact claims."""
+        with bind_recipient(self) as policy:
+            window = prepare_window(event_window, policy)
+            if not window.events:
+                return L2Phase1Result()
+            messages = [
+                {**clean, "event_id": row.get("event_id") or ""}
+                for row in context_messages or []
+                if (clean := policy.prepare_record(row)) is not None
+            ]
+            entities = [
+                clean for row in existing_entities or []
+                if (clean := policy.prepare_record(row)) is not None
+            ]
+            return await self._extract_window(
+                event_window=window, focal_subject=focal_subject, existing_entities=entities,
+                context_messages=messages, extraction_instructions=extraction_instructions,
+            )
+
+    async def _extract_window(
+        self,
+        *,
+        event_window: L2EventWindow,
+        focal_subject: dict[str, Any],
+        existing_entities: list[dict[str, Any]],
+        context_messages: list[dict[str, Any]],
+        extraction_instructions: str | None,
+    ) -> L2Phase1Result:
         started_at = time.perf_counter()
         event_ids = list(event_window.event_ids)
         session_id = self._non_empty_text(event_window.summary.session_id)
@@ -91,7 +120,15 @@ class L2LLMExtractionMixin:
         )
         result = L2Phase1Result.from_dict(payload)
         await review_self_report_claims(
-            generate_json=self._generate_json,
+            generate_json=partial(
+                self._generate_json,
+                source_records=[
+                    *(event.to_dict() for event in event_window.events),
+                    *(row.to_dict() for row in event_window.history_contexts),
+                    *context_messages,
+                    *existing_entities,
+                ],
+            ),
             result=result,
             event_window=event_window,
             context_messages=context_messages,

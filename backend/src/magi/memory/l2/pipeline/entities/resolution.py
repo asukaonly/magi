@@ -521,8 +521,10 @@ class EntityResolver:
         if not candidate_entities:
             return
 
+        candidate_entities = await self.entity_evidence.enrich_resolution_candidates(candidate_entities, current_texts=[event.content])
+        if not candidate_entities:
+            return
         pending_item.candidate_ids = tuple(str(item["entity_id"]) for item in candidate_entities)
-        candidate_entities = await self.entity_evidence.enrich_resolution_candidates(candidate_entities)
         mention_key = f"{len(llm_batch_items)}"
         pending_item.llm_mention_key = mention_key
         llm_batch_items.append(
@@ -532,6 +534,7 @@ class EntityResolver:
                     mention_text=pending_item.mention_text,
                     entity_type=pending_item.entity_type,
                     context_text=event.content,
+                    source_metadata=event.metadata_json or {},
                 ),
                 candidate_entities=[
                     L2EntityCandidate.from_dict(item) for item in candidate_entities

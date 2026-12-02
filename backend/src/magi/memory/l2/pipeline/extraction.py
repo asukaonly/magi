@@ -27,6 +27,7 @@ from ...evidence import (
     classify_event_evidence,
     resolve_l2_extraction_policy,
 )
+from ..model_egress import bind_recipient, extraction_policy, prepare_window, review_source_metadata
 from ..extraction_profiles import resolve_extraction_profile
 from ..models import (
     L2BatchEvent,
@@ -104,6 +105,7 @@ def resolve_extraction_events(
         payload = event.to_dict()
         pinned = pinned_by_id.get(event.event_id)
         if pinned and event.event_type != HISTORY_DOCUMENT_EVENT_TYPE:
+            payload["metadata_json"] = review_source_metadata(extraction_policy(), payload)
             payload["content"] = pinned
             payload["content_source"] = "pinned_payload"
         resolved.append(L2BatchEvent.from_dict(payload))
@@ -297,6 +299,10 @@ class BatchExtractor:
         return await l1.get_pinned_payloads(ids)
 
     async def extract_and_persist(self, job: L2BatchJob) -> dict[str, Any]:
+        with bind_recipient(self.state.llm_service):
+            return await self._extract_for_recipient(job)
+
+    async def _extract_for_recipient(self, job: L2BatchJob) -> dict[str, Any]:
         if self.state.cognition_store is None:
             return {
                 "relation_count": 0,
@@ -406,10 +412,21 @@ class BatchExtractor:
         event, policy = primary_decision.event, primary_decision.policy
         eligible_events = self._eligible_event_tuples(extraction_plan)
         batch_event_ids = extraction_plan.batch_event_ids
-        admitted_events = []
+        egress = extraction_policy()
+        promoted_events = []
         for item in eligible_events:
-            if await resolve_llm_extraction(item[0], self.state.promotion_counter):
-                admitted_events.append(item)
+            candidate = item[0]
+            if egress.allows(candidate.to_dict()) and await resolve_llm_extraction(candidate, self.state.promotion_counter):
+                promoted_events.append(item)
+        pinned_by_id = await self._fetch_pinned_payloads([item[0].event_id for item in promoted_events])
+        admitted_events = []
+        for item in promoted_events:
+            candidate = item[0]
+            pinned = pinned_by_id.get(candidate.event_id)
+            if pinned and candidate.event_type != HISTORY_DOCUMENT_EVENT_TYPE:
+                if not egress.allows({**candidate.to_dict(), "content": pinned}):
+                    continue
+            admitted_events.append(item)
         self.state.stats.events_model_admitted += len(admitted_events)
         if admitted_events:
             event, classification, policy = admitted_events[-1]
@@ -426,6 +443,7 @@ class BatchExtractor:
             eligible_events=admitted_events,
             context_messages=context_messages,
             history_contexts=history_contexts,
+            pinned_by_id=pinned_by_id,
         )
         existing_entities = await self._load_batch_existing_entities(
             eligible_events,
@@ -525,10 +543,10 @@ class BatchExtractor:
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         context_messages: list[dict[str, Any]],
         history_contexts: list[dict[str, Any]],
+        pinned_by_id: dict[str, str],
     ) -> L2EventWindow:
         batch_events = [item[0] for item in eligible_events]
-        pinned_by_id = await self._fetch_pinned_payloads([item.event_id for item in batch_events])
-        return L2EventWindow(
+        window = L2EventWindow(
             event_ids=[item.event_id for item in batch_events],
             events=resolve_extraction_events(batch_events, pinned_by_id),
             context_texts=[
@@ -542,6 +560,8 @@ class BatchExtractor:
                 history_context_count=len(history_contexts),
             ),
         )
+
+        return prepare_window(window, extraction_policy())
 
     async def _load_batch_existing_entities(
         self,
@@ -568,9 +588,15 @@ class BatchExtractor:
                         existing_entities.append(candidate)
                         seen_ids.add(entity_id)
             existing_entities = await self.state.entity_catalog.describe_resolution_candidates(existing_entities[:30])
-            existing_entities = await self.entity_evidence.enrich_resolution_candidates(existing_entities)
-        for event, _classification, _policy in eligible_events:
-            self.entity_hints.inject_structured_entity_hints(event, existing_entities)
+            existing_entities = await self.entity_evidence.enrich_resolution_candidates(
+                existing_entities, current_texts=[event.content for event in event_window.events],
+            )
+        hint_events: Sequence[MemoryEvent | L2BatchEvent] = (
+            [event for event, _classification, _policy in eligible_events]
+            if extraction_policy().is_local else event_window.events
+        )
+        for hint_event in hint_events:
+            self.entity_hints.inject_structured_entity_hints(hint_event, existing_entities)
         return existing_entities
 
     async def _prepare_direct_graph_writes(

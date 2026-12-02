@@ -13,6 +13,8 @@ from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
 from ...entities.identity import allocate_entity_id
 from ...entity_names import valid_entity_name
+from ...model_egress import bind_recipient
+from .helpers import EntityEvidence
 from ...models import L2EntityCandidate, L2EntityResolutionMention, L2ProjectionLease
 
 logger = get_logger(__name__)
@@ -53,15 +55,16 @@ class EntityIdentifier:
             )
             return cached
 
-        result = await self._resolve_entity_id_uncached(
-            mention=mention,
-            entity_type=entity_type,
-            mention_text=mention_text,
-            mention_confidence=mention_confidence,
-            event=event,
-            source_event_ids=source_event_ids,
-            projection_leases=projection_leases,
-        )
+        with bind_recipient(self.state.llm_service):
+            result = await self._resolve_entity_id_uncached(
+                mention=mention,
+                entity_type=entity_type,
+                mention_text=mention_text,
+                mention_confidence=mention_confidence,
+                event=event,
+                source_event_ids=source_event_ids,
+                projection_leases=projection_leases,
+            )
 
         if cache is not None:
             cache[cache_key] = result
@@ -87,11 +90,15 @@ class EntityIdentifier:
                 limit=20,
             )
             if candidate_entities:
+                candidate_entities = await EntityEvidence(self.state, self.values).enrich_resolution_candidates(
+                    candidate_entities, current_texts=[event.content],
+                )
                 llm_resolution = await self.state.llm_service.resolve_entity(
                     mention=L2EntityResolutionMention(
                         mention_text=mention_text,
                         entity_type=entity_type,
                         context_text=event.content,
+                        source_metadata=event.metadata_json or {},
                     ),
                     candidate_entities=[
                         L2EntityCandidate.from_dict(item) for item in candidate_entities

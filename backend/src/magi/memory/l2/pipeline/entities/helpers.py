@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....event_contracts import MemoryEvent
+from ...model_egress import extraction_policy
 from ...models import L2FocalEntityRef, ResolvedEntityMention
 
 
@@ -46,20 +47,42 @@ class EntityEvidence:
                 add_key(alias, entity_id)
         return index
 
-    async def enrich_resolution_candidates(self, candidates: list[dict]) -> list[dict]:
-        """Read bounded original context; historical context is never new evidence."""
+    async def enrich_resolution_candidates(
+        self, candidates: list[dict], *, current_texts: list[str] | None = None,
+    ) -> list[dict]:
+        """Attach permitted original evidence and expose only supported catalog names."""
         l1_store = self.state.l1_store
+        policy = extraction_policy()
+        enriched = []
         for item in candidates:
             evidence = []
+            cloud_allowed = True
             if l1_store is not None:
                 for event_id in item.get("evidence_event_ids", [])[:3]:
-                    event = await l1_store.get_event(str(event_id))
-                    if event is not None:
-                        content = str(event.get("content") or "").strip()
+                    event = await l1_store.get_active_event(str(event_id))
+                    if event is not None and (record := policy.prepare_record(event)) is not None:
+                        content = str(record.get("content") or "").strip()
                         if content:
-                            evidence.append(content[:500])
-            item["identity_evidence"] = evidence
-        return candidates
+                            evidence.append(content)
+                            if policy.is_local and not replace(policy, is_local=False).allows(event):
+                                cloud_allowed = False
+            candidate = {**item, "identity_evidence": [text[:500] for text in evidence]}
+            sources = [text.casefold() for text in [*(current_texts or []), *evidence]]
+            name = str(item.get("canonical_name") or "").casefold()
+            has_name = bool(name and any(name in text for text in sources))
+            aliases = [
+                alias for alias in item.get("aliases", [])
+                if alias and any(alias.casefold() in text for text in sources)
+            ]
+            if policy.is_local:
+                if not cloud_allowed or not has_name or aliases != item.get("aliases", []):
+                    candidate["exclude_from_llm"] = True
+            elif has_name:
+                candidate["aliases"] = aliases
+            else:
+                continue
+            enriched.append(candidate)
+        return enriched
 
     def build_focal_entities(
         self,

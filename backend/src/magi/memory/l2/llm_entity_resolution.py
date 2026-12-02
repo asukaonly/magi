@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .model_egress import bind_recipient
 from .models import (
     L2BatchEntityResolutionItem,
     L2EntityCandidate,
@@ -27,6 +28,17 @@ class L2LLMEntityResolutionMixin:
         candidate_entities: list[L2EntityCandidate],
         min_confidence: float = 0.8,
         source: str | None = None,
+    ) -> L2EntityResolution:
+        with bind_recipient(self) as policy:
+            if not policy.allows({"content": mention.context_text, "metadata_json": mention.source_metadata}):
+                return self._unresolved_resolution()
+            return await self._resolve_permitted_entity(
+                mention, candidate_entities, min_confidence=min_confidence, source=source,
+            )
+
+    async def _resolve_permitted_entity(
+        self, mention: L2EntityResolutionMention, candidate_entities: list[L2EntityCandidate],
+        *, min_confidence: float, source: str | None,
     ) -> L2EntityResolution:
         payload = await self._generate_json(
             system_prompt=ENTITY_RESOLUTION_SYSTEM_PROMPT,
@@ -70,12 +82,24 @@ class L2LLMEntityResolutionMixin:
         source: str | None = None,
     ) -> dict[str, L2EntityResolution]:
         """Resolve multiple entity mentions in a single LLM call."""
+        with bind_recipient(self) as policy:
+            permitted = [
+                item for item in items if policy.allows({
+                    "content": item.mention.context_text, "metadata_json": item.mention.source_metadata,
+                })
+            ]
+            results = await self._resolve_permitted_batch(permitted, min_confidence, source)
+            return {item.mention_key: results.get(item.mention_key) or self._unresolved_resolution() for item in items}
+
+    async def _resolve_permitted_batch(
+        self, items: list[L2BatchEntityResolutionItem], min_confidence: float, source: str | None,
+    ) -> dict[str, L2EntityResolution]:
         if not items:
             return {}
 
         if len(items) == 1:
             item = items[0]
-            result = await self.resolve_entity(
+            result = await self._resolve_permitted_entity(
                 mention=item.mention,
                 candidate_entities=item.candidate_entities,
                 min_confidence=min_confidence,
