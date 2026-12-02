@@ -109,13 +109,15 @@ echo ">>> Pushing ${BRANCH} (remote CI is the source of truth) ..."
 git push origin "${HEAD_SHA}:refs/heads/${BRANCH}"
 
 find_run() {
-  local run_id attempt after="$1"
-  shift
+  local runs run_id attempt after="$1" event="${2:-}"
   for attempt in {1..20}; do
-    if run_id="$(gh run list --workflow ci.yml --branch "${BRANCH}" --commit "${HEAD_SHA}" "$@" \
-        --limit 20 --json databaseId,event --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch" or .event == "schedule")][0].databaseId // empty')" && [[ "$run_id" =~ ^[0-9]+$ ]] && (( run_id > after )); then
-      echo "$run_id"
-      return
+    if runs="$(scripts/release-ci-runs.sh "$HEAD_SHA" "$event")"; then
+      for run_id in $runs; do
+        if [[ "$run_id" =~ ^[0-9]+$ ]] && (( run_id > after )); then
+          echo "$run_id"
+          return
+        fi
+      done
     fi
     sleep 6
   done
@@ -167,7 +169,7 @@ RESULT="$(wait_for_ci "$RUN_ID")"
 if [[ "$RESULT" != "ready" ]]; then
   echo ">>> Requesting full CI for release commit ${HEAD_SHA} ..."
   gh workflow run ci.yml --ref "${BRANCH}"
-  RUN_ID="$(find_run "$RUN_ID" --event workflow_dispatch)"
+  RUN_ID="$(find_run "$RUN_ID" workflow_dispatch)"
   [[ "$(wait_for_ci "$RUN_ID")" == "ready" ]] || {
     echo "ERROR: CI did not confirm full validation; no tag created." >&2
     exit 1

@@ -28,16 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_ids="$(
-            gh run list \
-              --repo "${GITHUB_REPOSITORY}" \
-              --workflow ci.yml --branch main \
-              --commit "${GITHUB_SHA}" \
-              --status success \
-              --limit 20 \
-              --json databaseId,headSha,event \
-              --jq '.[] | select(.headSha == env.GITHUB_SHA and (.event == "push" or .event == "workflow_dispatch" or .event == "schedule")) | .databaseId'
-          )"
+          run_ids="$(scripts/release-ci-runs.sh "${GITHUB_SHA}" "" success)"
           for run_id in ${run_ids}; do
             full="$(gh run view "${run_id}" --repo "${GITHUB_REPOSITORY}" --json jobs \
               --jq '[.jobs[] | select(.name == "Full validation" and .conclusion == "success")] | length')"
