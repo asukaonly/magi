@@ -12,6 +12,9 @@ from typing import Any
 from ...llm import LLMProviderBridge
 from ..model_egress import MemoryModelEgress
 
+# A letter-only digest cannot be mistaken for an identity or payment number.
+_DIGIT_TO_LETTER = str.maketrans("0123456789", "ghijklmnop")
+
 
 def prepare_derived_record(
     policy: MemoryModelEgress,
@@ -41,7 +44,7 @@ class SummaryCloudEvidence:
         record = self.policy.prepare_record(event)
         if record is not None and record.get("event_id") != event.get("event_id"):
             original = str(event["event_id"])
-            alias = "source-" + sha256(original.encode()).hexdigest()
+            alias = "source-" + sha256(original.encode()).hexdigest().translate(_DIGIT_TO_LETTER)
             record["event_id"] = alias
             self._original_ids[alias] = original
         return record

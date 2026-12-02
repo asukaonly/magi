@@ -1,6 +1,7 @@
 """Inspect SDK request bodies after summary evidence selection and prompt assembly."""
 
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -206,9 +207,9 @@ async def test_cloud_skips_all_excluded_summary_evidence(tmp_path, kind):
 
 
 @pytest.mark.asyncio
-async def test_cloud_governs_full_sources_and_plugin_output_and_keeps_storage_keys(tmp_path):
+@pytest.mark.parametrize("raw_id", ["event-4111111111111111", "ep-4111111111111111-p16"])
+async def test_cloud_governs_full_sources_and_plugin_output_and_keeps_storage_keys(tmp_path, raw_id):
     rows = EvidenceRows()
-    raw_id = "event-4111111111111111"
     rows.rows = [
         event(raw_id, PUBLIC),
         event("long", "forbidden prefix" + " x" * 4500 + " /private/project/.env" + " y" * 4500),
@@ -234,8 +235,11 @@ async def test_cloud_governs_full_sources_and_plugin_output_and_keeps_storage_ke
         reloaded = await store.get_summary_by_id(summary["summary_id"])
     assert len(resolves) == 1
     assert len(bodies) == 2
+    aliases = set(re.findall(r"\bsource-[a-p]{64}\b", bodies[0]))
+    assert len(aliases) == 1
     for body in bodies:
         assert PUBLIC in body
+        assert aliases == set(re.findall(r"\bsource-[a-p]{64}\b", body))
         for text in [raw_id, "forbidden prefix", "private plugin extract"]:
             assert text not in body
     assert reloaded["source_event_ids"] == [raw_id]
