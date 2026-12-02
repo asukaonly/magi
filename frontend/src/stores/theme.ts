@@ -1,15 +1,7 @@
 import { create } from 'zustand';
 import { syncWindowCaptionColor } from '@/runtime/desktop';
 
-export const THEME_MODE_OPTIONS = [
-  'light',
-  'dark',
-  'system',
-  'apricot',
-  'matcha',
-  'persimmon',
-  'mist',
-] as const;
+export const THEME_MODE_OPTIONS = ['system', 'light', 'dark'] as const;
 
 export type ThemeMode = typeof THEME_MODE_OPTIONS[number];
 export type ResolvedTheme = 'dark' | 'light';
@@ -21,16 +13,9 @@ export interface ThemeState {
 }
 
 const STORAGE_KEY = 'magi-theme-mode';
-const THEME_CLASS_NAMES = ['light', 'dark', ...THEME_MODE_OPTIONS.map((mode) => `theme-${mode}`)] as const;
-const CUSTOM_THEME_CLASS_BY_MODE: Partial<Record<ThemeMode, string>> = {
-  mist: 'theme-mist',
-  matcha: 'theme-matcha',
-  persimmon: 'theme-persimmon',
-  apricot: 'theme-apricot',
-};
 
 const isThemeMode = (value: string | null): value is ThemeMode => (
-  Boolean(value) && THEME_MODE_OPTIONS.includes(value as ThemeMode)
+  THEME_MODE_OPTIONS.some((mode) => mode === value)
 );
 
 const safeGetItem = (key: string): string | null => {
@@ -66,7 +51,7 @@ const resolveTheme = (mode: ThemeMode): ResolvedTheme => {
   if (mode === 'system') {
     return getSystemTheme();
   }
-  return mode === 'dark' ? 'dark' : 'light';
+  return mode;
 };
 
 const syncDesktopCaptionColor = (): void => {
@@ -84,30 +69,24 @@ const syncDesktopCaptionColor = (): void => {
   }
 };
 
-const applyTheme = (mode: ThemeMode, resolvedTheme = resolveTheme(mode)): void => {
+const applyTheme = (resolvedTheme: ResolvedTheme): void => {
   if (typeof document === 'undefined') {
     return;
   }
   const root = document.documentElement;
-  root.classList.remove(...THEME_CLASS_NAMES);
+  root.classList.remove('light', 'dark');
   root.classList.add(resolvedTheme);
-
-  const customClassName = CUSTOM_THEME_CLASS_BY_MODE[mode];
-  if (customClassName) {
-    root.classList.add(customClassName);
-  }
 
   syncDesktopCaptionColor();
 };
 
 export const initializeTheme = (): { mode: ThemeMode; resolvedTheme: ResolvedTheme } => {
   const storedMode = safeGetItem(STORAGE_KEY);
-  // 新用户(无存储偏好)默认 apricot(主浅色);老用户保留已存储的选择。
-  const mode: ThemeMode = isThemeMode(storedMode) ? storedMode : 'apricot';
+  const mode: ThemeMode = isThemeMode(storedMode) ? storedMode : 'light';
   const resolvedTheme = resolveTheme(mode);
 
   if (typeof window !== 'undefined') {
-    applyTheme(mode, resolvedTheme);
+    applyTheme(resolvedTheme);
   }
 
   return { mode, resolvedTheme };
@@ -124,7 +103,7 @@ export const useThemeStore = create<ThemeState>((set) => {
       if (options?.persist !== false) {
         safeSetItem(STORAGE_KEY, mode);
       }
-      applyTheme(mode, resolved);
+      applyTheme(resolved);
       set({ mode, resolvedTheme: resolved });
     },
   };
@@ -156,7 +135,7 @@ if (typeof window !== 'undefined' && window.matchMedia) {
     const state = useThemeStore.getState();
     if (state.mode === 'system') {
       const resolved = event.matches ? 'dark' : 'light';
-      applyTheme(state.mode, resolved);
+      applyTheme(resolved);
       useThemeStore.setState({ resolvedTheme: resolved });
     }
   };

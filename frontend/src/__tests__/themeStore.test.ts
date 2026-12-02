@@ -1,80 +1,42 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
-const createMatchMedia = (matches: boolean) =>
-  vi.fn().mockImplementation(() => ({
-    matches,
-    media: '(prefers-color-scheme: dark)',
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+  localStorage.removeItem('magi-theme-mode');
+  document.documentElement.className = '';
+});
 
-describe('theme store initialization', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.resetModules();
-    document.documentElement.className = '';
-  });
+it.each([null, 'apricot', 'mist', 'matcha', 'persimmon'])(
+  'defaults to light when the stored mode is %s',
+  async (storedMode) => {
+    if (storedMode !== null) localStorage.setItem('magi-theme-mode', storedMode);
+    const { useThemeStore, THEME_MODE_OPTIONS } = await import('@/stores/theme');
 
-  it('defaults new users to apricot mode resolved as light', async () => {
-    vi.stubGlobal(
-      'localStorage',
-      {
-        getItem: vi.fn(() => null),
-        setItem: vi.fn(),
-      }
-    );
-    vi.stubGlobal('matchMedia', createMatchMedia(false));
+    expect(THEME_MODE_OPTIONS).toEqual(['system', 'light', 'dark']);
+    expect(useThemeStore.getState()).toMatchObject({ mode: 'light', resolvedTheme: 'light' });
+    expect(document.documentElement.className).toBe('light');
+  },
+);
 
-    const { useThemeStore } = await import('@/stores/theme');
-    const state = useThemeStore.getState();
+it('follows device appearance changes only while system mode is selected', async () => {
+  const mediaQuery = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal('matchMedia', () => mediaQuery);
+  localStorage.setItem('magi-theme-mode', 'system');
+  const { useThemeStore } = await import('@/stores/theme');
 
-    expect(state.mode).toBe('apricot');
-    expect(state.resolvedTheme).toBe('light');
-    expect(document.documentElement.classList.contains('light')).toBe(true);
-    expect(document.documentElement.classList.contains('theme-apricot')).toBe(true);
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-  });
+  expect(useThemeStore.getState()).toMatchObject({ mode: 'system', resolvedTheme: 'dark' });
+  expect(document.documentElement.className).toBe('dark');
 
-  it.each(['matcha', 'persimmon', 'apricot'] as const)(
-    'applies the %s palette class from stored theme mode',
-    async (mode) => {
-      vi.stubGlobal(
-        'localStorage',
-        {
-          getItem: vi.fn(() => mode),
-          setItem: vi.fn(),
-        }
-      );
-      vi.stubGlobal('matchMedia', createMatchMedia(false));
+  mediaQuery.matches = false;
+  mediaQuery.dispatchEvent(Object.assign(new Event('change'), { matches: false }));
+  expect(useThemeStore.getState()).toMatchObject({ mode: 'system', resolvedTheme: 'light' });
+  expect(document.documentElement.className).toBe('light');
+  expect(localStorage.getItem('magi-theme-mode')).toBe('system');
 
-      const { useThemeStore } = await import('@/stores/theme');
-      const state = useThemeStore.getState();
-
-      expect(state.mode).toBe(mode);
-      expect(state.resolvedTheme).toBe('light');
-      expect(document.documentElement.classList.contains('light')).toBe(true);
-      expect(document.documentElement.classList.contains(`theme-${mode}`)).toBe(true);
-      expect(document.documentElement.classList.contains('dark')).toBe(false);
-    },
-  );
-
-  it('applies the soft mist palette class from stored theme mode', async () => {
-    vi.stubGlobal(
-      'localStorage',
-      {
-        getItem: vi.fn(() => 'mist'),
-        setItem: vi.fn(),
-      }
-    );
-    vi.stubGlobal('matchMedia', createMatchMedia(false));
-
-    const { useThemeStore } = await import('@/stores/theme');
-    const state = useThemeStore.getState();
-
-    expect(state.mode).toBe('mist');
-    expect(state.resolvedTheme).toBe('light');
-    expect(document.documentElement.classList.contains('light')).toBe(true);
-    expect(document.documentElement.classList.contains('theme-mist')).toBe(true);
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-  });
+  useThemeStore.getState().setMode('dark');
+  mediaQuery.dispatchEvent(Object.assign(new Event('change'), { matches: false }));
+  expect(useThemeStore.getState()).toMatchObject({ mode: 'dark', resolvedTheme: 'dark' });
+  expect(document.documentElement.className).toBe('dark');
+  expect(localStorage.getItem('magi-theme-mode')).toBe('dark');
 });

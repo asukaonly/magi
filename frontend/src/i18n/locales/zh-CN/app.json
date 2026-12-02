@@ -1972,13 +1972,9 @@
     "theme": {
       "light": "浅色",
       "dark": "深色",
-      "system": "跟随系统",
-      "mist": "雾灰",
-      "matcha": "抹茶",
-      "persimmon": "柿子",
-      "apricot": "杏子"
+      "system": "跟随系统"
     },
-    "themeDesc": "选择界面主题配色方案，可先预览再保存",
+    "themeDesc": "选择主题可预览效果，保存后生效",
     "developerSectionLabel": "开发者",
     "developerMode": {
       "title": "开发者模式",

@@ -1973,13 +1973,9 @@
     "theme": {
       "light": "Light",
       "dark": "Dark",
-      "system": "System",
-      "mist": "Soft Mist",
-      "matcha": "Matcha",
-      "persimmon": "Persimmon",
-      "apricot": "Apricot"
+      "system": "System"
     },
-    "themeDesc": "Choose an interface palette, preview it, then save",
+    "themeDesc": "Preview a theme, then save your choice",
     "developerSectionLabel": "Developer",
     "developerMode": {
       "title": "Developer Mode",

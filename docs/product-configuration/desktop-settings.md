@@ -64,6 +64,9 @@ The preferences area owns user-facing behavior toggles that are not model-specif
 Current product expectations:
 
 - users can switch interface language at any time
+- Appearance offers Follow System, Light and Dark. Light uses the apricot palette
+  and is the default. Follow System updates immediately when the device changes
+  appearance. Settings previews the selection before saving it on this device.
 - desktop users can choose whether closing the main window hides to tray or exits
 - Voice → Speech input includes a microphone and speaker test. Recording starts only
   after an explicit click and is limited to 60 seconds. Listen, pause, resume,

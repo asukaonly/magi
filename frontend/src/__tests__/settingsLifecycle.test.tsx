@@ -78,10 +78,10 @@ it('keeps a newer theme preview when an earlier save completes', async () => {
   let pending = Promise.resolve();
   act(() => { pending = result.current.handleSaveChanges(); });
   await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
-  act(() => result.current.handleThemePreviewChange('matcha'));
+  act(() => result.current.handleThemePreviewChange('system'));
   await act(async () => { finish({ success: true, data: mocks.update.mock.calls[0][0] }); await pending; });
-  expect(result.current.draftThemeMode).toBe('matcha');
-  expect(useThemeStore.getState().mode).toBe('matcha');
+  expect(result.current.draftThemeMode).toBe('system');
+  expect(useThemeStore.getState().mode).toBe('system');
   expect(localStorage.getItem('magi-theme-mode')).toBe('dark');
   expect(result.current.dirty).toBe(true);
 });
