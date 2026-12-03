@@ -46,14 +46,14 @@ export const HourDetail: React.FC<HourDetailProps> = ({
   }
 
   return (
-    <div className="divide-y divide-border/30 px-10 py-5">
+    <div className="mx-auto w-full max-w-[1180px] divide-y divide-border/30 px-5 py-5 sm:px-8 lg:px-10">
       {manualEntries.map((entry) => (
         <div
           key={`manual-${entry.entry_id}`}
           data-testid="hour-manual-entry"
-          className="grid grid-cols-[110px_1fr] gap-7 py-3"
+          className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 py-3"
         >
-          <div className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
+          <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
             {formatHourMinute(entry.event_at)}
           </div>
           <div className="min-w-0">
@@ -92,9 +92,9 @@ export const HourDetail: React.FC<HourDetailProps> = ({
         ? rawEvents.map((ev) => (
             <div
               key={ev.event_id}
-              className="grid grid-cols-[110px_1fr] gap-7 py-3"
+              className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 py-3"
             >
-              <div className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
+              <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
                 {formatHourMinute(ev.timestamp)}
               </div>
               <div>
@@ -108,9 +108,9 @@ export const HourDetail: React.FC<HourDetailProps> = ({
         : clusters.map((c) => (
             <div
               key={c.block_id}
-              className="grid grid-cols-[110px_1fr] gap-7 py-3"
+              className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 py-3"
             >
-              <div className="font-mono text-xs uppercase tracking-[0.08em] text-muted-foreground">
+              <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
                 {formatHourMinute(c.time_start)}
                 <span className="opacity-60"> – {formatHourMinute(c.time_end)}</span>
               </div>

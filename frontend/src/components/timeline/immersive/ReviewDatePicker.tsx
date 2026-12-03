@@ -16,7 +16,7 @@ export function ReviewDatePicker({ dateLabel }: { dateLabel: string }) {
   const number = (value: number) => String(value).padStart(2, '0');
   return <div className="flex min-w-0 flex-wrap items-center gap-2">
     <Popover open={open} onOpenChange={setOpen}>
-      <h1 className="min-w-0 text-[24px] font-semibold leading-8 tracking-tight">
+      <h1 className="min-w-0 font-editorial text-[26px] font-semibold leading-8 tracking-tight">
         <PopoverTrigger asChild><button id="timeline-review-date" type="button" className="inline-flex items-center gap-2 rounded-md text-left hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring">
           {dateLabel}<CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button></PopoverTrigger>
