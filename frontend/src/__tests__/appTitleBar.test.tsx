@@ -1,8 +1,10 @@
 import i18n from '@/i18n';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { useChatShellStore } from '@/stores';
+import { isMacPlatform } from '@/lib/platform';
 import { AppTitleBar } from '@/components/layout/AppTitleBar';
 import { getCompactWorkspaceLabel } from '@/components/layout/ChatWorkspacePicker';
 
@@ -11,18 +13,7 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('@/lib/platform', () => ({
-  isMacPlatform: () => true,
-}));
-
-vi.mock('@/stores', () => ({
-  useChatShellStore: (selector: (state: Record<string, unknown>) => unknown) => selector({
-    portraitRailOpen: false,
-    setPortraitRailOpen: vi.fn(),
-    timelinePanel: {},
-  }),
-  useConversationStore: (selector: (state: Record<string, unknown>) => unknown) => selector({
-    currentSessionId: null,
-  }),
+  isMacPlatform: vi.fn(() => true),
 }));
 
 vi.mock('@/components/layout/DesktopTitleBar', () => ({
@@ -41,6 +32,19 @@ describe('AppTitleBar', () => {
 
     expect(screen.getByTestId('desktop-title-bar')).toBeInTheDocument();
     expect(screen.queryByText(i18n.t('connections.local', { ns: 'app' }))).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('toggles the same sidebar from the title bar and platform shortcut (mac=%s)', (mac) => {
+    vi.mocked(isMacPlatform).mockReturnValue(mac);
+    useChatShellStore.setState({ sidebarCollapsed: false });
+    render(<AppTitleBar />);
+    const toggle = screen.getByRole('button', { name: i18n.t('shell.hideSidebar', { ns: 'app' }) });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.keyDown(window, { code: 'Backslash', metaKey: mac, ctrlKey: !mac });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(window, { code: 'Backslash' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('hides default managed chat-workspace paths and compacts custom project paths to basename', () => {

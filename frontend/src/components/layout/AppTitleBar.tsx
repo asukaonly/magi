@@ -167,9 +167,8 @@ const TimelineTitleBarSlot: React.FC = () => {
  * Native decorations are disabled on Windows/Linux during Tauri setup so
  * only AppWindowControls are shown. macOS keeps titleBarStyle: Overlay.
  *
- * Per-route content (current behavior — chat-only chrome):
- *   - "/", "/chat"    → workspace picker + portrait toggle
- *   - everything else → empty (just acts as the drag/resize handle)
+ * The sidebar toggle and notifications are global. Timeline navigation and
+ * chat workspace controls occupy the remaining space on their own routes.
  */
 
 export const AppTitleBar = () => {

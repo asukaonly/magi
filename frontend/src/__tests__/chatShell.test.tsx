@@ -35,6 +35,7 @@ describe('chat shell state', () => {
     expect(panelByPathname('/events')).toBe('memory');
     expect(panelByPathname('/memory/overview')).toBe('memory');
     expect(panelByPathname('/timeline')).toBe('timeline');
+    expect(panelByPathname('/tasks/schedules/activity')).toBe('tasks');
     expect(panelByPathname('/chat')).toBe('conversation');
     expect(panelByPathname('/')).toBe('conversation');
   });
@@ -102,13 +103,16 @@ describe('chat shell state', () => {
     ).toBe(true);
   });
 
-  it('does not expose deprecated sidebar collapse state anymore', () => {
-    const store = useChatShellStore.getState() as unknown as Record<string, unknown>;
-
-    expect(store).not.toHaveProperty('sidebarCollapsed');
-    expect(store).not.toHaveProperty('setSidebarCollapsed');
-    expect(store).not.toHaveProperty('toggleSidebarCollapsed');
-    expect(window.localStorage.getItem('desktop-shell-sidebar-collapsed')).toBeNull();
+  it('keeps the sidebar collapsed across route and session changes until toggled again', () => {
+    const store = useChatShellStore.getState();
+    expect(store.sidebarCollapsed).toBe(false);
+    store.toggleSidebar();
+    store.setActivePanel('memory');
+    store.setCurrentSessionId('session-2');
+    expect(useChatShellStore.getState().sidebarCollapsed).toBe(true);
+    store.toggleSidebar();
+    expect(useChatShellStore.getState().sidebarCollapsed).toBe(false);
+    expect(useChatShellStore.getState().currentSessionId).toBe('session-2');
   });
 
   it('updates active panel and current session', () => {
