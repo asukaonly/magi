@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
@@ -132,13 +133,21 @@ it('uses the device timezone when assigning the first date to an undated item', 
 });
 
 it('keeps secondary views selectable and resets the picker when returning to a primary view', async () => {
+  const user = userEvent.setup();
   renderPage(false);
-  const picker = screen.getByRole('combobox', {name: 'personalTasks.moreViews'});
+  const picker = screen.getByRole('button', {name: 'personalTasks.moreViews'});
+  picker.focus();
+  await user.keyboard('{Enter}');
   for (const view of ['waiting', 'someday', 'all', 'completed', 'cancelled']) {
-    fireEvent.change(picker, {target: {value: view}});
+    const name = `personalTasks.views.${view}`;
+    await user.click(screen.getByRole('menuitemradio', {name}));
     await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({view, search: '', offset: 0}, expect.any(AbortSignal)));
-    expect(picker).toHaveValue(view);
+    expect(picker).toHaveAccessibleName(name);
+    await user.click(picker);
+    expect(screen.getByRole('menuitemradio', {name})).toHaveAttribute('aria-checked', 'true');
   }
-  fireEvent.click(screen.getByRole('button', {name: 'personalTasks.views.next'}));
-  expect(picker).toHaveValue('');
+  await user.keyboard('{Escape}');
+  expect(picker).toHaveFocus();
+  await user.click(screen.getByRole('button', {name: 'personalTasks.views.next'}));
+  expect(picker).toHaveAccessibleName('personalTasks.moreViews');
 });

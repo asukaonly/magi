@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronRight, Folder, MessageCircle, Plus } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Folder, MessageCircle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { personalTasksApi, type PersonalItem, type PersonalItemPage, type PersonalItemDetail, type PersonalTaskStatus, type PersonalTaskMutation } from '@/api/modules/personalTasks';
 import { messagesApi } from '@/api/modules/messages';
@@ -12,6 +12,7 @@ import { getRuntimeGeneration } from '@/runtime/config';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
@@ -193,6 +194,7 @@ export const PersonalTasksPage = () => {
     setOffset(0);
   };
 
+  const moreViewSelected = moreViews.includes(view);
   const current = detail?.item.id === selected ? detail : null;
   return <TasksPageFrame onRefresh={refresh} refreshing={loading} loadError={error ? t('personalTasks.loadFailed') : null} actions={
     <Button onClick={() => setEditor({item: null})}><Plus className="mr-1 h-4 w-4" />{t('personalTasks.create')}</Button>
@@ -202,14 +204,24 @@ export const PersonalTasksPage = () => {
       {t(`personalTasks.views.${value}`)}
       {page?.counts[value] ? <span className="text-xs tabular-nums text-muted-foreground">{page.counts[value]}</span> : null}
     </Button>)}
-    <select aria-label={t('personalTasks.moreViews')} value={moreViews.includes(view) ? view : ''}
-      className="h-8 max-w-36 rounded-md bg-transparent pl-2 pr-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      onChange={(event) => selectView(event.target.value)}>
-      <option value="" disabled>{t('personalTasks.moreViews')}</option>
-      {moreViews.map((value) => <option key={value} value={value}>
-        {t(`personalTasks.views.${value}`)}{page?.counts[value] ? ` (${page.counts[value]})` : ''}
-      </option>)}
-    </select>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant={moreViewSelected ? 'secondary' : 'ghost'}>
+          {t(moreViewSelected ? `personalTasks.views.${view}` : 'personalTasks.moreViews')}
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" aria-label={t('personalTasks.moreViews')}>
+        <DropdownMenuRadioGroup value={view} onValueChange={selectView}>
+          {moreViews.map((value) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              {t(`personalTasks.views.${value}`)}
+              {page?.counts[value] ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{page.counts[value]}</span> : null}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
     <Input className="ml-auto h-8 w-36" aria-label={t('personalTasks.search')}
       placeholder={t('personalTasks.search')} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} />
   </div>}>
