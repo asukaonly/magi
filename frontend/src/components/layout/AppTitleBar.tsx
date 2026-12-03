@@ -5,8 +5,9 @@ import { isMacPlatform } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 import { PanelLeft, PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { shouldRenderChatWorkspace } from '@/domain/chat/shell-routing';
+import { panelByPathname } from '@/domain/chat/shell-routing';
 import { ChatWorkspacePicker } from './ChatWorkspacePicker';
+import { ModuleNavigation } from './ModuleNavigation';
 import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
@@ -167,8 +168,8 @@ const TimelineTitleBarSlot: React.FC = () => {
  * Native decorations are disabled on Windows/Linux during Tauri setup so
  * only AppWindowControls are shown. macOS keeps titleBarStyle: Overlay.
  *
- * The sidebar toggle and notifications are global. Timeline navigation and
- * chat workspace controls occupy the remaining space on their own routes.
+ * The sidebar toggle and notifications are global. The current route owns
+ * the middle slot for module navigation or workspace controls.
  */
 
 export const AppTitleBar = () => {
@@ -179,8 +180,8 @@ export const AppTitleBar = () => {
   const portraitRailOpen = useChatShellStore((s) => s.portraitRailOpen);
   const setPortraitRailOpen = useChatShellStore((s) => s.setPortraitRailOpen);
   const currentSessionId = useConversationStore((s) => s.currentSessionId);
-  const chatChromeVisible = shouldRenderChatWorkspace(location.pathname) && Boolean(currentSessionId);
-  const isTimelineRoute = location.pathname === '/timeline';
+  const section = panelByPathname(location.pathname);
+  const chatChromeVisible = section === 'conversation' && Boolean(currentSessionId);
 
   const sidebarCollapsed = useChatShellStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useChatShellStore((state) => state.toggleSidebar);
@@ -204,8 +205,10 @@ export const AppTitleBar = () => {
         className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <PanelLeft size={16} />
       </button>
-      {isTimelineRoute ? (
+      {section === 'timeline' ? (
         <TimelineTitleBarSlot />
+      ) : section === 'memory' || section === 'tasks' ? (
+        <ModuleNavigation section={section} />
       ) : (
         <>
           <div className="min-w-0 flex-1" />
@@ -236,9 +239,7 @@ export const AppTitleBar = () => {
         </>
       )}
 
-      {/* Global notification bell — rendered for every route (outside the
-          isTimelineRoute ternary), just before the window controls. Extra
-          right padding keeps the unread badge clear of the window corner. */}
+      {/* Keep the notification badge clear of the window controls. */}
       <div data-testid="tour-target-bell" className={cn('flex shrink-0 items-center', isMac ? 'pr-3' : 'pr-1')}>
         <NotificationBell />
       </div>

@@ -282,17 +282,14 @@ describe('MemoryStoryPage', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByRole('button', { name: '全部' })).toBeInTheDocument();
-    expect(screen.getByTestId('memory-stories-stats')).toHaveTextContent('1 条时段总结');
-    expect(screen.getByTestId('memory-stories-stats')).toHaveTextContent('1 条长期观察');
-    expect(screen.getByTestId('memory-stories-stats')).toHaveTextContent('1 条任务复盘');
-    expect(screen.getByTestId('memory-stories-stats')).not.toHaveTextContent('观察复盘');
-    expect(screen.getByRole('button', { name: '时段总结' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '长期观察' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '任务复盘' })).toBeInTheDocument();
+    const categories = screen.getByRole('group', { name: '总结分类' });
+    for (const name of ['时段总结 1', '长期观察 1', '任务复盘 1']) {
+      expect(await within(categories).findByRole('button', { name })).toBeInTheDocument();
+    }
     expect(screen.queryByRole('button', { name: '近期' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '只看未归档' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '时段总结' }));
+    await user.click(within(categories).getByRole('button', { name: /^时段总结/ }));
     await waitFor(() => {
       expect(memoryStoriesApi.list).toHaveBeenLastCalledWith({
         limit: 30,
@@ -304,7 +301,7 @@ describe('MemoryStoryPage', () => {
     expect(screen.getByTestId('memory-stories-feed').textContent).toContain('时段总结内容');
     expect(screen.getByTestId('memory-stories-feed').textContent).not.toContain('长期观察内容');
 
-    await user.click(screen.getByRole('button', { name: '任务复盘' }));
+    await user.click(within(categories).getByRole('button', { name: /^任务复盘/ }));
     await waitFor(() => {
       expect(memoryStoriesApi.list).toHaveBeenLastCalledWith({
         limit: 30,

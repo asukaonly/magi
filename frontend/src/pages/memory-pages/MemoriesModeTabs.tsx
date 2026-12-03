@@ -22,7 +22,7 @@ export function MemoriesModeTabs({ active }: MemoriesModeTabsProps) {
     <nav
       aria-label={t('memory.nav.memories')}
       data-testid="memories-mode-tabs"
-      className="mb-4 inline-flex items-center gap-1 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.7)] p-1"
+      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.7)] p-1"
     >
       {ITEMS.map((item) => {
         const isCurrent = active === item.id;

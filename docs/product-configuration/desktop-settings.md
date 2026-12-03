@@ -8,8 +8,10 @@ The 232 px sidebar keeps the active persona, new chat, Conversation, Timeline,
 Memory, Tasks, recent conversations and Settings available across pages.
 Conversation returns to the selected session and shows the total unread count. The title bar button
 or Cmd+Backslash (Ctrl+Backslash on Windows/Linux) toggles it independently of
-the current route. Memory and Tasks provide their own navigation in the canvas,
-including when the sidebar is collapsed. Operator destinations follow the
+the current route. Memory and Tasks share the middle of the window title bar for
+module navigation, including when the sidebar is collapsed. The task canvas
+starts with its view toolbar. Stories and Episodes share a mode switcher, with
+story categories and their counts alongside it on the story page. Operator destinations follow the
 existing developer-mode preference. Opening a non-chat page loads recent
 conversations without creating an initial session.
 

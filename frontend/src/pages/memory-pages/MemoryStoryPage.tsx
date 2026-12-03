@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight } from 'lucide-react';
 import {
   memoryStoriesApi,
-  type StoryFeedGroup,
   type StoryFeedStats,
   type StoryItem,
 } from '@/api/modules/memoryStories';
@@ -17,7 +16,7 @@ import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { cn } from '@/lib/utils';
 
-type StoryFilter = 'all' | Exclude<StoryFeedGroup, 'memory_update'>;
+type StoryFilter = 'all' | 'periodic' | 'observations' | 'tasks';
 
 const FILTERS: Array<{ id: StoryFilter; labelKey: string }> = [
   { id: 'all', labelKey: 'memory.stories.filters.all' },
@@ -71,7 +70,7 @@ const storyCategoryLabelKey = (story: StoryItem): string => (
   `memory.stories.categories.${story.summary_category}`
 );
 
-const groupForFilter = (filter: StoryFilter): Exclude<StoryFeedGroup, 'memory_update'> | undefined => (
+const groupForFilter = (filter: StoryFilter) => (
   filter === 'all' ? undefined : filter
 );
 
@@ -191,14 +190,6 @@ export const MemoryStoryPage = () => {
     [featuredStory?.summary_id, filteredItems]
   );
 
-  const visibleStats = [
-    { count: stats.periodic, labelKey: 'memory.stories.stats.periodicCount' },
-    { count: stats.observations, labelKey: 'memory.stories.stats.observationsCount' },
-    { count: stats.tasks, labelKey: 'memory.stories.stats.tasksCount' },
-  ].filter((item) => item.count > 0);
-
-  const totalSummaryCount = stats.periodic + stats.observations + stats.tasks;
-
   return (
     <MemoryPageFrame
       title={t('memory.stories.title')}
@@ -207,7 +198,25 @@ export const MemoryStoryPage = () => {
       className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
       contentClassName="pb-6"
     >
-      <MemoriesModeTabs active="stories" />
+      <h1 className="sr-only">{t('memory.stories.title')}</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <MemoriesModeTabs active="stories" />
+        <div role="group" aria-label={t('memory.stories.filters.label')} className="flex flex-wrap items-center gap-1">
+          {FILTERS.map(({ id, labelKey }) => {
+            const count = id === 'all' ? 0 : stats[id];
+            return (
+              <button key={id} type="button" aria-pressed={activeFilter === id} onClick={() => setActiveFilter(id)}
+                className={cn(
+                  'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))] focus-visible:ring-2 focus-visible:ring-ring',
+                  activeFilter === id && 'bg-[hsl(var(--memory-accent-soft)/0.6)] font-medium text-[hsl(var(--memory-title))]',
+                )}>
+                {t(labelKey)}
+                {count > 0 && <span className="text-xs tabular-nums">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <section data-testid="memory-stories-feed" className="space-y-6">
         {loading ? (
           <div className={`${MEMORY_EMPTY_PANEL_CLASS} flex items-center gap-2`}>
@@ -216,40 +225,6 @@ export const MemoryStoryPage = () => {
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-3 border-b border-[hsl(var(--memory-divider)/0.5)] sm:flex-row sm:items-end sm:justify-between">
-              <nav className="flex min-w-0 flex-wrap items-center gap-5" aria-label={t('memory.stories.filters.label')}>
-                  {FILTERS.map((filter) => (
-                    <button
-                      key={filter.id}
-                      type="button"
-                      onClick={() => setActiveFilter(filter.id)}
-                      aria-pressed={activeFilter === filter.id}
-                      className={cn(
-                        'relative inline-flex h-10 items-center whitespace-nowrap px-0.5 text-sm transition-colors after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:origin-center after:rounded-sm after:bg-[hsl(var(--memory-accent))] after:transition-transform after:duration-200',
-                        activeFilter === filter.id
-                          ? 'font-semibold text-[hsl(var(--memory-title))] after:scale-x-100'
-                          : 'font-medium text-[hsl(var(--memory-muted))] after:scale-x-0 hover:text-[hsl(var(--memory-title))]'
-                      )}
-                    >
-                      {t(filter.labelKey)}
-                    </button>
-                  ))}
-              </nav>
-
-              <div
-                data-testid="memory-stories-stats"
-                className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 pb-2 text-xs text-[hsl(var(--memory-muted))] sm:justify-end"
-              >
-                {visibleStats.length > 0
-                  ? visibleStats.map((item) => (
-                    <span key={item.labelKey} className="whitespace-nowrap">
-                      {t(item.labelKey, { count: item.count })}
-                    </span>
-                  ))
-                  : <span>{t('memory.stories.stats.summaryCount', { count: totalSummaryCount })}</span>}
-              </div>
-            </div>
-
             {filteredItems.length === 0 ? (
               <div className={MEMORY_EMPTY_PANEL_CLASS}>
                 <p className="text-sm">{t('memory.stories.emptyBody')}</p>

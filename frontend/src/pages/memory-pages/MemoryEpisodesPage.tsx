@@ -166,7 +166,7 @@ export const MemoryEpisodesPage = () => {
       className="max-w-[1180px] gap-5 px-4 py-5"
       contentClassName="pb-8"
     >
-      <MemoriesModeTabs active="episodes" />
+      <div className="mb-4"><MemoriesModeTabs active="episodes" /></div>
       <MemoryConsolidationStatus onCompleted={refresh} />
       {loading ? (
         <div className={MEMORY_INFO_PANEL_CLASS}>{t('common.loading')}</div>

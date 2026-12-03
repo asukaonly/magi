@@ -10,7 +10,6 @@ import AppShellProviders from './AppShellProviders';
 import { AppTitleBar } from './AppTitleBar';
 import BackendHealthBanner from './BackendHealthBanner';
 import Sidebar from './Sidebar';
-import { ModuleNavigation } from './ModuleNavigation';
 import ShellOverlays from './ShellOverlays';
 import { MemoryPortraitRail } from '@/components/chat/MemoryPortraitRail';
 import { PortraitFloater } from '@/components/chat/portrait/PortraitFloater';
@@ -130,7 +129,6 @@ const MainLayout: React.FC = () => {
 
   // Portrait rail is chat-shell scoped. Hide it whenever the user navigates
   // to timeline, memory, settings, or any other non-chat route.
-  const section = panelByPathname(location.pathname);
   const isChatRoute = shouldRenderChatWorkspace(location.pathname);
   const railVisible = isChatRoute && portraitRailOpen;
   const railColumnVisible = railVisible && !viewportIsNarrow;
@@ -150,7 +148,6 @@ const MainLayout: React.FC = () => {
             )}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <BackendHealthBanner />
-                {(section === 'memory' || section === 'tasks') && <ModuleNavigation section={section} />}
                 <main className="min-h-0 flex-1 overflow-hidden">
                   <div key={memoryClearEpoch} className="page-enter h-full overflow-hidden">
                     <ErrorBoundary resetKey={`${location.pathname}:${memoryClearEpoch}`} fallback={<PageContentErrorFallback />}>
