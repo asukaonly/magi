@@ -37,7 +37,7 @@ export const StepIndicator: React.FC<StepIndicatorProps> = ({ steps, current }) 
             ) : null}
             <span
               className={cn(
-                'relative flex w-7 shrink-0 items-center justify-center font-onboarding-display text-[1.05rem] leading-none tabular-nums',
+                'relative flex w-7 shrink-0 items-center justify-center font-editorial text-[1.05rem] leading-none tabular-nums',
                 active && 'font-semibold text-primary',
                 done && 'text-muted-foreground',
               )}

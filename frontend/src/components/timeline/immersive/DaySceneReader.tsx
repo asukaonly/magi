@@ -178,7 +178,7 @@ const ManualNotes: React.FC<{
               <button
                 type="button"
                 onClick={onAdd}
-                className="rounded-mem-sm text-[13px] font-medium text-primary outline-hidden transition-colors hover:text-primary/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+                className="rounded-sm text-[13px] font-medium text-primary outline-hidden transition-colors hover:text-primary/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
               >
                 {t("timeline.immersive.scene.notes.addAnother", { defaultValue: "再补一句" })}
               </button>
@@ -213,7 +213,7 @@ const ManualNotes: React.FC<{
             <button
               type="button"
               onClick={onAdd}
-              className="inline-flex items-center gap-2 rounded-mem-sm text-[13px] font-medium text-primary outline-hidden transition-colors hover:text-primary/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background sm:ml-auto"
+              className="inline-flex items-center gap-2 rounded-sm text-[13px] font-medium text-primary outline-hidden transition-colors hover:text-primary/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background sm:ml-auto"
             >
               <Feather className="h-3.5 w-3.5" />
               {t("timeline.immersive.scene.notes.add", {
@@ -246,7 +246,7 @@ const ManualNoteRow: React.FC<{
   }, [previewIndex]);
 
   return (
-    <article className="group rounded-mem-md bg-muted/46 px-5 py-4 wrap-anywhere">
+    <article className="group rounded-lg bg-muted/46 px-5 py-4 wrap-anywhere">
       <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
         <Feather className="h-3.5 w-3.5 text-primary" />
         <span className="tabular-nums">{formatClock(entry.event_at)}</span>
@@ -275,7 +275,7 @@ const ManualNoteRow: React.FC<{
             <button
               type="button"
               onClick={() => onEdit(entry)}
-              className="flex h-7 w-7 items-center justify-center rounded-mem-sm outline-hidden transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-7 w-7 items-center justify-center rounded-sm outline-hidden transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={t("timeline.manualEntry.editAction", { defaultValue: "编辑" })}
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -295,7 +295,7 @@ const ManualNoteRow: React.FC<{
                   onDelete(entry.entry_id);
                 }
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-mem-sm outline-hidden transition-colors hover:bg-background hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-7 w-7 items-center justify-center rounded-sm outline-hidden transition-colors hover:bg-background hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={t("timeline.manualEntry.deleteAction", { defaultValue: "删除" })}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -324,7 +324,7 @@ const ManualNoteRow: React.FC<{
                 key={assetRef}
                 type="button"
                 onClick={() => setPreviewIndex(index)}
-                className="h-16 w-20 overflow-hidden rounded-mem-sm outline-hidden transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-16 w-20 overflow-hidden rounded-sm outline-hidden transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={t("timeline.manualEntry.openImage", { defaultValue: "查看图片" })}
               >
                 <ProtectedImage
@@ -355,7 +355,7 @@ const ManualNoteRow: React.FC<{
             src={resolveTimelineAssetUrl(entry.attachments[previewIndex]) ?? ""}
             alt={t("timeline.manualEntry.attachmentAlt", { defaultValue: "附件图片" })}
             eager
-            className="max-h-[90vh] max-w-[90vw] rounded-mem-sm object-contain"
+            className="max-h-[90vh] max-w-[90vw] rounded-sm object-contain"
             onClick={(event) => event.stopPropagation()}
           />
         </div>

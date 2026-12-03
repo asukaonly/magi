@@ -27,7 +27,7 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  'fixed z-50 border border-border/70 bg-card shadow-xl transition-transform duration-200',
+  'fixed z-50 border border-border/70 bg-[hsl(var(--chat-surface))] shadow-xl transition-transform duration-200',
   {
     variants: {
       side: {
@@ -61,7 +61,7 @@ const SheetContent = React.forwardRef<
     <SheetOverlay />
     <DialogPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
       {children}
-      <DialogPrimitive.Close className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:right-4 sm:top-4">
+      <DialogPrimitive.Close className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground hover:bg-muted hover:text-foreground sm:right-4 sm:top-4">
         <X className="h-4 w-4" />
         <span className="sr-only">{closeLabel ?? t('common.close')}</span>
       </DialogPrimitive.Close>
@@ -72,7 +72,7 @@ const SheetContent = React.forwardRef<
 SheetContent.displayName = DialogPrimitive.Content.displayName;
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-col space-y-1.5 px-6 pb-3 pt-6 text-left', className)} {...props} />
+  <div className={cn('flex shrink-0 flex-col space-y-1.5 border-b border-border/50 py-4 pl-6 pr-14 text-left', className)} {...props} />
 );
 SheetHeader.displayName = 'SheetHeader';
 

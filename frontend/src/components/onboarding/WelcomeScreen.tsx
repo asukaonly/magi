@@ -49,13 +49,13 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             className="h-18 w-18 shrink-0"
             aria-hidden="true"
           />
-          <div className="font-onboarding-display text-[2.4rem] font-semibold leading-none text-primary sm:text-[3.25rem]">
+          <div className="font-editorial text-[2.4rem] font-semibold leading-none text-primary sm:text-[3.25rem]">
             {t('welcome.brand')}
           </div>
         </div>
 
         {/* Title */}
-        <h1 className="font-onboarding-display text-[2.3rem] font-bold leading-tight tracking-normal text-foreground sm:text-[2.85rem]">
+        <h1 className="font-editorial text-[2.3rem] font-bold leading-tight tracking-normal text-foreground sm:text-[2.85rem]">
           {t('welcome.title')}
         </h1>
 

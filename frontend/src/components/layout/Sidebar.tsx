@@ -606,7 +606,7 @@ export default function Sidebar() {
               value={renameValue}
               onChange={(event) => setRenameValue(event.target.value)}
               placeholder={t('shell.renameSessionPlaceholder')}
-              className="h-11 w-full rounded-none border border-border/55 bg-background px-3 text-sm outline-hidden transition-colors focus:border-primary/40"
+              className="h-11 w-full rounded-lg border border-border/55 bg-background px-3 text-sm outline-hidden transition-colors focus:border-primary/40"
             />
           </div>
           <DialogFooter>

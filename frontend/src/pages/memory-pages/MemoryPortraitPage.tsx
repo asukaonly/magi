@@ -48,10 +48,10 @@ const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
         </p>
         <PortraitAddFactRow onSubmitted={onSubmitted} />
         <div className="mt-7 flex flex-wrap items-center gap-2">
-          <Button asChild size="sm" variant="secondary" className="rounded-mem-sm px-4">
+          <Button asChild size="sm" variant="secondary" className="rounded-sm px-4">
             <Link to="/chat">{t('memory.portrait.empty.actions.chat')}</Link>
           </Button>
-          <Button asChild size="sm" variant="ghost" className="rounded-mem-sm px-4">
+          <Button asChild size="sm" variant="ghost" className="rounded-sm px-4">
             <Link to="/memory/sources">{t('memory.portrait.empty.actions.sources')}</Link>
           </Button>
         </div>

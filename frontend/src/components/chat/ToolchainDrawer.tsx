@@ -511,7 +511,7 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
         side="right"
         className="trace-theme-surface my-3 mr-2 flex h-[calc(100%-1.5rem)] w-[min(1180px,calc(100vw-72px))] max-w-[1180px] flex-col overflow-hidden rounded-3xl border border-border/60 bg-card p-0 shadow-2xl"
       >
-        <SheetHeader className="border-b border-border/50 bg-muted/30 px-8 py-6">
+        <SheetHeader>
           <SheetTitle className="text-[28px] font-semibold text-foreground">{title}</SheetTitle>
           <SheetDescription className="max-w-3xl pt-1 text-sm leading-6 text-muted-foreground">{subtitle}</SheetDescription>
         </SheetHeader>

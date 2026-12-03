@@ -4,12 +4,12 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/25 disabled:pointer-events-none disabled:opacity-45',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/25 disabled:pointer-events-none disabled:opacity-45',
   {
     variants: {
       variant: {
         default:
-          'bg-primary text-primary-foreground shadow-[0_8px_18px_hsl(var(--primary)/0.12)] hover:bg-[hsl(var(--primary)/0.92)] hover:shadow-[0_10px_22px_hsl(var(--primary)/0.16)] active:bg-[hsl(var(--primary)/0.86)]',
+          'bg-primary text-primary-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.08),inset_0_1px_0_hsl(0_0%_100%/0.14)] hover:bg-[hsl(var(--primary)/0.92)] active:bg-[hsl(var(--primary)/0.86)]',
         secondary:
           'bg-[hsl(var(--secondary)/0.86)] text-secondary-foreground hover:bg-secondary',
         outline:
@@ -17,7 +17,7 @@ const buttonVariants = cva(
         ghost:
           'text-[hsl(var(--foreground)/0.78)] hover:bg-accent/70 hover:text-foreground',
         destructive:
-          'bg-destructive text-destructive-foreground shadow-[0_8px_18px_hsl(var(--destructive)/0.12)] hover:bg-destructive/90 hover:shadow-[0_10px_22px_hsl(var(--destructive)/0.16)]',
+          'bg-destructive text-destructive-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.08),inset_0_1px_0_hsl(0_0%_100%/0.14)] hover:bg-destructive/90',
       },
       size: {
         default: 'h-9 px-3.5 py-2',

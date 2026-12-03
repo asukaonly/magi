@@ -15,7 +15,7 @@ export const ONBOARDING_FIELD_MUTED_CLASS =
 export const ONBOARDING_SELECTED_SURFACE_CLASS =
   'bg-card shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.38)]';
 export const ONBOARDING_TITLE_CLASS =
-  'font-onboarding-display text-[1.9rem] font-bold leading-snug text-foreground outline-hidden';
+  'font-editorial text-[1.9rem] font-bold leading-snug text-foreground outline-hidden';
 
 export const ONBOARDING_DESCRIPTION_CLASS =
   'mt-3 max-w-3xl text-sm leading-6 text-muted-foreground';

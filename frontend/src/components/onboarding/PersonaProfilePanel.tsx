@@ -298,7 +298,7 @@ export function PersonaProfilePanel({ config }: PersonaProfilePanelProps): JSX.E
         <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           {t('personaPreview.profile.eyebrow')}
         </div>
-        <h3 className="mt-2 font-onboarding-display text-[1.75rem] font-bold tracking-tight text-foreground">{config.name}</h3>
+        <h3 className="mt-2 font-editorial text-[1.75rem] font-bold tracking-tight text-foreground">{config.name}</h3>
         {config.description ? (
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{config.description}</p>
         ) : null}

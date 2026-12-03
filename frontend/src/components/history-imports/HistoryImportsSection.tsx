@@ -224,7 +224,7 @@ export default function HistoryImportsSection({
     <>
       <section
         data-testid="history-imports-section"
-        className="rounded-mem-lg bg-[hsl(var(--memory-panel-elevated)/0.38)] px-5 py-4 sm:px-6"
+        className="rounded-2xl bg-[hsl(var(--memory-panel-elevated)/0.38)] px-5 py-4 sm:px-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
