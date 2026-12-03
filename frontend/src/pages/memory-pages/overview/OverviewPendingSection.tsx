@@ -1,10 +1,7 @@
 import { Check, Pencil, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import {
-  MEMORY_ACTION_BUTTON_CLASS,
-  MEMORY_SECTION_SURFACE_CLASS,
-} from '../MemoryPageFrame';
+import { MEMORY_ACTION_BUTTON_CLASS } from '../MemoryPageFrame';
 import type { PendingOverviewItem } from './overviewModel';
 
 export function OverviewPendingSection({
@@ -19,7 +16,7 @@ export function OverviewPendingSection({
   const { t } = useTranslation('app');
 
   return (
-    <section className={MEMORY_SECTION_SURFACE_CLASS}>
+    <section className="px-2 pt-3 sm:px-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
           {t('memory.overview.sections.pending')}
@@ -28,11 +25,11 @@ export function OverviewPendingSection({
           {t('memory.overview.pendingCount', { count: items.length })}
         </span>
       </div>
-      <div className="mt-5 space-y-3">
+      <div className="mt-2 divide-y divide-border/45">
         {items.map((item) => (
           <div
             key={item.id}
-            className="grid gap-4 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.46)] px-4 py-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
+            className="grid gap-3 py-3.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
           >
             <div className="min-w-0">
               <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">{item.title}</div>

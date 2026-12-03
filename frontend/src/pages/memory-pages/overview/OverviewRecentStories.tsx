@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
 import type { StoryItem } from '@/api/modules/memoryStories';
-import { MEMORY_SECTION_SURFACE_CLASS } from '../MemoryPageFrame';
 import {
   sanitizeMemoryText,
   storyDisplayTitle,
@@ -14,7 +13,7 @@ export function OverviewRecentStories({ stories }: { stories: StoryItem[] }) {
   }
 
   return (
-    <section className={MEMORY_SECTION_SURFACE_CLASS}>
+    <section className="border-t border-border/45 px-2 pt-5 sm:px-4">
       <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
         {t('memory.overview.sections.recent')}
       </h2>
