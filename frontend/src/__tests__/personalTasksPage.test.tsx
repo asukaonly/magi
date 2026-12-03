@@ -63,6 +63,30 @@ it('requires a visible delete choice and removes the selected item after its rec
   expect(await screen.findByText('personalTasks.empty')).toBeInTheDocument();
 });
 
+it('opens delete from a focused row and restores focus on cancellation', async () => {
+  const user = userEvent.setup();
+  renderPage(false);
+  const row = await screen.findByRole('listitem');
+  const trigger = within(row).getByRole('button', {name: 'personalTasks.deleteItem'});
+  within(row).getByRole('button', {name: /Prepare quote/}).focus();
+  await user.tab();
+  expect(trigger).toHaveFocus();
+  await user.keyboard('{Enter}');
+  const dialog = await screen.findByRole('dialog', {name: 'personalTasks.deleteTitle'});
+  expect(mocks.get).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', {name: 'common.cancel'}));
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(mocks.mutate).not.toHaveBeenCalled();
+
+  await user.click(trigger);
+  mocks.list.mockResolvedValue(page([]));
+  mocks.mutate.mockResolvedValue({item: null, deleted_ids: ['item-one'], reminders_pending: false});
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'personalTasks.delete'}));
+  expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({action: 'delete', item_id: 'item-one', expected_version: 1}));
+  await screen.findByText('personalTasks.empty');
+  await waitFor(() => expect(screen.getByRole('textbox', {name: 'personalTasks.search'})).toHaveFocus());
+});
+
 it('passes the exact selected item to ordinary chat and handles a rejected send', async () => {
   mocks.create.mockResolvedValue({success: true, session_id: 'session'});
   mocks.session.mockResolvedValue({session_id: 'session'});

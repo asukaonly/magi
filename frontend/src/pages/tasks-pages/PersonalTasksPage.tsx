@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronDown, ChevronRight, Folder, MessageCircle, Plus } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Folder, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { personalTasksApi, type PersonalItem, type PersonalItemPage, type PersonalItemDetail, type PersonalTaskStatus, type PersonalTaskMutation } from '@/api/modules/personalTasks';
 import { messagesApi } from '@/api/modules/messages';
@@ -41,6 +41,8 @@ export const PersonalTasksPage = () => {
   const [detailError, setDetailError] = useState(false);
   const [editor, setEditor] = useState<{item: PersonalItem | null; parentId?: string} | null>(null);
   const [deleting, setDeleting] = useState<PersonalItem | null>(null);
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
   const [pending, setPending] = useState(false);
   const [historyPending, setHistoryPending] = useState(false);
@@ -121,6 +123,11 @@ export const PersonalTasksPage = () => {
     finally { if (currentRequest()) setPending(false); }
   };
 
+  const confirmDelete = (item: PersonalItem, trigger: HTMLButtonElement) => {
+    deleteTrigger.current = trigger;
+    setDeleting(item);
+  };
+
   const remove = async () => {
     if (!deleting || pending) return;
     const generation = getRuntimeGeneration();
@@ -130,6 +137,7 @@ export const PersonalTasksPage = () => {
       const result = await mutate({action: 'delete', item_id: deleting.id,
         expected_version: deleting.version, cascade: deleting.kind === 'project'});
       if (!currentRequest() || generation !== getRuntimeGeneration()) return;
+      deleteTrigger.current = null;
       setDeleting(null);
       if (selection.current && result.deleted_ids.includes(selection.current)) select(null);
       refresh();
@@ -222,7 +230,7 @@ export const PersonalTasksPage = () => {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-    <Input className="ml-auto h-8 w-36" aria-label={t('personalTasks.search')}
+    <Input ref={searchInput} className="ml-auto h-8 w-36" aria-label={t('personalTasks.search')}
       placeholder={t('personalTasks.search')} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} />
   </div>}>
     <div className="mx-auto max-w-4xl space-y-4">
@@ -232,13 +240,13 @@ export const PersonalTasksPage = () => {
       {loading && !page ? <p role="status">{t('personalTasks.loading')}</p> : null}
       {page?.items.length === 0 && !error ? <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{t('personalTasks.empty')}</div> : null}
       <ul className="divide-y divide-border/55">
-        {page?.items.map((item) => <li key={item.id} className="flex items-start gap-3 px-3.5 py-2.5" data-testid="personal-task-row">
+        {page?.items.map((item) => <li key={item.id} className="group flex items-start gap-3 rounded-lg px-3.5 py-2.5 transition-colors hover:bg-muted/60 focus-within:bg-muted/60" data-testid="personal-task-row">
           <button type="button" aria-label={t(item.status === 'completed' ? 'personalTasks.reopen' : 'personalTasks.complete')}
             disabled={pending} onClick={() => { void updateItem(item, item.status === 'completed' ? 'active' : 'completed'); }}
             className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95">
             {item.status === 'completed' ? <Check className="h-4 w-4" /> : item.kind === 'project' ? <Folder className="h-3 w-3" /> : null}
           </button>
-          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => select(item.id)}>
+          <button type="button" className="min-w-0 flex-1 self-stretch rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onClick={() => select(item.id)}>
             <span className={`block font-medium ${item.status === 'completed' ? 'text-muted-foreground line-through' : ''}`}>{item.title}</span>
             <span className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
               <span>{t(`personalTasks.statuses.${item.status}`)}</span>
@@ -247,6 +255,12 @@ export const PersonalTasksPage = () => {
               {item.remind_at && item.reminder_synced_revision !== item.reminder_revision ? <span>{t('personalTasks.reminderPending')}</span> : null}
             </span>
           </button>
+          <Button type="button" variant="ghost" size="icon" disabled={pending}
+            aria-label={t('personalTasks.deleteItem', {title: item.title})}
+            onClick={(event) => confirmDelete(item, event.currentTarget)}
+            className="h-8 w-8 shrink-0 self-center text-muted-foreground transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:hover)]:opacity-0">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </li>)}
       </ul>
       {page && page.total > 50 ? <div className="flex items-center justify-between text-sm"><Button variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>{t('personalTasks.previous')}</Button>
@@ -262,7 +276,7 @@ export const PersonalTasksPage = () => {
             <Button variant="outline" onClick={() => setEditor({item: current.item})}>{t('personalTasks.edit')}</Button>
             {!['completed', 'cancelled'].includes(current.item.status) ? <Button variant="outline" onClick={() => navigate(`/tasks/watches?item=${encodeURIComponent(current.item.id)}`)}>{t('attentionWatches.watchItem')}</Button> : null}
             {current.item.status !== 'completed' ? <Button variant="outline" disabled={pending} onClick={() => { void updateItem(current.item, 'completed'); }}>{t('personalTasks.complete')}</Button> : null}
-            <Button variant="ghost" onClick={() => setDeleting(current.item)}>{t('personalTasks.delete')}</Button>
+            <Button variant="ghost" disabled={pending} onClick={(event) => confirmDelete(current.item, event.currentTarget)}>{t('personalTasks.delete')}</Button>
           </div>
           <div className="flex flex-wrap gap-2">{(['active', 'waiting', 'someday', 'cancelled'] as const).map((status) => <Button key={status} size="sm" variant={current.item.status === status ? 'secondary' : 'ghost'} disabled={pending || current.item.status === status}
             onClick={() => { void updateItem(current.item, status); }}>{t(`personalTasks.statuses.${status}`)}</Button>)}</div>
@@ -290,6 +304,23 @@ export const PersonalTasksPage = () => {
       </SheetContent>
     </Sheet>
     {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projects={projects} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
-    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}><DialogContent><DialogHeader><DialogTitle>{t('personalTasks.deleteTitle')}</DialogTitle><DialogDescription>{t(deleting?.kind === 'project' ? 'personalTasks.deleteProjectHint' : 'personalTasks.deleteHint', {title: deleting?.title ?? ''})}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button><Button variant="destructive" disabled={pending} onClick={() => { void remove(); }}>{t('personalTasks.delete')}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
+      <DialogContent onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        const trigger = deleteTrigger.current;
+        (trigger?.isConnected ? trigger : searchInput.current)?.focus();
+      }}>
+        <DialogHeader>
+          <DialogTitle>{t('personalTasks.deleteTitle')}</DialogTitle>
+          <DialogDescription>
+            {t(deleting?.kind === 'project' ? 'personalTasks.deleteProjectHint' : 'personalTasks.deleteHint', {title: deleting?.title ?? ''})}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button>
+          <Button variant="destructive" disabled={pending} onClick={() => { void remove(); }}>{t('personalTasks.delete')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </TasksPageFrame>;
 };

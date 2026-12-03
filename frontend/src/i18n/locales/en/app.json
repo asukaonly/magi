@@ -6933,6 +6933,7 @@
     "delete": "Delete",
     "deleteTitle": "Delete this item?",
     "deleteHint": "Delete “{{title}}”, its content and progress, and cancel its reminders. This cannot be undone.",
+    "deleteItem": "Delete “{{title}}”",
     "deleteProjectHint": "Delete project “{{title}}”, all its actions and progress, and their reminders. This cannot be undone.",
     "sourceSuggestion": "From an external source",
     "reminderPending": "Reminder synchronization pending",

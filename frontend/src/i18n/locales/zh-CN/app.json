@@ -6931,6 +6931,7 @@
     "delete": "删除",
     "deleteTitle": "删除这件事？",
     "deleteHint": "将删除「{{title}}」的内容和进展，并撤销相关提醒。此操作无法撤销。",
+    "deleteItem": "删除「{{title}}」",
     "deleteProjectHint": "将删除项目「{{title}}」及其全部行动、进展和相关提醒。此操作无法撤销。",
     "sourceSuggestion": "来自外部来源",
     "reminderPending": "提醒设置待同步",
