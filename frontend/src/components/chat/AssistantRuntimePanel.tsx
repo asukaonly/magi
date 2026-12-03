@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Brain, ChevronDown, ChevronRight, Hammer, MessageSquare } from 'lucide-react';
+import { ChevronDown, ChevronRight, Hammer, Lightbulb, MessageSquare } from 'lucide-react';
 import type { ReasoningTrace, RuntimeStatusTrace, ToolCallTrace } from '@/domain/chat/state';
 import { ChatProgressDots } from './ChatProgressDots';
 
@@ -93,10 +93,10 @@ export function AssistantRuntimePanel({
         {actions}
       </div>
       {expanded && (
-        <div ref={scrollRef} className="max-h-80 space-y-3 overflow-y-auto overscroll-contain border-t border-border/30 px-3 py-2 pr-2">
+        <div ref={scrollRef} className="mt-1.5 max-h-80 space-y-3 overflow-y-auto overscroll-contain rounded-xl border border-border/45 bg-[hsl(var(--app-chrome-surface)/0.5)] p-3">
           {hasStatuses ? (
-            <section className="space-y-2">
-              <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            <section className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                 <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t('chat.runtime.status')}</span>
               </div>
@@ -104,7 +104,7 @@ export function AssistantRuntimePanel({
                 {visibleStatuses.map((item, index) => (
                   <div
                     key={`${item.source}-${item.stepLabel || 'status'}-${index}`}
-                    className="rounded-md border border-border/35 bg-background/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+                    className="rounded-lg bg-[hsl(var(--chat-surface))] px-3 py-2 text-xs leading-relaxed text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.38)]"
                   >
                     {item.content.trim()}
                   </div>
@@ -113,19 +113,19 @@ export function AssistantRuntimePanel({
             </section>
           ) : null}
           {hasReasoning ? (
-            <section className="space-y-1">
-              <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+            <section className="space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t('chat.trace.thinkingContent')}</span>
               </div>
-              <pre className="m-0 max-h-64 overflow-auto whitespace-pre-wrap wrap-break-word rounded-md border border-border/40 bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+              <pre className="m-0 max-h-64 overflow-auto whitespace-pre-wrap wrap-break-word rounded-lg bg-[hsl(var(--chat-surface))] px-3 py-2 font-sans text-xs leading-relaxed text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.38)]">
                 {reasoningText}
               </pre>
             </section>
           ) : null}
           {hasToolCalls ? (
             <section className="space-y-2">
-              <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                 <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t('chat.toolCalls.label', { count: visibleToolCalls.length })}</span>
               </div>
@@ -137,7 +137,7 @@ export function AssistantRuntimePanel({
                 return (
                   <div
                     key={toolCall.toolCallId || `${toolCall.toolName}-${toolCall.status}`}
-                    className="rounded-md border border-border/40 bg-background/70 px-3 py-2"
+                    className="rounded-lg bg-[hsl(var(--chat-surface))] px-3 py-2 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.42)]"
                   >
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">{toolCall.toolName}</span>
@@ -147,7 +147,7 @@ export function AssistantRuntimePanel({
                     </div>
                     {argumentsText ? (
                       <div className="mt-2 space-y-1">
-                        <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        <div className="text-[11px] font-medium text-muted-foreground">
                           {t('chat.toolCalls.arguments')}
                         </div>
                         <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap wrap-break-word text-[11px] text-muted-foreground">

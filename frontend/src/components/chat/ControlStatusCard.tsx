@@ -116,17 +116,17 @@ const BackgroundTaskPendingCard = ({
     <motion.div
       {...cardMotionProps(shouldReduceMotion)}
       key={message.id}
-      className="mb-5 flex justify-center"
+      className="mb-5 flex w-full"
     >
-      <div className="flex w-full max-w-[75%] flex-col gap-2 rounded-xl border border-border/40 bg-background/60 px-4 py-3 shadow-xs">
+      <div className="flex w-full flex-col gap-2 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
         <div className="flex items-center gap-2">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             {t('chat.skills.backgroundRunning', {
               defaultValue: 'Background task running',
             })}
           </span>
-          <span className="ml-auto inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium border-border/60 bg-muted/40 text-muted-foreground">
+          <span className="ml-auto inline-flex items-center rounded-full border border-border/55 bg-muted/45 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
             {t('chat.skills.backgroundPendingBadge', {
               defaultValue: 'Pending',
             })}
@@ -216,11 +216,11 @@ const PermissionRequestCard = ({
   };
 
   return (
-    <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex justify-center">
-      <div className="flex w-[92%] max-w-2xl flex-col gap-3 rounded-lg border border-border/50 bg-background/80 px-4 py-3 shadow-xs">
+    <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex w-full">
+      <div className="flex w-full flex-col gap-3 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3.5 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             {t('permission.title')}
           </span>
           <span className={`ml-auto inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${toneClassNameByTone[presentation.riskTone]}`}>
@@ -315,10 +315,10 @@ export const ControlStatusCard = ({ message, shouldReduceMotion }: ControlStatus
       });
 
       return (
-        <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex justify-center">
-          <div className="flex w-full max-w-[75%] flex-col gap-2 rounded-xl border border-border/40 bg-background/60 px-4 py-3 shadow-xs">
+        <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex w-full">
+          <div className="flex w-full flex-col gap-2 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 {t('tasks.chatCard.eyebrow')}
               </span>
               <span className={`ml-auto inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${toneClassNameByTone[presentation.statusTone]}`}>
@@ -364,10 +364,10 @@ export const ControlStatusCard = ({ message, shouldReduceMotion }: ControlStatus
     }
     case 'plan_state': {
       return (
-        <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex justify-center">
-          <div className="flex w-full max-w-[75%] flex-col gap-3 rounded-xl border border-border/40 bg-background/60 px-4 py-3 shadow-xs">
+        <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex w-full">
+          <div className="flex w-full flex-col gap-3 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 {presentation.active ? t('control:plan.badge_active') : t('control:plan.badge_inactive')}
               </span>
               <span className="ml-auto inline-flex items-center rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">

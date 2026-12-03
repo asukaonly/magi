@@ -16,6 +16,8 @@ type TranscriptTimelineMessageProps = {
   userNameLabel: string;
   timestampLabel: string;
   shouldReduceMotion: boolean;
+  isGroupedContinuation?: boolean;
+  isGroupedWithNext?: boolean;
   avatar: ReactNode;
   headerExtras?: ReactNode;
   bubbleTop?: ReactNode;
@@ -38,6 +40,8 @@ export const TranscriptTimelineMessage = ({
   userNameLabel,
   timestampLabel,
   shouldReduceMotion,
+  isGroupedContinuation = false,
+  isGroupedWithNext = false,
   avatar,
   headerExtras,
   bubbleTop,
@@ -76,15 +80,23 @@ export const TranscriptTimelineMessage = ({
       {timestampLabel}
     </span>
   );
+  const suppressAssistantIdentity = !isUserMessage && isGroupedContinuation;
   const headerName = (
     <span
       className={isUserMessage
         ? 'text-[12px] font-medium text-[hsl(var(--foreground)/0.5)] opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100'
-        : 'text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)]'}
+        : suppressAssistantIdentity
+          ? 'sr-only'
+          : 'text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)]'}
     >
       {displayName}
     </span>
   );
+  const bottomSpacingClass = isUserMessage
+    ? 'mb-5'
+    : isGroupedWithNext
+      ? 'mb-2.5'
+      : 'mb-7';
 
   return (
   <motion.div
@@ -92,12 +104,12 @@ export const TranscriptTimelineMessage = ({
     initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
-    className={isUserMessage ? 'group/message mb-5 flex justify-end' : 'group/message mb-7 flex justify-start'}
+    className={`group/message ${bottomSpacingClass} flex ${isUserMessage ? 'justify-end' : 'justify-start'}`}
   >
     <div className={isUserMessage ? 'flex max-w-[82%] flex-row-reverse gap-3' : 'flex w-full gap-3.5'}>
-      {isUserMessage ? null : avatar}
+      {isUserMessage ? null : suppressAssistantIdentity ? <span aria-hidden="true" className="w-7 shrink-0" /> : avatar}
       <div className={isUserMessage ? 'flex flex-col items-end' : 'flex min-w-0 flex-1 flex-col items-start'}>
-        <div className="mb-1 flex items-center gap-2">
+        <div className={suppressAssistantIdentity ? 'mb-0.5 flex min-h-0 items-center gap-2' : 'mb-1 flex items-center gap-2'}>
           {isUserMessage ? (
             <>
               {headerActions}

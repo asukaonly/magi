@@ -44,11 +44,29 @@ export function QuietThoughtSuggestion({ busy, onDiscuss }: { busy: boolean; onD
     return () => { window.clearInterval(timer); controller.abort(); };
   }, [busy, revision]);
   if (busy || !thought) return null;
-  return <aside aria-label={t('personality.thoughts.title')} className="mx-6 mb-2 rounded-xl border border-border/50 p-3">
-    <p className="text-sm leading-6">{thought.content}</p>
-    <div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={() => {
-      onDiscuss(t('personality.thoughts.discussPrompt', { topic: thought.topic, content: thought.content })); setThought(null);
-    }}>{t('personality.thoughts.discuss')}</Button>
-      <Button size="sm" variant="ghost" onClick={() => setThought(null)}>{t('personality.thoughts.cancel')}</Button></div>
-  </aside>;
+  return (
+    <div className="mx-auto mb-2.5 w-full max-w-[760px] px-2">
+      <aside
+        aria-label={t('personality.thoughts.title')}
+        className="rounded-xl border border-border/55 bg-[hsl(var(--composer-background)/0.88)] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]"
+      >
+        <p className="text-sm leading-6 text-foreground/90">{thought.content}</p>
+        <div className="mt-2 flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              onDiscuss(t('personality.thoughts.discussPrompt', { topic: thought.topic, content: thought.content }));
+              setThought(null);
+            }}
+          >
+            {t('personality.thoughts.discuss')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setThought(null)}>
+            {t('personality.thoughts.cancel')}
+          </Button>
+        </div>
+      </aside>
+    </div>
+  );
 }

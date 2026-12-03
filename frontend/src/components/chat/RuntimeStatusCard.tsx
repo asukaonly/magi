@@ -28,9 +28,9 @@ export const RuntimeStatusCard = ({
       className="mb-4 flex justify-start"
       data-testid={turnId ? `chat-trace-status-card-${turnId}` : undefined}
     >
-      <div className="flex max-w-full gap-3">
+      <div className="flex max-w-full gap-3.5">
         {avatar}
-        <div className={active ? 'min-w-0 py-1' : 'rounded-xl rounded-tl-sm border border-border/35 bg-muted/35 px-4 py-2.5'}>
+        <div className={active ? 'min-w-0 py-1' : 'rounded-xl border border-border/45 bg-[hsl(var(--app-chrome-surface)/0.52)] px-3.5 py-2.5'}>
           {executionPanel}
         </div>
       </div>

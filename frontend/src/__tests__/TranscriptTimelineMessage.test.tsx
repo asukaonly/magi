@@ -116,4 +116,32 @@ describe('TranscriptTimelineMessage', () => {
     expect(screen.getByText('/fast')).toHaveClass('text-primary');
     expect(screen.getByText('杭州一日游怎么安排比较好')).toBeInTheDocument();
   });
+
+  it('suppresses repeated visible avatar and name on grouped assistant continuations while preserving alignment', () => {
+    const message: ChatTimelineMessage = {
+      id: 'msg-rhythm-2',
+      role: 'assistant',
+      kind: 'assistant',
+      content: '顺便再补充一句。',
+      timestamp: 2,
+      messageKind: 'assistant_rhythm_segment',
+    };
+
+    render(
+      <TranscriptTimelineMessage
+        message={message}
+        assistantName="七号"
+        userNameLabel="你"
+        timestampLabel="21:12"
+        shouldReduceMotion
+        isGroupedContinuation
+        isGroupedWithNext
+        avatar={<div data-testid="assistant-avatar" />}
+      />,
+    );
+
+    expect(screen.queryByTestId('assistant-avatar')).not.toBeInTheDocument();
+    expect(screen.getByText('七号')).toHaveClass('sr-only');
+    expect(screen.getByText('顺便再补充一句。')).toBeInTheDocument();
+  });
 });

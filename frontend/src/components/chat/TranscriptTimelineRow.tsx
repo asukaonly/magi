@@ -133,6 +133,8 @@ type TranscriptTimelineRowProps = TimelineRowSharedProps & {
   projectedMessage: Extract<ProjectedChatTimelineMessage, { surface: 'transcript' }>;
   interactions: TranscriptTimelineInteractions;
   isLastAssistant?: boolean;
+  isGroupedContinuation?: boolean;
+  isGroupedWithNext?: boolean;
   isCorrected?: boolean;
 };
 
@@ -143,6 +145,8 @@ export const TranscriptTimelineRow = ({
   execution,
   interactions,
   isLastAssistant = false,
+  isGroupedContinuation = false,
+  isGroupedWithNext = false,
   isCorrected = false,
 }: TranscriptTimelineRowProps) => {
   const { t, i18n } = useTranslation('app');
@@ -301,6 +305,8 @@ export const TranscriptTimelineRow = ({
           userNameLabel={t('chat.you')}
           timestampLabel={formatChatClockTime(message.timestamp, i18n.language)}
           shouldReduceMotion={shouldReduceMotion}
+          isGroupedContinuation={isGroupedContinuation}
+          isGroupedWithNext={isGroupedWithNext}
           runtimePanel={message.role === 'assistant' && transcript.executionProgress ? (
             <TimelineExecutionPanel
               message={message}

@@ -325,7 +325,24 @@ export const ChatTimelinePane = ({
             {t(loadingOlderHistory ? 'chat.loadingOlderHistory' : 'chat.loadOlderHistory')}
           </Button>
         ) : null}
-        {projectedMessages.map((projectedMessage) => {
+        {projectedMessages.map((projectedMessage, index) => {
+          const prev = index > 0 ? projectedMessages[index - 1] : null;
+          const next = index < projectedMessages.length - 1 ? projectedMessages[index + 1] : null;
+          const currentPersonaKey = String(projectedMessage.message.personaId || '').trim();
+          const isGroupedContinuation = Boolean(
+            projectedMessage.surface === 'transcript'
+            && projectedMessage.message.role === 'assistant'
+            && prev?.surface === 'transcript'
+            && prev.message.role === 'assistant'
+            && String(prev.message.personaId || '').trim() === currentPersonaKey,
+          );
+          const isGroupedWithNext = Boolean(
+            projectedMessage.surface === 'transcript'
+            && projectedMessage.message.role === 'assistant'
+            && next?.surface === 'transcript'
+            && next.message.role === 'assistant'
+            && String(next.message.personaId || '').trim() === currentPersonaKey,
+          );
           return (
             <div key={projectedMessage.message.id} data-chat-history-row className="flow-root min-w-0">
               {projectedMessage.surface !== 'transcript' ? (
@@ -343,6 +360,8 @@ export const ChatTimelinePane = ({
                   execution={execution}
                   interactions={transcriptInteractions}
                   isLastAssistant={projectedMessage.message.id === lastAssistantId}
+                  isGroupedContinuation={isGroupedContinuation}
+                  isGroupedWithNext={isGroupedWithNext}
                   isCorrected={correctedMessageIds.has(
                     String(projectedMessage.message.messageId || projectedMessage.message.id),
                   )}
