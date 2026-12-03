@@ -40,6 +40,9 @@ searches offer retry and cannot claim exhaustive absence.
 Open evidence and archive views discard cached content and pending reads when
 memory governance changes. A missing record never falls back to a prior conclusion.
 
+Memory overview leads with pending reviews and recent stories when available.
+A compact summary groups record counts, storage and semantic search status.
+
 Memory overview and source pages preserve independently available snapshots when
 a sibling request fails and show a partial-data notice with retry, including on
 background refresh failure. Unavailable counts, runtime state and sync times remain

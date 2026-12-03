@@ -155,7 +155,7 @@ function SourceEmptyState({
     >
       <div className="w-full">
         <div className="max-w-xl">
-          <h1 className="text-[clamp(1.6rem,2.6vw,2.15rem)] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
             {t('memory.sourcesPage.empty.title')}
           </h1>
           <p className="mt-3 text-sm leading-7 text-[hsl(var(--memory-body))]">

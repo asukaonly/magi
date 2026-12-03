@@ -40,7 +40,7 @@ const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
       className="mx-auto flex min-h-[clamp(32rem,72vh,46rem)] w-full max-w-5xl items-start px-2 pt-[clamp(5rem,14vh,8.5rem)]"
     >
       <div className="max-w-xl">
-        <h1 className="text-[clamp(1.7rem,2.8vw,2.25rem)] font-semibold tracking-[-0.035em] text-[hsl(var(--memory-title))]">
+        <h1 className="text-2xl font-semibold tracking-[-0.035em] text-[hsl(var(--memory-title))]">
           {t('memory.portrait.empty.title')}
         </h1>
         <p className="mt-4 text-sm leading-7 text-[hsl(var(--memory-body))]">
@@ -298,7 +298,7 @@ export const MemoryPortraitPage = () => {
         {viewModel ? (
           <>
             <header data-testid="portrait-hero" className="mb-8">
-              <h1 className="text-[1.75rem] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
+              <h1 className="font-editorial text-[1.75rem] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
                 {displayName ?? t('memory.portrait.hero.fallbackName')}
               </h1>
               {heroMeta ? (

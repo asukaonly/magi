@@ -259,7 +259,7 @@ export const MemoryStoryPage = () => {
                 {featuredStory ? (
                   <article
                     data-testid="memory-stories-featured"
-                    className="rounded-xl bg-[hsl(var(--memory-panel-elevated)/0.72)] px-6 py-7 shadow-[0_18px_48px_hsl(var(--memory-shadow)/0.035)] sm:px-8 sm:py-8"
+                    className="rounded-r-xl border-l-2 border-[hsl(var(--memory-accent)/0.48)] bg-[hsl(var(--memory-accent-soft)/0.35)] px-6 py-7 sm:px-8 sm:py-8"
                   >
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[hsl(var(--memory-muted))]">
                       <span className="inline-flex rounded-md bg-[hsl(var(--memory-accent-soft)/0.64)] px-2.5 py-1 font-medium text-[hsl(var(--memory-title))]">
@@ -280,7 +280,7 @@ export const MemoryStoryPage = () => {
                     >
                       <p
                         data-testid="memory-stories-featured-preview"
-                        className="max-w-[760px] whitespace-pre-wrap text-[1.05rem] font-normal leading-8 text-[hsl(var(--memory-title))]"
+                        className="max-w-[760px] whitespace-pre-wrap font-editorial text-[1.15rem] font-normal leading-8 text-[hsl(var(--memory-title))]"
                       >
                         {storyPreviewText(featuredStory)}
                       </p>

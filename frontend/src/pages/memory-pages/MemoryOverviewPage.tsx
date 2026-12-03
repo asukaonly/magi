@@ -3,7 +3,7 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, Download, Loader2, Sparkles } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStatus';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -50,6 +50,7 @@ export const MemoryOverviewPage = () => {
   const [editingReview, setEditingReview] = useState<L2PendingReview | null>(null);
   const [embeddingStatus, setEmbeddingStatus] = useState<EmbeddingVectorStatus | null>(null);
   const [localDownloadState, setLocalDownloadState] = useState<'idle' | 'downloading' | 'failed'>('idle');
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const mountedRef = useRef(true);
 
@@ -100,6 +101,7 @@ export const MemoryOverviewPage = () => {
           setLocalDownloadState('idle');
           void load(true);
         } else if (status.status === 'failed' || status.status === 'cancelled') {
+          setDownloadError(status.error);
           setLocalDownloadState('failed');
         }
       } catch {
@@ -116,6 +118,7 @@ export const MemoryOverviewPage = () => {
   }, [localDownloadState, load]);
 
   const handleEnableLocalSemantic = useCallback(async () => {
+    setDownloadError(null);
     setLocalDownloadState('downloading');
     try {
       const status = await localEmbeddingApi.downloadModel(
@@ -130,6 +133,7 @@ export const MemoryOverviewPage = () => {
         setLocalDownloadState('idle');
         await load(true);
       } else if (status.status === 'failed' || status.status === 'cancelled') {
+        setDownloadError(status.error);
         setLocalDownloadState('failed');
       }
     } catch {
@@ -242,6 +246,7 @@ export const MemoryOverviewPage = () => {
 
   return (
     <MemoryPageFrame title={t('memory.overview.title')} description={t('memory.overview.subtitle')} hideHeader>
+      <h1 className="sr-only">{t('memory.overview.title')}</h1>
       {loading && dashboard === null && sourceStatus === null && !hasOverviewContent ? (
         <section className={MEMORY_EMPTY_PANEL_CLASS}>
           <div className="flex items-center gap-2">
@@ -257,51 +262,62 @@ export const MemoryOverviewPage = () => {
             <p>{t('memory.overview.partialError')}</p>
             <Button variant="outline" disabled={loading} onClick={() => void load()}>{t('memory.portrait.loadFailed.retry')}</Button>
           </section> : null}
-          {dashboard ? <OverviewSummary dashboard={dashboard} sourceCount={sourceCoverageReady ? sourceRows.length : null} /> : null}
-          {embeddingStatus ? (
-            <section
-              data-testid="memory-overview-semantic-status"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/20 px-3.5 py-2.5 text-xs"
-            >
-              <div className="flex items-center gap-2 text-muted-foreground">
-                {activeRebuildJob || localDownloadState === 'downloading' ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" aria-hidden="true" />
-                ) : semanticSearchReady ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                )}
-                <span>
-                  {localDownloadState === 'downloading'
-                    ? t('memory.overview.semanticSearch.downloading')
-                    : localDownloadState === 'failed'
-                      ? t('memory.overview.semanticSearch.failed')
-                      : activeRebuildJob
-                        ? t('memory.overview.semanticSearch.indexing', { percent: rebuildPercent })
-                        : semanticSearchReady
-                          ? l1Identity?.mode === 'local'
-                            ? t('memory.overview.semanticSearch.readyLocal')
-                            : t('memory.overview.semanticSearch.readyRemote')
-                          : t('memory.overview.semanticSearch.keywordOnly')}
-                </span>
-              </div>
-              {!semanticSearchReady && localDownloadState !== 'downloading' ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  data-testid="memory-overview-enable-local-embedding"
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => void handleEnableLocalSemantic()}
-                >
-                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  {localDownloadState === 'failed'
-                    ? t('memory.overview.semanticSearch.retry')
-                    : t('memory.overview.semanticSearch.enableLocal')}
-                </Button>
-              ) : null}
-            </section>
+          {pendingItems.length > 0 ? (
+            <OverviewPendingSection
+              items={pendingItems}
+              actionBusyId={actionBusyId}
+              onAction={asEventHandler(handlePendingAction)}
+            />
           ) : null}
+          {recentStories.length > 0 ? <OverviewRecentStories stories={recentStories} /> : null}
+          {(dashboard || embeddingStatus) && <div className="flex flex-wrap items-center gap-3 border-y border-border/45 py-3">
+            {dashboard ? <OverviewSummary dashboard={dashboard} sourceCount={sourceCoverageReady ? sourceRows.length : null} /> : null}
+            {embeddingStatus ? (
+              <section
+                data-testid="memory-overview-semantic-status"
+                className="flex max-w-full flex-wrap items-center gap-2 px-1 text-xs"
+              >
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  {activeRebuildJob || localDownloadState === 'downloading' ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" aria-hidden="true" />
+                  ) : semanticSearchReady ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Search className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                  )}
+                  <span>
+                    {localDownloadState === 'downloading'
+                      ? t('memory.overview.semanticSearch.downloading')
+                      : localDownloadState === 'failed'
+                        ? t('memory.overview.semanticSearch.failed')
+                        : activeRebuildJob
+                          ? t('memory.overview.semanticSearch.indexing', { percent: rebuildPercent })
+                          : semanticSearchReady
+                            ? l1Identity?.mode === 'local'
+                              ? t('memory.overview.semanticSearch.readyLocal')
+                              : t('memory.overview.semanticSearch.readyRemote')
+                            : t('memory.overview.semanticSearch.keywordOnly')}
+                  </span>
+                  {localDownloadState === 'failed' && downloadError && <span role="alert" className="break-words text-destructive">{downloadError}</span>}
+                </div>
+                {!semanticSearchReady && localDownloadState !== 'downloading' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="memory-overview-enable-local-embedding"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => void handleEnableLocalSemantic()}
+                  >
+                    <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    {localDownloadState === 'failed'
+                      ? t('memory.overview.semanticSearch.retry')
+                      : t('memory.overview.semanticSearch.enableLocal')}
+                  </Button>
+                ) : null}
+              </section>
+            ) : null}
+          </div>}
           {dashboard ? <MemoryProcessingStatus
             pending={dashboard.processing_backlog.l2.extract_pending + dashboard.processing_backlog.l2.reconcile_pending + dashboard.processing_backlog.l2.snapshot_pending}
             failed={dashboard?.processing_backlog.l2.projection_failed ?? 0}
@@ -314,14 +330,7 @@ export const MemoryOverviewPage = () => {
             processingBacklog={dashboard?.processing_backlog?.total_pending ?? null}
             complete={sourceCoverageReady}
           />
-          {pendingItems.length > 0 ? (
-            <OverviewPendingSection
-              items={pendingItems}
-              actionBusyId={actionBusyId}
-              onAction={asEventHandler(handlePendingAction)}
-            />
-          ) : null}
-          {recentStories.length > 0 ? <OverviewRecentStories stories={recentStories} /> : null}
+
         </div>
       )}
       <MemoryCorrectionDialog

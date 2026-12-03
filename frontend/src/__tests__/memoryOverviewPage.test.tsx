@@ -596,7 +596,10 @@ describe('MemoryOverviewPage', () => {
     expect(screen.getByText('Sleep changed')).toBeInTheDocument();
     expect(screen.queryByText('Trend observed')).not.toBeInTheDocument();
     expect(screen.queryByText('Sustained interest: Codex and DeepSeek.')).not.toBeInTheDocument();
-    expect(screen.getByText('Latest summaries')).toBeInTheDocument();
+    const summary = screen.getByTestId('memory-overview-summary');
+    for (const heading of ['Pending review', 'Latest summaries']) {
+      expect(screen.getByRole('heading', { name: heading }).compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     expect(screen.getByText('Daily summary')).toBeInTheDocument();
     expect(screen.getAllByText('A normal Chat day.')).toHaveLength(1);
     expect(screen.queryByText(/chat projector/i)).not.toBeInTheDocument();
