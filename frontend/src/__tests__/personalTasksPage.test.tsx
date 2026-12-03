@@ -130,3 +130,15 @@ it('uses the device timezone when assigning the first date to an undated item', 
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({defer_until: '2030-01-05', timezone: 'Asia/Shanghai'})})));
   } finally { options.mockRestore(); }
 });
+
+it('keeps secondary views selectable and resets the picker when returning to a primary view', async () => {
+  renderPage(false);
+  const picker = screen.getByRole('combobox', {name: 'personalTasks.moreViews'});
+  for (const view of ['waiting', 'someday', 'all', 'completed', 'cancelled']) {
+    fireEvent.change(picker, {target: {value: view}});
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({view, search: '', offset: 0}, expect.any(AbortSignal)));
+    expect(picker).toHaveValue(view);
+  }
+  fireEvent.click(screen.getByRole('button', {name: 'personalTasks.views.next'}));
+  expect(picker).toHaveValue('');
+});

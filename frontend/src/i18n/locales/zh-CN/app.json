@@ -6893,6 +6893,7 @@
     }
   },
   "personalTasks": {
+    "moreViews": "更多视图",
     "heading": "我的待办",
     "description": "记下要做的事，带着背景继续推进。",
     "create": "添加事项",
@@ -7009,6 +7010,7 @@
     "currentProject": "当前项目"
   },
   "attentionWatches": {
+    "moreActions": "“{{title}}”的更多操作",
     "create": "帮我留意",
     "edit": "编辑关注",
     "save": "保存并开始关注",

@@ -6895,6 +6895,7 @@
     }
   },
   "personalTasks": {
+    "moreViews": "More views",
     "heading": "My to-dos",
     "description": "Keep the context, see progress, and take the next step.",
     "create": "Add item",
@@ -7011,6 +7012,7 @@
     "currentProject": "Current project"
   },
   "attentionWatches": {
+    "moreActions": "More actions for {{title}}",
     "create": "Keep an eye on something",
     "edit": "Edit watch",
     "save": "Save and start watching",

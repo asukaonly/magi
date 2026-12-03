@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { attentionWatchesApi, type AttentionWatch, type WatchFields, type WatchMutation } from '@/api/modules/attentionWatches';
 import { personalTasksApi } from '@/api/modules/personalTasks';
+import { Ellipsis } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -91,7 +93,10 @@ export const AttentionWatchesPage = () => {
       onSave={(fields) => mutate({ action: editor.watch ? 'update' : 'create', watch_id: editor.watch?.id, expected_version: editor.watch?.version ?? 0, fields })} /> : null}
     <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
       <DialogContent><DialogHeader><DialogTitle>{t('attentionWatches.delete')}</DialogTitle><DialogDescription>{t('attentionWatches.deleteConfirm', { title: deleting?.title })}</DialogDescription></DialogHeader>
-        <Button variant="destructive" disabled={pending} onClick={asEventHandler(async () => { if (deleting) await act(deleting, 'delete'); })}>{t('attentionWatches.delete')}</Button>
+        <DialogFooter>
+          <Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button>
+          <Button variant="destructive" disabled={pending} onClick={asEventHandler(async () => { if (deleting) await act(deleting, 'delete'); })}>{t('attentionWatches.delete')}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   </TasksPageFrame>;
@@ -119,11 +124,19 @@ function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onCha
       <MemoryEvidenceButton target={{ title: watch.title, eventIds: watch.result.citations.map((citation) => citation.event_id) }} onChanged={asEventHandler(onChanged)} />
       <Button size="sm" variant="outline" onClick={() => navigate('/chat', { state: { suggestedDraft: t('attentionWatches.discussPrompt', { title: watch.title, result: watch.result?.summary }) } })}>{t('attentionWatches.discuss')}</Button>
     </div> : null}
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={pending} onClick={asEventHandler(() => onAction(watch, watch.status === 'active' ? 'pause' : 'resume'))}>{t(watch.status === 'active' ? 'attentionWatches.pause' : 'attentionWatches.resume')}</Button>
+    <div className="flex flex-wrap items-center justify-end gap-1">
+      <Button size="sm" variant="secondary" disabled={pending} onClick={asEventHandler(() => onAction(watch, watch.status === 'active' ? 'pause' : 'resume'))}>{t(watch.status === 'active' ? 'attentionWatches.pause' : 'attentionWatches.resume')}</Button>
       <Button size="sm" variant="ghost" disabled={pending} onClick={() => onEdit(watch)}>{t('attentionWatches.edit')}</Button>
-      {watch.status === 'active' || watch.status === 'paused' ? <Button size="sm" variant="ghost" disabled={pending} onClick={asEventHandler(() => onAction(watch, 'stop'))}>{t('attentionWatches.stop')}</Button> : null}
-      <Button size="sm" variant="ghost" disabled={pending} onClick={() => onDelete(watch)}>{t('attentionWatches.delete')}</Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon" variant="ghost" className="h-8 w-8" disabled={pending} aria-label={t('attentionWatches.moreActions', { title: watch.title })}><Ellipsis size={15} /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {(watch.status === 'active' || watch.status === 'paused') &&
+            <DropdownMenuItem onSelect={asEventHandler(() => onAction(watch, 'stop'))}>{t('attentionWatches.stop')}</DropdownMenuItem>}
+          <DropdownMenuItem className="text-destructive" onSelect={() => onDelete(watch)}>{t('attentionWatches.delete')}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   </article>;
 }

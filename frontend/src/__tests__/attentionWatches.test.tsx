@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -95,4 +96,16 @@ it('rejects malformed records, wrong identities and empty mutation receipts', as
   await expect(attentionWatchesApi.list(0)).rejects.toThrow();
   vi.spyOn(api, 'post').mockResolvedValue({ success: true, message: '', data: { watch: null, replayed: false } });
   await expect(attentionWatchesApi.mutate({ request_id: 'a', action: 'create' })).rejects.toThrow('no result');
+});
+
+it('can cancel deletion after opening the watch actions menu', async () => {
+  vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [watch], sources: ['chat'], next_offset: null });
+  const mutate = vi.spyOn(attentionWatchesApi, 'mutate');
+  show();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'attentionWatches.moreActions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'attentionWatches.delete' }));
+  await user.click(screen.getByRole('button', { name: 'common.cancel' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(mutate).not.toHaveBeenCalled();
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronRight, Folder, MessageCircle, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Folder, MessageCircle, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { personalTasksApi, type PersonalItem, type PersonalItemPage, type PersonalItemDetail, type PersonalTaskStatus, type PersonalTaskMutation } from '@/api/modules/personalTasks';
 import { messagesApi } from '@/api/modules/messages';
@@ -16,11 +16,12 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { TasksPageFrame } from './TasksPageFrame';
 import { PersonalTaskEditor } from './components/PersonalTaskEditor';
 
-const views = ['next', 'inbox', 'waiting', 'someday', 'projects', 'review', 'all', 'completed', 'cancelled'] as const;
+const primaryViews = ['next', 'inbox', 'projects', 'review'];
+const moreViews = ['waiting', 'someday', 'all', 'completed', 'cancelled'];
 
 export const PersonalTasksPage = () => {
   const {t, i18n} = useTranslation('app');
@@ -187,27 +188,42 @@ export const PersonalTasksPage = () => {
     finally { if (currentRequest()) setHistoryPending(false); }
   };
 
+  const selectView = (next: string) => {
+    setView(next);
+    setOffset(0);
+  };
+
   const current = detail?.item.id === selected ? detail : null;
   return <TasksPageFrame onRefresh={refresh} refreshing={loading} loadError={error ? t('personalTasks.loadFailed') : null} actions={
     <Button onClick={() => setEditor({item: null})}><Plus className="mr-1 h-4 w-4" />{t('personalTasks.create')}</Button>
-  } toolbar={<div className="flex flex-wrap gap-1">
-    {views.map((value) => <Button key={value} size="sm" variant={view === value ? 'secondary' : 'ghost'}
-      onClick={() => { setView(value); setOffset(0); }}>{t(`personalTasks.views.${value}`)}
-      {page?.counts[value] ? <span className="ml-1 text-xs text-muted-foreground">{page.counts[value]}</span> : null}</Button>)}
+  } toolbar={<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+    {primaryViews.map((value) => <Button key={value} size="sm" aria-pressed={view === value}
+      variant={view === value ? 'secondary' : 'ghost'} onClick={() => selectView(value)}>
+      {t(`personalTasks.views.${value}`)}
+      {page?.counts[value] ? <span className="text-xs tabular-nums text-muted-foreground">{page.counts[value]}</span> : null}
+    </Button>)}
+    <select aria-label={t('personalTasks.moreViews')} value={moreViews.includes(view) ? view : ''}
+      className="h-8 max-w-36 rounded-md bg-transparent pl-2 pr-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      onChange={(event) => selectView(event.target.value)}>
+      <option value="" disabled>{t('personalTasks.moreViews')}</option>
+      {moreViews.map((value) => <option key={value} value={value}>
+        {t(`personalTasks.views.${value}`)}{page?.counts[value] ? ` (${page.counts[value]})` : ''}
+      </option>)}
+    </select>
+    <Input className="ml-auto h-8 w-36" aria-label={t('personalTasks.search')}
+      placeholder={t('personalTasks.search')} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} />
   </div>}>
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div><h1 className="text-xl font-semibold">{t('personalTasks.heading')}</h1><p className="mt-1 text-sm text-muted-foreground">{t('personalTasks.description')}</p></div>
-      <Input aria-label={t('personalTasks.search')} placeholder={t('personalTasks.search')} value={search}
-        onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
+    <div className="mx-auto max-w-4xl space-y-4">
+      <h1 className="sr-only">{t('personalTasks.heading')}</h1>
       {view === 'inbox' ? <p className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">{t('personalTasks.inboxHint')}</p> : null}
       {view === 'review' ? <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground"><p>{t('personalTasks.reviewHint')}</p><Button disabled={pending} onClick={() => { void continueItem(); }}>{t('personalTasks.review')}</Button></div> : null}
       {loading && !page ? <p role="status">{t('personalTasks.loading')}</p> : null}
       {page?.items.length === 0 && !error ? <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{t('personalTasks.empty')}</div> : null}
-      <ul className="divide-y rounded-xl border">
-        {page?.items.map((item) => <li key={item.id} className="flex items-start gap-3 p-4" data-testid="personal-task-row">
+      <ul className="divide-y divide-border/55">
+        {page?.items.map((item) => <li key={item.id} className="flex items-start gap-3 px-3.5 py-2.5" data-testid="personal-task-row">
           <button type="button" aria-label={t(item.status === 'completed' ? 'personalTasks.reopen' : 'personalTasks.complete')}
             disabled={pending} onClick={() => { void updateItem(item, item.status === 'completed' ? 'active' : 'completed'); }}
-            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border hover:bg-muted">
+            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95">
             {item.status === 'completed' ? <Check className="h-4 w-4" /> : item.kind === 'project' ? <Folder className="h-3 w-3" /> : null}
           </button>
           <button type="button" className="min-w-0 flex-1 text-left" onClick={() => select(item.id)}>
@@ -219,7 +235,6 @@ export const PersonalTasksPage = () => {
               {item.remind_at && item.reminder_synced_revision !== item.reminder_revision ? <span>{t('personalTasks.reminderPending')}</span> : null}
             </span>
           </button>
-          <button type="button" aria-label={t('personalTasks.delete')} onClick={() => setDeleting(item)} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
         </li>)}
       </ul>
       {page && page.total > 50 ? <div className="flex items-center justify-between text-sm"><Button variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>{t('personalTasks.previous')}</Button>
@@ -263,6 +278,6 @@ export const PersonalTasksPage = () => {
       </SheetContent>
     </Sheet>
     {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projects={projects} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
-    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}><DialogContent><DialogHeader><DialogTitle>{t('personalTasks.deleteTitle')}</DialogTitle><DialogDescription>{t(deleting?.kind === 'project' ? 'personalTasks.deleteProjectHint' : 'personalTasks.deleteHint', {title: deleting?.title ?? ''})}</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button><Button variant="destructive" disabled={pending} onClick={() => { void remove(); }}>{t('personalTasks.delete')}</Button></div></DialogContent></Dialog>
+    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}><DialogContent><DialogHeader><DialogTitle>{t('personalTasks.deleteTitle')}</DialogTitle><DialogDescription>{t(deleting?.kind === 'project' ? 'personalTasks.deleteProjectHint' : 'personalTasks.deleteHint', {title: deleting?.title ?? ''})}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button><Button variant="destructive" disabled={pending} onClick={() => { void remove(); }}>{t('personalTasks.delete')}</Button></DialogFooter></DialogContent></Dialog>
   </TasksPageFrame>;
 };

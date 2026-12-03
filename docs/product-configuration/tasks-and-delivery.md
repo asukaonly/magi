@@ -4,6 +4,10 @@
 
 ## Personal tasks
 
+Next, Inbox, Projects and Review appear directly in the toolbar. More views
+opens Waiting, Someday, All, Completed and Cancelled. The list search applies
+to the selected view. Delete is available in task details with confirmation.
+
 Tasks → Personal tasks shows next actions, the review inbox, waiting items,
 someday items, projects, and completed/cancelled work. Users can create and edit
 an item, record progress, continue it in chat, or delete it. Detail shows Markdown

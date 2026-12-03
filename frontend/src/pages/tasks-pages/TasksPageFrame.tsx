@@ -8,7 +8,7 @@ import { InlineLoadError } from '@/components/ui/inline-load-error';
 export interface TasksPageFrameProps {
   /**
    * Optional toolbar content (chips, segmented buttons, etc) rendered at the
-   * very top of the page. The sidebar already names the page, so the frame
+   * very top of the page. The module navigation names the page, so the frame
    * itself does not render any title.
    */
   toolbar?: ReactNode;
@@ -27,7 +27,7 @@ export interface TasksPageFrameProps {
  * Shared layout shell for the three Tasks sub-pages.
  *
  * Single scroll container with a sticky toolbar at the top — keeps filters in
- * view while the table scrolls. No title row (the sidebar provides that).
+ * view while the table scrolls. The module navigation supplies the page label.
  */
 export const TasksPageFrame: React.FC<TasksPageFrameProps> = ({
   toolbar,
