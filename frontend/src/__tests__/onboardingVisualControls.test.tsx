@@ -73,13 +73,13 @@ describe('onboarding visual controls', () => {
     );
 
     const frame = screen.getByTestId('guided-config-frame');
-    expect(frame).toHaveClass('h-full', 'w-full', 'bg-muted/25');
+    expect(frame).toHaveClass('h-full', 'w-full', 'bg-[hsl(var(--app-chrome-surface))]');
     expect(frame).not.toHaveClass('rounded-3xl', 'border', 'shadow-lg');
 
     const sidebar = screen.getByText('步骤').closest('aside');
-    expect(sidebar).toHaveClass('bg-muted/70', 'overflow-x-auto', 'lg:overflow-y-auto');
+    expect(sidebar).toHaveClass('bg-[hsl(var(--app-chrome-surface))]', 'overflow-x-auto', 'lg:overflow-y-auto');
     expect(screen.getByTestId('guided-config-content')).toHaveClass('overflow-hidden');
-    expect(screen.getByRole('contentinfo')).toHaveClass('bg-background');
+    expect(screen.getByRole('contentinfo')).toHaveClass('bg-[hsl(var(--chat-surface))]');
     expect(screen.getByRole('contentinfo').className).not.toContain('shadow-[');
   });
 });

@@ -278,7 +278,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
 
                 <div className="min-w-0 flex-1">
                   {isNewMode ? (
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary/75">
+                    <p className="text-xs font-medium text-muted-foreground">
                       {t('personality.creating')}
                     </p>
                   ) : null}
@@ -321,14 +321,15 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                   </Button>
                 ) : (
                   <Button
-                    variant="outline"
+                    variant="ghost"
+                    aria-label={t('personality.reload')}
+                    title={t('personality.reload')}
                     onClick={asEventHandler(reload)}
                     disabled={saving || loading}
                     size="sm"
-                    className="rounded-md"
+                    className="h-8 w-8 px-0 text-muted-foreground"
                   >
-                    <RefreshCw className="mr-2 h-4 w-4" />
-                    {t('personality.reload')}
+                    <RefreshCw size={15} />
                   </Button>
                 )}
                 <Button
@@ -344,16 +345,15 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 </Button>
                 {!isNewMode && (
                   <Button
-                    variant="outline"
+                    variant="ghost"
+                    aria-label={t('personality.delete')}
+                    title={t('personality.delete')}
                     onClick={requestDeletePersonality}
                     disabled={selectedId === currentId}
                     size="sm"
-                    className={cn(
-                      'rounded-md text-destructive hover:bg-destructive/10 hover:text-destructive'
-                    )}
+                    className="h-8 w-8 px-0 text-muted-foreground hover:text-destructive"
                   >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    {t('personality.delete')}
+                    <Trash2 size={15} />
                   </Button>
                 )}
               </div>

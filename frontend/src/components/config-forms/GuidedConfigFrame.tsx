@@ -25,7 +25,7 @@ export const GuidedConfigFrame: React.FC<GuidedConfigFrameProps> = ({
   <div
     data-testid="guided-config-frame"
     className={cn(
-      'h-full w-full overflow-hidden bg-muted/25',
+      'h-full w-full overflow-hidden bg-[hsl(var(--app-chrome-surface))]',
       className
     )}
   >
@@ -38,7 +38,7 @@ export const GuidedConfigFrame: React.FC<GuidedConfigFrameProps> = ({
       {sidebar ? (
         <aside
           className={cn(
-            'shrink-0 overflow-x-auto bg-muted/70 px-4 py-3 lg:w-auto lg:overflow-x-hidden lg:overflow-y-auto lg:px-5 lg:py-8',
+            'shrink-0 overflow-x-auto bg-[hsl(var(--app-chrome-surface))] px-4 py-3 lg:w-auto lg:overflow-x-hidden lg:overflow-y-auto lg:px-5 lg:py-8',
             sidebarClassName
           )}
         >
@@ -46,7 +46,7 @@ export const GuidedConfigFrame: React.FC<GuidedConfigFrameProps> = ({
         </aside>
       ) : null}
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--chat-surface))]">
         <main
           data-testid="guided-config-content"
           className={cn(
@@ -59,7 +59,7 @@ export const GuidedConfigFrame: React.FC<GuidedConfigFrameProps> = ({
         {footer ? (
           <footer
             className={cn(
-              'relative z-10 shrink-0 bg-background px-4 py-4 sm:px-6 lg:px-8 xl:px-10',
+              'relative z-10 shrink-0 bg-[hsl(var(--chat-surface))] px-4 py-4 sm:px-6 lg:px-8 xl:px-10',
               footerClassName,
             )}
           >

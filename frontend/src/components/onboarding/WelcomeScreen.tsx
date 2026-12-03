@@ -24,17 +24,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   const shouldReduceMotion = useReducedMotion();
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-background">
-      {/* Decorative background — 全部走主题 token,随主题切换变色 */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute inset-0 bg-[linear-gradient(135deg,hsl(var(--background))_0%,hsl(var(--card))_48%,hsl(var(--muted))_100%)]" />
-        <div className="absolute left-1/2 top-[46%] h-136 w-208 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 blur-3xl" />
-        <div className="absolute -bottom-24 -left-24 h-96 w-[24rem] rounded-full bg-accent blur-3xl" />
-        <div className="absolute -right-24 top-24 h-88 w-88 rounded-full bg-muted blur-3xl" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,hsl(var(--card)/0.42)_0%,transparent_60%)]" />
-      </div>
-
-      {/* Center content */}
+    <div className="absolute inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[hsl(var(--chat-surface))]">
       <motion.div
         className="relative z-10 flex max-w-4xl flex-col items-center px-6 text-center"
         initial={shouldReduceMotion ? false : { opacity: 0, y: 24 }}

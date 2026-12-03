@@ -107,7 +107,7 @@ const OnboardingPage: React.FC = () => {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))]">
       <DesktopTitleBar />
       <div
         className="relative min-h-0 flex-1 overflow-hidden"

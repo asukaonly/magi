@@ -17,7 +17,7 @@ interface OnboardingFrameProps {
 }
 
 export function OnboardingFrame({ children, steps, current, language, onLanguageChange, languageDisabled = false, scrollable = false, compact = false, footer }: OnboardingFrameProps) {
-  return <div className="absolute inset-0 overflow-hidden bg-muted/25">
+  return <div className="absolute inset-0 overflow-hidden bg-[hsl(var(--app-chrome-surface))]">
     <GuidedConfigFrame
       className="h-full"
       layoutClassName="h-full"
