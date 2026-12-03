@@ -32,10 +32,10 @@ export const MemoryPortraitRail = ({
       data-testid="memory-portrait-rail"
       aria-label={t('chat.portrait.title')}
     >
-      <div className="flex h-11 shrink-0 items-center px-4 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="mx-4 flex h-12 shrink-0 items-center border-b border-border/60 text-sm font-medium text-foreground">
         {t('chat.portrait.title')}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 pr-2 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 pr-2 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
         {isLoading || computing ? <p role="status" className="text-sm text-muted-foreground">{t('chat.portrait.processing')}</p> : null}
         {error ? <div role="alert" className="text-sm">
           <p>{t(payload ? 'chat.portrait.staleError' : 'chat.portrait.loadError')}</p>

@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { projectChatTimelineRow, type TurnExecutionControlState } from '@/domain/chat/presentation';
 import { isPendingRunState, isUnsuccessfulAssistantOutcome } from '@/domain/chat/run-state';
@@ -282,6 +283,11 @@ export const ChatTimelinePane = ({
     return false;
   }, [messages, waitingForReply]);
 
+  const openingOnly = !historyReadState?.hasMore && (messages.length === 0 || (
+    messages.length === 1 && messages[0].role === 'assistant' && !waitingForReply
+    && (messages[0].turnId?.startsWith('turn_bs_') || messages[0].turnId === 'bootstrap-init-pending')
+  ));
+
   const transcriptInteractions: TranscriptTimelineInteractions = {
     currentSessionId,
     labelPopoverState,
@@ -314,7 +320,7 @@ export const ChatTimelinePane = ({
         onCopyMessage={onCopyMessage}
         onDeleteMessage={onDeleteMessage}
       />
-      <div ref={timelineContentRef} className="mx-auto flex w-full max-w-[760px] flex-col px-2">
+      <div ref={timelineContentRef} className={cn('mx-auto flex w-full max-w-[760px] flex-col px-2', openingOnly && 'pt-[clamp(1.5rem,12vh,7rem)]')}>
         {historyReadState?.stale ? (
           <p role="status" className="mb-3 text-center text-xs text-muted-foreground">
             {t('chat.cachedHistory', { time: new Date(historyReadState.checkedAt).toLocaleString() })}

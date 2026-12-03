@@ -1,7 +1,7 @@
 import React from 'react';
 import type { TFunction } from 'i18next';
 import {
-  Brain,
+  Cpu,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -13,7 +13,7 @@ import {
   MessageSquare,
   Search,
   ShieldCheck,
-  Sparkles,
+  BookOpen,
   Workflow,
   XCircle,
 } from 'lucide-react';
@@ -43,7 +43,7 @@ interface ToolchainDrawerProps {
   subtitle: string;
 }
 
-type TraceTableRow = {
+type TraceStep = {
   node: NormalizedExecutionTraceNode;
   depth: number;
 };
@@ -133,7 +133,7 @@ const stringifyStructuredValue = (value: unknown): string => {
   }
 };
 
-const flattenTraceRows = (node: NormalizedExecutionTraceNode, depth = 0): TraceTableRow[] => {
+const flattenTraceRows = (node: NormalizedExecutionTraceNode, depth = 0): TraceStep[] => {
   const current = node.kind === 'root' ? [] : [{ node, depth }];
   const childDepth = node.kind === 'root' ? depth : depth + 1;
   return [
@@ -153,8 +153,8 @@ const kindIcon = (kind: string) => {
   if (kind === 'root') return <Layers3 className="h-4 w-4" />;
   if (kind === 'planning') return <Workflow className="h-4 w-4" />;
   if (kind === 'tool' || kind === 'tool_call') return <Hammer className="h-4 w-4" />;
-  if (kind === 'llm' || kind === 'llm_call') return <Brain className="h-4 w-4" />;
-  if (kind === 'skill' || kind === 'skill_call') return <Sparkles className="h-4 w-4" />;
+  if (kind === 'llm' || kind === 'llm_call') return <Cpu className="h-4 w-4" />;
+  if (kind === 'skill' || kind === 'skill_call') return <BookOpen className="h-4 w-4" />;
   if (kind === 'intent' || kind === 'intent_resolution') return <Search className="h-4 w-4" />;
   if (kind === 'response' || kind === 'rhythm') return <MessageSquare className="h-4 w-4" />;
   return <Workflow className="h-4 w-4" />;
@@ -219,14 +219,14 @@ const outputPreview = (node: NormalizedExecutionTraceNode): string => {
 
 const DetailField = ({ label, value }: { label: string; value: string }) => (
   <div className="min-w-0 border-l border-border/60 pl-3">
-    <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">{label}</div>
+    <div className="text-xs font-medium text-muted-foreground/70">{label}</div>
     <div className="mt-1 truncate text-sm font-medium text-foreground">{value || '--'}</div>
   </div>
 );
 
 const PreviewBlock = ({ label, children }: { label: string; children: string }) => (
   <div className="min-w-0">
-    <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">{label}</div>
+    <div className="mb-2 text-xs font-medium text-muted-foreground/70">{label}</div>
     <pre className="max-h-56 overflow-auto rounded-md border border-border/50 bg-background/80 p-3 text-xs leading-6 text-muted-foreground whitespace-pre-wrap wrap-break-word">
       {children}
     </pre>
@@ -237,7 +237,7 @@ const TokenList = ({ label, items }: { label: string; items: string[] }) => {
   if (!items.length) return null;
   return (
     <div>
-      <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">{label}</div>
+      <div className="mb-2 text-xs font-medium text-muted-foreground/70">{label}</div>
       <div className="flex flex-wrap gap-1.5">
         {items.map((item) => (
           <span key={item} className="rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-xs text-foreground">
@@ -316,7 +316,7 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
       )}
 
       <details className="mt-4 rounded-md border border-border/50 bg-background/70" open={metadataDefaultOpen}>
-        <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+        <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-xs font-medium text-muted-foreground/70">
           <Clock3 className="h-3.5 w-3.5" />
           {t('chat.trace.metadata')}
         </summary>
@@ -401,7 +401,7 @@ const ContextSentPanel = ({
         <div className="space-y-4 border-t border-border/40 bg-muted/15 px-4 py-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+              <div className="mb-2 text-xs font-medium text-muted-foreground/70">
                 {t('chat.trace.contextSent.recentActivity')}
               </div>
               {contextSent.recentLifeBriefItems.length > 0 ? (
@@ -420,7 +420,7 @@ const ContextSentPanel = ({
             </div>
 
             <div>
-              <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+              <div className="mb-2 text-xs font-medium text-muted-foreground/70">
                 {t('chat.trace.contextSent.recalledMemory')}
               </div>
               {contextSent.recalledMemoryItems.length > 0 ? (
@@ -441,7 +441,7 @@ const ContextSentPanel = ({
 
           {sections.length > 0 && (
             <div>
-              <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+              <div className="mb-2 text-xs font-medium text-muted-foreground/70">
                 {t('chat.trace.contextSent.sections', { count: sections.length })}
               </div>
               <div className="space-y-2">
@@ -509,10 +509,10 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="trace-theme-surface my-3 mr-2 flex h-[calc(100%-1.5rem)] w-[min(1180px,calc(100vw-72px))] max-w-[1180px] flex-col overflow-hidden rounded-3xl border border-border/60 bg-card p-0 shadow-2xl"
+        className="trace-theme-surface flex w-[min(980px,calc(100vw-2rem))] max-w-none flex-col overflow-hidden p-0"
       >
         <SheetHeader>
-          <SheetTitle className="text-[28px] font-semibold text-foreground">{title}</SheetTitle>
+          <SheetTitle className="text-xl font-semibold text-foreground">{title}</SheetTitle>
           <SheetDescription className="max-w-3xl pt-1 text-sm leading-6 text-muted-foreground">{subtitle}</SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -554,29 +554,29 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
                 </div>
               )}
 
-              <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-border/40 bg-muted/30 px-8 py-3 xl:grid-cols-4">
-                <div className="rounded-xl border border-border/50 bg-card px-5 py-2.5 shadow-xs">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.trace.summaryStatus')}</div>
-                  <div className="mt-1.5 text-base font-semibold capitalize text-foreground">
+              <div className="flex shrink-0 flex-wrap gap-x-8 gap-y-2 border-b border-border/45 px-6 py-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summaryStatus')}</div>
+                  <div className="mt-0.5 text-sm font-medium capitalize text-foreground">
                     {formatTraceStatus(snapshot.summary.status, t)}
                   </div>
                 </div>
-                <div className="rounded-xl border border-border/50 bg-card px-5 py-2.5 shadow-xs">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.trace.summaryDuration')}</div>
-                  <div className="mt-1.5 text-base font-semibold text-foreground">{formatDuration(snapshot.summary.durationSeconds)}</div>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summaryDuration')}</div>
+                  <div className="mt-0.5 text-sm font-medium text-foreground">{formatDuration(snapshot.summary.durationSeconds)}</div>
                 </div>
-                <div className="rounded-xl border border-border/50 bg-card px-5 py-2.5 shadow-xs">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.trace.summarySteps')}</div>
-                  <div className="mt-1.5 text-base font-semibold text-foreground">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summarySteps')}</div>
+                  <div className="mt-0.5 text-sm font-medium text-foreground">
                     {t('chat.trace.summaryStepsValue', {
                       completed: snapshot.summary.completedSteps,
                       failed: snapshot.summary.failedSteps,
                     })}
                   </div>
                 </div>
-                <div className="rounded-xl border border-border/50 bg-card px-5 py-2.5 shadow-xs">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.trace.summaryTokens')}</div>
-                  <div className="mt-1.5 text-base font-semibold text-foreground">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summaryTokens')}</div>
+                  <div className="mt-0.5 text-sm font-medium text-foreground">
                     {formatTokenCount(
                       snapshot.summary.totalInputTokens,
                       snapshot.summary.totalOutputTokens,
@@ -586,72 +586,37 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-auto bg-muted/20 px-6 py-5 xl:px-8">
+              <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
                 {snapshot.contextSent && (
                   <ContextSentPanel
                     contextSent={snapshot.contextSent}
                     turnId={snapshot.turnId}
                   />
                 )}
-                <div className="min-w-[760px] overflow-hidden rounded-xl border border-border/50 bg-card shadow-xs">
-                  <div className="grid grid-cols-[minmax(0,1fr)_112px_132px_56px] border-b border-border/50 bg-muted/35 px-4 py-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-                    <div>{t('chat.trace.tableNode')}</div>
-                    <div>{t('chat.trace.tableDuration')}</div>
-                    <div>{t('chat.trace.tableStatus')}</div>
-                    <div className="text-right">{t('chat.trace.tableAction')}</div>
-                  </div>
+                <ol aria-label={t('chat.trace.summarySteps')} className="divide-y divide-border/45">
                   {rows.map(({ node, depth }) => {
                     const expanded = expandedNodeIds.has(node.id);
                     const subtitle = nodeSubtitle(node);
                     return (
-                      <React.Fragment key={node.id}>
-                        <div className={cn(
-                          'grid grid-cols-[minmax(0,1fr)_112px_132px_56px] items-center border-b border-border/35 px-4 py-3 transition-colors',
-                          expanded ? 'bg-muted/30' : 'hover:bg-muted/20',
-                        )}>
-                          <div className="min-w-0">
-                            <div className="flex min-w-0 items-center gap-3" style={{ paddingLeft: `${depth * 22}px` }}>
-                              {depth > 0 && <span className="h-8 w-px shrink-0 bg-border/70" />}
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background text-muted-foreground">
-                                {kindIcon(node.kind)}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <span className="truncate text-sm font-semibold text-foreground">{nodeTitle(node, t)}</span>
-                                  <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
-                                    {formatTraceKind(node.kind, t)}
-                                  </span>
-                                </div>
-                                {subtitle && (
-                                  <div className="mt-1 truncate text-xs text-muted-foreground">{subtitle}</div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-sm font-medium text-foreground">{nodeDuration(node)}</div>
-                          <div>
-                            <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs', statusTone[node.status] || statusTone.pending)}>
-                              {statusIcon(node.status)}
-                              {formatTraceStatus(node.status, t)}
-                            </span>
-                          </div>
-                          <div className="flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => toggleNode(node.id)}
-                              aria-expanded={expanded}
-                              aria-label={expanded ? t('chat.trace.collapseNode') : t('chat.trace.expandNode')}
-                              className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-background text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                              {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                            </button>
-                          </div>
-                        </div>
+                      <li key={node.id} style={{ paddingInlineStart: `min(${depth * 16}px, 18%)` }}>
+                        <button type="button" onClick={() => toggleNode(node.id)} aria-expanded={expanded}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-3 text-left hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring">
+                          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          <span className="shrink-0 text-muted-foreground">{kindIcon(node.kind)}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words text-sm font-medium">{nodeTitle(node, t)}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{formatTraceKind(node.kind, t)}{subtitle && ` · ${subtitle}`}</span>
+                          </span>
+                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{nodeDuration(node)}</span>
+                          <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs', statusTone[node.status] || statusTone.pending)}>
+                            {statusIcon(node.status)}{formatTraceStatus(node.status, t)}
+                          </span>
+                        </button>
                         {expanded && <NodeDetails node={node} />}
-                      </React.Fragment>
+                      </li>
                     );
                   })}
-                </div>
+                </ol>
               </div>
             </>
           )}
