@@ -42,12 +42,12 @@ export const MemoryPageFrame = ({
     {!hideHeader ? (
       <section
         data-testid="memory-page-header"
-        className="rounded-mem-lg bg-[hsl(var(--memory-panel-elevated)/0.6)] px-5 py-5 shadow-[0_14px_36px_hsl(var(--memory-shadow)/0.035)]"
+        className="border-b border-[hsl(var(--memory-divider)/0.8)] px-2 pb-4 pt-2"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <h1 className="text-[1.85rem] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">{title}</h1>
-            <p className="max-w-3xl text-sm leading-7 text-[hsl(var(--memory-body))]">{description}</p>
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-[1.35rem] font-semibold tracking-[-0.02em] text-[hsl(var(--memory-title))]">{title}</h1>
+            <p className="max-w-3xl text-[13.5px] leading-6 text-[hsl(var(--memory-body))]">{description}</p>
           </div>
           {actions || headerMeta ? (
             <div className="flex flex-col gap-2 lg:min-w-fit lg:self-stretch lg:items-end lg:justify-between">
@@ -60,7 +60,7 @@ export const MemoryPageFrame = ({
         {filters ? (
           <div
             data-testid="memory-page-filters"
-            className="mt-5"
+            className="mt-4"
           >
             {filters}
           </div>
@@ -83,14 +83,14 @@ export const MemoryHeroStat = ({
 }) => (
   <div
     className={cn(
-      'rounded-mem-md px-4 py-3',
+      'rounded-xl border px-4 py-3',
       tone === 'accent'
-        ? 'bg-[hsl(var(--memory-accent-soft)/0.55)]'
-        : 'bg-[hsl(var(--memory-panel-elevated)/0.6)]'
+        ? 'border-[hsl(var(--memory-accent)/0.2)] bg-[hsl(var(--memory-accent-soft)/0.45)]'
+        : 'border-[hsl(var(--memory-border)/0.6)] bg-[hsl(var(--memory-panel))]'
     )}
   >
     <div className="text-xs text-[hsl(var(--memory-muted))]">{label}</div>
-    <div className="mt-1.5 text-xl font-semibold tabular-nums text-[hsl(var(--memory-title))]">{value}</div>
+    <div className="mt-1 text-lg font-semibold tabular-nums text-[hsl(var(--memory-title))]">{value}</div>
   </div>
 );
 
@@ -110,46 +110,46 @@ export const MemoryWorkspacePanel = ({
   <section
     data-testid={testId}
     className={cn(
-      'rounded-mem-lg bg-[hsl(var(--memory-panel-elevated)/0.6)] px-5 py-5 shadow-[0_14px_36px_hsl(var(--memory-shadow)/0.035)] sm:px-6',
+      'rounded-xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-5 py-5 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)] sm:px-6',
       className
     )}
   >
-    <div className="space-y-1.5">
-      <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">{title}</h2>
-      {description ? <p className="text-sm leading-7 text-[hsl(var(--memory-body))]">{description}</p> : null}
+    <div className="space-y-1">
+      <h2 className="text-base font-semibold tracking-[-0.01em] text-[hsl(var(--memory-title))]">{title}</h2>
+      {description ? <p className="text-[13.5px] leading-6 text-[hsl(var(--memory-body))]">{description}</p> : null}
     </div>
-    <div className={cn(description ? 'mt-5' : 'mt-4')}>{children}</div>
+    <div className={cn(description ? 'mt-4' : 'mt-3.5')}>{children}</div>
   </section>
 );
 
 export const MemoryTag = ({ children }: { children: ReactNode }) => (
-  <span className="inline-flex items-center rounded-mem-sm bg-[hsl(var(--memory-panel-subtle)/0.66)] px-2.5 py-1 text-xs text-[hsl(var(--memory-body))]">
+  <span className="inline-flex items-center rounded-md border border-[hsl(var(--memory-tag-border)/0.6)] bg-[hsl(var(--memory-tag-bg))] px-2 py-0.5 text-xs text-[hsl(var(--memory-body))]">
     {children}
   </span>
 );
 
 export const MEMORY_FILTER_INPUT_CLASS =
-  'h-9 rounded-mem-sm border-transparent bg-[hsl(var(--memory-panel-subtle)/0.5)] px-3 text-sm text-[hsl(var(--memory-title))] placeholder:text-[hsl(var(--memory-input-placeholder))] placeholder:text-sm transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] focus-visible:bg-[hsl(var(--memory-panel-elevated))] focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.16)] focus-visible:ring-offset-0';
+  'h-9 rounded-lg border border-[hsl(var(--memory-input-border)/0.7)] bg-[hsl(var(--memory-input-bg))] px-3 text-sm text-[hsl(var(--memory-title))] placeholder:text-[hsl(var(--memory-input-placeholder))] placeholder:text-sm transition-colors hover:border-[hsl(var(--memory-input-border))] focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.16)] focus-visible:ring-offset-0';
 
 export const MEMORY_FILTER_SELECT_CLASS =
-  'flex h-9 w-full rounded-mem-sm border border-transparent bg-[hsl(var(--memory-panel-subtle)/0.5)] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] focus:bg-[hsl(var(--memory-panel-elevated))] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.16)]';
+  'flex h-9 w-full rounded-lg border border-[hsl(var(--memory-input-border)/0.7)] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors hover:border-[hsl(var(--memory-input-border))] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.16)]';
 
 export const MEMORY_ACTION_BUTTON_CLASS =
-  'h-9 rounded-mem-sm border-transparent bg-[hsl(var(--memory-panel-subtle)/0.55)] px-4 text-sm font-medium text-[hsl(var(--memory-title))] transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.9)]';
+  'h-9 rounded-lg border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-3.5 text-sm font-medium text-[hsl(var(--memory-title))] transition-colors hover:bg-[hsl(var(--memory-panel-subtle))]';
 
 export const MEMORY_INFO_PANEL_CLASS =
-  'rounded-mem-md bg-[hsl(var(--memory-panel-subtle)/0.38)] px-5 py-4 text-sm leading-7 text-[hsl(var(--memory-body))]';
+  'rounded-xl border border-[hsl(var(--memory-border)/0.55)] bg-[hsl(var(--memory-panel-subtle)/0.45)] px-4 py-3.5 text-sm leading-6 text-[hsl(var(--memory-body))]';
 
 export const MEMORY_EMPTY_PANEL_CLASS =
-  'rounded-mem-md bg-[hsl(var(--memory-panel-subtle)/0.32)] px-5 py-4 text-sm leading-7 text-[hsl(var(--memory-muted))]';
+  'rounded-xl border border-dashed border-[hsl(var(--memory-empty-border)/0.65)] bg-[hsl(var(--memory-empty-bg)/0.45)] px-5 py-4 text-sm leading-6 text-[hsl(var(--memory-muted))]';
 
 export const MEMORY_SECTION_CARD_CLASS =
-  'rounded-mem-lg bg-[hsl(var(--memory-panel-elevated)/0.6)] p-5 shadow-[0_14px_36px_hsl(var(--memory-shadow)/0.035)]';
+  'rounded-xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] p-5 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)]';
 
 export const MEMORY_SECTION_SURFACE_CLASS =
-  'rounded-mem-lg bg-[hsl(var(--memory-panel-elevated)/0.58)] px-5 py-5 shadow-[0_14px_36px_hsl(var(--memory-shadow)/0.035)] sm:px-6';
+  'rounded-xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-5 py-5 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)] sm:px-6';
 
 export const MEMORY_INTERACTIVE_CARD_CLASS =
-  'group flex items-center justify-between rounded-mem-lg bg-[hsl(var(--memory-panel-elevated)/0.6)] px-5 py-4 shadow-[0_14px_36px_hsl(var(--memory-shadow)/0.035)] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-elevated)/0.85)]';
+  'group flex items-center justify-between rounded-xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-5 py-4 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)] transition-colors duration-150 hover:border-[hsl(var(--memory-border))] hover:bg-[hsl(var(--memory-panel-elevated))]';
 
 export default MemoryPageFrame;

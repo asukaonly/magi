@@ -88,7 +88,7 @@ const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({
               event.preventDefault();
             }
           }}
-          className="settings-theme-surface h-[88vh] max-w-6xl p-0"
+          className="settings-theme-surface h-[86vh] max-w-5xl overflow-hidden rounded-2xl border border-[hsl(var(--app-chrome-divider)/0.75)] p-0 shadow-[0_24px_64px_-12px_hsl(var(--foreground)/0.16)]"
         >
           <DialogHeader className="sr-only">
             <DialogTitle>{t('settings.title')}</DialogTitle>

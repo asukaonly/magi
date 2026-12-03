@@ -40,9 +40,9 @@ export const TasksPageFrame: React.FC<TasksPageFrameProps> = ({
   const { t } = useTranslation('app');
   const hasToolbar = Boolean(toolbar) || Boolean(actions) || Boolean(onRefresh);
   return (
-    <div className="h-full overflow-y-auto bg-background">
+    <div className="h-full overflow-y-auto bg-[hsl(var(--chat-surface))]">
       {hasToolbar ? (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-border/40 bg-background/95 px-6 py-3.5 backdrop-blur-sm supports-backdrop-filter:bg-background/88">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-border/45 bg-[hsl(var(--chat-surface)/0.92)] px-6 py-3 backdrop-blur-xs">
           <div className="flex flex-1 flex-wrap items-center gap-x-5 gap-y-2">
             {toolbar}
           </div>

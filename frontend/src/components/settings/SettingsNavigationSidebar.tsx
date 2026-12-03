@@ -61,12 +61,12 @@ export function SettingsNavigationSidebar({
           aria-expanded={isExpandable ? isExpanded : undefined}
           aria-label={t(`settings.tabs.${item.id}`)}
           className={cn(
-            'group flex w-full items-center justify-between rounded-lg px-3.5 py-2.5 text-left text-sm leading-6',
-            'transition-[background-color,color,box-shadow,transform] duration-200 ease-out',
+            'group flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[13.5px] leading-5',
+            'transition-[background-color,color] duration-150 ease-out',
             'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-0',
             isActive
-              ? 'bg-[hsl(var(--settings-nav-active)/0.54)] text-foreground shadow-[0_10px_24px_hsl(var(--foreground)/0.055)]'
-              : 'text-[hsl(var(--settings-nav-foreground))] hover:bg-[hsl(var(--settings-nav-hover)/0.64)] hover:text-foreground'
+              ? 'bg-[hsl(var(--settings-nav-active)/0.64)] text-[hsl(var(--settings-nav-active-foreground))]'
+              : 'text-[hsl(var(--settings-nav-foreground))] hover:bg-[hsl(var(--settings-nav-hover)/0.56)] hover:text-foreground'
           )}
         >
           <div className="flex min-w-0 items-center gap-3">
@@ -162,17 +162,17 @@ export function SettingsNavigationSidebar({
   };
 
   return (
-    <nav className="flex w-56 shrink-0 flex-col bg-[hsl(var(--settings-shell)/0.68)] shadow-[inset_-1px_0_0_hsl(var(--settings-subnav-border)/0.22)]">
-      <div className="flex h-16 shrink-0 items-center bg-[hsl(var(--settings-shell-elevated)/0.58)] px-6 backdrop-blur-xs">
-        <p className="text-base font-bold leading-6 text-foreground">
+    <nav className="flex w-56 shrink-0 flex-col border-r border-[hsl(var(--settings-subnav-border)/0.6)] bg-[hsl(var(--settings-shell))]">
+      <div className="flex h-14 shrink-0 items-center px-5">
+        <p className="text-[15px] font-semibold tracking-tight text-foreground">
           {t('settings.shellTitle')}
         </p>
       </div>
-      <div className="flex-1 space-y-1.5 overflow-y-auto px-4 py-5">
+      <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4 pt-1">
         {standardNavItems.map(renderNavItem)}
         {developerNavItems.length > 0 ? (
-          <div className="space-y-1.5 pt-4" data-testid="settings-developer-nav-section">
-            <div className="border-t border-[hsl(var(--settings-subnav-border)/0.35)] px-3.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="space-y-1 pt-3" data-testid="settings-developer-nav-section">
+            <div className="border-t border-[hsl(var(--settings-subnav-border)/0.45)] px-3 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
               {t('settings.developerSectionLabel')}
             </div>
             {developerNavItems.map(renderNavItem)}

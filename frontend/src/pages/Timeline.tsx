@@ -605,7 +605,7 @@ export const TimelinePage: React.FC = () => {
   }, [loadManualEntries, loadViewport, t]);
 
   return (
-    <SourceIconProvider><main className="relative flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <SourceIconProvider><main className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[hsl(var(--chat-surface))]">
       {/* Block layout (not flex) so PeriodCard/HourDetail fill the column width
           when the sidebar's secondary panel collapses. With flex-row, children
           size to content, leaving a white strip on the right after the
@@ -666,7 +666,7 @@ export const TimelinePage: React.FC = () => {
 
       {!entrySheetOpen && scale === 'hour' ? <button type="button" onClick={() => setEntrySheetOpen(true)}
         aria-label={t('timeline.review.addNote')}
-        className="absolute bottom-6 right-6 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-foreground text-background shadow-lg focus-visible:ring-2 focus-visible:ring-ring">
+        className="absolute bottom-6 right-6 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_6px_18px_hsl(var(--primary)/0.22)] transition-colors hover:bg-[hsl(var(--primary)/0.92)] focus-visible:ring-2 focus-visible:ring-ring">
         <Feather className="h-5 w-5" />
       </button> : null}
 

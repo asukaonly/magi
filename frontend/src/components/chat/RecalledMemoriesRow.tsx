@@ -126,7 +126,7 @@ export const RecalledMemoriesRow = ({
         <div
           ref={detailRef}
           id={detailId}
-          className="mt-1.5 space-y-2 border-l-2 border-primary/20 pb-3 pl-3.5"
+          className="mt-1 space-y-2 border-l-2 border-primary/20 pb-4 pl-3.5"
           data-testid="recalled-memories-detail"
         >
           {hasAdditionalCoverage ? (

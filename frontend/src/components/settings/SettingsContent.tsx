@@ -447,10 +447,10 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
           setChannelsSelection={setChannelsSelection}
         />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="shrink-0 bg-[hsl(var(--settings-shell-elevated)/0.64)] shadow-[inset_0_-1px_0_hsl(var(--settings-subnav-border)/0.2)] backdrop-blur-xs">
-            <div data-testid="settings-main-header" className="flex h-16 w-full items-center gap-4 px-5">
-              <h2 className="text-base font-bold leading-6 text-foreground">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--settings-background))]">
+          <header className="shrink-0 border-b border-[hsl(var(--settings-subnav-border)/0.5)] bg-[hsl(var(--settings-background))]">
+            <div data-testid="settings-main-header" className="flex h-14 w-full items-center gap-4 px-5">
+              <h2 className="text-[15px] font-semibold tracking-tight leading-6 text-foreground">
                 {t(`settings.tabs.${navigationSection}`)}
               </h2>
               <Button
@@ -458,7 +458,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
                 variant="ghost"
                 size="icon"
                 onClick={() => void onRequestClose?.()}
-                className="ml-auto h-8 w-8 rounded-md text-[hsl(var(--settings-nav-foreground))] transition-colors duration-200 hover:bg-[hsl(var(--settings-nav-hover)/0.72)] hover:text-foreground"
+                className="ml-auto h-8 w-8 rounded-lg text-[hsl(var(--settings-nav-foreground))] transition-colors duration-150 hover:bg-[hsl(var(--settings-nav-hover)/0.64)] hover:text-foreground"
                 aria-label={t('settings.actions.close')}
               >
                 <X className="h-4 w-4" />
@@ -512,24 +512,24 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
       </div> : null}
 
       {showSettingsFooter ? (
-        <footer className="shrink-0 bg-[hsl(var(--settings-shell-elevated)/0.72)] shadow-[inset_0_1px_0_hsl(var(--settings-subnav-border)/0.18)] backdrop-blur-xs">
-          <div data-testid="settings-main-footer" className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <footer className="shrink-0 border-t border-[hsl(var(--settings-subnav-border)/0.5)] bg-[hsl(var(--settings-background))]">
+          <div data-testid="settings-main-footer" className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5">
             <p role={autoStartSyncFailed ? 'alert' : undefined} className={cn(
-              'text-sm leading-6 transition-colors duration-200',
+              'text-[13px] leading-5 transition-colors duration-150',
               settingsValidationMessage ? 'font-medium text-amber-700 dark:text-amber-300' : dirty ? 'text-primary font-medium' : 'text-muted-foreground'
             )}>
               {settingsValidationMessage || (autoStartSyncFailed ? t('settings.autoStartSyncFailed') : dirty ? t('settings.pendingChanges') : t('settings.allChangesSaved'))}
             </p>
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => void handleDiscardChanges()}
                 disabled={!dirty || saving}
-                className="h-9 rounded-lg border-transparent bg-[hsl(var(--settings-shell-elevated)/0.5)] px-4 text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)] transition-[background-color,box-shadow,color] duration-200 hover:bg-[hsl(var(--settings-nav-hover)/0.72)] hover:text-foreground disabled:opacity-40"
+                className="h-8 rounded-lg border-[hsl(var(--settings-border)/0.7)] bg-[hsl(var(--settings-card))] px-3.5 text-muted-foreground shadow-none transition-colors duration-150 hover:bg-[hsl(var(--settings-nav-hover)/0.6)] hover:text-foreground disabled:opacity-40"
               >
-                <RotateCcw className="mr-1.5 h-4 w-4" />
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                 {t('settings.actions.discard')}
               </Button>
               <Button
@@ -537,12 +537,9 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
                 size="sm"
                 onClick={() => void handleSaveChanges()}
                 disabled={(!dirty && !autoStartSyncFailed) || saving || llmValidationIssues.length > 0 || Boolean(memoryL0ValidationIssue)}
-                className={cn(
-                  'h-9 rounded-lg px-4 transition-all duration-200 shadow-[0_8px_18px_hsl(var(--primary)/0.11)] hover:shadow-[0_10px_22px_hsl(var(--primary)/0.15)]',
-                  dirty && 'animate-in pulse duration-300'
-                )}
+                className="h-8 rounded-lg px-3.5 shadow-[0_2px_8px_hsl(var(--primary)/0.14)] transition-colors duration-150"
               >
-                <Save className="mr-1.5 h-4 w-4" />
+                <Save className="mr-1.5 h-3.5 w-3.5" />
                 {saving ? t('settings.saving') : autoStartSyncFailed ? t('settings.retrySystemSettings') : t('settings.actions.save')}
               </Button>
             </div>
