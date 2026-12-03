@@ -138,7 +138,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
 
   if (scale === "day") {
     return (
-      <div className="bg-background">
+      <div>
         <DaySceneReader
           viewport={viewport}
           dateLabel={dateLabel}
@@ -166,7 +166,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
     );
   }
 
-  return <div className="bg-background">
+  return <div>
     <PeriodReviewReader scale={scale === 'month' ? 'month' : 'week'} viewport={viewport} dateLabel={dateLabel}
       coverUrl={photoUrl} onSelectPeriod={onSelectPeriod} onAddNote={onAddNote} onOpenCover={onChangeCover ? () => setCoverSheetOpen(true) : undefined}
       standoutItems={standoutItems} onSelectStandout={onSelectStandout} selectedTopic={selectedTopic} onSelectTopic={onSelectTopic} />

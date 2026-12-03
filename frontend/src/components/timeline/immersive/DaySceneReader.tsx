@@ -96,7 +96,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
     void loadContext(cluster);
   };
 
-  return <div ref={rootRef} className="timeline-reader min-h-full bg-background text-foreground" data-detail-open={Boolean(selectedCluster)}>
+  return <div ref={rootRef} className="timeline-reader min-h-full text-foreground" data-detail-open={Boolean(selectedCluster)}>
     <div className="mx-auto w-full max-w-[1180px] px-5 py-7 sm:px-8 lg:px-10">
       <header className="timeline-day-summary mb-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -619,7 +619,7 @@ export const TimelinePage: React.FC = () => {
           <button type="button" onClick={() => { setDraftQuery(''); setQuery(''); setTrail([]); }} className="shrink-0 underline underline-offset-4">{t('timeline.period.clearFilter')}</button>
         </div> : null}
         {isCurrentPeriod && !query ? (
-          <div className="mx-auto flex w-full max-w-[1180px] items-center gap-2 px-5 pt-4 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
+          <div className="mx-auto -mb-3 flex w-full max-w-[1180px] items-center gap-2 px-5 pt-5 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500/80" aria-hidden="true" />
             <span>{t('timeline.period.inProgress', { defaultValue: '进行中' })}</span>
           </div>
