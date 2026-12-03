@@ -201,7 +201,7 @@ export const AppTitleBar = () => {
       <button type="button" onClick={toggleSidebar} aria-expanded={!sidebarCollapsed}
         aria-label={t(sidebarCollapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
         title={t(sidebarCollapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
-        className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+        className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <PanelLeft size={16} />
       </button>
       {isTimelineRoute ? (

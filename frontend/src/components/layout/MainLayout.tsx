@@ -19,6 +19,7 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { ChatWorkspaceProvider } from '@/stores/chat-workspace-context';
 import { PluginInstallPanel } from '@/components/plugins/PluginInstallPanel';
 import { useMemoryClearEpoch } from '@/hooks/useMemoryClearEpoch';
+import { cn } from '@/lib/utils';
 
 const PageContentErrorFallback = () => {
   const { t } = useTranslation('app');
@@ -102,6 +103,7 @@ const PortraitRailHost: React.FC = () => {
 const MainLayout: React.FC = () => {
   const location = useLocation();
   const activePanel = useChatShellStore((state) => state.activePanel);
+  const sidebarCollapsed = useChatShellStore((state) => state.sidebarCollapsed);
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const setViewportIsNarrow = useChatShellStore((state) => state.setViewportIsNarrow);
   const viewportIsNarrow = useChatShellStore((state) => state.viewportIsNarrow);
@@ -142,7 +144,10 @@ const MainLayout: React.FC = () => {
             <ErrorBoundary resetKey={location.pathname} fallback={<SidebarErrorFallback />}>
               <Sidebar />
             </ErrorBoundary>
-            <div className="col-start-2 mb-2 mr-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-[hsl(var(--app-chrome-divider)/0.65)] bg-[hsl(var(--chat-surface))] shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+            <div className={cn(
+              'col-start-2 mb-2 mr-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-[hsl(var(--app-chrome-divider)/0.65)] bg-[hsl(var(--chat-surface))] shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]',
+              sidebarCollapsed && 'ml-2',
+            )}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <BackendHealthBanner />
                 {(section === 'memory' || section === 'tasks') && <ModuleNavigation section={section} />}
