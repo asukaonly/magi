@@ -8,6 +8,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { toast } from 'sonner';
 import { configApi, messagesApi } from '@/api';
+import { ModuleNavigation } from '@/components/layout/ModuleNavigation';
+import { panelByPathname } from '@/domain/chat/shell-routing';
 import Sidebar from '@/components/layout/Sidebar';
 import { APP_EVENTS, dispatchAppEvent } from '@/constants/events';
 import { useChatShellStore, useConversationStore } from '@/stores';
@@ -152,7 +154,8 @@ describe('sidebar navigation', () => {
 
   const LocationProbe = () => {
     const location = useLocation();
-    return <div data-testid="location">{location.pathname}</div>;
+    const section = panelByPathname(location.pathname);
+    return <>{(section === 'memory' || section === 'tasks') && <ModuleNavigation section={section} />}<div data-testid="location">{location.pathname}</div></>;
   };
 
   beforeEach(() => {
@@ -215,32 +218,29 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    const conversationButton = await screen.findByRole('button', { name: 'shell.conversation' });
+    const conversationButton = await screen.findByRole('button', { name: 'shell.recentChats' });
     expect(conversationButton).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'shell.memory' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'shell.settings' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'shell.timeline' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'shell.tasks.label' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'connections.title' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('sidebar-conversation-rail')).not.toBeInTheDocument();
-
+    await user.click(screen.getByRole('button', { name: 'shell.timeline' }));
+    expect(screen.getByTestId('sidebar-conversation-rail')).toBeInTheDocument();
     await user.click(conversationButton);
     expect(screen.getByTestId('sidebar-conversation-rail')).toBeInTheDocument();
-
-    await user.click(conversationButton);
-    expect(screen.queryByTestId('sidebar-conversation-rail')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'shell.personality' })).not.toBeInTheDocument();
   });
 
-  it('does not fetch or auto-create sessions on the settings route', async () => {
+  it('reads recent sessions on a direct timeline visit without creating a conversation', async () => {
     render(
-      <MemoryRouter initialEntries={['/settings']}>
+      <MemoryRouter initialEntries={['/timeline']}>
         <Sidebar />
       </MemoryRouter>
     );
 
     expect(await screen.findByRole('button', { name: 'shell.settings' })).toBeInTheDocument();
-    expect(messagesApi.listSessions).not.toHaveBeenCalled();
+    await waitFor(() => expect(messagesApi.listSessions).toHaveBeenCalled());
     expect(messagesApi.createNewSession).not.toHaveBeenCalled();
   });
 
@@ -253,7 +253,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     expect(screen.getByTestId('sidebar-conversation-rail')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'shell.settings' }));
@@ -274,7 +274,7 @@ describe('sidebar navigation', () => {
     vi.mocked(messagesApi.getSession).mockResolvedValue({ session_id: 'older-selected', title: 'Selected older conversation',
       last_message_preview: '', last_timestamp: 1, message_count: 1 });
     render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     expect(await screen.findByRole('button', { name: 'Selected older conversation' })).toBeInTheDocument();
     expect(messagesApi.getSession).toHaveBeenCalledWith('local_user', 'older-selected');
     expect(useConversationStore.getState().currentSessionId).toBe('older-selected');
@@ -297,7 +297,7 @@ describe('sidebar navigation', () => {
         revision: 'page:1', not_modified: false, has_more: false, next_before: null,
       });
     render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.click(await screen.findByRole('button', { name: 'shell.loadMoreSessions' }));
     expect(await screen.findByRole('button', { name: 'Earlier conversation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Recent conversation' })).toBeInTheDocument();
@@ -317,7 +317,7 @@ describe('sidebar navigation', () => {
         revision: 'page:1', not_modified: false, has_more: true, next_before: 'older-page',
       }).mockRejectedValueOnce(new Error('offline'));
     render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.click(await screen.findByRole('button', { name: 'shell.loadMoreSessions' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shell.loadSessionsFailed'));
     expect(screen.getByRole('button', { name: 'Saved conversation' })).toBeInTheDocument();
@@ -377,7 +377,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     expect(screen.getByRole('button', { name: 'shell.newChat' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'shell.sessionActions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
@@ -433,7 +433,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.click(await screen.findByRole('button', { name: 'shell.newChat' }));
 
     await waitFor(() => {
@@ -505,7 +505,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.click(await screen.findByRole('button', { name: 'shell.newChat' }));
     await waitFor(() => {
       expect(messagesApi.createNewSession).toHaveBeenCalledTimes(1);
@@ -559,7 +559,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await screen.findByRole('button', { name: '西湖路线' });
     await waitFor(() => {
       expect(useConversationStore.getState().currentSessionId).toBe('session-b');
@@ -603,7 +603,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     expect(screen.queryByRole('button', { name: 'shell.sessionActions' })).not.toBeInTheDocument();
 
     await user.pointer([
@@ -681,7 +681,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.pointer([
       {
         target: await screen.findByRole('button', { name: '杭州天气' }),
@@ -777,7 +777,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.pointer([
       {
         target: await screen.findByRole('button', { name: '杭州天气' }),
@@ -847,7 +847,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.pointer([{
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
@@ -924,7 +924,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.pointer([{
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
@@ -981,7 +981,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     await user.pointer([{
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
@@ -1058,36 +1058,34 @@ describe('sidebar navigation', () => {
     await user.click(await screen.findByRole('button', { name: 'shell.memory' }));
 
     expect(screen.getByTestId('location')).toHaveTextContent('/memory/overview');
-    expect(screen.getByRole('button', { name: 'memory.nav.overview' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.overview' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('sidebar-memory-icon-overview')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.overview' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.sources' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.overview' })).toHaveAttribute('aria-current', 'page');
 
     const sidebarRoot = document.querySelector('aside');
-    expect(sidebarRoot).toHaveClass('w-[248px]');
+    expect(sidebarRoot).toHaveClass('w-[232px]');
 
-    await user.click(screen.getByRole('button', { name: 'memory.nav.memories' }));
+    await user.click(screen.getByRole('link', { name: 'memory.nav.memories' }));
 
-    expect(screen.getByTestId('sidebar-memory-panel')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.overview' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.portrait' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.memories' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.recall' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.governance' })).toBeInTheDocument();
-    expect(screen.getByTestId('sidebar-memory-icon-memories')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.memories' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('navigation', { name: 'shell.memory' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.overview' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.portrait' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.memories' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.recall' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.sources' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.governance' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.memories' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('location')).toHaveTextContent('/memory/stories');
     expect(useChatShellStore.getState().activePanel).toBe('memory');
 
-    await user.click(screen.getByRole('button', { name: 'memory.nav.sources' }));
+    await user.click(screen.getByRole('link', { name: 'memory.nav.sources' }));
 
     expect(screen.getByTestId('location')).toHaveTextContent('/memory/sources');
-    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'memory.nav.sources' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('hides developer tools in standard mode for memory and tasks and updates after a mode change', async () => {
@@ -1110,38 +1108,38 @@ describe('sidebar navigation', () => {
     await user.click(await screen.findByRole('button', { name: 'shell.memory' }));
 
     expect(configApi.get).toHaveBeenCalled();
-    expect(screen.getByTestId('sidebar-memory-panel')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.overview' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.portrait' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.memories' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.recall' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'shell.memory' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.overview' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.portrait' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.memories' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.recall' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.sources' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'memory.nav.governance' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'shell.tasks.label' }));
-    expect(screen.getByTestId('sidebar-tasks-panel')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.tasks.personal' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.tasks.watches' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'shell.tasks.background' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'shell.tasks.schedules' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'shell.tasks.activity' })).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'shell.tasks.label' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'shell.tasks.personal' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'shell.tasks.watches' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'shell.tasks.background' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'shell.tasks.schedules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'shell.tasks.activity' })).not.toBeInTheDocument();
 
     vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { developer_mode: true } } } as any);
     act(() => { dispatchAppEvent.settingsSaved(); });
-    expect(await screen.findByRole('button', { name: 'shell.tasks.background' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.tasks.schedules' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.tasks.activity' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'shell.tasks.background' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'shell.tasks.schedules' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'shell.tasks.activity' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'shell.memory' }));
-    expect(await screen.findByRole('button', { name: 'memory.nav.governance' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'memory.nav.governance' })).toBeInTheDocument();
 
     vi.mocked(configApi.get).mockResolvedValue({ data: { preferences: { developer_mode: false } } } as any);
     act(() => { dispatchAppEvent.settingsSaved(); });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'memory.nav.governance' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'memory.nav.governance' })).not.toBeInTheDocument());
   });
 
   it('shows the unified pending memory badge on portrait and updates live across categories', async () => {
@@ -1160,7 +1158,7 @@ describe('sidebar navigation', () => {
 
     await user.click(await screen.findByRole('button', { name: 'shell.memory' }));
 
-    const portraitButton = screen.getByRole('button', { name: 'memory.nav.portrait' });
+    const portraitButton = screen.getByRole('link', { name: 'memory.nav.portrait' });
     expect(within(portraitButton).getByText('6')).toBeInTheDocument();
 
     act(() => {
@@ -1229,7 +1227,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'shell.conversation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
     act(() => {
       useConversationStore.setState({
         unreadBySession: {
@@ -1237,7 +1235,7 @@ describe('sidebar navigation', () => {
         },
       });
     });
-    expect(within(screen.getByRole('button', { name: 'shell.conversation' })).getByText('3')).toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: 'shell.recentChats' })).getByText('3')).toBeInTheDocument();
     expect(screen.getAllByText('3')).toHaveLength(2);
   });
 

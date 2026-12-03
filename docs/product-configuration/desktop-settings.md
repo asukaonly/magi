@@ -2,6 +2,16 @@
 
 [Product Configuration Guide](../product-configuration-guide.md)
 
+## Desktop navigation
+
+The 232 px sidebar keeps the active persona, new chat, Timeline, Memory, Tasks,
+recent conversations and Settings available across pages. The title bar button
+or Cmd+Backslash (Ctrl+Backslash on Windows/Linux) toggles it independently of
+the current route. Memory and Tasks provide their own navigation in the canvas,
+including when the sidebar is collapsed. Operator destinations follow the
+existing developer-mode preference. Opening a non-chat page loads recent
+conversations without creating an initial session.
+
 ## Settings Page
 
 The settings page is the persistent configuration home after onboarding.

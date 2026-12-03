@@ -48,6 +48,8 @@ export interface DesktopShellState {
   currentSessionId: string | null;
   activePanel: ChatPanelType;
   settingsNavigationIntent: SettingsNavigationIntent | null;
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
   portraitRailOpen: boolean;
   viewportIsNarrow: boolean;
   timelinePanel: TimelinePanelState;
@@ -111,6 +113,8 @@ const DEFAULT_TIMELINE_PANEL: TimelinePanelState = createDefaultTimelinePanel();
 export const useChatShellStore = create<DesktopShellState>((set) => ({
   currentSessionId: null,
   activePanel: 'none',
+  sidebarCollapsed: false,
+  toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   settingsNavigationIntent: null,
   portraitRailOpen: false,
   viewportIsNarrow: false,

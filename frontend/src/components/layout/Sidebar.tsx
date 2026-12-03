@@ -1,24 +1,10 @@
-import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { getRuntimeConfig } from '@/runtime/config';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { cachedChatSessions, invalidateChatReadCache, pageCanLoadMore, refreshChatSessions } from '@/runtime/chat-read-cache';
 import { useAppNavigate as useNavigate } from '@/hooks/useAppNavigate';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity,
-  Brain,
-  BookOpen,
-  CalendarClock,
-  Database,
-  History,
-  LayoutDashboard,
-  ListChecks,
-  MessageCircle,
-  Search,
-  Settings,
-  SlidersHorizontal,
-  UserRound,
-  type LucideIcon,
+  Activity, Brain, ListChecks, Settings,
 } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -45,7 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useChatShellStore, useConversationStore, type ChatPanelType } from '@/stores';
+import { useChatShellStore, useConversationStore } from '@/stores';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { useSchedulesStore } from '@/stores/schedules';
@@ -53,35 +39,6 @@ import { formatChatClockTime } from '@/domain/chat/timestamps';
 import { PersonaHeader } from './PersonaHeader';
 
 const USER_ID = DEFAULT_USER_ID;
-interface SidebarProps {
-  collapsed?: boolean;
-}
-
-type ActivityPanel = Exclude<ChatPanelType, 'none'>;
-
-const MEMORY_STANDARD_DESTINATIONS = [
-  { key: 'overview', path: '/memory/overview', icon: LayoutDashboard },
-  { key: 'portrait', path: '/memory/portrait', icon: UserRound },
-  { key: 'memories', path: '/memory/stories', icon: BookOpen },
-  { key: 'recall', path: '/memory/recall', icon: Search },
-  { key: 'sources', path: '/memory/sources', icon: Database },
-] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
-
-const MEMORY_DEVELOPER_DESTINATIONS = [
-  { key: 'governance', path: '/memory/governance', icon: SlidersHorizontal },
-] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
-
-const TASKS_STANDARD_DESTINATIONS = [
-  { key: 'personal', path: '/tasks/personal', icon: ListChecks },
-  { key: 'watches', path: '/tasks/watches', icon: Search },
-] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
-
-const TASKS_DEVELOPER_DESTINATIONS = [
-  { key: 'background', path: '/tasks/background', icon: ListChecks },
-  { key: 'schedules', path: '/tasks/schedules', icon: CalendarClock },
-  { key: 'activity', path: '/tasks/schedules/activity', icon: History },
-] as const satisfies readonly { key: string; path: string; icon: LucideIcon }[];
-
 const formatSessionTime = (timestamp: number, locale: string): string => {
   return formatChatClockTime(timestamp, locale);
 };
@@ -96,9 +53,9 @@ const getSessionDisplayLabel = (
   return session.last_user_message_preview || session.title || fallbackTitle;
 };
 
-export default function Sidebar({ collapsed = false }: SidebarProps) {
+export default function Sidebar() {
   const { t, i18n } = useTranslation('app');
-  const developerMode = useDeveloperMode();
+  const collapsed = useChatShellStore((state) => state.sidebarCollapsed);
   const navigate = useNavigate();
   const location = useLocation();
   const currentSessionId = useConversationStore((state) => state.currentSessionId);
@@ -119,15 +76,10 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   const [sessionReadState, setSessionReadState] = useState<{ stale: boolean; hasMore: boolean } | null>(null);
   const isConversationRoute = location.pathname === '/' || location.pathname === '/chat';
   const isMemoryRoute = location.pathname === '/events' || location.pathname.startsWith('/memory');
-  const shouldRefreshSessions = isConversationRoute;
-  const [openPanel, setOpenPanel] = useState<ActivityPanel | null>(null);
-  useEffect(() => { if (location.pathname === '/timeline') setOpenPanel(null); }, [location.pathname]);
   useEffect(() => {
-    if (openPanel === 'memory' || isMemoryRoute) {
-      void refreshPendingMemoryCount();
-    }
-  }, [openPanel, isMemoryRoute, refreshPendingMemoryCount]);
-  useCenterRefresh(refreshPendingMemoryCount, ['memory', 'notifications'], openPanel === 'memory' || isMemoryRoute);
+    void refreshPendingMemoryCount();
+  }, [refreshPendingMemoryCount]);
+  useCenterRefresh(refreshPendingMemoryCount, ['memory', 'notifications']);
   const [sessionMenu, setSessionMenu] = useState<{
     sessionId: string;
     x: number;
@@ -141,7 +93,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
   const refreshRequestIdRef = useRef(0);
   const sessionCreationPromiseRef = useRef<Promise<string | null> | null>(null);
 
-  const refreshSessions = useCallback(async (preferredSessionId?: string | null, initialize = false) => {
+  const refreshSessions = useCallback(async (preferredSessionId?: string | null, initialize = false, allowInitialCreation = false) => {
     const contentGeneration = captureBrowserContentGeneration();
     const requestId = refreshRequestIdRef.current + 1;
     refreshRequestIdRef.current = requestId;
@@ -252,7 +204,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
         persistSessionId(nextSessionId);
       };
 
-      await loadSessions(initialize);
+      await loadSessions(allowInitialCreation);
     } catch {
       // A failed read must not erase the last confirmed session list.
       if (requestIsCurrent()) setSessionReadState((current) => current ? { ...current, stale: true } : current);
@@ -286,18 +238,14 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     } finally { loadingMoreRef.current = false; setLoadingMore(false); }
   }, [hydrateSessions, t]);
 
-  useCenterRefresh(() => refreshSessions(), ["messages","sessions","chat"], shouldRefreshSessions);
+  useCenterRefresh(() => refreshSessions(), ["messages","sessions","chat"]);
 
   useEffect(() => {
-    if (!shouldRefreshSessions) {
-      return undefined;
-    }
-
-    void refreshSessions(undefined, true);
+    void refreshSessions(undefined, true, isConversationRoute);
     return () => {
       refreshRequestIdRef.current += 1;
     };
-  }, [refreshSessions, shouldRefreshSessions]);
+  }, [refreshSessions, isConversationRoute]);
 
   useEffect(() => {
     if (!sessionMenu) {
@@ -345,11 +293,10 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
           return;
         }
         setActivePanel('conversation');
-        setOpenPanel('conversation');
         navigate('/chat');
       }
     } catch {
-      // Ignore at shell level; the chat page surfaces send/create failures.
+      if (operationIsCurrent()) toast.error(t('chat.createSessionFailed'));
     }
   };
 
@@ -449,9 +396,6 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
       }
     }
     setDeleteTargetSession(null);
-    setOpenPanel('conversation');
-    setActivePanel('conversation');
-    navigate('/chat');
     try {
       await refreshSessions();
     } catch {
@@ -460,7 +404,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     } finally {
       setActionPending(false);
     }
-  }, [deleteTargetSession, navigate, refreshSessions, setActivePanel, setCurrentSessionId, t]);
+  }, [deleteTargetSession, refreshSessions, setCurrentSessionId, t]);
 
   const sessionRows = useMemo(() => {
     if (orderedSessionIds.length > 0) {
@@ -504,115 +448,34 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     return null;
   }
 
-  const conversationActive = activePanel === 'conversation' || isConversationRoute;
-  const timelineActive = activePanel === 'timeline' || location.pathname === '/timeline';
-  const memoryActive = activePanel === 'memory' || isMemoryRoute;
-  const settingsActive = activePanel === 'settings';
-  const tasksActive = activePanel === 'tasks' || location.pathname.startsWith('/tasks');
   const sessionMenuSession = sessionMenu ? sessionsById[sessionMenu.sessionId] : null;
-
-  const panelNavButtonClass = (active: boolean) => cn(
-    'relative flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]',
-    active
-      ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))]'
-      : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.56)] hover:text-[hsl(var(--sidebar-active-foreground))]'
-  );
-
-  const memoryNavButtonClass = (active: boolean) => cn(
-    'group/session relative flex h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] transition-colors duration-150 ease-out focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]',
-    active
-      ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))]'
-      : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.56)] hover:text-[hsl(var(--sidebar-active-foreground))]'
-  );
-
-  const activityButtonClass = (active: boolean, open: boolean) => cn(
-    'relative flex h-9 w-9 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-[background-color,color,box-shadow] duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.58)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.2)]',
-    active && !open && 'bg-[hsl(var(--sidebar-active)/0.45)] text-[hsl(var(--sidebar-active-foreground))]',
-    open && 'bg-[hsl(var(--sidebar-active)/0.72)] text-[hsl(var(--sidebar-active-foreground))] shadow-[0_1px_2px_hsl(var(--sidebar-shadow)/0.06)]'
-  );
-
-  const handleActivityClick = (panel: ActivityPanel) => {
-    if (panel === 'settings') {
-      clearSettingsNavigationIntent();
-      setActivePanel('settings');
-      return;
-    }
-
-    if (panel === 'timeline') {
-      setOpenPanel(null);
-      setActivePanel('timeline');
-      if (location.pathname !== '/timeline') {
-        navigate('/timeline');
-      }
-      return;
-    }
-
-    if (openPanel === panel) {
-      setOpenPanel(null);
-      return;
-    }
-
-    setOpenPanel(panel);
-
-    if (panel === 'conversation') {
-      setActivePanel('conversation');
-      if (!isConversationRoute) {
-        navigate('/chat');
-      }
-      return;
-    }
-
-    if (panel === 'memory') {
-      setActivePanel('memory');
-      if (!isMemoryRoute) {
-        navigate('/memory/overview');
-      }
-      return;
-    }
-
-    if (panel === 'tasks') {
-      setActivePanel('tasks');
-      if (location.pathname !== '/tasks') {
-        navigate('/tasks');
-      }
-      return;
-    }
+  const openModule = (panel: 'timeline' | 'memory' | 'tasks', path: string) => {
+    setActivePanel(panel);
+    navigate(path);
   };
 
-  const renderActivityButton = (
-    panel: ActivityPanel,
-    label: string,
-    icon: ReactNode,
-    active: boolean,
-    badgeCount?: number,
-  ) => {
-    const open = openPanel === panel;
-    return (
-      <button
-        type="button"
-        data-testid={`tour-target-${panel}`}
-        onClick={() => handleActivityClick(panel)}
-        aria-label={label}
-        aria-current={active ? 'page' : undefined}
-        aria-expanded={open}
-        title={label}
-        className={activityButtonClass(active, open)}
-      >
-        {icon}
-        {typeof badgeCount === 'number' && badgeCount > 0 ? (
-          <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1 text-[9px] font-medium leading-4 text-[hsl(var(--sidebar-badge-foreground))]">
-            {Math.min(badgeCount, 99)}
-          </span>
-        ) : null}
-      </button>
-    );
+  const navButton = (label: string, icon: ReactNode, active: boolean, onClick: () => void, count = 0) => (
+    <button type="button" onClick={onClick} aria-label={label} aria-current={active ? 'page' : undefined}
+      className={cn('flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium hover:bg-[hsl(var(--sidebar-hover)/0.56)] focus-visible:ring-2 focus-visible:ring-ring',
+        active && 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))]')}>
+      {icon}<span className="flex-1">{label}</span>
+      {count > 0 && <span className="text-xs tabular-nums text-muted-foreground">{Math.min(count, 99)}</span>}
+    </button>
+  );
+
+  const openConversation = () => {
+    setActivePanel('conversation');
+    navigate('/chat');
   };
 
   const renderConversationPanel = () => (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="sidebar-conversation-rail">
-      <PersonaHeader onCreateChat={() => { void handleCreateSession(); }} />
+      <button type="button" onClick={openConversation} aria-label={t('shell.recentChats')}
+        className="mx-3 flex items-center justify-between rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        {t('shell.recentChats')}{totalConversationUnread > 0 && <span className="tabular-nums">{Math.min(totalConversationUnread, 99)}</span>}
+      </button>
 
-      <div className="flex min-h-0 flex-1 flex-col px-3 py-3">
+      <div className="flex min-h-0 flex-1 flex-col px-3 py-1">
         {sessionReadState?.stale && <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">{t('shell.cachedSessions')}</p>}
         <div className="min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
           {sessionRows.length === 0 ? (
@@ -622,7 +485,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
           ) : (
             <div className="space-y-0.5">
               {sessionRows.map((session) => {
-                const active = currentSessionId === session.session_id;
+                const active = isConversationRoute && currentSessionId === session.session_id;
                 const unreadCount = unreadBySession[session.session_id] || 0;
                 const displayLabel = getSessionDisplayLabel(session, t('shell.newChatTitle'));
                 return (
@@ -640,8 +503,7 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
                       onClick={() => {
                         window.localStorage.setItem(CHAT_SESSION_KEY(USER_ID), session.session_id);
                         setCurrentSessionId(session.session_id);
-                        setActivePanel('conversation');
-                        navigate('/chat');
+                        openConversation();
                       }}
                       onContextMenu={(event) => {
                         event.preventDefault();
@@ -680,177 +542,8 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
     </div>
   );
 
-  const renderMemoryNavItem = (item: { key: string; path: string; icon: LucideIcon }) => {
-    const Icon = item.icon;
-    const destinationActive =
-      location.pathname === item.path ||
-      (item.key === 'portrait' && location.pathname === '/memory/pending') ||
-      (item.key === 'sources' && location.pathname.startsWith('/memory/sources/')) ||
-      (item.key === 'memories' && (
-        location.pathname === '/memory/stories' ||
-        location.pathname === '/memory/episodes' ||
-        location.pathname.startsWith('/memory/episodes/') ||
-        location.pathname.startsWith('/memory/episode-drafts/') ||
-        location.pathname === '/events'
-      ));
-    const pendingCount = item.key === 'portrait' && pendingMemoryCount !== null ? pendingMemoryCount : 0;
-    return (
-      <button
-        key={item.key}
-        type="button"
-        onClick={() => {
-          setActivePanel('memory');
-          navigate(item.path);
-        }}
-        aria-label={t(`memory.nav.${item.key}`)}
-        aria-current={destinationActive ? 'page' : undefined}
-        className={memoryNavButtonClass(destinationActive)}
-      >
-        <Icon
-          aria-hidden="true"
-          data-testid={`sidebar-memory-icon-${item.key}`}
-          className={cn(
-            'h-3.5 w-3.5 shrink-0 transition-colors duration-150',
-            destinationActive
-              ? 'text-[hsl(var(--sidebar-active-foreground))]'
-              : 'text-[hsl(var(--sidebar-muted))] group-hover/session:text-[hsl(var(--sidebar-active-foreground))]'
-          )}
-        />
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {t(`memory.nav.${item.key}`)}
-        </span>
-        {pendingCount > 0 ? (
-          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--sidebar-badge-foreground))]">
-            {Math.min(pendingCount, 99)}
-          </span>
-        ) : null}
-      </button>
-    );
-  };
-
-  const renderMemoryPanel = () => (
-    <div
-      className="flex min-h-0 flex-1 flex-col pt-2"
-      data-testid="sidebar-memory-panel"
-    >
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5 pr-3 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
-        <div className="space-y-0.5">
-          {MEMORY_STANDARD_DESTINATIONS.map(renderMemoryNavItem)}
-        </div>
-        {developerMode === true ? (
-          <div className="mt-4 border-t border-[hsl(var(--sidebar-divider)/0.5)] pt-3">
-            <div className="mb-1.5 px-2.5 text-[10px] font-medium uppercase tracking-wider text-[hsl(var(--sidebar-muted))]">
-              {t('memory.nav.devSubtreeLabel')}
-            </div>
-            <div className="space-y-0.5">
-              {MEMORY_DEVELOPER_DESTINATIONS.map(renderMemoryNavItem)}
-            </div>
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-
-  const renderTasksPanel = () => {
-    const activeMap: Record<string, boolean> = {
-      personal: location.pathname === '/tasks/personal' || location.pathname === '/tasks',
-      watches: location.pathname === '/tasks/watches',
-      background:
-        location.pathname === '/tasks/background',
-      schedules:
-        location.pathname === '/tasks/schedules' ||
-        location.pathname === '/tasks/schedules/',
-      activity: location.pathname === '/tasks/schedules/activity',
-    };
-    const badgeFor: Record<string, number> = {
-      personal: 0,
-      watches: 0,
-      background: tasksActiveCount,
-      schedules: 0,
-      activity: runningSchedulesCount,
-    };
-    const renderTaskNavItem = ({ key, path, icon: Icon }: { key: string; path: string; icon: LucideIcon }) => {
-      const active = activeMap[key];
-      const badge = badgeFor[key];
-      return (
-        <button
-          key={key}
-          type="button"
-          onClick={() => {
-            setActivePanel('tasks');
-            navigate(path);
-          }}
-          aria-label={t(`shell.tasks.${key}`)}
-          aria-current={active ? 'page' : undefined}
-          className={panelNavButtonClass(active)}
-        >
-          <Icon className="h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate font-medium">
-            {t(`shell.tasks.${key}`)}
-          </span>
-          {badge > 0 ? (
-            <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1 text-[9px] font-medium leading-4 text-[hsl(var(--sidebar-badge-foreground))]">
-              {Math.min(badge, 99)}
-            </span>
-          ) : null}
-        </button>
-      );
-    };
-    return (
-      <div className="flex min-h-0 flex-1 flex-col pt-2" data-testid="sidebar-tasks-panel">
-        <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5 pr-3 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
-          <div className="space-y-0.5">
-            {TASKS_STANDARD_DESTINATIONS.map(renderTaskNavItem)}
-          </div>
-          {developerMode === true ? (
-            <div className="mt-4 border-t border-[hsl(var(--sidebar-divider)/0.5)] pt-3">
-              <div className="mb-1.5 px-2.5 text-[10px] font-medium uppercase tracking-wider text-[hsl(var(--sidebar-muted))]">
-                {t('settings.developerSectionLabel')}
-              </div>
-              <div className="space-y-0.5">
-                {TASKS_DEVELOPER_DESTINATIONS.map(renderTaskNavItem)}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    );
-  };
-
-  const renderPanelContent = () => {
-    if (openPanel === 'tasks') {
-      return renderTasksPanel();
-    }
-    if (openPanel === 'conversation') {
-      return renderConversationPanel();
-    }
-
-    if (openPanel === 'memory') {
-      return renderMemoryPanel();
-    }
-
-
-    if (!openPanel) {
-      return null;
-    }
-
-    return (
-      <div
-        className="flex min-h-0 flex-1 flex-col pt-2"
-        data-testid={`sidebar-${openPanel}-panel`}
-      >
-        <div className="min-h-0 flex-1" />
-      </div>
-    );
-  };
-
   return (
-    <aside
-      className={cn(
-        'relative flex h-full min-h-0 overflow-hidden bg-[hsl(var(--app-chrome-surface))] transition-[width] duration-150 ease-out',
-        openPanel === 'memory' ? 'w-[248px]' : openPanel ? 'w-[284px]' : 'w-14'
-      )}
-    >
+    <aside id="desktop-sidebar" className="relative flex h-full min-h-0 w-[232px] flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] pb-2">
       {sessionMenu && sessionMenuSession ? (
         <div
           ref={sessionMenuRef}
@@ -880,59 +573,19 @@ export default function Sidebar({ collapsed = false }: SidebarProps) {
           </button>
         </div>
       ) : null}
-      <div
-        className="flex w-14 shrink-0 flex-col items-center bg-[hsl(var(--app-chrome-surface))] px-2 pb-3 pt-1.5"
-        data-testid="sidebar-activity-bar"
-      >
-        <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5">
-          {renderActivityButton(
-            'conversation',
-            t('shell.conversation'),
-            <MessageCircle className="h-[17px] w-[17px]" />,
-            conversationActive,
-            totalConversationUnread,
-          )}
-          {renderActivityButton(
-            'timeline',
-            t('shell.timeline'),
-            <Activity className="h-[17px] w-[17px]" />,
-            timelineActive,
-          )}
-          {renderActivityButton(
-            'memory',
-            t('shell.memory'),
-            <Brain className="h-[17px] w-[17px]" />,
-            memoryActive,
-          )}
-        </div>
-
-        <div className="flex shrink-0 flex-col items-center gap-1.5">
-          {renderActivityButton(
-            'tasks',
-            t('shell.tasks.label'),
-            <ListChecks className="h-[17px] w-[17px]" />,
-            tasksActive,
-            tasksActiveCount + runningSchedulesCount,
-          )}
-          {renderActivityButton(
-            'settings',
-            t('shell.settings'),
-            <Settings className="h-[17px] w-[17px]" />,
-            settingsActive,
-          )}
-        </div>
+      <PersonaHeader onCreateChat={() => { void handleCreateSession(); }} />
+      <nav className="mx-3 mb-4 mt-2 space-y-0.5 border-b border-border/50 pb-3">
+        {navButton(t('shell.timeline'), <Activity size={16} />, location.pathname === '/timeline', () => openModule('timeline', '/timeline'))}
+        {navButton(t('shell.memory'), <Brain size={16} />, isMemoryRoute, () => openModule('memory', '/memory/overview'), pendingMemoryCount ?? 0)}
+        {navButton(t('shell.tasks.label'), <ListChecks size={16} />, location.pathname.startsWith('/tasks'), () => openModule('tasks', '/tasks/personal'), tasksActiveCount + runningSchedulesCount)}
+      </nav>
+      {renderConversationPanel()}
+      <div className="mx-3 mt-2 border-t border-border/50 pt-2">
+        {navButton(t('shell.settings'), <Settings size={16} />, activePanel === 'settings', () => {
+          clearSettingsNavigationIntent();
+          setActivePanel('settings');
+        })}
       </div>
-
-      {openPanel ? (
-        <div
-          className={cn(
-            'relative flex min-h-0 shrink-0 flex-col bg-[hsl(var(--app-chrome-surface))] before:pointer-events-none before:absolute before:bottom-3 before:left-0 before:top-1.5 before:w-px before:bg-[hsl(var(--app-chrome-divider)/0.42)]',
-            openPanel === 'memory' ? 'w-[192px]' : 'w-[228px]'
-          )}
-        >
-          {renderPanelContent()}
-        </div>
-      ) : null}
 
       <Dialog
         open={Boolean(renameTargetSession)}

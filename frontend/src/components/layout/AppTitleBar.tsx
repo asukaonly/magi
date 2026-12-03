@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useChatShellStore, useConversationStore } from '@/stores';
 import { isMacPlatform } from '@/lib/platform';
 import { cn } from '@/lib/utils';
-import { PanelRight, Search } from 'lucide-react';
+import { PanelLeft, PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { shouldRenderChatWorkspace } from '@/domain/chat/shell-routing';
 import { ChatWorkspacePicker } from './ChatWorkspacePicker';
@@ -183,9 +183,28 @@ export const AppTitleBar = () => {
   const chatChromeVisible = shouldRenderChatWorkspace(location.pathname) && Boolean(currentSessionId);
   const isTimelineRoute = location.pathname === '/timeline';
 
+  const sidebarCollapsed = useChatShellStore((state) => state.sidebarCollapsed);
+  const toggleSidebar = useChatShellStore((state) => state.toggleSidebar);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || (event.key !== '\\' && event.code !== 'Backslash')
+          || !(isMac ? event.metaKey : event.ctrlKey) || event.shiftKey || event.altKey
+          || document.querySelector('[role="dialog"][data-state="open"]')) return;
+      event.preventDefault();
+      toggleSidebar();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMac, toggleSidebar]);
+
   return (
     <DesktopTitleBar>
-      {/* Center / left content: route-specific chrome. */}
+      <button type="button" onClick={toggleSidebar} aria-expanded={!sidebarCollapsed}
+        aria-label={t(sidebarCollapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
+        title={t(sidebarCollapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
+        className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+        <PanelLeft size={16} />
+      </button>
       {isTimelineRoute ? (
         <TimelineTitleBarSlot />
       ) : (

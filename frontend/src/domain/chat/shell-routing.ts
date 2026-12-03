@@ -4,7 +4,7 @@ export const panelByPathname = (pathname: string): RoutePanelType => {
   if (pathname === '/' || pathname === '/chat') return 'conversation';
   if (pathname === '/events' || pathname.startsWith('/memory')) return 'memory';
   if (pathname === '/timeline') return 'timeline';
-  if (pathname === '/tasks') return 'tasks';
+  if (pathname === '/tasks' || pathname.startsWith('/tasks/')) return 'tasks';
   return 'none';
 };
 

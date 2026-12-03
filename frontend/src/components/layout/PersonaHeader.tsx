@@ -49,39 +49,40 @@ export const PersonaHeader = ({ onCreateChat }: PersonaHeaderProps) => {
     return t('shell.personaCompanion.tooltip', { name: persona.name, date: dateLabel });
   }, [persona, t, i18n.language]);
 
-  if (!persona) {
-    return null;
-  }
-
   return (
     <div
       className="flex items-center gap-3 px-3.5 pb-2 pt-2.5"
       data-testid="sidebar-persona-header"
       title={tooltipLabel}
     >
-      <ChatRoleAvatar
-        role="assistant"
-        assistantName={persona.name}
-        assistantAvatar={personasApi.getAvatarUrl(persona.avatarPath)}
-        avatarState="idle"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[13.5px] font-semibold tracking-tight text-[hsl(var(--sidebar-active-foreground))]">
-          {persona.name}
-        </div>
-        <div className="truncate text-[11.5px] leading-4 text-[hsl(var(--sidebar-muted))]">
-          {companionLabel}
-        </div>
-      </div>
+      {persona && (
+        <>
+          <ChatRoleAvatar
+            role="assistant"
+            assistantName={persona.name}
+            assistantAvatar={personasApi.getAvatarUrl(persona.avatarPath)}
+            avatarState="idle"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13.5px] font-semibold tracking-tight text-[hsl(var(--sidebar-active-foreground))]">
+              {persona.name}
+            </div>
+            <div className="truncate text-[11.5px] leading-4 text-[hsl(var(--sidebar-muted))]">
+              {companionLabel}
+            </div>
+          </div>
+        </>
+      )}
       {onCreateChat ? (
         <button
           type="button"
           onClick={onCreateChat}
           aria-label={t('shell.newChat')}
           title={t('shell.newChat')}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-colors duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.68)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
+          className="flex h-8 min-w-8 gap-2 px-1.5 text-xs shrink-0 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-colors duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.68)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
         >
           <Plus className="h-4 w-4" />
+          {!persona && t('shell.newChat')}
         </button>
       ) : null}
     </div>
