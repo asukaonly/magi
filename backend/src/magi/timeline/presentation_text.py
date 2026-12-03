@@ -19,7 +19,7 @@ def readable_label(value: Any) -> str:
     text = str(value or "").strip()
     normalized = text.lower().replace(" ", "_").replace("-", "_")
     if _INTERNAL_LABEL.search(text) or normalized in {
-        "activity", "event", "memory", "user", "coding_assistant",
+        "activity", "event", "memory", "user", "coding_assistant", "conversation",
         "codex_agent_history", "claude_code_agent_history", "chrome_history",
     }:
         return ""

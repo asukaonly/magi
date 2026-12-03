@@ -4,6 +4,9 @@ import { useTranslation } from "react-i18next";
 import type { ManualEntry } from "@/api/modules/manualEntries";
 import type { TimelineViewportResponse } from "@/api/modules/timeline";
 
+import { sceneTitle } from './scene-presentation';
+import { labelForSource } from './SourceIcon';
+
 interface HourDetailProps {
   viewport: TimelineViewportResponse;
   manualEntries?: ManualEntry[];
@@ -112,7 +115,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
                 <span className="opacity-60"> – {formatHourMinute(c.time_end)}</span>
               </div>
               <div>
-                <div className="text-sm text-foreground">{c.label ?? ""}</div>
+                <div className="text-sm text-foreground">{sceneTitle(c, labelForSource(c.source_types?.[0] || 'memory', t))}</div>
                 {c.summary && (
                   <div className="mt-1 text-xs text-muted-foreground">{c.summary}</div>
                 )}

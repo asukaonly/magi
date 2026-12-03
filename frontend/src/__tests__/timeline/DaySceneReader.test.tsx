@@ -77,6 +77,16 @@ function makeViewport(
 }
 
 describe("DaySceneReader", () => {
+  it.each([
+    ['conversation', null, 'chat_projector', '对话'],
+    ['Chrome History', null, 'chrome_history', '浏览记录'],
+    ['conversation', 'conversation', 'chat_projector', 'conversation'],
+  ])('renders the source or the exact authored title for %s (%s)', async (label, userLabel, source, title) => {
+    const viewport = makeViewport({ label, user_label: userLabel, source_types: [source] });
+    render(<DaySceneReader viewport={viewport} dateLabel="11月5日" manualEntries={[]} />);
+    expect(screen.getByRole('button', { name: `查看“${title}”的记录` })).toBeInTheDocument();
+  });
+
   it("hides machine titles and runtime-only previews", async () => {
     await i18n.changeLanguage('zh-CN');
     const viewport = makeViewport({ label: 'entity:52b5f111f', slice_narrative: '', summary: 'Codex conversed <environment_context>', source_types: ['codex_agent_history'] });

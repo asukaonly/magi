@@ -33,13 +33,14 @@ class TimelineClusterPresentationBuilder:
     ) -> list[dict[str, Any]]:
         if not clusters:
             return clusters
-        self._localize_labels(clusters, locale=locale)
         self._enrich_states(clusters, summaries, start=start, end=end)
         self._enrich_source_types(clusters, events)
+        self._localize_labels(clusters, locale=locale)
         for cluster in clusters:
             sources = cluster.get("source_types") or []
-            source = sources[0] if sources else "memory"
-            if not cluster.get("user_label") and not readable_label(cluster.get("label")):
+            label = str(cluster.get("label") or "").strip()
+            source = sources[0] if sources else ("chat" if label.casefold() == "conversation" else "memory")
+            if not cluster.get("user_label") and not readable_label(label):
                 cluster["label"] = source_label(source, locale)
                 cluster["label_is_themeable"] = False
             for field in ("summary", "slice_narrative"):
@@ -188,7 +189,7 @@ class TimelineClusterPresentationBuilder:
             return
         for cluster in clusters:
             label = str(cluster.get("label") or "").strip()
-            if not label:
+            if not label or cluster.get("user_label") or not readable_label(label):
                 continue
             source_candidates = [str(cluster.get("dominant_mode") or "")]
             source_candidates.extend(str(source) for source in cluster.get("source_types") or [])

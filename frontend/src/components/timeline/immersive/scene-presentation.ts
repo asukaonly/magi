@@ -14,7 +14,13 @@ export function readableText(value: unknown): string {
 }
 
 export function sceneTitle(cluster: TimelineClusterBlock, fallback: string): string {
-  return cleanText(cluster.user_label) || readableText(cluster.label) || fallback;
+  const customTitle = cleanText(cluster.user_label);
+  if (customTitle) return customTitle;
+  const label = readableText(cluster.label);
+  const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, '_');
+  const key = normalize(label);
+  if (key === 'conversation' || cluster.source_types?.some((source) => normalize(source) === key)) return fallback;
+  return label || fallback;
 }
 
 export function sceneBody(cluster: TimelineClusterBlock, title: string): string {

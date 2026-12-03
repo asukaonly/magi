@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.timeline.viewport_clusters import TimelineClusterPresentationBuilder
 from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from _shared.timeline import build_timeline_service
 
@@ -188,6 +189,26 @@ async def test_timeline_service_localizes_viewport_chrome(source_only) -> None:
 
     if source_only:
         assert [cluster["label"] for cluster in viewport["clusters"]] == ["Chrome 历史"]
+
+
+@pytest.mark.parametrize(
+    ("locale", "source", "custom", "expected"),
+    [
+        ("zh-CN", "chat_projector", None, "对话"),
+        ("en", "chat_message", None, "Chat"),
+        ("zh-CN", "chat", "conversation", "conversation"),
+    ],
+)
+def test_conversation_cluster_title_uses_source_or_authored_label(locale, source, custom, expected) -> None:
+    cluster = {
+        "time_start": 0, "time_end": 1,
+        "label": custom or "Conversation", "user_label": custom,
+        "dominant_mode": "conversation", "source_types": [source],
+    }
+    result = TimelineClusterPresentationBuilder().prepare(
+        [cluster], events=[], summaries=[], start=0, end=1, locale=locale,
+    )
+    assert result[0]["label"] == expected
 
 
 async def test_timeline_service_localizes_state_marker_fallback() -> None:

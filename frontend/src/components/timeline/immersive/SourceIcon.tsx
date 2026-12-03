@@ -41,6 +41,7 @@ export const SourceIcon: React.FC<SourceIconProps> = ({ sourceType, className })
     case "screen_time":
     case "screen":
       return <Monitor className={cls} aria-hidden="true" />;
+    case "conversation":
     case "chat":
     case "chat_message":
     case "message":
@@ -89,6 +90,7 @@ export function labelForSource(
     chrome: { i18nKey: "timeline.sources.chrome_history", fallback: "Chrome" },
     screen_time: { i18nKey: "timeline.sources.screen_time", fallback: "屏幕" },
     screen: { i18nKey: "timeline.sources.screen_time", fallback: "屏幕" },
+    conversation: { i18nKey: "timeline.sources.chat", fallback: "聊天" },
     chat: { i18nKey: "timeline.sources.chat", fallback: "聊天" },
     chat_message: { i18nKey: "timeline.sources.chat", fallback: "聊天" },
     // chat_projector is the memory-layer source for projected chat turns —
