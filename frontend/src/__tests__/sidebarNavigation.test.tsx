@@ -209,27 +209,32 @@ describe('sidebar navigation', () => {
     } as any);
   });
 
-  it('renders conversation, timeline, memory, and settings actions without a personality button', async () => {
+  it('returns to the selected conversation from the primary navigation', async () => {
     const user = userEvent.setup();
+    const sessions = ['recent', 'selected'].map((id) => ({
+      session_id: id, title: id, last_message_preview: '', last_timestamp: 10, message_count: 1,
+    }));
+    const page = { sessions, count: 2, user_id: 'local_user', revision: 'test:1',
+      not_modified: false, has_more: false, next_before: null };
+    vi.mocked(messagesApi.listSessions).mockResolvedValueOnce(page).mockResolvedValueOnce(page);
+    storage.set(centerStorageKey('chat_session_local_user'), 'selected');
 
-    render(
-      <MemoryRouter initialEntries={['/chat']}>
-        <Sidebar />
-      </MemoryRouter>
-    );
+    render(<MemoryRouter initialEntries={['/timeline']}><Sidebar /><LocationProbe /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'selected' });
+    const primary = screen.getByRole('navigation');
+    const conversation = within(primary).getByRole('button', { name: 'shell.conversation' });
+    expect(conversation).not.toHaveAttribute('aria-current');
+    expect(within(primary).getByRole('button', { name: 'shell.timeline' })).toHaveAttribute('aria-current', 'page');
+    expect(within(primary).getByRole('button', { name: 'shell.memory' })).toBeInTheDocument();
+    expect(within(primary).getByRole('button', { name: 'shell.tasks.label' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'shell.recentChats' })).toBeInTheDocument();
 
-    const conversationButton = await screen.findByRole('button', { name: 'shell.recentChats' });
-    expect(conversationButton).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.memory' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.settings' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.timeline' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.tasks.label' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'connections.title' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'shell.timeline' }));
-    expect(screen.getByTestId('sidebar-conversation-rail')).toBeInTheDocument();
-    await user.click(conversationButton);
-    expect(screen.getByTestId('sidebar-conversation-rail')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'shell.personality' })).not.toBeInTheDocument();
+    await user.click(conversation);
+    expect(screen.getByTestId('location')).toHaveTextContent('/chat');
+    expect(conversation).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'selected' })).toHaveAttribute('aria-current', 'page');
+    expect(useConversationStore.getState().currentSessionId).toBe('selected');
+    expect(messagesApi.createNewSession).not.toHaveBeenCalled();
   });
 
   it('reads recent sessions on a direct timeline visit without creating a conversation', async () => {
@@ -253,7 +258,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     expect(screen.getByTestId('sidebar-conversation-rail')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'shell.settings' }));
@@ -274,7 +279,7 @@ describe('sidebar navigation', () => {
     vi.mocked(messagesApi.getSession).mockResolvedValue({ session_id: 'older-selected', title: 'Selected older conversation',
       last_message_preview: '', last_timestamp: 1, message_count: 1 });
     render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     expect(await screen.findByRole('button', { name: 'Selected older conversation' })).toBeInTheDocument();
     expect(messagesApi.getSession).toHaveBeenCalledWith('local_user', 'older-selected');
     expect(useConversationStore.getState().currentSessionId).toBe('older-selected');
@@ -297,7 +302,7 @@ describe('sidebar navigation', () => {
         revision: 'page:1', not_modified: false, has_more: false, next_before: null,
       });
     render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'shell.loadMoreSessions' }));
     expect(await screen.findByRole('button', { name: 'Earlier conversation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Recent conversation' })).toBeInTheDocument();
@@ -317,7 +322,7 @@ describe('sidebar navigation', () => {
         revision: 'page:1', not_modified: false, has_more: true, next_before: 'older-page',
       }).mockRejectedValueOnce(new Error('offline'));
     render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'shell.loadMoreSessions' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('shell.loadSessionsFailed'));
     expect(screen.getByRole('button', { name: 'Saved conversation' })).toBeInTheDocument();
@@ -377,7 +382,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     expect(screen.getByRole('button', { name: 'shell.newChat' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'shell.sessionActions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
@@ -433,7 +438,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'shell.newChat' }));
 
     await waitFor(() => {
@@ -505,7 +510,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'shell.newChat' }));
     await waitFor(() => {
       expect(messagesApi.createNewSession).toHaveBeenCalledTimes(1);
@@ -559,7 +564,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await screen.findByRole('button', { name: '西湖路线' });
     await waitFor(() => {
       expect(useConversationStore.getState().currentSessionId).toBe('session-b');
@@ -603,7 +608,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     expect(screen.queryByRole('button', { name: 'shell.sessionActions' })).not.toBeInTheDocument();
 
     await user.pointer([
@@ -681,7 +686,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.pointer([
       {
         target: await screen.findByRole('button', { name: '杭州天气' }),
@@ -777,7 +782,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.pointer([
       {
         target: await screen.findByRole('button', { name: '杭州天气' }),
@@ -847,7 +852,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.pointer([{
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
@@ -924,7 +929,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.pointer([{
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
@@ -981,7 +986,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await user.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     await user.pointer([{
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
@@ -1227,7 +1232,7 @@ describe('sidebar navigation', () => {
       </MemoryRouter>
     );
 
-    await userEvent.click(await screen.findByRole('button', { name: 'shell.recentChats' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     act(() => {
       useConversationStore.setState({
         unreadBySession: {
@@ -1235,7 +1240,7 @@ describe('sidebar navigation', () => {
         },
       });
     });
-    expect(within(screen.getByRole('button', { name: 'shell.recentChats' })).getByText('3')).toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: 'shell.conversation' })).getByText('3')).toBeInTheDocument();
     expect(screen.getAllByText('3')).toHaveLength(2);
   });
 

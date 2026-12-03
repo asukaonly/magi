@@ -4,7 +4,7 @@ import { cachedChatSessions, invalidateChatReadCache, pageCanLoadMore, refreshCh
 import { useAppNavigate as useNavigate } from '@/hooks/useAppNavigate';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, Brain, ListChecks, Settings,
+  Activity, Brain, ListChecks, MessageCircle, Settings,
 } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -470,10 +470,9 @@ export default function Sidebar() {
 
   const renderConversationPanel = () => (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="sidebar-conversation-rail">
-      <button type="button" onClick={openConversation} aria-label={t('shell.recentChats')}
-        className="mx-3 flex items-center justify-between rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        {t('shell.recentChats')}{totalConversationUnread > 0 && <span className="tabular-nums">{Math.min(totalConversationUnread, 99)}</span>}
-      </button>
+      <h2 className="mx-3 px-2 py-1 text-xs font-medium text-muted-foreground">
+        {t('shell.recentChats')}
+      </h2>
 
       <div className="flex min-h-0 flex-1 flex-col px-3 py-1">
         {sessionReadState?.stale && <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">{t('shell.cachedSessions')}</p>}
@@ -575,6 +574,7 @@ export default function Sidebar() {
       ) : null}
       <PersonaHeader onCreateChat={() => { void handleCreateSession(); }} />
       <nav className="mx-3 mb-4 mt-2 space-y-0.5 border-b border-border/50 pb-3">
+        {navButton(t('shell.conversation'), <MessageCircle size={16} />, isConversationRoute, openConversation, totalConversationUnread)}
         {navButton(t('shell.timeline'), <Activity size={16} />, location.pathname === '/timeline', () => openModule('timeline', '/timeline'))}
         {navButton(t('shell.memory'), <Brain size={16} />, isMemoryRoute, () => openModule('memory', '/memory/overview'), pendingMemoryCount ?? 0)}
         {navButton(t('shell.tasks.label'), <ListChecks size={16} />, location.pathname.startsWith('/tasks'), () => openModule('tasks', '/tasks/personal'), tasksActiveCount + runningSchedulesCount)}

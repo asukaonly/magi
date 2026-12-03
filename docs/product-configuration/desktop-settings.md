@@ -4,8 +4,9 @@
 
 ## Desktop navigation
 
-The 232 px sidebar keeps the active persona, new chat, Timeline, Memory, Tasks,
-recent conversations and Settings available across pages. The title bar button
+The 232 px sidebar keeps the active persona, new chat, Conversation, Timeline,
+Memory, Tasks, recent conversations and Settings available across pages.
+Conversation returns to the selected session and shows the total unread count. The title bar button
 or Cmd+Backslash (Ctrl+Backslash on Windows/Linux) toggles it independently of
 the current route. Memory and Tasks provide their own navigation in the canvas,
 including when the sidebar is collapsed. Operator destinations follow the
