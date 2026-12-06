@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Info, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { memoryApi } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,8 @@ export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, comp
 function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { target: MemoryEvidenceTarget; onChanged?: () => void; onCorrect?: () => void; onClose: () => void }) {
   const { t } = useTranslation('app');
   const scope = JSON.stringify(target);
+  const targetRef = useRef(target);
+  targetRef.current = target;
   const ownRequest = useRequestOwner(scope);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,17 +50,22 @@ function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { targe
   const [missing, setMissing] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [correctionTarget, setCorrectionTarget] = useState<MemoryCorrectionUiTarget | null>(null);
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     const current = ownRequest('detail');
-    setLoading(true);
-    setFailed(false);
-    setMissing(false);
-    setDetail(null);
+    const currentTarget = targetRef.current;
+    if (!silent) {
+      setLoading(true);
+      setFailed(false);
+      setMissing(false);
+      setDetail(null);
+    }
     try {
-      const ref = target.recordRef;
-      let next: Detail = { title: '', eventIds: memoryEvidenceIds(target.eventIds), correction: null };
+      const ref = currentTarget.recordRef;
+      let next: Detail = { title: '', eventIds: memoryEvidenceIds(currentTarget.eventIds), correction: null };
       const unavailable = () => {
         if (!current()) return;
+        setDetail(null);
+        setFailed(false);
         setMissing(true);
         setCorrecting(false);
         setCorrectionTarget(null);
@@ -92,10 +99,19 @@ function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { targe
         if (!record) { unavailable(); return; }
         next = { title: record.content, eventIds: [ref.id], correction: null };
       }
-      if (current()) setDetail(next);
-    } catch { if (current()) setFailed(true); }
+      if (current()) {
+        setFailed(false);
+        setMissing(false);
+        setDetail(next);
+      }
+    } catch {
+      if (current()) {
+        setDetail(null);
+        setFailed(true);
+      }
+    }
     finally { if (current()) setLoading(false); }
-  }, [ownRequest, target, t]);
+  }, [ownRequest, t]);
   useEffect(() => { void load(); return () => { ownRequest('detail'); }; }, [load, ownRequest]);
   useEffect(() => {
     const invalidate = (event: Event) => {
@@ -117,24 +133,74 @@ function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { targe
     events.forEach((event) => window.addEventListener(event, invalidate));
     return () => events.forEach((event) => window.removeEventListener(event, invalidate));
   }, [ownRequest]);
-  useCenterRefresh(load, ['memory', 'chat']);
+  useCenterRefresh(() => load(true), ['memory', 'chat']);
   const changed = () => { onChanged?.(); void load(); };
+  const hasSummaryCard = Boolean(detail && (detail.title || detail.status || detail.correction || onCorrect));
   return <>
     <Dialog open={!correcting} onOpenChange={(value) => { if (!value) onClose(); }}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t('memory.evidence.title')}</DialogTitle>
-          <DialogDescription>{t('memory.evidence.description')}</DialogDescription>
+      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto p-0">
+        <DialogHeader className="border-b border-[hsl(var(--memory-divider)/0.5)] px-6 py-4">
+          <DialogTitle className="text-base font-semibold text-[hsl(var(--memory-title))]">{t('memory.evidence.title')}</DialogTitle>
+          <DialogDescription className="text-xs leading-5 text-[hsl(var(--memory-muted))]">{t('memory.evidence.description')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 px-6 pb-6">
-          {detail?.title ? <p className="whitespace-pre-wrap wrap-break-word font-medium">{detail.title}</p> : null}
-          {loading ? <p role="status">{t('memory.identity.loading')}</p> : null}
-          {failed ? <div role="alert"><p>{t('memory.evidence.loadFailed')}</p><Button variant="outline" onClick={() => { void load(); }}>{t('common.retry')}</Button></div> : null}
-          {missing ? <p className="text-sm text-muted-foreground">{t('memory.evidence.recordUnavailable')}</p> : null}
+        <div className="space-y-4 px-6 py-5">
+          {loading && !detail ? (
+            <p role="status" className="flex items-center gap-2 py-2 text-sm text-[hsl(var(--memory-muted))]">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>{t('memory.identity.loading')}</span>
+            </p>
+          ) : null}
+          {failed ? (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-sm">
+              <p className="text-[hsl(var(--memory-title))]">{t('memory.evidence.loadFailed')}</p>
+              <Button variant="outline" size="sm" className="h-8 rounded-lg px-3 text-xs" onClick={() => { void load(); }}>{t('common.retry')}</Button>
+            </div>
+          ) : null}
+          {missing ? (
+            <p className="rounded-xl border border-dashed border-[hsl(var(--memory-border)/0.75)] bg-[hsl(var(--memory-panel-subtle)/0.42)] px-4 py-3 text-sm text-[hsl(var(--memory-muted))]">
+              {t('memory.evidence.recordUnavailable')}
+            </p>
+          ) : null}
           {detail ? <>
-            {detail.status ? <p className="text-xs text-muted-foreground">{getAssertionStatusLabel(detail.status, t)}</p> : null}
-            {detail.correction ? <Button variant="outline" onClick={() => { setCorrectionTarget(detail.correction); setCorrecting(true); }}>{t('memory.evidence.correct')}</Button> : null}
-            {!detail.correction && onCorrect ? <Button variant="outline" onClick={() => { onClose(); onCorrect(); }}>{t('memory.pending.actions.editReview')}</Button> : null}
+            {hasSummaryCard ? (
+              <div className="rounded-xl border border-[hsl(var(--memory-border)/0.6)] bg-[hsl(var(--memory-panel-subtle)/0.48)] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    {detail.title ? (
+                      <p className="whitespace-pre-wrap wrap-break-word text-[15px] font-medium leading-6 text-[hsl(var(--memory-title))]">
+                        {detail.title}
+                      </p>
+                    ) : null}
+                    {detail.status ? (
+                      <span className="inline-flex items-center rounded-md bg-[hsl(var(--memory-accent-soft)/0.72)] px-2 py-0.5 text-[11px] font-medium text-[hsl(var(--memory-title))]">
+                        {getAssertionStatusLabel(detail.status, t)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {detail.correction ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0 rounded-lg px-3 text-xs"
+                      onClick={() => { setCorrectionTarget(detail.correction); setCorrecting(true); }}
+                    >
+                      {t('memory.evidence.correct')}
+                    </Button>
+                  ) : onCorrect ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0 rounded-lg px-3 text-xs"
+                      onClick={() => { onClose(); onCorrect(); }}
+                    >
+                      {t('memory.pending.actions.editReview')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
             <MemoryEvidenceRecords eventIds={detail.eventIds} onChanged={changed} />
           </> : null}
         </div>

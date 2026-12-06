@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { memoryApi, type L1Event } from '@/api/modules/memory';
 import { memoryArchivesApi, type ArchiveRecord } from '@/api/modules/memoryArchives';
@@ -120,37 +121,103 @@ export function MemoryEvidenceRecords({ eventIds, onChanged }: { eventIds: strin
     }
   };
 
-  return <div className="space-y-4 text-sm">
-    {loading ? <p role="status">{t('memory.identity.loading')}</p> : null}
-    {!loading && ids.length === 0 ? <p className="text-muted-foreground">{t('memory.evidence.noReferences')}</p> : null}
-    {rows.map((row, index) => <section key={row.id} className="space-y-2 rounded-lg border p-3">
-      <h3 className="text-xs font-medium text-muted-foreground">{t('memory.evidence.sourceNumber', { number: page * PAGE_SIZE + index + 1 })}</h3>
-      {row.state === 'ready' ? <>
-        <blockquote className="whitespace-pre-wrap wrap-break-word border-l-2 pl-3">{row.record.content}</blockquote>
-        <p className="text-xs text-muted-foreground">{getMemorySourceLabel(t, row.record.source || row.record.event_type)} · {new Date(row.record.timestamp * 1000).toLocaleString(i18n.language)}</p>
-        {confirmId === row.id ? <div className="space-y-2 rounded-md bg-muted p-3">
-          <p>{t(row.record.source === 'manual_entry' ? 'memory.governance.destructiveConfirm.manualEntryDescription' : row.record.source === 'chat' ? 'memory.governance.destructiveConfirm.chatEventDescription' : 'memory.evidence.forgetConfirm')}</p>
-          {ownerEntry ? <blockquote className="whitespace-pre-wrap wrap-break-word border-l-2 pl-3">{ownerEntry.body}</blockquote> : null}
-          <div className="flex gap-2">
-            <Button size="sm" variant="destructive" disabled={Boolean(forgettingId)} onClick={() => { void forget(row.record); }}>{t(row.record.source === 'manual_entry' ? 'memory.governance.destructiveConfirm.confirmManualEntry' : row.record.source === 'chat' ? 'memory.governance.destructiveConfirm.confirmChatEvent' : 'memory.evidence.confirmForget')}</Button>
-            <Button size="sm" variant="ghost" disabled={Boolean(forgettingId)} onClick={() => setConfirmId(null)}>{t('common.cancel')}</Button>
+  return <div className="space-y-3 text-sm">
+    {loading ? (
+      <p role="status" className="flex items-center gap-2 py-2 text-xs text-[hsl(var(--memory-muted))]">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <span>{t('memory.identity.loading')}</span>
+      </p>
+    ) : null}
+    {!loading && ids.length === 0 ? (
+      <p className="rounded-xl border border-dashed border-[hsl(var(--memory-border)/0.7)] px-4 py-3 text-xs text-[hsl(var(--memory-muted))]">
+        {t('memory.evidence.noReferences')}
+      </p>
+    ) : null}
+    {rows.map((row, index) => (
+      <section key={row.id} className="space-y-2.5 rounded-xl border border-[hsl(var(--memory-border)/0.6)] bg-[hsl(var(--memory-panel))] p-4">
+        {row.state === 'ready' ? <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[hsl(var(--memory-muted))]">
+              {ids.length > 1 ? (
+                <span className="rounded bg-[hsl(var(--memory-panel-subtle)/0.8)] px-1.5 py-0.5 text-[11px] font-medium text-[hsl(var(--memory-body))]">
+                  {t('memory.evidence.sourceNumber', { number: page * PAGE_SIZE + index + 1 })}
+                </span>
+              ) : null}
+              <span className="font-medium text-[hsl(var(--memory-body))]">
+                {getMemorySourceLabel(t, row.record.source || row.record.event_type)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{new Date(row.record.timestamp * 1000).toLocaleString(i18n.language)}</span>
+            </div>
+            {confirmId !== row.id && !(row.record.source === 'manual_entry' && (!row.record.source_item_id || ownerUnavailableId === row.id)) ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] hover:bg-destructive/10 hover:text-destructive"
+                disabled={Boolean(preparingId || forgettingId)}
+                onClick={() => { void prepareForget(row.record); }}
+              >
+                {t(row.record.source === 'chat' ? 'memory.governance.destructiveConfirm.confirmChatEvent' : 'memory.evidence.forgetSource')}
+              </Button>
+            ) : null}
           </div>
-          {forgetFailed ? <p role="alert">{t('memory.evidence.forgetFailed')}</p> : null}
-        </div> : row.record.source === 'manual_entry' && (!row.record.source_item_id || ownerUnavailableId === row.id) ? <p className="text-xs text-muted-foreground">{t('memory.evidence.ownerUnavailable')}</p> : <Button size="sm" variant="ghost" disabled={Boolean(preparingId || forgettingId)} onClick={() => { void prepareForget(row.record); }}>{t(row.record.source === 'chat' ? 'memory.governance.destructiveConfirm.confirmChatEvent' : 'memory.evidence.forgetSource')}</Button>}
-        {prepareFailedId === row.id ? <p role="alert">{t('memory.evidence.loadFailed')}</p> : null}
-      </> : row.state === 'archived' ? <>
-        <p className="text-xs font-medium text-muted-foreground">{t('memory.recall.history.original')}</p>
-        <blockquote className="whitespace-pre-wrap wrap-break-word border-l-2 pl-3">{row.record.content}</blockquote>
-        <p className="text-xs text-muted-foreground">{getMemorySourceLabel(t, row.record.source || row.record.event_type)} · {new Date(row.record.occurred_at * 1000).toLocaleString(i18n.language)}</p>
-        <p className="text-xs text-muted-foreground">{t('memory.recall.history.archivedAt', { time: new Date(row.record.archived_at * 1000).toLocaleString(i18n.language) })}</p>
-      </> : <p role={row.state === 'failed' ? 'alert' : undefined} className="text-muted-foreground">{t(row.state === 'failed' ? 'memory.evidence.loadFailed' : 'memory.evidence.unavailable')}</p>}
-    </section>)}
-    {archivePartial ? <p role="alert">{t('memory.recall.history.partial')}</p> : null}
-    {archivePartial || rows.some((row) => row.state === 'failed') ? <Button variant="outline" size="sm" onClick={() => { void load(); }}>{t('common.retry')}</Button> : null}
-    {ids.length > PAGE_SIZE ? <div className="flex items-center justify-between gap-2">
-      <Button variant="outline" size="sm" disabled={page === 0 || loading || Boolean(forgettingId || preparingId)} onClick={() => setPage((value) => value - 1)}>{t('memory.evidence.previous')}</Button>
-      <span className="text-xs text-muted-foreground">{t('memory.evidence.page', { page: page + 1, pages: Math.ceil(ids.length / PAGE_SIZE), count: ids.length })}</span>
-      <Button variant="outline" size="sm" disabled={(page + 1) * PAGE_SIZE >= ids.length || loading || Boolean(forgettingId || preparingId)} onClick={() => setPage((value) => value + 1)}>{t('memory.evidence.next')}</Button>
+          <blockquote className="whitespace-pre-wrap wrap-break-word border-l-2 border-[hsl(var(--memory-accent)/0.45)] pl-3 text-sm leading-6 text-[hsl(var(--memory-title))]">
+            {row.record.content}
+          </blockquote>
+          {confirmId === row.id ? (
+            <div className="space-y-2.5 rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-xs leading-5">
+              <p className="text-[hsl(var(--memory-title))]">
+                {t(row.record.source === 'manual_entry' ? 'memory.governance.destructiveConfirm.manualEntryDescription' : row.record.source === 'chat' ? 'memory.governance.destructiveConfirm.chatEventDescription' : 'memory.evidence.forgetConfirm')}
+              </p>
+              {ownerEntry ? (
+                <blockquote className="whitespace-pre-wrap wrap-break-word border-l-2 border-destructive/40 pl-3 text-sm text-[hsl(var(--memory-body))]">
+                  {ownerEntry.body}
+                </blockquote>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="destructive" className="h-8 rounded-lg px-3 text-xs" disabled={Boolean(forgettingId)} onClick={() => { void forget(row.record); }}>
+                  {t(row.record.source === 'manual_entry' ? 'memory.governance.destructiveConfirm.confirmManualEntry' : row.record.source === 'chat' ? 'memory.governance.destructiveConfirm.confirmChatEvent' : 'memory.evidence.confirmForget')}
+                </Button>
+                <Button size="sm" variant="ghost" className="h-8 rounded-lg px-3 text-xs" disabled={Boolean(forgettingId)} onClick={() => setConfirmId(null)}>
+                  {t('common.cancel')}
+                </Button>
+              </div>
+              {forgetFailed ? <p role="alert" className="text-destructive">{t('memory.evidence.forgetFailed')}</p> : null}
+            </div>
+          ) : row.record.source === 'manual_entry' && (!row.record.source_item_id || ownerUnavailableId === row.id) ? (
+            <p className="text-xs text-[hsl(var(--memory-muted))]">{t('memory.evidence.ownerUnavailable')}</p>
+          ) : null}
+          {prepareFailedId === row.id ? <p role="alert" className="text-xs text-destructive">{t('memory.evidence.loadFailed')}</p> : null}
+        </> : row.state === 'archived' ? <>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[hsl(var(--memory-muted))]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[hsl(var(--memory-body))]">
+                {getMemorySourceLabel(t, row.record.source || row.record.event_type)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{new Date(row.record.occurred_at * 1000).toLocaleString(i18n.language)}</span>
+            </div>
+            <span className="rounded bg-[hsl(var(--memory-panel-subtle)/0.85)] px-1.5 py-0.5 text-[11px] font-medium text-[hsl(var(--memory-muted))]">
+              {t('memory.recall.history.original')}
+            </span>
+          </div>
+          <blockquote className="whitespace-pre-wrap wrap-break-word border-l-2 border-[hsl(var(--memory-divider))] pl-3 text-sm leading-6 text-[hsl(var(--memory-title))]">
+            {row.record.content}
+          </blockquote>
+          <p className="text-[11px] text-[hsl(var(--memory-muted))]">{t('memory.recall.history.archivedAt', { time: new Date(row.record.archived_at * 1000).toLocaleString(i18n.language) })}</p>
+        </> : <>
+          <h3 className="text-xs font-medium text-[hsl(var(--memory-muted))]">{t('memory.evidence.sourceNumber', { number: page * PAGE_SIZE + index + 1 })}</h3>
+          <p role={row.state === 'failed' ? 'alert' : undefined} className="text-xs text-[hsl(var(--memory-muted))]">{t(row.state === 'failed' ? 'memory.evidence.loadFailed' : 'memory.evidence.unavailable')}</p>
+        </>}
+      </section>
+    ))}
+    {archivePartial ? <p role="alert" className="text-xs text-destructive">{t('memory.recall.history.partial')}</p> : null}
+    {archivePartial || rows.some((row) => row.state === 'failed') ? <Button variant="outline" size="sm" className="h-8 rounded-lg px-3 text-xs" onClick={() => { void load(); }}>{t('common.retry')}</Button> : null}
+    {ids.length > PAGE_SIZE ? <div className="flex items-center justify-between gap-2 pt-1">
+      <Button variant="outline" size="sm" className="h-8 rounded-lg px-3 text-xs" disabled={page === 0 || loading || Boolean(forgettingId || preparingId)} onClick={() => setPage((value) => value - 1)}>{t('memory.evidence.previous')}</Button>
+      <span className="text-xs tabular-nums text-[hsl(var(--memory-muted))]">{t('memory.evidence.page', { page: page + 1, pages: Math.ceil(ids.length / PAGE_SIZE), count: ids.length })}</span>
+      <Button variant="outline" size="sm" className="h-8 rounded-lg px-3 text-xs" disabled={(page + 1) * PAGE_SIZE >= ids.length || loading || Boolean(forgettingId || preparingId)} onClick={() => setPage((value) => value + 1)}>{t('memory.evidence.next')}</Button>
     </div> : null}
   </div>;
 }

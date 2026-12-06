@@ -220,6 +220,41 @@ describe('shared memory evidence', () => {
     expect(screen.queryByText('memory.evidence.forgetConfirm')).not.toBeInTheDocument();
   });
 
+  it('reconciles silently on focus and ignores equivalent parent target objects without flashing loading', async () => {
+    let resolveRefresh: (value: unknown) => void = () => undefined;
+    vi.mocked(memoryApi.getL2Assertions)
+      .mockResolvedValueOnce({ items: [{
+        assertion_id: 'fact', trait_name: 'preference.affinity', trait_value: 'like', display_text: 'You like jazz.', display_status: 'complete', evidence_events: ['source'], updated_at: 123, value_options: ['like', 'dislike'], status: 'tentative',
+      }], total: 1, limit: 1, offset: 0 } as never)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }) as never);
+    vi.mocked(memoryApi.getL1Events).mockResolvedValue(page('source') as never);
+
+    const view = render(<MemoryEvidenceButton target={{ title: 'Jazz', recordRef: { kind: 'assertion', id: 'fact' } }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'memory.evidence.open' }));
+    expect(await screen.findByText('You like jazz.')).toBeInTheDocument();
+    expect(await screen.findByText('Original source')).toBeInTheDocument();
+    expect(memoryApi.getL2Assertions).toHaveBeenCalledTimes(1);
+
+    // Parent rerender with a brand-new object literal of the same scope must not refetch or clear.
+    view.rerender(<MemoryEvidenceButton target={{ title: 'Jazz', recordRef: { kind: 'assertion', id: 'fact' } }} />);
+    expect(memoryApi.getL2Assertions).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('You like jazz.')).toBeInTheDocument();
+
+    // Window focus triggers silent background reconciliation without clearing visible evidence.
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(memoryApi.getL2Assertions).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('You like jazz.')).toBeInTheDocument();
+    expect(screen.getByText('Original source')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh({ items: [{
+        assertion_id: 'fact', trait_name: 'preference.affinity', trait_value: 'like', display_text: 'You really like jazz.', display_status: 'complete', evidence_events: ['source'], updated_at: 124, value_options: ['like', 'dislike'], status: 'confirmed',
+      }], total: 1, limit: 1, offset: 0 });
+    });
+    expect(await screen.findByText('You really like jazz.')).toBeInTheDocument();
+  });
+
   it('never invents a source reference from legacy feedback refs or invalid data', () => {
     const normalized = normalizeRecalledMemories([
       { statement: 'Legacy', feedback_ref: 'assertion:old' },
