@@ -92,8 +92,8 @@
   --card-foreground: var(--memory-foreground);
   --muted: var(--memory-panel-muted);
   --muted-foreground: var(--memory-muted);
-  --accent: var(--memory-accent);
-  --accent-foreground: var(--memory-accent-foreground);
+  --accent: var(--memory-accent-soft);
+  --accent-foreground: var(--memory-title);
   --border: var(--memory-border);
   --input: var(--memory-input-border);
   --ring: var(--memory-accent);
