@@ -32,28 +32,26 @@ const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
   return (
     <section
       data-testid="memory-portrait-empty"
-      className="mx-auto flex min-h-[clamp(32rem,72vh,46rem)] w-full max-w-5xl items-start px-2 pt-[clamp(5rem,14vh,8.5rem)]"
+      className="mx-auto mt-6 w-full max-w-2xl rounded-2xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-6 py-8 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)] sm:px-8 sm:py-10"
     >
-      <div className="max-w-xl">
-        <h1 className="text-2xl font-semibold tracking-[-0.035em] text-[hsl(var(--memory-title))]">
-          {t('memory.portrait.empty.title')}
-        </h1>
-        <p className="mt-4 text-sm leading-7 text-[hsl(var(--memory-body))]">
-          {t('memory.portrait.empty.body')}
-        </p>
-        <PortraitAddFactRow onSubmitted={onSubmitted} />
-        <div className="mt-7 flex flex-wrap items-center gap-2">
-          <Button asChild size="sm" variant="secondary" className="rounded-sm px-4">
-            <Link to="/chat">{t('memory.portrait.empty.actions.chat')}</Link>
-          </Button>
-          <Button asChild size="sm" variant="ghost" className="rounded-sm px-4">
-            <Link to="/memory/sources">{t('memory.portrait.empty.actions.sources')}</Link>
-          </Button>
-        </div>
-        <p className="mt-8 text-xs leading-5 text-[hsl(var(--memory-muted))]">
-          {t('memory.portrait.empty.helper')}
-        </p>
+      <h1 className="font-editorial text-2xl font-semibold tracking-[-0.025em] text-[hsl(var(--memory-title))]">
+        {t('memory.portrait.empty.title')}
+      </h1>
+      <p className="mt-3 text-sm leading-7 text-[hsl(var(--memory-body))]">
+        {t('memory.portrait.empty.body')}
+      </p>
+      <PortraitAddFactRow onSubmitted={onSubmitted} />
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <Button asChild size="sm" variant="secondary" className="h-9 rounded-lg px-4">
+          <Link to="/chat">{t('memory.portrait.empty.actions.chat')}</Link>
+        </Button>
+        <Button asChild size="sm" variant="ghost" className="h-9 rounded-lg px-4 text-[hsl(var(--memory-body))] hover:text-[hsl(var(--memory-title))]">
+          <Link to="/memory/sources">{t('memory.portrait.empty.actions.sources')}</Link>
+        </Button>
       </div>
+      <p className="mt-6 border-t border-[hsl(var(--memory-divider)/0.45)] pt-4 text-xs leading-5 text-[hsl(var(--memory-muted))]">
+        {t('memory.portrait.empty.helper')}
+      </p>
     </section>
   );
 };
@@ -173,8 +171,8 @@ export const MemoryPortraitPage = () => {
 
   if (!payload) {
     return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-        <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full max-w-5xl items-center justify-center px-4">
+      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+        <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full items-center justify-center px-4">
           {loading ? (
             <p role="status" className="flex items-center gap-2 text-sm text-[hsl(var(--memory-muted))]">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -190,8 +188,8 @@ export const MemoryPortraitPage = () => {
 
   if (payload.is_stale) {
     return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-        <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full max-w-5xl items-center justify-center px-4">
+      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+        <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full items-center justify-center px-4">
           <PortraitLoadError onRetry={() => void loadPortrait()} />
         </section>
       </MemoryPageFrame>
@@ -200,15 +198,15 @@ export const MemoryPortraitPage = () => {
 
   if (payload.is_cold_start && correctionTarget === null) {
     return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
+      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
         <PortraitEmptyState onSubmitted={() => void loadPortrait()} />
       </MemoryPageFrame>
     );
   }
 
   return (
-    <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-      <div className="mx-auto max-w-5xl px-2 pb-10 pt-6 [&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
+    <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+      <div className="px-1 pb-10 pt-3 [&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
         {viewModel ? (
           <>
             <header data-testid="portrait-hero" className="mb-8">

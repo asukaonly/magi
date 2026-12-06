@@ -218,6 +218,7 @@ describe('MemoryPortraitPage', () => {
     expect(screen.getByText('只有反复出现、较可信的线索，才会成为这里的长期理解。')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '开始对话' })).toHaveAttribute('href', '/chat');
     expect(screen.getByRole('link', { name: '连接来源' })).toHaveAttribute('href', '/memory/sources');
+    expect(screen.getByTestId('memory-theme-root')).toHaveClass('max-w-[920px]', 'px-4', 'py-4');
     expect(screen.queryByTestId('portrait-mode-tabs')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     expect(screen.queryByText('还没结论')).not.toBeInTheDocument();
@@ -266,6 +267,7 @@ describe('MemoryPortraitPage', () => {
 
     // hero:名字 + 一行 meta,是页面唯一的重量级元素
     const hero = await screen.findByTestId('portrait-hero');
+    expect(screen.getByTestId('memory-theme-root')).toHaveClass('max-w-[920px]', 'px-4', 'py-4');
     expect(screen.queryByTestId('portrait-mode-tabs')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     expect(within(hero).getByRole('heading', { name: '明日香' })).toBeInTheDocument();

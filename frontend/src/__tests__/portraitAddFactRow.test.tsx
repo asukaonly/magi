@@ -23,3 +23,15 @@ it('waits for a deliberate Enter after composition ends before creating a memory
   fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
   await waitFor(() => expect(manualEntriesApi.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ body: '我喜欢米饭' })));
 });
+
+it('uses the primary button colors when a fact is ready to submit', () => {
+  render(<PortraitAddFactRow />);
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '   ' } });
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: 'I play the piano' } });
+  const submit = screen.getByRole('button', { name: 'memory.portrait.addFact.submit' });
+  expect(submit).toHaveClass('bg-primary', 'text-primary-foreground');
+  expect(submit).not.toHaveClass('text-[hsl(var(--memory-muted))]');
+});

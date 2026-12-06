@@ -13,4 +13,4 @@ export const MEMORY_PRIMARY_ACTION_CLASS =
 
 /** 次级行动:无框文字按钮,hover 时浅色垫底、文字加深 */
 export const MEMORY_GHOST_ACTION_CLASS =
-  'h-8 rounded-full border-transparent px-3 text-[13px] font-medium text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.55)] hover:text-[hsl(var(--memory-title))]';
+  'h-8 rounded-full border-transparent bg-transparent px-3 text-[13px] font-medium text-[hsl(var(--memory-muted))] shadow-none transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.55)] hover:text-[hsl(var(--memory-title))]';

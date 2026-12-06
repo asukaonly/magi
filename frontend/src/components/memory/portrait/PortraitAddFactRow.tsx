@@ -5,7 +5,6 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { manualEntriesApi } from '@/api/modules/manualEntries';
 import { Button } from '@/components/ui/button';
-import { MEMORY_GHOST_ACTION_CLASS } from '@/components/memory/memoryActionStyles';
 
 interface PortraitAddFactRowProps {
   onSubmitted?: () => void;
@@ -61,15 +60,17 @@ export const PortraitAddFactRow = ({ onSubmitted }: PortraitAddFactRowProps) => 
             void submit();
           }
         }}
-        className="h-9 min-w-0 flex-1 rounded-sm border border-transparent bg-[hsl(var(--memory-panel-subtle)/0.4)] px-3 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors placeholder:text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.6)] focus:bg-[hsl(var(--memory-panel-elevated))] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.14)]"
+        className="h-9 min-w-0 flex-1 rounded-lg border border-[hsl(var(--memory-input-border)/0.75)] bg-[hsl(var(--memory-input-bg))] px-3.5 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors placeholder:text-[hsl(var(--memory-input-placeholder))] hover:border-[hsl(var(--memory-input-border))] focus:border-[hsl(var(--memory-accent)/0.55)] focus:bg-[hsl(var(--memory-panel-elevated))] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.16)]"
       />
       {value.trim() || submitting ? (
         <Button
           type="button"
+          variant="default"
           size="sm"
+          aria-label={t('memory.portrait.addFact.submit')}
           onClick={() => void submit()}
           disabled={!value.trim() || submitting}
-          className={MEMORY_GHOST_ACTION_CLASS}
+          className="h-9 shrink-0 rounded-lg px-4 text-[13px] font-medium"
         >
           {submitting ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

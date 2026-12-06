@@ -208,7 +208,7 @@ export const PortraitIdentitySection = ({
             aria-label={t('memory.portrait.identity.editField', {
               field: t(`memory.portrait.identity.fields.${field.key}`),
             })}
-            className="min-h-9 rounded-sm px-2.5 text-[hsl(var(--memory-body))] opacity-0 transition-opacity hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))] focus-visible:opacity-100 group-hover:opacity-100 max-sm:hidden"
+            className="min-h-9 rounded-lg px-2.5 text-[hsl(var(--memory-body))] opacity-0 transition-opacity hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))] focus-visible:opacity-100 group-hover:opacity-100 max-sm:hidden"
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
@@ -229,7 +229,7 @@ export const PortraitIdentitySection = ({
           size="sm"
           onClick={() => void handleRefresh()}
           disabled={refreshing || loading || loadFailed}
-          className="min-h-9 rounded-sm px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
+          className="min-h-9 rounded-lg px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
         >
           {refreshing ? (
             <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -257,7 +257,7 @@ export const PortraitIdentitySection = ({
             variant="ghost"
             size="sm"
             onClick={() => void loadProfile()}
-            className="min-h-9 rounded-sm px-2.5 text-xs text-[hsl(var(--memory-body))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
+            className="min-h-9 rounded-lg px-2.5 text-xs text-[hsl(var(--memory-body))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
           >
             {t('memory.portrait.identity.retry')}
           </Button>
@@ -273,7 +273,7 @@ export const PortraitIdentitySection = ({
                 type="button"
                 data-testid="portrait-identity-show-empty"
                 onClick={() => setShowEmptyFields(true)}
-                className="mt-1 flex min-h-9 items-center gap-1.5 rounded-sm px-1 text-xs text-[hsl(var(--memory-muted))] outline-hidden transition-colors hover:text-[hsl(var(--memory-title))] focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]"
+                className="mt-1 flex min-h-9 items-center gap-1.5 rounded-lg px-1 text-xs text-[hsl(var(--memory-muted))] outline-hidden transition-colors hover:text-[hsl(var(--memory-title))] focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('memory.portrait.identity.completeFields', {
@@ -288,7 +288,7 @@ export const PortraitIdentitySection = ({
       )}
 
       {suggestion ? (
-        <div className="mt-4 rounded-sm bg-[hsl(var(--memory-panel-subtle)/0.32)] px-4 py-3">
+        <div className="mt-4 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.32)] px-4 py-3">
           <h3 className="text-xs font-semibold text-[hsl(var(--memory-title))]">
             {t('memory.portrait.identity.suggestionsTitle')}
           </h3>
@@ -312,7 +312,7 @@ export const PortraitIdentitySection = ({
                     size="sm"
                     onClick={() => void applyFieldValue(item.key, item.value)}
                     disabled={savingField !== null}
-                    className="min-h-9 rounded-sm px-2.5 text-[hsl(var(--memory-body))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
+                    className="min-h-9 rounded-lg px-2.5 text-[hsl(var(--memory-body))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
                   >
                     {t('memory.portrait.identity.applySuggestion')}
                   </Button>
