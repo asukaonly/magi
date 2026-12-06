@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { AlertCircle, Check, ChevronDown, ChevronUp, Loader2, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { memoryApi, type MemoryPostTurnProcessingBacklog } from '@/api/modules/memory';
@@ -7,28 +7,46 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { ConversationFailureDetails, MemoryFailureDetails } from './MemoryFailureDetails';
 import { MemoryFailureRecords, type MemoryFailureFilter } from './MemoryFailureRecords';
 
-export const MemoryProcessingStatus = ({ pending, failed, postTurn, onRetried, onRefresh }: {
+const QUEUE_SURFACE = 'rounded-xl border border-[hsl(var(--memory-border)/0.55)] bg-[hsl(var(--memory-panel-subtle)/0.52)]';
+
+export const MemoryProcessingStatus = ({
+  pending, failed, postTurn, onRetried, onRefresh, hideRecordsTrigger = false, recordsFilter, onRecordsFilterChange,
+}: {
   pending: number;
   failed: number;
   postTurn?: MemoryPostTurnProcessingBacklog | null;
   onRetried: () => void;
   onRefresh?: () => void;
+  hideRecordsTrigger?: boolean;
+  recordsFilter?: MemoryFailureFilter | null;
+  onRecordsFilterChange?: (filter: MemoryFailureFilter | null) => void;
 }) => {
   const { t } = useTranslation('app');
-  const [recordsFilter, setRecordsFilter] = useState<MemoryFailureFilter | null>(null);
+  const [uncontrolledFilter, setUncontrolledFilter] = useState<MemoryFailureFilter | null>(null);
+  const activeRecordsFilter = recordsFilter !== undefined ? recordsFilter : uncontrolledFilter;
+  const setRecordsFilter = onRecordsFilterChange ?? setUncontrolledFilter;
+  const postTurnVisible = postTurn === null || Boolean(postTurn?.pending || postTurn?.claimed || postTurn?.failed);
+  if (hideRecordsTrigger && !pending && !failed && !postTurnVisible && !activeRecordsFilter) return null;
+
+  const recordsTrigger = hideRecordsTrigger ? null : (
+    <Button type="button" variant="ghost" size="sm" onClick={() => setRecordsFilter({})}>
+      {t('memory.processing.records.title')}
+    </Button>
+  );
+  const triggerInPostTurn = !pending && !failed && postTurnVisible;
   return <div className="space-y-2" data-testid="memory-processing-status">
-    <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => setRecordsFilter({})}>{t('memory.processing.records.title')}</Button></div>
-    <ProcessingQueueStatus pending={pending} failed={failed} prefix="memory.processing" retryFailed={memoryApi.retryFailedL2Extractions} onRetried={onRetried} onViewRecords={setRecordsFilter} />
-    {postTurn === null ? <section className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-muted-foreground" aria-live="polite">
+    <ProcessingQueueStatus pending={pending} failed={failed} prefix="memory.processing" retryFailed={memoryApi.retryFailedL2Extractions} onRetried={onRetried} onViewRecords={setRecordsFilter} recordsTrigger={triggerInPostTurn ? null : recordsTrigger} />
+    {postTurn === null ? <section className={`${QUEUE_SURFACE} flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-muted-foreground`} aria-live="polite">
       <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
       <p className="min-w-0 flex-1">{t('memory.processing.postTurn.unavailable')}</p>
       {onRefresh ? <Button variant="ghost" size="sm" onClick={onRefresh}>{t('common.retry')}</Button> : null}
-    </section> : postTurn ? <ProcessingQueueStatus pending={postTurn.pending} running={postTurn.claimed} failed={postTurn.failed} errorKinds={postTurn.error_kinds} prefix="memory.processing.postTurn" retryFailed={memoryApi.retryFailedPostTurn} onRetried={onRetried} /> : null}
-    {recordsFilter ? <MemoryFailureRecords initialFilter={recordsFilter} onClose={() => setRecordsFilter(null)} onChanged={onRetried} /> : null}
+      {triggerInPostTurn && recordsTrigger}
+    </section> : postTurn ? <ProcessingQueueStatus pending={postTurn.pending} running={postTurn.claimed} failed={postTurn.failed} errorKinds={postTurn.error_kinds} prefix="memory.processing.postTurn" retryFailed={memoryApi.retryFailedPostTurn} onRetried={onRetried} recordsTrigger={triggerInPostTurn ? recordsTrigger : null} /> : null}
+    {activeRecordsFilter ? <MemoryFailureRecords initialFilter={activeRecordsFilter} onClose={() => setRecordsFilter(null)} onChanged={onRetried} /> : null}
   </div>;
 };
 
-const ProcessingQueueStatus = ({ pending, running = 0, failed, errorKinds = [], prefix, retryFailed, onRetried, onViewRecords }: {
+const ProcessingQueueStatus = ({ pending, running = 0, failed, errorKinds = [], prefix, retryFailed, onRetried, onViewRecords, recordsTrigger }: {
   pending: number;
   running?: number;
   failed: number;
@@ -37,6 +55,7 @@ const ProcessingQueueStatus = ({ pending, running = 0, failed, errorKinds = [], 
   retryFailed: () => Promise<{ queued_count: number; remaining_count: number }>;
   onRetried: () => void;
   onViewRecords?: (filter: MemoryFailureFilter) => void;
+  recordsTrigger?: ReactNode;
 }) => {
   const { t } = useTranslation('app');
   const [busy, setBusy] = useState(false);
@@ -70,8 +89,10 @@ const ProcessingQueueStatus = ({ pending, running = 0, failed, errorKinds = [], 
     </Button>
     <span className="text-xs text-muted-foreground">{t(`${prefix}.batchHelp`)}</span>
   </div>;
-  if (!pending && !running && !failed && queued === null) return null;
-  return <section className={failed > 0 || expanded ? 'rounded-xl bg-muted/40' : ''}>
+  if (!pending && !running && !failed && queued === null) {
+    return recordsTrigger ? <div className="flex justify-end">{recordsTrigger}</div> : null;
+  }
+  return <section className={QUEUE_SURFACE}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
       {failed > 0 ? <AlertCircle className="h-4 w-4 shrink-0 text-[hsl(var(--memory-body))]" aria-hidden="true" />
         : pending || running ? <Loader2 className="h-4 w-4 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
@@ -84,6 +105,7 @@ const ProcessingQueueStatus = ({ pending, running = 0, failed, errorKinds = [], 
           {!failed && !pending && !running && queued !== null ? <span>{t(`${prefix}.queued`, { count: queued })}</span> : null}
         </div>
       </div>
+      {recordsTrigger}
       {failed > 0 || expanded ? <Button variant="ghost" size="sm" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded((value) => !value)}>
         {t(`memory.processing.details.${expanded ? 'hide' : 'show'}`)}
         {expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}

@@ -4,7 +4,7 @@ import { memoryApi } from '@/api/modules/memory';
 import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStatus';
 import { useChatShellStore } from '@/stores/chat-shell';
 
-vi.mock('@/api/modules/memory', () => ({ memoryApi: { retryFailedL2Extractions: vi.fn(), retryFailedPostTurn: vi.fn(), getL2Failures: vi.fn() } }));
+vi.mock('@/api/modules/memory', () => ({ memoryApi: { retryFailedL2Extractions: vi.fn(), retryFailedPostTurn: vi.fn(), getL2Failures: vi.fn(), getL2FailureRecords: vi.fn() } }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, args?: { count?: number }) => `${key}:${args?.count ?? ''}`, i18n: { language: 'en' } }) }));
 
 describe('MemoryProcessingStatus', () => {
@@ -91,6 +91,20 @@ describe('MemoryProcessingStatus', () => {
     expect(screen.getByText('memory.processing.pending:2')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'memory.processing.retry:' })).not.toBeInTheDocument();
     expect(memoryApi.getL2Failures).not.toHaveBeenCalled();
+  });
+
+  it('leaves no embedded idle banner and opens records from a controlled filter', async () => {
+    vi.mocked(memoryApi.getL2FailureRecords).mockResolvedValue({ total: 0, items: [], limit: 20, offset: 0 });
+    const props = { pending: 0, failed: 0, hideRecordsTrigger: true, onRetried: vi.fn(), onRecordsFilterChange: vi.fn() };
+    const { container, rerender } = render(<MemoryProcessingStatus {...props} recordsFilter={null} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<MemoryProcessingStatus {...props} recordsFilter={{ source: 'chat' }} />);
+    expect(await screen.findByRole('dialog', { name: 'memory.processing.records.title:' })).toBeInTheDocument();
+    expect(memoryApi.getL2FailureRecords).toHaveBeenCalledWith(expect.objectContaining({ source: 'chat' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(props.onRecordsFilterChange).toHaveBeenCalledWith(null);
+    rerender(<MemoryProcessingStatus {...props} recordsFilter={null} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('allows diagnostic reload without reprocessing and opens relevant settings', async () => {
