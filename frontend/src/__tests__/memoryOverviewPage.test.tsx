@@ -22,7 +22,7 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.unknown': 'Unknown',
         'memory.sourcesPage.unknownTime': 'Time unknown',
         'memory.overview.metrics.sourceRecords': 'Source records',
-        'memory.overview.metrics.profileCandidates': 'About you',
+        'memory.overview.metrics.profileCandidates': 'Profile statements',
         'memory.overview.metrics.summaries': 'Reviews & summaries',
         'memory.overview.metrics.sources': 'Active sources',
         'memory.overview.metrics.storage': 'Storage',
@@ -52,6 +52,10 @@ vi.mock('react-i18next', () => ({
         'memory.overview.sourceColumns.status': 'Status',
         'memory.overview.sourceColumns.events': 'Stored',
         'memory.overview.sourceColumns.sync': 'Sync',
+        'memory.overview.actions.manageSources': 'Manage',
+        'memory.overview.sourceStatus.live': 'Recorded live',
+        'memory.overview.sourceStatus.noEvents': 'No events',
+        'memory.overview.sourceLastActive': 'Last active {{time}}',
         'memory.overview.sourceStatus.ready': 'Normal',
         'memory.overview.sourceStatus.running': 'Syncing',
         'memory.overview.sourceStatus.retrying': 'Retrying',
@@ -117,6 +121,7 @@ vi.mock('@/api/modules/memory', async () => {
     ...actual,
     memoryApi: {
       getDashboard: vi.fn(),
+      getL2FailureRecords: vi.fn(),
       listPendingReviews: vi.fn(),
       resolvePendingReview: vi.fn(),
       submitAssertionFeedback: vi.fn(),
@@ -523,6 +528,60 @@ describe('MemoryOverviewPage', () => {
     expect(screen.queryByText('No sources connected yet')).not.toBeInTheDocument();
   });
 
+  it('withdraws live status and event time when a built-in source status refresh fails', async () => {
+    renderOverview();
+    const row = within(await screen.findByTestId('overview-source-chat_projector'));
+    expect(row.getByText('Recorded live')).toBeInTheDocument();
+    vi.mocked(sourcesApi.getStatus).mockRejectedValueOnce(new Error('status unavailable'));
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'sources' } })));
+    expect(await row.findByText('Unknown')).toBeInTheDocument();
+    expect(row.getByText('Time unknown')).toBeInTheDocument();
+    expect(row.queryByText(/^Last active /)).not.toBeInTheDocument();
+    expect(row.getByText('3')).toBeInTheDocument();
+  });
+
+  it('shows live recording only for built-in streams without matching runtimes', () => {
+    const counts = ['chat', 'chat_projector', 'conversation', 'manual_journal', 'manual_entry', 'offline_notes']
+      .map(source => ({ ...dashboardPayload.source_counts[0], source }));
+    const runtime: SourceStatusItem = {
+      ...sourcePayload.sources[0], source_name: 'chat', status: 'disabled',
+      connection_id: 'chat-test', connection_display_name: 'Chat test', connection_revision: 1,
+    };
+    const rows = buildSourceRows(counts, { sources: [runtime] });
+    expect(rows.find(row => row.key === 'chat')).toMatchObject({ status: 'disabled', runtimeKnown: true, builtinRealtime: false });
+    expect(rows.find(row => row.key === 'offline_notes')).toMatchObject({ status: 'unknown', builtinRealtime: false });
+    expect(rows.filter(row => row.builtinRealtime).map(row => row.key).sort())
+      .toEqual(['chat_projector', 'conversation', 'manual_entry', 'manual_journal']);
+  });
+
+  it('keeps zero daily changes out of the archive footer', async () => {
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload,
+      deltas: { today: { ...dashboardPayload.deltas.today, l1_events: 0, l2_assertions: 0 } },
+    } as never);
+    renderOverview();
+    const summary = within(await screen.findByTestId('memory-overview-summary'));
+    expect(summary.queryByText('Today +0')).not.toBeInTheDocument();
+    expect(summary.getByText('Today +2')).toBeInTheDocument();
+  });
+
+  it('opens processing records from source coverage while the queues are idle', async () => {
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, processing_backlog: {
+      ...dashboardPayload.processing_backlog, total_pending: 0, l2: {
+        extract_pending: 0, snapshot_pending: 0, reconcile_pending: 0, projection_failed: 0,
+      },
+    } } as never);
+    vi.mocked(memoryApi.getL2FailureRecords).mockResolvedValue({ total: 0, items: [], limit: 20, offset: 0 });
+    renderOverview();
+    const trigger = await screen.findByRole('button', { name: 'memory.processing.records.title' });
+    expect(screen.queryByTestId('memory-processing-status')).not.toBeInTheDocument();
+    expect(trigger.closest('section')).toContainElement(screen.getByRole('link', { name: 'Manage' }));
+    await userEvent.click(trigger);
+    expect(await screen.findByRole('dialog', { name: 'memory.processing.records.title' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('memory-processing-status')).not.toBeInTheDocument();
+  });
+
   it('withdraws the no-sources claim after a silent source read failure', async () => {
     vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, source_counts: [] } as never);
     vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: [] });
@@ -569,13 +628,13 @@ describe('MemoryOverviewPage', () => {
     renderOverview();
 
     expect(screen.queryByTestId('memory-page-header')).not.toBeInTheDocument();
-    expect(screen.getByTestId('memory-theme-root')).toHaveClass('px-4', 'py-4');
+    expect(screen.getByTestId('memory-theme-root')).toHaveClass('max-w-[920px]', 'px-4', 'py-4');
     expect(screen.getByTestId('memory-theme-root')).not.toHaveClass('px-6', 'py-6');
     expect(await screen.findByTestId('memory-overview-summary')).toBeInTheDocument();
     expect(await screen.findByText('Source records')).toBeInTheDocument();
     expect(await screen.findByText('12')).toBeInTheDocument();
     expect(screen.getByText('Today +4')).toBeInTheDocument();
-    expect(screen.getByText('About you')).toBeInTheDocument();
+    expect(screen.getByText('Profile statements')).toBeInTheDocument();
     expect(screen.getByText('6')).toBeInTheDocument();
     expect(screen.getByText('Today +3')).toBeInTheDocument();
     expect(screen.getByText('Reviews & summaries')).toBeInTheDocument();
@@ -584,10 +643,14 @@ describe('MemoryOverviewPage', () => {
     expect(screen.getByText('Storage')).toBeInTheDocument();
     expect(screen.getByText('1.5 KB')).toBeInTheDocument();
     expect(screen.queryByText('Current')).not.toBeInTheDocument();
-    expect(screen.getByText('Source')).toBeInTheDocument();
-    expect(screen.getByText('Status')).toBeInTheDocument();
     expect(screen.getAllByText('Stored').length).toBeGreaterThan(0);
-    expect(screen.getByText('Sync')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-source-chrome-history')).toHaveAttribute('href', '/memory/sources/chrome-history');
+    const chatRow = screen.getByTestId('overview-source-chat_projector');
+    expect(chatRow).toHaveAttribute('href', '/memory/sources/chat_projector');
+    expect(within(chatRow).getByTestId('memory-source-conversation-icon')).toBeInTheDocument();
+    expect(within(chatRow).getByText('Recorded live')).toBeInTheDocument();
+    expect(within(chatRow).getByText(/^Last active /)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/memory/sources');
     expect(screen.getByText('memory.overview.processingBacklog:5')).toBeInTheDocument();
     expect(screen.getByText('Chrome History')).toBeInTheDocument();
     expect(screen.getByTestId('plugin-icon-asset')).toHaveAttribute('src', SVG_ICON);
@@ -604,7 +667,8 @@ describe('MemoryOverviewPage', () => {
     expect(screen.queryByText('Trend observed')).not.toBeInTheDocument();
     expect(screen.queryByText('Sustained interest: Codex and DeepSeek.')).not.toBeInTheDocument();
     const summary = screen.getByTestId('memory-overview-summary');
-    for (const heading of ['Pending review', 'Latest summaries']) {
+    expect(summary.closest('footer')).toContainElement(screen.getByTestId('memory-overview-semantic-status'));
+    for (const heading of ['Pending review', 'Latest summaries', 'Source coverage']) {
       expect(screen.getByRole('heading', { name: heading }).compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(screen.getByRole('link', { name: 'View all (2)' })).toHaveAttribute('href', '/memory/portrait?tab=pending');

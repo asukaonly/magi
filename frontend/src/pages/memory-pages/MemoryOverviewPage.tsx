@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Download, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import type { MemoryFailureFilter } from '@/components/memory/MemoryFailureRecords';
 import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStatus';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import MemoryCorrectionDialog from '@/components/memory/correction/MemoryCorrectionDialog';
@@ -39,13 +40,13 @@ import {
 export const MemoryOverviewPage = () => {
   const { t } = useTranslation('app');
   const totalPendingCount = usePendingMemoryCountStore((state) => state.totalCount);
+  const [recordsFilter, setRecordsFilter] = useState<MemoryFailureFilter | null>(null);
   const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [reviews, setReviews] = useState<L2PendingReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sourceCoverageReady, setSourceCoverageReady] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<MemoryCorrectionUiTarget | null>(null);
@@ -76,9 +77,8 @@ export const MemoryOverviewPage = () => {
       ]);
       if (!isCurrent()) return;
       if (reviewResult.status === 'fulfilled') setReviews(reviewResult.value.items);
-      if (dashboardResult.status === 'fulfilled') setDashboard(dashboardResult.value);
-      if (sourceResult.status === 'fulfilled') setSourceStatus(sourceResult.value);
-      setSourceCoverageReady(dashboardResult.status === 'fulfilled' && sourceResult.status === 'fulfilled');
+      setDashboard(dashboardResult.status === 'fulfilled' ? dashboardResult.value : null);
+      setSourceStatus(sourceResult.status === 'fulfilled' ? sourceResult.value : null);
       if (storyResult.status === 'fulfilled') setStories(storyResult.value.items);
       if (embeddingResult.status === 'fulfilled') setEmbeddingStatus(embeddingResult.value);
       const coreResults = [reviewResult, dashboardResult, sourceResult, storyResult];
@@ -147,6 +147,7 @@ export const MemoryOverviewPage = () => {
   useEffect(() => { void load(); }, [load, reloadToken]);
   useCenterRefresh(() => load(true), ["memory", "sources", "plugins", "notifications"]);
 
+  const sourceCoverageReady = dashboard !== null && sourceStatus !== null;
   const sourceRows = useMemo(
     () => buildSourceRows(dashboard?.source_counts ?? null, sourceStatus, t),
     [dashboard?.source_counts, sourceStatus, t],
@@ -247,7 +248,7 @@ export const MemoryOverviewPage = () => {
   );
 
   return (
-    <MemoryPageFrame title={t('memory.overview.title')} description={t('memory.overview.subtitle')} hideHeader>
+    <MemoryPageFrame title={t('memory.overview.title')} description={t('memory.overview.subtitle')} className="max-w-[920px]" hideHeader>
       <h1 className="sr-only">{t('memory.overview.title')}</h1>
       {loading && dashboard === null && sourceStatus === null && !hasOverviewContent ? (
         <section className={MEMORY_EMPTY_PANEL_CLASS}>
@@ -275,7 +276,25 @@ export const MemoryOverviewPage = () => {
             <OverviewPendingCallout count={totalPendingCount} />
           ) : null}
           {recentStories.length > 0 ? <OverviewRecentStories stories={recentStories} /> : null}
-          {(dashboard || embeddingStatus) && <div className="flex flex-wrap items-center gap-3 border-y border-border/45 py-3">
+          <OverviewSourceCoverage
+            rows={sourceRows}
+            processingBacklog={dashboard?.processing_backlog.total_pending ?? null}
+            complete={sourceCoverageReady}
+            onOpenRecords={dashboard ? () => setRecordsFilter({}) : undefined}
+            processingBanner={dashboard && (
+              <MemoryProcessingStatus
+                pending={dashboard.processing_backlog.l2.extract_pending + dashboard.processing_backlog.l2.reconcile_pending + dashboard.processing_backlog.l2.snapshot_pending}
+                failed={dashboard.processing_backlog.l2.projection_failed ?? 0}
+                postTurn={dashboard.processing_backlog.post_turn}
+                onRetried={() => void load(true)}
+                onRefresh={() => void load(true)}
+                hideRecordsTrigger
+                recordsFilter={recordsFilter}
+                onRecordsFilterChange={setRecordsFilter}
+              />
+            )}
+          />
+          {(dashboard || embeddingStatus) && <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-[hsl(var(--memory-divider)/0.45)] px-1 pt-4">
             {dashboard ? <OverviewSummary dashboard={dashboard} sourceCount={sourceCoverageReady ? sourceRows.length : null} /> : null}
             {embeddingStatus ? (
               <section
@@ -322,19 +341,7 @@ export const MemoryOverviewPage = () => {
                 ) : null}
               </section>
             ) : null}
-          </div>}
-          {dashboard ? <MemoryProcessingStatus
-            pending={dashboard.processing_backlog.l2.extract_pending + dashboard.processing_backlog.l2.reconcile_pending + dashboard.processing_backlog.l2.snapshot_pending}
-            failed={dashboard?.processing_backlog.l2.projection_failed ?? 0}
-            postTurn={dashboard.processing_backlog.post_turn}
-            onRetried={() => void load(true)}
-            onRefresh={() => void load(true)}
-          /> : null}
-          <OverviewSourceCoverage
-            rows={sourceRows}
-            processingBacklog={dashboard?.processing_backlog?.total_pending ?? null}
-            complete={sourceCoverageReady}
-          />
+          </footer>}
 
         </div>
       )}

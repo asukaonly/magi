@@ -45,13 +45,19 @@ The review link opens all pending categories in About You, including categories
 without inline actions. On a populated overview, those categories get a single
 review link when there are no inline items. The lead story and up to three
 older summaries open the story feed.
-A compact summary groups record counts, storage and semantic search status.
+Source coverage links each row to its details and groups processing records,
+queue status and source management in the same panel. The footer groups record
+counts, positive daily changes, storage and semantic search status.
 
 Memory overview and source pages preserve independently available snapshots when
 a sibling request fails and show a partial-data notice with retry, including on
 background refresh failure. Unavailable counts, runtime state and sync times remain
-unknown. Source totals aggregate all connections; account-specific names, batch
-sizes and sync timestamps are shown only when one connection owns the row.
+unknown. On the overview, a successful status read identifies built-in event
+streams such as conversations and manual entries as recorded live and shows
+their most recent event time. A failed status read leaves every source's status
+and sync time unknown, including built-in streams. Source totals aggregate all
+connections. Account-specific names, batch sizes and sync timestamps appear
+only when one connection owns the row.
 Processing status remains visible before the first memory is stored, and refreshing
 unavailable status does not replay failed jobs.
 

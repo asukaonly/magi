@@ -1,87 +1,113 @@
+import type { ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { PluginIcon } from '@/components/plugins/PluginIcon';
+import { SourceIcon } from '../sources/SourcePresentation';
 import { MEMORY_SECTION_SURFACE_CLASS } from '../MemoryPageFrame';
 import {
   formatInteger,
   formatOverviewTimestamp,
   sourceStatusDotClassName,
   sourceStatusLabel,
+  type OverviewTranslateFn,
   type SourceCoverageRow,
 } from './overviewModel';
+
+const sourceActionClass = 'h-7 rounded-md px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]';
+
+function sourceTimeLabel(row: SourceCoverageRow, locale: string, t: OverviewTranslateFn): string {
+  if (row.builtinRealtime) {
+    const time = formatOverviewTimestamp(row.lastEventAt, locale);
+    return time ? t('memory.overview.sourceLastActive', { time }) : t('memory.overview.sourceStatus.noEvents');
+  }
+  return row.runtimeKnown
+    ? formatOverviewTimestamp(row.lastSyncAt, locale) || t('memory.sourcesPage.neverSynced')
+    : t('memory.sourcesPage.unknownTime');
+}
 
 export function OverviewSourceCoverage({
   rows,
   processingBacklog,
   complete,
+  onOpenRecords,
+  processingBanner,
 }: {
   rows: SourceCoverageRow[];
   processingBacklog: number | null;
   complete: boolean;
+  onOpenRecords?: () => void;
+  processingBanner?: ReactNode;
 }) {
   const { t, i18n } = useTranslation('app');
 
   return (
     <section className={MEMORY_SECTION_SURFACE_CLASS}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
-          {t('memory.overview.sections.sources')}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[hsl(var(--memory-muted))]">
-          {complete ? <span>{t('memory.overview.sourceCount', { count: rows.length })}</span> : null}
-          {processingBacklog !== null && processingBacklog > 0 ? (
-            <>
-              <span className="h-1 w-1 rounded-full bg-[hsl(var(--memory-divider))]" aria-hidden="true" />
-              <span>{t('memory.overview.processingBacklog', { count: processingBacklog })}</span>
-            </>
-          ) : null}
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
+            {t('memory.overview.sections.sources')}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[hsl(var(--memory-muted))]">
+            {complete && <span>{t('memory.overview.sourceCount', { count: rows.length })}</span>}
+            {processingBacklog !== null && processingBacklog > 0 && (
+              <>
+                {complete && <span aria-hidden="true">·</span>}
+                <span>{t('memory.overview.processingBacklog', { count: processingBacklog })}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {onOpenRecords && (
+            <Button type="button" variant="ghost" size="sm" className={sourceActionClass} onClick={onOpenRecords}>
+              {t('memory.processing.records.title')}
+            </Button>
+          )}
+          <Button asChild variant="ghost" size="sm" className={sourceActionClass}>
+            <Link to="/memory/sources">
+              {t('memory.overview.actions.manageSources')}<ChevronRight className="ml-0.5 h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </Button>
         </div>
       </div>
+      {processingBanner && <div className="mt-4 empty:hidden">{processingBanner}</div>}
       {rows.length > 0 ? (
-        <div className="mt-5 divide-y divide-[hsl(var(--memory-divider)/0.34)]">
-          <div className="hidden grid-cols-[minmax(0,1fr)_120px_180px_140px] gap-2 pb-3 text-xs text-[hsl(var(--memory-muted))] md:grid">
-            <div>{t('memory.overview.sourceColumns.source')}</div>
-            <div>{t('memory.overview.sourceColumns.status')}</div>
-            <div>{t('memory.overview.sourceColumns.sync')}</div>
-            <div>{t('memory.overview.sourceColumns.events')}</div>
-          </div>
-          {rows.map((row) => {
-            const syncLabel = row.runtimeKnown
-              ? formatOverviewTimestamp(row.lastSyncAt, i18n.language) || t('memory.sourcesPage.neverSynced')
-              : t('memory.sourcesPage.unknownTime');
-            const statusLabel = sourceStatusLabel(row.status, t);
-            return (
-              <div key={row.key} data-testid={`overview-source-${row.key}`} className="grid gap-3 py-4 md:grid-cols-[minmax(0,1fr)_120px_180px_140px] md:items-center">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.74)]">
-                    <PluginIcon
-                      iconId={row.icon}
-                      className="h-4 w-4 text-[hsl(var(--memory-body))]"
-                    />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-[hsl(var(--memory-title))]">{row.label}</div>
-                    <div className="text-xs text-[hsl(var(--memory-muted))] md:hidden">{statusLabel}</div>
+        <div className="mt-3 divide-y divide-[hsl(var(--memory-divider)/0.34)]">
+          {rows.map((row) => (
+            <Link key={row.key} to={`/memory/sources/${encodeURIComponent(row.key)}`} data-testid={`overview-source-${row.key}`}
+              className="group -mx-2 flex items-center justify-between gap-4 rounded-xl px-2.5 py-3 transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)]">
+              <div className="flex min-w-0 items-center gap-3">
+                <SourceIcon row={row} className="h-9 w-9" iconClassName="h-4 w-4" />
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-[hsl(var(--memory-title))]">{row.label}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[hsl(var(--memory-muted))]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={`h-2 w-2 rounded-full ${sourceStatusDotClassName(row.status)}`} aria-hidden="true" />
+                      {sourceStatusLabel(row.status, t)}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{sourceTimeLabel(row, i18n.language, t)}</span>
+                    {row.lastResultCount != null && row.lastResultCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{t('memory.overview.sourceLastResult', { count: row.lastResultCount })}</span>
+                      </>
+                    )}
                   </div>
                 </div>
-                <div className="hidden items-center gap-2 text-xs text-[hsl(var(--memory-body))] md:flex">
-                  <span className={`h-2 w-2 rounded-full ${sourceStatusDotClassName(row.status)}`} aria-hidden="true" />
-                  <span>{statusLabel}</span>
-                </div>
-                <div className="text-xs leading-5 text-[hsl(var(--memory-muted))]">
-                  <div>{syncLabel}</div>
-                  {row.lastResultCount != null ? (
-                    <div>{t('memory.overview.sourceLastResult', { count: row.lastResultCount })}</div>
-                  ) : null}
-                </div>
-                <div>
-                  <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">{row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount)}</div>
-                  <div className="text-xs text-[hsl(var(--memory-muted))] md:hidden">{t('memory.overview.sourceColumns.events')}</div>
-                </div>
               </div>
-            );
-          })}
+              <div className="flex shrink-0 items-center gap-3">
+                <div className="text-right">
+                  <div className="text-sm font-semibold tabular-nums text-[hsl(var(--memory-title))]">
+                    {row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount)}
+                  </div>
+                  <div className="text-[11px] text-[hsl(var(--memory-muted))]">{t('memory.overview.sourceColumns.events')}</div>
+                </div>
+                <ChevronRight className="h-4 w-4 text-[hsl(var(--memory-muted))] transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[hsl(var(--memory-title))]" aria-hidden="true" />
+              </div>
+            </Link>
+          ))}
         </div>
       ) : complete ? (
         <div className="mt-5 flex flex-col gap-4 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.46)] px-5 py-5 sm:flex-row sm:items-center sm:justify-between">

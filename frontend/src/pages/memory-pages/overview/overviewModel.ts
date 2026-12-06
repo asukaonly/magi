@@ -39,6 +39,8 @@ export type PendingOverviewItem =
       payload: StoryItem;
     };
 
+export const BUILTIN_EVENT_SOURCE_KEYS = new Set(['chat', 'chat_projector', 'conversation', 'manual_journal', 'manual_entry']);
+
 export interface SourceCoverageRow {
   key: string;
   label: string;
@@ -47,6 +49,7 @@ export interface SourceCoverageRow {
   status: string;
   eventCount: number | null;
   runtimeKnown: boolean;
+  builtinRealtime: boolean;
   lastResultCount: number | null;
   enabled: boolean | null;
   running: boolean | null;
@@ -172,6 +175,7 @@ export const buildSourceRows = (
   t?: OverviewTranslateFn,
 ): SourceCoverageRow[] => {
   const sources = status?.sources || [];
+  const statusLoaded = status != null;
   const keys = new Set((counts ?? []).map((count) => sourceKey(count.source)));
   for (const source of sources) {
     if (![...keys].some((key) => matchesSource(source, key))) keys.add(sourceKey(source.source_name));
@@ -179,6 +183,7 @@ export const buildSourceRows = (
   return [...keys].filter(Boolean).map((key) => {
     const count = counts?.find((item) => sourceKey(item.source) === key);
     const matches = sources.filter((item) => matchesSource(item, key));
+    const builtinRealtime = statusLoaded && matches.length === 0 && BUILTIN_EVENT_SOURCE_KEYS.has(key);
     const source = matches.length === 1 ? matches[0] : undefined;
     const commonLabel = getSourceLabel(matches[0]);
     const label = commonLabel && matches.every((item) => getSourceLabel(item) === commonLabel) ? commonLabel : null;
@@ -188,9 +193,10 @@ export const buildSourceRows = (
       label: label || getMemorySourceLabel(t || ((item: string) => item), key),
       pluginId: source?.plugin_id ?? null,
       icon: matches.every((item) => item.icon === commonIcon) ? commonIcon ?? null : null,
-      status: combinedSourceStatus(matches),
+      status: builtinRealtime ? 'live' : combinedSourceStatus(matches),
       eventCount: counts === null ? null : count?.event_count ?? 0,
       runtimeKnown: Boolean(source),
+      builtinRealtime,
       lastResultCount: source?.last_result_count ?? source?.last_raw_result_count ?? null,
       enabled: matches.length ? matches.some((item) => item.enabled) : null,
       running: matches.length ? matches.some((item) => item.running) : null,
@@ -289,13 +295,11 @@ export const sourceStatusDotClassName = (status: string): string => {
       return 'bg-amber-500';
     case 'error':
       return 'bg-red-500';
-    case 'disabled':
-    case 'setup_required':
-    case 'never_synced':
-    case 'unknown':
-      return 'bg-[hsl(var(--memory-muted))]';
-    default:
+    case 'live':
+    case 'ready':
       return 'bg-emerald-500';
+    default:
+      return 'bg-[hsl(var(--memory-muted))]';
   }
 };
 

@@ -3589,7 +3589,7 @@
       },
       "metrics": {
         "sourceRecords": "原始记录",
-        "profileCandidates": "提取的信息（含待确认）",
+        "profileCandidates": "个人画像",
         "totalMemories": "记忆总量",
         "understanding": "关于你的理解",
         "summaries": "回顾与总结",
@@ -3610,6 +3610,7 @@
       "pendingCount": "{{count}} 条",
       "pendingOverflowCallout": "「关于你」中有 {{count}} 项记忆更新待你确认",
       "processingBacklog": "待处理 {{count}} 条",
+      "sourceLastActive": "最近记录 {{time}}",
       "sourceLastResult": "上次处理 {{count}} 条",
       "sourceColumns": {
         "source": "来源",
@@ -3618,6 +3619,7 @@
         "sync": "最近同步"
       },
       "sourceStatus": {
+        "live": "实时记录",
         "ready": "正常",
         "running": "同步中",
         "retrying": "等待重试",
@@ -3638,6 +3640,7 @@
         "startChat": "开始对话",
         "viewAllPending": "查看全部 ({{count}})",
         "reviewInPortrait": "前往处理",
+        "manageSources": "管理",
         "viewAllStories": "查看全部",
         "connectSource": "连接第一个来源",
         "confirm": "确认",

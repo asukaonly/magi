@@ -3590,7 +3590,7 @@
       },
       "metrics": {
         "sourceRecords": "Source records",
-        "profileCandidates": "Extracted statements (including pending)",
+        "profileCandidates": "Profile statements",
         "totalMemories": "Total memories",
         "understanding": "About you",
         "summaries": "Reviews & summaries",
@@ -3611,6 +3611,7 @@
       "pendingCount": "{{count}} item(s)",
       "pendingOverflowCallout": "{{count}} memory update(s) waiting for review in About You",
       "processingBacklog": "{{count}} queued",
+      "sourceLastActive": "Last active {{time}}",
       "sourceLastResult": "{{count}} handled last run",
       "sourceColumns": {
         "source": "Source",
@@ -3619,6 +3620,7 @@
         "sync": "Last sync"
       },
       "sourceStatus": {
+        "live": "Recorded live",
         "ready": "Normal",
         "running": "Syncing",
         "retrying": "Retrying",
@@ -3639,6 +3641,7 @@
         "startChat": "Start a conversation",
         "viewAllPending": "View all ({{count}})",
         "reviewInPortrait": "Review",
+        "manageSources": "Manage",
         "viewAllStories": "View all",
         "connectSource": "Connect your first source",
         "confirm": "Confirm",

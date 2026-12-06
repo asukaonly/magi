@@ -4,7 +4,8 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { PluginIcon } from '@/components/plugins/PluginIcon';
 import { cn } from '@/lib/utils';
 import { MEMORY_EMPTY_PANEL_CLASS } from '../MemoryPageFrame';
-import { type SourceLedgerRow, normalizeSourceKey } from './sourceLedger';
+import type { SourceCoverageRow } from '../overview/overviewModel';
+import { normalizeSourceKey } from './sourceLedger';
 
 const CONVERSATION_SOURCE_KEYS = new Set([
   'chat',
@@ -17,7 +18,7 @@ export function SourceIcon({
   className,
   iconClassName,
 }: {
-  row: SourceLedgerRow;
+  row: Pick<SourceCoverageRow, 'key' | 'icon'>;
   className?: string;
   iconClassName?: string;
 }) {

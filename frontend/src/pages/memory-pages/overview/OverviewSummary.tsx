@@ -1,12 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import type { MemoryDashboard } from '@/api/modules/memory';
-import { formatBytes, formatInteger } from './overviewModel';
+import { formatBytes, formatInteger, type OverviewTranslateFn } from './overviewModel';
 
 interface SummaryMetric {
   key: string;
   label: string;
   value: string;
   detail?: string;
+}
+
+function formatTodayDelta(delta: number | null | undefined, t: OverviewTranslateFn): string | undefined {
+  return delta != null && delta > 0 ? t('memory.overview.metricDelta.today', { value: formatInteger(delta) }) : undefined;
 }
 
 export function OverviewSummary({
@@ -23,19 +27,19 @@ export function OverviewSummary({
       key: 'records',
       label: t('memory.overview.metrics.sourceRecords'),
       value: formatInteger(dashboard.statistics.l1.event_count),
-      detail: t('memory.overview.metricDelta.today', { value: formatInteger(todayDeltas?.l1_events ?? 0) }),
+      detail: formatTodayDelta(todayDeltas?.l1_events, t),
     },
     {
       key: 'understanding',
       label: t('memory.overview.metrics.profileCandidates'),
       value: formatInteger(dashboard.statistics.l2.assertion_count ?? 0),
-      detail: t('memory.overview.metricDelta.today', { value: formatInteger(todayDeltas?.l2_assertions ?? 0) }),
+      detail: formatTodayDelta(todayDeltas?.l2_assertions, t),
     },
     {
       key: 'summaries',
       label: t('memory.overview.metrics.summaries'),
       value: formatInteger(dashboard.statistics.l3.summary_count ?? 0),
-      detail: t('memory.overview.metricDelta.today', { value: formatInteger(todayDeltas?.l3_summaries ?? 0) }),
+      detail: formatTodayDelta(todayDeltas?.l3_summaries, t),
     },
     {
       key: 'sources',
@@ -53,7 +57,7 @@ export function OverviewSummary({
     <section
       data-testid="memory-overview-summary"
       aria-label={t('memory.overview.summaryLabel')}
-      className="min-w-0 flex-1 px-1"
+      className="min-w-0"
     >
       <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-2 text-xs text-muted-foreground">
         {metrics.map((metric) => (

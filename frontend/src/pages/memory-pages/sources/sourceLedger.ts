@@ -15,7 +15,7 @@ import {
   type SourceCoverageRow,
 } from '../overview/overviewModel';
 
-export interface SourceLedgerRow extends SourceCoverageRow {
+export interface SourceLedgerRow extends Omit<SourceCoverageRow, 'builtinRealtime'> {
   description: string | null;
   available: boolean | null;
   activationRequired: boolean;
