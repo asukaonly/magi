@@ -14,7 +14,7 @@ import {
   type SourceCoverageRow,
 } from './overviewModel';
 
-const sourceActionClass = 'h-7 rounded-md px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]';
+const sourceActionClass = 'h-7 gap-1 rounded-md px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]';
 
 function sourceTimeLabel(row: SourceCoverageRow, locale: string, t: OverviewTranslateFn): string {
   if (row.builtinRealtime) {
@@ -66,14 +66,14 @@ export function OverviewSourceCoverage({
           )}
           <Button asChild variant="ghost" size="sm" className={sourceActionClass}>
             <Link to="/memory/sources">
-              {t('memory.overview.actions.manageSources')}<ChevronRight className="ml-0.5 h-3.5 w-3.5" aria-hidden="true" />
+              {t('memory.overview.actions.manageSources')}<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </Button>
         </div>
       </div>
       {processingBanner && <div className="mt-4 empty:hidden">{processingBanner}</div>}
       {rows.length > 0 ? (
-        <div className="mt-3 divide-y divide-[hsl(var(--memory-divider)/0.34)]">
+        <div className="mt-3 space-y-1">
           {rows.map((row) => (
             <Link key={row.key} to={`/memory/sources/${encodeURIComponent(row.key)}`} data-testid={`overview-source-${row.key}`}
               className="group -mx-2 flex items-center justify-between gap-4 rounded-xl px-2.5 py-3 transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)]">
