@@ -3,7 +3,7 @@ import { buildPendingItems } from '@/pages/memory-pages/overview/overviewModel';
 import { strawberryAssertion } from './fixtures/memoryFacts';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { MemoryOverviewPage } from '@/pages/memory-pages';
 import { buildSourceRows } from '@/pages/memory-pages/overview/overviewModel';
@@ -12,6 +12,7 @@ import { memoryApi } from '@/api/modules/memory';
 import { localEmbeddingApi, RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID } from '@/api/modules/local-embedding';
 import { sourcesApi } from '@/api/modules/sources';
 import { memoryStoriesApi } from '@/api/modules/memoryStories';
+import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { APP_EVENTS } from '@/constants/events';
 
 vi.mock('react-i18next', () => ({
@@ -30,6 +31,10 @@ vi.mock('react-i18next', () => ({
         'memory.overview.sections.sources': 'Source coverage',
         'memory.overview.sections.pending': 'Pending review',
         'memory.overview.sections.recent': 'Latest summaries',
+        'memory.overview.pendingOverflowCallout': '{{count}} memory update(s) waiting for review in About You',
+        'memory.overview.actions.viewAllPending': 'View all ({{count}})',
+        'memory.overview.actions.reviewInPortrait': 'Review',
+        'memory.overview.actions.viewAllStories': 'View all',
         'memory.overview.pendingKinds.review': 'Memory to confirm',
         'memory.overview.pendingKinds.assertion': 'Structured assertion',
         'memory.overview.pendingKinds.story': 'Memory update',
@@ -395,6 +400,8 @@ const renderOverview = () => render(
 );
 
 describe('MemoryOverviewPage', () => {
+  afterEach(() => usePendingMemoryCountStore.getState().reset());
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(memoryApi.getDashboard).mockResolvedValue(dashboardPayload as any);
@@ -600,7 +607,11 @@ describe('MemoryOverviewPage', () => {
     for (const heading of ['Pending review', 'Latest summaries']) {
       expect(screen.getByRole('heading', { name: heading }).compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(screen.getByText('Daily summary')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View all (2)' })).toHaveAttribute('href', '/memory/portrait?tab=pending');
+    expect(screen.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/memory/stories');
+    const leadStory = screen.getByTestId('memory-overview-lead-story');
+    expect(leadStory).toHaveAttribute('href', '/memory/stories');
+    expect(within(leadStory).getByText('Daily summary')).toBeInTheDocument();
     expect(screen.getAllByText('A normal Chat day.')).toHaveLength(1);
     expect(screen.queryByText(/chat projector/i)).not.toBeInTheDocument();
     expect(memoryApi.getDashboard).toHaveBeenCalledWith({ pending_limit: 8 });
@@ -610,6 +621,7 @@ describe('MemoryOverviewPage', () => {
   });
 
   it('shows one guided starting point when no memory data exists', async () => {
+    usePendingMemoryCountStore.setState({ totalCount: 30 });
     vi.mocked(memoryApi.getDashboard).mockResolvedValue({
       ...dashboardPayload,
       statistics: {
@@ -650,6 +662,7 @@ describe('MemoryOverviewPage', () => {
     expect(screen.getByRole('link', { name: 'Add source' })).toHaveAttribute('href', '/memory/sources');
     expect(screen.getByRole('link', { name: 'Start a conversation' })).toHaveAttribute('href', '/chat');
     expect(screen.queryByTestId('memory-overview-summary')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('memory-overview-pending-callout')).not.toBeInTheDocument();
     expect(screen.queryByText('Source coverage')).not.toBeInTheDocument();
     expect(screen.queryByText('Latest summaries')).not.toBeInTheDocument();
   });
@@ -737,6 +750,17 @@ describe('MemoryOverviewPage', () => {
     expect(await screen.findByText('Latest summaries')).toBeInTheDocument();
     expect(screen.queryByText('Pending review')).not.toBeInTheDocument();
     expect(screen.queryByText('memory.overview.empty.pending')).not.toBeInTheDocument();
+  });
+
+  it('links directly to outstanding reviews from other categories', async () => {
+    usePendingMemoryCountStore.setState({ totalCount: 30 });
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, pending_assertions: { items: [], total: 0, limit: 8, offset: 0 } } as never);
+    vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: [] } as never);
+    renderOverview();
+    const callout = await screen.findByTestId('memory-overview-pending-callout');
+    expect(callout).toHaveAttribute('href', '/memory/portrait?tab=pending');
+    expect(callout).toHaveTextContent('30 memory update(s) waiting for review in About You');
+    expect(screen.queryByRole('heading', { name: 'Pending review' })).not.toBeInTheDocument();
   });
 
   it('routes pending item actions to their owning memory APIs', async () => {
@@ -887,7 +911,7 @@ it('renders complete facts for stored and pre-materialization overview items', (
     review_id: 'review-blueberry', proposed: { ...strawberryAssertion, natural_summary: '用户喜欢蓝莓。', display_text: '用户喜欢蓝莓。', display_status: 'complete' as const },
     status: 'pending', updated_at: 1,
   }] as never, new Set(), (key) => key);
-  render(<OverviewPendingSection items={items} actionBusyId={null} onAction={vi.fn()} />);
+  render(<MemoryRouter><OverviewPendingSection items={items} actionBusyId={null} onAction={vi.fn()} /></MemoryRouter>);
   expect(screen.getByText('用户喜欢草莓。')).toBeInTheDocument();
   expect(screen.getByText('用户喜欢蓝莓。')).toBeInTheDocument();
   expect(screen.queryByText(/记住.*like|判断.*like/)).not.toBeInTheDocument();

@@ -111,6 +111,30 @@ export const formatOverviewTimestamp = (value: number | string | null | undefine
   }).format(date);
 };
 
+const formatDate = (timestamp: number, locale: string): string => (
+  new Intl.DateTimeFormat(locale, {
+    month: 'numeric',
+    day: 'numeric',
+  }).format(new Date(timestamp * 1000))
+);
+
+export const formatOverviewStoryPeriod = (story: StoryItem, locale: string): string => {
+  if (story.period_start != null && story.period_end != null) {
+    const endDate = new Date(story.period_end * 1000);
+    const endsAtMidnight = endDate.getHours() === 0
+      && endDate.getMinutes() === 0
+      && endDate.getSeconds() === 0
+      && endDate.getMilliseconds() === 0;
+    const adjustedEnd = story.period_end > story.period_start && endsAtMidnight
+      ? story.period_end - 1
+      : story.period_end;
+    const start = formatDate(story.period_start, locale);
+    const end = formatDate(adjustedEnd, locale);
+    return start === end ? start : `${start} – ${end}`;
+  }
+  return story.display_timestamp ? formatDate(story.display_timestamp, locale) : '';
+};
+
 export const sanitizeMemoryText = (value: string, t: OverviewTranslateFn): string => {
   const chatLabel = getMemorySourceLabel(t, 'chat');
   return String(value || '').replace(/\bchat[_\s-]?projector\b/gi, chatLabel);

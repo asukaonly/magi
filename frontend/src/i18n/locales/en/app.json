@@ -3609,6 +3609,7 @@
       },
       "sourceCount": "{{count}} source(s)",
       "pendingCount": "{{count}} item(s)",
+      "pendingOverflowCallout": "{{count}} memory update(s) waiting for review in About You",
       "processingBacklog": "{{count}} queued",
       "sourceLastResult": "{{count}} handled last run",
       "sourceColumns": {
@@ -3636,6 +3637,9 @@
       "actions": {
         "addSource": "Add source",
         "startChat": "Start a conversation",
+        "viewAllPending": "View all ({{count}})",
+        "reviewInPortrait": "Review",
+        "viewAllStories": "View all",
         "connectSource": "Connect your first source",
         "confirm": "Confirm",
         "edit": "Edit",

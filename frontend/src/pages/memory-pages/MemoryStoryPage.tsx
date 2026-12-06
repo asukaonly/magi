@@ -11,6 +11,7 @@ import {
 } from '@/api/modules/memoryStories';
 import StoryCard from '@/components/memory/story/StoryCard';
 import StoryDetailRail from '@/components/memory/story/StoryDetailRail';
+import { formatOverviewStoryPeriod } from './overview/overviewModel';
 import { MemoriesModeTabs } from './MemoriesModeTabs';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -32,30 +33,6 @@ const EMPTY_STATS: StoryFeedStats = {
   periodic: 0,
   observations: 0,
   tasks: 0,
-};
-
-const formatDate = (timestamp: number, locale: string): string => (
-  new Intl.DateTimeFormat(locale, {
-    month: 'numeric',
-    day: 'numeric',
-  }).format(new Date(timestamp * 1000))
-);
-
-const formatStoryPeriod = (story: StoryItem, locale: string): string => {
-  if (story.period_start != null && story.period_end != null) {
-    const endDate = new Date(story.period_end * 1000);
-    const endsAtMidnight = endDate.getHours() === 0
-      && endDate.getMinutes() === 0
-      && endDate.getSeconds() === 0
-      && endDate.getMilliseconds() === 0;
-    const adjustedEnd = story.period_end > story.period_start && endsAtMidnight
-      ? story.period_end - 1
-      : story.period_end;
-    const start = formatDate(story.period_start, locale);
-    const end = formatDate(adjustedEnd, locale);
-    return start === end ? start : `${start} – ${end}`;
-  }
-  return story.display_timestamp ? formatDate(story.display_timestamp, locale) : '';
 };
 
 const storyEssenceText = (story: StoryItem): string => (
@@ -185,6 +162,8 @@ export const MemoryStoryPage = () => {
     [filteredItems]
   );
 
+  const featuredPeriod = featuredStory ? formatOverviewStoryPeriod(featuredStory, i18n.language) : '';
+
   const feedStories = useMemo(
     () => filteredItems.filter((story) => story.summary_id !== featuredStory?.summary_id),
     [featuredStory?.summary_id, filteredItems]
@@ -240,8 +219,8 @@ export const MemoryStoryPage = () => {
                       <span className="inline-flex rounded-md bg-[hsl(var(--memory-accent-soft)/0.64)] px-2.5 py-1 font-medium text-[hsl(var(--memory-title))]">
                         {t(storyCategoryLabelKey(featuredStory), { defaultValue: featuredStory.summary_category })}
                       </span>
-                      {formatStoryPeriod(featuredStory, i18n.language) ? (
-                        <span>{formatStoryPeriod(featuredStory, i18n.language)}</span>
+                      {featuredPeriod ? (
+                        <span>{featuredPeriod}</span>
                       ) : null}
                       {featuredStory.evidence_event_count > 0 ? (
                         <span>{t('memory.stories.evidenceChip', { count: featuredStory.evidence_event_count })}</span>

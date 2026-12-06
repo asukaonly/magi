@@ -3608,6 +3608,7 @@
       },
       "sourceCount": "{{count}} 个来源",
       "pendingCount": "{{count}} 条",
+      "pendingOverflowCallout": "「关于你」中有 {{count}} 项记忆更新待你确认",
       "processingBacklog": "待处理 {{count}} 条",
       "sourceLastResult": "上次处理 {{count}} 条",
       "sourceColumns": {
@@ -3635,6 +3636,9 @@
       "actions": {
         "addSource": "添加来源",
         "startChat": "开始对话",
+        "viewAllPending": "查看全部 ({{count}})",
+        "reviewInPortrait": "前往处理",
+        "viewAllStories": "查看全部",
         "connectSource": "连接第一个来源",
         "confirm": "确认",
         "edit": "修改",

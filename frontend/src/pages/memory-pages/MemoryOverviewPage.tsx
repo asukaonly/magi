@@ -23,7 +23,8 @@ import { sourcesApi, type SourceStatusResponse } from '@/api/modules/sources';
 import { memoryStoriesApi, type StoryItem } from '@/api/modules/memoryStories';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
 import { OverviewEmptyState } from './overview/OverviewEmptyState';
-import { OverviewPendingSection } from './overview/OverviewPendingSection';
+import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
+import { OverviewPendingCallout, OverviewPendingSection } from './overview/OverviewPendingSection';
 import { OverviewRecentStories } from './overview/OverviewRecentStories';
 import { OverviewSourceCoverage } from './overview/OverviewSourceCoverage';
 import { OverviewSummary } from './overview/OverviewSummary';
@@ -37,6 +38,7 @@ import {
 
 export const MemoryOverviewPage = () => {
   const { t } = useTranslation('app');
+  const totalPendingCount = usePendingMemoryCountStore((state) => state.totalCount);
   const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
   const [stories, setStories] = useState<StoryItem[]>([]);
@@ -265,9 +267,12 @@ export const MemoryOverviewPage = () => {
           {pendingItems.length > 0 ? (
             <OverviewPendingSection
               items={pendingItems}
+              totalPendingCount={totalPendingCount}
               actionBusyId={actionBusyId}
               onAction={asEventHandler(handlePendingAction)}
             />
+          ) : hasOverviewContent && totalPendingCount !== null && totalPendingCount > 0 ? (
+            <OverviewPendingCallout count={totalPendingCount} />
           ) : null}
           {recentStories.length > 0 ? <OverviewRecentStories stories={recentStories} /> : null}
           {(dashboard || embeddingStatus) && <div className="flex flex-wrap items-center gap-3 border-y border-border/45 py-3">

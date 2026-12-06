@@ -1,29 +1,33 @@
-import { Check, Pencil, X } from 'lucide-react';
+import { Link } from 'react-router';
+import { Check, ChevronRight, Pencil, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { MEMORY_ACTION_BUTTON_CLASS } from '../MemoryPageFrame';
+import { MEMORY_ACTION_BUTTON_CLASS, MEMORY_SECTION_SURFACE_CLASS } from '../MemoryPageFrame';
 import type { PendingOverviewItem } from './overviewModel';
 
 export function OverviewPendingSection({
   items,
+  totalPendingCount,
   actionBusyId,
   onAction,
 }: {
   items: PendingOverviewItem[];
+  totalPendingCount?: number | null;
   actionBusyId: string | null;
   onAction: (item: PendingOverviewItem, action: 'confirmed' | 'rejected' | 'edit') => void;
 }) {
   const { t } = useTranslation('app');
 
   return (
-    <section className="px-2 pt-3 sm:px-4">
+    <section className={MEMORY_SECTION_SURFACE_CLASS}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
           {t('memory.overview.sections.pending')}
         </h2>
-        <span className="text-xs text-[hsl(var(--memory-muted))]">
-          {t('memory.overview.pendingCount', { count: items.length })}
-        </span>
+        <Link to="/memory/portrait?tab=pending" className="inline-flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors hover:text-[hsl(var(--memory-title))]">
+          {t('memory.overview.actions.viewAllPending', { count: Math.max(items.length, totalPendingCount ?? 0) })}
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
       </div>
       <div className="mt-2 divide-y divide-border/45">
         {items.map((item) => (
@@ -90,5 +94,19 @@ export function OverviewPendingSection({
         ))}
       </div>
     </section>
+  );
+}
+
+export function OverviewPendingCallout({ count }: { count: number }) {
+  const { t } = useTranslation('app');
+  return (
+    <Link to="/memory/portrait?tab=pending" data-testid="memory-overview-pending-callout"
+      className="group flex items-center justify-between gap-3 rounded-xl border border-[hsl(var(--memory-accent)/0.22)] bg-[hsl(var(--memory-accent-soft)/0.38)] px-4 py-3 text-sm transition-colors hover:bg-[hsl(var(--memory-accent-soft)/0.56)]">
+      <span className="text-[hsl(var(--memory-title))]">{t('memory.overview.pendingOverflowCallout', { count })}</span>
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[hsl(var(--memory-accent))]">
+        {t('memory.overview.actions.reviewInPortrait')}
+        <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
+    </Link>
   );
 }
