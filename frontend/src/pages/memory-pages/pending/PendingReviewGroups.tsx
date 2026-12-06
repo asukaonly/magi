@@ -35,6 +35,7 @@ export function PendingReviewGroups({
   memoryCount,
   experienceCount,
   observationCount,
+  hideHeader,
   showMemory,
   showExperiences,
   showObservations,
@@ -58,6 +59,7 @@ export function PendingReviewGroups({
   memoryCount: number;
   experienceCount: number;
   observationCount: number;
+  hideHeader: boolean;
   showMemory: boolean;
   showExperiences: boolean;
   showObservations: boolean;
@@ -82,6 +84,7 @@ export function PendingReviewGroups({
     <>
       {showMemory ? (
         <PendingSection
+          hideHeader={hideHeader}
           title={t('memory.pending.groups.memory.title')}
           description={t('memory.pending.groups.memory.description')}
           count={memoryCount}
@@ -241,6 +244,7 @@ export function PendingReviewGroups({
 
       {showExperiences ? (
         <PendingSection
+          hideHeader={hideHeader}
           title={t('memory.pending.groups.experiences.title')}
           description={t('memory.pending.groups.experiences.description')}
           count={experienceCount}
@@ -289,6 +293,7 @@ export function PendingReviewGroups({
 
       {showObservations ? (
         <PendingSection
+          hideHeader={hideHeader}
           title={t('memory.pending.groups.observations.title')}
           description={t('memory.pending.groups.observations.description')}
           count={observationCount}

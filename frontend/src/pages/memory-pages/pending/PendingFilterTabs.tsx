@@ -12,9 +12,15 @@ export function PendingFilterTabs({
   onChange: (filter: PendingFilter) => void;
 }) {
   const { t } = useTranslation('app');
+  if (options.length === 0) return null;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-5">
+    <div
+      role="group"
+      aria-label={t('memory.nav.pending')}
+      data-testid="pending-filter-pills"
+      className="flex min-w-0 flex-wrap items-center gap-1.5"
+    >
       {options.map((option) => {
         const selected = activeFilter === option.key;
         return (
@@ -23,17 +29,17 @@ export function PendingFilterTabs({
             type="button"
             aria-pressed={selected}
             className={cn(
-              'relative inline-flex h-10 items-center whitespace-nowrap px-0.5 text-sm transition-colors after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:origin-center after:rounded-sm after:bg-[hsl(var(--memory-accent))] after:transition-transform after:duration-200',
+              'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)]',
               selected
-                ? 'font-semibold text-[hsl(var(--memory-title))] after:scale-x-100'
-                : 'font-medium text-[hsl(var(--memory-muted))] after:scale-x-0 hover:text-[hsl(var(--memory-title))]'
+                ? 'bg-[hsl(var(--memory-accent-soft)/0.65)] font-medium text-[hsl(var(--memory-title))]'
+                : 'font-medium text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.65)] hover:text-[hsl(var(--memory-title))]'
             )}
             onClick={() => onChange(option.key)}
           >
             <span>{t(option.labelKey)}</span>
             <span className={cn(
-              'ml-1.5 text-xs tabular-nums',
-              selected ? 'text-[hsl(var(--memory-body))]' : 'text-[hsl(var(--memory-muted)/0.8)]'
+              'text-xs tabular-nums',
+              selected ? 'text-[hsl(var(--memory-title)/0.75)]' : 'text-[hsl(var(--memory-muted)/0.8)]'
             )}>
               {option.count}
             </span>

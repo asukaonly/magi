@@ -307,20 +307,28 @@ export const MemoryPendingPage = () => {
     experienceCount,
     observationCount,
   }), [entityCount, experienceCount, memoryCount, observationCount, totalCount]);
-  const showEntities = activeFilter === 'all' || activeFilter === 'entities';
-  const showMemory = activeFilter === 'all' || activeFilter === 'memory';
-  const showExperiences = activeFilter === 'all' || activeFilter === 'experiences';
-  const showObservations = activeFilter === 'all' || activeFilter === 'observations';
-  const activeCount = filterOptions.find((option) => option.key === activeFilter)?.count ?? 0;
+  const visibleFilterOptions = useMemo(() => {
+    const categories = filterOptions.filter((option) => option.key !== 'all' && option.count > 0);
+    return categories.length >= 2 ? [filterOptions[0], ...categories] : [];
+  }, [filterOptions]);
+  const effectiveFilter = visibleFilterOptions.some((option) => option.key === activeFilter)
+    ? activeFilter
+    : 'all';
+  const showAll = effectiveFilter === 'all';
+  const showEntities = showAll || effectiveFilter === 'entities';
+  const showMemory = showAll || effectiveFilter === 'memory';
+  const showExperiences = showAll || effectiveFilter === 'experiences';
+  const showObservations = showAll || effectiveFilter === 'observations';
 
   return (
     <MemoryPageFrame
       title=""
       description=""
       hideHeader
-      className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
-      contentClassName="pb-6"
+      className="max-w-[920px]"
+      contentClassName="space-y-4 pb-6"
     >
+      <h1 className="sr-only">{t('memory.nav.pending')}</h1>
       {failedSections.map((section) => (
         <section key={section} role="alert" className={`${MEMORY_EMPTY_PANEL_CLASS} flex flex-wrap items-center justify-between gap-3`}>
           <p>{t('memory.pending.loadFailed', { section: t(`memory.pending.loadSections.${section}`) })}</p>
@@ -340,22 +348,35 @@ export const MemoryPendingPage = () => {
           <p className="mt-1 text-sm">{t('memory.pending.emptyBody')}</p>
         </section>
       ) : (
-        <div>
-          <div className="border-b border-[hsl(var(--memory-divider)/0.5)]">
+        <div className="space-y-4">
+          {visibleFilterOptions.length > 0 ? (
             <PendingFilterTabs
-              options={filterOptions}
-              activeFilter={activeFilter}
+              options={visibleFilterOptions}
+              activeFilter={effectiveFilter}
               onChange={setActiveFilter}
             />
-          </div>
-          <div className="mt-6 [&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
-            {activeCount === 0 && failedSections.length === 0 ? <p className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.pending.emptyTitle')}</p> : null}
-            {showEntities ? <EntityTypeReviewCards reviews={entityReviews} busy={actionId !== null} onInspect={setEntityReview} onReject={async (group) => {
-              setActionId(`entity:${group.entity.entity_id}`);
-              try { await entityIdentityApi.keep(group); await load('entities'); }
-              catch { toast.error(t('memory.identity.rejectFailed')); }
-              finally { setActionId(null); }
-            }} /> : null}
+          ) : null}
+          <div className="[&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
+            {showEntities ? (
+              <EntityTypeReviewCards
+                reviews={entityReviews}
+                totalCount={entityCount}
+                hideHeader={!showAll}
+                busy={actionId !== null}
+                onInspect={setEntityReview}
+                onReject={async (group) => {
+                  setActionId(`entity:${group.entity.entity_id}`);
+                  try {
+                    await entityIdentityApi.keep(group);
+                    await load('entities');
+                  } catch {
+                    toast.error(t('memory.identity.rejectFailed'));
+                  } finally {
+                    setActionId(null);
+                  }
+                }}
+              />
+            ) : null}
             <PendingReviewGroups
               onChanged={() => { void load(undefined, false, true); }}
               reviews={reviews}
@@ -367,6 +388,7 @@ export const MemoryPendingPage = () => {
               memoryCount={memoryCount}
               experienceCount={experienceCount}
               observationCount={observationCount}
+              hideHeader={!showAll}
               showMemory={showMemory}
               showExperiences={showExperiences}
               showObservations={showObservations}

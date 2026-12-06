@@ -22,6 +22,14 @@ function group(id: string, types: string[]): EntityTypeReviewGroup {
 }
 
 describe('grouped classification decisions', () => {
+  it('shows the total queue size even when only one group is loaded', () => {
+    render(<EntityTypeReviewCards reviews={[group('one', ['software'])]} totalCount={36} busy={false} onInspect={vi.fn()} onReject={vi.fn()} />);
+    const section = screen.getByRole('region', { name: '实体分类' });
+    expect(within(section).getByRole('heading', { name: '实体分类' })).toBeInTheDocument();
+    expect(within(section).getByText('36')).toBeInTheDocument();
+    expect(within(section).getAllByRole('article')).toHaveLength(1);
+  });
+
   it('requires a choice among conflicting proposals and shares duplicate evidence', async () => {
     const item = group('one', ['software', 'organization']);
     const inspect = vi.fn();

@@ -19,11 +19,13 @@ export function PendingSection({
   description,
   count,
   tone,
+  hideHeader,
   children,
 }: {
   title: string;
   description: string;
   count: number;
+  hideHeader: boolean;
   tone: 'amber' | 'green' | 'blue';
   children: ReactNode;
 }) {
@@ -31,17 +33,19 @@ export function PendingSection({
     return null;
   }
   return (
-    <section>
-      <header className="flex items-baseline justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[hsl(var(--memory-title))]">
-            <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TONE_DOT_CLASS[tone])} />
-            {title}
-          </h2>
-          <p className="mt-1 text-xs leading-5 text-[hsl(var(--memory-muted))]">{description}</p>
-        </div>
-        <span className="shrink-0 text-xs tabular-nums text-[hsl(var(--memory-muted))]">{count}</span>
-      </header>
+    <section aria-label={title}>
+      {!hideHeader ? (
+        <header className="flex items-baseline justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[hsl(var(--memory-title))]">
+              <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TONE_DOT_CLASS[tone])} />
+              {title}
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-[hsl(var(--memory-muted))]">{description}</p>
+          </div>
+          <span className="shrink-0 text-xs tabular-nums text-[hsl(var(--memory-muted))]">{count}</span>
+        </header>
+      ) : null}
       <div>{children}</div>
     </section>
   );

@@ -20,6 +20,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, opts?: Record<string, unknown>) => {
       const labels: Record<string, string> = {
+        'memory.nav.pending': '待确认',
+        'memory.identity.reviewTitle': '实体分类',
         'memory.identity.currentType': '当前：{{type}}',
         'memory.identity.suggestedType': '建议：{{type}}',
         'memory.identity.keepNamedType': '保留“{{type}}”',
@@ -287,6 +289,29 @@ const notificationPayload = {
   total: 1, unread_count: 1,
 };
 
+const entityProposal = { review_id: 'entity-review', version: 1, entity: { entity_id: 'entity:apple', canonical_name: '苹果', entity_type: 'other' }, proposed_type: 'food', evidence_event_ids: ['e1'] };
+const entityGroup = { entity: entityProposal.entity, proposals: [entityProposal], fingerprint: 'a'.repeat(64) };
+
+function emptyNonEntityQueues() {
+  vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+    pending_assertions: { items: [], total: 0, limit: 25, offset: 0 },
+  } as never);
+  vi.mocked(memoryStoriesApi.list).mockResolvedValue({
+    ...storyPayload,
+    items: [], total: 0,
+  } as never);
+  vi.mocked(memoryApi.listExperienceSeeds).mockResolvedValue({
+    items: [],
+    total: 0,
+    limit: 50,
+    offset: 0,
+  } as never);
+  vi.mocked(listNotifications).mockResolvedValue({
+    items: [],
+    total: 0, unread_count: 0,
+  } as never);
+}
+
 const renderPage = () =>
   render(
     <MemoryRouter>
@@ -342,26 +367,48 @@ describe('MemoryPendingPage', () => {
     } as never);
   });
 
-  it('shows classification proposals and keeps rejected judgments out of the queue', async () => {
-    const review = { review_id: 'entity-review', version: 1, entity: { entity_id: 'entity:apple', canonical_name: '苹果', entity_type: 'other' }, proposed_type: 'food', evidence_event_ids: ['e1'] };
-    const group = { entity: review.entity, proposals: [review], fingerprint: 'a'.repeat(64) };
-    vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [group], total: 1 });
+  it('shows the sole nonempty category with its count and no filters', async () => {
+    emptyNonEntityQueues();
+    vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [entityGroup], total: 1 });
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: '实体分类' })).toBeInTheDocument();
+    const entities = screen.getByRole('region', { name: '实体分类' });
+    expect(within(entities).getByText('1', { exact: true })).toBeInTheDocument();
+    expect(within(entities).getByRole('article')).toHaveTextContent('建议：食物');
+    expect(screen.queryByTestId('pending-filter-pills')).not.toBeInTheDocument();
+  });
+
+  it('returns to all nonempty categories after the last selected entity is resolved', async () => {
+    vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [entityGroup], total: 1 });
     vi.mocked(entityIdentityApi.keep).mockImplementation(async () => {
       vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [], total: 0 });
-      return { entity_id: review.entity.entity_id, rejected_count: 1 };
+      return { entity_id: entityGroup.entity.entity_id, rejected_count: 1 };
     });
     renderPage();
     expect(await screen.findByText('建议：食物')).toBeInTheDocument();
+    const entities = screen.getByRole('button', { name: /实体分类/ });
+    await userEvent.click(entities);
+    expect(entities).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: '实体分类' })).toHaveTextContent('建议：食物');
+    expect(screen.queryByRole('heading', { name: '实体分类' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pending-story-story-1')).not.toBeInTheDocument();
     expect(screen.queryByText('entity:apple')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '保留“其他”' }));
-    await waitFor(() => expect(entityIdentityApi.keep).toHaveBeenCalledWith(group));
-    await waitFor(() => expect(screen.queryByText('建议：食物')).not.toBeInTheDocument());
+    await waitFor(() => expect(entityIdentityApi.keep).toHaveBeenCalledWith(entityGroup));
+    expect(await screen.findByRole('heading', { name: '总结复核' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /全部/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /实体分类/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('建议：食物')).not.toBeInTheDocument();
   });
 
   it('collects pending items into grouped confirmation lanes without the old page header', async () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: '影响记忆' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: '待确认' })).toBeInTheDocument();
+    expect(screen.getByTestId('memory-theme-root')).toHaveClass('max-w-[920px]', 'px-4', 'py-4');
     expect(screen.queryByTestId('memory-page-header')).not.toBeInTheDocument();
     expect(screen.getByText('这些会直接影响 Magi 之后怎么理解你')).toBeInTheDocument();
     expect(screen.getByText('用户关注本地优先的记忆系统。')).toBeInTheDocument();
@@ -667,7 +714,14 @@ describe('MemoryPendingPage', () => {
     expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
     expect(screen.getByTestId('pending-experience-seed-1')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /总结复核/ }));
+    const pills = within(screen.getByRole('group', { name: '待确认' }));
+    expect(pills.getAllByRole('button')).toHaveLength(4);
+    for (const name of [/全部/, /影响记忆/, /整理经历/, /总结复核/]) {
+      expect(pills.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(pills.queryByRole('button', { name: /实体分类/ })).not.toBeInTheDocument();
+    await user.click(pills.getByRole('button', { name: /总结复核/ }));
+    expect(screen.queryByRole('heading', { name: '总结复核' })).not.toBeInTheDocument();
 
     expect(screen.queryByTestId('pending-assertion-assert-1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-experience-seed-1')).not.toBeInTheDocument();
@@ -747,27 +801,12 @@ describe('MemoryPendingPage', () => {
   });
 
   it('shows a calm empty state when there is nothing to review', async () => {
-    vi.mocked(memoryApi.getDashboard).mockResolvedValue({
-      pending_assertions: { items: [], total: 0, limit: 25, offset: 0 },
-    } as never);
-    vi.mocked(memoryStoriesApi.list).mockResolvedValue({
-      ...storyPayload,
-      items: [], total: 0,
-    } as never);
-    vi.mocked(memoryApi.listExperienceSeeds).mockResolvedValue({
-      items: [],
-      total: 0,
-      limit: 50,
-      offset: 0,
-    } as never);
-    vi.mocked(listNotifications).mockResolvedValue({
-      items: [],
-      total: 0, unread_count: 0,
-    } as never);
+    emptyNonEntityQueues();
 
     renderPage();
 
     expect(await screen.findByText('现在没有需要处理的内容')).toBeInTheDocument();
+    expect(screen.queryByTestId('pending-filter-pills')).not.toBeInTheDocument();
     expect(screen.getByText('Magi 有新的判断或经历线索时会放到这里。')).toBeInTheDocument();
   });
   it('keeps loaded sections visible and retries only the failed section', async () => {

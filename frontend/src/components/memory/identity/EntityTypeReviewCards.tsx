@@ -9,16 +9,23 @@ import { EntityEvidence } from './EntityEvidence';
 
 interface Props {
   reviews: EntityTypeReviewGroup[];
+  totalCount?: number;
+  hideHeader?: boolean;
   busy: boolean;
   onInspect: (review: EntityTypeReview) => void;
   onReject: (group: EntityTypeReviewGroup) => Promise<void>;
 }
 
-export function EntityTypeReviewCards({ reviews, ...actions }: Props) {
+export function EntityTypeReviewCards({ reviews, totalCount, hideHeader, ...actions }: Props) {
   const { t } = useTranslation('app');
   if (!reviews.length) return null;
   return <section aria-label={t('memory.identity.reviewTitle')}>
-    <h2 className="mb-3 text-sm font-semibold text-[hsl(var(--memory-title))]">{t('memory.identity.reviewTitle')}</h2>
+    {!hideHeader ? (
+      <header className="mb-3 flex items-baseline justify-between gap-4">
+        <h2 className="text-[13px] font-semibold text-[hsl(var(--memory-title))]">{t('memory.identity.reviewTitle')}</h2>
+        <span className="text-xs tabular-nums text-[hsl(var(--memory-muted))]">{totalCount ?? reviews.length}</span>
+      </header>
+    ) : null}
     <div className="space-y-3">
       {reviews.map((group) => <EntityReviewRow key={group.entity.entity_id} group={group}
         namesake={reviews.filter((item) => item.entity.canonical_name === group.entity.canonical_name).length > 1}
@@ -27,7 +34,7 @@ export function EntityTypeReviewCards({ reviews, ...actions }: Props) {
   </section>;
 }
 
-function EntityReviewRow({ group, namesake, busy, onInspect, onReject }: Omit<Props, 'reviews'> & { group: EntityTypeReviewGroup; namesake: boolean }) {
+function EntityReviewRow({ group, namesake, busy, onInspect, onReject }: Pick<Props, 'busy' | 'onInspect' | 'onReject'> & { group: EntityTypeReviewGroup; namesake: boolean }) {
   const { t } = useTranslation('app');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
@@ -35,7 +42,7 @@ function EntityReviewRow({ group, namesake, busy, onInspect, onReject }: Omit<Pr
     ?? (group.proposals.length === 1 ? group.proposals[0] : undefined);
   const eventIds = [...new Set(group.proposals.flatMap((proposal) => proposal.evidence_event_ids))];
   const currentType = getEntityTypeLabel(group.entity.entity_type, t);
-  return <article className="rounded-xl bg-[hsl(var(--memory-panel-elevated)/0.68)] p-5 sm:p-6">
+  return <article className="rounded-xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] p-5 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)]">
     <div className="flex items-start gap-3 sm:gap-4">
       <Shapes className="mt-1 h-5 w-5 shrink-0 text-[hsl(var(--memory-muted))]" aria-hidden="true" />
       <div className="min-w-0 flex-1">

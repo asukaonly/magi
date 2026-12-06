@@ -42,9 +42,11 @@ memory governance changes. A missing record never falls back to a prior conclusi
 
 Memory overview leads with pending reviews and recent stories when available.
 The review link opens the dedicated Pending page with all pending categories,
-including categories without inline actions. On a populated overview, those categories get a single
-review link when there are no inline items. The lead story and up to three
-older summaries open the story feed.
+including categories without inline actions. When there are outstanding reviews
+but no inline items, the overview shows a single review link. The Pending page
+offers filters for categories with items. When only one category has items, it
+shows that list and its count directly. The lead story and up to three older
+summaries on the overview open the story feed.
 Source coverage links each row to its details and groups processing records,
 queue status and source management in the same panel. The footer groups record
 counts, positive daily changes, storage and semantic search status.
