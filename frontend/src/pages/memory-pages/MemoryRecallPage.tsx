@@ -4,7 +4,6 @@ import { Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useMemory } from '@/hooks/useMemory';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { getAssertionDisplayText, getAssertionStatusLabel } from '@/utils/memory-assertion-copy';
@@ -16,6 +15,7 @@ import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateA
 import { QuickEntrySheet } from '@/components/timeline/manual-entries/QuickEntrySheet';
 import { MemoryArchiveHistory } from './MemoryArchiveHistory';
 import MemoryPageFrame, {
+  memoryToolbarItemClass,
   MEMORY_FILTER_INPUT_CLASS,
   MEMORY_EMPTY_PANEL_CLASS,
 } from './MemoryPageFrame';
@@ -218,6 +218,7 @@ const META_FIELDS = ['status', 'source_domain', 'source_type', 'source', 'memory
 export const MemoryRecallPage = () => {
   const { t } = useTranslation('app');
   const developerMode = useDeveloperMode();
+  const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
   const [showRawLayers, setShowRawLayers] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -297,15 +298,8 @@ export const MemoryRecallPage = () => {
   const partial = searchResults.trace?.assertion_semantic_incomplete === true;
   const showNoResults = hasSearched && !searching && !searchError && !partial && noResults;
 
-  return (
-    <MemoryPageFrame title={t('memory.recall.title')} description={t('memory.recall.subtitle')} hideHeader>
-      <Tabs defaultValue="active">
-      <TabsList aria-label={t('memory.recall.title')} className="mb-5">
-        <TabsTrigger value="active">{t('memory.recall.history.active')}</TabsTrigger>
-        <TabsTrigger value="history">{t('memory.recall.history.tab')}</TabsTrigger>
-      </TabsList>
-      <TabsContent value="history"><MemoryArchiveHistory /></TabsContent>
-      <TabsContent value="active">
+  const activeSearch = (
+    <>
       {showColdStartGuide && (
         <div className="mb-6 flex flex-col gap-4">
           <p className="text-sm text-[#7d685a] dark:text-[#c8b7a7]">
@@ -446,8 +440,50 @@ export const MemoryRecallPage = () => {
           </div>
         ) : null}
       </section>
-      </TabsContent>
-      </Tabs>
+    </>
+  );
+
+  return (
+    <MemoryPageFrame
+      title={t('memory.recall.title')}
+      description={t('memory.recall.subtitle')}
+      hideHeader
+      subToolbar={(
+        <div role="tablist" aria-label={t('memory.recall.title')} className="inline-flex items-center gap-1">
+          {(['active', 'history'] as const).map((tab) => (
+            <button
+              key={tab}
+              id={`recall-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              aria-controls="recall-panel"
+              tabIndex={activeTab === tab ? 0 : -1}
+              className={memoryToolbarItemClass(activeTab === tab)}
+              onClick={() => setActiveTab(tab)}
+              onKeyDown={(event) => {
+                let next: typeof tab;
+                switch (event.key) {
+                  case 'Home': next = 'active'; break;
+                  case 'End': next = 'history'; break;
+                  case 'ArrowLeft':
+                  case 'ArrowRight': next = tab === 'active' ? 'history' : 'active'; break;
+                  default: return;
+                }
+                event.preventDefault();
+                setActiveTab(next);
+                document.getElementById(`recall-tab-${next}`)?.focus();
+              }}
+            >
+              {t(tab === 'active' ? 'memory.recall.history.active' : 'memory.recall.history.tab')}
+            </button>
+          ))}
+        </div>
+      )}
+    >
+      <div id="recall-panel" role="tabpanel" aria-labelledby={`recall-tab-${activeTab}`} tabIndex={0}>
+        {activeTab === 'history' ? <MemoryArchiveHistory /> : activeSearch}
+      </div>
       <QuickEntrySheet
         open={entrySheetOpen}
         onClose={() => setEntrySheetOpen(false)}

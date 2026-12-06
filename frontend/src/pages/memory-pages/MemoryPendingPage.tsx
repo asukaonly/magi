@@ -325,7 +325,9 @@ export const MemoryPendingPage = () => {
       title=""
       description=""
       hideHeader
-      className="max-w-[920px]"
+      subToolbar={!loading && visibleFilterOptions.length > 0 ? (
+        <PendingFilterTabs options={visibleFilterOptions} activeFilter={effectiveFilter} onChange={setActiveFilter} />
+      ) : undefined}
       contentClassName="space-y-4 pb-6"
     >
       <h1 className="sr-only">{t('memory.nav.pending')}</h1>
@@ -348,61 +350,52 @@ export const MemoryPendingPage = () => {
           <p className="mt-1 text-sm">{t('memory.pending.emptyBody')}</p>
         </section>
       ) : (
-        <div className="space-y-4">
-          {visibleFilterOptions.length > 0 ? (
-            <PendingFilterTabs
-              options={visibleFilterOptions}
-              activeFilter={effectiveFilter}
-              onChange={setActiveFilter}
+        <div className="[&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
+          {showEntities ? (
+            <EntityTypeReviewCards
+              reviews={entityReviews}
+              totalCount={entityCount}
+              hideHeader={!showAll}
+              busy={actionId !== null}
+              onInspect={setEntityReview}
+              onReject={async (group) => {
+                setActionId(`entity:${group.entity.entity_id}`);
+                try {
+                  await entityIdentityApi.keep(group);
+                  await load('entities');
+                } catch {
+                  toast.error(t('memory.identity.rejectFailed'));
+                } finally {
+                  setActionId(null);
+                }
+              }}
             />
           ) : null}
-          <div className="[&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
-            {showEntities ? (
-              <EntityTypeReviewCards
-                reviews={entityReviews}
-                totalCount={entityCount}
-                hideHeader={!showAll}
-                busy={actionId !== null}
-                onInspect={setEntityReview}
-                onReject={async (group) => {
-                  setActionId(`entity:${group.entity.entity_id}`);
-                  try {
-                    await entityIdentityApi.keep(group);
-                    await load('entities');
-                  } catch {
-                    toast.error(t('memory.identity.rejectFailed'));
-                  } finally {
-                    setActionId(null);
-                  }
-                }}
-              />
-            ) : null}
-            <PendingReviewGroups
-              onChanged={() => { void load(undefined, false, true); }}
-              reviews={reviews}
-              assertions={assertions}
-              stories={stories}
-              seeds={seeds}
-              conflicts={conflicts}
-              actionId={actionId}
-              memoryCount={memoryCount}
-              experienceCount={experienceCount}
-              observationCount={observationCount}
-              hideHeader={!showAll}
-              showMemory={showMemory}
-              showExperiences={showExperiences}
-              showObservations={showObservations}
-              onReview={asEventHandler(handleReview)}
-              selectedPlanReviewIds={selectedPlanReviewIds}
-              onPlanReviewSelection={handlePlanReviewSelection}
-              onSelectAllPlanReviews={handleSelectAllPlanReviews}
-              onBatchConfirmPlans={asEventHandler(handleBatchConfirmPlans)}
-              onAssertion={asEventHandler(handleAssertion)}
-              onStory={asEventHandler(handleStory)}
-              onSeed={asEventHandler(handleSeed)}
-              onConflict={asEventHandler(handleConflict)}
-            />
-          </div>
+          <PendingReviewGroups
+            onChanged={() => { void load(undefined, false, true); }}
+            reviews={reviews}
+            assertions={assertions}
+            stories={stories}
+            seeds={seeds}
+            conflicts={conflicts}
+            actionId={actionId}
+            memoryCount={memoryCount}
+            experienceCount={experienceCount}
+            observationCount={observationCount}
+            hideHeader={!showAll}
+            showMemory={showMemory}
+            showExperiences={showExperiences}
+            showObservations={showObservations}
+            onReview={asEventHandler(handleReview)}
+            selectedPlanReviewIds={selectedPlanReviewIds}
+            onPlanReviewSelection={handlePlanReviewSelection}
+            onSelectAllPlanReviews={handleSelectAllPlanReviews}
+            onBatchConfirmPlans={asEventHandler(handleBatchConfirmPlans)}
+            onAssertion={asEventHandler(handleAssertion)}
+            onStory={asEventHandler(handleStory)}
+            onSeed={asEventHandler(handleSeed)}
+            onConflict={asEventHandler(handleConflict)}
+          />
         </div>
       )}
       {(['entities', 'reviews', 'assertions', 'conflicts', 'stories', 'seeds'] as const).filter((section) => {

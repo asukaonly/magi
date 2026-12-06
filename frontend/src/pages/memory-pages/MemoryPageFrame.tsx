@@ -12,6 +12,8 @@ interface MemoryPageFrameProps {
   filters?: ReactNode;
   actions?: ReactNode;
   headerMeta?: ReactNode;
+  subToolbar?: ReactNode;
+  toolbarClassName?: string;
   children: ReactNode;
   className?: string;
   contentClassName?: string;
@@ -25,6 +27,8 @@ export const MemoryPageFrame = ({
   filters,
   actions,
   headerMeta,
+  subToolbar,
+  toolbarClassName,
   children,
   className,
   contentClassName,
@@ -34,42 +38,67 @@ export const MemoryPageFrame = ({
   <div
     data-testid="memory-theme-root"
     className={cn(
-      'memory-theme-surface mx-auto flex h-full max-w-[1380px] flex-col gap-4 px-4 py-4',
+      'memory-theme-surface flex h-full w-full flex-col',
       scrollable ? 'overflow-y-auto' : 'overflow-hidden',
-      className
     )}
   >
-    {!hideHeader ? (
-      <section
-        data-testid="memory-page-header"
-        className="border-b border-[hsl(var(--memory-divider)/0.8)] px-2 pb-4 pt-2"
+    {subToolbar ? (
+      <div
+        data-testid="memory-sub-toolbar"
+        className="sticky top-0 z-10 shrink-0 bg-[hsl(var(--memory-background)/0.92)] backdrop-blur-xs after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-[hsl(var(--memory-divider)/0.55)]"
       >
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0 space-y-1">
-            <h1 className="text-[1.35rem] font-semibold tracking-[-0.02em] text-[hsl(var(--memory-title))]">{title}</h1>
-            <p className="max-w-3xl text-[13.5px] leading-6 text-[hsl(var(--memory-body))]">{description}</p>
+        <div className={cn('mx-auto flex min-h-10 w-full max-w-[960px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-1', toolbarClassName)}>
+          {subToolbar}
+        </div>
+      </div>
+    ) : null}
+    <div
+      data-testid="memory-page-container"
+      className={cn(
+        'mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-4 px-4 py-4',
+        !scrollable && 'min-h-0',
+        className,
+      )}
+    >
+      {!hideHeader ? (
+        <section
+          data-testid="memory-page-header"
+          className="border-b border-[hsl(var(--memory-divider)/0.8)] px-2 pb-4 pt-2"
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0 space-y-1">
+              <h1 className="text-[1.35rem] font-semibold tracking-[-0.02em] text-[hsl(var(--memory-title))]">{title}</h1>
+              <p className="max-w-3xl text-[13.5px] leading-6 text-[hsl(var(--memory-body))]">{description}</p>
+            </div>
+            {actions || headerMeta ? (
+              <div className="flex flex-col gap-2 lg:min-w-fit lg:self-stretch lg:items-end lg:justify-between">
+                {actions ? <div className="flex flex-wrap items-center gap-2 lg:justify-end">{actions}</div> : null}
+                {headerMeta ? <div className="max-w-full">{headerMeta}</div> : null}
+              </div>
+            ) : null}
           </div>
-          {actions || headerMeta ? (
-            <div className="flex flex-col gap-2 lg:min-w-fit lg:self-stretch lg:items-end lg:justify-between">
-              {actions ? <div className="flex flex-wrap items-center gap-2 lg:justify-end">{actions}</div> : null}
-              {headerMeta ? <div className="max-w-full">{headerMeta}</div> : null}
+
+          {filters ? (
+            <div
+              data-testid="memory-page-filters"
+              className="mt-4"
+            >
+              {filters}
             </div>
           ) : null}
-        </div>
+        </section>
+      ) : null}
 
-        {filters ? (
-          <div
-            data-testid="memory-page-filters"
-            className="mt-4"
-          >
-            {filters}
-          </div>
-        ) : null}
-      </section>
-    ) : null}
-
-    <div className={cn('pb-5', contentClassName)}>{children}</div>
+      <div className={cn('pb-5', contentClassName)}>{children}</div>
+    </div>
   </div>
+);
+
+export const memoryToolbarItemClass = (selected: boolean) => cn(
+  'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)]',
+  selected
+    ? 'bg-[hsl(var(--memory-accent-soft)/0.62)] font-medium text-[hsl(var(--memory-title))]'
+    : 'font-normal text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.65)] hover:text-[hsl(var(--memory-title))]',
 );
 
 export const MemoryHeroStat = ({

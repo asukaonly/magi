@@ -174,28 +174,29 @@ export const MemoryStoryPage = () => {
       title={t('memory.stories.title')}
       description={t('memory.stories.subtitle')}
       hideHeader
-      className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
+      subToolbar={(
+        <>
+          <MemoriesModeTabs active="stories" />
+          <div role="group" aria-label={t('memory.stories.filters.label')} className="flex flex-wrap items-center gap-1">
+            {FILTERS.map(({ id, labelKey }) => {
+              const count = id === 'all' ? 0 : stats[id];
+              return (
+                <button key={id} type="button" aria-pressed={activeFilter === id} onClick={() => setActiveFilter(id)}
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))] focus-visible:ring-2 focus-visible:ring-ring',
+                    activeFilter === id && 'bg-[hsl(var(--memory-accent-soft)/0.6)] font-medium text-[hsl(var(--memory-title))]',
+                  )}>
+                  {t(labelKey)}
+                  {count > 0 && <span className="text-xs tabular-nums">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
       contentClassName="pb-6"
     >
       <h1 className="sr-only">{t('memory.stories.title')}</h1>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <MemoriesModeTabs active="stories" />
-        <div role="group" aria-label={t('memory.stories.filters.label')} className="flex flex-wrap items-center gap-1">
-          {FILTERS.map(({ id, labelKey }) => {
-            const count = id === 'all' ? 0 : stats[id];
-            return (
-              <button key={id} type="button" aria-pressed={activeFilter === id} onClick={() => setActiveFilter(id)}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))] focus-visible:ring-2 focus-visible:ring-ring',
-                  activeFilter === id && 'bg-[hsl(var(--memory-accent-soft)/0.6)] font-medium text-[hsl(var(--memory-title))]',
-                )}>
-                {t(labelKey)}
-                {count > 0 && <span className="text-xs tabular-nums">{count}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
       <section data-testid="memory-stories-feed" className="space-y-6">
         {loading ? (
           <div className={`${MEMORY_EMPTY_PANEL_CLASS} flex items-center gap-2`}>

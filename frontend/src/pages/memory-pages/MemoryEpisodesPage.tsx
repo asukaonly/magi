@@ -163,27 +163,24 @@ export const MemoryEpisodesPage = () => {
       title={t('memory.episodes.title')}
       description={t('memory.episodes.subtitle')}
       hideHeader
-      className="max-w-[1180px] gap-5 px-4 py-5"
+      subToolbar={(
+        <>
+          <MemoriesModeTabs active="episodes" />
+          {!loading && !isCompletelyEmpty ? (
+            <Button type="button" size="sm" className="h-7 rounded-md px-2.5 text-xs" onClick={openCreateExperience}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('memory.episodes.actions.createExperience')}
+            </Button>
+          ) : null}
+        </>
+      )}
       contentClassName="pb-8"
     >
-      <div className="mb-4"><MemoriesModeTabs active="episodes" /></div>
       <MemoryConsolidationStatus onCompleted={refresh} />
       {loading ? (
         <div className={MEMORY_INFO_PANEL_CLASS}>{t('common.loading')}</div>
       ) : (
         <section className="min-w-0 space-y-7">
-          {!isCompletelyEmpty ? (
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                className="h-9 rounded-lg px-4 text-sm active:translate-y-px"
-                onClick={openCreateExperience}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                {t('memory.episodes.actions.createExperience')}
-              </Button>
-            </div>
-          ) : null}
           {experienceDrafts.length > 0 ? (
             <button
               type="button"

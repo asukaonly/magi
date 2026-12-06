@@ -33,6 +33,11 @@ Confirmation names the account and previews the distinct active and archived rec
 that scope. History-only sources offer an explicit all-accounts confirmation. The API
 requires either a connection ID or an explicit all-connections selection.
 
+The standard memory pages share a 960 px reading column. Stories and Experiences
+place their view switch and actions in a sticky toolbar above that column.
+Pending uses the toolbar when multiple categories have items. Recall uses it to
+switch between current memory and archived history.
+
 Recall separates current memory from Archived history. History supports keyword
 search and blank browsing, labels source text and summaries as historical, and
 shows original and archive times. Partial archive reads and incomplete semantic

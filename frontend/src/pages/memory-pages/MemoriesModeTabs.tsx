@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { memoryToolbarItemClass } from './MemoryPageFrame';
 
 interface MemoriesModeTabsProps {
   active: 'stories' | 'episodes';
@@ -22,7 +22,7 @@ export function MemoriesModeTabs({ active }: MemoriesModeTabsProps) {
     <nav
       aria-label={t('memory.nav.memories')}
       data-testid="memories-mode-tabs"
-      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.7)] p-1"
+      className="inline-flex shrink-0 items-center gap-1"
     >
       {ITEMS.map((item) => {
         const isCurrent = active === item.id;
@@ -31,12 +31,7 @@ export function MemoriesModeTabs({ active }: MemoriesModeTabsProps) {
             key={item.id}
             to={item.to}
             aria-current={isCurrent ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-8 items-center rounded-md px-3.5 text-sm transition-colors',
-              isCurrent
-                ? 'bg-[hsl(var(--memory-panel-elevated))] font-semibold text-[hsl(var(--memory-title))] shadow-xs'
-                : 'font-medium text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]'
-            )}
+            className={memoryToolbarItemClass(isCurrent)}
           >
             {t(item.labelKey)}
           </Link>

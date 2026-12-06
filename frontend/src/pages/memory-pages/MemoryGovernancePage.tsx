@@ -392,7 +392,7 @@ export const MemoryGovernancePage = () => {
       title={label('title', '记忆管理')}
       description={label('objectSubtitle', '按记忆对象查看、整理、遗忘和诊断。')}
       hideHeader
-      className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
+      className="max-w-[1040px]"
       contentClassName="min-h-0 flex-1 overflow-hidden"
       scrollable={false}
     >

@@ -376,6 +376,7 @@ describe('MemoryPendingPage', () => {
     const entities = screen.getByRole('region', { name: '实体分类' });
     expect(within(entities).getByText('1', { exact: true })).toBeInTheDocument();
     expect(within(entities).getByRole('article')).toHaveTextContent('建议：食物');
+    expect(screen.queryByTestId('memory-sub-toolbar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-filter-pills')).not.toBeInTheDocument();
   });
 
@@ -408,7 +409,8 @@ describe('MemoryPendingPage', () => {
 
     expect(await screen.findByRole('heading', { name: '影响记忆' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: '待确认' })).toBeInTheDocument();
-    expect(screen.getByTestId('memory-theme-root')).toHaveClass('max-w-[920px]', 'px-4', 'py-4');
+    expect(screen.getByTestId('memory-sub-toolbar')).toContainElement(screen.getByTestId('pending-filter-pills'));
+    expect(screen.getByTestId('memory-page-container')).toHaveClass('max-w-[960px]', 'px-4', 'py-4');
     expect(screen.queryByTestId('memory-page-header')).not.toBeInTheDocument();
     expect(screen.getByText('这些会直接影响 Magi 之后怎么理解你')).toBeInTheDocument();
     expect(screen.getByText('用户关注本地优先的记忆系统。')).toBeInTheDocument();
@@ -806,6 +808,7 @@ describe('MemoryPendingPage', () => {
     renderPage();
 
     expect(await screen.findByText('现在没有需要处理的内容')).toBeInTheDocument();
+    expect(screen.queryByTestId('memory-sub-toolbar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-filter-pills')).not.toBeInTheDocument();
     expect(screen.getByText('Magi 有新的判断或经历线索时会放到这里。')).toBeInTheDocument();
   });

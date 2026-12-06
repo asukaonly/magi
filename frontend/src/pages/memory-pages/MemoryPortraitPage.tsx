@@ -171,7 +171,7 @@ export const MemoryPortraitPage = () => {
 
   if (!payload) {
     return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
         <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full items-center justify-center px-4">
           {loading ? (
             <p role="status" className="flex items-center gap-2 text-sm text-[hsl(var(--memory-muted))]">
@@ -188,7 +188,7 @@ export const MemoryPortraitPage = () => {
 
   if (payload.is_stale) {
     return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
         <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full items-center justify-center px-4">
           <PortraitLoadError onRetry={() => void loadPortrait()} />
         </section>
@@ -198,14 +198,14 @@ export const MemoryPortraitPage = () => {
 
   if (payload.is_cold_start && correctionTarget === null) {
     return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
         <PortraitEmptyState onSubmitted={() => void loadPortrait()} />
       </MemoryPageFrame>
     );
   }
 
   return (
-    <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader className="max-w-[920px]">
+    <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
       <div className="px-1 pb-10 pt-3 [&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
         {viewModel ? (
           <>

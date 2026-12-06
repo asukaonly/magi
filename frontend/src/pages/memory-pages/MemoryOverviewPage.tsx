@@ -248,7 +248,7 @@ export const MemoryOverviewPage = () => {
   );
 
   return (
-    <MemoryPageFrame title={t('memory.overview.title')} description={t('memory.overview.subtitle')} className="max-w-[920px]" hideHeader>
+    <MemoryPageFrame title={t('memory.overview.title')} description={t('memory.overview.subtitle')} hideHeader>
       <h1 className="sr-only">{t('memory.overview.title')}</h1>
       {loading && dashboard === null && sourceStatus === null && !hasOverviewContent ? (
         <section className={MEMORY_EMPTY_PANEL_CLASS}>

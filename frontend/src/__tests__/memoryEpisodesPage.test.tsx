@@ -707,6 +707,7 @@ describe('MemoryEpisodesPage', () => {
     expect((await screen.findAllByText('Launch week')).length).toBeGreaterThan(0);
     expect(screen.queryByText('Recently formed and updated experiences from remembered events.')).not.toBeInTheDocument();
     expect(screen.getByText('Generated research loop')).toBeInTheDocument();
+    expect(screen.getByTestId('memory-sub-toolbar')).toContainElement(screen.getByRole('button', { name: 'Organize an experience' }));
     expect(screen.getByText('Pinned first · Recently updated')).toBeInTheDocument();
     expect(screen.getByText('All experiences')).toBeInTheDocument();
     expect(screen.getByText('November 2023')).toBeInTheDocument();

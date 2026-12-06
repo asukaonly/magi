@@ -438,6 +438,7 @@ describe('MemoryStoryPage', () => {
     vi.mocked(memoryStoriesApi.list).mockResolvedValue(makePayload([], { limit: 20 }));
     renderPage();
     const tabs = await screen.findByTestId('memories-mode-tabs');
+    expect(screen.getByTestId('memory-sub-toolbar')).toContainElement(tabs);
     const storiesLink = within(tabs).getByRole('link', { name: '阶段总结' });
     const episodesLink = within(tabs).getByRole('link', { name: '人生经历' });
     expect(storiesLink).toHaveAttribute('href', '/memory/stories');

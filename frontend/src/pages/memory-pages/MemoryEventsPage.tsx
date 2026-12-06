@@ -87,6 +87,7 @@ export const MemoryEventsPage = () => {
 
   return (
     <MemoryPageFrame
+      className="max-w-[1280px]"
       title={t('memory.nav.dev.events')}
       description={t('memory.pages.events.subtitle')}
       actions={

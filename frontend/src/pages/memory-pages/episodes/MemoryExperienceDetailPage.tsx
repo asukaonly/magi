@@ -139,7 +139,7 @@ export const MemoryExperienceDetailPage = () => {
       title={title || t('memory.episodes.title')}
       description={t('memory.episodes.subtitle')}
       hideHeader
-      className="max-w-[1180px] gap-3 px-4 pb-5 pt-3"
+
       contentClassName="pb-8"
     >
       {loading ? (

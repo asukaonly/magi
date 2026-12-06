@@ -174,7 +174,17 @@ describe('MemoryRecallPage', () => {
     renderPage();
 
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'memory.recall.history.active' })).toHaveAttribute('aria-selected', 'true');
+    const active = screen.getByRole('tab', { name: 'memory.recall.history.active' });
+    const history = screen.getByRole('tab', { name: 'memory.recall.history.tab' });
+    expect(screen.getByTestId('memory-sub-toolbar')).toContainElement(active);
+    expect(active).toHaveAttribute('aria-selected', 'true');
+    active.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(history).toHaveFocus();
+    expect(history).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Home}');
+    expect(active).toHaveFocus();
+    expect(active).toHaveAttribute('aria-selected', 'true');
     const searchSection = screen.getByTestId('memory-recall-search');
     const searchButton = searchSection.querySelector('button.bg-primary');
     expect(searchButton).toBeInstanceOf(HTMLButtonElement);

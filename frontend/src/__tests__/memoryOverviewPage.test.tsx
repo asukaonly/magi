@@ -628,8 +628,8 @@ describe('MemoryOverviewPage', () => {
     renderOverview();
 
     expect(screen.queryByTestId('memory-page-header')).not.toBeInTheDocument();
-    expect(screen.getByTestId('memory-theme-root')).toHaveClass('max-w-[920px]', 'px-4', 'py-4');
-    expect(screen.getByTestId('memory-theme-root')).not.toHaveClass('px-6', 'py-6');
+    expect(screen.getByTestId('memory-page-container')).toHaveClass('max-w-[960px]', 'px-4', 'py-4');
+    expect(screen.getByTestId('memory-page-container')).not.toHaveClass('px-6', 'py-6');
     expect(await screen.findByTestId('memory-overview-summary')).toBeInTheDocument();
     expect(await screen.findByText('Source records')).toBeInTheDocument();
     expect(await screen.findByText('12')).toBeInTheDocument();

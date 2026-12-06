@@ -49,6 +49,7 @@ export const MemorySkillsPage = () => {
 
   return (
     <MemoryPageFrame
+      className="max-w-[1280px]"
       title={t('memory.nav.dev.skills')}
       description={t('memory.pages.skills.subtitle')}
       actions={
