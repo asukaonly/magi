@@ -3608,7 +3608,7 @@
       },
       "sourceCount": "{{count}} 个来源",
       "pendingCount": "{{count}} 条",
-      "pendingOverflowCallout": "「关于你」中有 {{count}} 项记忆更新待你确认",
+      "pendingOverflowCallout": "有 {{count}} 项记忆更新待你确认",
       "processingBacklog": "待处理 {{count}} 条",
       "sourceLastActive": "最近记录 {{time}}",
       "sourceLastResult": "上次处理 {{count}} 条",
@@ -3639,7 +3639,7 @@
         "addSource": "添加来源",
         "startChat": "开始对话",
         "viewAllPending": "查看全部 ({{count}})",
-        "reviewInPortrait": "前往处理",
+        "reviewPending": "前往处理",
         "manageSources": "管理",
         "viewAllStories": "查看全部",
         "connectSource": "连接第一个来源",
@@ -4295,10 +4295,6 @@
     "portrait": {
       "title": "关于你",
       "subtitle": "Magi 眼中的你。",
-      "tabs": {
-        "about": "关于你",
-        "pending": "待确认"
-      },
       "loading": "正在读取关于你的内容…",
       "loadFailed": {
         "title": "暂时没能读取关于你的内容",

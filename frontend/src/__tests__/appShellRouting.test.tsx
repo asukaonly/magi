@@ -139,9 +139,9 @@ describe('app shell routing', () => {
       ({ unmount } = render(<pendingRouter.default />));
     });
 
-    expect(await screen.findByTestId('memory-portrait-page')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/memory/portrait');
-    expect(window.location.search).toBe('?tab=pending');
+    expect(await screen.findByTestId('memory-pending-page')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/memory/pending');
+    expect(window.location.search).toBe('');
     expect(screen.queryByTestId('chat-page')).not.toBeInTheDocument();
 
     unmount();

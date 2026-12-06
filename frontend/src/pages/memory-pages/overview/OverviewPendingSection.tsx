@@ -24,7 +24,7 @@ export function OverviewPendingSection({
         <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
           {t('memory.overview.sections.pending')}
         </h2>
-        <Link to="/memory/portrait?tab=pending" className="inline-flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors hover:text-[hsl(var(--memory-title))]">
+        <Link to="/memory/pending" className="inline-flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors hover:text-[hsl(var(--memory-title))]">
           {t('memory.overview.actions.viewAllPending', { count: Math.max(items.length, totalPendingCount ?? 0) })}
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
@@ -100,11 +100,11 @@ export function OverviewPendingSection({
 export function OverviewPendingCallout({ count }: { count: number }) {
   const { t } = useTranslation('app');
   return (
-    <Link to="/memory/portrait?tab=pending" data-testid="memory-overview-pending-callout"
+    <Link to="/memory/pending" data-testid="memory-overview-pending-callout"
       className="group flex items-center justify-between gap-3 rounded-xl border border-[hsl(var(--memory-accent)/0.22)] bg-[hsl(var(--memory-accent-soft)/0.38)] px-4 py-3 text-sm transition-colors hover:bg-[hsl(var(--memory-accent-soft)/0.56)]">
       <span className="text-[hsl(var(--memory-title))]">{t('memory.overview.pendingOverflowCallout', { count })}</span>
       <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[hsl(var(--memory-accent))]">
-        {t('memory.overview.actions.reviewInPortrait')}
+        {t('memory.overview.actions.reviewPending')}
         <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       </span>
     </Link>

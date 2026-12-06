@@ -15,7 +15,8 @@ interface Destination {
 
 const memoryLinks: Destination[] = [
   { label: 'memory.nav.overview', path: '/memory/overview', related: ['/memory'] },
-  { label: 'memory.nav.portrait', path: '/memory/portrait', related: ['/memory/pending'] },
+  { label: 'memory.nav.portrait', path: '/memory/portrait' },
+  { label: 'memory.nav.pending', path: '/memory/pending' },
   { label: 'memory.nav.memories', path: '/memory/stories', related: ['/memory/episodes', '/memory/episode-drafts'] },
   { label: 'memory.nav.recall', path: '/memory/recall' },
   { label: 'memory.nav.sources', path: '/memory/sources' },
@@ -39,7 +40,7 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' }) {
   const background = useBackgroundTaskStore((state) => state.activeCount);
   const running = useSchedulesStore((state) => state.runningCount);
   const counts: Record<string, number | null> = {
-    '/memory/portrait': pending, '/tasks/background': background, '/tasks/schedules/activity': running,
+    '/memory/pending': pending, '/tasks/background': background, '/tasks/schedules/activity': running,
   };
   const links = section === 'memory' ? memoryLinks : taskLinks;
   return (

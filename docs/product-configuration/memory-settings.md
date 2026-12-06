@@ -41,8 +41,8 @@ Open evidence and archive views discard cached content and pending reads when
 memory governance changes. A missing record never falls back to a prior conclusion.
 
 Memory overview leads with pending reviews and recent stories when available.
-The review link opens all pending categories in About You, including categories
-without inline actions. On a populated overview, those categories get a single
+The review link opens the dedicated Pending page with all pending categories,
+including categories without inline actions. On a populated overview, those categories get a single
 review link when there are no inline items. The lead story and up to three
 older summaries open the story feed.
 Source coverage links each row to its details and groups processing records,

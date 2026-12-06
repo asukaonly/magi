@@ -1,7 +1,7 @@
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,13 +23,8 @@ import PortraitRecentState from '@/components/memory/portrait/PortraitRecentStat
 import PortraitIdentitySection from '@/components/memory/portrait/PortraitIdentitySection';
 import PortraitAddFactRow from '@/components/memory/portrait/PortraitAddFactRow';
 import { buildPortraitViewModel, type PortraitDisplayItem } from '@/components/memory/portrait/portraitGrouping';
-import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
-import { cn } from '@/lib/utils';
 import MemoryPageFrame from './MemoryPageFrame';
-import { MemoryPendingPage } from './MemoryPendingPage';
 import { DEFAULT_USER_ID } from '@/constants';
-
-type PortraitTab = 'portrait' | 'pending';
 
 const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
   const { t } = useTranslation('app');
@@ -83,11 +78,6 @@ const PortraitLoadError = ({ onRetry }: { onRetry: () => void }) => {
 
 export const MemoryPortraitPage = () => {
   const { t } = useTranslation('app');
-  const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab: PortraitTab = searchParams.get('tab') === 'pending' ? 'pending' : 'portrait';
-  const pendingCount = usePendingMemoryCountStore((state) => state.totalCount);
-  const pendingCountLoaded = usePendingMemoryCountStore((state) => state.loaded);
-  const refreshPendingCount = usePendingMemoryCountStore((state) => state.refresh);
   const [payload, setPayload] = useState<SelfPortraitPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -128,14 +118,9 @@ export const MemoryPortraitPage = () => {
     } catch { /* Retain the confirmed display name while disconnected. */ }
   }, [beginRead]);
   useEffect(() => { void loadProfile(); }, [loadProfile]);
-  useEffect(() => {
-    if (!pendingCountLoaded && activeTab === 'portrait') {
-      void refreshPendingCount();
-    }
-  }, [activeTab, pendingCountLoaded, refreshPendingCount]);
   useCenterRefresh(
-    () => Promise.all([loadPortrait(true), loadProfile(), ...(activeTab === 'portrait' ? [refreshPendingCount()] : [])]),
-    ['memory', 'personality', 'profile', 'notifications'],
+    () => Promise.all([loadPortrait(true), loadProfile()]),
+    ['memory', 'personality', 'profile'],
   );
 
   const viewModel = useMemo(
@@ -186,77 +171,9 @@ export const MemoryPortraitPage = () => {
     setHistoryRefreshKey((value) => value + 1);
   };
 
-  const selectTab = (nextTab: PortraitTab) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (nextTab === 'pending') {
-      nextParams.set('tab', 'pending');
-    } else {
-      nextParams.delete('tab');
-    }
-    setSearchParams(nextParams, { replace: true });
-  };
-
-  const tabSwitcher = (
-    <div className="mx-auto max-w-5xl px-2 pt-1">
-      <div
-        role="tablist"
-        aria-label={t('memory.portrait.title')}
-        data-testid="portrait-mode-tabs"
-        className="inline-flex items-center gap-1 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.7)] p-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'portrait'}
-          onClick={() => selectTab('portrait')}
-          className={cn(
-            'inline-flex h-8 items-center rounded-md px-3.5 text-sm transition-colors',
-            activeTab === 'portrait'
-              ? 'bg-[hsl(var(--memory-panel-elevated))] font-semibold text-[hsl(var(--memory-title))] shadow-xs'
-              : 'font-medium text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]'
-          )}
-        >
-          {t('memory.portrait.tabs.about')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'pending'}
-          onClick={() => selectTab('pending')}
-          className={cn(
-            'inline-flex h-8 items-center gap-1.5 rounded-md px-3.5 text-sm transition-colors',
-            activeTab === 'pending'
-              ? 'bg-[hsl(var(--memory-panel-elevated))] font-semibold text-[hsl(var(--memory-title))] shadow-xs'
-              : 'font-medium text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]'
-          )}
-        >
-          <span>{t('memory.portrait.tabs.pending')}</span>
-          {pendingCount !== null && pendingCount > 0 ? (
-            <span
-              data-testid="portrait-pending-tab-badge"
-              className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--memory-accent-soft))] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[hsl(var(--memory-title))]"
-            >
-              {Math.min(pendingCount, 99)}
-            </span>
-          ) : null}
-        </button>
-      </div>
-    </div>
-  );
-
-  if (activeTab === 'pending') {
-    return (
-      <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-        {tabSwitcher}
-        <MemoryPendingPage embedded />
-      </MemoryPageFrame>
-    );
-  }
-
   if (!payload) {
     return (
       <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-        {tabSwitcher}
         <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full max-w-5xl items-center justify-center px-4">
           {loading ? (
             <p role="status" className="flex items-center gap-2 text-sm text-[hsl(var(--memory-muted))]">
@@ -274,7 +191,6 @@ export const MemoryPortraitPage = () => {
   if (payload.is_stale) {
     return (
       <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-        {tabSwitcher}
         <section className="mx-auto flex min-h-[clamp(28rem,68vh,42rem)] w-full max-w-5xl items-center justify-center px-4">
           <PortraitLoadError onRetry={() => void loadPortrait()} />
         </section>
@@ -285,7 +201,6 @@ export const MemoryPortraitPage = () => {
   if (payload.is_cold_start && correctionTarget === null) {
     return (
       <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-        {tabSwitcher}
         <PortraitEmptyState onSubmitted={() => void loadPortrait()} />
       </MemoryPageFrame>
     );
@@ -293,7 +208,6 @@ export const MemoryPortraitPage = () => {
 
   return (
     <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-      {tabSwitcher}
       <div className="mx-auto max-w-5xl px-2 pb-10 pt-6 [&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
         {viewModel ? (
           <>

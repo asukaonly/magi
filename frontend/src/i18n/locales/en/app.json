@@ -3609,7 +3609,7 @@
       },
       "sourceCount": "{{count}} source(s)",
       "pendingCount": "{{count}} item(s)",
-      "pendingOverflowCallout": "{{count}} memory update(s) waiting for review in About You",
+      "pendingOverflowCallout": "{{count}} memory update(s) waiting for your review",
       "processingBacklog": "{{count}} queued",
       "sourceLastActive": "Last active {{time}}",
       "sourceLastResult": "{{count}} handled last run",
@@ -3640,7 +3640,7 @@
         "addSource": "Add source",
         "startChat": "Start a conversation",
         "viewAllPending": "View all ({{count}})",
-        "reviewInPortrait": "Review",
+        "reviewPending": "Review",
         "manageSources": "Manage",
         "viewAllStories": "View all",
         "connectSource": "Connect your first source",
@@ -4297,10 +4297,6 @@
     "portrait": {
       "title": "About you",
       "subtitle": "How Magi sees you.",
-      "tabs": {
-        "about": "About you",
-        "pending": "Pending review"
-      },
       "loading": "Loading what Magi knows about you…",
       "loadFailed": {
         "title": "Could not load what Magi knows about you",

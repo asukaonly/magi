@@ -31,9 +31,9 @@ vi.mock('react-i18next', () => ({
         'memory.overview.sections.sources': 'Source coverage',
         'memory.overview.sections.pending': 'Pending review',
         'memory.overview.sections.recent': 'Latest summaries',
-        'memory.overview.pendingOverflowCallout': '{{count}} memory update(s) waiting for review in About You',
+        'memory.overview.pendingOverflowCallout': '{{count}} memory update(s) waiting for your review',
         'memory.overview.actions.viewAllPending': 'View all ({{count}})',
-        'memory.overview.actions.reviewInPortrait': 'Review',
+        'memory.overview.actions.reviewPending': 'Review',
         'memory.overview.actions.viewAllStories': 'View all',
         'memory.overview.pendingKinds.review': 'Memory to confirm',
         'memory.overview.pendingKinds.assertion': 'Structured assertion',
@@ -671,7 +671,7 @@ describe('MemoryOverviewPage', () => {
     for (const heading of ['Pending review', 'Latest summaries', 'Source coverage']) {
       expect(screen.getByRole('heading', { name: heading }).compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(screen.getByRole('link', { name: 'View all (2)' })).toHaveAttribute('href', '/memory/portrait?tab=pending');
+    expect(screen.getByRole('link', { name: 'View all (2)' })).toHaveAttribute('href', '/memory/pending');
     expect(screen.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/memory/stories');
     const leadStory = screen.getByTestId('memory-overview-lead-story');
     expect(leadStory).toHaveAttribute('href', '/memory/stories');
@@ -822,8 +822,8 @@ describe('MemoryOverviewPage', () => {
     vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: [] } as never);
     renderOverview();
     const callout = await screen.findByTestId('memory-overview-pending-callout');
-    expect(callout).toHaveAttribute('href', '/memory/portrait?tab=pending');
-    expect(callout).toHaveTextContent('30 memory update(s) waiting for review in About You');
+    expect(callout).toHaveAttribute('href', '/memory/pending');
+    expect(callout).toHaveTextContent('30 memory update(s) waiting for your review');
     expect(screen.queryByRole('heading', { name: 'Pending review' })).not.toBeInTheDocument();
   });
 

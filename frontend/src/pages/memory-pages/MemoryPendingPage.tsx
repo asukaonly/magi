@@ -41,11 +41,7 @@ import { usePendingMemoryCountStore, type PendingMemorySection } from '@/stores/
 
 type PendingSection = PendingMemorySection;
 
-export interface MemoryPendingPageProps {
-  embedded?: boolean;
-}
-
-export const MemoryPendingPage = ({ embedded = false }: MemoryPendingPageProps = {}) => {
+export const MemoryPendingPage = () => {
   const { t } = useTranslation('app');
   const [entityReviews, setEntityReviews] = useState<EntityTypeReviewGroup[]>([]);
   const [entityReview, setEntityReview] = useState<EntityTypeReview | null>(null);
@@ -317,8 +313,14 @@ export const MemoryPendingPage = ({ embedded = false }: MemoryPendingPageProps =
   const showObservations = activeFilter === 'all' || activeFilter === 'observations';
   const activeCount = filterOptions.find((option) => option.key === activeFilter)?.count ?? 0;
 
-  const content = (
-    <>
+  return (
+    <MemoryPageFrame
+      title=""
+      description=""
+      hideHeader
+      className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
+      contentClassName="pb-6"
+    >
       {failedSections.map((section) => (
         <section key={section} role="alert" className={`${MEMORY_EMPTY_PANEL_CLASS} flex flex-wrap items-center justify-between gap-3`}>
           <p>{t('memory.pending.loadFailed', { section: t(`memory.pending.loadSections.${section}`) })}</p>
@@ -409,26 +411,6 @@ export const MemoryPendingPage = ({ embedded = false }: MemoryPendingPageProps =
         }}
         onSubmit={asEventHandler(handleReviewEdit)}
       />
-    </>
-  );
-
-  if (embedded) {
-    return (
-      <div data-testid="memory-pending-embedded" className="mx-auto max-w-[1040px] space-y-3 pb-6 pt-2">
-        {content}
-      </div>
-    );
-  }
-
-  return (
-    <MemoryPageFrame
-      title=""
-      description=""
-      hideHeader
-      className="max-w-[1040px] gap-3 px-5 pb-5 pt-3"
-      contentClassName="pb-6"
-    >
-      {content}
     </MemoryPageFrame>
   );
 };

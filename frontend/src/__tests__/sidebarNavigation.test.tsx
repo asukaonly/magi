@@ -1078,7 +1078,7 @@ describe('sidebar navigation', () => {
     expect(screen.getByRole('link', { name: 'memory.nav.memories' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'memory.nav.recall' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.pending' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
@@ -1119,7 +1119,7 @@ describe('sidebar navigation', () => {
     expect(screen.getByRole('link', { name: 'memory.nav.memories' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'memory.nav.recall' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'memory.nav.sources' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'memory.nav.pending' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'memory.nav.pending' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'memory.nav.stories' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'memory.nav.episodes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'memory.nav.knowledge' })).not.toBeInTheDocument();
@@ -1147,7 +1147,7 @@ describe('sidebar navigation', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'memory.nav.governance' })).not.toBeInTheDocument());
   });
 
-  it('shows the unified pending memory badge on portrait and updates live across categories', async () => {
+  it('shows the unified pending memory badge on Pending and updates live across categories', async () => {
     const user = userEvent.setup();
     usePendingMemoryCountStore.getState().syncFromPendingPage(
       { entities: 1, reviews: 2, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
@@ -1164,7 +1164,12 @@ describe('sidebar navigation', () => {
     await user.click(await screen.findByRole('button', { name: 'shell.memory' }));
 
     const portraitButton = screen.getByRole('link', { name: 'memory.nav.portrait' });
-    expect(within(portraitButton).getByText('6')).toBeInTheDocument();
+    expect(within(portraitButton).queryByText(/\d/)).not.toBeInTheDocument();
+    const pendingButton = screen.getByRole('link', { name: 'memory.nav.pending' });
+    await user.click(pendingButton);
+    expect(pendingButton).toHaveAttribute('aria-current', 'page');
+    expect(portraitButton).not.toHaveAttribute('aria-current');
+    expect(within(pendingButton).getByText('6')).toBeInTheDocument();
 
     act(() => {
       usePendingMemoryCountStore.getState().syncFromPendingPage(
@@ -1172,12 +1177,12 @@ describe('sidebar navigation', () => {
         [],
       );
     });
-    expect(within(portraitButton).getByText('5')).toBeInTheDocument();
+    expect(within(pendingButton).getByText('5')).toBeInTheDocument();
 
     act(() => {
       usePendingMemoryCountStore.getState().syncFromPendingPage({}, ['entities', 'reviews']);
     });
-    expect(within(portraitButton).queryByText('0')).not.toBeInTheDocument();
+    expect(within(pendingButton).queryByText(/\d/)).not.toBeInTheDocument();
   });
 
   it('renders unread badges for inactive chat sessions', async () => {
