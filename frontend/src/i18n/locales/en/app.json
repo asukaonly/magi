@@ -4332,12 +4332,18 @@
           "projects": "Long-term projects",
           "preferences": "Preferences and interests",
           "work_style": "Collaboration style"
+        },
+        "growingMeta": "Growing over time",
+        "preview": {
+          "projects": "Ongoing work from conversations or connected sources appears here",
+          "preferences": "Your interests, focus areas, and everyday preferences gather here",
+          "workStyle": "Tell me how you like to communicate and collaborate"
         }
       },
       "empty": {
         "title": "Still getting to know you",
-        "body": "As conversations and sources accumulate, Magi will organize your long-term projects, preferences, and ways of working here.",
-        "helper": "Only recurring, credible signals become long-term understandings here.",
+        "body": "As your conversations and sources grow, Magi will organize your projects, preferences, and working style here.",
+        "helper": "Magi learns naturally over time and waits for clear signals before updating your portrait.",
         "actions": {
           "chat": "Start a conversation",
           "sources": "Connect a source"
@@ -4404,9 +4410,14 @@
       "addFact": {
         "placeholder": "Tell Magi one thing about you…",
         "submit": "Submit",
-        "success": "Your words are saved. Magi will process them and update your portrait when supported; anything needing confirmation appears in Pending.",
-        "pending": "Your words are saved and waiting for memory processing. You do not need to submit again.",
-        "failed": "Failed to submit: {{message}}"
+        "success": "Saved — Magi is updating your portrait.",
+        "pending": "Saved and queued for memory processing.",
+        "failed": "Failed to submit: {{message}}",
+        "prompts": {
+          "projects": "Lately I've been working on…",
+          "preferences": "I usually enjoy…",
+          "workStyle": "When replying to me, please…"
+        }
       }
     },
     "recall": {

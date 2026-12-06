@@ -7,7 +7,7 @@ export const PortraitEvidenceLabel = ({ item, onChanged }: { item: PortraitDispl
   const { t } = useTranslation('app');
   return <span className="block text-xs font-normal leading-5 text-[hsl(var(--memory-muted))]">
     {item.evidenceBasis ? <span>{t(`memory.provenance.${item.evidenceBasis}`)} · {t('memory.provenance.sources', { count: item.basisCount ?? 0 })}</span> : null}
-    <MemoryEvidenceButton target={{ title: item.text, recordRef: item.assertionId ? { kind: 'assertion', id: item.assertionId } : undefined, eventIds: portraitEvidenceIds(item.basisRefs), source: item.source, occurredAt: item.updatedAt }} onChanged={onChanged} />
+    <MemoryEvidenceButton compact target={{ title: item.text, recordRef: item.assertionId ? { kind: 'assertion', id: item.assertionId } : undefined, eventIds: portraitEvidenceIds(item.basisRefs), source: item.source, occurredAt: item.updatedAt }} onChanged={onChanged} />
   </span>;
 };
 

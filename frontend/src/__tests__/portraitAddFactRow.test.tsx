@@ -35,3 +35,17 @@ it('uses the primary button colors when a fact is ready to submit', () => {
   expect(submit).toHaveClass('bg-primary', 'text-primary-foreground');
   expect(submit).not.toHaveClass('text-[hsl(var(--memory-muted))]');
 });
+
+it('fills and focuses the draft when a starter prompt is selected', () => {
+  render(<PortraitAddFactRow showStarterPrompts />);
+  expect(screen.getAllByRole('button')).toHaveLength(3);
+  const prompt = 'memory.portrait.addFact.prompts.preferences';
+  fireEvent.click(screen.getByRole('button', { name: prompt }));
+
+  const input = screen.getByRole('textbox');
+  expect(input).toHaveValue(prompt);
+  expect(input).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'memory.portrait.addFact.submit' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: prompt })).not.toBeInTheDocument();
+  expect(manualEntriesApi.create).not.toHaveBeenCalled();
+});

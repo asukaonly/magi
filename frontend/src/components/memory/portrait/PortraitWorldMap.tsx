@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, History } from 'lucide-react';
 import { PortraitEvidenceLabel, portraitItemText } from './PortraitEvidenceLabel';
+import { PORTRAIT_STARTERS } from './portraitStarterPrompts';
 import { Button } from '@/components/ui/button';
 import type { PortraitDisplayItem, PortraitWorldGroup } from './portraitGrouping';
 
@@ -10,37 +11,52 @@ interface PortraitWorldMapProps {
   onCorrect: (item: PortraitDisplayItem) => void;
   onViewHistory?: (item: PortraitDisplayItem) => void;
   onChanged?: () => void;
+  onSelectStarterPrompt?: (text: string) => void;
 }
 
-export const PortraitWorldMap = ({ groups, totalCount, onCorrect, onViewHistory, onChanged }: PortraitWorldMapProps) => {
+export const PortraitWorldMap = ({ groups, totalCount, onCorrect, onViewHistory, onChanged, onSelectStarterPrompt }: PortraitWorldMapProps) => {
   const { t } = useTranslation('app');
   const visibleGroups = groups.filter((group) => group.summary || group.items.length > 0);
 
   return (
-    <section
-      data-testid="portrait-world-map"
-    >
-      {visibleGroups.length > 0 ? (
-        <div>
-          <header className="flex items-baseline justify-between gap-4">
-            <h2 className="text-[13px] font-semibold text-[hsl(var(--memory-title))]">
-              {t('memory.portrait.world.summaryTitle')}
-            </h2>
-            {totalCount > 0 ? (
-              <p className="text-xs tabular-nums text-[hsl(var(--memory-muted))]">
-                {t('memory.portrait.world.meta', { count: totalCount })}
-              </p>
-            ) : null}
-          </header>
-          <div className="mt-6 grid gap-x-14 gap-y-10 md:grid-cols-2" data-testid="portrait-world-groups">
-            {visibleGroups.map((group) => {
-              const detailItems = group.summary ? group.items : group.items.slice(4);
-              return (
-                <article
-                  key={group.id}
-                  data-testid={`portrait-world-branch-${group.id}`}
-                  className="min-w-0"
-                >
+    <section data-testid="portrait-world-map">
+      <header className="flex items-baseline justify-between gap-4">
+        <h2 className="text-[13px] font-semibold text-[hsl(var(--memory-title))]">
+          {t('memory.portrait.world.summaryTitle')}
+        </h2>
+        {visibleGroups.length === 0 ? (
+          <p className="text-xs text-[hsl(var(--memory-muted))]">{t('memory.portrait.world.growingMeta')}</p>
+        ) : totalCount > 0 ? (
+          <p className="text-xs tabular-nums text-[hsl(var(--memory-muted))]">
+            {t('memory.portrait.world.meta', { count: totalCount })}
+          </p>
+        ) : null}
+      </header>
+      {visibleGroups.length === 0 ? (
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {PORTRAIT_STARTERS.map(({ group, prompt }) => (
+            <button
+              key={group}
+              type="button"
+              data-testid="portrait-world-preview"
+              onClick={() => onSelectStarterPrompt?.(t(`memory.portrait.addFact.prompts.${prompt}`))}
+              className="rounded-xl border border-dashed border-[hsl(var(--memory-border)/0.72)] bg-[hsl(var(--memory-panel-subtle)/0.28)] px-4 py-3.5 text-left transition-colors hover:border-[hsl(var(--memory-border))] hover:bg-[hsl(var(--memory-panel-subtle)/0.52)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="block text-sm font-medium text-[hsl(var(--memory-title))]">{t(`memory.portrait.world.groups.${group}`)}</span>
+              <span className="mt-1 block text-xs leading-5 text-[hsl(var(--memory-muted))]">{t(`memory.portrait.world.preview.${prompt}`)}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-4 grid gap-4 md:grid-cols-2" data-testid="portrait-world-groups">
+          {visibleGroups.map((group) => {
+            const detailItems = group.summary ? group.items : group.items.slice(4);
+            return (
+              <article
+                key={group.id}
+                data-testid={`portrait-world-branch-${group.id}`}
+                className="min-w-0 rounded-xl border border-[hsl(var(--memory-border)/0.55)] bg-[hsl(var(--memory-panel))] px-5 py-4"
+              >
                 <h3 className="text-xs font-semibold text-[hsl(var(--memory-muted))]">
                   {t(`memory.portrait.world.groups.${group.id}`)}
                 </h3>
@@ -129,12 +145,11 @@ export const PortraitWorldMap = ({ groups, totalCount, onCorrect, onViewHistory,
                     </details>
                   ) : null}
                 </div>
-                </article>
-              );
-            })}
-          </div>
+              </article>
+            );
+          })}
         </div>
-      ) : null}
+      )}
     </section>
   );
 };

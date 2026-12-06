@@ -25,7 +25,7 @@ export const PortraitRecentState = ({ items, onChanged }: PortraitRecentStatePro
 
       <div className="mt-3 max-w-3xl">
         {items.slice(0, 6).map((item) => (
-          <article key={item.id} className="py-2.5">
+          <article key={item.id} className="group py-2.5">
             <p className="text-sm leading-7 text-[hsl(var(--memory-body))]">
               {item.expression || item.assertionId ? portraitItemText(item, t) : item.claimKind
                 ? t(`memory.portrait.recent.kinds.${item.claimKind}`, {

@@ -45,6 +45,13 @@ searches offer retry and cannot claim exhaustive absence.
 Open evidence and archive views discard cached content and pending reads when
 memory governance changes. A missing record never falls back to a prior conclusion.
 
+About You starts with a fact input and three optional writing prompts. Once
+basic profile data is present, unformed dimensions appear as prompts for
+projects, preferences and collaboration. Selecting a prompt focuses the input
+with an editable opening. Only submitting it creates a manual entry. Formed
+dimensions show their actual summaries or items. Profile fields and portrait
+items reveal an evidence icon on hover or keyboard focus.
+
 Memory overview leads with pending reviews and recent stories when available.
 The review link opens the dedicated Pending page with all pending categories,
 including categories without inline actions. When there are outstanding reviews

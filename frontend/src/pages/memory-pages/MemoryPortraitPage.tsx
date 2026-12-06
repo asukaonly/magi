@@ -21,6 +21,7 @@ import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/me
 import PortraitWorldMap from '@/components/memory/portrait/PortraitWorldMap';
 import PortraitRecentState from '@/components/memory/portrait/PortraitRecentState';
 import PortraitIdentitySection from '@/components/memory/portrait/PortraitIdentitySection';
+import type { PortraitPrefillRequest } from '@/components/memory/portrait/portraitStarterPrompts';
 import PortraitAddFactRow from '@/components/memory/portrait/PortraitAddFactRow';
 import { buildPortraitViewModel, type PortraitDisplayItem } from '@/components/memory/portrait/portraitGrouping';
 import MemoryPageFrame from './MemoryPageFrame';
@@ -32,24 +33,27 @@ const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
   return (
     <section
       data-testid="memory-portrait-empty"
-      className="mx-auto mt-6 w-full max-w-2xl rounded-2xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-6 py-8 shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)] sm:px-8 sm:py-10"
+      className="mx-auto flex w-full max-w-[520px] flex-col items-center px-2 pb-12 pt-[clamp(3.5rem,14vh,7rem)] text-center"
     >
-      <h1 className="font-editorial text-2xl font-semibold tracking-[-0.025em] text-[hsl(var(--memory-title))]">
+      <h1 className="font-editorial text-[1.65rem] font-semibold tracking-[-0.025em] text-[hsl(var(--memory-title))]">
         {t('memory.portrait.empty.title')}
       </h1>
-      <p className="mt-3 text-sm leading-7 text-[hsl(var(--memory-body))]">
+      <p className="mt-3 max-w-[440px] text-sm leading-7 text-[hsl(var(--memory-body))]">
         {t('memory.portrait.empty.body')}
       </p>
-      <PortraitAddFactRow onSubmitted={onSubmitted} />
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Button asChild size="sm" variant="secondary" className="h-9 rounded-lg px-4">
-          <Link to="/chat">{t('memory.portrait.empty.actions.chat')}</Link>
-        </Button>
-        <Button asChild size="sm" variant="ghost" className="h-9 rounded-lg px-4 text-[hsl(var(--memory-body))] hover:text-[hsl(var(--memory-title))]">
-          <Link to="/memory/sources">{t('memory.portrait.empty.actions.sources')}</Link>
-        </Button>
+      <div className="mt-6 w-full text-left">
+        <PortraitAddFactRow onSubmitted={onSubmitted} showStarterPrompts />
       </div>
-      <p className="mt-6 border-t border-[hsl(var(--memory-divider)/0.45)] pt-4 text-xs leading-5 text-[hsl(var(--memory-muted))]">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-[hsl(var(--memory-muted))]">
+        <Link to="/chat" className="font-medium text-[hsl(var(--memory-body))] underline-offset-4 transition-colors hover:text-[hsl(var(--memory-title))] hover:underline">
+          {t('memory.portrait.empty.actions.chat')}
+        </Link>
+        <span aria-hidden="true" className="text-[hsl(var(--memory-divider))]">·</span>
+        <Link to="/memory/sources" className="font-medium text-[hsl(var(--memory-body))] underline-offset-4 transition-colors hover:text-[hsl(var(--memory-title))] hover:underline">
+          {t('memory.portrait.empty.actions.sources')}
+        </Link>
+      </div>
+      <p className="mt-8 text-[11px] leading-5 text-[hsl(var(--memory-muted)/0.78)]">
         {t('memory.portrait.empty.helper')}
       </p>
     </section>
@@ -76,6 +80,7 @@ const PortraitLoadError = ({ onRetry }: { onRetry: () => void }) => {
 
 export const MemoryPortraitPage = () => {
   const { t } = useTranslation('app');
+  const [prefillRequest, setPrefillRequest] = useState<PortraitPrefillRequest | null>(null);
   const [payload, setPayload] = useState<SelfPortraitPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -206,10 +211,10 @@ export const MemoryPortraitPage = () => {
 
   return (
     <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
-      <div className="px-1 pb-10 pt-3 [&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
+      <div className="space-y-8 px-1 pb-10 pt-3">
         {viewModel ? (
           <>
-            <header data-testid="portrait-hero" className="mb-8">
+            <header data-testid="portrait-hero">
               <h1 className="font-editorial text-[1.75rem] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
                 {displayName ?? t('memory.portrait.hero.fallbackName')}
               </h1>
@@ -220,11 +225,12 @@ export const MemoryPortraitPage = () => {
             <PortraitWorldMap
               groups={viewModel.worldGroups}
               totalCount={viewModel.totalUnderstandingCount}
+              onSelectStarterPrompt={(text) => setPrefillRequest((last) => ({ id: (last?.id ?? 0) + 1, text }))}
               onCorrect={openCorrection}
               onViewHistory={openHistory}
               onChanged={() => { void loadPortrait(true); }}
             />
-            <PortraitIdentitySection onFactSubmitted={() => void loadPortrait()} />
+            <PortraitIdentitySection prefillRequest={prefillRequest} onFactSubmitted={() => void loadPortrait()} />
             <PortraitRecentState items={viewModel.recentItems} onChanged={() => { void loadPortrait(true); }} />
           </>
         ) : null}

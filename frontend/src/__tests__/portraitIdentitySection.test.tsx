@@ -179,6 +179,10 @@ describe('PortraitIdentitySection', () => {
 
     render(<PortraitIdentitySection />);
     expect(await screen.findByText('来源：你告诉 Magi 的')).toBeInTheDocument();
+    const evidence = screen.getByRole('button', { name: 'memory.evidence.open' });
+    expect(evidence).toHaveAttribute('title', 'memory.evidence.open');
+    expect(evidence).toHaveClass('group-hover:opacity-100', 'focus-visible:opacity-100');
+    expect(evidence).toHaveTextContent(/^$/);
     expect(screen.queryByText(/internal_pipeline_v2/)).not.toBeInTheDocument();
   });
 

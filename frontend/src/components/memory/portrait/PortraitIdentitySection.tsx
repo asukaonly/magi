@@ -9,6 +9,7 @@ import {
   type ProfileFieldKey,
 } from '@/components/profile/profileDraft';
 import { ProfileFieldSource } from '@/components/profile/ProfileFieldSource';
+import type { PortraitPrefillRequest } from './portraitStarterPrompts';
 import { PortraitAddFactRow } from '@/components/memory/portrait/PortraitAddFactRow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,8 +36,10 @@ const IDENTITY_FIELDS: IdentityFieldDef[] = [
 
 export const PortraitIdentitySection = ({
   onFactSubmitted,
+  prefillRequest,
 }: {
   onFactSubmitted?: () => void;
+  prefillRequest?: PortraitPrefillRequest | null;
 }) => {
   const { t } = useTranslation('app');
   const [profile, setProfile] = useState<UserProfileProjection | null>(null);
@@ -152,7 +155,7 @@ export const PortraitIdentitySection = ({
       <div
         key={field.key}
         data-testid={`portrait-identity-field-${field.sourceKey}`}
-        className="group grid gap-1 border-b border-[hsl(var(--memory-divider)/0.4)] py-2 last:border-b-0 sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
+        className="group grid gap-1 border-b border-[hsl(var(--memory-divider)/0.4)] py-2.5 last:border-b-0 sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
       >
         <span className="text-xs text-[hsl(var(--memory-muted))]">
           {t(`memory.portrait.identity.fields.${field.key}`)}
@@ -263,7 +266,7 @@ export const PortraitIdentitySection = ({
           </Button>
         </div>
       ) : (
-        <div className="mt-2">
+        <div className="mt-3 rounded-xl border border-[hsl(var(--memory-border)/0.55)] bg-[hsl(var(--memory-panel))] px-4 py-1">
           {filledFields.map(renderFieldRow)}
           {emptyFields.length > 0 ? (
             showEmptyFields ? (
@@ -327,9 +330,9 @@ export const PortraitIdentitySection = ({
         </div>
       ) : null}
 
-      {!loading && !loadFailed ? (
-        <PortraitAddFactRow onSubmitted={onFactSubmitted} />
-      ) : null}
+      <div className="mt-4">
+        <PortraitAddFactRow onSubmitted={onFactSubmitted} prefillRequest={prefillRequest} />
+      </div>
     </section>
   );
 };

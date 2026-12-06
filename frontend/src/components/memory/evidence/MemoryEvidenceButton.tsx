@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { memoryApi } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
@@ -15,11 +16,24 @@ import { memoryEvidenceIds, type MemoryEvidenceTarget } from '@/domain/memory/ev
 
 type Detail = { title: string; eventIds: string[]; correction: MemoryCorrectionUiTarget | null; status?: string };
 
-export function MemoryEvidenceButton({ target, onChanged, onCorrect, label }: { target: MemoryEvidenceTarget; onChanged?: () => void; onCorrect?: () => void; label?: string }) {
+export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, compact = false }: { target: MemoryEvidenceTarget; onChanged?: () => void; onCorrect?: () => void; label?: string; compact?: boolean }) {
   const { t } = useTranslation('app');
   const [open, setOpen] = useState(false);
+  const actionLabel = label || t('memory.evidence.open');
   return <>
-    <Button type="button" variant="ghost" size="sm" className="h-auto min-h-8 whitespace-normal px-2 text-xs" onClick={() => setOpen(true)}>{label || t('memory.evidence.open')}</Button>
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-label={compact ? actionLabel : undefined}
+      title={compact ? actionLabel : undefined}
+      className={compact
+        ? 'ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md p-0 text-[hsl(var(--memory-muted)/0.75)] opacity-0 transition-opacity hover:text-[hsl(var(--memory-title))] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
+        : 'h-7 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]'}
+      onClick={() => setOpen(true)}
+    >
+      {compact ? <Info className="h-3.5 w-3.5" aria-hidden="true" /> : actionLabel}
+    </Button>
     {open ? <MemoryEvidenceDetail target={target} onChanged={onChanged} onCorrect={onCorrect} onClose={() => setOpen(false)} /> : null}
   </>;
 }

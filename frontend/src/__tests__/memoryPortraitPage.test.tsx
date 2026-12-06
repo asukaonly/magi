@@ -20,6 +20,13 @@ vi.mock('react-i18next', async () => {
     'memory.portrait.hero.understandings': 'Magi 已对你形成 {{count}} 条理解',
     'memory.portrait.hero.coldStart': 'Magi 还在认识你',
     'memory.portrait.world.summaryTitle': 'Magi 目前这样理解你',
+    'memory.portrait.world.growingMeta': '逐步积累中',
+    'memory.portrait.world.preview.projects': '聊起正在推进的事情，或连接工作来源后会出现在这里',
+    'memory.portrait.world.preview.preferences': '你的兴趣、关注领域和日常喜好会逐渐沉淀在这里',
+    'memory.portrait.world.preview.workStyle': '告诉我你偏好直接结论还是详细解释，我会一直记住',
+    'memory.portrait.addFact.prompts.projects': '我最近在做…',
+    'memory.portrait.addFact.prompts.preferences': '我平时喜欢…',
+    'memory.portrait.addFact.prompts.workStyle': '回复我时请…',
     'memory.portrait.world.meta': '已形成 {{count}} 条理解',
     'memory.portrait.world.inspectItems': '查看并修正 {{count}} 条具体记忆',
     'memory.portrait.world.correct': '修正',
@@ -29,8 +36,8 @@ vi.mock('react-i18next', async () => {
     'memory.portrait.world.groups.preferences': '偏好与关注',
     'memory.portrait.world.groups.work_style': '协作方式',
     'memory.portrait.empty.title': '还在认识你',
-    'memory.portrait.empty.body': '随着对话和来源逐渐积累，Magi 会在这里整理出你的长期项目、偏好与协作方式。',
-    'memory.portrait.empty.helper': '只有反复出现、较可信的线索，才会成为这里的长期理解。',
+    'memory.portrait.empty.body': '聊得越多、连接的来源越丰富，这里就会慢慢长出你正在做的事、偏好与习惯。',
+    'memory.portrait.empty.helper': 'Magi 会从日常交流中自然沉淀，不会凭单次偶然提及轻易下结论。',
     'memory.portrait.empty.actions.chat': '开始对话',
     'memory.portrait.empty.actions.sources': '连接来源',
     'memory.portrait.recent.title': '最近的你',
@@ -66,7 +73,8 @@ vi.mock('react-i18next', async () => {
     'memory.portrait.identity.applySuggestion': '采纳',
     'memory.portrait.addFact.placeholder': '告诉 Magi 关于你的一件事…',
     'memory.portrait.addFact.submit': '提交',
-    'memory.portrait.addFact.success': '已记下',
+    'memory.portrait.addFact.success': '已记下，正在整理进你的画像。',
+    'memory.portrait.addFact.pending': '已记下，正在等待记忆整理。',
     'memory.portrait.addFact.failed': '提交失败：{{message}}',
   };
   return {
@@ -214,8 +222,9 @@ describe('MemoryPortraitPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '还在认识你' })).toBeInTheDocument();
     });
-    expect(screen.getByText('随着对话和来源逐渐积累，Magi 会在这里整理出你的长期项目、偏好与协作方式。')).toBeInTheDocument();
-    expect(screen.getByText('只有反复出现、较可信的线索，才会成为这里的长期理解。')).toBeInTheDocument();
+    expect(screen.getByText('聊得越多、连接的来源越丰富，这里就会慢慢长出你正在做的事、偏好与习惯。')).toBeInTheDocument();
+    expect(screen.getByText('Magi 会从日常交流中自然沉淀，不会凭单次偶然提及轻易下结论。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '我平时喜欢…' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '开始对话' })).toHaveAttribute('href', '/chat');
     expect(screen.getByRole('link', { name: '连接来源' })).toHaveAttribute('href', '/memory/sources');
     expect(screen.getByTestId('memory-page-container')).toHaveClass('max-w-[960px]', 'px-4', 'py-4');
@@ -227,6 +236,29 @@ describe('MemoryPortraitPage', () => {
     expect(screen.getByTestId('portrait-add-fact')).toBeInTheDocument();
     expect(screen.queryByTestId('portrait-recent-state')).not.toBeInTheDocument();
     expect(screen.queryByTestId('memory-page-header')).not.toBeInTheDocument();
+  });
+
+  it('offers three editable starting points for a portrait with only a name', async () => {
+    vi.mocked(profileApi.getMe).mockResolvedValue({ ...buildProfile(), home_location: '', field_sources: {} });
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue({
+      generated_at: 0, self_view: emptySelfView(), is_cold_start: false,
+      cold_start_line: null, cold_start_reason: null, is_stale: false,
+    });
+    renderPage();
+
+    const world = await screen.findByTestId('portrait-world-map');
+    expect(within(world).getByText('逐步积累中')).toBeInTheDocument();
+    expect(within(world).getAllByTestId('portrait-world-preview')).toHaveLength(3);
+    expect(within(world).queryByTestId(/^portrait-world-branch-/)).not.toBeInTheDocument();
+    const input = within(screen.getByTestId('portrait-add-fact')).getByRole('textbox');
+    const projects = within(world).getByRole('button', { name: /长期项目/ });
+    fireEvent.click(projects);
+    expect(input).toHaveValue('我最近在做…');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: '手动编辑' } });
+    fireEvent.click(projects);
+    expect(input).toHaveValue('我最近在做…');
+    expect(manualEntriesApi.create).not.toHaveBeenCalled();
   });
 
   it('renders identity, world and recent sections as a single document flow', async () => {
@@ -278,6 +310,7 @@ describe('MemoryPortraitPage', () => {
     expect(screen.queryByRole('heading', { name: '关于你' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('memory-page-header')).not.toBeInTheDocument();
     expect(screen.getByTestId('portrait-world-groups')).toBeInTheDocument();
+    expect(screen.queryByTestId('portrait-world-preview')).not.toBeInTheDocument();
     expect(screen.queryByTestId('portrait-world-branch-identity')).not.toBeInTheDocument();
     expect(screen.getByTestId('portrait-world-branch-projects')).toBeInTheDocument();
     expect(screen.getByTestId('portrait-world-branch-work_style')).toBeInTheDocument();

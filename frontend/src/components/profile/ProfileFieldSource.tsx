@@ -25,11 +25,11 @@ export function ProfileFieldSource({ profile, fieldKey, onChanged }: ProfileFiel
     return null;
   }
   return (
-    <span className="text-[11px] leading-5 text-[hsl(var(--memory-muted))]">
+    <span className="inline-flex items-center text-[11px] leading-5 text-[hsl(var(--memory-muted)/0.82)]">
       {t('memory.portrait.identity.source', {
         source: t(`memory.portrait.identity.sources.${sourceLabel}`),
       })}
-      <MemoryEvidenceButton target={{ title: t(`memory.portrait.identity.sources.${sourceLabel}`), recordRef: typeof record.assertion_id === 'string' ? { kind: 'assertion', id: record.assertion_id } : undefined }} onChanged={onChanged} />
+      <MemoryEvidenceButton compact target={{ title: t(`memory.portrait.identity.sources.${sourceLabel}`), recordRef: typeof record.assertion_id === 'string' ? { kind: 'assertion', id: record.assertion_id } : undefined }} onChanged={onChanged} />
     </span>
   );
 }
