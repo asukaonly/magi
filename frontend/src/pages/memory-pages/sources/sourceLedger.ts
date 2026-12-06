@@ -9,13 +9,14 @@ import {
 } from '@/api/modules/sources';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import {
+  BUILTIN_EVENT_SOURCE_KEYS,
   sourceStatusLabel,
   combinedSourceStatus,
   type OverviewTranslateFn,
   type SourceCoverageRow,
 } from '../overview/overviewModel';
 
-export interface SourceLedgerRow extends Omit<SourceCoverageRow, 'builtinRealtime'> {
+export interface SourceLedgerRow extends SourceCoverageRow {
   description: string | null;
   available: boolean | null;
   activationRequired: boolean;
@@ -76,8 +77,9 @@ export const rowFromSource = (
   source: SourceStatusItem | undefined,
   t: OverviewTranslateFn,
   countsKnown = true,
+  builtinRealtime = false,
 ): SourceLedgerRow => {
-  const status = combinedSourceStatus(source ? [source] : []);
+  const status = builtinRealtime ? 'live' : combinedSourceStatus(source ? [source] : []);
   return {
     key,
     label: sourceLabel(source) || getMemorySourceLabel(t, key),
@@ -86,6 +88,7 @@ export const rowFromSource = (
     status,
     eventCount: countsKnown ? count?.event_count ?? 0 : null,
     runtimeKnown: Boolean(source),
+    builtinRealtime,
     lastResultCount: source?.last_result_count ?? source?.last_raw_result_count ?? null,
     enabled: source ? Boolean(source.enabled) : null,
     running: source?.running == null ? null : Boolean(source.running),
@@ -108,6 +111,7 @@ export const buildSourceLedgerRows = (
   t: OverviewTranslateFn,
 ): SourceLedgerRow[] => {
   const sources = status?.sources || [];
+  const statusLoaded = status != null;
   const rows = new Map<string, SourceLedgerRow>();
 
   const sourceKeys = new Set([
@@ -119,7 +123,15 @@ export const buildSourceLedgerRows = (
     const count = counts?.find((item) => normalizeSourceKey(item.source) === key) ?? null;
     const matches = sources.filter((source) => matchesSourceType(source, key));
     const sourceName = count?.source || matches[0]?.source_name || key;
-    const row = rowFromSource(sourceName, count, matches.length === 1 ? matches[0] : undefined, t, counts !== null);
+    const builtinRealtime = statusLoaded && matches.length === 0 && BUILTIN_EVENT_SOURCE_KEYS.has(key);
+    const row = rowFromSource(
+      sourceName,
+      count,
+      matches.length === 1 ? matches[0] : undefined,
+      t,
+      counts !== null,
+      builtinRealtime,
+    );
     if (matches.length > 1) {
       // Event totals belong to the semantic source. Runtime facts from one
       // account must not stand in for the whole source.

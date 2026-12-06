@@ -317,6 +317,7 @@ const fallbackSourceRow = (sourceName: string, t: OverviewTranslateFn): SourceLe
   status: 'unknown',
   eventCount: null,
   runtimeKnown: false,
+  builtinRealtime: false,
   lastResultCount: null,
   enabled: null,
   running: null,

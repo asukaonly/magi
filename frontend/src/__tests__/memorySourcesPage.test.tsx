@@ -33,6 +33,9 @@ vi.mock('react-i18next', () => ({
         'memory.overview.sourceStatus.error': '同步异常',
         'memory.processing.pending': '{{count}} 条记忆整理中',
         'memory.processing.postTurn.pending': '{{count}} 条对话整理中',
+        'memory.processing.records.title': '处理记录',
+        'memory.overview.sourceStatus.live': '实时记录',
+        'memory.overview.sourceLastActive': '最近记录 {{time}}',
         'plugins.connections.title': '连接',
         'plugins.connections.choose': '选择连接',
         'memory.sourcesPage.chooseConnection': '请选择连接，再同步或调整这个来源。',
@@ -124,6 +127,7 @@ vi.mock('react-i18next', () => ({
         'memory.sources.chrome_history': 'Chrome 历史',
         'memory.sources.claude_code_agent_history': 'Claude Code',
         'memory.sources.chat_projector': '对话',
+        'memory.sources.manual_entry': '你写下的记录',
         'memory.sources.netease_music': '网易云音乐',
       };
       let result = translations[key] ?? options?.defaultValue ?? key;
@@ -146,6 +150,7 @@ vi.mock('@/api/modules/memory', async () => {
       ...actual.memoryApi,
       getDashboard: vi.fn(),
       getL1Events: vi.fn(),
+      getL2FailureRecords: vi.fn(),
     },
   };
 });
@@ -1011,6 +1016,71 @@ describe('MemorySourcesPage', () => {
     expect(await screen.findByTestId('memory-source-conversation-icon')).toHaveClass(
       'lucide-message-circle',
     );
+    const chatRow = within(screen.getByTestId('source-ledger-chat_projector'));
+    expect(chatRow.getByText('实时记录')).toBeInTheDocument();
+    expect(chatRow.getByText(/^最近记录 /)).toBeInTheDocument();
+    expect(chatRow.queryByText('未知')).not.toBeInTheDocument();
+  });
+
+  it('uses a notebook glyph and live status for manual entries, and keeps them unknown when status fails', async () => {
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+      ...dashboardPayload,
+      source_counts: [{
+        source: 'manual_entry',
+        event_count: 2,
+        avg_importance: 0.8,
+        first_event_at: 1783049000,
+        last_event_at: 1783049000,
+      }],
+      processing_backlog: { l2: { extract_pending: 0, reconcile_pending: 0, snapshot_pending: 0, projection_failed: 0 }, total_pending: 0, all_idle: true },
+    } as never);
+    vi.mocked(sourcesApi.getStatus).mockResolvedValueOnce({ sources: [] } as never);
+    const { unmount } = render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
+
+    const manualRow = within(await screen.findByTestId('source-ledger-manual_entry'));
+    expect(manualRow.getByTestId('memory-source-manual-icon')).toBeInTheDocument();
+    expect(manualRow.getByText('实时记录')).toBeInTheDocument();
+    expect(manualRow.getByText(/^最近记录 /)).toBeInTheDocument();
+    expect(manualRow.queryByText('未知')).not.toBeInTheDocument();
+    unmount();
+
+    vi.mocked(sourcesApi.getStatus).mockRejectedValueOnce(new Error('status unavailable'));
+    render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
+    const unknownRow = within(await screen.findByTestId('source-ledger-manual_entry'));
+    expect(unknownRow.getAllByText('未知').length).toBeGreaterThan(0);
+    expect(unknownRow.getByText('时间未知')).toBeInTheDocument();
+    expect(unknownRow.queryByText('实时记录')).not.toBeInTheDocument();
+  });
+
+  it('anchors processing records inside the ongoing sources toolbar when queues are idle', async () => {
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+      ...dashboardPayload,
+      processing_backlog: {
+        all_idle: true,
+        total_pending: 0,
+        post_turn: { pending: 0, claimed: 0, failed: 0, error_kinds: [] },
+        l2: {
+          extract_pending: 0,
+          reconcile_pending: 0,
+          snapshot_pending: 0,
+          projection_pending: 0,
+          projection_claimed: 0,
+          projection_failed: 0,
+        },
+      },
+    } as never);
+    vi.mocked(memoryApi.getL2FailureRecords).mockResolvedValue({ total: 0, items: [], limit: 20, offset: 0 });
+    render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
+
+    const trigger = await screen.findByRole('button', { name: '处理记录' });
+    expect(screen.queryByTestId('memory-processing-status')).not.toBeInTheDocument();
+    expect(trigger.closest('section')).toContainElement(screen.getByTestId('memory-sources-add'));
+
+    await userEvent.click(trigger);
+    expect(await screen.findByRole('dialog', { name: '处理记录' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('memory-processing-status')).not.toBeInTheDocument();
   });
 
   it('loads one source as a full detail page and queues a manual sync', async () => {

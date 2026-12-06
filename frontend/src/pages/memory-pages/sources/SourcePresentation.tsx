@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, NotebookPen } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { PluginIcon } from '@/components/plugins/PluginIcon';
 import { cn } from '@/lib/utils';
@@ -13,6 +13,11 @@ const CONVERSATION_SOURCE_KEYS = new Set([
   'conversation',
 ]);
 
+const MANUAL_ENTRY_SOURCE_KEYS = new Set([
+  'manual_entry',
+  'manual_journal',
+]);
+
 export function SourceIcon({
   row,
   className,
@@ -23,7 +28,9 @@ export function SourceIcon({
   iconClassName?: string;
 }) {
   const iconClasses = cn('h-6 w-6 text-[hsl(var(--memory-body))]', iconClassName);
-  const isConversationSource = CONVERSATION_SOURCE_KEYS.has(normalizeSourceKey(row.key));
+  const normalizedKey = normalizeSourceKey(row.key);
+  const isConversationSource = CONVERSATION_SOURCE_KEYS.has(normalizedKey);
+  const isManualEntrySource = MANUAL_ENTRY_SOURCE_KEYS.has(normalizedKey);
 
   return (
     <span className={cn(
@@ -33,6 +40,12 @@ export function SourceIcon({
       {isConversationSource ? (
         <MessageCircle
           data-testid="memory-source-conversation-icon"
+          className={iconClasses}
+          aria-hidden="true"
+        />
+      ) : isManualEntrySource ? (
+        <NotebookPen
+          data-testid="memory-source-manual-icon"
           className={iconClasses}
           aria-hidden="true"
         />

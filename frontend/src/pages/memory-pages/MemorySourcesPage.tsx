@@ -1,3 +1,4 @@
+import type { MemoryFailureFilter } from '@/components/memory/MemoryFailureRecords';
 import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStatus';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
@@ -60,19 +61,26 @@ const sourceSyncLabel = (
   row: SourceLedgerRow,
   locale: string,
   t: OverviewTranslateFn,
-): string => (
-  row.runtimeKnown
+): string => {
+  if (row.builtinRealtime) {
+    const time = formatOverviewTimestamp(row.lastEventAt, locale);
+    return time ? t('memory.overview.sourceLastActive', { time }) : t('memory.overview.sourceStatus.noEvents');
+  }
+  return row.runtimeKnown
     ? formatOverviewTimestamp(row.lastSyncAt, locale) || t('memory.sourcesPage.neverSynced')
-    : t('memory.sourcesPage.unknownTime')
-);
+    : t('memory.sourcesPage.unknownTime');
+};
 
-const sourceResultLabel = (row: SourceLedgerRow, t: OverviewTranslateFn): string => (
-  !row.runtimeKnown
+const sourceResultLabel = (row: SourceLedgerRow, t: OverviewTranslateFn): string | null => {
+  if (row.builtinRealtime) {
+    return null;
+  }
+  return !row.runtimeKnown
     ? t('memory.sourcesPage.unknown')
     : row.lastResultCount == null
-    ? t('memory.sourcesPage.noRecentBatch')
-    : t('memory.sourcesPage.lastBatch', { count: row.lastResultCount })
-);
+      ? t('memory.sourcesPage.noRecentBatch')
+      : t('memory.sourcesPage.lastBatch', { count: row.lastResultCount });
+};
 
 const findSourceByName = (
   status: SourceStatusResponse,
@@ -183,9 +191,11 @@ function SourceEmptyState({
 function OngoingSourceEmptyState({
   hasHistoryImports,
   onBrowseSources,
+  onOpenRecords,
 }: {
   hasHistoryImports: boolean;
   onBrowseSources: () => void;
+  onOpenRecords?: () => void;
 }) {
   const { t } = useTranslation('app');
 
@@ -209,16 +219,29 @@ function OngoingSourceEmptyState({
           )}
         </p>
       </div>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        className="shrink-0 rounded-lg px-4"
-        onClick={onBrowseSources}
-      >
-        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-        {t('memory.sourcesPage.ongoingEmpty.action')}
-      </Button>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {onOpenRecords ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 rounded-lg px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]"
+            onClick={onOpenRecords}
+          >
+            {t('memory.processing.records.title')}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="shrink-0 rounded-lg px-4"
+          onClick={onBrowseSources}
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('memory.sourcesPage.ongoingEmpty.action')}
+        </Button>
+      </div>
     </section>
   );
 }
@@ -409,10 +432,12 @@ function SourceLedgerSection({
   rows,
   todaySummary,
   onBrowseSources,
+  onOpenRecords,
 }: {
   rows: SourceLedgerRow[];
   todaySummary: SourceTodaySummaryResponse | null;
   onBrowseSources: () => void;
+  onOpenRecords?: () => void;
 }) {
   const { t, i18n } = useTranslation('app');
   const todayCounts = getTodayCountMap(todaySummary);
@@ -428,16 +453,27 @@ function SourceLedgerSection({
             {t('memory.sourcesPage.ledgerSubtitle')}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="text-xs text-[hsl(var(--memory-muted))]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs text-[hsl(var(--memory-muted))]">
             {t('memory.sourcesPage.localOnly')}
           </span>
+          {onOpenRecords ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 rounded-lg px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]"
+              onClick={onOpenRecords}
+            >
+              {t('memory.processing.records.title')}
+            </Button>
+          ) : null}
           <Button
             type="button"
             data-testid="memory-sources-add"
             variant="secondary"
             size="sm"
-            className="rounded-lg px-4"
+            className="h-8 rounded-lg px-3.5"
             onClick={onBrowseSources}
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -458,6 +494,7 @@ function SourceLedgerSection({
         {rows.map((row) => {
           const status = sourceStatusPresentation(row, t);
           const syncLabel = sourceSyncLabel(row, i18n.language, t);
+          const resultLabel = sourceResultLabel(row, t);
           return (
             <Link
               key={row.key}
@@ -485,7 +522,7 @@ function SourceLedgerSection({
               </div>
               <div className="text-xs leading-5 text-[hsl(var(--memory-muted))]">
                 <div>{syncLabel}</div>
-                <div>{sourceResultLabel(row, t)}</div>
+                {resultLabel ? <div>{resultLabel}</div> : null}
               </div>
               <div>
                 <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">
@@ -515,6 +552,7 @@ export const MemorySourcesPage = () => {
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const setSettingsNavigationIntent = useChatShellStore((state) => state.setSettingsNavigationIntent);
   const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
+  const [recordsFilter, setRecordsFilter] = useState<MemoryFailureFilter | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
   const [todaySummary, setTodaySummary] = useState<SourceTodaySummaryResponse | null>(null);
   const [todayEventSnapshot, setTodayEventSnapshot] = useState<{ date: string; items: L1Event[] } | null>(null);
@@ -669,6 +707,9 @@ export const MemorySourcesPage = () => {
           postTurn={dashboard.processing_backlog.post_turn}
           onRetried={() => void loadOverview(true)}
           onRefresh={() => void loadOverview(true)}
+          hideRecordsTrigger
+          recordsFilter={recordsFilter}
+          onRecordsFilterChange={setRecordsFilter}
         /> : null}
         {hasReadError ? (
           <section role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>
@@ -689,6 +730,7 @@ export const MemorySourcesPage = () => {
               <OngoingSourceEmptyState
                 hasHistoryImports={historyImportsAvailability === 'available'}
                 onBrowseSources={openAddSourceSheet}
+                onOpenRecords={dashboard ? () => setRecordsFilter({}) : undefined}
               />
             ) : null}
             <SourcePulseSection
@@ -714,6 +756,7 @@ export const MemorySourcesPage = () => {
               rows={rows}
               todaySummary={todaySummary}
               onBrowseSources={openAddSourceSheet}
+              onOpenRecords={dashboard ? () => setRecordsFilter({}) : undefined}
             />
           </>
         )}
