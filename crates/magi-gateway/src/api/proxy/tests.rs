@@ -125,6 +125,11 @@ fn keeps_json_request_body_structured() {
 async fn preserves_json_scalars_and_empty_http_bodies() {
     for (payload, expected_status, expected_body) in [
         (
+            json!({"status": 201, "headers": {"content-type": "application/json"}, "body_encoding": "raw_json", "body_raw": "{ \"name\": \"旅\" }\n"}),
+            201,
+            "{ \"name\": \"旅\" }\n",
+        ),
+        (
             json!({"status": 200, "headers": {"content-type": "application/json"}, "body": null}),
             200,
             "null",

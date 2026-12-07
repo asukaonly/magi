@@ -239,10 +239,8 @@ class ApiForwardHandler:
             content_type = str(resp.headers.get("content-type") or "")
 
             if _is_json_content_type(content_type):
-                try:
-                    result["body"] = resp.json()
-                except Exception:
-                    result["body"] = resp.text
+                result["body_encoding"] = "raw_json"
+                result["body_raw"] = resp.text
                 return result
 
             if _is_text_content_type(content_type):

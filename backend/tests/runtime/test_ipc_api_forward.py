@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import base64
 import os
 import tempfile
@@ -96,7 +97,8 @@ class TestApiForwardHandler:
     ):
         response = await forward_handler.handle(envelope)
         assert response["status"] == 200
-        assert response["body"] == expected
+        assert response["body_encoding"] == "raw_json"
+        assert json.loads(response["body_raw"]) == expected
 
 
     @pytest.mark.asyncio
@@ -116,9 +118,10 @@ class TestApiForwardHandler:
             staged_path.unlink(missing_ok=True)
 
         assert result["status"] == 200
-        assert result["body"]["content_type"] == "multipart/form-data; boundary=boundary"
-        assert result["body"]["size"] == len(payload)
-        assert result["body"]["body_base64"] == base64.b64encode(payload).decode("ascii")
+        body = json.loads(result["body_raw"])
+        assert body["content_type"] == "multipart/form-data; boundary=boundary"
+        assert body["size"] == len(payload)
+        assert body["body_base64"] == base64.b64encode(payload).decode("ascii")
 
     @pytest.mark.asyncio
     async def test_staged_body_file_is_forwarded_in_bounded_chunks(
@@ -150,8 +153,9 @@ class TestApiForwardHandler:
             staged_path.unlink(missing_ok=True)
 
         assert result["status"] == 200
-        assert result["body"]["size"] == len(payload)
-        assert result["body"]["chunk_sizes"] == [
+        body = json.loads(result["body_raw"])
+        assert body["size"] == len(payload)
+        assert body["chunk_sizes"] == [
             1024 * 1024,
             1024 * 1024,
             17,
@@ -196,7 +200,7 @@ class TestApiForwardHandler:
                 {"method": "POST", "path": "/api/raw", "body_file_path": str(target)}
             )
             assert positive["status"] == 200
-            assert positive["body"]["body_base64"] == base64.b64encode(b"private").decode("ascii")
+            assert json.loads(positive["body_raw"])["body_base64"] == base64.b64encode(b"private").decode("ascii")
             result = await forward_handler.handle(
                 {
                     "method": "POST",

@@ -460,7 +460,7 @@ Notes:
   the same visibility, pagination, and availability rules as domain writes;
   the gateway does not maintain duplicate business queries. Message, session,
   and history deletion also use the Python chat-forgetting service.
-- requests requiring the Python runtime are dispatched via IPC `api.forward` to FastAPI routers running as an in-memory ASGI app
+- requests requiring the Python runtime are dispatched via IPC `api.forward` to FastAPI routers running as an in-memory ASGI app. The worker returns JSON responses as serialized text in `body_raw` with `body_encoding: raw_json`, so the gateway can forward the original response without rebuilding the document.
 - Memory route handlers and their request-operation boundary resolve services
   through the same `api/routers/memory/dependencies.py` module. Tests replace
   that dependency directly; package exports do not forward test overrides, and

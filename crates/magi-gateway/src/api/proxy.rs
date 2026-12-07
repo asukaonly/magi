@@ -396,6 +396,12 @@ fn build_response_from_ipc(result: Value) -> Response {
         });
 
     let body_bytes = match result.get("body_encoding").and_then(|s| s.as_str()) {
+        Some("raw_json") => result
+            .get("body_raw")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .as_bytes()
+            .to_vec(),
         Some("base64") => result
             .get("body_base64")
             .and_then(|value| value.as_str())
