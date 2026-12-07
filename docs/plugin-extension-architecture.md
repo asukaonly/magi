@@ -1008,6 +1008,7 @@ class ExtractionProfile:
     allowed_predicates: frozenset[str]
     structured_allowed_entity_types: frozenset[str] | None
     structured_allowed_predicates: frozenset[str] | None
+    materialize_unreferenced_entity_hints: bool | None
     allowed_assertion_families: frozenset[str]
     allowed_assertion_traits: frozenset[str] | None
     entity_type_aliases: dict[str, str]
@@ -1025,6 +1026,7 @@ Key fields:
 - `allowed_entity_types`: LLM-extracted entities with types outside this set are filtered out before catalog registration.
 - `allowed_predicates`: LLM-extracted graph edges with predicates outside this set are dropped.
 - `structured_allowed_*`: allowlists for source-owned structured hints; these can be broader or narrower than LLM-facing extraction allowlists.
+- `materialize_unreferenced_entity_hints` controls whether a structured entity hint can enter the catalog and Phase 1 context without a same-event graph reference. Passive external activity defaults to deferring these hints. An authoritative catalog plugin can opt in with `true`. Type and passive display-text checks still apply.
 - `allow_assertion`: master switch for direct Claim-to-Assertion materialization from this profile. Host-owned graph-derived rules remain separate and must be declared through `derived_assertion_specs`.
 - `allowed_assertion_families`: canonical assertion families this source may materialize or derive. Current families are `stress`, `mood`, `engagement`, `trigger`, `relationship_shift`, `group_atmosphere`, `public_sentiment`, `identity_profile`, `communication_profile`, `preference_profile`, `interest_profile`, `project_profile`, `goal_profile`, `routine_profile`, and `state_profile`.
 - `allowed_assertion_traits`: optional exact or namespace allowlist (`music.*`) for assertion trait names.
@@ -1034,7 +1036,7 @@ Key fields:
 
 Assertion families and assertion trait/schema identifiers are assertion-only. They must not be emitted as graph predicates, graph object refs, or concept nodes; graph admission validates this boundary before persistence. `preference_profile` covers explicit affinities and tastes, while `interest_profile` covers attention and interests; `routine_profile` covers repeated behavior rhythms and habits. Family policy is host-owned and determines default lifecycle/decay, snapshot placement, and value-localization expectations. Trust and governance decisions remain source-tier controlled, so plugin-derived inference cannot overwrite user-authored assertions.
 
-Profile mapping uses the normalized event source. Source-specific profiles are contributed by loaded plugins through `Plugin.get_extraction_profiles()` using the SDK `ExtractionProfileSpec` contract. The host owns ontology, schema validation, prompt assembly, and final write guards. Profile IDs use the `source.*` namespace for external/source-specific events so they are not confused with the product Timeline surface. New source types fall back to the unrestricted `chat.user_message` default profile.
+Profile mapping uses the normalized event source. Source-specific profiles are contributed by loaded plugins through `Plugin.get_extraction_profiles()` using the SDK `ExtractionProfileSpec` contract. The host owns ontology, schema validation, prompt assembly, and final write guards. Profile IDs use the `source.*` namespace for external/source-specific events so they are not confused with the product Timeline surface. External sources without a matching plugin profile use `source.default`. The host adds passive-activity entity guidance to both default and source-specific profiles for external-authored activity.
 
 Current host-owned profiles include:
 

@@ -218,20 +218,35 @@ classification differs. The source adapter should provide a stable object key
 when it can establish identity across events. The retired global name/type hash
 and concept-specific identity shortcut are no longer runtime paths.
 
+For externally authored `EXTERNAL_ACTIVITY` events, L2 validates structured hint
+names and types before writing catalog entries or adding Phase 1 context. A
+clean endpoint referenced by an admissible graph hint on the same event can
+materialize. An unreferenced hint needs an explicit source profile opt-in
+(`materialize_unreferenced_entity_hints: true`). Both paths check the display
+text for browser badges, URLs, query strings and sentence-length headlines.
+The original L1 content and metadata remain available as evidence.
+
+`resolve_extraction_profile` prepends passive-activity guidance to both default
+and plugin profiles. Phase 1 can extract concise grounded referents from the
+original text, including platforms as software and named creative works as
+media. User-authored extraction and grounded model results continue to use the
+language-independent shape contract in `valid_entity_name()`.
 
 The management entity drawer exposes classification correction and identity merge.
-Its manual-maintenance view lists historical namesakes without calling them
-confirmed duplicates. Pending memory includes versioned type proposals with
-source evidence, preview and rejection actions. Classification proposals are grouped
-by stable entity ID before pagination and counting. Competing proposed types for
-one entity share one decision; matching display names never merge identities.
-The pending page separates entity classifications, memory judgments, experiences
-and summaries. Cards name the current and proposed categories explicitly. Accepting
-a proposal opens the impact confirmation directly; multiple candidates require an
-explicit selection. Keeping the current classification rejects all pending proposals
-for that identity in one transaction, after validating the group's fingerprint.
-Accepting one classification closes its competing pending proposals in the same
-transaction. Replayed suggestions cannot reopen those user decisions.
+In Developer Mode, **Manage Memory → Manual Maintenance** groups classification
+proposals by stable entity ID before counting and pagination. The classification
+panel sits above the historical namesake audit. Each row shows the current and
+suggested types and can expand to show source evidence. Accepting opens an impact
+preview. When several types are proposed, the operator selects one first.
+Accepting one closes its competing proposals in the same transaction. Matching
+display names alone never establish identity.
+
+Operators can keep the current classification for one group or for all groups on
+the visible page. `POST /l2/entities/reviews/keep-batch` validates every group
+fingerprint in one write transaction, then rejects all pending proposals for
+those groups. If any group is missing or has changed, the transaction rolls
+back and the API returns HTTP 409. Replaying source observations preserves
+recorded decisions.
 
 Every classification change previews the
 surviving name/type, affected records, and up to three active source references
@@ -244,8 +259,8 @@ rewrite. Public entity classification, personal assertions and identity merges
 have different authority requirements. A future automated classification verifier
 must be independently enabled and evaluated against original evidence, preserve
 user decisions, abstain when the referent or category is unresolved, and revalidate
-the complete affected state before applying anything. This pending-page workflow
-does not add background model calls or external searches.
+the complete affected state before applying anything. The current workflow uses
+the stored evidence and runs without background model calls or external searches.
 
 `contracts/api/entity-types.json` and frontend types, validators and locale labels
 are generated from the backend registry and public response models. Knowledge,

@@ -53,12 +53,17 @@ dimensions show their actual summaries or items. Profile fields and portrait
 items reveal an evidence icon on hover or keyboard focus.
 
 Memory overview leads with pending reviews and recent stories when available.
-The review link opens the dedicated Pending page with all pending categories,
-including categories without inline actions. When there are outstanding reviews
-but no inline items, the overview shows a single review link. The Pending page
-offers filters for categories with items. When only one category has items, it
-shows that list and its count directly. The lead story and up to three older
-summaries on the overview open the story feed.
+The review link opens **Pending** for personal memory decisions. Its three groups
+cover memory judgments (reviews, assertions and conflicts), experience seeds and
+summary checks for memory-update stories. These five sources supply the sidebar
+Memory count and the Pending tab count. When there are outstanding reviews but
+no inline items, the overview shows a single review link. Pending displays
+nonempty groups as compact divided lists. When only one group has items, its
+list and count appear directly. Entity classification proposals and historical
+namesake audits belong to **Manage Memory → Manual Maintenance** in Developer
+Mode and are excluded from the personal counts.
+
+The lead story and up to three older summaries on the overview open the story feed.
 Source coverage links each row to its details and groups processing records,
 queue status and source management in the same panel. The footer groups record
 counts, positive daily changes, storage and semantic search status.
