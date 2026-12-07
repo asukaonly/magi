@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 import re
 from xml.etree import ElementTree
@@ -93,6 +94,13 @@ def encode_plugin_icon_asset(icon: str, plugin_dir: Path) -> str | None:
     mime_type = ICON_MIME_TYPES.get(suffix)
     if mime_type is None:
         raise ValueError(f"Unsupported plugin icon format: {path}")
+    stat = path.stat()
+    return _encoded_icon(path, mime_type, stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
+@lru_cache(maxsize=256)
+def _encoded_icon(path: Path, mime_type: str, mtime: int, size: int, inode: int) -> str:
+    suffix = path.suffix.lower()
     data = path.read_bytes()
     if not data or len(data) > MAX_ICON_BYTES:
         raise ValueError(f"Plugin icon must be between 1 and {MAX_ICON_BYTES} bytes: {path}")

@@ -199,3 +199,39 @@ def test_manifest_discovery_validates_group_artwork(tmp_path: Path, payload: byt
 
     with pytest.raises(ValueError):
         load_plugin_manifest(manifest_path, source="external")
+
+
+def test_cached_icon_revalidates_changes_and_symlinks(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from magi.plugins import icon_assets
+
+    validate = Mock(wraps=icon_assets._validate_svg_icon)
+    monkeypatch.setattr(icon_assets, "_validate_svg_icon", validate)
+    path = tmp_path / "icon.svg"
+    path.write_bytes(SAFE_SVG)
+    icon = encode_plugin_icon_asset("asset:icon.svg", tmp_path)
+    assert encode_plugin_icon_asset("asset:icon.svg", tmp_path) == icon
+    assert validate.call_count == 1
+    path.write_bytes(SAFE_SVG + b"\n")
+    assert encode_plugin_icon_asset("asset:icon.svg", tmp_path) != icon
+    path.rename(tmp_path / "target.svg")
+    path.symlink_to(tmp_path / "target.svg")
+    with pytest.raises(ValueError, match="symlink"):
+        encode_plugin_icon_asset("asset:icon.svg", tmp_path)
+
+
+def test_plugin_translation_cache_tracks_files_and_reload(tmp_path):
+    from magi.plugins.i18n import clear_plugin_i18n_cache, get_plugin_i18n
+
+    folder = tmp_path / "i18n"
+    folder.mkdir()
+    path = folder / "en.json"
+    path.write_text('{"title": "First"}')
+    first = get_plugin_i18n("sample", str(tmp_path))
+    assert first.t("title", language="en") == "First"
+    assert get_plugin_i18n("sample", str(tmp_path)) is first
+    path.write_text('{"title": "Second"}')
+    second = get_plugin_i18n("sample", str(tmp_path))
+    assert second.t("title", language="en") == "Second"
+    clear_plugin_i18n_cache("sample")
+    assert get_plugin_i18n("sample", str(tmp_path)) is not second

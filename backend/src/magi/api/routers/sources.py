@@ -167,7 +167,6 @@ async def get_source_sync_history(
     if resolved is None:
         raise HTTPException(status_code=404, detail="Source connection not found")
     repository = ScheduleRepository(get_runtime_paths().scheduler_db_path)
-    await repository.initialize()
     jobs, total = await repository.list_source_sync_jobs(
         build_source_target_key(connection_id, source_name), limit=limit, offset=offset,
     )

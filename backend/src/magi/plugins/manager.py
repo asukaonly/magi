@@ -29,6 +29,7 @@ from magi_plugin_sdk.runtime import (
 from magi_plugin_sdk.versioning import validate_sdk_requirement
 from magi_plugin_sdk.tools import Tool
 
+from .i18n import clear_plugin_i18n_cache
 from ..config import PluginSettings, get_config, save_config
 from . import package_preconditions, package_publication
 from .base import Plugin
@@ -1151,6 +1152,7 @@ class PluginManager(PluginInstallationMixin):
     def unload_plugin(self, plugin_id: str) -> None:
         """Detach all package connections and retain every pending shutdown for draining."""
         self._guard_storage(plugin_id)
+        clear_plugin_i18n_cache(plugin_id)
         failures: list[Exception] = []
         for connection_id, owner in tuple(self._instance_packages.items()):
             if owner == plugin_id:

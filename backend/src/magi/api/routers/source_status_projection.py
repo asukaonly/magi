@@ -9,10 +9,8 @@ from typing import Any
 
 from ... import i18n as core_i18n
 from ...plugins.icon_assets import resolve_plugin_icon
-from ...scheduler import ScheduledTargetType
 from ...plugins.operation_execution import run_plugin_lifecycle_operation
-from ...scheduler.contracts import build_source_schedule_id, build_source_target_key
-from ...scheduler.repository import ScheduleRepository
+from ...scheduler.repository import ScheduleRepository, SourceStatusBundle
 from ..services.plugin_secrets import mask_plugin_setting_values
 from .plugins_common import (
     _get_plugin_i18n,
@@ -149,20 +147,22 @@ async def build_source_status_payload(
     source_registry: Any,
 ) -> dict[str, Any]:
     repository = _build_schedule_repository(runtime_paths)
-    await repository.initialize()
     packages = {
         state.manifest.plugin_id: state
         for state in await run_plugin_lifecycle_operation(manager.list_packages)
     }
+    items = list(source_registry.list_contributions())
+    targets = [(str(item.metadata.get("connection_id") or ""), _source_name(item)) for item in items]
+    bundles = await repository.get_source_status_bundle(targets) if targets else {}
     sources = [
-        await _build_source_status(
+        _build_source_status(
             item,
             packages=packages,
             source_registry=source_registry,
-            repository=repository,
+            scheduler=bundles[target],
             runtime_base_dir=str(runtime_paths.base_dir),
         )
-        for item in source_registry.list_contributions()
+        for item, target in zip(items, targets, strict=True)
     ]
     return {"sources": sources}
 
@@ -176,12 +176,12 @@ def _build_schedule_repository(runtime_paths: Any) -> ScheduleRepository:
     return ScheduleRepository(scheduler_db_path)
 
 
-async def _build_source_status(
+def _build_source_status(
     item: Any,
     *,
     packages: dict[str, Any],
     source_registry: Any,
-    repository: ScheduleRepository,
+    scheduler: SourceStatusBundle,
     runtime_base_dir: str,
 ) -> dict[str, Any]:
     source_name = _source_name(item)
@@ -197,11 +197,7 @@ async def _build_source_status(
         raise RuntimeError("Source contribution has no matching connection")
     source = resolved[2]
     current_settings = source.connection.settings
-    state, schedule, recurring_binding, latest_sync_job = await _load_scheduler_state(
-        repository,
-        connection_id=connection_id,
-        source_name=source_name,
-    )
+    state, schedule, recurring_binding, latest_sync_job = scheduler
     source_settings = _resolve_source_settings(item, current_settings, source_name)
     source_settings["enabled"] = source.connection.enabled and source_settings["enabled"]
     capabilities = _resolve_source_capabilities(source, state)
@@ -387,27 +383,6 @@ def _load_plugin_i18n(item: Any, package: Any):
         return _get_plugin_i18n(item.plugin_id, plugin_dir)
     except Exception:
         return None
-
-
-async def _load_scheduler_state(
-    repository: ScheduleRepository,
-    *,
-    connection_id: str,
-    source_name: str,
-) -> tuple[Any, Any, Any, Any]:
-    target_key = build_source_target_key(connection_id, source_name)
-    schedule_id = build_source_schedule_id(connection_id, source_name)
-    state = await repository.get_target_state(ScheduledTargetType.SOURCE_SYNC, target_key)
-    schedule = await repository.get_schedule(schedule_id)
-    recurring_binding = await repository.get_recurring_target_binding(
-        ScheduledTargetType.SOURCE_SYNC,
-        target_key,
-    )
-    latest_sync_job = await repository.get_latest_source_sync_job(
-        ScheduledTargetType.SOURCE_SYNC,
-        target_key,
-    )
-    return state, schedule, recurring_binding, latest_sync_job
 
 
 def _serialize_source_sync_activity(

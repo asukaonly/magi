@@ -71,17 +71,10 @@ class SchedulerTargetStateRepositoryMixin:
                 )
                 rows = await db.execute_fetchall(query, key)
                 await db.commit()
-        row = rows[0]
-        # Column mapping (next_run_at column dropped from SELECT — jobstore is authoritative):
-        # row[0] = running
-        # row[1] = last_run_at
-        # row[2] = last_success_at
-        # row[3] = last_error
-        # row[4] = last_cursor
-        # row[5] = watermark_ts
-        # row[6] = scheduler_job_id   (was row[7] before next_run_at removal)
-        # row[7] = stats_json          (was row[8])
-        # row[8] = updated_at          (was row[9])
+        return self._target_state_from_row(target_type, target_key, rows[0])
+
+    @staticmethod
+    def _target_state_from_row(target_type, target_key, row) -> ScheduledTargetState:
         return ScheduledTargetState(
             target_type=target_type,
             target_key=target_key,

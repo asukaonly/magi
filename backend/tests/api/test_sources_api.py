@@ -859,3 +859,33 @@ def test_public_sync_history_is_bounded_and_connection_scoped(monkeypatch):
         client.get("/api/sources/screen_time/sync-history?connection_id=unregistered").status_code
         == 404
     )
+
+
+def test_status_batches_sources_on_one_read_only_connection(monkeypatch):
+    from contextlib import asynccontextmanager
+    from copy import copy
+
+    client, _, _ = _build_client(monkeypatch)
+    registry = sources_module.resolve_source_registry()
+    first = registry.list_contributions()[0]
+    second = copy(first)
+    second.metadata = {**first.metadata, "connection_id": "other-account"}
+    resolve = registry.resolve_source
+    registry.list_contributions = lambda: [first, second]
+    registry.resolve_source = lambda name, **_: resolve(name, connection_id=CONNECTION_ID)
+    monkeypatch.setattr(sources_module, "resolve_source_registry", lambda: registry)
+    connect = ScheduleRepository._connect
+    profiles = []
+
+    @asynccontextmanager
+    async def read_only(self, *, profile="default"):
+        profiles.append(profile)
+        async with connect(self, profile=profile) as db:
+            await db.execute("PRAGMA query_only=ON")
+            yield db
+
+    monkeypatch.setattr(ScheduleRepository, "_connect", read_only)
+    response = client.get("/api/sources/status")
+    assert response.status_code == 200
+    assert len(response.json()["sources"]) == 2
+    assert profiles == ["readonly"]

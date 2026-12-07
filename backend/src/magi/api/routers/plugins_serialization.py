@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Any
 
 from ...config import get_config
@@ -13,7 +12,7 @@ from ...plugins.contracts import (
     PluginManifest,
     PluginPackageState,
 )
-from ...plugins.i18n import PluginI18n
+from ...plugins.i18n import PluginI18n, get_plugin_i18n as _get_plugin_i18n
 from ...plugins.icon_assets import resolve_plugin_display_group, resolve_plugin_icon
 from ...plugins.package_integrity import has_registry_install_record
 from ...plugins.provider import resolve_plugin_manager
@@ -70,11 +69,6 @@ def _try_plugin_manager():
         return resolve_plugin_manager()
     except RuntimeError:
         return None
-
-
-def _get_plugin_i18n(plugin_id: str, plugin_dir: str) -> PluginI18n:
-    """Read package translations without selecting or executing a connection."""
-    return PluginI18n(plugin_id, Path(plugin_dir))
 
 
 def _serialize_manifest(

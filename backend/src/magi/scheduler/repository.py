@@ -6,7 +6,8 @@ import json
 import math
 import time
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
+from collections.abc import Sequence
 
 import aiosqlite
 
@@ -14,6 +15,8 @@ from ..core.sqlite import sqlite_connection_async
 
 from .contracts import (
     ScheduleDefinition,
+    build_source_target_key,
+    build_source_schedule_id,
     ScheduleConflictError,
     schedule_creation_fingerprint,
     ScheduledTargetState,
@@ -24,6 +27,13 @@ from .contracts import (
 from .execution_repository import SchedulerExecutionRepositoryMixin
 from .source_jobs import SourceSyncJobRepositoryMixin
 from .target_state_repository import SchedulerTargetStateRepositoryMixin
+
+
+class SourceStatusBundle(NamedTuple):
+    state: ScheduledTargetState
+    schedule: ScheduleDefinition | None
+    binding: tuple[str, float | None] | None
+    job: dict[str, object] | None
 
 
 class ScheduleRepository(
@@ -227,6 +237,57 @@ class ScheduleRepository(
                 (definition.target_type.value, definition.target_key, now),
             )
             await db.commit()
+
+    async def get_source_status_bundle(
+        self, items: Sequence[tuple[str, str]]
+    ) -> dict[tuple[str, str], SourceStatusBundle]:
+        """Read status for all requested connections from one scheduler snapshot."""
+        if not items:
+            return {}
+        target_type = ScheduledTargetType.SOURCE_SYNC
+        keys = {item: build_source_target_key(*item) for item in items}
+        ids = {item: build_source_schedule_id(*item) for item in items}
+        targets = (target_type.value, json.dumps(list(keys.values())))
+        async with self._connect(profile="readonly") as db:
+            await db.execute("BEGIN")
+            states = await db.execute_fetchall(
+                "SELECT target_key, running, last_run_at, last_success_at, last_error, last_cursor, "
+                "watermark_ts, scheduler_job_id, stats_json, updated_at FROM target_state "
+                "WHERE target_type = ? AND target_key IN (SELECT value FROM json_each(?))", targets,
+            )
+            schedules = await db.execute_fetchall(
+                "SELECT schedule_id, target_type, target_key, trigger_type, trigger_config, "
+                "target_payload, metadata, enabled, job_id, updated_at FROM schedules "
+                "WHERE schedule_id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids.values())),),
+            )
+            jobs_table = await db.execute_fetchall(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='apscheduler_jobs'"
+            )
+            job_id = "COALESCE(s.job_id, s.schedule_id)"
+            join = f"LEFT JOIN apscheduler_jobs AS j ON j.id = {job_id}" if jobs_table else ""
+            next_run = "j.next_run_time" if jobs_table else "NULL"
+            bindings = await db.execute_fetchall(
+                f"SELECT s.target_key, {job_id}, {next_run} FROM schedules AS s {join} "
+                "WHERE s.target_type = ? AND s.target_key IN (SELECT value FROM json_each(?)) "
+                "AND s.enabled = 1 AND s.trigger_type != 'once' ORDER BY s.updated_at", targets,
+            )
+            jobs = await db.execute_fetchall(
+                "SELECT j.* FROM json_each(?) AS targets JOIN source_sync_jobs AS j "
+                "ON j.rowid = (SELECT rowid FROM source_sync_jobs WHERE target_type = ? "
+                "AND target_key = targets.value ORDER BY created_at DESC, rowid DESC LIMIT 1)",
+                (targets[1], target_type.value),
+            )
+        state_map = {r[0]: self._target_state_from_row(target_type, r[0], r[1:]) for r in states}
+        schedule_map = {r[0]: self._row_to_schedule(r) for r in schedules}
+        binding_map = {key: (binding, next_run) for key, binding, next_run in bindings}
+        job_map = {r["target_key"]: self._row_to_source_sync_job(r) for r in jobs}
+        return {
+            item: SourceStatusBundle(
+                state_map.get(key) or ScheduledTargetState(target_type=target_type, target_key=key),
+                schedule_map.get(ids[item]), binding_map.get(key), job_map.get(key),
+            )
+            for item, key in keys.items()
+        }
 
     async def get_creation_fingerprint(self, schedule_id: str) -> str | None:
         """Read the durable create receipt, including after execution or deletion."""
