@@ -22,6 +22,7 @@ vi.mock('@/runtime/config', () => ({
   getRuntimeConfig: () => mocks.runtime,
   getRuntimeGeneration: () => 1,
   assertRuntimeGeneration: vi.fn(),
+  subscribeRuntimeReset: () => () => undefined,
   subscribeRuntimeReconnect: () => () => undefined,
 }));
 vi.mock('@/runtime/service-recovery', () => ({ observeLocalServiceRecovery: () => () => undefined }));

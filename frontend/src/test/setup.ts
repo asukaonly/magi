@@ -1,3 +1,4 @@
+import { afterEach } from 'vitest';
 import '@testing-library/jest-dom';
 
 Object.defineProperty(window, 'matchMedia', {
@@ -12,4 +13,9 @@ Object.defineProperty(window, 'matchMedia', {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   }),
+});
+
+afterEach(async () => {
+  const { clearSystemConfigCache } = await import('@/runtime/config-read-cache');
+  clearSystemConfigCache();
 });

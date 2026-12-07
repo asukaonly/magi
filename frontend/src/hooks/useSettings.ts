@@ -1,3 +1,4 @@
+import { getCachedSystemConfig } from '@/runtime/config-read-cache';
 import { useConnectionSettings, type ConnectionSettingsController } from './useConnectionSettings';
 /**
  * Settings page state management hook.
@@ -237,7 +238,7 @@ export function useSettings(): UseSettingsReturn {
 
   // Own the mount snapshot without preventing a new effect lifetime from loading.
   const [initialLoaders] = useState(() => [
-    fetchConfig, loadControlSettings, fetchTimelineStatuses,
+    () => fetchConfig({ silent: !!getCachedSystemConfig() }), loadControlSettings, fetchTimelineStatuses,
     loadPlugins, () => loadPluginRegistry({ silent: true }), loadTools,
   ]);
   useEffect(() => {

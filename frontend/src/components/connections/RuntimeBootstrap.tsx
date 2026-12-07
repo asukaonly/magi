@@ -1,3 +1,4 @@
+import { fetchSharedSystemConfig } from '@/runtime/config-read-cache';
 import { CenterMaintenanceBoundary } from '@/components/connections/CenterMaintenanceBoundary';
 import { readDevicePreferences } from '@/runtime/device-preferences';
 import { APP_EVENTS } from '@/constants/events';
@@ -131,7 +132,7 @@ export const RuntimeBootstrap: React.FC = () => {
       setPhase('connecting');
       failurePhase = 'config';
       try {
-        const response = await measureStartupStep('desktop.config', () => configApi.get());
+        const response = await measureStartupStep('desktop.config', () => fetchSharedSystemConfig(configApi.get, true));
         if (!current()) return;
         const prefs = response.data?.preferences;
         const devicePrefs = readDevicePreferences();

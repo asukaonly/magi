@@ -1,3 +1,5 @@
+import { getRuntimeGeneration } from '@/runtime/config';
+import { seedSystemConfigCache } from '@/runtime/config-read-cache';
 import type { ConnectionSettingsController } from './useConnectionSettings';
 import { getErrorMessage } from '@/utils/error-handler';
 import { writeDevicePreferences } from '@/runtime/device-preferences';
@@ -194,6 +196,7 @@ export function useSettingsPersistence({
     const connectionIssue = connectionSettings.validate(connectionSnapshot);
     if (connectionIssue) { toast.warning(connectionIssue); return; }
 
+    const owner = getRuntimeGeneration();
     savingRef.current = true;
     setSaving(true);
     let configWritePending: SettingsConflictTarget | null = null;
@@ -242,6 +245,7 @@ export function useSettingsPersistence({
           'desktop_notification_previews_enabled', 'auto_start_enabled',
           'start_minimized', 'skip_quit_confirmation',
         ] as const) persistedConfig.preferences[key] = draftConfig.preferences[key];
+        seedSystemConfigCache(persistedConfig, owner);
         setSavedConfig(structuredClone(persistedConfig));
         setDraftConfig(current => ({ ...acceptSavedDraft(current, draftConfig, persistedConfig), revision: persistedConfig.revision }));
         await syncCloseToTrayPreference(persistedConfig.preferences.close_to_tray_enabled);

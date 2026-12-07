@@ -1,3 +1,4 @@
+import { fetchSharedSystemConfig } from '@/runtime/config-read-cache';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -110,10 +111,10 @@ export function useChatSessionLifecycle({
   const bootstrappedSessionIdRef = useRef<string | null>(null);
 
   const beginRead = useRequestOwner('chat-lifecycle');
-  const loadCoreModelConfig = useCallback(async () => {
+  const loadCoreModelConfig = useCallback(async (force = false) => {
     const isCurrent = beginRead('model-config');
     try {
-      const response = await configApi.get();
+      const response = await fetchSharedSystemConfig(configApi.get, force);
       if (isCurrent()) {
         const coreSelection = response.data?.llm?.selections?.core;
         const contextWindow = coreSelection?.limits?.context_window;
@@ -389,7 +390,7 @@ export function useChatSessionLifecycle({
     } catch { return undefined; }
   }, [beginRead]);
 
-  useCenterRefresh(loadCoreModelConfig, ['config']);
+  useCenterRefresh(() => loadCoreModelConfig(true), ['config']);
   useCenterRefresh(() => loadPersonaSnapshot('display-refresh'), ['personality', 'personas']);
   useCenterRefresh(() => currentSessionId
     ? requestHistory(currentSessionId, { force: true, maxAttempts: 1, showError: false })

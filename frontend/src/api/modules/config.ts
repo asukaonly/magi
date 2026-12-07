@@ -1,3 +1,5 @@
+import { getRuntimeGeneration } from '@/runtime/config';
+import { seedSystemConfigCache } from '@/runtime/config-read-cache';
 import { withoutDevicePreferences, type DevicePreferences } from '@/runtime/device-preferences';
 /**
  * Config management API and type definitions.
@@ -796,7 +798,12 @@ export function toCenterConfig(config: Partial<SystemConfig>) {
 
 export const configApi = {
   get: () => api.get<unknown>('/config/').then(parseConfigResponse),
-  update: (config: Partial<SystemConfig>) => api.put<unknown>('/config/', toCenterConfig(config)).then(parseConfigResponse),
+  update: async (config: Partial<SystemConfig>) => {
+    const owner = getRuntimeGeneration();
+    const response = parseConfigResponse(await api.put<unknown>('/config/', toCenterConfig(config)));
+    if (response.success && response.data) seedSystemConfigCache(response.data, owner);
+    return response;
+  },
   embeddingPreflight: async (config: Partial<SystemConfig>): Promise<EmbeddingConfigPreflight> =>
     unwrapConfigResponse(await api.post<EmbeddingConfigPreflight>('/config/embedding-preflight', toCenterConfig(config))),
   getTemplate: () => api.get<unknown>('/config/template').then(parseConfigResponse),

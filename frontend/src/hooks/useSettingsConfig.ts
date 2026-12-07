@@ -1,3 +1,5 @@
+import { getRuntimeGeneration } from '@/runtime/config';
+import { getCachedSystemConfig, seedSystemConfigCache } from '@/runtime/config-read-cache';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,15 +48,16 @@ export function useSettingsConfig({
   setDraftThemeMode,
 }: UseSettingsConfigOptions): UseSettingsConfigReturn {
   const { t } = useTranslation('app');
-  const [loading, setLoading] = useState(true);
-  const [savedConfig, setSavedConfigState] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
+  const [initialConfig] = useState(getCachedSystemConfig);
+  const [loading, setLoading] = useState(!initialConfig);
+  const [savedConfig, setSavedConfigState] = useState<SystemConfig>(initialConfig ?? DEFAULT_SYSTEM_CONFIG);
   const savedConfigRef = useRef(savedConfig);
   const setSavedConfig: Dispatch<SetStateAction<SystemConfig>> = useCallback((update) => {
     const next = typeof update === 'function' ? update(savedConfigRef.current) : update;
     savedConfigRef.current = next;
     setSavedConfigState(next);
   }, []);
-  const [draftConfig, setDraftConfig] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
+  const [draftConfig, setDraftConfig] = useState<SystemConfig>(initialConfig ?? DEFAULT_SYSTEM_CONFIG);
   const [configError, setConfigError] = useState<string | null>(null);
   const [savedControlSettings, setSavedControlSettingsState] = useState<ControlSettingsDTO | null>(null);
   const savedControlRef = useRef(savedControlSettings);
@@ -115,14 +118,19 @@ export function useSettingsConfig({
     const draftAtStart = serialize(currentDrafts.current.draftConfig);
     if (!silent) { setLoading(true); setConfigError(null); }
     try {
+      const owner = getRuntimeGeneration();
+      const previous = getCachedSystemConfig();
       const response = await configApi.get();
-      const nextConfig = requireConfiguration(response);
+      if (owner !== getRuntimeGeneration()) return;
+      const confirmed = getCachedSystemConfig();
+      const nextConfig = confirmed && previous !== confirmed ? confirmed : requireConfiguration(response);
       if (requestId !== configRequestId.current) return;
       if (savedConfigRef.current !== savedAtStart) return;
       const current = currentDrafts.current;
       if (discardDraft && serialize(current.draftConfig) !== draftAtStart) return;
       if (silent && !discardDraft && serialize(current.savedConfig) !== serialize(current.draftConfig)) return;
       setConfigError(null);
+      seedSystemConfigCache(nextConfig, owner);
       setSavedConfig(nextConfig);
       setDraftConfig(structuredClone(nextConfig));
       if (!silent) { setSavedThemeMode(themeMode); setDraftThemeMode(themeMode); }
