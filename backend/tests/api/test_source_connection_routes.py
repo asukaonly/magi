@@ -175,28 +175,39 @@ def test_memory_readiness_requires_a_connection(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_status_reads_connection_settings_and_scheduler_identity(monkeypatch):
+async def test_status_reads_connection_settings_and_scheduler_identity(monkeypatch, tmp_path):
     from magi.api.routers import source_status_projection as projection
     from magi_plugin_sdk.contracts import PluginContribution
-    from magi.scheduler.contracts import ScheduledTargetState, ScheduledTargetType
+    from magi.db.runner import run_upgrade_database
+    from magi.scheduler.contracts import ScheduledTargetType
+    from magi.scheduler.repository import ScheduleRepository
 
     item = PluginContribution(plugin_id="notes", contribution_id="account-b:notes.source", contribution_type="source", display_name="Notes", metadata={"source_type": "notes", "connection_id": "account-b"})
     connection = PluginConnection(connection_id="account-b", plugin_id="notes", display_name="Work", enabled=True, revision=4, settings={"sources": {"notes": {"enabled": True, "sync_interval_minutes": 7}}})
     source = SimpleNamespace(connection=connection, supports_pull_sync=True, supports_state_flush=False)
     registry = Mock()
     registry.resolve_source.return_value = ("notes", item.contribution_id, source, None)
-    repository = SimpleNamespace(
-        get_target_state=AsyncMock(return_value=ScheduledTargetState(ScheduledTargetType.SOURCE_SYNC, "unused")),
-        get_schedule=AsyncMock(return_value=None), get_recurring_target_binding=AsyncMock(return_value=None),
-        get_latest_source_sync_job=AsyncMock(return_value=None),
+    registry.list_contributions.return_value = [item]
+    db_path = tmp_path / "scheduler.db"
+    run_upgrade_database("scheduler", db_path)
+    repository = ScheduleRepository(db_path)
+    assert await repository.acquire_target_lock(ScheduledTargetType.SOURCE_SYNC, "account-b:notes")
+    package = SimpleNamespace(
+        manifest=SimpleNamespace(plugin_id="notes", icon="", plugin_dir=""),
+        current_settings={"sources": {"notes": {"enabled": False}}},
     )
-    package = SimpleNamespace(manifest=SimpleNamespace(icon="", plugin_dir=""), current_settings={"sources": {"notes": {"enabled": False}}})
     monkeypatch.setattr(projection, "_load_plugin_i18n", lambda *_: None)
-    result = await projection._build_source_status(item, packages={"notes": package}, source_registry=registry, repository=repository, runtime_base_dir="/test")
+    payload = await projection.build_source_status_payload(
+        runtime_paths=SimpleNamespace(scheduler_db_path=db_path, base_dir=tmp_path),
+        manager=SimpleNamespace(list_packages=lambda: [package]),
+        source_registry=registry,
+    )
+    result, = payload["sources"]
     assert result["connection_id"] == "account-b"
     assert result["connection_display_name"] == "Work"
     assert result["connection_revision"] == 4
     assert result["enabled"] is True
     assert result["sync_interval_minutes"] == 7
-    assert repository.get_target_state.await_args.args[1] == "account-b:notes"
+    assert result["running"] is True
+    assert result["last_run_at"] is not None
     registry.resolve_source.assert_called_once_with("notes", connection_id="account-b")
