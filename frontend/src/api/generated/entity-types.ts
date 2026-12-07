@@ -103,7 +103,9 @@ export const ENTITY_TYPES = [
     ],
     "boundary": "Exclude the company, brand, service offering and underlying technical method.",
     "description": "an application, digital platform, operating system or database",
-    "examples": [],
+    "examples": [
+      "GitHub, Douban, and Apple Developer Portal -> software; a film or song -> media."
+    ],
     "key": "software",
     "label_en": "Software",
     "label_zh": "软件",
@@ -236,7 +238,7 @@ export const ENTITY_TYPES = [
   },
   {
     "aliases": [],
-    "boundary": "Distinct from its creator, genre and a particular local file.",
+    "boundary": "Distinct from its creator, genre, a particular local file, and arbitrary web pages, websites, developer portals, or social platforms (use software/service for platforms and apps; skip page headlines and questions).",
     "description": "a named song, album, film, book, podcast or creative work",
     "examples": [],
     "key": "media",

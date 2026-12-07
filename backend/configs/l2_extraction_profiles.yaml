@@ -131,6 +131,7 @@ profiles:
       that a fact is current.
 
   source.default:
+    materialize_unreferenced_entity_hints: false
     source_types: []
     allowed_entity_types:
       - software
@@ -165,7 +166,8 @@ profiles:
     allow_assertion: false
     extraction_instructions: |
       These events are passive external activity observations without a
-      source-specific extraction profile.
+      source-specific extraction profile. Extract concise named referents from the
+      observation and skip page headlines, questions, badges and raw browser titles.
 
       Extract only concrete factual activity edges explicitly grounded in the
       observed event. Do not infer personal identity facts, stable likes or

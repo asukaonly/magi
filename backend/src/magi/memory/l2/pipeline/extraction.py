@@ -570,11 +570,15 @@ class BatchExtractor:
         event_window: L2EventWindow,
         projection_leases: Sequence[L2ProjectionLease] = (),
     ) -> list[dict[str, Any]]:
+        profiles = {
+            event.event_id: self._resolve_batch_extraction_profile(event)
+            for event, _, _ in eligible_events
+        }
         existing_entities: list[dict[str, Any]] = []
         if self.state.entity_catalog is not None:
             for event, _classification, _policy in eligible_events:
                 await self.entity_hints.upsert_structured_hint_entities(
-                    event,
+                    event, profile=profiles[event.event_id],
                     projection_leases=projection_leases,
                 )
             seen_ids: set[str] = set()
@@ -596,7 +600,9 @@ class BatchExtractor:
             if extraction_policy().is_local else event_window.events
         )
         for hint_event in hint_events:
-            self.entity_hints.inject_structured_entity_hints(hint_event, existing_entities)
+            self.entity_hints.inject_structured_entity_hints(
+                hint_event, existing_entities, profile=profiles[hint_event.event_id],
+            )
         return existing_entities
 
     async def _prepare_direct_graph_writes(

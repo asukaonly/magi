@@ -12,9 +12,10 @@ from ....event_contracts import MemoryEvent
 from ....evidence import EvidenceClassification
 from ...entities.identity import entity_hint_id, normalized_entity_name
 from ...extraction_profiles import ExtractionProfile
-from ...models import StructuredGraphHint
+from ...models import L2BatchEvent, StructuredGraphHint
 from ...ontology import validate_graph_candidate
 from ...storage.utils import normalize_event_ids
+from .passive_hint_guard import is_admissible_passive_structured_hint, is_passive_external_activity
 from .structured_hint_common import (
     _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS,
     _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES,
@@ -106,8 +107,7 @@ class StructuredGraphHints:
         catalog_name_index: dict[str, str] | None,
         classification: EvidenceClassification | None,
     ) -> dict[str, Any] | None:
-        hint = StructuredGraphHint.from_dict(raw_hint)
-        shape = self._structured_graph_hint_shape(hint=hint, profile=profile)
+        shape = structured_graph_hint_shape(raw_hint=raw_hint, event=event, profile=profile, values=self.values)
         if shape is None:
             return None
         endpoints = self._structured_graph_hint_endpoints(
@@ -129,39 +129,6 @@ class StructuredGraphHints:
             endpoints=endpoints,
             evidence_event_ids=evidence_event_ids,
             classification=classification,
-        )
-
-    def _structured_graph_hint_shape(
-        self,
-        *,
-        hint: StructuredGraphHint,
-        profile: ExtractionProfile,
-    ) -> _StructuredGraphHintShape | None:
-        object_type = self.values.normalize_entity_type(hint.object_type)
-        predicate = self.values.normalize_predicate(hint.predicate)
-        fact_kind = self.values.non_empty_text(hint.fact_kind) or "explicit_fact"
-        if not object_type or not predicate:
-            return None
-        if fact_kind not in _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS:
-            return None
-        if not self._is_structured_graph_hint_directly_admissible(
-            hint=hint,
-            predicate=predicate,
-            fact_kind=fact_kind,
-        ):
-            return None
-        if object_type not in profile.effective_structured_allowed_entity_types:
-            return None
-        if predicate not in profile.effective_structured_allowed_predicates:
-            return None
-        is_valid, _ = validate_graph_candidate({"predicate": predicate, "object_type": object_type})
-        if not is_valid:
-            return None
-        return _StructuredGraphHintShape(
-            hint=hint,
-            object_type=object_type,
-            predicate=predicate,
-            fact_kind=fact_kind,
         )
 
     def _structured_graph_hint_endpoints(
@@ -236,30 +203,103 @@ class StructuredGraphHints:
             ),
         }
 
-    def _is_structured_graph_hint_directly_admissible(
-        self,
-        *,
-        hint: StructuredGraphHint,
-        predicate: str | None,
-        fact_kind: str,
-    ) -> bool:
-        """Return whether a source-owned graph hint may bypass LLM edge generation."""
-        canonical_predicate = self.values.normalize_predicate(predicate)
-        if canonical_predicate is None:
+
+def structured_graph_hint_shape(
+    *,
+    raw_hint: dict[str, Any],
+    event: MemoryEvent | L2BatchEvent,
+    values: ProjectionValues,
+    profile: ExtractionProfile | None,
+) -> _StructuredGraphHintShape | None:
+    try:
+        hint = StructuredGraphHint.from_dict(raw_hint)
+    except (TypeError, ValueError):
+        return None
+    if not hint.subject_ref.strip() or not hint.object_ref.strip():
+        return None
+    if is_passive_external_activity(event) and not _admissible_passive_endpoints(event, hint, values):
+        return None
+    object_type = values.normalize_entity_type(hint.object_type)
+    predicate = values.normalize_predicate(hint.predicate)
+    fact_kind = values.non_empty_text(hint.fact_kind) or "explicit_fact"
+    if not object_type or not predicate:
+        return None
+    if fact_kind not in _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS:
+        return None
+    if not _is_structured_graph_hint_directly_admissible(
+        values=values,
+        hint=hint,
+        predicate=predicate,
+        fact_kind=fact_kind,
+    ):
+        return None
+    if profile is not None and object_type not in profile.effective_structured_allowed_entity_types:
+        return None
+    if profile is not None and predicate not in profile.effective_structured_allowed_predicates:
+        return None
+    is_valid, _ = validate_graph_candidate({"predicate": predicate, "object_type": object_type})
+    if not is_valid:
+        return None
+    return _StructuredGraphHintShape(
+        hint=hint,
+        object_type=object_type,
+        predicate=predicate,
+        fact_kind=fact_kind,
+    )
+
+
+def _is_structured_graph_hint_directly_admissible(
+    values: ProjectionValues,
+    *,
+    hint: StructuredGraphHint,
+    predicate: str | None,
+    fact_kind: str,
+) -> bool:
+    """Return whether a source-owned graph hint may bypass LLM edge generation."""
+    canonical_predicate = values.normalize_predicate(predicate)
+    if canonical_predicate is None:
+        return False
+
+    origin_mode = values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
+    if origin_mode not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
+        return False
+
+    if fact_kind in {"public_topology", "explicit_fact"}:
+        return True
+
+    if fact_kind != "interaction_evidence":
+        return False
+
+    if canonical_predicate != "FOLLOWS":
+        return True
+
+    page_kind = values.normalize_structured_graph_hint_page_kind(hint.attributes)
+    return page_kind in _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS
+
+
+def _admissible_passive_endpoints(
+    event: MemoryEvent | L2BatchEvent, graph: StructuredGraphHint, values: ProjectionValues,
+) -> bool:
+    hints = (event.metadata_json or {}).get("structured_entity_hints")
+    for ref, kind in ((graph.subject_ref, graph.subject_type), (graph.object_ref, graph.object_type)):
+        # Check both the original reference and the display text behind a source namespace.
+        if not is_admissible_passive_structured_hint(ref):
             return False
-
-        origin_mode = self.values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
-        if origin_mode not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
-            return False
-
-        if fact_kind in {"public_topology", "explicit_fact"}:
-            return True
-
-        if fact_kind != "interaction_evidence":
-            return False
-
-        if canonical_predicate != "FOLLOWS":
-            return True
-
-        page_kind = self.values.normalize_structured_graph_hint_page_kind(hint.attributes)
-        return page_kind in _STRUCTURED_GRAPH_HINT_FOLLOWS_PAGE_KINDS
+        prefix, separator, display = ref.partition(":")
+        if separator and prefix.replace("_", "").replace("-", "").isalnum():
+            if not is_admissible_passive_structured_hint(display):
+                return False
+        if not isinstance(hints, list):
+            continue
+        ref_key = normalized_entity_name(ref)
+        endpoint_type = values.normalize_entity_type(kind)
+        for ordinal, hint in enumerate(hints):
+            if not isinstance(hint, dict) or values.normalize_entity_type(hint.get("entity_type")) != endpoint_type:
+                continue
+            mention = str(hint.get("mention_text") or "")
+            canonical = str(hint.get("canonical_name_hint") or mention)
+            entity_id = entity_hint_id(hint, source=event.source, event_id=event.event_id, source_ordinal=ordinal)
+            if ref_key in {normalized_entity_name(s) for s in (mention, canonical, entity_id)}:
+                if not all(is_admissible_passive_structured_hint(s) for s in (mention, canonical)):
+                    return False
+    return True

@@ -149,6 +149,7 @@ class L2BatchEvent:
     author_type: str = "user"
     metadata_json: dict[str, Any] = field(default_factory=dict)
     content_source: str = "event_content"
+    memory_domain: str | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2BatchEvent":
@@ -161,6 +162,7 @@ class L2BatchEvent:
             source=payload.get("source", "unknown"),
             event_type=payload.get("event_type", ""),
             author_type=payload.get("author_type", "user"),
+            memory_domain=payload.get("memory_domain"),
             content_source=payload.get("content_source", "event_content"),
             metadata_json=source_metadata(payload),
         )

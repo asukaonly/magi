@@ -296,6 +296,7 @@ class ExtractionProfileSpec(PluginContract):
     source_types: list[str] = Field(default_factory=list)
     allowed_entity_types: list[str] | Literal["all"] = "all"
     allowed_predicates: list[str] | Literal["all"] = "all"
+    materialize_unreferenced_entity_hints: bool | None = None
     structured_allowed_entity_types: list[str] | Literal["all"] | None = None
     structured_allowed_predicates: list[str] | Literal["all"] | None = None
     allowed_assertion_families: list[str] | Literal["all"] = "all"

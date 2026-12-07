@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
-from ..event_contracts import MemoryEvent
+from ..event_contracts import MemoryDomain, MemoryEvent
 from .document_policy import PERSONAL_DOCUMENT_INSTRUCTIONS, is_personal_document
 from .ontology import (
     ASSERTION_FAMILY_ALLOWLIST,
@@ -22,6 +22,23 @@ from .ontology import (
 from ...utils.packaged_paths import get_backend_root
 
 logger = logging.getLogger(__name__)
+
+_PASSIVE_ACTIVITY_ENTITY_INSTRUCTIONS = """\
+Passive external-activity observations (such as browser visits, feed items, or
+window/page titles) contain raw UI text, not pre-validated entity names.
+
+Entity hygiene rules for passive observations:
+- Extract only concise, reusable named referents verbatim grounded in the text
+  (applications, websites/platforms, organizations, projects, people, concrete
+  named creative works, or concise reusable topics).
+- Do not extract notification-prefixed page titles (e.g., "(6 封私信) ..."),
+  full sentences, questions, article/post headlines, search query strings, or
+  ephemeral livestream/channel room titles as catalog entities.
+- Classify websites, apps, online communities, and developer portals (such as
+  GitHub, Douban, or Apple Developer) as software (or service when referring
+  to a service offering), real or historical individuals as person, and reserve
+  media strictly for named songs, albums, films, books, podcasts, or creative works.
+"""
 
 _HISTORY_DOCUMENT_INSTRUCTIONS = """\
 These events are user-authored historical documents, not live chat turns.
@@ -112,10 +129,18 @@ class ExtractionProfile:
     phase1_instructions: str | None = None
     allowed_assertion_traits: frozenset[str] | None = None
     derived_assertion_specs: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    materialize_unreferenced_entity_hints: bool | None = None
+
+    def allows_eager_unreferenced_entity_hints(self, *, passive_external: bool) -> bool:
+        if self.materialize_unreferenced_entity_hints is not None:
+            return self.materialize_unreferenced_entity_hints
+        return not passive_external
 
     @property
     def effective_structured_allowed_entity_types(self) -> frozenset[str]:
-        return self.structured_allowed_entity_types or self.allowed_entity_types
+        if self.structured_allowed_entity_types is not None:
+            return self.structured_allowed_entity_types
+        return self.allowed_entity_types
 
     @property
     def effective_structured_allowed_predicates(self) -> frozenset[str]:
@@ -159,6 +184,7 @@ DEFAULT_EXTRACTION_PROFILES: dict[str, ExtractionProfile] = {
     ),
     "source.default": ExtractionProfile(
         profile_id="source.default",
+        materialize_unreferenced_entity_hints=False,
         source_types=frozenset(),
         allowed_entity_types=frozenset(
             {
@@ -230,6 +256,7 @@ def _parse_profile_from_dict(profile_id: str, raw: dict[str, Any]) -> Extraction
 
     return ExtractionProfile(
         profile_id=profile_id,
+        materialize_unreferenced_entity_hints=_parse_optional_bool(raw.get("materialize_unreferenced_entity_hints")),
         source_types=_parse_source_types(raw.get("source_types"), profile_id=profile_id),
         event_types=_parse_event_types(raw.get("event_types")),
         allowed_entity_types=_parse_profile_entity_types(raw.get("allowed_entity_types")),
@@ -468,6 +495,11 @@ def resolve_extraction_profile(
         or event.event_type == "history_import.chat"
     ):
         author_instructions = _CONVERSATION_AUTHORSHIP_INSTRUCTIONS
+    elif (
+        event.memory_domain == MemoryDomain.EXTERNAL_ACTIVITY
+        and str(event.author_type).strip().casefold() == "external"
+    ):
+        author_instructions = _PASSIVE_ACTIVITY_ENTITY_INSTRUCTIONS
     if author_instructions:
         instructions = "\n\n".join(
             part
@@ -561,6 +593,10 @@ def _apply_overrides(profile: ExtractionProfile, overrides: dict[str, Any]) -> E
             **profile.predicate_aliases,
             **_coerce_upper_alias_map(overrides.get("predicate_aliases")),
         },
+        materialize_unreferenced_entity_hints=_parse_optional_bool(
+            overrides.get("materialize_unreferenced_entity_hints"),
+            default=profile.materialize_unreferenced_entity_hints,
+        ),
         allow_graph=_coerce_bool(overrides.get("allow_graph"), default=profile.allow_graph),
         allow_assertion=allow_assertion,
         extraction_instructions=extraction_instructions,
@@ -685,6 +721,10 @@ def _coerce_upper_alias_map(value: Any) -> dict[str, str]:
         if key and mapped:
             normalized[key] = mapped
     return normalized
+
+
+def _parse_optional_bool(value: Any, *, default: bool | None = None) -> bool | None:
+    return default if value is None else _coerce_bool(value, default=False)
 
 
 def _coerce_bool(value: Any, *, default: bool) -> bool:
