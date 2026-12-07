@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import mimetypes
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 
@@ -171,20 +173,20 @@ class TimelineService:
         focus: str = "self",
         locale: str = "en",
     ) -> dict:
-        viewport = await self._viewport_builder.build_viewport(
-            scale=scale,
-            start=start,
-            end=end,
-            query=query,
-            timezone=timezone,
-            focus=focus,
-            locale=locale,
+        viewport, preference = await asyncio.gather(
+            self._viewport_builder.build_viewport(
+                scale=scale,
+                start=start,
+                end=end,
+                query=query,
+                timezone=timezone,
+                focus=focus,
+                locale=locale,
+            ),
+            self._get_cover_preference(scale=scale, start=start, end=end),
         )
-        viewport["cover"] = await self._resolve_cover_state(
-            viewport=viewport,
-            scale=scale,
-            start=start,
-            end=end,
+        viewport["cover"] = self._cover_state_from_preference(
+            candidates=self._cover_candidates_from_viewport(viewport), preference=preference
         )
         return viewport
 
@@ -388,18 +390,12 @@ class TimelineService:
 
         return None
 
-    async def _resolve_cover_state(
-        self, *, viewport: dict[str, Any], scale: str, start: float, end: float
-    ) -> dict[str, Any]:
-        candidates = self._cover_candidates_from_viewport(viewport)
-        preference = None
-        if self._cover_store is not None:
-            preference = await self._cover_store.get_preference(
-                scale=scale,
-                period_start=start,
-                period_end=end,
-            )
-        return self._cover_state_from_preference(candidates=candidates, preference=preference)
+    async def _get_cover_preference(
+        self, *, scale: str, start: float, end: float
+    ) -> TimelineCoverPreference | None:
+        if self._cover_store is None:
+            return None
+        return await self._cover_store.get_preference(scale=scale, period_start=start, period_end=end)
 
     @staticmethod
     def _cover_state_from_preference(

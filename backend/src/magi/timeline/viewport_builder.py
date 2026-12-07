@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -172,31 +173,33 @@ class TimelineViewportBuilder:
         scale: str,
         query: TimelineQueryInterpretation,
     ) -> ViewportSourceData:
-        episodes = (
-            await self._load_episodes(start=query.start, end=query.end)
-            if scale in ("day", "week")
-            else []
+        window = {"start": query.start, "end": query.end}
+        event_result, summaries, assertions, snapshots, episodes, hybrid_events = await asyncio.gather(
+            self._load_events(**window),
+            self._load_summaries(**window),
+            self._load_assertions(**window),
+            self._load_snapshots(**window),
+            self._load_episodes(**window) if scale in ("day", "week") else asyncio.sleep(0, result=[]),
+            self._search_events_hybrid(query) if query.has_filters and query.search_query else asyncio.sleep(0, result=[]),
         )
-        events, events_truncated = await self._load_events(start=query.start, end=query.end)
+        events, events_truncated = event_result
         hybrid_matched_ids: set[str] = set()
-        if query.has_filters and query.search_query:
-            hybrid_events = await self._search_events_hybrid(query)
-            if hybrid_events:
-                seen_ids = {str(ev.get("event_id") or "") for ev in events}
-                for item in hybrid_events:
-                    eid = str(item.get("event_id") or "")
-                    if not eid:
-                        continue
-                    hybrid_matched_ids.add(eid)
-                    if eid not in seen_ids:
-                        events.append(item)
-                        seen_ids.add(eid)
-                events.sort(key=lambda item: float(item.get("timestamp") or 0.0), reverse=True)
+        if hybrid_events:
+            seen_ids = {str(ev.get("event_id") or "") for ev in events}
+            for item in hybrid_events:
+                eid = str(item.get("event_id") or "")
+                if not eid:
+                    continue
+                hybrid_matched_ids.add(eid)
+                if eid not in seen_ids:
+                    events.append(item)
+                    seen_ids.add(eid)
+            events.sort(key=lambda item: float(item.get("timestamp") or 0.0), reverse=True)
         return ViewportSourceData(
             events=events,
-            summaries=await self._load_summaries(start=query.start, end=query.end),
-            assertions=await self._load_assertions(start=query.start, end=query.end),
-            snapshots=await self._load_snapshots(start=query.start, end=query.end),
+            summaries=summaries,
+            assertions=assertions,
+            snapshots=snapshots,
             episodes=episodes,
             events_truncated=events_truncated,
             hybrid_matched_event_ids=frozenset(hybrid_matched_ids),
@@ -230,12 +233,15 @@ class TimelineViewportBuilder:
         locale: str,
     ) -> ViewportDerivedData:
         state_data = self._derive_state_data(query=query, sources=sources, locale=locale)
-        activity_data = await self._derive_activity_data(
-            scale=scale,
-            query=query,
-            sources=sources,
-            state_markers=state_data.state_markers,
-            locale=locale,
+        activity_data, place_hints = await asyncio.gather(
+            self._derive_activity_data(
+                scale=scale,
+                query=query,
+                sources=sources,
+                state_markers=state_data.state_markers,
+                locale=locale,
+            ),
+            self._resolve_place_hints(start=query.start, end=query.end),
         )
         return ViewportDerivedData(
             state_bands=state_data.state_bands,
@@ -248,7 +254,7 @@ class TimelineViewportBuilder:
             theme_cards=activity_data.theme_cards,
             overview=activity_data.overview,
             state_summary=state_data.state_summary,
-            place_hints=await self._resolve_place_hints(start=query.start, end=query.end),
+            place_hints=place_hints,
         )
 
     def _derive_state_data(
@@ -322,17 +328,19 @@ class TimelineViewportBuilder:
             clusters=clusters,
             locale=locale,
         )
-        theme_cards = await self._build_theme_cards(reflections, clusters, locale)
-        overview = await self._build_activity_overview(
-            scale=scale,
-            query=query,
-            sources=sources,
-            reflections=reflections,
-            clusters=clusters,
-            raw_events=raw_events,
-            state_markers=state_markers,
-            source_mix=source_mix,
-            locale=locale,
+        theme_cards, overview = await asyncio.gather(
+            self._build_theme_cards(reflections, clusters, locale),
+            self._build_activity_overview(
+                scale=scale,
+                query=query,
+                sources=sources,
+                reflections=reflections,
+                clusters=clusters,
+                raw_events=raw_events,
+                state_markers=state_markers,
+                source_mix=source_mix,
+                locale=locale,
+            ),
         )
         return ViewportActivityData(
             reflections=reflections,
