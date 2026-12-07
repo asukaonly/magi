@@ -1598,7 +1598,7 @@ def test_embedding_config_change_waits_for_rebuild_cancel_before_save_and_resume
 
     monkeypatch.setattr(config_module, "get_config", lambda: current)
     monkeypatch.setattr(config_module, "_normalize_masked_secrets", lambda config: config)
-    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config: {})
+    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config, **_: {})
     monkeypatch.setattr(config_module, "_build_full_update_paths", lambda _config: {})
     monkeypatch.setattr(
         config_module,
@@ -1653,7 +1653,7 @@ def test_unrelated_config_change_does_not_interrupt_embedding_rebuild(
 
     monkeypatch.setattr(config_module, "get_config", lambda: current)
     monkeypatch.setattr(config_module, "_normalize_masked_secrets", lambda config: config)
-    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config: {})
+    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config, **_: {})
     monkeypatch.setattr(config_module, "_build_full_update_paths", lambda _config: {})
     monkeypatch.setattr(config_module, "_get_embedding_rebuild_manager", unexpected_manager)
     monkeypatch.setattr(config_module, "save_config", lambda _updates: True)
@@ -1698,7 +1698,7 @@ def test_embedding_config_save_failure_still_resumes_rebuild_starts(
     monkeypatch.setattr(config_module, "get_config", lambda: current)
     monkeypatch.setattr(config_module, "_build_system_config", lambda mask_secrets=True: current)
     monkeypatch.setattr(config_module, "_normalize_masked_secrets", lambda config: config)
-    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config: {})
+    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config, **_: {})
     monkeypatch.setattr(config_module, "_build_full_update_paths", lambda _config: {})
     monkeypatch.setattr(
         config_module,
@@ -1741,7 +1741,7 @@ def test_embedding_runtime_refresh_failure_still_resumes_rebuild_starts(
     monkeypatch.setattr(config_module, "get_config", lambda: current)
     monkeypatch.setattr(config_module, "_build_system_config", lambda mask_secrets=True: current)
     monkeypatch.setattr(config_module, "_normalize_masked_secrets", lambda config: config)
-    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config: {})
+    monkeypatch.setattr(config_module, "_build_update_paths", lambda _config, **_: {})
     monkeypatch.setattr(config_module, "_build_full_update_paths", lambda _config: {})
     monkeypatch.setattr(
         config_module,
@@ -1818,7 +1818,7 @@ def test_update_config_initializes_runtime_when_runtime_is_deferred(
     def _require_agent_runtime():
         raise RuntimeError("Runtime is not initialized")
 
-    monkeypatch.setattr("magi.api.routers.config._build_update_paths", lambda _: {})
+    monkeypatch.setattr("magi.api.routers.config._build_update_paths", lambda _config, **_: {})
     monkeypatch.setattr("magi.api.routers.config.save_config", lambda _: True)
     monkeypatch.setattr("magi.api.routers.config.reload_config", lambda: get_config())
     monkeypatch.setattr(
@@ -2127,3 +2127,38 @@ def test_configuration_revision_is_rechecked_after_async_maintenance_admission(m
     response = client.put("/api/config/", json=snapshot)
     assert response.status_code == 409, response.text
     assert client.get("/api/config/").json()["data"]["agent"]["name"] == "Concurrent writer"
+
+
+@pytest.mark.parametrize("change,expected", [("preference", False), ("network", True), ("provider", True)])
+def test_ready_runtime_receives_only_relevant_updates(monkeypatch, change, expected):
+    from unittest.mock import AsyncMock
+
+    init, llm, channels = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(config_module, "_runtime_ready", lambda: True)
+    monkeypatch.setattr("magi.bootstrap.initialize_agent_runtime", init)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_llm_refresh_command", llm)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_channels_refresh_command", channels)
+    client = _config_client()
+    body = client.get("/config/").json()["data"]
+    if change == "network":
+        body["network"]["port"] += 1
+    elif change == "provider":
+        body["llm"]["providers"]["sample"] = {"provider_type": "openai", "enabled": False}
+    else:
+        body["preferences"]["developer_mode"] = not body["preferences"]["developer_mode"]
+    response = client.put("/config/", json=body)
+    assert response.status_code == 200, response.text
+    assert [mock.await_count for mock in (init, llm, channels)] == [int(expected)] * 3
+
+
+def test_ready_runtime_noop_put_returns_receipt_without_writes(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(config_module, "_runtime_ready", lambda: True)
+    save = Mock(side_effect=AssertionError("Unexpected write"))
+    monkeypatch.setattr(config_module, "save_config", save)
+    client = _config_client()
+    body = client.get("/config/").json()["data"]
+    response = client.put("/config/", json=body)
+    assert response.status_code == 200 and response.json()["data"] == body
+    save.assert_not_called()

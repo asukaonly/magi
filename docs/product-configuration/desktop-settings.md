@@ -17,6 +17,12 @@ conversations without creating an initial session.
 
 ## Settings Page
 
+Saving a preference on a running center writes the affected configuration file.
+Model and network changes refresh the LLM runtime. Channel adapters refresh when
+their provider, core model selection, network or plugin configuration changes.
+A deferred runtime still initializes when settings are saved.
+
+
 The settings page is the persistent configuration home after onboarding.
 
 It should provide a stable place where users can revisit and update:

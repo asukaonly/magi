@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
 from typing import Any, Callable, Coroutine, Dict, List, Literal, Optional
@@ -11,7 +12,7 @@ from ...config.yaml_registry import safe_load_yaml
 from fastapi import APIRouter, HTTPException, Request
 
 from ... import i18n as core_i18n
-from ...config.loader import config_write_guard, get_config, get_config_file_path, get_user_preference, reload_config, save_config
+from ...config.loader import config_write_guard, get_config, get_config_file_path, get_loader, get_user_preference, reload_config, save_config
 from magi.core.runtime_bindings import require_runtime_command_queue
 from ...events.contracts import RefreshLLMConfigCommand
 from ...core.logger import get_logger
@@ -95,6 +96,9 @@ _ONBOARDING_WRITE_LOCK = get_embedding_config_update_lock()
 
 def _read_raw_yaml() -> Dict[str, Any]:
     config_path: Path = get_config_file_path()
+    loader = get_loader()
+    if loader is not None and loader.get_config_path() == config_path:
+        return loader.get_raw_value()
     if not config_path.exists():
         return {}
     try:
@@ -189,10 +193,14 @@ def _build_system_config(mask_secrets: bool = True) -> SystemConfigModel:
     return mask_system_config_secrets(config) if mask_secrets else config
 
 
-def _build_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
-    normalized = _normalize_masked_secrets(config)
-    target_updates = _build_full_update_paths(normalized)
-    current_updates = _build_full_update_paths(_build_system_config(mask_secrets=False))
+def _build_update_paths(
+    config: SystemConfigModel, *, current_config: SystemConfigModel | None = None
+) -> Dict[str, Any]:
+    if current_config is None:
+        current_config = _build_system_config(mask_secrets=False)
+        config = _normalize_masked_secrets(config)
+    target_updates = _build_full_update_paths(config)
+    current_updates = _build_full_update_paths(current_config.model_copy(deep=True))
 
     return {
         path: value for path, value in target_updates.items() if current_updates.get(path) != value
@@ -296,18 +304,38 @@ async def _run_with_response_budget(
         )
 
 
+_refresh_paths: ContextVar[frozenset[str] | None] = ContextVar("config_refresh_paths", default=None)
+
+
+def _runtime_ready() -> bool:
+    from ...bootstrap.backend import _is_runtime_initialized
+    return _is_runtime_initialized()
+
+
+def _affects(paths: frozenset[str], *sections: str) -> bool:
+    return any(path == section or path.startswith(section + ".") for path in paths for section in sections)
+
+
 async def _refresh_or_initialize_runtime_after_config_update(
     *,
     reason: str,
 ) -> None:
     """Reconcile the latest persisted configuration through the lifecycle owner."""
     from ...bootstrap import initialize_agent_runtime
+    paths = _refresh_paths.get()
+    deferred = not _runtime_ready()
+    if paths is not None and not deferred and not _affects(
+        paths, "llm", "network", "agent.memory", "speech", "plugins", "lifecycle", "tools"
+    ):
+        return
     await _run_with_response_budget(
         initialize_agent_runtime(),
         operation=f"initialize_agent_runtime_after_{reason}",
         timeout_seconds=ONBOARDING_RUNTIME_INIT_RESPONSE_BUDGET_SECONDS,
     )
 
+    if paths is not None and not deferred and not _affects(paths, "llm", "network"):
+        return
     await _run_with_response_budget(
         _enqueue_runtime_llm_refresh_command(reason=reason),
         operation=f"enqueue_runtime_llm_refresh_after_{reason}",
@@ -323,28 +351,38 @@ async def _persist_config_update(
     before_save: Callable[[], None] | None = None,
     before_commit: Callable[[], None] | None = None,
     read_receipt: Callable[[], SystemConfigModel] | None = None,
+    unchanged_receipt: Callable[[], SystemConfigModel] | None = None,
 ) -> SystemConfigModel:
     """Serialize config persistence with any affected vector rebuild."""
 
     async with _ONBOARDING_WRITE_LOCK:
         if before_save is not None:
             before_save()
-        updates, proposed_config = prepare_update()
+        with config_write_guard():
+            updates, proposed_config = prepare_update()
+            current_config = get_config()
+        embedding_changed = (
+            embedding_execution_signature(current_config) != embedding_execution_signature(proposed_config)
+        )
         async with pause_rebuilds_for_embedding_config_change(
-            current_config=get_config(),
+            current_config=current_config,
             proposed_config=proposed_config,
             manager_factory=_get_embedding_rebuild_manager,
         ):
             with config_write_guard():
                 if before_commit is not None:
                     before_commit()
+                if unchanged_receipt and not updates and not embedding_changed and _runtime_ready():
+                    return unchanged_receipt()
                 if not save_config(updates):
                     raise HTTPException(status_code=500, detail=save_error_detail)
                 reload_config()
                 receipt = (read_receipt or _build_system_config)()
-            await _refresh_or_initialize_runtime_after_config_update(
-                reason=reason,
-            )
+            token = _refresh_paths.set(frozenset(updates) if reason == "config_updated" else None)
+            try:
+                await _refresh_or_initialize_runtime_after_config_update(reason=reason)
+            finally:
+                _refresh_paths.reset(token)
             return receipt
 
 
@@ -394,31 +432,48 @@ async def get_config_endpoint(request: Request):
 async def update_config(request: Request, config: SystemConfigModel):
     try:
 
+        baseline_runtime = None
+        baseline_registry = None
+        current_snapshot: SystemConfigModel
+        channels_changed = False
+
         def prepare_update() -> tuple[Dict[str, Any], SystemConfigModel]:
-            require_snapshot_revision(config.revision, _build_system_config().revision)
+            nonlocal baseline_runtime, baseline_registry, current_snapshot, channels_changed
+            baseline_runtime = get_config()
+            baseline_registry = _load_llm_provider_registry()
+            current_snapshot = _build_system_config(mask_secrets=False)
+            require_snapshot_revision(config.revision, current_snapshot.revision)
             config.preferences.onboarding_completed = _get_onboarding_completed_or_error(request)
-            # General settings do not own the center's fallback locale.
             config.preferences.language = core_i18n.app_language_code(get_user_preference("language", "zh"))
             with core_i18n.language_context(_request_language(request)):
                 try:
-                    updates = _build_update_paths(config)
-                    proposed_config = _normalize_masked_secrets(config)
-                    _build_full_update_paths(proposed_config)
+                    proposed = _normalize_masked_secrets(config)
+                    updates = _build_update_paths(proposed, current_config=current_snapshot)
                 except ValueError as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
-            return updates, proposed_config
+            channels_changed = _affects(frozenset(updates), "network", "plugins", "llm.providers") or (
+                "llm.selections" in updates and proposed.llm.selections.get("core") != current_snapshot.llm.selections.get("core")
+            )
+            return updates, proposed
+
+        def verify_revision() -> None:
+            if (get_config() is not baseline_runtime or _load_llm_provider_registry() is not baseline_registry
+                    or _load_full_personality() != current_snapshot.personality):
+                require_snapshot_revision(config.revision, _build_system_config().revision)
 
         receipt = await _persist_config_update(
             prepare_update=prepare_update,
             reason="config_updated",
-            before_commit=lambda: require_snapshot_revision(config.revision, _build_system_config().revision),
+            before_commit=verify_revision,
+            unchanged_receipt=lambda: mask_system_config_secrets(current_snapshot),
             save_error_detail=_t(
                 request,
                 "config.errors.save_failed",
                 "Failed to save config",
             ),
         )
-        await _enqueue_runtime_channels_refresh_command(reason="config_updated")
+        if channels_changed:
+            await _enqueue_runtime_channels_refresh_command(reason="config_updated")
         return ConfigResponse(
             success=True,
             message=_t(request, "config.messages.updated", "Configuration updated"),

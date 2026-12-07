@@ -407,7 +407,7 @@ def test_general_config_update_cannot_reset_onboarding_completion(
     submitted.preferences.onboarding_completed = False
     captured_completed: list[bool] = []
 
-    def _capture_update_paths(config: SystemConfigModel) -> dict[str, Any]:
+    def _capture_update_paths(config: SystemConfigModel, **_kwargs: Any) -> dict[str, Any]:
         captured_completed.append(config.preferences.onboarding_completed)
         return {}
 
