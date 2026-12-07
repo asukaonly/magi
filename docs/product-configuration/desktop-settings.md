@@ -13,7 +13,11 @@ module navigation, including when the sidebar is collapsed. The task canvas
 starts with its view toolbar. Stories and Episodes share a mode switcher, with
 story categories and their counts alongside it on the story page. Operator destinations follow the
 existing developer-mode preference. Opening a non-chat page loads recent
-conversations without creating an initial session.
+conversations without creating an initial session. Reopening Timeline, Memory or
+personal tasks displays the last confirmed page for the same center and filters
+while the page refreshes. These snapshots live in process memory and are cleared
+when the center changes or its content is reset. Source availability is confirmed
+again on each visit.
 
 ## Settings Page
 

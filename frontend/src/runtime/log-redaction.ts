@@ -1,3 +1,5 @@
+import { isRecord } from '@/utils/value-guards';
+
 const REDACTED = '[REDACTED]';
 const OMITTED = '[binary content omitted]';
 
@@ -55,7 +57,18 @@ function normalizeFieldName(fieldName: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
+const fieldSensitivity = new Map<string, boolean>();
+
 export function isSensitiveLogField(fieldName: string): boolean {
+  const cached = fieldSensitivity.get(fieldName);
+  if (cached !== undefined) return cached;
+  const result = classifyField(fieldName);
+  if (fieldSensitivity.size >= 2048) fieldSensitivity.clear();
+  fieldSensitivity.set(fieldName, result);
+  return result;
+}
+
+function classifyField(fieldName: string): boolean {
   const normalized = normalizeFieldName(fieldName);
   if (!normalized || NON_SECRET_TOKEN_FIELDS.has(normalized)) return false;
   if (EXACT_SENSITIVE_FIELDS.has(normalized)) return true;
@@ -232,3 +245,29 @@ export function redactConsoleArgs(args: unknown[]): unknown[] {
 }
 
 export const LOG_REDACTED_VALUE = REDACTED;
+
+// Keep unknown endpoints and responses with open-ended settings or job payloads
+// on the full scan. These read models contain product content and counters.
+const contentReads = new Set([
+  '/timeline/viewport', '/timeline/mood-calendar', '/timeline/standout',
+  '/memory/dashboard', '/memory/stories', '/memory/embeddings/status', '/memory/l2/statistics',
+  '/messages/sessions', '/personal-tasks', '/metrics/llm/usage/summary',
+  '/metrics/llm/usage/timeseries', '/metrics/runtime/overview', '/ready', '/health',
+  '/personas', '/personas/active', '/personas/seed-previews', '/notifications',
+]);
+export function observeResponseSecrets(method: string | undefined, url: string | undefined, body: unknown): void {
+  const path = url?.split(/[?#]/, 1)[0].replace(/\/$/, '') ?? '';
+  if (method?.toLowerCase() === 'get' && !(isRecord(body) && body.success === false)) {
+    if (contentReads.has(path)) return;
+    if (path === '/messages/history') {
+      const data = isRecord(body) && isRecord(body.data) ? body.data : body;
+      if (isRecord(data) && Array.isArray(data.messages)) {
+        for (const message of data.messages as unknown[]) {
+          if (isRecord(message)) registerKnownLogSecrets([message.payload, message.trace_summary]);
+        }
+        return;
+      }
+    }
+  }
+  registerKnownLogSecrets(body);
+}

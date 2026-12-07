@@ -1,3 +1,4 @@
+import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { SourceIconProvider } from '@/components/timeline/immersive/SourceIconProvider';
 import { asEventHandler } from '@/utils/as-event-handler';
@@ -127,6 +128,10 @@ function isoDateForTimestamp(timestampSec: number): string {
   return `${d.getFullYear()}-${padNumber(d.getMonth() + 1)}-${padNumber(d.getDate())}`;
 }
 
+const manualSnapshotCache = createPageSnapshots<{ scope: string; entries: ManualEntry[] } | null>(null);
+const viewportSnapshotCache = createPageSnapshots<{ scope: string; data: TimelineViewportResponse } | null>(null);
+const sidebarSnapshotCache = createPageSnapshots<{ scope: string; mood: TimelineMoodCalendarDay[]; standout: TimelineStandoutItem[] } | null>(null);
+
 export const TimelinePage: React.FC = () => {
   const { t, i18n } = useTranslation("app");
   const navigate = useNavigate();
@@ -150,14 +155,14 @@ export const TimelinePage: React.FC = () => {
   const beginRequest = useRequestOwner(scope);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ManualEntry | null>(null);
-  const [manualSnapshot, setManualSnapshot] = useState<{ scope: string; entries: ManualEntry[] } | null>(null);
-  const [viewportSnapshot, setViewportSnapshot] = useState<{ scope: string; data: TimelineViewportResponse } | null>(null);
-  const [sidebarSnapshot, setSidebarSnapshot] = useState<{ scope: string; mood: TimelineMoodCalendarDay[]; standout: TimelineStandoutItem[] } | null>(null);
+  const [manualSnapshot, setManualSnapshot] = usePageSnapshot(manualSnapshotCache, scope);
+  const [viewportSnapshot, setViewportSnapshot] = usePageSnapshot(viewportSnapshotCache, scope);
+  const [sidebarSnapshot, setSidebarSnapshot] = usePageSnapshot(sidebarSnapshotCache, scope);
   const manualEntries = manualSnapshot?.scope === scope ? manualSnapshot.entries : NO_ENTRIES;
   const viewport = viewportSnapshot?.scope === scope ? viewportSnapshot.data : null;
   const moodDays = sidebarSnapshot?.scope === scope ? sidebarSnapshot.mood : NO_MOOD_DAYS;
   const standoutItems = sidebarSnapshot?.scope === scope ? sidebarSnapshot.standout : NO_STANDOUT_ITEMS;
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!viewport);
   const [pendingAction, setPendingAction] = useState<Record<string, "pin" | "hide" | null>>({});
   const [coverSaving, setCoverSaving] = useState(false);
 
@@ -199,7 +204,7 @@ export const TimelinePage: React.FC = () => {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [beginRequest, scope, scale, viewportStart, viewportEnd, query, timelineLocale, t]);
+  }, [beginRequest, scope, scale, viewportStart, viewportEnd, query, timelineLocale, t, setViewportSnapshot]);
 
   const loadManualEntries = useCallback(async () => {
     const isCurrent = beginRequest('entries');
@@ -214,7 +219,7 @@ export const TimelinePage: React.FC = () => {
     } catch {
       /* best-effort — clusters still render even if entries fetch fails */
     }
-  }, [beginRequest, scope, scale, viewportStart, viewportEnd]);
+  }, [beginRequest, scope, scale, viewportStart, viewportEnd, setManualSnapshot]);
 
   const loadSidebar = useCallback(async () => {
     const isCurrent = beginRequest('sidebar');
@@ -235,7 +240,7 @@ export const TimelinePage: React.FC = () => {
     } catch {
       /* sidebar is best-effort; failures don't block the main pane */
     }
-  }, [beginRequest, scope, scale, query, viewportStart, viewportEnd, timelineLocale]);
+  }, [beginRequest, scope, scale, query, viewportStart, viewportEnd, timelineLocale, setSidebarSnapshot]);
 
   useEffect(() => {
     setActivePanel("timeline");
@@ -247,9 +252,9 @@ export const TimelinePage: React.FC = () => {
   }, [scope]);
 
   useEffect(() => {
-    void loadViewport();
+    void loadViewport(!!viewportSnapshotCache.cache.get(scope));
     return () => viewportRequest.current?.abort();
-  }, [loadViewport]);
+  }, [loadViewport, scope]);
 
   useEffect(() => {
     if (!viewport || !pendingScroll.current) return;
@@ -363,7 +368,7 @@ export const TimelinePage: React.FC = () => {
     } finally {
       if (isCurrent()) setCoverSaving(false);
     }
-  }, [beginRequest, scope, scale, timelineLocale, t, viewportEnd, viewportStart]);
+  }, [beginRequest, scope, scale, timelineLocale, t, viewportEnd, viewportStart, setViewportSnapshot]);
 
   const handleUploadCover = useCallback(async (file: File): Promise<string> => {
     try {

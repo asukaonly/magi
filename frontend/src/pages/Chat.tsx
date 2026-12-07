@@ -12,7 +12,7 @@ import { asEventHandler } from '@/utils/as-event-handler';
 import { reportStartupMilestone } from '@/runtime/startup-diagnostics';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { motion, useReducedMotion } from 'framer-motion';
+import { useReducedMotion } from 'framer-motion';
 import { useChatComposerController } from '@/hooks/useChatComposerController';
 import { ComposerDeliveryControl } from '@/components/chat/ComposerDeliveryControl';
 import { SuggestedChatDraft } from '@/components/chat/SuggestedChatDraft';
@@ -442,11 +442,7 @@ export const ChatPage: React.FC = () => {
 
   return (
     <TTSChatProvider sessionId={currentSessionId} messages={messages} submittedTurns={submittedResponseTurnsBySession}>
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
+    <div
       className="relative flex h-full min-h-0 flex-col bg-[hsl(var(--chat-surface))] px-4 pb-3.5 pt-2"
     >
       <SystemSuggestionTopBar
@@ -702,7 +698,7 @@ export const ChatPage: React.FC = () => {
         onCloseTraceDrawer={closeTraceDrawer}
         traceSnapshots={snapshots}
       />
-    </motion.div>
+    </div>
     </TTSChatProvider>
   );
 };

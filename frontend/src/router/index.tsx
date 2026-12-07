@@ -20,7 +20,7 @@ const TimelinePage = React.lazy(() =>
   import('../pages/Timeline').then((m) => ({ default: m.TimelinePage }))
 );
 const MemoryOverviewPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryOverviewPage }))
+  import('../pages/memory-pages/MemoryOverviewPage').then((m) => ({ default: m.MemoryOverviewPage }))
 );
 const MemorySourcesPage = React.lazy(() =>
   import('../pages/memory-pages/MemorySourcesPage')
@@ -29,51 +29,51 @@ const MemorySourceDetailPage = React.lazy(() =>
   import('../pages/memory-pages/MemorySourceDetailPage')
 );
 const MemoryStoryPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryStoryPage }))
+  import('../pages/memory-pages/MemoryStoryPage').then((m) => ({ default: m.MemoryStoryPage }))
 );
 const MemoryEpisodesPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryEpisodesPage }))
+  import('../pages/memory-pages/MemoryEpisodesPage').then((m) => ({ default: m.MemoryEpisodesPage }))
 );
 const MemoryExperienceDetailPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryExperienceDetailPage }))
+  import('../pages/memory-pages/MemoryEpisodesPage').then((m) => ({ default: m.MemoryExperienceDetailPage }))
 );
 const MemoryExperienceDraftPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryExperienceDraftPage }))
+  import('../pages/memory-pages/MemoryEpisodesPage').then((m) => ({ default: m.MemoryExperienceDraftPage }))
 );
 const MemoryPortraitPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryPortraitPage }))
+  import('../pages/memory-pages/MemoryPortraitPage').then((m) => ({ default: m.MemoryPortraitPage }))
 );
 const MemoryPendingPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryPendingPage }))
+  import('../pages/memory-pages/MemoryPendingPage').then((m) => ({ default: m.MemoryPendingPage }))
 );
 const MemoryRecallPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryRecallPage }))
+  import('../pages/memory-pages/MemoryRecallPage').then((m) => ({ default: m.MemoryRecallPage }))
 );
 const MemoryGovernancePage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryGovernancePage }))
+  import('../pages/memory-pages/MemoryGovernancePage').then((m) => ({ default: m.MemoryGovernancePage }))
 );
 const MemoryEventsPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryEventsPage }))
+  import('../pages/memory-pages/MemoryEventsPage').then((m) => ({ default: m.MemoryEventsPage }))
 );
 const MemoryKnowledgePage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemoryKnowledgePage }))
+  import('../pages/memory-pages/MemoryKnowledgePage').then((m) => ({ default: m.MemoryKnowledgePage }))
 );
 const MemorySkillsPage = React.lazy(() =>
-  import('../pages/memory-pages').then((m) => ({ default: m.MemorySkillsPage }))
+  import('../pages/memory-pages/MemorySkillsPage').then((m) => ({ default: m.MemorySkillsPage }))
 );
 const PersonalityPage = React.lazy(() =>
   import('../pages/Personality').then((m) => ({ default: m.PersonalityPage }))
 );
 const BackgroundTasksPage = React.lazy(() =>
-  import('../pages/tasks-pages').then((m) => ({ default: m.BackgroundTasksPage }))
+  import('../pages/tasks-pages/BackgroundTasksPage').then((m) => ({ default: m.BackgroundTasksPage }))
 );
 const PersonalTasksPage = React.lazy(() => import('../pages/tasks-pages/PersonalTasksPage').then((m) => ({default: m.PersonalTasksPage})));
 const AttentionWatchesPage = React.lazy(() => import('../pages/tasks-pages/AttentionWatchesPage').then((m) => ({default: m.AttentionWatchesPage})));
 const ScheduleConfigPage = React.lazy(() =>
-  import('../pages/tasks-pages').then((m) => ({ default: m.ScheduleConfigPage }))
+  import('../pages/tasks-pages/ScheduleConfigPage').then((m) => ({ default: m.ScheduleConfigPage }))
 );
 const ScheduleActivityPage = React.lazy(() =>
-  import('../pages/tasks-pages').then((m) => ({ default: m.ScheduleActivityPage }))
+  import('../pages/tasks-pages/ScheduleActivityPage').then((m) => ({ default: m.ScheduleActivityPage }))
 );
 const OnboardingPage = React.lazy(() =>
   import('../pages/Onboarding').then((m) => ({ default: m.default }))

@@ -96,3 +96,15 @@ it('does not apply a cover response to a different period or retain its pending 
   expect(card().viewport.cover).toBeUndefined();
   expect(card().coverSaving).toBe(false);
 });
+
+it('renders the saved viewport synchronously on remount while a fresh read is pending', async () => {
+  const first = render(<TimelinePage />);
+  await screen.findByTestId('viewport');
+  const original = card().viewport;
+  first.unmount();
+  m.getViewport.mockImplementationOnce(() => new Promise(() => {}));
+  render(<TimelinePage />);
+  expect(screen.getByTestId('viewport')).toBeInTheDocument();
+  expect(card().viewport).toBe(original);
+  expect(m.getViewport).toHaveBeenCalledTimes(2);
+});

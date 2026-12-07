@@ -1,3 +1,5 @@
+import { APP_EVENTS } from '@/constants/events';
+import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -24,19 +26,24 @@ import { PersonalTaskEditor } from './components/PersonalTaskEditor';
 const primaryViews = ['next', 'inbox', 'projects', 'review'];
 const moreViews = ['waiting', 'someday', 'all', 'completed', 'cancelled'];
 
+const pageCache = createPageSnapshots<PersonalItemPage | null>(null);
+const projectsCache = createPageSnapshots<PersonalItem[]>([]);
+
 export const PersonalTasksPage = () => {
   const {t, i18n} = useTranslation('app');
   const navigate = useAppNavigate();
   const [params, setParams] = useSearchParams();
   const selected = params.get('item');
   const [view, setView] = useState<string>('next');
+  const [typedSearch, setTypedSearch] = useState('');
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<PersonalItemPage | null>(null);
+  const scope = JSON.stringify([view, search, offset, i18n.language]);
+  const [page, setPage] = usePageSnapshot(pageCache, scope);
   const [detail, setDetail] = useState<PersonalItemDetail | null>(null);
-  const [projects, setProjects] = useState<PersonalItem[]>([]);
+  const [projects, setProjects] = usePageSnapshot(projectsCache, i18n.language);
   const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!page);
   const [error, setError] = useState(false);
   const [detailError, setDetailError] = useState(false);
   const [editor, setEditor] = useState<{item: PersonalItem | null; parentId?: string} | null>(null);
@@ -51,7 +58,16 @@ export const PersonalTasksPage = () => {
   const conversationIds = useRef(new Map<string, {create: string; turn: string}>());
   const selection = useRef(selected);
   selection.current = selected;
-  const refresh = useCallback(() => setRevision((n) => n + 1), []);
+  const [projectRevision, setProjectRevision] = useState(0);
+  const refresh = useCallback(() => {
+    setRevision(n => n + 1);
+    setProjectRevision(n => n + 1);
+  }, []);
+  useEffect(() => {
+    if (typedSearch === search) return;
+    const timer = window.setTimeout(() => { setSearch(typedSearch); setOffset(0); }, 200);
+    return () => window.clearTimeout(timer);
+  }, [typedSearch, search]);
   const select = (id: string | null) => { setNote(''); void setParams(id ? {item: id} : {}); };
   const formatTime = (value: string) => value.length === 10 ? value : new Date(value).toLocaleString(i18n.language);
   const mutate = async (command: Omit<PersonalTaskMutation, 'request_id'>) => {
@@ -65,13 +81,13 @@ export const PersonalTasksPage = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    setLoading(!pageCache.cache.get(scope));
     void personalTasksApi.list({view, search, offset}, controller.signal).then((result) => {
       if (!controller.signal.aborted) { setPage(result); setError(false); }
     }).catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [view, search, offset, revision]);
+  }, [view, search, offset, revision, scope, setPage]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,7 +103,7 @@ export const PersonalTasksPage = () => {
     };
     void load().catch(() => undefined);
     return () => controller.abort();
-  }, [revision]);
+  }, [projectRevision, setProjects]);
 
   useEffect(() => {
     if (!selected) { setDetail(null); return; }
@@ -100,10 +116,19 @@ export const PersonalTasksPage = () => {
   }, [selected, revision]);
 
   useEffect(() => {
-    const update = () => { if (document.visibilityState === 'visible') refresh(); };
+    const update = () => { if (document.visibilityState === 'visible') setRevision(n => n + 1); };
     window.addEventListener('focus', update);
     const timer = window.setInterval(update, 15000);
     return () => { window.removeEventListener('focus', update); window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      if (detail && typeof detail === 'object' && 'resource' in detail && detail.resource === 'personal-tasks') refresh();
+    };
+    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
+    return () => window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
   }, [refresh]);
 
   const updateItem = async (item: PersonalItem, status?: PersonalTaskStatus, progress?: string) => {
@@ -231,7 +256,7 @@ export const PersonalTasksPage = () => {
       </DropdownMenuContent>
     </DropdownMenu>
     <Input ref={searchInput} className="ml-auto h-8 w-36" aria-label={t('personalTasks.search')}
-      placeholder={t('personalTasks.search')} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} />
+      placeholder={t('personalTasks.search')} value={typedSearch} onChange={event => setTypedSearch(event.target.value)} />
   </div>}>
     <div className="mx-auto max-w-4xl space-y-4">
       <h1 className="sr-only">{t('personalTasks.heading')}</h1>

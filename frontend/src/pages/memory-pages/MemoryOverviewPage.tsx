@@ -1,3 +1,4 @@
+import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { asEventHandler } from '@/utils/as-event-handler';
@@ -37,21 +38,28 @@ import {
   type PendingOverviewItem,
 } from './overview/overviewModel';
 
+const dashboardCache = createPageSnapshots<MemoryDashboard | null>(null);
+const storiesCache = createPageSnapshots<StoryItem[]>([]);
+const reviewsCache = createPageSnapshots<L2PendingReview[]>([]);
+const embeddingStatusCache = createPageSnapshots<EmbeddingVectorStatus | null>(null);
+
 export const MemoryOverviewPage = () => {
-  const { t } = useTranslation('app');
+  const { t, i18n } = useTranslation('app');
+  const locale = i18n.language;
   const totalPendingCount = usePendingMemoryCountStore((state) => state.totalCount);
   const [recordsFilter, setRecordsFilter] = useState<MemoryFailureFilter | null>(null);
-  const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
+  const [dashboard, setDashboard] = usePageSnapshot(dashboardCache, locale);
+  // Live source availability must be confirmed again when this view opens.
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
-  const [stories, setStories] = useState<StoryItem[]>([]);
-  const [reviews, setReviews] = useState<L2PendingReview[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [stories, setStories] = usePageSnapshot(storiesCache, locale);
+  const [reviews, setReviews] = usePageSnapshot(reviewsCache, locale);
+  const [loading, setLoading] = useState(!dashboard && !sourceStatus);
   const [error, setError] = useState<string | null>(null);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<MemoryCorrectionUiTarget | null>(null);
   const [editingReview, setEditingReview] = useState<L2PendingReview | null>(null);
-  const [embeddingStatus, setEmbeddingStatus] = useState<EmbeddingVectorStatus | null>(null);
+  const [embeddingStatus, setEmbeddingStatus] = usePageSnapshot(embeddingStatusCache, locale);
   const [localDownloadState, setLocalDownloadState] = useState<'idle' | 'downloading' | 'failed'>('idle');
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -86,7 +94,7 @@ export const MemoryOverviewPage = () => {
       setError(failures ? String(failures) : null);
       setLoading(false);
       return failures === 0;
-  }, [beginRead]);
+  }, [beginRead, setDashboard, setSourceStatus, setStories, setReviews, setEmbeddingStatus]);
 
   useEffect(() => {
     if (localDownloadState !== 'downloading') {
@@ -144,7 +152,7 @@ export const MemoryOverviewPage = () => {
       }
     }
   }, [load]);
-  useEffect(() => { void load(); }, [load, reloadToken]);
+  useEffect(() => { void load(!!dashboardCache.cache.get(locale)); }, [load, reloadToken, locale]);
   useCenterRefresh(() => load(true), ["memory", "sources", "plugins", "notifications"]);
 
   const sourceCoverageReady = dashboard !== null && sourceStatus !== null;

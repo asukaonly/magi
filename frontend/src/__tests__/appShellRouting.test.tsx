@@ -68,16 +68,34 @@ vi.mock('../pages/memory-pages/MemorySourceDetailPage', () => ({
   default: () => <div data-testid="memory-source-detail-page">memory-source-detail-page</div>,
 }));
 
-vi.mock('../pages/memory-pages', () => ({
+vi.mock('../pages/memory-pages/MemoryOverviewPage', () => ({
   MemoryOverviewPage: () => <div data-testid="memory-overview-page">memory-overview-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryPendingPage', () => ({
   MemoryPendingPage: () => <div data-testid="memory-pending-page">memory-pending-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryEventsPage', () => ({
   MemoryEventsPage: () => <div data-testid="memory-events-page">memory-events-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryKnowledgePage', () => ({
   MemoryKnowledgePage: () => <div data-testid="memory-knowledge-page">memory-knowledge-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemorySkillsPage', () => ({
   MemorySkillsPage: () => <div data-testid="memory-skills-page">memory-skills-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryStoryPage', () => ({
   MemoryStoryPage: () => <div data-testid="memory-story-page">memory-story-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryEpisodesPage', () => ({
   MemoryEpisodesPage: () => <div data-testid="memory-episodes-page">memory-episodes-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryPortraitPage', () => ({
   MemoryPortraitPage: () => <div data-testid="memory-portrait-page">memory-portrait-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryRecallPage', () => ({
   MemoryRecallPage: () => <div data-testid="memory-recall-page">memory-recall-page</div>,
+}));
+vi.mock('../pages/memory-pages/MemoryGovernancePage', () => ({
   MemoryGovernancePage: () => <div data-testid="memory-governance-page">memory-governance-page</div>,
 }));
 
@@ -86,9 +104,13 @@ vi.mock('../pages/Personality', () => ({
   default: () => <div data-testid="personality-page">personality-page</div>,
 }));
 
-vi.mock('../pages/tasks-pages', () => ({
+vi.mock('../pages/tasks-pages/BackgroundTasksPage', () => ({
   BackgroundTasksPage: () => <div data-testid="background-tasks-page">background-tasks-page</div>,
+}));
+vi.mock('../pages/tasks-pages/ScheduleConfigPage', () => ({
   ScheduleConfigPage: () => <div data-testid="schedule-config-page">schedule-config-page</div>,
+}));
+vi.mock('../pages/tasks-pages/ScheduleActivityPage', () => ({
   ScheduleActivityPage: () => <div data-testid="schedule-activity-page">schedule-activity-page</div>,
 }));
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   LOG_REDACTED_VALUE,
+  observeResponseSecrets,
   isSensitiveLogField,
   redactConsoleArgs,
   redactLogText,
@@ -146,4 +147,15 @@ describe('desktop log redaction', () => {
     expect(isSensitiveLogField('tokenizer')).toBe(false);
     expect(isSensitiveLogField('private_network_allowlist')).toBe(false);
   });
+});
+
+
+it('registers opaque history, job, unknown route and error credentials', () => {
+  observeResponseSecrets('get', '/messages/history', { messages: [{ payload: { api_key: 'history-private-value' } }] });
+  observeResponseSecrets('get', '/schedules/job', { target_payload: { password: 'schedule-private-value' } });
+  observeResponseSecrets('get', '/memory/future-resource', { token: 'unknown-private-value' });
+  observeResponseSecrets('get', '/timeline/viewport', { success: false, error: { secret: 'failure-private-value' } });
+  for (const value of ['history-private-value', 'schedule-private-value', 'unknown-private-value', 'failure-private-value']) {
+    expect(redactLogText(value)).toBe(LOG_REDACTED_VALUE);
+  }
 });

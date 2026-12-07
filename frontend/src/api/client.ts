@@ -5,11 +5,10 @@ import { fetchService, requireServiceUrl, isReadRequest, isSessionRejection } fr
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { getRuntimeConfig, getRuntimeGeneration, ensureRuntimeSession, recoverRuntimeSession, subscribeRuntimeReset } from '@/runtime/config';
-import { registerKnownLogSecrets } from '@/runtime/log-redaction';
+import { observeResponseSecrets, registerKnownLogSecrets } from '@/runtime/log-redaction';
 import { useBackendHealthStore } from '@/stores/backend-health';
 import { resolveInitialLanguage } from '@/utils/language';
 
-// API response types
 export interface ApiResponse<T = unknown> {
   success: boolean;
   message: string;
@@ -355,7 +354,8 @@ const createApiClient = (): AxiosInstance => {
     (response) => {
       const scope = requestScopes.get(response.config);
       if (scope) assertScope(scope);
-      registerKnownLogSecrets(response.data);
+      registerKnownLogSecrets({ headers: response.headers });
+      observeResponseSecrets(response.config.method, response.config.url, response.data);
       return response;
     },
     (error: AxiosError<ApiError>) => {

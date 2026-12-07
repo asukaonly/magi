@@ -93,6 +93,8 @@ export default function Sidebar() {
   const refreshRequestIdRef = useRef(0);
   const sessionCreationPromiseRef = useRef<Promise<string | null> | null>(null);
 
+  const conversationRoute = useRef(isConversationRoute);
+  conversationRoute.current = isConversationRoute;
   const refreshSessions = useCallback(async (preferredSessionId?: string | null, initialize = false, allowInitialCreation = false) => {
     const contentGeneration = captureBrowserContentGeneration();
     const requestId = refreshRequestIdRef.current + 1;
@@ -146,7 +148,7 @@ export default function Sidebar() {
         setSessionReadState({ stale: false, hasMore: pageCanLoadMore(response) });
         const sessions = [...response.sessions];
         const contentEpoch = getRuntimeConfig().contentEpoch;
-        if (sessions.length === 0 && allowCreate && contentEpoch) {
+        if (sessions.length === 0 && allowCreate && conversationRoute.current && contentEpoch) {
           if (!sessionCreationPromiseRef.current) {
             const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(contentEpoch));
             if (!requestIsCurrent()) return;
@@ -241,10 +243,17 @@ export default function Sidebar() {
   useCenterRefresh(() => refreshSessions(), ["messages","sessions","chat"]);
 
   useEffect(() => {
-    void refreshSessions(undefined, true, isConversationRoute);
-    return () => {
-      refreshRequestIdRef.current += 1;
-    };
+    void refreshSessions(undefined, true, true);
+    return () => { refreshRequestIdRef.current += 1; };
+  }, [refreshSessions]);
+
+  const previousRoute = useRef(isConversationRoute);
+  useEffect(() => {
+    const enteredChat = isConversationRoute && !previousRoute.current;
+    previousRoute.current = isConversationRoute;
+    if (enteredChat && !useConversationStore.getState().orderedSessionIds.length) {
+      void refreshSessions(undefined, true, true);
+    }
   }, [refreshSessions, isConversationRoute]);
 
   useEffect(() => {

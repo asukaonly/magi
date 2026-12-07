@@ -1,3 +1,4 @@
+import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { toast } from 'sonner';
@@ -63,15 +64,20 @@ const decrementStatsForStory = (stats: StoryFeedStats, story: StoryItem): StoryF
   };
 };
 
+const itemsCache = createPageSnapshots<StoryItem[]>([]);
+const statsCache = createPageSnapshots<StoryFeedStats>(EMPTY_STATS);
+const hasMoreCache = createPageSnapshots<boolean>(false);
+
 export const MemoryStoryPage = () => {
   const { t, i18n } = useTranslation('app');
-  const [items, setItems] = useState<StoryItem[]>([]);
-  const [stats, setStats] = useState<StoryFeedStats>(EMPTY_STATS);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [detailStory, setDetailStory] = useState<StoryItem | null>(null);
   const [activeFilter, setActiveFilter] = useState<StoryFilter>('all');
+  const scope = JSON.stringify([activeFilter, i18n.language]);
+  const [items, setItems] = usePageSnapshot(itemsCache, scope);
+  const [stats, setStats] = usePageSnapshot(statsCache, scope);
+  const [loading, setLoading] = useState(() => !itemsCache.cache.get(scope));
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = usePageSnapshot(hasMoreCache, scope);
+  const [detailStory, setDetailStory] = useState<StoryItem | null>(null);
 
   const beginRead = useRequestOwner(activeFilter);
   const loadedCount = useRef(PAGE_SIZE);
@@ -102,9 +108,13 @@ export const MemoryStoryPage = () => {
     } finally {
       if (isCurrent()) { setLoading(false); setLoadingMore(false); }
     }
-  }, [activeFilter, beginRead, t]);
+  }, [activeFilter, beginRead, t, setItems, setStats, setHasMore]);
 
-  useEffect(() => { loadedCount.current = PAGE_SIZE; void fetchFeed(); }, [fetchFeed]);
+  useEffect(() => {
+    const cached = itemsCache.cache.get(scope);
+    loadedCount.current = cached?.length ?? PAGE_SIZE;
+    void fetchFeed(!!cached);
+  }, [fetchFeed, scope]);
   useCenterRefresh(() => fetchFeed(true), ["memory"]);
 
   const handleArchive = useCallback(async (story: StoryItem) => {
@@ -116,7 +126,7 @@ export const MemoryStoryPage = () => {
     setDetailStory((current) => (
       current?.summary_id === story.summary_id ? { ...current, review_state: 'archived' } : current
     ));
-  }, []);
+  }, [setItems, setStats]);
 
   const handleLoadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -139,7 +149,7 @@ export const MemoryStoryPage = () => {
     } finally {
       if (isCurrent()) { setLoadingMore(false); setLoading(false); }
     }
-  }, [activeFilter, hasMore, items.length, loadingMore, beginRead, t]);
+  }, [activeFilter, hasMore, items.length, loadingMore, beginRead, t, setItems, setStats, setHasMore]);
 
   const summaryItems = useMemo(
     () => items.filter((story) => story.summary_feed_visible),

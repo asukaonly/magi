@@ -1,3 +1,9 @@
+const resetListeners = new Set<() => void>();
+export function subscribeBrowserContentReset(listener: () => void): () => void {
+  resetListeners.add(listener);
+  return () => { resetListeners.delete(listener); };
+}
+
 let browserContentGeneration = 0;
 
 export type BrowserContentGeneration = number;
@@ -12,5 +18,6 @@ export const isBrowserContentGenerationCurrent = (
 
 export const advanceBrowserContentGeneration = (): BrowserContentGeneration => {
   browserContentGeneration += 1;
+  resetListeners.forEach(listener => listener());
   return browserContentGeneration;
 };

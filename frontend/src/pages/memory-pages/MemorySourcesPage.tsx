@@ -1,3 +1,4 @@
+import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import type { MemoryFailureFilter } from '@/components/memory/MemoryFailureRecords';
 import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStatus';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
@@ -546,17 +547,23 @@ function SourceLedgerSection({
   );
 }
 
+const dashboardCache = createPageSnapshots<MemoryDashboard | null>(null);
+const todaySummaryCache = createPageSnapshots<SourceTodaySummaryResponse | null>(null);
+const todayEventSnapshotCache = createPageSnapshots<{ date: string; items: L1Event[] } | null>(null);
+
 export const MemorySourcesPage = () => {
-  const { t } = useTranslation('app');
+  const { t, i18n } = useTranslation('app');
+  const scope = JSON.stringify([i18n.language, new Date().toDateString()]);
   const navigate = useAppNavigate();
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const setSettingsNavigationIntent = useChatShellStore((state) => state.setSettingsNavigationIntent);
-  const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
+  const [dashboard, setDashboard] = usePageSnapshot(dashboardCache, scope);
   const [recordsFilter, setRecordsFilter] = useState<MemoryFailureFilter | null>(null);
+  // Live source availability must be confirmed again when this view opens.
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
-  const [todaySummary, setTodaySummary] = useState<SourceTodaySummaryResponse | null>(null);
-  const [todayEventSnapshot, setTodayEventSnapshot] = useState<{ date: string; items: L1Event[] } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [todaySummary, setTodaySummary] = usePageSnapshot(todaySummaryCache, scope);
+  const [todayEventSnapshot, setTodayEventSnapshot] = usePageSnapshot(todayEventSnapshotCache, scope);
+  const [loading, setLoading] = useState(!dashboard && !sourceStatus);
   const [readErrors, setReadErrors] = useState(EMPTY_SOURCE_READ_ERRORS);
   const [historyImportsAvailability, setHistoryImportsAvailability] =
     useState<HistoryImportsAvailability>('loading');
@@ -593,8 +600,8 @@ export const MemorySourcesPage = () => {
       }), setTodayEventSnapshot),
     ]);
     if (isCurrent()) setLoading(false);
-  }, [beginRead]);
-  useEffect(() => { void loadOverview(); }, [loadOverview, sourceRefreshVersion]);
+  }, [beginRead, setDashboard, setSourceStatus, setTodaySummary, setTodayEventSnapshot]);
+  useEffect(() => { void loadOverview(!!dashboardCache.cache.get(scope)); }, [loadOverview, sourceRefreshVersion, scope]);
   useCenterRefresh(() => loadOverview(true), ["memory","sources","plugins"]);
 
   const allRows = useMemo(
@@ -666,7 +673,7 @@ export const MemorySourcesPage = () => {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [activeBackfillKey, activeBackfillJobs, t, beginRead, loadOverview]);
+  }, [activeBackfillKey, activeBackfillJobs, t, beginRead, loadOverview, setSourceStatus]);
 
   const openSourceMarketplace = () => {
     setSettingsNavigationIntent({
