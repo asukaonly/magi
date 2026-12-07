@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable, Iterable
 
 import aiosqlite
 
+from ...config.embedding_coordination import embedding_execution_signature
 from ...core.sqlite import sqlite_connection_async
 from ...utils.runtime import get_runtime_paths
 from ..l1.embeddings.common import EMBEDDING_TEXT_BUILDER_VERSION as L1_TEXT_BUILDER_VERSION
@@ -25,7 +26,7 @@ from ..l3.embeddings.summaries import EMBEDDING_TEXT_BUILDER_VERSION as L3_TEXT_
 from ..l4.storage.schema import EMBEDDING_TEXT_BUILDER_VERSION as L4_TEXT_BUILDER_VERSION
 from .embedding_pipeline import verify_active_rebuild_profile
 from .embedding_text_builders import L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION
-from .local_embedding_identity import compute_local_embedding_model_fingerprint
+from .local_embedding_identity import LocalEmbeddingFingerprint, compute_local_embedding_model_fingerprint
 
 VECTOR_LAYERS: tuple[str, ...] = ("l1", "l2_entities", "l2_edges", "l3", "l4")
 _LAYER_TEXT_BUILDERS: dict[str, str] = {
@@ -121,9 +122,12 @@ async def build_embedding_config_preflight(
 ) -> dict[str, Any]:
     """Compare active and proposed embedding settings for rebuild risk."""
 
-    ready_counts = await collect_vector_ready_counts()
-    current_identities = build_layer_vector_identities(current_config)
-    proposed_identities = build_layer_vector_identities(proposed_config)
+    ready_counts, current_identities = await asyncio.gather(
+        collect_vector_ready_counts(), asyncio.to_thread(build_layer_vector_identities, current_config)
+    )
+    proposed_identities = current_identities
+    if embedding_execution_signature(current_config) != embedding_execution_signature(proposed_config):
+        proposed_identities = await asyncio.to_thread(build_layer_vector_identities, proposed_config)
     warnings: list[dict[str, Any]] = []
     for layer in VECTOR_LAYERS:
         warning = _compare_layer_identity(
@@ -151,72 +155,63 @@ async def build_embedding_config_preflight(
 
 
 def build_layer_vector_identities(config: Any) -> dict[str, VectorConfigIdentity | None]:
-    return {
-        layer: _build_layer_vector_identity(config=config, layer=layer) for layer in VECTOR_LAYERS
-    }
+    memory = getattr(config, "memory", None) or getattr(getattr(config, "agent", None), "memory", None)
+    embedding = getattr(memory, "embedding", None)
+    mode = _enum_value(getattr(embedding, "mode", "off"))
+    enabled = [layer for layer in VECTOR_LAYERS if _layer_vectors_enabled(config, layer)]
+    identities: dict[str, VectorConfigIdentity | None] = dict.fromkeys(VECTOR_LAYERS)
+    local = getattr(embedding, "local", None)
+    if enabled and mode == "local" and local is not None:
+        fingerprint = compute_local_embedding_model_fingerprint(local)
+        for layer in enabled:
+            identities[layer] = _build_local_layer_identity(local, fingerprint, layer, _LAYER_TEXT_BUILDERS[layer])
+    elif mode == "remote":
+        for layer in enabled:
+            identities[layer] = _build_remote_layer_identity(config, layer, _LAYER_TEXT_BUILDERS[layer])
+    return identities
 
 
 async def build_embedding_vector_status(manager: "EmbeddingRebuildManager") -> dict[str, Any]:
     from ...config.loader import get_config
 
     runtime_config = get_config()
-    ready_counts = await collect_vector_ready_counts()
+    ready_counts, identities, latest_job = await asyncio.gather(
+        collect_vector_ready_counts(),
+        asyncio.to_thread(build_layer_vector_identities, runtime_config),
+        manager.get_latest_job(),
+    )
     return {
         "ready_counts": ready_counts,
         "ready_total": sum(int(value) for value in ready_counts.values()),
-        "active_identities": _identity_map_to_dict(build_layer_vector_identities(runtime_config)),
-        "latest_job": await manager.get_latest_job(),
+        "active_identities": _identity_map_to_dict(identities),
+        "latest_job": latest_job,
     }
 
 
 async def collect_vector_ready_counts() -> dict[str, int]:
-    paths = get_runtime_paths()
-    l1_db_path = str(paths.l1_memory_db_path)
-    memory_db_path = str(paths.memory_db_path)
-    return {
-        "l1": await _safe_count(
-            l1_db_path,
-            "SELECT COUNT(*) FROM fact_events fe "
-            "JOIN l1_event_embedding_state es USING(event_id) "
-            "WHERE fe.deleted_at IS NULL AND es.embedding_status = 3",
-        ),
-        "l2_entities": await _safe_count(
-            memory_db_path, "SELECT COUNT(*) FROM entity_catalog WHERE embedding_status = 'ready'"
-        ),
-        "l2_edges": await _safe_count(
-            memory_db_path,
-            "SELECT COUNT(*) FROM knowledge_graph WHERE status = 'active' AND embedding_status = 'ready'",
-        ),
-        "l3": await _safe_count(
-            memory_db_path, "SELECT COUNT(*) FROM summaries WHERE embedding_status = 'ready'"
-        ),
-        "l4": await _safe_count(
-            memory_db_path,
-            "SELECT COUNT(*) FROM procedural_skills WHERE deleted_at IS NULL AND embedding_status = 'ready'",
-        ),
-    }
+    return await _collect_counts(
+        "SELECT COUNT(*) FROM fact_events fe "
+        "JOIN l1_event_embedding_state es USING(event_id) "
+        "WHERE fe.deleted_at IS NULL AND es.embedding_status = 3",
+        {
+            "l2_entities": "SELECT COUNT(*) FROM entity_catalog WHERE embedding_status = 'ready'",
+            "l2_edges": "SELECT COUNT(*) FROM knowledge_graph WHERE status = 'active' AND embedding_status = 'ready'",
+            "l3": "SELECT COUNT(*) FROM summaries WHERE embedding_status = 'ready'",
+            "l4": "SELECT COUNT(*) FROM procedural_skills WHERE deleted_at IS NULL AND embedding_status = 'ready'",
+        },
+    )
 
 
 async def collect_vector_rebuild_source_counts() -> dict[str, int]:
-    paths = get_runtime_paths()
-    l1_db_path = str(paths.l1_memory_db_path)
-    memory_db_path = str(paths.memory_db_path)
-    return {
-        "l1": await _safe_count(
-            l1_db_path,
-            "SELECT COUNT(*) FROM fact_events WHERE deleted_at IS NULL",
-        ),
-        "l2_entities": await _safe_count(memory_db_path, "SELECT COUNT(*) FROM entity_catalog"),
-        "l2_edges": await _safe_count(
-            memory_db_path,
-            "SELECT COUNT(*) FROM knowledge_graph WHERE status = 'active'",
-        ),
-        "l3": await _safe_count(memory_db_path, "SELECT COUNT(*) FROM summaries"),
-        "l4": await _safe_count(
-            memory_db_path,
-            "SELECT COUNT(*) FROM procedural_skills WHERE deleted_at IS NULL",
-        ),
-    }
+    return await _collect_counts(
+        "SELECT COUNT(*) FROM fact_events WHERE deleted_at IS NULL",
+        {
+            "l2_entities": "SELECT COUNT(*) FROM entity_catalog",
+            "l2_edges": "SELECT COUNT(*) FROM knowledge_graph WHERE status = 'active'",
+            "l3": "SELECT COUNT(*) FROM summaries",
+            "l4": "SELECT COUNT(*) FROM procedural_skills WHERE deleted_at IS NULL",
+        },
+    )
 
 
 @dataclass
@@ -957,21 +952,6 @@ def _active_layer_profile_key(
     )
 
 
-def _build_layer_vector_identity(config: Any, layer: str) -> VectorConfigIdentity | None:
-    if not _layer_vectors_enabled(config, layer):
-        return None
-    memory = getattr(config, "memory", None) or getattr(
-        getattr(config, "agent", None), "memory", None
-    )
-    embedding_cfg = getattr(memory, "embedding", None)
-    mode = _enum_value(getattr(embedding_cfg, "mode", "off"))
-    if mode == "local":
-        return _build_local_layer_identity(config, layer, _LAYER_TEXT_BUILDERS[layer])
-    if mode == "remote":
-        return _build_remote_layer_identity(config, layer, _LAYER_TEXT_BUILDERS[layer])
-    return None
-
-
 def _build_remote_layer_identity(
     config: Any, layer: str, text_builder_version: str
 ) -> VectorConfigIdentity | None:
@@ -1015,15 +995,8 @@ def _build_remote_layer_identity(
 
 
 def _build_local_layer_identity(
-    config: Any, layer: str, text_builder_version: str
-) -> VectorConfigIdentity | None:
-    memory = getattr(config, "memory", None) or getattr(
-        getattr(config, "agent", None), "memory", None
-    )
-    local_cfg = getattr(getattr(memory, "embedding", None), "local", None)
-    if local_cfg is None:
-        return None
-    fingerprint = compute_local_embedding_model_fingerprint(local_cfg)
+    local_cfg: Any, fingerprint: LocalEmbeddingFingerprint | None, layer: str, text_builder_version: str
+) -> VectorConfigIdentity:
     if fingerprint is None:
         model_ref = _local_model_ref(local_cfg)
         hard_payload = {
@@ -1141,16 +1114,32 @@ def _layer_vectors_enabled(config: Any, layer: str) -> bool:
     )
 
 
-async def _safe_count(db_path: str, sql: str) -> int:
-    if not await asyncio.to_thread(Path(db_path).exists):
-        return 0
+async def _collect_counts(l1_query: str, shared_queries: dict[str, str]) -> dict[str, int]:
+    paths = get_runtime_paths()
+    l1, shared = await asyncio.gather(
+        _count_layers(Path(paths.l1_memory_db_path), {"l1": l1_query}),
+        _count_layers(Path(paths.memory_db_path), shared_queries),
+    )
+    return {**l1, **shared}
+
+
+async def _count_layers(path: Path, queries: dict[str, str]) -> dict[str, int]:
+    counts = dict.fromkeys(queries, 0)
+    if not await asyncio.to_thread(path.exists):
+        return counts
     try:
-        async with sqlite_connection_async(db_path) as db:
-            async with db.execute(sql) as cursor:
-                row = await cursor.fetchone()
-        return int(row[0]) if row and row[0] is not None else 0
-    except Exception:
-        return 0
+        async with sqlite_connection_async(path, profile="readonly") as db:
+            for layer, sql in queries.items():
+                try:
+                    async with db.execute(sql) as cursor:
+                        row = await cursor.fetchone()
+                    if row:
+                        counts[layer] = int(row[0])
+                except aiosqlite.OperationalError:
+                    continue
+    except aiosqlite.DatabaseError:
+        pass
+    return counts
 
 
 def _job_row_to_dict(job_row: aiosqlite.Row, layer_rows: list[aiosqlite.Row]) -> dict[str, Any]:

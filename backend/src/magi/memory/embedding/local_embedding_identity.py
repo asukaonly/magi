@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from ...config.local_embedding_registry import get_local_embedding_registry
@@ -125,17 +127,30 @@ def _resolve_local_embedding_model_name(local_config: Any, model_dir: Path) -> s
 
 
 def _hash_model_files(*, model_dir: Path, model_path: Path) -> str:
+    sidecars = (model_dir / name for name in _SIDE_CAR_FILES)
+    files = [model_path, *(path for path in sidecars if path.is_file())]
+    signature = []
+    for path in sorted(set(files)):
+        stat = path.stat()
+        signature.append((path.relative_to(model_dir).as_posix(), stat.st_mtime_ns, stat.st_size, stat.st_ino))
+    with _digest_lock:
+        return _cached_digest(model_dir.resolve(), tuple(signature))
+
+
+_digest_lock = RLock()
+
+
+def clear_local_embedding_fingerprint_cache() -> None:
+    with _digest_lock:
+        _cached_digest.cache_clear()
+
+
+@lru_cache(maxsize=32)
+def _cached_digest(model_dir: Path, signature: tuple[tuple[str, int, int, int], ...]) -> str:
     hasher = hashlib.sha256()
     hasher.update(f"runtime:{LOCAL_EMBEDDING_RUNTIME_FAMILY}\n".encode("utf-8"))
-
-    paths: list[Path] = [model_path]
-    for relative_name in _SIDE_CAR_FILES:
-        candidate = model_dir / relative_name
-        if candidate.exists() and candidate.is_file():
-            paths.append(candidate)
-
-    for path in sorted(set(paths), key=lambda item: item.relative_to(model_dir).as_posix()):
-        relative = path.relative_to(model_dir).as_posix()
+    for relative, _, _, _ in sorted(signature):
+        path = model_dir / relative
         hasher.update(relative.encode("utf-8"))
         hasher.update(b"\0")
         with path.open("rb") as handle:
@@ -152,6 +167,7 @@ def _enum_value(value: Any) -> str:
 __all__ = [
     "LOCAL_EMBEDDING_RUNTIME_FAMILY",
     "LocalEmbeddingFingerprint",
+    "clear_local_embedding_fingerprint_cache",
     "compute_local_embedding_model_fingerprint",
     "resolve_local_embedding_dimension",
     "resolve_local_embedding_model_dir",
