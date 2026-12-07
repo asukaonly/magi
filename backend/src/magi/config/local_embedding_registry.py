@@ -8,6 +8,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, List, Optional
 
+from .yaml_registry import RegistryCache
+
 import yaml
 
 from ..utils.packaged_paths import get_backend_root
@@ -79,20 +81,11 @@ class LocalEmbeddingModelRegistry:
 
 def load_local_embedding_registry(config_path: Path) -> LocalEmbeddingModelRegistry:
     """Load the local embedding model registry from YAML."""
-    if not config_path.exists():
-        logger.warning("Local embedding model registry not found: %s", config_path)
-        return LocalEmbeddingModelRegistry()
-
-    raw = _read_registry_yaml(config_path)
-    return LocalEmbeddingModelRegistry(models=_parse_model_entries(raw.get("models")))
-
-
-def _read_registry_yaml(config_path: Path) -> dict[str, Any]:
     try:
-        return yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    except Exception as exc:
-        logger.error("Failed to parse local embedding registry: %s", exc)
-        return {}
+        return _cache.load(config_path)
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError) as exc:
+        logger.warning("Failed to load model registry %s: %s", config_path, exc)
+        return LocalEmbeddingModelRegistry()
 
 
 def _parse_model_entries(raw_models: Any) -> List[LocalEmbeddingModelMeta]:
@@ -169,6 +162,9 @@ def _parse_default_variant(entry: dict[str, Any]) -> dict[str, str]:
         if isinstance(platform_key, str) and isinstance(variant_name, str):
             default_variant[platform_key] = variant_name
     return default_variant
+
+
+_cache = RegistryCache(lambda raw: LocalEmbeddingModelRegistry(models=_parse_model_entries(raw.get("models"))))
 
 
 @lru_cache(maxsize=1)

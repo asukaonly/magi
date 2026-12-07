@@ -8,6 +8,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
+from .yaml_registry import RegistryCache
+
 import yaml
 
 from ..utils.packaged_paths import get_backend_root
@@ -65,16 +67,14 @@ class CrossEncoderModelRegistry:
 
 def load_cross_encoder_registry(config_path: Path) -> CrossEncoderModelRegistry:
     """Load the cross-encoder model registry from YAML."""
-    if not config_path.exists():
-        logger.warning("Cross-encoder model registry not found: %s", config_path)
-        return CrossEncoderModelRegistry()
-
     try:
-        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    except Exception as exc:
-        logger.error("Failed to parse cross-encoder registry: %s", exc)
+        return _cache.load(config_path)
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError) as exc:
+        logger.warning("Failed to load model registry %s: %s", config_path, exc)
         return CrossEncoderModelRegistry()
 
+
+def _parse_registry(raw: dict) -> CrossEncoderModelRegistry:
     models: List[CrossEncoderModelMeta] = []
     for entry in raw.get("models") or []:
         if not isinstance(entry, dict) or not entry.get("id"):
@@ -132,6 +132,9 @@ def load_cross_encoder_registry(config_path: Path) -> CrossEncoderModelRegistry:
                 exc,
             )
     return CrossEncoderModelRegistry(models=models)
+
+
+_cache = RegistryCache(_parse_registry)
 
 
 @lru_cache(maxsize=1)

@@ -7,7 +7,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Callable, Coroutine, Dict, List, Literal, Optional
 
-import yaml
+from ...config.yaml_registry import safe_load_yaml
 from fastapi import APIRouter, HTTPException, Request
 
 from ... import i18n as core_i18n
@@ -99,7 +99,7 @@ def _read_raw_yaml() -> Dict[str, Any]:
         return {}
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+            return safe_load_yaml(f) or {}
     except Exception:
         logger.exception("Failed to read raw config file")
         return {}

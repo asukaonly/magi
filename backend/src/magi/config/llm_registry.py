@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .llm_registry_catalog import build_provider_catalog
 from .llm_registry_defaults import build_default_llm_provider_registry, build_runtime_llm_defaults
-from .llm_registry_loading import load_llm_provider_registry
+from .llm_registry_loading import clear_llm_provider_registry_cache, load_llm_provider_registry
 from .llm_registry_model_resolution import (
     _apply_capability_overrides,
     _apply_limit_overrides,
@@ -96,6 +96,7 @@ __all__ = [
     "find_image_generation_model_meta",
     "find_provider_meta",
     "find_provider_plan",
+    "clear_llm_provider_registry_cache",
     "load_llm_provider_registry",
     "resolve_embedding_dimension",
     "resolve_llm_profile",

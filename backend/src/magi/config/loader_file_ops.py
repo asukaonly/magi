@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Tuple
 
 import yaml
+from .yaml_registry import safe_load_yaml
 
 from ..core.secret_store import get_secret_store
 from .diff_utils import deep_merge_dict
@@ -141,7 +142,7 @@ class ConfigLoaderFileOpsMixin:
 
         try:
             with open(path, 'r', encoding='utf-8') as f:
-                data = yaml.safe_load(f) or {}
+                data = safe_load_yaml(f) or {}
             return data if isinstance(data, dict) else {}
         except Exception as e:
             logger.error(f"Failed to load config file {path}: {e}")
