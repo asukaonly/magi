@@ -136,7 +136,7 @@ Each stream has independent epochs, sequence numbers, bounded retention and
 subscriber capacity. Keep cursors per server **and scope**. Reset/clear invalidates
 both streams. Gaps, expired cursors or malformed product data require re-reading
 authoritative snapshots. The stream is a wake-up/display mechanism, never a
-durable acceptance receipt. A POST confirmation read does not emit a mutation hint.
+durable acceptance receipt. The gateway emits mutation hints after successful writes. Query and preview POSTs, including confirmation, embedding preflight and provider catalog reads, complete without broadcasting a state change.
 
 `frontend/src/client/http.ts` owns host-independent authenticated HTTP dispatch:
 origin confinement, connection cancellation and read-only replay after session

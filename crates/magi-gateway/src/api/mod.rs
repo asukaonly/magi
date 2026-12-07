@@ -8,6 +8,7 @@ mod openapi;
 mod private_resources;
 mod proxy;
 mod ready;
+mod read_only_posts;
 mod request_lifetime;
 pub mod security;
 mod server;
@@ -102,7 +103,7 @@ pub fn build_router(state: ApiState) -> Router {
             let events = Arc::clone(&events);
             async move {
                 let resource = request.uri().path().strip_prefix("/api/").and_then(|path| path.split('/').next()).unwrap_or("").to_owned();
-                let mutation = request.uri().path() != "/api/messages/confirmation"
+                let mutation = !(request.method() == axum::http::Method::POST && read_only_posts::is_read_only_post_path(request.uri().path()))
                     && !matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS)
                     && !matches!(resource.as_str(), "" | "auth" | "server" | "private-resource-tickets");
                 let response = next.run(request).await;
