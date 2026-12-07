@@ -1,6 +1,5 @@
 import type { RefObject } from 'react';
-import type { TurnExecutionControlState } from '@/domain/chat/presentation';
-import type { ChatTimelineMessage, ChatTimelineReplyPreview, NormalizedExecutionTraceSummary } from '@/domain/chat/state';
+import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { LabelPopoverState } from '@/hooks/useChatMessageOverlays';
 import type { RecallFeedbackDraftInput } from '@/domain/chat/recall-feedback';
 
@@ -16,10 +15,6 @@ export type TimelineAssistantIdentity = {
 };
 
 export type TimelineExecutionBindings = {
-  summaries: Record<string, NormalizedExecutionTraceSummary>;
-  executionControlByTurnId: Record<string, TurnExecutionControlState>;
-  cancellingTurnIds: string[];
-  detachingTurnIds: string[];
   onOpenTraceDrawer: (turnId: string) => void;
   onRequestRunCancel: (turnId: string) => void;
   onRequestRunDetach: (turnId: string) => void;

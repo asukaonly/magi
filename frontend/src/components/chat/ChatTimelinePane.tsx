@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -103,7 +103,7 @@ type ChatTimelinePaneProps = {
   onStartRecallFeedback: (draft: RecallFeedbackDraftInput) => void;
 };
 
-export const ChatTimelinePane = ({
+export const ChatTimelinePane = memo(function ChatTimelinePane({
   messages,
   assistantName,
   assistantAvatar,
@@ -143,22 +143,14 @@ export const ChatTimelinePane = ({
   onDeleteMessage,
   recallFeedbackDisabled,
   onStartRecallFeedback,
-}: ChatTimelinePaneProps) => {
+}: ChatTimelinePaneProps) {
   const { t } = useTranslation('app');
-  const assistant: TimelineAssistantIdentity = {
-    name: assistantName,
-    avatar: assistantAvatar,
-    personas: assistantPersonas,
-  };
-  const execution: TimelineExecutionBindings = {
-    summaries,
-    executionControlByTurnId,
-    cancellingTurnIds,
-    detachingTurnIds,
-    onOpenTraceDrawer,
-    onRequestRunCancel,
-    onRequestRunDetach,
-  };
+  const assistant = useMemo<TimelineAssistantIdentity>(() => ({
+    name: assistantName, avatar: assistantAvatar, personas: assistantPersonas,
+  }), [assistantName, assistantAvatar, assistantPersonas]);
+  const execution = useMemo<TimelineExecutionBindings>(() => ({
+    onOpenTraceDrawer, onRequestRunCancel, onRequestRunDetach,
+  }), [onOpenTraceDrawer, onRequestRunCancel, onRequestRunDetach]);
   const lastAssistantId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].role === 'assistant') {
@@ -195,24 +187,38 @@ export const ChatTimelinePane = ({
     }
     return ids;
   }, [messages]);
+  const projectionCache = useMemo(() => new WeakMap<ChatTimelineMessage, {
+    inputs: readonly unknown[];
+    projected: RenderableTimelineMessage;
+  }>(), []);
   const projectedMessages = useMemo(() => {
-    const interimByTurnId = new Map<string, NonNullable<ChatTimelineMessage['runtimeStatuses']>>();
+    const interimByTurnId = new Map<string, ChatTimelineMessage[]>();
     for (const message of messages) {
       if (message.messageKind !== 'assistant_interim' || !message.turnId || !message.content.trim()) continue;
-      const statuses = interimByTurnId.get(message.turnId) ?? [];
-      statuses.push({ source: 'assistant_interim', content: message.content });
-      interimByTurnId.set(message.turnId, statuses);
+      const interim = interimByTurnId.get(message.turnId) ?? [];
+      interim.push(message);
+      interimByTurnId.set(message.turnId, interim);
     }
-    const projected = messages.map((message) => projectChatTimelineRow(
-      message.role === 'assistant' && message.messageKind !== 'assistant_interim' && message.turnId && interimByTurnId.has(message.turnId)
-        ? { ...message, runtimeStatuses: [...(interimByTurnId.get(message.turnId) ?? []), ...(message.runtimeStatuses ?? [])] }
-        : message, {
-      summaries,
-      executionControlByTurnId,
-      cancellingTurnIds,
-      detachingTurnIds,
-      finalizedTurnIds,
-    }));
+    const projected = messages.map(message => {
+      const turn = String(message.turnId || '').trim();
+      const interim = message.role === 'assistant' && message.messageKind !== 'assistant_interim'
+        ? interimByTurnId.get(turn) : undefined;
+      const inputs = [summaries[turn], executionControlByTurnId[turn], cancellingTurnIds.includes(turn),
+        detachingTurnIds.includes(turn), finalizedTurnIds.has(turn), ...(interim ?? [])];
+      const previous = projectionCache.get(message);
+      if (previous && previous.inputs.length === inputs.length && inputs.every((input, i) => input === previous.inputs[i])) {
+        return previous.projected;
+      }
+      const withInterim = interim ? { ...message, runtimeStatuses: [
+        ...interim.map(item => ({ source: 'assistant_interim', content: item.content })),
+        ...(message.runtimeStatuses ?? []),
+      ] } : message;
+      const row = projectChatTimelineRow(withInterim, {
+        summaries, executionControlByTurnId, cancellingTurnIds, detachingTurnIds, finalizedTurnIds,
+      });
+      projectionCache.set(message, { inputs, projected: row });
+      return row;
+    });
     const canonicalPlaceholderByTurnId = new Map<string, {
       index: number;
       priority: number;
@@ -256,7 +262,7 @@ export const ChatTimelinePane = ({
     });
 
     return [...regular, ...tailPlaceholders];
-  }, [cancellingTurnIds, detachingTurnIds, executionControlByTurnId, finalizedTurnIds, messages, summaries]);
+  }, [cancellingTurnIds, detachingTurnIds, executionControlByTurnId, finalizedTurnIds, messages, summaries, projectionCache]);
   /**
    * Show the typing-indicator bubble only when a turn is genuinely in flight
    * AND no assistant row has materialised yet for that turn. The bubble
@@ -288,10 +294,9 @@ export const ChatTimelinePane = ({
     && (messages[0].turnId?.startsWith('turn_bs_') || messages[0].turnId === 'bootstrap-init-pending')
   ));
 
-  const transcriptInteractions: TranscriptTimelineInteractions = {
+  const transcriptInteractions = useMemo<TranscriptTimelineInteractions>(() => ({
+    labelPopoverState: null, labelPopoverDraft: '',
     currentSessionId,
-    labelPopoverState,
-    labelPopoverDraft,
     labelPopoverRef,
     onSetReplyTarget,
     onOpenImagePreview,
@@ -305,7 +310,15 @@ export const ChatTimelinePane = ({
     onLabelDraftCompositionEnd,
     recallFeedbackDisabled,
     onStartRecallFeedback,
-  };
+  }), [
+    currentSessionId, labelPopoverRef, onSetReplyTarget, onOpenImagePreview,
+    onCloseLabelPopover, onCloseMessageContextMenu, onOpenLabelPopover, onOpenMessageContextMenu,
+    onApplyLabelToMessage, onLabelDraftChange, onLabelDraftCompositionStart, onLabelDraftCompositionEnd,
+    recallFeedbackDisabled, onStartRecallFeedback,
+  ]);
+  const activeInteractions = useMemo(() => ({
+    ...transcriptInteractions, labelPopoverState, labelPopoverDraft,
+  }), [transcriptInteractions, labelPopoverState, labelPopoverDraft]);
 
   return (
     <div
@@ -364,7 +377,7 @@ export const ChatTimelinePane = ({
                   assistant={assistant}
                   shouldReduceMotion={shouldReduceMotion}
                   execution={execution}
-                  interactions={transcriptInteractions}
+                  interactions={labelPopoverState && labelPopoverState.messageId === projectedMessage.message.messageId ? activeInteractions : transcriptInteractions}
                   isLastAssistant={projectedMessage.message.id === lastAssistantId}
                   isGroupedContinuation={isGroupedContinuation}
                   isGroupedWithNext={isGroupedWithNext}
@@ -389,4 +402,4 @@ export const ChatTimelinePane = ({
       </div>
     </div>
   );
-};
+});

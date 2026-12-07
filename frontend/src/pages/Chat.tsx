@@ -80,6 +80,12 @@ interface HistoryImagePreview {
   url: string;
 }
 
+function useTimelineEvent<Args extends unknown[]>(handler: (...args: Args) => unknown) {
+  const current = useRef(handler);
+  useLayoutEffect(() => { current.current = handler; }, [handler]);
+  return useMemo(() => asEventHandler((...args: Args) => current.current(...args)), []);
+}
+
 export const ChatPage: React.FC = () => {
   useEffect(() => { reportStartupMilestone('chat.mounted'); }, []);
   const voiceRecorderRef = useRef<ComposerVoiceRecorderHandle>(null);
@@ -426,6 +432,14 @@ export const ChatPage: React.FC = () => {
     translate: t,
   });
 
+  const openTraceEvent = useTimelineEvent(openTraceDrawer);
+  const handleLoadOlderHistoryEvent = useTimelineEvent(handleLoadOlderHistory);
+  const requestRunCancelEvent = useTimelineEvent(requestRunCancel);
+  const requestRunDetachEvent = useTimelineEvent(requestRunDetach);
+  const applyLabelToMessageEvent = useTimelineEvent(applyLabelToMessage);
+  const handleCopyMessageEvent = useTimelineEvent(handleCopyMessage);
+  const handleDeleteMessageEvent = useTimelineEvent(handleDeleteMessage);
+
   return (
     <TTSChatProvider sessionId={currentSessionId} messages={messages} submittedTurns={submittedResponseTurnsBySession}>
     <motion.div
@@ -481,22 +495,22 @@ export const ChatPage: React.FC = () => {
         waitingForReply={waitingForReply}
         historyReadState={historyReadState}
         loadingOlderHistory={loadingOlderHistory}
-        onLoadOlderHistory={asEventHandler(handleLoadOlderHistory)}
+        onLoadOlderHistory={handleLoadOlderHistoryEvent}
         onSetReplyTarget={setReplyTarget}
         onOpenImagePreview={setHistoryImagePreview}
-        onOpenTraceDrawer={openTraceDrawer}
-        onRequestRunCancel={asEventHandler(requestRunCancel)}
-        onRequestRunDetach={asEventHandler(requestRunDetach)}
+        onOpenTraceDrawer={openTraceEvent}
+        onRequestRunCancel={requestRunCancelEvent}
+        onRequestRunDetach={requestRunDetachEvent}
         onCloseLabelPopover={closeLabelPopover}
         onCloseMessageContextMenu={closeMessageContextMenu}
         onOpenLabelPopover={openLabelPopover}
         onOpenMessageContextMenu={openMessageContextMenu}
-        onApplyLabelToMessage={asEventHandler(applyLabelToMessage)}
+        onApplyLabelToMessage={applyLabelToMessageEvent}
         onLabelDraftChange={handleLabelDraftChange}
         onLabelDraftCompositionStart={handleLabelDraftCompositionStart}
         onLabelDraftCompositionEnd={handleLabelDraftCompositionEnd}
-        onCopyMessage={asEventHandler(handleCopyMessage)}
-        onDeleteMessage={asEventHandler(handleDeleteMessage)}
+        onCopyMessage={handleCopyMessageEvent}
+        onDeleteMessage={handleDeleteMessageEvent}
         recallFeedbackDisabled={Boolean(activePendingAsk)}
         onStartRecallFeedback={startRecallFeedback}
       />

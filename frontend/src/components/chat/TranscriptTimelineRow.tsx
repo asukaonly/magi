@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RotateCcw } from 'lucide-react';
 import { isInteractionExpired, remainingInteractionSeconds } from '@/components/control/interaction-expiry';
@@ -138,7 +138,7 @@ type TranscriptTimelineRowProps = TimelineRowSharedProps & {
   isCorrected?: boolean;
 };
 
-export const TranscriptTimelineRow = ({
+export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
   projectedMessage,
   assistant,
   shouldReduceMotion,
@@ -148,7 +148,7 @@ export const TranscriptTimelineRow = ({
   isGroupedContinuation = false,
   isGroupedWithNext = false,
   isCorrected = false,
-}: TranscriptTimelineRowProps) => {
+}: TranscriptTimelineRowProps) {
   const { t, i18n } = useTranslation('app');
   const traceEntryLabel = t('chat.trace.view');
   const message = projectedMessage.message;
@@ -413,4 +413,4 @@ export const TranscriptTimelineRow = ({
       )}
     </>
   );
-};
+});

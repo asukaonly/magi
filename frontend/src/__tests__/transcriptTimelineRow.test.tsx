@@ -77,10 +77,6 @@ const createTranscriptRow = (
     assistant={{ name: 'Magi', avatar: '' }}
     shouldReduceMotion
     execution={{
-      summaries: {},
-      executionControlByTurnId: {},
-      cancellingTurnIds: [],
-      detachingTurnIds: [],
       onOpenTraceDrawer: noop,
       onRequestRunCancel: noop,
       onRequestRunDetach: noop,
@@ -158,10 +154,6 @@ describe('TranscriptTimelineRow', () => {
         }}
         shouldReduceMotion
         execution={{
-          summaries: {},
-          executionControlByTurnId: {},
-          cancellingTurnIds: [],
-          detachingTurnIds: [],
           onOpenTraceDrawer: noop,
           onRequestRunCancel: noop,
           onRequestRunDetach: noop,
@@ -219,10 +211,6 @@ describe('TranscriptTimelineRow', () => {
         assistant={{ name: 'Magi', avatar: '' }}
         shouldReduceMotion
         execution={{
-          summaries: {},
-          executionControlByTurnId: {},
-          cancellingTurnIds: [],
-          detachingTurnIds: [],
           onOpenTraceDrawer: noop,
           onRequestRunCancel: noop,
           onRequestRunDetach: noop,
@@ -325,10 +313,6 @@ describe('TranscriptTimelineRow', () => {
         assistant={{ name: 'Magi', avatar: '' }}
         shouldReduceMotion
         execution={{
-          summaries: {},
-          executionControlByTurnId: {},
-          cancellingTurnIds: [],
-          detachingTurnIds: [],
           onOpenTraceDrawer: noop,
           onRequestRunCancel: noop,
           onRequestRunDetach: noop,
@@ -420,10 +404,6 @@ describe('TranscriptTimelineRow', () => {
         assistant={{ name: 'Magi', avatar: '' }}
         shouldReduceMotion
         execution={{
-          summaries: {},
-          executionControlByTurnId: {},
-          cancellingTurnIds: [],
-          detachingTurnIds: [],
           onOpenTraceDrawer: noop,
           onRequestRunCancel: noop,
           onRequestRunDetach: noop,
@@ -517,10 +497,6 @@ describe('TranscriptTimelineRow', () => {
         assistant={{ name: 'Magi', avatar: '' }}
         shouldReduceMotion
         execution={{
-          summaries: {},
-          executionControlByTurnId: {},
-          cancellingTurnIds: [],
-          detachingTurnIds: [],
           onOpenTraceDrawer: noop,
           onRequestRunCancel: noop,
           onRequestRunDetach: noop,
@@ -592,10 +568,6 @@ describe('TranscriptTimelineRow', () => {
         assistant={{ name: 'Magi', avatar: '' }}
         shouldReduceMotion
         execution={{
-          summaries: {},
-          executionControlByTurnId: {},
-          cancellingTurnIds: [],
-          detachingTurnIds: [],
           onOpenTraceDrawer: noop,
           onRequestRunCancel: noop,
           onRequestRunDetach: noop,

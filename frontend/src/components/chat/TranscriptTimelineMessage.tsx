@@ -1,7 +1,6 @@
-import type { MouseEventHandler, ReactNode } from 'react';
+import { memo, type MouseEventHandler, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { motion } from 'framer-motion';
 import { AssistantRuntimePanel } from './AssistantRuntimePanel';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 import { normalizeAssistantMarkdownContent } from '@/domain/chat/markdown';
@@ -32,6 +31,13 @@ type TranscriptTimelineMessageProps = {
 // shared with secondary surfaces via createMarkdownComponents — see
 // components/ui/markdown-components.tsx.
 const assistantMarkdownComponents = createMarkdownComponents('comfortable');
+
+const remarkPlugins = [remarkGfm];
+const AssistantMarkdown = memo(function AssistantMarkdown({ content }: { content: string }) {
+  return <ReactMarkdown remarkPlugins={remarkPlugins} components={assistantMarkdownComponents}>
+    {normalizeAssistantMarkdownContent(content)}
+  </ReactMarkdown>;
+});
 
 export const TranscriptTimelineMessage = ({
   message,
@@ -99,11 +105,7 @@ export const TranscriptTimelineMessage = ({
       : 'mb-7';
 
   return (
-  <motion.div
-    key={message.id}
-    initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+  <div
     className={`group/message ${bottomSpacingClass} flex ${isUserMessage ? 'justify-end' : 'justify-start'}`}
   >
     <div className={isUserMessage ? 'flex max-w-[82%] flex-row-reverse gap-3' : 'flex w-full gap-3.5'}>
@@ -138,9 +140,7 @@ export const TranscriptTimelineMessage = ({
                 <AssistantRuntimePanel runtimeStatuses={message.runtimeStatuses} reasoning={message.reasoning} toolCalls={message.toolCalls} streaming={message.streaming} showProgress={showProgress} shouldReduceMotion={shouldReduceMotion} />
               ) : runtimePanel}
               {!isInterim && (
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={assistantMarkdownComponents}>
-                  {normalizeAssistantMarkdownContent(displayContent)}
-                </ReactMarkdown>
+                <AssistantMarkdown content={displayContent} />
               )}
               {bubbleFooter}
             </div>
@@ -162,6 +162,6 @@ export const TranscriptTimelineMessage = ({
         {belowBubble}
       </div>
     </div>
-  </motion.div>
+  </div>
   );
 };

@@ -7,6 +7,7 @@ import { DEFAULT_USER_ID } from '@/constants';
 import type { TurnExecutionControlState } from '@/domain/chat/presentation';
 import { isTerminalRunState } from '@/domain/chat/turn-completion';
 
+const EMPTY_EXECUTION_CONTROLS: Record<string, TurnExecutionControlState> = {};
 const USER_ID = DEFAULT_USER_ID;
 
 type RunControlIdentity = {
@@ -50,8 +51,8 @@ export function useChatExecutionControls({
       : []
   ), [currentSessionId, detachingTurns]);
   const executionControlByTurnId = currentSessionId
-    ? executionControlBySession[currentSessionId] || {}
-    : {};
+    ? executionControlBySession[currentSessionId] ?? EMPTY_EXECUTION_CONTROLS
+    : EMPTY_EXECUTION_CONTROLS;
 
   const releaseCancelling = useCallback((identity: RunControlIdentity) => {
     const key = runControlKey(identity);
