@@ -1,8 +1,8 @@
-import { useCallback, useEffect } from 'react';
+import { lazy, Suspense, useCallback, useEffect } from 'react';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useChatShellStore } from '@/stores';
 import { registerDesktopOpenSettingsHandler } from '@/runtime/desktop';
-import SettingsCenterDialog from './SettingsCenterDialog';
+const SettingsCenterDialog = lazy(() => import('./SettingsCenterDialog'));
 
 const ShellOverlays = () => {
   const navigate = useAppNavigate();
@@ -57,12 +57,13 @@ const ShellOverlays = () => {
     };
   }, [clearSettingsNavigationIntent, setActivePanel]);
 
+  if (activePanel !== 'settings') return null;
   return (
-    <SettingsCenterDialog
-      open={activePanel === 'settings'}
+    <Suspense fallback={null}><SettingsCenterDialog
+      open
       onOpenChange={handleSettingsOpenChange}
       onNavigateToPath={handleNavigateToPath}
-    />
+    /></Suspense>
   );
 };
 

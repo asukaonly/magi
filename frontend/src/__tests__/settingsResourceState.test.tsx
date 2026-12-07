@@ -69,3 +69,21 @@ it('keeps mounted plugin editors usable when a background snapshot read fails', 
   expect(result.current.pluginsError).toBeNull();
   expect(result.current.timelineStatusesError).toBeNull();
 });
+
+it('requests the marketplace only on first entry and reuses installed packages across tabs', async () => {
+  list.mockResolvedValue({ plugins: [], total: 0 });
+  getStatus.mockResolvedValue({ sources: [] });
+  getRegistry.mockResolvedValue({ plugins: [], install_fingerprint: 'snapshot' });
+  const hook = renderHook((section: string) => useSettingsPluginsTimeline(section), { initialProps: 'appearance' });
+  expect(list).not.toHaveBeenCalled();
+  expect(getRegistry).not.toHaveBeenCalled();
+  hook.rerender('channels');
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+  expect(getRegistry).not.toHaveBeenCalled();
+  hook.rerender('pluginsMarketplace');
+  await waitFor(() => expect(getRegistry).toHaveBeenCalledTimes(1));
+  hook.rerender('appearance');
+  hook.rerender('pluginsMarketplace');
+  expect(getRegistry).toHaveBeenCalledTimes(1);
+  expect(getStatus).toHaveBeenCalledTimes(1);
+});

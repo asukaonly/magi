@@ -128,6 +128,8 @@ it('preserves edits made during save and discards to the confirmed response', as
   expect(result.current.draftConfig.agent.name).toBe('New unsaved edit');
   expect(result.current.dirty).toBe(true);
   await act(() => result.current.handleDiscardChanges());
+  expect(mocks.preflight).not.toHaveBeenCalled();
+  expect(mocks.autoStart).not.toHaveBeenCalled();
   expect(result.current.draftConfig.agent.name).toBe('Submitted');
   expect(result.current.dirty).toBe(false);
 });

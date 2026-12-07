@@ -1,9 +1,9 @@
 import { SettingsModelSelectionSection, isModelSelectionSection } from './SettingsModelSelectionSection';
 import { SettingsVoiceSection } from './SettingsVoiceSection';
 import { SettingsAsrSection } from './SettingsAsrSection';
-import { TTSSettings } from './TTSSettings';
+
 import { ConnectionSettingsContext } from './ConnectionSettingsContext';
-import { forwardRef, useImperativeHandle, useMemo } from 'react';
+import { lazy, Suspense, forwardRef, useImperativeHandle, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -14,16 +14,13 @@ import {
 import { useSettings } from '@/hooks/useSettings';
 import { DEVELOPER_SETTINGS_SECTION_IDS, NAV_ITEMS } from '@/constants/settings';
 import type { SettingsPageHandle, SettingsPageProps } from '@/types/settings';
-import {
-  LLMStatisticsSection,
-  RuntimeStatisticsSection,
-} from '@/components/settings';
+
 import { SettingsControlSection } from '@/components/settings/SettingsControlSection';
-import { HooksSection } from '@/components/settings/HooksSection';
+
 import { SettingsConversationSection } from '@/components/settings/SettingsConversationSection';
-import { SettingsIntegrationsSection, type SettingsIntegrationsSectionId } from '@/components/settings/SettingsIntegrationsSection';
-import { SettingsLlmSection } from '@/components/settings/SettingsLlmSection';
-import { SettingsMemorySection, type SettingsMemorySectionId } from '@/components/settings/SettingsMemorySection';
+import type { SettingsIntegrationsSectionId } from '@/components/settings/SettingsIntegrationsSection';
+
+import type { SettingsMemorySectionId } from '@/components/settings/SettingsMemorySection';
 import { EmbeddingPreflightConfirmDialog } from '@/components/settings/EmbeddingPreflightConfirmDialog';
 import { SettingsNavigationSidebar } from '@/components/settings/SettingsNavigationSidebar';
 import { SettingsPersonalityRuntimeSection } from '@/components/settings/SettingsPersonalityRuntimeSection';
@@ -31,9 +28,6 @@ import { SettingsPreferencesSection, type SettingsPreferencesSectionId } from '@
 import { SettingsPrivacySection } from '@/components/settings/SettingsPrivacySection';
 import { SettingsConnectionsSection } from '@/components/settings/SettingsConnectionsSection';
 import { SettingsToolsSection } from '@/components/settings/SettingsToolsSection';
-import { MCPServersSection } from '@/components/settings/MCPServersSection';
-import { CodeAgentSection } from '@/components/settings/CodeAgentSection';
-import PersonalityModern from '@/components/personality/PersonalityModern';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { cn } from '@/lib/utils';
@@ -41,6 +35,17 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
 import { validateLLMCustomProviderReadiness, type LLMValidationIssue } from '@/components/config-forms/llm-form-state';
 import { validateMemoryL0Config } from '@/utils/memory-settings-validation';
+
+const HooksSection = lazy(() => import('@/components/settings/HooksSection').then(module => ({ default: module.HooksSection })));
+const SettingsIntegrationsSection = lazy(() => import('@/components/settings/SettingsIntegrationsSection').then(module => ({ default: module.SettingsIntegrationsSection })));
+const SettingsLlmSection = lazy(() => import('@/components/settings/SettingsLlmSection').then(module => ({ default: module.SettingsLlmSection })));
+const SettingsMemorySection = lazy(() => import('@/components/settings/SettingsMemorySection').then(module => ({ default: module.SettingsMemorySection })));
+const MCPServersSection = lazy(() => import('@/components/settings/MCPServersSection').then(module => ({ default: module.MCPServersSection })));
+const CodeAgentSection = lazy(() => import('@/components/settings/CodeAgentSection').then(module => ({ default: module.CodeAgentSection })));
+const PersonalityModern = lazy(() => import('@/components/personality/PersonalityModern'));
+const TTSSettings = lazy(() => import('./TTSSettings').then(module => ({ default: module.TTSSettings })));
+const LLMStatisticsSection = lazy(() => import('./LLMStatisticsSection').then(module => ({ default: module.LLMStatisticsSection })));
+const RuntimeStatisticsSection = lazy(() => import('./RuntimeStatisticsSection').then(module => ({ default: module.RuntimeStatisticsSection })));
 
 const MEMORY_SECTION_IDS = new Set<string>([
   'memoryGeneral',
@@ -489,16 +494,18 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
                   key={navigationSection}
                   data-testid="settings-section-content"
                   className={cn(
-                    'animate-in fade-in-0 slide-in-from-bottom-2 duration-300 ease-out min-w-0',
+                    'animate-in fade-in-0 duration-100 ease-out min-w-0',
                     usesInnerPaneScroll
                       ? 'flex h-full min-h-0 w-full flex-col overflow-hidden'
                       : 'h-full overflow-y-auto px-1 pr-5'
                   )}
                 >
+                  <Suspense fallback={<LoadingSpinner />}>
                   {isModelSelectionSection(effectiveActiveSection) ? <SettingsModelSelectionSection
                     section={effectiveActiveSection}
                     onSectionChange={(section) => handleNavItemClick(section, false)}
                   >{renderSectionContent()}</SettingsModelSelectionSection> : renderSectionContent()}
+                  </Suspense>
                 </div>
               </ErrorBoundary>
             </div>

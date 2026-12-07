@@ -1,3 +1,5 @@
+import { getRuntimeGeneration } from '@/runtime/config';
+import { createCenterSnapshots } from '@/runtime/center-snapshots';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,11 +27,16 @@ interface UseSettingsPluginsTimelineReturn {
   fetchTimelineStatuses: (options?: { silent?: boolean }) => Promise<void>;
 }
 
-export function useSettingsPluginsTimeline(): UseSettingsPluginsTimelineReturn {
+const packagesCache = createCenterSnapshots<PluginPackageState[]>(1);
+const statusCache = createCenterSnapshots<SourceStatusItem[]>(1);
+
+export function useSettingsPluginsTimeline(section = ''): UseSettingsPluginsTimelineReturn {
   const { t } = useTranslation('app');
   const processingPluginIds = useRef(new Set<string>());
+  const visited = useRef({ packages: false, marketplace: false });
   const requestIds = useRef({ plugins: 0, sources: 0, registry: 0 });
   useEffect(() => () => {
+    visited.current = { packages: false, marketplace: false };
     requestIds.current.plugins += 1;
     requestIds.current.sources += 1;
     requestIds.current.registry += 1;
@@ -37,9 +44,9 @@ export function useSettingsPluginsTimeline(): UseSettingsPluginsTimelineReturn {
   const [pluginsError, setPluginsError] = useState<string | null>(null);
   const [timelineStatusesError, setTimelineStatusesError] = useState<string | null>(null);
   const [pluginRegistryError, setPluginRegistryError] = useState<string | null>(null);
-  const [timelineStatuses, setTimelineStatuses] = useState<SourceStatusItem[]>([]);
+  const [timelineStatuses, setTimelineStatuses] = useState<SourceStatusItem[]>(() => statusCache.get('sources') ?? []);
   const [timelineStatusesLoading, setTimelineStatusesLoading] = useState(false);
-  const [plugins, setPlugins] = useState<PluginPackageState[]>([]);
+  const [plugins, setPlugins] = useState<PluginPackageState[]>(() => packagesCache.get('plugins') ?? []);
   const [pluginsLoading, setPluginsLoading] = useState(false);
   const [pluginRegistryEntries, setPluginRegistryEntries] = useState<PluginRegistryEntry[]>([]);
   const [pluginRegistryFingerprint, setPluginRegistryFingerprint] = useState<string | null>(null);
@@ -48,17 +55,19 @@ export function useSettingsPluginsTimeline(): UseSettingsPluginsTimelineReturn {
 
   const fetchTimelineStatuses = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     const requestId = ++requestIds.current.sources;
+    const owner = getRuntimeGeneration();
     if (!silent) setTimelineStatusesLoading(true);
     try {
       const response = await sourcesApi.getStatus();
-      if (requestId !== requestIds.current.sources) return;
+      if (owner !== getRuntimeGeneration() || requestId !== requestIds.current.sources) return;
       if (!Array.isArray(response.sources)) throw new Error('Invalid source status response');
       setTimelineStatusesError(null);
       const nextStatuses = response.sources;
+      statusCache.set('sources', nextStatuses, owner);
       setTimelineStatuses(nextStatuses);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'unknown';
-      if (requestId !== requestIds.current.sources) return;
+      if (owner !== getRuntimeGeneration() || requestId !== requestIds.current.sources) return;
       const errorText = t('settings.timeline.errors.statusLoadFailed', { message });
       if (!silent) setTimelineStatusesError(errorText);
       if (!silent) toast.error(errorText);
@@ -69,18 +78,20 @@ export function useSettingsPluginsTimeline(): UseSettingsPluginsTimelineReturn {
 
   const loadPlugins = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     const requestId = ++requestIds.current.plugins;
+    const owner = getRuntimeGeneration();
     if (!silent) {
       setPluginsLoading(true);
     }
     try {
       const response = await pluginsApi.list();
-      if (requestId !== requestIds.current.plugins) return;
+      if (owner !== getRuntimeGeneration() || requestId !== requestIds.current.plugins) return;
       setPluginsError(null);
       const nextPlugins = response.plugins;
+      packagesCache.set('plugins', nextPlugins, owner);
       setPlugins(nextPlugins);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'unknown';
-      if (requestId !== requestIds.current.plugins) return;
+      if (owner !== getRuntimeGeneration() || requestId !== requestIds.current.plugins) return;
       const errorText = t('settings.pluginPackages.errors.loadFailed', { message });
       if (!silent) setPluginsError(errorText);
       if (!silent) toast.error(errorText);
@@ -116,11 +127,23 @@ export function useSettingsPluginsTimeline(): UseSettingsPluginsTimelineReturn {
     }
   }, [t]);
 
+  const marketplace = section === 'pluginsMarketplace';
+  const showPackages = marketplace || section === 'pluginsInstalled' || section === 'channels';
   const loadPluginsAndSources = useCallback(async () => {
-    await loadPlugins();
-    await fetchTimelineStatuses();
-    await loadPluginRegistry({ silent: true });
-  }, [loadPlugins, fetchTimelineStatuses, loadPluginRegistry]);
+    await Promise.all([loadPlugins(), fetchTimelineStatuses(), marketplace && loadPluginRegistry({ silent: true })]);
+  }, [loadPlugins, fetchTimelineStatuses, loadPluginRegistry, marketplace]);
+
+  useEffect(() => {
+    if (!showPackages || visited.current.packages) return;
+    visited.current.packages = true;
+    void loadPlugins({ silent: !!packagesCache.get('plugins') });
+    void fetchTimelineStatuses({ silent: !!statusCache.get('sources') });
+  }, [showPackages, loadPlugins, fetchTimelineStatuses]);
+  useEffect(() => {
+    if (!marketplace || visited.current.marketplace) return;
+    visited.current.marketplace = true;
+    void loadPluginRegistry();
+  }, [marketplace, loadPluginRegistry]);
 
   const handlePluginAction = useCallback(async (pluginId: string, action: 'reload') => {
     if (processingPluginIds.current.has(pluginId)) return;
@@ -144,7 +167,8 @@ export function useSettingsPluginsTimeline(): UseSettingsPluginsTimelineReturn {
     }
   }, [t, fetchTimelineStatuses]);
 
-  useCenterRefresh(() => Promise.all([loadPlugins({ silent: true }), fetchTimelineStatuses({ silent: true }), loadPluginRegistry({ silent: true })]), ["plugins","sources","timeline"]);
+  useCenterRefresh(() => Promise.all([loadPlugins({ silent: true }), fetchTimelineStatuses({ silent: true })]), ['plugins', 'sources', 'timeline'], showPackages || section === '');
+  useCenterRefresh(() => loadPluginRegistry({ silent: true }), ['plugins'], marketplace);
 
   return {
     pluginsError, timelineStatusesError, pluginRegistryError,

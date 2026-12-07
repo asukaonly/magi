@@ -1,3 +1,4 @@
+import { useProviderCatalog } from './useProviderCatalog';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { getErrorMessage } from '@/utils/error-handler';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +8,6 @@ import { useTranslation } from 'react-i18next';
 import {
   configApi,
   type LLMConfig,
-  type LLMCustomProviderTemplateData,
   type LLMProviderConfig,
   type LLMProviderRegistry,
   type LLMScenario,
@@ -102,11 +102,9 @@ const LLMForm: React.FC<LLMFormProps> = ({
   onValidationChange,
 }) => {
   const { t } = useTranslation('onboarding');
-  const [registry, setRegistry] = useState<LLMProviderRegistry | null>(null);
-  const [customProviderTemplate, setCustomProviderTemplate] = useState<LLMCustomProviderTemplateData | null>(null);
-  const [customProviderDefaults, setCustomProviderDefaults] = useState<LLMProviderConfig | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const currentValue = useMemo(() => cloneLLMConfig(value), [value]);
+  const { registry, template: customProviderTemplate, loading, loadFailed } = useProviderCatalog(currentValue.providers);
+  const customProviderDefaults = useMemo(() => customProviderTemplate?.defaults ? cloneProvider(customProviderTemplate.defaults) : null, [customProviderTemplate]);
   const [activeProviderId, setActiveProviderId] = useState<string>('');
   const [providerDiscoveryState, setProviderDiscoveryState] = useState<Record<string, { loading: boolean; error: string | null }>>({});
   const [providerTestState, setProviderTestState] = useState<
@@ -116,10 +114,6 @@ const LLMForm: React.FC<LLMFormProps> = ({
   const [pendingEmbeddingDimensionChange, setPendingEmbeddingDimensionChange] =
     useState<PendingEmbeddingDimensionChange | null>(null);
   const pendingEmbeddingDialogTimerRef = useRef<number | null>(null);
-  const registryPreviewRequestRef = useRef(0);
-
-  const currentValue = useMemo(() => cloneLLMConfig(value), [value]);
-  const initialProvidersRef = useRef(currentValue.providers);
   const fillAvailableHeight = view === 'providers';
   const memorySummarizerCanUseCore = Boolean(
     registry &&
@@ -167,70 +161,6 @@ const LLMForm: React.FC<LLMFormProps> = ({
     updater(next);
     onChange(next);
   }, [currentValue, onChange]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const loadRegistry = async () => {
-      try {
-        setLoading(true);
-        setLoadFailed(false);
-        const [catalog, template] = await Promise.all([
-          configApi.resolveLLMProviderCatalog({
-            providers: initialProvidersRef.current,
-          }),
-          configApi.getLLMCustomProviderTemplate(),
-        ]);
-        if (cancelled) return;
-        if (catalog && template) {
-          setCustomProviderTemplate(template);
-          setCustomProviderDefaults(template.defaults ? cloneProvider(template.defaults) : null);
-          setRegistry(buildRegistryFromCatalog(catalog, template));
-        } else {
-          setLoadFailed(true);
-        }
-      } catch {
-        if (!cancelled) setLoadFailed(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    void loadRegistry();
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    if (!customProviderTemplate) {
-      return;
-    }
-
-    let disposed = false;
-    const refreshCatalog = () => {
-      const requestId = ++registryPreviewRequestRef.current;
-      void (async () => {
-        try {
-          const catalog = await configApi.resolveLLMProviderCatalog({
-            providers: currentValue.providers,
-          });
-          if (disposed || registryPreviewRequestRef.current !== requestId || !catalog) {
-            return;
-          }
-          setRegistry(buildRegistryFromCatalog(catalog, customProviderTemplate));
-        } catch {
-          // Preserve the last successful catalog snapshot while the user edits draft values.
-        }
-      })();
-    };
-    const timeoutId = window.setTimeout(refreshCatalog, 120);
-    window.addEventListener('focus', refreshCatalog);
-
-    return () => {
-      disposed = true;
-      window.clearTimeout(timeoutId);
-      registryPreviewRequestRef.current += 1;
-      window.removeEventListener('focus', refreshCatalog);
-    };
-  }, [currentValue.providers, customProviderTemplate]);
 
   useEffect(() => {
     return () => {

@@ -1,3 +1,4 @@
+import { hasEmbeddingConfigChanged } from '@/utils/embedding-config-change';
 import { getRuntimeGeneration } from '@/runtime/config';
 import { seedSystemConfigCache } from '@/runtime/config-read-cache';
 import type { ConnectionSettingsController } from './useConnectionSettings';
@@ -210,7 +211,7 @@ export function useSettingsPersistence({
       let autoStartApplied = true;
       let persistedConfig = structuredClone(draftConfig);
 
-      if (centerConfigDirty) {
+      if (centerConfigDirty && hasEmbeddingConfigChanged(savedConfig, draftConfig)) {
         const preflight = await configApi.embeddingPreflight(draftConfig);
         const warningLayers = preflight.warnings.map((warning) =>
           t(`settings.memory.vector.layers.${warning.layer}`)
@@ -230,6 +231,8 @@ export function useSettingsPersistence({
             layers: uniqueWarningLayers,
           }));
         }
+      }
+      if (centerConfigDirty) {
         configWritePending = 'config';
         const response = await configApi.update({ ...draftConfig, revision: savedConfig.revision });
         persistedConfig = structuredClone(requireConfiguration(response));
@@ -248,13 +251,20 @@ export function useSettingsPersistence({
         seedSystemConfigCache(persistedConfig, owner);
         setSavedConfig(structuredClone(persistedConfig));
         setDraftConfig(current => ({ ...acceptSavedDraft(current, draftConfig, persistedConfig), revision: persistedConfig.revision }));
-        await syncCloseToTrayPreference(persistedConfig.preferences.close_to_tray_enabled);
-        await syncStartMinimizedPreference(persistedConfig.preferences.start_minimized);
-        await syncSkipQuitConfirmationPreference(persistedConfig.preferences.skip_quit_confirmation);
-        syncDesktopNotificationPreferences(persistedConfig.preferences);
+        const before = savedConfig.preferences;
+        const after = persistedConfig.preferences;
+        await Promise.all([
+          before.close_to_tray_enabled !== after.close_to_tray_enabled && syncCloseToTrayPreference(after.close_to_tray_enabled),
+          before.start_minimized !== after.start_minimized && syncStartMinimizedPreference(after.start_minimized),
+          before.skip_quit_confirmation !== after.skip_quit_confirmation && syncSkipQuitConfirmationPreference(after.skip_quit_confirmation),
+        ]);
+        if (before.desktop_notifications_enabled !== after.desktop_notifications_enabled ||
+            before.desktop_notification_previews_enabled !== after.desktop_notification_previews_enabled) {
+          syncDesktopNotificationPreferences(after);
+        }
       }
 
-      if (configDirty || autoStartSyncFailed) {
+      if (savedConfig.preferences.auto_start_enabled !== draftConfig.preferences.auto_start_enabled || autoStartSyncFailed) {
         try {
           await syncAutoStartPreference(persistedConfig.preferences.auto_start_enabled);
         } catch {
@@ -310,11 +320,11 @@ export function useSettingsPersistence({
 
       await connectionSettings.save(connectionSnapshot);
 
-      await Promise.all([
-        fetchTimelineStatuses(),
-        loadPlugins({ silent: true }),
-        loadTools({ silent: true }),
-      ]);
+      if (toolsDirty) void loadTools({ silent: true });
+      if (serialize(savedConfig.timeline) !== serialize(draftConfig.timeline)) {
+        void fetchTimelineStatuses();
+        void loadPlugins({ silent: true });
+      }
 
       if (autoStartApplied) toast.success(t('settings.saveSuccess'));
     } catch (error: unknown) {

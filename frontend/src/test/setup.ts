@@ -18,4 +18,6 @@ Object.defineProperty(window, 'matchMedia', {
 afterEach(async () => {
   const { clearSystemConfigCache } = await import('@/runtime/config-read-cache');
   clearSystemConfigCache();
+  const { clearCenterSnapshots } = await import('@/runtime/center-snapshots');
+  clearCenterSnapshots();
 });

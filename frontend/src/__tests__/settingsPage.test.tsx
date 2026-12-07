@@ -1039,12 +1039,19 @@ describe('settings page draft saving', () => {
       proposed: null,
     } as any);
 
+    const config = structuredClone(DEFAULT_SYSTEM_CONFIG);
+    config.preferences.developer_mode = true;
+    vi.mocked(configApi.get).mockResolvedValue({ success: true, message: 'OK', data: config });
     render(<SettingsPage />);
 
     pickDirectoryMock.mockResolvedValue('/center/workspace');
     await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
     await user.click(await screen.findByRole('button', { name: 'settings.actions.chooseDirectory' }));
+
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryEngine' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryEvents' }));
+    await user.click(await screen.findByRole('switch', { name: 'settings.memory.fields.enable_l1.label' }));
 
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
 

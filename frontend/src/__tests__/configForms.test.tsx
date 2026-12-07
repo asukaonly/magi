@@ -1,5 +1,6 @@
+import { useProviderCatalog } from '../components/config-forms/useProviderCatalog';
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
@@ -941,6 +942,30 @@ describe('config forms', () => {
     },
     model_runtime_overrides: {},
   };
+
+  it('resolves only catalog changes and reuses the template across model tabs', async () => {
+    const initial = structuredClone(llmValue.providers);
+    const hook = renderHook(useProviderCatalog, { initialProps: initial });
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    const edited = structuredClone(initial);
+    edited.openai.api_key = 'different';
+    edited.openai.base_url = 'https://example.invalid';
+    hook.rerender(edited);
+    await new Promise(resolve => setTimeout(resolve, 280));
+    expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(1);
+    edited.openai.provider_plan = 'another-plan';
+    hook.rerender(structuredClone(edited));
+    await waitFor(() => expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(2));
+    const models = structuredClone(edited);
+    models.openai.custom_models = ['custom-model'];
+    hook.rerender(models);
+    await waitFor(() => expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(3));
+    hook.unmount();
+    const reopened = renderHook(useProviderCatalog, { initialProps: models });
+    expect(reopened.result.current.loading).toBe(false);
+    expect(configApi.getLLMCustomProviderTemplate).toHaveBeenCalledTimes(1);
+    expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(3);
+  });
 
   it('renders the configured builtin providers with local icons in the provider list', async () => {
     render(

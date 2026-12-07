@@ -185,7 +185,7 @@ export function useSettings(): UseSettingsReturn {
     timelineStatuses,
     timelineStatusesLoading,
     fetchTimelineStatuses,
-  } = useSettingsPluginsTimeline();
+  } = useSettingsPluginsTimeline(activeSection);
   const {
     tools,
     toolsLoading,
@@ -238,8 +238,7 @@ export function useSettings(): UseSettingsReturn {
 
   // Own the mount snapshot without preventing a new effect lifetime from loading.
   const [initialLoaders] = useState(() => [
-    () => fetchConfig({ silent: !!getCachedSystemConfig() }), loadControlSettings, fetchTimelineStatuses,
-    loadPlugins, () => loadPluginRegistry({ silent: true }), loadTools,
+    () => fetchConfig({ silent: !!getCachedSystemConfig() }), loadControlSettings, loadTools,
   ]);
   useEffect(() => {
     void Promise.all(initialLoaders.map(load => load()));
@@ -249,13 +248,13 @@ export function useSettings(): UseSettingsReturn {
   // Dirty Tracking
   // ========================================
 
-  const dirty = useMemo(() => {
-    const configDirty = serialize(savedConfig) !== serialize(draftConfig);
-    const controlDirty = serialize(savedControlSettings) !== serialize(draftControlSettings);
-    const toolsDirty = serialize(savedToolDrafts) !== serialize(draftToolDrafts);
-    const themeDirty = savedThemeMode !== draftThemeMode;
-    return configDirty || controlDirty || toolsDirty || themeDirty || connectionSettings.dirty;
-  }, [savedConfig, draftConfig, savedControlSettings, draftControlSettings, savedToolDrafts, draftToolDrafts, savedThemeMode, draftThemeMode, connectionSettings.dirty]);
+  const savedConfigJson = useMemo(() => serialize(savedConfig), [savedConfig]);
+  const savedControlJson = useMemo(() => serialize(savedControlSettings), [savedControlSettings]);
+  const savedToolsJson = useMemo(() => serialize(savedToolDrafts), [savedToolDrafts]);
+  const configDirty = useMemo(() => savedConfig !== draftConfig && savedConfigJson !== serialize(draftConfig), [savedConfig, draftConfig, savedConfigJson]);
+  const controlDirty = useMemo(() => savedControlSettings !== draftControlSettings && savedControlJson !== serialize(draftControlSettings), [savedControlSettings, draftControlSettings, savedControlJson]);
+  const toolsDirty = useMemo(() => savedToolDrafts !== draftToolDrafts && savedToolsJson !== serialize(draftToolDrafts), [savedToolDrafts, draftToolDrafts, savedToolsJson]);
+  const dirty = configDirty || controlDirty || toolsDirty || savedThemeMode !== draftThemeMode || connectionSettings.dirty;
 
   // ========================================
   // Event Handlers
