@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from contextlib import closing
 import threading
 from pathlib import Path
 from typing import Any
@@ -479,3 +480,38 @@ async def test_cancelled_sqlite_close_drains_thread_before_returning(
         release.set()
         await asyncio.gather(task, return_exceptions=True)
         await asyncio.to_thread(closed.wait, 1)
+
+
+@pytest.mark.asyncio
+async def test_confirmed_wal_shared_by_sync_and_concurrent_async_connections(tmp_path, monkeypatch):
+    from magi.core import sqlite as owner
+    path = tmp_path / "cache.db"
+    sync_configure = owner._configure_sync_journal_mode
+    settings = []
+    def record(cursor, journal_mode):
+        settings.append(journal_mode)
+        return sync_configure(cursor, journal_mode)
+    monkeypatch.setattr(owner, "_configure_sync_journal_mode", record)
+    with closing(connect_sqlite(path)) as db:
+        db.execute("CREATE TABLE test_data(value)")
+    with closing(connect_sqlite(path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert settings == ["WAL"]
+
+    async def unexpected_wal(*args):
+        raise AssertionError("WAL configuration repeated")
+    monkeypatch.setattr(owner, "_configure_async_journal_mode", unexpected_wal)
+    async def read():
+        async with sqlite_connection_async(path) as db:
+            return [(await db.execute_fetchall(f"PRAGMA {name}"))[0][0]
+                    for name in ("journal_mode", "synchronous", "busy_timeout", "foreign_keys")]
+    assert await asyncio.gather(*(read() for _ in range(20))) == [["wal", 1, 30000, 1]] * 20
+
+    path.rename(tmp_path / "old.db")
+    with closing(connect_sqlite(path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA journal_mode=DELETE")
+    with closing(connect_sqlite(path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert settings == ["WAL", "WAL", "WAL"]

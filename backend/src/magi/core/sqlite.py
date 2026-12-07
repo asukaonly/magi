@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import sqlite3
 import time
+from threading import RLock
 from typing import AsyncIterator, Iterator
 
 import aiosqlite
@@ -47,6 +48,60 @@ def get_sqlite_profile(profile: str | SqliteProfile = "default") -> SqliteProfil
         return SQLITE_PROFILES[profile]
     except KeyError as exc:
         raise ValueError(f"Unknown SQLite profile: {profile}") from exc
+
+
+_wal_lock = RLock()
+_wal_files: dict[Path, tuple[int, int, int]] = {}
+
+
+def invalidate_sqlite_wal_cache(db_path: str | Path | None = None) -> None:
+    with _wal_lock:
+        if db_path is None:
+            _wal_files.clear()
+        else:
+            _wal_files.pop(Path(db_path).expanduser().resolve(), None)
+
+
+def _wal_file_stamp(path: Path) -> tuple[int, int, int] | None:
+    try:
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino, stat.st_ctime_ns
+    except OSError:
+        return None
+
+
+def _has_wal_header(path: Path) -> bool:
+    # SQLite stores the file write/read format versions at offsets 18 and 19.
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(20)
+        return header.startswith(b"SQLite format 3\x00") and header[18:20] == b"\x02\x02"
+    except OSError:
+        return False
+
+
+def _remember_wal(path: Path, opened: tuple[int, int, int] | None) -> None:
+    stamp = _wal_file_stamp(path)
+    if opened and stamp and opened[:2] == stamp[:2] and _has_wal_header(path):
+        with _wal_lock:
+            if len(_wal_files) >= 1024:
+                _wal_files.pop(next(iter(_wal_files)))
+            _wal_files[path] = stamp
+
+
+def _wal_profile(
+    path: Path, profile: SqliteProfile
+) -> tuple[SqliteProfile, tuple[int, int, int] | None]:
+    stamp = _wal_file_stamp(path)
+    with _wal_lock:
+        previous = _wal_files.get(path)
+    if previous and stamp and previous[:2] == stamp[:2]:
+        # An external client can switch an existing inode back to DELETE mode.
+        if previous == stamp or _has_wal_header(path):
+            with _wal_lock:
+                _wal_files[path] = stamp
+            return replace(profile, journal_mode=None), None
+    return profile, stamp
 
 
 def _is_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
@@ -163,10 +218,20 @@ async def connect_aiosqlite(
     use_row_factory: bool = True,
 ) -> aiosqlite.Connection:
     """Open an async SQLite connection with the shared policy applied."""
-    # Use the SQLite worker for path preparation and open in one dispatch.
-    opening = asyncio.ensure_future(
-        aiosqlite.Connection(lambda: _open_database(db_path, timeout_seconds), iter_chunk_size=64)
-    )
+    resolved = get_sqlite_profile(profile)
+    effective = resolved
+    path = None
+    stamp = None
+
+    def open_with_profile() -> sqlite3.Connection:
+        nonlocal effective, path, stamp
+        connection = _open_database(db_path, timeout_seconds)
+        if resolved.journal_mode == "WAL":
+            path = Path(db_path).expanduser().resolve()
+            effective, stamp = _wal_profile(path, resolved)
+        return connection
+
+    opening = asyncio.ensure_future(aiosqlite.Connection(open_with_profile, iter_chunk_size=64))
     try:
         db = await asyncio.shield(opening)
     except asyncio.CancelledError:
@@ -179,11 +244,14 @@ async def connect_aiosqlite(
         await finish_cleanup(close_cancelled_open())
         raise
     try:
-        return await configure_aiosqlite(
+        await configure_aiosqlite(
             db,
-            profile=profile,
+            profile=effective,
             use_row_factory=use_row_factory,
         )
+        if path is not None and stamp is not None:
+            await asyncio.to_thread(_remember_wal, path, stamp)
+        return db
     except BaseException:
         # Configuration performs worker-thread I/O. If the caller is cancelled
         # during that work, close the partially opened connection before the
@@ -202,7 +270,15 @@ def connect_sqlite(
     """Open a sync SQLite connection with the shared policy applied."""
     conn = _open_database(db_path, timeout_seconds)
     try:
-        return configure_sqlite3(conn, profile=profile, use_row_factory=use_row_factory)
+        effective = get_sqlite_profile(profile)
+        stamp = None
+        if effective.journal_mode == "WAL":
+            path = Path(db_path).expanduser().resolve()
+            effective, stamp = _wal_profile(path, effective)
+        configure_sqlite3(conn, profile=effective, use_row_factory=use_row_factory)
+        if stamp is not None:
+            _remember_wal(path, stamp)
+        return conn
     except BaseException:
         conn.close()
         raise
@@ -272,16 +348,20 @@ async def secure_compact_sqlite(
     if expanded is None:
         return
 
-    async with sqlite_connection_async(
-        expanded,
-        profile=profile,
-        timeout_seconds=timeout_seconds,
-        use_row_factory=False,
-    ) as db:
-        await db.execute("PRAGMA secure_delete=ON")
-        await _require_truncated_wal(db, db_path=expanded)
-        await db.execute("VACUUM")
-        await _require_truncated_wal(db, db_path=expanded)
+    invalidate_sqlite_wal_cache(expanded)
+    try:
+        async with sqlite_connection_async(
+            expanded,
+            profile=profile,
+            timeout_seconds=timeout_seconds,
+            use_row_factory=False,
+        ) as db:
+            await db.execute("PRAGMA secure_delete=ON")
+            await _require_truncated_wal(db, db_path=expanded)
+            await db.execute("VACUUM")
+            await _require_truncated_wal(db, db_path=expanded)
+    finally:
+        invalidate_sqlite_wal_cache(expanded)
 
 
 async def _require_truncated_wal(
