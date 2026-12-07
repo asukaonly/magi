@@ -149,27 +149,10 @@ class ConfigLoaderFileOpsMixin:
             return {}
 
     def _write_yaml_file(self, path: Path, data: Dict[str, Any]) -> None:
-        """Write a YAML file with a normalized dict payload.
-
-        Uses ``safe_dump`` (not ``dump``) so non-native types (Python
-        enums, dataclasses, custom objects) refuse to serialize. This
-        prevents the silent-corruption mode where ``yaml.dump`` emits
-        an unsafe ``!!python/object/apply:Foo.Bar`` tag that the
-        symmetric ``yaml.safe_load`` then refuses to read, leaving the
-        settings UI showing an empty config and a stack trace in the
-        backend logs. Callers must convert enums to their ``.value``
-        (or use ``pydantic.BaseModel.model_dump(mode="json")``) BEFORE
-        passing data here — ``safe_dump`` will raise loudly otherwise.
-
-        The write is atomic and serialize-first: the payload is fully
-        rendered to a string before the destination is touched, then
-        staged in a sibling temp file and ``os.replace``-d into place.
-        So a ``safe_dump`` failure (the "raise loudly" case above) or a
-        crash mid-write can never leave a truncated or empty config
-        behind — the previous file survives intact.
-        """
-        text = yaml.safe_dump(
-            data, default_flow_style=False, allow_unicode=True, sort_keys=False
+        """Serialize only safe YAML values before atomically replacing the file."""
+        text = yaml.dump(
+            data, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper),
+            default_flow_style=False, allow_unicode=True, sort_keys=False,
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path: Path | None = None

@@ -18,6 +18,7 @@ from .secret_refs import (
     hydrate_yaml_secrets,
     rollback_secret_writes,
 )
+from ..utils.diagnostic_logging import set_full_content_logging_enabled
 from ..utils.log_redaction import refresh_known_log_secrets
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ class _ConfigSaveWorkspace:
     plugins_index: Dict[str, Any]
     previous_agent_disk: Dict[str, Any]
     previous_llm_disk: Dict[str, Any]
+    previous_lifecycle_disk: Dict[str, Any]
+    previous_plugins_index: Dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +95,7 @@ class ConfigLoaderPersistenceMixin:
         llm_overrides = hydrate_yaml_secrets(previous_llm_disk, secret_store=secret_store)
         llm_effective = deep_merge_dict(llm_defaults, llm_overrides)
         lifecycle_yaml = self._load_yaml_file(self._lifecycle_config_file)
-        lifecycle_payload = dict(lifecycle_yaml.get("lifecycle") or lifecycle_yaml)
+        lifecycle_payload = deepcopy(lifecycle_yaml.get("lifecycle", lifecycle_yaml))
         return _ConfigSaveWorkspace(
             agent_yaml=agent_yaml,
             llm_defaults=llm_defaults,
@@ -101,6 +104,8 @@ class ConfigLoaderPersistenceMixin:
             plugins_index=plugins_index,
             previous_agent_disk=previous_agent_disk,
             previous_llm_disk=previous_llm_disk,
+            previous_lifecycle_disk=lifecycle_yaml,
+            previous_plugins_index=deepcopy(plugins_index),
         )
 
     def _apply_save_updates(
@@ -140,20 +145,22 @@ class ConfigLoaderPersistenceMixin:
         relative_path = ".".join(parts[2:])
         self._set_nested_yaml(workspace.plugins_index, f"packages.{relative_path}", value)
 
-    def _validate_save_workspace(self, workspace: _ConfigSaveWorkspace) -> None:
+    def _validate_save_workspace(
+        self, workspace: _ConfigSaveWorkspace, agent_disk: dict, llm_disk: dict
+    ) -> tuple[AppConfig, dict[str, Any]]:
         validation_payload = self._build_validation_payload(
-            workspace.agent_yaml,
-            workspace.llm_effective,
+            agent_disk,
+            deep_merge_dict(workspace.llm_defaults, llm_disk),
             workspace.lifecycle_payload,
             workspace.plugins_index,
         )
-        AppConfig.model_validate(validation_payload)
+        validation_payload = hydrate_yaml_secrets(validation_payload, secret_store=get_secret_store())
+        return AppConfig.model_validate(validation_payload), validation_payload
 
-    def _write_save_workspace(self, workspace: _ConfigSaveWorkspace) -> None:
+    def _write_save_workspace(self, workspace: _ConfigSaveWorkspace) -> tuple[AppConfig, dict[str, Any]]:
         secret_store = get_secret_store()
         llm_overrides = extract_dict_overrides(workspace.llm_defaults, workspace.llm_effective)
-        agent_snapshot = self._snapshot_file(self._config_file)
-        llm_snapshot = self._snapshot_file(self._llm_config_file)
+        written: list[tuple[Path, _FileSnapshot]] = []
         agent_rollback: list[tuple[str, str | None]] = []
         llm_rollback: list[tuple[str, str | None]] = []
         try:
@@ -169,15 +176,20 @@ class ConfigLoaderPersistenceMixin:
                 secret_store=secret_store,
                 previous_disk_data=workspace.previous_llm_disk,
             )
-            self._write_yaml_file(self._config_file, agent_disk)
-            self._write_yaml_file(self._llm_config_file, llm_disk)
-            self._write_yaml_file(
-                self._lifecycle_config_file, {"lifecycle": workspace.lifecycle_payload}
-            )
-            self._write_yaml_file(self._plugins_index_file, workspace.plugins_index)
+            validated = self._validate_save_workspace(workspace, agent_disk, llm_disk)
+            for path, data, previous in (
+                (self._config_file, agent_disk, workspace.previous_agent_disk),
+                (self._llm_config_file, llm_disk, workspace.previous_llm_disk),
+                (self._lifecycle_config_file, {"lifecycle": workspace.lifecycle_payload}, workspace.previous_lifecycle_disk),
+                (self._plugins_index_file, workspace.plugins_index, workspace.previous_plugins_index),
+            ):
+                if data != previous or not path.exists():
+                    snapshot = self._snapshot_file(path)
+                    self._write_yaml_file(path, data)
+                    written.append((path, snapshot))
         except Exception:
-            self._restore_file(self._config_file, agent_snapshot)
-            self._restore_file(self._llm_config_file, llm_snapshot)
+            for path, snapshot in reversed(written):
+                self._restore_file(path, snapshot)
             rollback_secret_writes(secret_store, llm_rollback)
             rollback_secret_writes(secret_store, agent_rollback)
             raise
@@ -187,6 +199,8 @@ class ConfigLoaderPersistenceMixin:
                 secret_store.delete(cleared_ref)
             except Exception:
                 logger.debug("Ignoring secret cleanup failure for cleared ref %s", cleared_ref)
+
+        return validated
 
     @staticmethod
     def _snapshot_file(path: Path) -> _FileSnapshot:
@@ -257,10 +271,10 @@ class ConfigLoaderPersistenceMixin:
 
             workspace = self._prepare_save_workspace()
             self._apply_save_updates(workspace, updates)
-            self._validate_save_workspace(workspace)
-            self._write_save_workspace(workspace)
-            self._config = None
-            self.load()
+            self._config, self._yaml_data = self._write_save_workspace(workspace)
+            refresh_known_log_secrets(self._yaml_data)
+            set_full_content_logging_enabled(self._config.diagnostics.full_content_logging_enabled)
+            self._config_signature = self._snapshot_config_signature()
 
             logger.info(
                 "Configuration saved | config_file=%s | update_paths=%s",

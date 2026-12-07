@@ -198,6 +198,15 @@ class OSSecretStore:
         self._magi_home = magi_home
         self._lock = RLock()
 
+        self._cache: dict[tuple[Path, str], str | None] = {}
+
+    def clear_cache(self) -> None:
+        with self._lock:
+            self._cache.clear()
+
+    def _cache_key(self, ref: str) -> tuple[Path, str]:
+        return (self._magi_home or get_magi_home(), ref)
+
     def _service_name(self) -> str:
         return _service_name_for_home(self._magi_home)
 
@@ -246,13 +255,19 @@ class OSSecretStore:
         if env_val is not None:
             return env_val
         with self._lock:
+            key = self._cache_key(ref)
+            if key in self._cache:
+                return self._cache[key]
             if sys.platform == "darwin" and Path("/usr/bin/security").exists():
-                return self._macos_get(ref)
-            if sys.platform == "win32":
-                return self._windows_get(ref)
-            if self._linux_secret_tool_available():
-                return self._linux_get(ref)
-            return self._fallback_store().get(ref)
+                value = self._macos_get(ref)
+            elif sys.platform == "win32":
+                value = self._windows_get(ref)
+            elif self._linux_secret_tool_available():
+                value = self._linux_get(ref)
+            else:
+                value = self._fallback_store().get(ref)
+            self._cache[key] = value
+            return value
 
     def set(self, ref: str, value: str) -> None:
         if not is_secret_ref(ref):
@@ -260,27 +275,25 @@ class OSSecretStore:
         with self._lock:
             if sys.platform == "darwin" and Path("/usr/bin/security").exists():
                 self._macos_set(ref, value)
-                return
-            if sys.platform == "win32":
+            elif sys.platform == "win32":
                 self._windows_set(ref, value)
-                return
-            if self._linux_secret_tool_available():
+            elif self._linux_secret_tool_available():
                 self._linux_set(ref, value)
-                return
-            self._fallback_store().set(ref, value)
+            else:
+                self._fallback_store().set(ref, value)
+            self._cache[self._cache_key(ref)] = str(value)
 
     def delete(self, ref: str) -> None:
         with self._lock:
             if sys.platform == "darwin" and Path("/usr/bin/security").exists():
                 self._macos_delete(ref)
-                return
-            if sys.platform == "win32":
+            elif sys.platform == "win32":
                 self._windows_delete(ref)
-                return
-            if self._linux_secret_tool_available():
+            elif self._linux_secret_tool_available():
                 self._linux_delete(ref)
-                return
-            self._fallback_store().delete(ref)
+            else:
+                self._fallback_store().delete(ref)
+            self._cache[self._cache_key(ref)] = None
 
     # ------------------------------------------------------------------
     # macOS Keychain via /usr/bin/security (stdin mode avoids argv leaks)
@@ -357,6 +370,8 @@ class OSSecretStore:
             text=True,
             check=False,
         )
+        if proc.returncode != 0 and (proc.returncode != 1 or proc.stderr.strip()):
+            raise SecretStoreError(f"Linux secret-tool lookup failed (exit={proc.returncode})")
         if proc.returncode != 0 or not proc.stdout:
             return None
         return _decode_secret_from_transport(proc.stdout.rstrip("\r\n"))
@@ -385,12 +400,15 @@ class OSSecretStore:
             )
 
     def _linux_delete(self, ref: str) -> None:
-        subprocess.run(
+        proc = subprocess.run(
             ["secret-tool", "clear", "service", self._service_name(), "account", ref],
             capture_output=True,
             text=True,
             check=False,
         )
+
+        if proc.returncode != 0 and (proc.returncode != 1 or proc.stderr.strip()):
+            raise SecretStoreError(f"Linux secret-tool deletion failed (exit={proc.returncode})")
 
     # ------------------------------------------------------------------
     # Windows Credential Manager via ctypes advapi32.dll

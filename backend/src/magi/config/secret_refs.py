@@ -113,8 +113,9 @@ def externalize_yaml_secrets(
     try:
         for path, ref, plaintext in entries:
             previous_secret = secret_store.get(ref)
-            secret_store.set(ref, plaintext)
-            rollback.append((ref, previous_secret))
+            if previous_secret != plaintext:
+                secret_store.set(ref, plaintext)
+                rollback.append((ref, previous_secret))
             _set_path(sanitized, path, ref)
     except Exception:
         rollback_secret_writes(secret_store, rollback)
