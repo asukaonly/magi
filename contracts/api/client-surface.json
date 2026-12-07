@@ -733,6 +733,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/memory/l2/entities/reviews/keep-batch",
+      "surface": "management"
+    },
+    {
+      "method": "POST",
       "path": "/api/memory/l2/entities/reviews/{review_id}/reject",
       "surface": "management"
     },

@@ -276,6 +276,45 @@
         "title": "EntityIdentityAuditGroup",
         "type": "object"
       },
+      "EntityReviewKeepBatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EntityReviewKeepRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "EntityReviewKeepBatchRequest",
+        "type": "object"
+      },
+      "EntityReviewKeepBatchResult": {
+        "properties": {
+          "kept_entity_count": {
+            "minimum": 0,
+            "title": "Kept Entity Count",
+            "type": "integer"
+          },
+          "rejected_count": {
+            "minimum": 0,
+            "title": "Rejected Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kept_entity_count",
+          "rejected_count"
+        ],
+        "title": "EntityReviewKeepBatchResult",
+        "type": "object"
+      },
       "EntityReviewKeepRequest": {
         "additionalProperties": false,
         "properties": {

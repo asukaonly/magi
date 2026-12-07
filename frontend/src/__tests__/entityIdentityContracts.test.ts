@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import examples from '../../../contracts/api/frontend-identity-examples.json';
+import { ApiContractError } from '@/api/config-contract';
 import { api } from '@/api/client';
 import { entityIdentityApi, parseIdentityPreview, parseIdentityResult, type EntityChangeCommand } from '@/api/modules/entityIdentity';
 import { ENTITY_TYPES } from '@/api/generated/entity-types';
@@ -36,6 +37,22 @@ describe('entity identity response contracts', () => {
     await expect(entityIdentityApi.audit()).rejects.toThrow();
     post.mockResolvedValue({ review_id: 'different-review', status: 'rejected' } as never);
     await expect(entityIdentityApi.reject({ review_id: 'review', version: 1, entity: examples.preview.entity, proposed_type: 'food', evidence_event_ids: [] })).rejects.toThrow();
+  });
+
+  it('keeps a page using its reviewed fingerprints and validates the response', async () => {
+    const groups = ['a', 'b'].map((id) => ({
+      entity: { ...examples.preview.entity, entity_id: id }, proposals: [], fingerprint: id.repeat(64),
+    }));
+    const result = { kept_entity_count: 2, rejected_count: 3 };
+    const post = vi.spyOn(api, 'post').mockResolvedValue(result as never);
+    await expect(entityIdentityApi.keepBatch(groups)).resolves.toEqual(result);
+    expect(post).toHaveBeenCalledWith('/memory/l2/entities/reviews/keep-batch', {
+      items: groups.map(g => ({ entity_id: g.entity.entity_id, expected_fingerprint: g.fingerprint })),
+    });
+    for (const invalid of [{ ...result, kept_entity_count: 1 }, { kept_entity_count: 2 }]) {
+      post.mockResolvedValue(invalid as never);
+      await expect(entityIdentityApi.keepBatch(groups)).rejects.toThrow(ApiContractError);
+    }
   });
 
   it('rejects a proposal attached to a different identity and validates grouped decisions', async () => {

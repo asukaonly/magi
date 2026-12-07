@@ -3,7 +3,7 @@ import { ApiContractError } from '../config-contract';
 import type { components } from '../generated/identity-types';
 import {
   validateEntityChangePreview, validateEntityChangeResult, validateEntityIdentityAudit,
-  validateEntityTypeReviewGroups, validateEntityReviewRejectResult, validateEntityReviewKeepResult,
+  validateEntityTypeReviewGroups, validateEntityReviewRejectResult, validateEntityReviewKeepResult, validateEntityReviewKeepBatchResult,
 } from '../generated/identity-validators';
 
 export type IdentityWire<Name extends keyof components['schemas']> = components['schemas'][Name];
@@ -60,6 +60,18 @@ export const entityIdentityApi = {
       entity_id: group.entity.entity_id, expected_fingerprint: group.fingerprint,
     }));
     if (!validateEntityReviewKeepResult(value) || value.entity_id !== group.entity.entity_id) throw new ApiContractError('entity classification decision');
+    return value;
+  },
+  keepBatch: async (groups: readonly EntityTypeReviewGroup[]) => {
+    const value = unwrapGatewayPayload(await api.post<unknown>(`${base}/reviews/keep-batch`, {
+      items: groups.map((group) => ({
+        entity_id: group.entity.entity_id,
+        expected_fingerprint: group.fingerprint,
+      })),
+    } satisfies IdentityWire<'EntityReviewKeepBatchRequest'>));
+    if (!validateEntityReviewKeepBatchResult(value) || value.kept_entity_count !== groups.length) {
+      throw new ApiContractError('entity classification batch decision');
+    }
     return value;
   },
   audit: async (offset = 0) => {

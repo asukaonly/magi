@@ -1,11 +1,14 @@
 """A decision belongs to an identity, not a repeated model suggestion."""
 
 import pytest
+from pydantic import ValidationError
 
 from magi.core.sqlite import sqlite_connection_async
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.entities.governance import EntityIdentityService
-from magi.memory.l2.entities.governance_models import EntityChangeCommand, EntityChangeApplyRequest
+from magi.memory.l2.entities.governance_models import (
+    EntityChangeCommand, EntityChangeApplyRequest, EntityReviewKeepBatchRequest, EntityReviewKeepRequest,
+)
 from magi.memory.l2.entities.governance_read import EntityIdentityConflictError, query_rows
 
 
@@ -86,3 +89,40 @@ async def test_accepting_one_choice_closes_competing_proposals(service):
             row["status"]
             for row in await query_rows(db, "SELECT status FROM entity_identity_reviews")
         } == {"applied", "rejected"}
+
+
+async def two_group_requests(service):
+    await service.catalog.upsert_entity(entity_id="two", canonical_name="Atlas", entity_type="other")
+    await propose(service, "two", "software")
+    return [
+        EntityReviewKeepRequest(entity_id=g.entity.entity_id, expected_fingerprint=g.fingerprint)
+        for g in (await service.list_review_groups()).items
+    ]
+
+
+@pytest.mark.asyncio
+async def test_keep_batch_rejects_all_groups_atomically_and_replay_does_not_reopen(service):
+    items = await two_group_requests(service)
+    result = await service.keep_classifications_batch(items)
+    assert (result.kept_entity_count, result.rejected_count) == (2, 3)
+    for item in items:
+        await propose(service, item.entity_id, "software", "replay")
+    assert (await service.list_review_groups()).total == 0
+    assert {row["entity_type"] for row in await service.catalog.list_entities()} == {"other"}
+
+
+@pytest.mark.asyncio
+async def test_keep_batch_rolls_back_all_groups_when_any_fingerprint_is_stale(service):
+    items = await two_group_requests(service)
+    await propose(service, items[-1].entity_id, "software", "new-evidence")
+    before = await service.list_review_groups()
+    with pytest.raises(EntityIdentityConflictError):
+        await service.keep_classifications_batch(items)
+    assert await service.list_review_groups() == before
+    assert before.total == 2
+
+
+def test_keep_batch_rejects_duplicate_entity_ids():
+    item = EntityReviewKeepRequest(entity_id="one", expected_fingerprint="a" * 64)
+    with pytest.raises(ValidationError, match="distinct entity IDs"):
+        EntityReviewKeepBatchRequest(items=[item, item])

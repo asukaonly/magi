@@ -104,6 +104,18 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** EntityReviewKeepBatchRequest */
+        EntityReviewKeepBatchRequest: {
+            /** Items */
+            items: components["schemas"]["EntityReviewKeepRequest"][];
+        };
+        /** EntityReviewKeepBatchResult */
+        EntityReviewKeepBatchResult: {
+            /** Kept Entity Count */
+            kept_entity_count: number;
+            /** Rejected Count */
+            rejected_count: number;
+        };
         /** EntityReviewKeepRequest */
         EntityReviewKeepRequest: {
             /** Entity Id */

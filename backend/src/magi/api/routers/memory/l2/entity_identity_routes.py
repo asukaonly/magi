@@ -17,6 +17,8 @@ from magi.memory.l2.entities.governance_models import (
     EntityReviewRejectRequest,
     EntityReviewRejectResult,
     EntityTypeReviewGroups,
+    EntityReviewKeepBatchRequest,
+    EntityReviewKeepBatchResult,
     EntityReviewKeepRequest,
     EntityReviewKeepResult,
 )
@@ -79,6 +81,18 @@ async def keep_entity_classification(body: EntityReviewKeepRequest) -> EntityRev
                 body.entity_id, expected_fingerprint=body.expected_fingerprint
             )
         )
+
+
+@memory_router.post(
+    "/l2/entities/reviews/keep-batch", response_model=EntityReviewKeepBatchResult
+)
+async def keep_entity_classifications_batch(
+    body: EntityReviewKeepBatchRequest,
+) -> EntityReviewKeepBatchResult:
+    service = _service()
+    memory = dependencies._resolve_unified_memory()
+    async with memory.memory_operation_guard():
+        return await _respond(service.keep_classifications_batch(body.items))
 
 
 @memory_router.post(

@@ -20,7 +20,10 @@ from .governance_models import (
     EntityTypeReview,
     EntityTypeReviewList,
     EntityTypeReviewGroups,
+    EntityReviewKeepBatchResult,
+    EntityReviewKeepRequest,
     EntityReviewKeepResult,
+    EntityTypeReviewGroup,
     IdentityEntity,
 )
 from .governance_read import (
@@ -190,22 +193,41 @@ class EntityIdentityService:
         self, entity_id: str, *, expected_fingerprint: str
     ) -> EntityReviewKeepResult:
         """Reject the reviewed group atomically without changing its classification."""
+        result = await self.keep_classifications_batch(
+            [EntityReviewKeepRequest(entity_id=entity_id, expected_fingerprint=expected_fingerprint)]
+        )
+        return EntityReviewKeepResult(entity_id=entity_id, rejected_count=result.rejected_count)
+
+    async def keep_classifications_batch(
+        self, items: list[EntityReviewKeepRequest]
+    ) -> EntityReviewKeepBatchResult:
+        """Reject every reviewed entity group in one atomic transaction."""
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            group = next(
-                (item for item in await review_groups(db) if item.entity.entity_id == entity_id),
-                None,
-            )
-            if group is None or group.fingerprint != expected_fingerprint:
-                raise EntityIdentityConflictError(
-                    "Entity proposals changed; refresh before keeping the classification"
+            current_groups = {
+                group.entity.entity_id: group for group in await review_groups(db)
+            }
+            matched_groups: list[EntityTypeReviewGroup] = []
+            for item in items:
+                group = current_groups.get(item.entity_id)
+                if group is None or group.fingerprint != item.expected_fingerprint:
+                    raise EntityIdentityConflictError(
+                        "Entity proposals changed; refresh before keeping classifications"
+                    )
+                matched_groups.append(group)
+            now = time.time()
+            rejected_count = 0
+            for group in matched_groups:
+                await db.execute(
+                    "UPDATE entity_identity_reviews SET status = 'rejected', version = version + 1, updated_at = ? WHERE entity_id = ? AND status = 'pending'",
+                    (now, group.entity.entity_id),
                 )
-            await db.execute(
-                "UPDATE entity_identity_reviews SET status = 'rejected', version = version + 1, updated_at = ? WHERE entity_id = ? AND status = 'pending'",
-                (time.time(), entity_id),
-            )
+                rejected_count += len(group.proposals)
             await db.commit()
-        return EntityReviewKeepResult(entity_id=entity_id, rejected_count=len(group.proposals))
+        return EntityReviewKeepBatchResult(
+            kept_entity_count=len(matched_groups),
+            rejected_count=rejected_count,
+        )
 
     async def audit(self, *, limit: int = 50, offset: int = 0) -> EntityIdentityAudit:
         """List historical homonyms for review without declaring them duplicates."""

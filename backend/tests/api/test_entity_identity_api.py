@@ -1,6 +1,8 @@
 """Entity governance must be reachable through the product router allowlist."""
 
 import asyncio
+
+import pytest
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -17,7 +19,8 @@ async def operation_guard():
     yield
 
 
-def test_public_identity_preview_apply_and_validation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("batch", [False, True])
+def test_public_identity_preview_apply_and_validation(tmp_path, monkeypatch, batch):
     from _shared.memory_schema import apply_memory_shared_schema
 
     db_path = str(tmp_path / "memory.db")
@@ -79,16 +82,11 @@ def test_public_identity_preview_apply_and_validation(tmp_path, monkeypatch):
         assert reviews.status_code == 200 and reviews.json()["total"] == 1
         group = reviews.json()["items"][0]
         keep_request = {"entity_id": "old:apple", "expected_fingerprint": group["fingerprint"]}
-        assert (
-            client.post(
-                "/api/memory/l2/entities/reviews/keep",
-                json={
-                    **keep_request,
-                    "expected_fingerprint": "0" * 64,
-                },
-            ).status_code
-            == 409
-        )
-        kept = client.post("/api/memory/l2/entities/reviews/keep", json=keep_request)
+        path = "/api/memory/l2/entities/reviews/" + ("keep-batch" if batch else "keep")
+        stale = {**keep_request, "expected_fingerprint": "0" * 64}
+        assert client.post(path, json={"items": [stale]} if batch else stale).status_code == 409
+        kept = client.post(path, json={"items": [keep_request]} if batch else keep_request)
         assert kept.status_code == 200 and kept.json()["rejected_count"] == 1
+        if batch:
+            assert kept.json()["kept_entity_count"] == 1
         assert client.get("/api/memory/l2/entities/reviews").json()["total"] == 0

@@ -113,6 +113,24 @@ class EntityReviewKeepResult(BaseModel):
     rejected_count: int
 
 
+class EntityReviewKeepBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[EntityReviewKeepRequest] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_unique_entities(self) -> EntityReviewKeepBatchRequest:
+        ids = [item.entity_id for item in self.items]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Batch keep items must reference distinct entity IDs")
+        return self
+
+
+class EntityReviewKeepBatchResult(BaseModel):
+    kept_entity_count: int = Field(ge=0)
+    rejected_count: int = Field(ge=0)
+
+
 class EntityReviewRejectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=1)
