@@ -1,3 +1,4 @@
+import { subscribeCenterRefresh } from '@/realtime/center-refresh';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { configApi, type LLMConfig, type LLMCustomProviderTemplateData, type LLMProviderRegistry } from '@/api/modules/config';
 import { APP_EVENTS } from '@/constants/events';
@@ -12,6 +13,13 @@ const templates = createCenterSnapshots<Promise<LLMCustomProviderTemplateData>>(
 const listeners = new Set<() => void>();
 let pluginRevision = 0;
 let observing = false;
+let unsubscribe: (() => void) | undefined;
+
+function invalidateCatalogs() {
+  pluginRevision++;
+  snapshots.clear();
+  listeners.forEach(notify => notify());
+}
 
 export function catalogRelevantProviderSignature(providers: Providers): string {
   return JSON.stringify(Object.entries(providers).map(([id, provider]) => [
@@ -27,13 +35,15 @@ function subscribe(listener: () => void) {
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, event => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (detail && typeof detail === 'object' && 'resource' in detail && detail.resource !== 'plugins') return;
-      pluginRevision++;
-      snapshots.clear();
-      listeners.forEach(notify => notify());
+      if (!listeners.size) invalidateCatalogs();
     });
   }
+  if (!listeners.size) unsubscribe = subscribeCenterRefresh(invalidateCatalogs, ['plugins']);
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) { unsubscribe?.(); unsubscribe = undefined; }
+  };
 }
 
 function loadTemplate(owner: number) {

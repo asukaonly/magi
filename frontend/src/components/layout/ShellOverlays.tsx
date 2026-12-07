@@ -1,10 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useChatShellStore } from '@/stores';
 import { registerDesktopOpenSettingsHandler } from '@/runtime/desktop';
 const SettingsCenterDialog = lazy(() => import('./SettingsCenterDialog'));
 
 const ShellOverlays = () => {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(() => setIdle(true));
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = globalThis.setTimeout(() => setIdle(true), 100);
+    return () => globalThis.clearTimeout(id);
+  }, []);
   const navigate = useAppNavigate();
   const activePanel = useChatShellStore((state) => state.activePanel);
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
@@ -57,10 +66,10 @@ const ShellOverlays = () => {
     };
   }, [clearSettingsNavigationIntent, setActivePanel]);
 
-  if (activePanel !== 'settings') return null;
+  if (!idle && activePanel !== 'settings') return null;
   return (
     <Suspense fallback={null}><SettingsCenterDialog
-      open
+      open={activePanel === 'settings'}
       onOpenChange={handleSettingsOpenChange}
       onNavigateToPath={handleNavigateToPath}
     /></Suspense>
