@@ -1,14 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { entityIdentityApi } from '@/api/modules/entityIdentity';
 import { memoryApi } from '@/api/modules/memory';
 import { memoryStoriesApi } from '@/api/modules/memoryStories';
 import { listNotifications } from '@/api/modules/notifications';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
-
-vi.mock('@/api/modules/entityIdentity', () => ({
-  entityIdentityApi: { reviews: vi.fn() },
-}));
 
 vi.mock('@/api/modules/memory', () => ({
   memoryApi: {
@@ -32,8 +27,7 @@ describe('usePendingMemoryCountStore', () => {
     usePendingMemoryCountStore.getState().reset();
   });
 
-  it('aggregates all six pending categories into one shared total', async () => {
-    vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [], total: 2 } as never);
+  it('aggregates the five personal memory categories into one shared total', async () => {
     vi.mocked(memoryApi.listPendingReviews).mockResolvedValue({ items: [], total: 3 });
     vi.mocked(memoryApi.getDashboard).mockResolvedValue({ pending_assertions: { items: [], total: 1 } } as never);
     vi.mocked(memoryStoriesApi.list).mockResolvedValue({ items: [], total: 1 } as never);
@@ -61,11 +55,10 @@ describe('usePendingMemoryCountStore', () => {
     const state = usePendingMemoryCountStore.getState();
     expect(state.loaded).toBe(true);
     expect(state.failedSections).toEqual([]);
-    expect(state.totalCount).toBe(10);
+    expect(state.totalCount).toBe(8);
   });
 
   it('never reports 0 when pending section fetches fail', async () => {
-    vi.mocked(entityIdentityApi.reviews).mockRejectedValue(new Error('offline'));
     vi.mocked(memoryApi.listPendingReviews).mockRejectedValue(new Error('offline'));
     vi.mocked(memoryApi.getDashboard).mockRejectedValue(new Error('offline'));
     vi.mocked(memoryStoriesApi.list).mockRejectedValue(new Error('offline'));
@@ -76,7 +69,7 @@ describe('usePendingMemoryCountStore', () => {
 
     const state = usePendingMemoryCountStore.getState();
     expect(state.loaded).toBe(true);
-    expect(state.failedSections).toHaveLength(6);
+    expect(state.failedSections).toHaveLength(5);
     expect(state.totalCount).toBeNull();
   });
 
@@ -93,15 +86,15 @@ describe('usePendingMemoryCountStore', () => {
 
   it('updates total immediately when Pending page resolves an item', () => {
     usePendingMemoryCountStore.getState().syncFromPendingPage(
-      { entities: 1, reviews: 2, assertions: 0, stories: 1, seeds: 0, conflicts: 0 },
-      [],
-    );
-    expect(usePendingMemoryCountStore.getState().totalCount).toBe(4);
-
-    usePendingMemoryCountStore.getState().syncFromPendingPage(
-      { entities: 1, reviews: 1, assertions: 0, stories: 1, seeds: 0, conflicts: 0 },
+      { reviews: 2, assertions: 0, stories: 1, seeds: 0, conflicts: 0 },
       [],
     );
     expect(usePendingMemoryCountStore.getState().totalCount).toBe(3);
+
+    usePendingMemoryCountStore.getState().syncFromPendingPage(
+      { reviews: 1, assertions: 0, stories: 1, seeds: 0, conflicts: 0 },
+      [],
+    );
+    expect(usePendingMemoryCountStore.getState().totalCount).toBe(2);
   });
 });

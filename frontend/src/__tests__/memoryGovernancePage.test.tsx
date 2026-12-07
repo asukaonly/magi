@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
 import { MemoryGovernancePage } from '@/pages/memory-pages/MemoryGovernancePage';
+import { entityIdentityApi } from '@/api/modules/entityIdentity';
 import { memoryApi } from '@/api/modules/memory';
 import { manualEntriesApi } from '@/api/modules/manualEntries';
 import { useMemory } from '@/hooks/useMemory';
@@ -14,8 +15,7 @@ const MAGI_CONTEXT_ID = `ctx_project_${'a'.repeat(64)}`;
 vi.mock('react-i18next', async () => {
   const { default: zh } = await import('@/i18n/locales/zh-CN/app.json');
   const translate = (key: string) => key.split('.').reduce<unknown>((value, part) => value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined, zh);
-  return ({
-  useTranslation: () => ({
+  const translation = {
     t: (key: string, opts?: Record<string, unknown>) => {
       const tpl = (opts?.defaultValue as string | undefined) ?? (translate(key) as string | undefined) ?? key;
       return tpl.replace(/\{\{(\w+)\}\}/g, (_match, varName) =>
@@ -23,9 +23,11 @@ vi.mock('react-i18next', async () => {
       );
     },
     i18n: { language: 'zh-CN' },
-  }),
+  };
+  return { useTranslation: () => translation };
 });
-});
+
+vi.mock('@/api/modules/entityIdentity', () => ({ entityIdentityApi: { reviews: vi.fn(), keep: vi.fn(), keepBatch: vi.fn(), preview: vi.fn(), apply: vi.fn(), audit: vi.fn() } }));
 
 vi.mock('@/api/modules/memory', () => ({
   memoryApi: {
@@ -240,6 +242,7 @@ const renderPage = () => render(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [], total: 0 });
   vi.mocked(memoryApi.getCorrectionContextOptions).mockResolvedValue({
     items: [{
       context_id: MAGI_CONTEXT_ID,
@@ -1315,6 +1318,30 @@ describe('MemoryGovernancePage', () => {
       expect.any(String),
       'assertion'
     ));
+  });
+
+  it('reviews entity proposals and keeps exactly the visible groups in manual maintenance', async () => {
+    const groups = ['first', 'second', 'third'].map((id) => {
+      const entity = { entity_id: id, canonical_name: id, entity_type: 'other' };
+      return { entity, fingerprint: 'a'.repeat(64), proposals: [{ entity, review_id: id, version: 1, proposed_type: 'software', evidence_event_ids: [] }] };
+    });
+    const reviews = vi.mocked(entityIdentityApi.reviews);
+    reviews.mockResolvedValueOnce({ items: groups, total: 3 }).mockResolvedValueOnce({ items: groups.slice(1), total: 2 });
+    vi.mocked(entityIdentityApi.keepBatch).mockResolvedValue({ kept_entity_count: 2, rejected_count: 2 });
+    const user = userEvent.setup();
+    renderPage();
+    expect(reviews).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: '手动整理' }));
+    const section = await screen.findByRole('region', { name: '实体分类' });
+    await user.click((await within(section).findAllByRole('button', { name: '采纳“软件”…' }))[0]);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(entityIdentityApi.preview).toHaveBeenCalledWith(expect.objectContaining({ entity_id: 'first', review_id: 'first', new_type: 'software' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(section).getAllByRole('button', { name: '保留“其他”' })[0]);
+    expect(entityIdentityApi.keep).toHaveBeenCalledWith(groups[0]);
+    await user.click(await screen.findByRole('button', { name: '本页全部保留（2）' }));
+    expect(entityIdentityApi.keepBatch).toHaveBeenCalledWith(groups.slice(1));
+    expect(await screen.findByText('当前没有待处理的实体分类建议。')).toBeInTheDocument();
   });
 
   it('keeps manual chapter consolidation available', async () => {

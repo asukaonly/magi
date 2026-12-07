@@ -3976,8 +3976,7 @@
         "assertions": "待确认判断",
         "stories": "总结",
         "seeds": "经历线索",
-        "conflicts": "冲突",
-        "entities": "实体分类"
+        "conflicts": "冲突"
       },
       "title": "待确认",
       "subtitle": "需要你判断的记忆线索都在这里。",
@@ -3986,8 +3985,7 @@
         "all": "全部",
         "memory": "记忆判断",
         "experiences": "经历",
-        "observations": "总结",
-        "entities": "实体分类"
+        "observations": "总结"
       },
       "groups": {
         "memory": {
@@ -5760,7 +5758,12 @@
       "keepNamedType": "保留“{{type}}”",
       "acceptNamedType": "采纳“{{type}}”…",
       "chooseType": "选择建议分类",
-      "namesake": "同名的不同记录"
+      "namesake": "同名的不同记录",
+      "reviewHelp": "模型在提取时提出了不同的实体类别；保留原分类不会修改已有记忆，采纳前会预览影响范围。",
+      "reviewEmpty": "当前没有待处理的实体分类建议。",
+      "keepAllOnPage": "本页全部保留（{{count}}）",
+      "keepAllSucceeded": "已保留 {{count}} 个实体的当前分类",
+      "keepAllFailed": "批量保留失败，部分建议可能已变化，已尝试刷新列表。"
     },
     "l2": {
       "relationCount": "知识关系",

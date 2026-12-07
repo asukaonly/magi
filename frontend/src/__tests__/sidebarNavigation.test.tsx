@@ -1150,7 +1150,7 @@ describe('sidebar navigation', () => {
   it('shows the unified pending memory badge on Pending and updates live across categories', async () => {
     const user = userEvent.setup();
     usePendingMemoryCountStore.getState().syncFromPendingPage(
-      { entities: 1, reviews: 2, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
+      { reviews: 2, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
       [],
     );
 
@@ -1169,18 +1169,18 @@ describe('sidebar navigation', () => {
     await user.click(pendingButton);
     expect(pendingButton).toHaveAttribute('aria-current', 'page');
     expect(portraitButton).not.toHaveAttribute('aria-current');
-    expect(within(pendingButton).getByText('6')).toBeInTheDocument();
-
-    act(() => {
-      usePendingMemoryCountStore.getState().syncFromPendingPage(
-        { entities: 1, reviews: 1, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
-        [],
-      );
-    });
     expect(within(pendingButton).getByText('5')).toBeInTheDocument();
 
     act(() => {
-      usePendingMemoryCountStore.getState().syncFromPendingPage({}, ['entities', 'reviews']);
+      usePendingMemoryCountStore.getState().syncFromPendingPage(
+        { reviews: 1, assertions: 1, stories: 0, seeds: 1, conflicts: 1 },
+        [],
+      );
+    });
+    expect(within(pendingButton).getByText('4')).toBeInTheDocument();
+
+    act(() => {
+      usePendingMemoryCountStore.getState().syncFromPendingPage({}, ['reviews']);
     });
     expect(within(pendingButton).queryByText(/\d/)).not.toBeInTheDocument();
   });

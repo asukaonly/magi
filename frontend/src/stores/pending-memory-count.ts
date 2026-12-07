@@ -1,12 +1,10 @@
 import { create } from 'zustand';
-import { entityIdentityApi } from '@/api/modules/entityIdentity';
 import { memoryApi } from '@/api/modules/memory';
 import { memoryStoriesApi } from '@/api/modules/memoryStories';
 import { listNotifications } from '@/api/modules/notifications';
 import { getRuntimeGeneration, subscribeRuntimeReset } from '@/runtime/config';
 
 export type PendingMemorySection =
-  | 'entities'
   | 'reviews'
   | 'assertions'
   | 'stories'
@@ -14,7 +12,6 @@ export type PendingMemorySection =
   | 'conflicts';
 
 const ALL_PENDING_SECTIONS: readonly PendingMemorySection[] = [
-  'entities',
   'reviews',
   'assertions',
   'stories',
@@ -87,7 +84,6 @@ export const usePendingMemoryCountStore = create<PendingMemoryCountState>((set) 
     };
 
     await Promise.all([
-      readSection('entities', async () => (await entityIdentityApi.reviews(0)).total),
       readSection('reviews', async () => (await memoryApi.listPendingReviews(1, 0)).total),
       readSection(
         'assertions',

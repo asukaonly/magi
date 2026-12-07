@@ -91,7 +91,7 @@ export function PendingReviewGroups({
           tone="amber"
         >
           {planReviews.length > 1 ? (
-            <div className="mt-5 flex flex-col gap-3 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.56)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2.5 bg-[hsl(var(--memory-panel-subtle)/0.45)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-[hsl(var(--memory-title))]">
                   {t('memory.pending.planBatch.title')}

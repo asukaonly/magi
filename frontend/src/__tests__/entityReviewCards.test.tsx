@@ -52,6 +52,19 @@ describe('grouped classification decisions', () => {
     expect(keep).toHaveBeenCalledExactlyOnceWith(second);
   });
 
+  it('offers a page decision only for multiple groups and disables it during writes', async () => {
+    const keepAll = vi.fn().mockResolvedValue(undefined);
+    const groups = [group('one', ['software']), group('two', ['media'])];
+    const props = { busy: false, onInspect: vi.fn(), onReject: vi.fn(), onKeepAll: keepAll };
+    const view = render(<EntityTypeReviewCards {...props} reviews={groups.slice(0, 1)} />);
+    expect(screen.queryByRole('button', { name: /本页全部保留/ })).not.toBeInTheDocument();
+    view.rerender(<EntityTypeReviewCards {...props} reviews={groups} />);
+    await userEvent.click(screen.getByRole('button', { name: '本页全部保留（2）' }));
+    expect(keepAll).toHaveBeenCalledOnce();
+    view.rerender(<EntityTypeReviewCards {...props} busy reviews={groups} />);
+    expect(screen.getByRole('button', { name: /本页全部保留/ })).toBeDisabled();
+  });
+
   it('disables decisions while another write is pending', () => {
     render(<EntityTypeReviewCards reviews={[group('one', ['software'])]} busy onInspect={vi.fn()} onReject={vi.fn()} />);
     expect(screen.getByRole('button', {name: '采纳“软件”…'})).toBeDisabled();

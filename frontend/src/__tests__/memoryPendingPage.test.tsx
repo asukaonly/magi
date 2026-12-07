@@ -25,7 +25,6 @@ vi.mock('react-i18next', () => ({
         'memory.identity.currentType': '当前：{{type}}',
         'memory.identity.suggestedType': '建议：{{type}}',
         'memory.identity.keepNamedType': '保留“{{type}}”',
-        'memory.pending.filters.entities': '实体分类',
         'memory.identity.typePreview': '将“{{name}}”从“{{from}}”改为“{{to}}”。',
         'memory.entityTypes.other': '其他',
         'memory.entityTypes.food': '食物',
@@ -289,10 +288,8 @@ const notificationPayload = {
   total: 1, unread_count: 1,
 };
 
-const entityProposal = { review_id: 'entity-review', version: 1, entity: { entity_id: 'entity:apple', canonical_name: '苹果', entity_type: 'other' }, proposed_type: 'food', evidence_event_ids: ['e1'] };
-const entityGroup = { entity: entityProposal.entity, proposals: [entityProposal], fingerprint: 'a'.repeat(64) };
 
-function emptyNonEntityQueues() {
+function emptyPersonalQueues() {
   vi.mocked(memoryApi.getDashboard).mockResolvedValue({
     pending_assertions: { items: [], total: 0, limit: 25, offset: 0 },
   } as never);
@@ -367,41 +364,23 @@ describe('MemoryPendingPage', () => {
     } as never);
   });
 
-  it('shows the sole nonempty category with its count and no filters', async () => {
-    emptyNonEntityQueues();
-    vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [entityGroup], total: 1 });
+  it('shows the sole personal category without loading operator classifications', async () => {
+    emptyPersonalQueues();
+    vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: [storyPayload.items[0]], total: 1 } as never);
     renderPage();
-
-    expect(await screen.findByRole('heading', { name: '实体分类' })).toBeInTheDocument();
-    const entities = screen.getByRole('region', { name: '实体分类' });
-    expect(within(entities).getByText('1', { exact: true })).toBeInTheDocument();
-    expect(within(entities).getByRole('article')).toHaveTextContent('建议：食物');
+    const section = await screen.findByRole('region', { name: '总结复核' });
+    expect(within(section).getByText('1')).toBeInTheDocument();
     expect(screen.queryByTestId('memory-sub-toolbar')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pending-filter-pills')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '实体分类' })).not.toBeInTheDocument();
+    expect(entityIdentityApi.reviews).not.toHaveBeenCalled();
   });
 
-  it('returns to all nonempty categories after the last selected entity is resolved', async () => {
-    vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [entityGroup], total: 1 });
-    vi.mocked(entityIdentityApi.keep).mockImplementation(async () => {
-      vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [], total: 0 });
-      return { entity_id: entityGroup.entity.entity_id, rejected_count: 1 };
-    });
+  it('returns to all personal categories after clearing the selected story', async () => {
     renderPage();
-    expect(await screen.findByText('建议：食物')).toBeInTheDocument();
-    const entities = screen.getByRole('button', { name: /实体分类/ });
-    await userEvent.click(entities);
-    expect(entities).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('region', { name: '实体分类' })).toHaveTextContent('建议：食物');
-    expect(screen.queryByRole('heading', { name: '实体分类' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pending-story-story-1')).not.toBeInTheDocument();
-    expect(screen.queryByText('entity:apple')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: '保留“其他”' }));
-    await waitFor(() => expect(entityIdentityApi.keep).toHaveBeenCalledWith(entityGroup));
-    expect(await screen.findByRole('heading', { name: '总结复核' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /总结复核/ }));
+    await userEvent.click(within(screen.getByTestId('pending-story-story-1')).getByRole('button', { name: '不太对' }));
+    expect(await screen.findByRole('heading', { name: '影响记忆' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /全部/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /实体分类/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('建议：食物')).not.toBeInTheDocument();
   });
 
   it('collects pending items into grouped confirmation lanes without the old page header', async () => {
@@ -803,7 +782,7 @@ describe('MemoryPendingPage', () => {
   });
 
   it('shows a calm empty state when there is nothing to review', async () => {
-    emptyNonEntityQueues();
+    emptyPersonalQueues();
 
     renderPage();
 

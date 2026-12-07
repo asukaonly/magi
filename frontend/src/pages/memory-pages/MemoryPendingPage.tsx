@@ -1,7 +1,4 @@
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
-import { EntityIdentityDialog } from '@/components/memory/identity/EntityIdentityDialog';
-import { EntityTypeReviewCards } from '@/components/memory/identity/EntityTypeReviewCards';
-import { entityIdentityApi, type EntityTypeReview, type EntityTypeReviewGroup } from '@/api/modules/entityIdentity';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
@@ -43,8 +40,6 @@ type PendingSection = PendingMemorySection;
 
 export const MemoryPendingPage = () => {
   const { t } = useTranslation('app');
-  const [entityReviews, setEntityReviews] = useState<EntityTypeReviewGroup[]>([]);
-  const [entityReview, setEntityReview] = useState<EntityTypeReview | null>(null);
   const [reviews, setReviews] = useState<L2PendingReview[]>([]);
   const [assertions, setAssertions] = useState<L2Assertion[]>([]);
   const [stories, setStories] = useState<StoryItem[]>([]);
@@ -92,7 +87,6 @@ export const MemoryPendingPage = () => {
       }
     };
     await Promise.all([
-      loadSection('entities', (offset) => entityIdentityApi.reviews(offset), setEntityReviews),
       loadSection('reviews', (offset) => memoryApi.listPendingReviews(25, offset), setReviews),
       loadSection('assertions', async (offset) => (await memoryApi.getDashboard({ pending_limit: 25, pending_offset: offset })).pending_assertions, setAssertions),
       loadSection('stories', (offset) => memoryStoriesApi.list({ limit: 25, offset, surface: 'all', group: 'memory_update', review_state: 'pending_confirmation' }), (items) => setStories(items.filter((story) => story.review_state === 'pending_confirmation' && isMemoryUpdateStory(story)))),
@@ -122,7 +116,6 @@ export const MemoryPendingPage = () => {
   }, [loading, totals, failedSections, syncPendingCount]);
 
   const totalCount = Object.values(totals).reduce((sum, count) => sum + count, 0);
-  const entityCount = totals.entities ?? 0;
   const memoryCount = (totals.reviews ?? 0) + (totals.assertions ?? 0) + (totals.conflicts ?? 0);
   const experienceCount = totals.seeds ?? 0;
   const observationCount = totals.stories ?? 0;
@@ -303,10 +296,9 @@ export const MemoryPendingPage = () => {
   const filterOptions = useMemo(() => buildPendingFilterOptions({
     totalCount,
     memoryCount,
-    entityCount,
     experienceCount,
     observationCount,
-  }), [entityCount, experienceCount, memoryCount, observationCount, totalCount]);
+  }), [experienceCount, memoryCount, observationCount, totalCount]);
   const visibleFilterOptions = useMemo(() => {
     const categories = filterOptions.filter((option) => option.key !== 'all' && option.count > 0);
     return categories.length >= 2 ? [filterOptions[0], ...categories] : [];
@@ -315,7 +307,6 @@ export const MemoryPendingPage = () => {
     ? activeFilter
     : 'all';
   const showAll = effectiveFilter === 'all';
-  const showEntities = showAll || effectiveFilter === 'entities';
   const showMemory = showAll || effectiveFilter === 'memory';
   const showExperiences = showAll || effectiveFilter === 'experiences';
   const showObservations = showAll || effectiveFilter === 'observations';
@@ -350,27 +341,7 @@ export const MemoryPendingPage = () => {
           <p className="mt-1 text-sm">{t('memory.pending.emptyBody')}</p>
         </section>
       ) : (
-        <div className="[&>section+section]:mt-10 [&>section+section]:border-t [&>section+section]:border-[hsl(var(--memory-divider)/0.5)] [&>section+section]:pt-10">
-          {showEntities ? (
-            <EntityTypeReviewCards
-              reviews={entityReviews}
-              totalCount={entityCount}
-              hideHeader={!showAll}
-              busy={actionId !== null}
-              onInspect={setEntityReview}
-              onReject={async (group) => {
-                setActionId(`entity:${group.entity.entity_id}`);
-                try {
-                  await entityIdentityApi.keep(group);
-                  await load('entities');
-                } catch {
-                  toast.error(t('memory.identity.rejectFailed'));
-                } finally {
-                  setActionId(null);
-                }
-              }}
-            />
-          ) : null}
+        <div className="space-y-6">
           <PendingReviewGroups
             onChanged={() => { void load(undefined, false, true); }}
             reviews={reviews}
@@ -398,16 +369,15 @@ export const MemoryPendingPage = () => {
           />
         </div>
       )}
-      {(['entities', 'reviews', 'assertions', 'conflicts', 'stories', 'seeds'] as const).filter((section) => {
-        const visible = section === 'entities' ? showEntities : section === 'stories' ? showObservations : section === 'seeds' ? showExperiences : showMemory;
-        const count = { entities: entityReviews.length, reviews: reviews.length, assertions: assertions.length, stories: stories.length, seeds: seeds.length, conflicts: conflicts.length }[section];
+      {(['reviews', 'assertions', 'conflicts', 'stories', 'seeds'] as const).filter((section) => {
+        const visible = section === 'stories' ? showObservations : section === 'seeds' ? showExperiences : showMemory;
+        const count = { reviews: reviews.length, assertions: assertions.length, stories: stories.length, seeds: seeds.length, conflicts: conflicts.length }[section];
         return visible && (totals[section] ?? 0) > count;
       }).map((section) => (
         <Button key={section} variant="outline" disabled={loading || retryingSection !== null || actionId !== null} onClick={() => void load(section, true)}>
           {t('memory.pending.loadMore', { section: t(`memory.pending.loadSections.${section}`) })}
         </Button>
       ))}
-      {entityReview ? <EntityIdentityDialog key={entityReview.review_id} entity={entityReview.entity} review={entityReview} onClose={() => setEntityReview(null)} onSaved={() => load()} /> : null}
       <MemoryCorrectionDialog
         open={correctionTarget !== null}
         target={correctionTarget}

@@ -3978,8 +3978,7 @@
         "assertions": "judgments",
         "stories": "summaries",
         "seeds": "experience signals",
-        "conflicts": "conflicts",
-        "entities": "entity types"
+        "conflicts": "conflicts"
       },
       "title": "Pending",
       "subtitle": "Memory signals that need your judgment live here.",
@@ -3988,8 +3987,7 @@
         "all": "All",
         "memory": "Memory judgments",
         "experiences": "Experiences",
-        "observations": "Summaries",
-        "entities": "Entities"
+        "observations": "Summaries"
       },
       "groups": {
         "memory": {
@@ -5762,7 +5760,12 @@
       "keepNamedType": "Keep {{type}}",
       "acceptNamedType": "Use {{type}}…",
       "chooseType": "Choose a classification",
-      "namesake": "Separate records with the same name"
+      "namesake": "Separate records with the same name",
+      "reviewHelp": "Extraction proposed a different entity type; keeping the current type leaves memory unchanged, and applying previews the impact first.",
+      "reviewEmpty": "No pending entity classification proposals.",
+      "keepAllOnPage": "Keep all on page ({{count}})",
+      "keepAllSucceeded": "Kept the current type for {{count}} entities",
+      "keepAllFailed": "Could not keep all classifications. Some proposals may have changed; refresh and retry."
     },
     "l2": {
       "relationCount": "Knowledge Relations",
