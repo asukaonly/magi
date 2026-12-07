@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ....core.sqlite_reads import fetch_sqlite_rows
 from ...sql_search import build_like_search_clause
 from ..storage.database import CognitionDatabase
 from ..storage.rows import snapshot_row_to_dict
@@ -150,10 +151,7 @@ class SnapshotQueries:
         args.append(int(limit))
         args.append(int(offset))
 
-        async with sqlite_connection_async(self._database.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(query, tuple(args)) as cursor:
-                rows = await cursor.fetchall()
+        rows = await fetch_sqlite_rows(self._database.db_path, query, args)
         return [snapshot_row_to_dict(row) for row in rows]
 
     async def batch_get_tom_snapshots(

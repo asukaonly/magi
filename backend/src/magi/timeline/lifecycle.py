@@ -10,6 +10,7 @@ from ..bootstrap.lifecycle import LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..config import get_user_preference
 from ..core.logger import get_logger
+from ..core.sqlite_reads import share_sqlite_reads
 from .service import TimelineService
 from .persistence.sqlite_cover import SqliteTimelineCoverRepository
 
@@ -41,6 +42,7 @@ class TimelineModule(LifecycleModule):
         self._context.timeline.timeline_service = TimelineService(
             unified_memory,
             location_resolver=self._context.location.resolver,
+            read_batch=share_sqlite_reads,
             manual_entry_asset_store=self._context.manual_entries.asset_store,
             cover_repository=SqliteTimelineCoverRepository(db_path=str(self._context.core.runtime_paths.memory_db_path)),
         )

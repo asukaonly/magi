@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, cas
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ....core.sqlite_reads import fetch_sqlite_rows
 from ...sql_search import build_like_search_clause
 from ...embedding.embedding_text_builders import build_l3_embedding_text
 from ...embedding.ports import VectorIndex
@@ -374,10 +375,7 @@ class L3SummaryPersistenceMixin:
         args.extend(search_args)
         sql += " ORDER BY updated_at DESC LIMIT ? OFFSET ?"
         args.extend([int(limit), int(offset)])
-        async with sqlite_connection_async(host.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(sql, tuple(args)) as cursor:
-                rows = await cursor.fetchall()
+        rows = await fetch_sqlite_rows(host.db_path, sql, args)
         return [self._row_to_dict(row) for row in rows]
 
     async def list_summaries_by_category(

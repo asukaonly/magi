@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ....core.sqlite_reads import fetch_sqlite_rows
 from ...sql_search import build_like_search_clause
 from ..assertions.state_machine import RETRIEVAL_EXCLUDED_STATUSES
 from ..corrections.fingerprints import scope_matches, scope_specificity
@@ -801,10 +802,7 @@ class AssertionQueries:
         args.append(int(limit))
         args.append(int(offset))
 
-        async with sqlite_connection_async(self._database.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(query, tuple(args)) as cursor:
-                rows = await cursor.fetchall()
+        rows = await fetch_sqlite_rows(self._database.db_path, query, args)
         return [assertion_row_to_dict(row) for row in rows]
 
     async def list_assertions_for_episode(

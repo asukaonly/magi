@@ -243,7 +243,9 @@ Service facade coordinating the domain:
 ### `viewport_builder.py` — TimelineViewportBuilder
 
 Day/hour reads load events from L1, summaries from L3, and assertions/episodes
-from L2. Week/month reads dispatch directly to `period_review.py` and do not
+from L2. These reads and the cover lookup run concurrently. Overlapping SELECTs
+on the same local memory database share a connection within the viewport request.
+Each request reads fresh rows. Week/month reads dispatch directly to `period_review.py` and do not
 load full events, assertions, snapshots, episodes, or raw reflections. The L1
 owner aggregates exact visible-event counts per local-calendar day and source,
 then projects at most three short previews per day. SQLite and MySQL implement

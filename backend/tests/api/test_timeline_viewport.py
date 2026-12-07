@@ -96,3 +96,24 @@ async def test_viewport_overview_surfaces_essence_prose_when_l3_exists(
         focus="self",
     )
     assert viewport.get("overview", {}).get("essence_prose") == ""
+
+
+@pytest.mark.asyncio
+async def test_day_viewport_uses_one_reader_for_overlapping_memory_queries(
+    unified_memory_for_tests, monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from magi.core import sqlite_reads
+
+    path = unified_memory_for_tests.memory_db_path
+    unified_memory_for_tests.l3 = L3SummaryStore(db_path=path, vector_enabled=False)
+    await unified_memory_for_tests.l3.initialize()
+    service = build_timeline_service(unified_memory_for_tests)
+    opened = AsyncMock(wraps=sqlite_reads.connect_aiosqlite)
+    monkeypatch.setattr(sqlite_reads, "connect_aiosqlite", opened)
+
+    for expected_opens in (1, 2):
+        viewport = await service.get_viewport(scale="day", start=0.0, end=86400.0)
+        assert viewport["viewport"]["scale"] == "day"
+        assert opened.await_count == expected_opens

@@ -14,6 +14,7 @@ from ..cover_preferences import (
 )
 
 from ...core.sqlite import sqlite_connection_async
+from ...core.sqlite_reads import fetch_sqlite_rows
 
 
 class SqliteTimelineCoverRepository:
@@ -26,19 +27,18 @@ class SqliteTimelineCoverRepository:
         self, *, scale: str, period_start: float, period_end: float
     ) -> TimelineCoverPreference | None:
         scope_key = self._scope_key(scale=scale, period_start=period_start, period_end=period_end)
-        async with sqlite_connection_async(self.db_path) as db:
-            cursor = await db.execute(
-                """
-                SELECT scope_key, scale, period_start, period_end, mode, asset_ref, source, updated_at
-                FROM timeline_cover_preferences
-                WHERE scope_key = ?
-                """,
-                (scope_key,),
-            )
-            row = await cursor.fetchone()
-            await cursor.close()
-        if row is None:
+        rows = await fetch_sqlite_rows(
+            self.db_path,
+            """
+            SELECT scope_key, scale, period_start, period_end, mode, asset_ref, source, updated_at
+            FROM timeline_cover_preferences
+            WHERE scope_key = ?
+            """,
+            (scope_key,),
+        )
+        if not rows:
             return None
+        row = rows[0]
         mode, source = str(row["mode"]), str(row["source"])
         if mode not in {"asset", "hidden"} or source not in {
             "current_period",

@@ -1,0 +1,80 @@
+"""Verify per-request SQLite read sharing, cancellation and isolation."""
+
+import asyncio
+import sqlite3
+from unittest.mock import AsyncMock
+
+import pytest
+
+from magi.core import sqlite_reads
+
+
+@pytest.mark.asyncio
+async def test_overlapping_reads_share_only_within_one_batch_and_file(tmp_path, monkeypatch):
+    opened = AsyncMock(wraps=sqlite_reads.connect_aiosqlite)
+    monkeypatch.setattr(sqlite_reads, "connect_aiosqlite", opened)
+    first = tmp_path / "first.db"
+    second = tmp_path / "second.db"
+    for path, value in [(first, 1), (second, 2)]:
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE items(value INTEGER)")
+            db.execute("INSERT INTO items VALUES (?)", (value,))
+
+    async def read(path):
+        rows = await sqlite_reads.fetch_sqlite_rows(path, "SELECT value FROM items", ())
+        return rows[0]["value"]
+
+    async def request():
+        with sqlite_reads.share_sqlite_reads():
+            return await asyncio.gather(read(first), read(second), read(first))
+
+    assert await asyncio.gather(request(), request()) == [[1, 2, 1], [1, 2, 1]]
+    assert opened.await_count == 4
+    with sqlite3.connect(first) as db:
+        db.execute("UPDATE items SET value = 3")
+    assert await request() == [3, 2, 3]
+    assert opened.await_count == 6
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keep_reader", [False, True])
+async def test_cancelled_reader_does_not_leak_or_cancel_shared_open(monkeypatch, tmp_path, keep_reader):
+    opening = asyncio.Event()
+    resume = asyncio.Event()
+    connection = AsyncMock()
+    connection.execute_fetchall.return_value = [(1,)]
+
+    async def delayed_open(*args, **kwargs):
+        opening.set()
+        await resume.wait()
+        return connection
+
+    monkeypatch.setattr(sqlite_reads, "connect_aiosqlite", delayed_open)
+    with sqlite_reads.share_sqlite_reads():
+        def read():
+            return asyncio.create_task(sqlite_reads.fetch_sqlite_rows(tmp_path / "db", "SELECT 1", ()))
+
+        first = read()
+        survivor = read() if keep_reader else None
+        await opening.wait()
+        first.cancel()
+        resume.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        if survivor is not None:
+            assert await survivor == [(1,)]
+    connection.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_open_can_be_retried_in_the_same_request(tmp_path, monkeypatch):
+    db = AsyncMock()
+    db.execute_fetchall.return_value = [(1,)]
+    opened = AsyncMock(side_effect=[sqlite3.OperationalError("open failed"), db])
+    monkeypatch.setattr(sqlite_reads, "connect_aiosqlite", opened)
+    path = tmp_path / "db"
+    with sqlite_reads.share_sqlite_reads():
+        with pytest.raises(sqlite3.OperationalError, match="open failed"):
+            await sqlite_reads.fetch_sqlite_rows(path, "SELECT 1", ())
+        assert await sqlite_reads.fetch_sqlite_rows(path, "SELECT 1", ()) == [(1,)]
+    db.close.assert_awaited_once()

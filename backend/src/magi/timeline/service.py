@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-
 import mimetypes
-from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
-
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Optional
 from urllib.parse import unquote
 
@@ -14,6 +13,7 @@ from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 
 from .. import i18n as core_i18n
 from ..media.adapters.photo_library import PHOTO_LIBRARY_SOURCE_FILTERS
+from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 from .contracts import TimelineEvent
 from .cover_preferences import (
     TIMELINE_COVER_ASSET_SOURCES,
@@ -126,9 +126,11 @@ class TimelineService:
     def __init__(
         self, unified_memory, *, location_resolver=None, manual_entry_asset_store: ImageAssetRepository | None = None,
         cover_repository: TimelineCoverRepository | None = None,
+        read_batch: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         self._unified_memory = unified_memory
         self._manual_entry_asset_store = manual_entry_asset_store
+        self._read_batch = read_batch
         self._cover_store = cover_repository
         self._insight_pipeline = TimelineInsightPipeline(unified_memory)
         self._viewport_builder = TimelineViewportBuilder(
@@ -173,18 +175,19 @@ class TimelineService:
         focus: str = "self",
         locale: str = "en",
     ) -> dict:
-        viewport, preference = await asyncio.gather(
-            self._viewport_builder.build_viewport(
-                scale=scale,
-                start=start,
-                end=end,
-                query=query,
-                timezone=timezone,
-                focus=focus,
-                locale=locale,
-            ),
-            self._get_cover_preference(scale=scale, start=start, end=end),
-        )
+        with self._read_batch():
+            viewport, preference = await asyncio.gather(
+                self._viewport_builder.build_viewport(
+                    scale=scale,
+                    start=start,
+                    end=end,
+                    query=query,
+                    timezone=timezone,
+                    focus=focus,
+                    locale=locale,
+                ),
+                self._get_cover_preference(scale=scale, start=start, end=end),
+            )
         viewport["cover"] = self._cover_state_from_preference(
             candidates=self._cover_candidates_from_viewport(viewport), preference=preference
         )

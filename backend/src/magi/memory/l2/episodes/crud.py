@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ....core.sqlite_reads import fetch_sqlite_rows
 from ...source_event_governance import matching_time_range_forget_barriers
 from .codec import L2EpisodeStoreBaseMixin
 
@@ -572,10 +573,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         query += " ORDER BY time_start DESC LIMIT ? OFFSET ?"
         args.extend([limit, offset])
 
-        async with sqlite_connection_async(self._database.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(query, tuple(args)) as cursor:
-                rows = await cursor.fetchall()
+        rows = await fetch_sqlite_rows(self._database.db_path, query, args)
         return [self._episode_row_to_dict(row) for row in rows]
 
     async def count_episodes(
