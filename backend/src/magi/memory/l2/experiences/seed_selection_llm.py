@@ -10,6 +10,7 @@ from typing import Any, Mapping
 
 from ....i18n import llm_language_label
 from ....llm import LLMProviderBridge, LLMRequestPriority, LLMScenario, ScenarioLLMPool
+from ....llm.background_budget import BackgroundBudgetExceededError
 from ...model_egress import MemoryModelEgress
 from .seed_egress import cloud_seed_evidence
 from .seed_selection import _default_selection
@@ -86,6 +87,10 @@ class ExperienceSeedSelectionLLMService:
                 self._select_with_model(seed, evidence_pack),
                 timeout=self._llm_timeout_seconds,
             )
+        except BackgroundBudgetExceededError:
+            if self._user_query is None:
+                raise
+            return self._default(seed, evidence_pack)
         except Exception as exc:
             self._diagnostics["failures"] = self._diagnostics.get("failures", 0) + 1
             logger.warning("L2 experience seed selection LLM failed", extra={"error": str(exc)})

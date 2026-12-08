@@ -7,6 +7,7 @@ import time
 import uuid
 from typing import Any
 
+from ....llm.background_budget import BackgroundBudgetExceededError
 from ..storage.utils import _l2_setting
 from .models import ExperiencePromotionStats
 from .seed_discovery import (
@@ -320,7 +321,7 @@ async def _promote_single_seed(
             evidence_pack=pack,
             selector=selector,
         )
-    except ExperienceSelectionDeferred:
+    except (ExperienceSelectionDeferred, BackgroundBudgetExceededError):
         return SeedPromotionOutcome(deferred=1)
     if not _selection_can_form_experience(selection):
         await _reject_seed(

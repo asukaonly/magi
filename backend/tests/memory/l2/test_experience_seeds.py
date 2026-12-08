@@ -564,7 +564,11 @@ async def test_limited_selector_defers_after_budget():
 
 
 @pytest.mark.asyncio
-async def test_exhausted_budget_keeps_seed_accepted(l2_store_with_schema):
+@pytest.mark.parametrize("budget", ["per_run", "daily"])
+async def test_exhausted_budget_keeps_seed_accepted(l2_store_with_schema, budget, monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi.llm.background_budget import BackgroundBudgetDecision, BackgroundBudgetExceededError
+    from magi.memory.l2.experiences.seed_selection_llm import ExperienceSeedSelectionLLMService
     from magi.memory.l2.experiences.promotion import _promote_single_seed, _limit_selector_calls
     from magi.memory.l2.experiences.seed_discovery import discover_manual_experience_seed
 
@@ -579,10 +583,17 @@ async def test_exhausted_budget_keeps_seed_accepted(l2_store_with_schema):
     )
     seed_id = await discover_manual_experience_seed(store, episode_id="ep-budget", title="東京旅行")
     seed = await store.get_experience_seed(seed_id=seed_id)
+    if budget == "daily":
+        service = ExperienceSeedSelectionLLMService(enabled=True, scenario_llm_pool=object())
+        decision = BackgroundBudgetDecision(False, 100, 100, 12345)
+        monkeypatch.setattr(service, "_select_with_model", AsyncMock(side_effect=BackgroundBudgetExceededError(decision)))
+        selector = service.select
+    else:
+        selector = _limit_selector_calls(lambda *_: {}, max_selector_calls=0)
     outcome = await _promote_single_seed(
         store,
         seed=seed,
-        selector=_limit_selector_calls(lambda *_: {}, max_selector_calls=0),
+        selector=selector,
         existing_sets=[],
     )
     assert outcome.deferred == 1
