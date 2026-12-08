@@ -470,6 +470,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         *,
         episode_id: str,
         expected_status: str | None = None,
+        only_if_asset_missing: bool = False,
         **fields: Any,
     ) -> bool:
         """Update mutable fields of an episode when its current status matches."""
@@ -522,6 +523,8 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         set_clause = ", ".join(f"{key} = ?" for key in updates)
         where_clause = "episode_id = ?"
         values = list(updates.values()) + [episode_id]
+        if only_if_asset_missing:
+            where_clause += " AND COALESCE(representative_asset_ref, '') = ''"
         if expected_status is not None:
             where_clause += " AND status = ?"
             values.append(str(expected_status))
@@ -546,6 +549,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         parent_episode_id: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
+        missing_asset_after_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """List episodes with optional filters."""
         await self._database.initialize()
@@ -570,7 +574,12 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
         if parent_episode_id is not None:
             query += " AND parent_episode_id = ?"
             args.append(parent_episode_id)
-        query += " ORDER BY time_start DESC LIMIT ? OFFSET ?"
+        if missing_asset_after_id is not None:
+            query += " AND COALESCE(representative_asset_ref, '')='' AND episode_id>? ORDER BY episode_id"
+            args.append(missing_asset_after_id)
+        else:
+            query += " ORDER BY time_start DESC"
+        query += " LIMIT ? OFFSET ?"
         args.extend([limit, offset])
 
         rows = await fetch_sqlite_rows(self._database.db_path, query, args)

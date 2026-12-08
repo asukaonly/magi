@@ -73,7 +73,9 @@ class RepresentativeAssetPopulateSchedulerContrib:
         except (TypeError, ValueError):
             days = None
 
+        cursor = context.target_state.last_cursor
         list_kwargs = {
+            "missing_asset_after_id": cursor if isinstance(cursor, str) and not days else "",
             "statuses": ["active", "candidate"],
             "limit": self._batch_limit,
         }
@@ -107,10 +109,10 @@ class RepresentativeAssetPopulateSchedulerContrib:
             )
             if not ref:
                 continue
-            await self._l2_store.update_episode(
-                episode_id=ep["episode_id"], representative_asset_ref=ref,
-            )
-            populated += 1
+            if await self._l2_store.update_episode(
+                episode_id=ep["episode_id"], representative_asset_ref=ref, only_if_asset_missing=True,
+            ):
+                populated += 1
 
         stats = {"populated": populated, "skipped": skipped_already_set}
         if days is not None and days > 0:
@@ -119,5 +121,6 @@ class RepresentativeAssetPopulateSchedulerContrib:
         return ScheduledExecutionResult(
             success=True,
             message=f"populated {populated} refs ({skipped_already_set} already set)",
+            next_cursor=None if days else (episodes[-1]["episode_id"] if len(episodes) == self._batch_limit else ""),
             stats=stats,
         )

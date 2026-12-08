@@ -172,3 +172,23 @@ async def test_handler_does_not_overwrite_existing_ref(l2_store_with_schema):
     await contrib._handle_populate(_make_context(1000.0))
     ep = await l2_store_with_schema.get_episode(episode_id="ep-pre")
     assert ep["representative_asset_ref"] == "photo-library://existing.HEIC"
+
+
+@pytest.mark.asyncio
+async def test_empty_asset_window_cannot_starve_the_next_page(l2_store_with_schema):
+    from magi.media.scheduler_contrib import RepresentativeAssetPopulateSchedulerContrib
+
+    for index, name in enumerate(("ep-a", "ep-b")):
+        await l2_store_with_schema.create_episode(
+            episode_id=name, time_start=100 + index, time_end=200 + index,
+        )
+    selector = AsyncMock()
+    selector.pick_representative.side_effect = [None, "photo://second"]
+    scheduler = RepresentativeAssetPopulateSchedulerContrib(
+        l2_store=l2_store_with_schema, selector=selector, batch_limit=1,
+    )
+    context = _make_context(1000)
+    first = await scheduler._handle_populate(context)
+    context.target_state.last_cursor = first.next_cursor
+    await scheduler._handle_populate(context)
+    assert (await l2_store_with_schema.get_episode(episode_id="ep-b"))["representative_asset_ref"] == "photo://second"
