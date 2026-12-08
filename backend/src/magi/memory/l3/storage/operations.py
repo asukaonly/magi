@@ -444,7 +444,7 @@ class L3SummaryPersistenceMixin:
                 rows = await cursor.fetchall()
         return [self._row_to_dict(row) for row in rows]
 
-    async def delete_summary(self, summary_id: str) -> bool:
+    async def delete_summary(self, summary_id: str, *, expected_updated_at: float | None = None) -> bool:
         """Delete one summary together with its search/vector artifacts."""
         host = cast(_L3SummaryPersistenceHostProtocol, self)
         await host.initialize()
@@ -453,6 +453,14 @@ class L3SummaryPersistenceMixin:
         deleted_count = 0
         async with sqlite_connection_async(host.db_path) as db:
             db.row_factory = aiosqlite.Row
+            if expected_updated_at is not None:
+                await db.execute("BEGIN IMMEDIATE")
+                async with db.execute(
+                    "SELECT 1 FROM summaries WHERE summary_id = ? AND updated_at = ?",
+                    (summary_id, expected_updated_at),
+                ) as cursor:
+                    if await cursor.fetchone() is None:
+                        return False
             async with db.execute(
                 f"SELECT chunk_id FROM {SUMMARY_CHUNKS_TABLE} WHERE summary_id = ?",
                 (summary_id,),
@@ -881,20 +889,22 @@ class L3SummaryPersistenceMixin:
         if not normalized_ids:
             return []
 
-        placeholders = ", ".join("?" for _ in normalized_ids)
+        covered: set[str] = set()
         async with sqlite_connection_async(host.db_path) as db:
-            async with db.execute(
-                f"""
-                SELECT DISTINCT event_id
-                FROM summary_event_links AS links
-                JOIN summaries ON summaries.summary_id = links.summary_id
-                WHERE {active_summary_predicate("summaries")}
-                  AND links.event_id IN ({placeholders})
-                """,
-                tuple(normalized_ids),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        covered = {str(row[0]) for row in rows}
+            for start in range(0, len(normalized_ids), 500):
+                batch = normalized_ids[start:start + 500]
+                placeholders = ", ".join("?" for _ in batch)
+                async with db.execute(
+                    f"""
+                    SELECT DISTINCT event_id
+                    FROM summary_event_links AS links
+                    JOIN summaries ON summaries.summary_id = links.summary_id
+                    WHERE {active_summary_predicate("summaries")}
+                      AND links.event_id IN ({placeholders})
+                    """,
+                    batch,
+                ) as cursor:
+                    covered.update(str(row[0]) for row in await cursor.fetchall())
         return [event_id for event_id in normalized_ids if event_id in covered]
 
     async def _store_summary(self, summary: Dict[str, Any]) -> None:

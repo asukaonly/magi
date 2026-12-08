@@ -163,12 +163,12 @@ async def test_l3_scan_keeps_confirmed_rows_but_reaches_unprotected_tail(memory,
 async def test_failed_page_does_not_checkpoint_past_unfinished_deletions(memory, monkeypatch):
     event_ids = await _seed_events(memory, 1)
     await _cover_events(memory, event_ids)
-    original_delete = memory.l1.mark_deleted
-    monkeypatch.setattr(memory.l1, "mark_deleted", AsyncMock(side_effect=OSError("write failed")))
+    original_delete = memory.l1.mark_deleted_many
+    monkeypatch.setattr(memory.l1, "mark_deleted_many", AsyncMock(side_effect=OSError("write failed")))
     with pytest.raises(OSError, match="write failed"):
         await memory.cleanup_l1_data()
     assert (await load_retention_scan_cursor(memory.memory_db_path, "l1")).revision == 0
-    monkeypatch.setattr(memory.l1, "mark_deleted", original_delete)
+    monkeypatch.setattr(memory.l1, "mark_deleted_many", original_delete)
     assert (await memory.cleanup_l1_data())["deleted_events"] == 1
 
 
@@ -195,3 +195,17 @@ async def test_cursor_revision_prevents_regression_and_clear_retires_progress(me
         memory.memory_db_path, layer="l1", previous=newer,
         cutoff_at=100, positions=[(2, "event-b")], limit=1,
     )
+
+
+@pytest.mark.asyncio
+async def test_l1_retirement_rechecks_and_archives_a_bounded_group(memory, monkeypatch):
+    event_ids = await _seed_events(memory, 33)
+    await _cover_events(memory, event_ids)
+    recheck = AsyncMock(wraps=memory._filter_l1_retention_candidates)
+    archive = AsyncMock(wraps=memory._archive_l1_events)
+    monkeypatch.setattr(memory, "_filter_l1_retention_candidates", recheck)
+    monkeypatch.setattr(memory, "_archive_l1_events", archive)
+    removed = await memory.cleanup_l1_data()
+    assert removed["deleted_events"] == removed["archived_events"] == 33
+    assert [len(call.args[0]) for call in recheck.await_args_list] == [33, 32, 1]
+    assert [len(call.args[0]) for call in archive.await_args_list] == [32, 1]

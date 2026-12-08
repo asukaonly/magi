@@ -420,9 +420,13 @@ class UnifiedMemoryMaintenanceMixin:
         return self._archive_dir / f"{archive_date}.db"
 
     async def _archive_l1_event(self, event: Dict[str, Any], *, archived_at: float) -> None:
+        await self._archive_l1_events([event], archived_at=archived_at)
+
+    async def _archive_l1_events(self, events: list[dict[str, Any]], *, archived_at: float) -> None:
+        if not events:
+            return
         archive_date = datetime.fromtimestamp(archived_at, tz=timezone.utc).strftime("%Y-%m-%d")
         archive_db_path = self._archive_db_path_for_date(archive_date)
-        payload_json = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
         async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS archived_l1_events (
@@ -440,14 +444,14 @@ class UnifiedMemoryMaintenanceMixin:
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_archived_l1_events_date ON archived_l1_events(archived_date, event_timestamp)"
             )
-            await db.execute(
+            await db.executemany(
                 """
                 INSERT OR REPLACE INTO archived_l1_events (
                     event_id, archived_date, archived_at, event_timestamp,
                     event_type, source, session_id, user_id, payload_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
+                [(
                     event["event_id"],
                     archive_date,
                     float(archived_at),
@@ -456,8 +460,8 @@ class UnifiedMemoryMaintenanceMixin:
                     str(event.get("source") or "unknown"),
                     event.get("session_id"),
                     event.get("user_id"),
-                    payload_json,
-                ),
+                    json.dumps(event, ensure_ascii=False, separators=(",", ":")),
+                ) for event in events],
             )
 
     async def _archive_l3_summary(
@@ -466,14 +470,15 @@ class UnifiedMemoryMaintenanceMixin:
         *,
         archived_at: float,
     ) -> None:
-        summary = summary_payload.get("summary") or {}
-        summary_id = str(summary.get("summary_id") or "")
-        if not summary_id:
-            return
+        await self._archive_l3_summaries([summary_payload], archived_at=archived_at)
 
+    async def _archive_l3_summaries(
+        self, payloads: list[dict[str, Any]], *, archived_at: float,
+    ) -> None:
+        if not payloads:
+            return
         archive_date = datetime.fromtimestamp(archived_at, tz=timezone.utc).strftime("%Y-%m-%d")
         archive_db_path = self._archive_db_path_for_date(archive_date)
-        payload_json = json.dumps(summary_payload, ensure_ascii=False, separators=(",", ":"))
         async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS archived_l3_summaries (
@@ -490,23 +495,23 @@ class UnifiedMemoryMaintenanceMixin:
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_archived_l3_summaries_date ON archived_l3_summaries(archived_date, period_end)"
             )
-            await db.execute(
+            await db.executemany(
                 """
                 INSERT OR REPLACE INTO archived_l3_summaries (
                     summary_id, archived_date, archived_at, period_start,
                     period_end, summary_type, summary_category, payload_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    summary_id,
+                [(
+                    summary["summary_id"],
                     archive_date,
                     float(archived_at),
                     float(summary.get("period_start") or archived_at),
                     float(summary.get("period_end") or archived_at),
                     str(summary.get("summary_type") or "unknown"),
                     str(summary.get("summary_category") or "unknown"),
-                    payload_json,
-                ),
+                    json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                ) for payload in payloads if (summary := payload.get("summary")) and summary.get("summary_id")],
             )
 
     async def cleanup_old_data(
@@ -575,28 +580,19 @@ class UnifiedMemoryMaintenanceMixin:
             event_id for event_id in normalized_event_ids if event_id not in protected_event_ids
         ]
 
-    async def _archive_sources_are_governed(self, references: tuple[str, ...]) -> bool:
-        """Return whether forgetting already governs any source reference."""
-        normalized = normalize_source_event_ids(references)
-        if not normalized:
-            return False
+    async def _governed_archive_references(self, references: set[str]) -> set[str]:
+        """Read forgotten references and projection blocks once per bounded archive batch."""
+        if not references:
+            return set()
         async with sqlite_connection_async(self.memory_db_path) as db:
-            if await source_event_tombstone_ids(db, normalized):
-                return True
-            for chunk in _chunked(list(normalized)):
-                placeholders = _placeholders(len(chunk))
+            governed = await source_event_tombstone_ids(db, references)
+            for chunk in _chunked(list(references)):
                 async with db.execute(
-                    f"""
-                    SELECT 1
-                    FROM memory_projection_blocks
-                    WHERE event_id IN ({placeholders})
-                    LIMIT 1
-                    """,
-                    tuple(chunk),
+                    f"SELECT event_id FROM memory_projection_blocks WHERE event_id IN ({_placeholders(len(chunk))})",
+                    chunk,
                 ) as cursor:
-                    if await cursor.fetchone() is not None:
-                        return True
-        return False
+                    governed.update(str(row[0]) for row in await cursor.fetchall())
+        return governed
 
     def _is_l3_summary_retention_protected(self, summary: Dict[str, Any]) -> bool:
         review_state = str(summary.get("review_state") or "").strip()
@@ -635,23 +631,29 @@ class UnifiedMemoryMaintenanceMixin:
             candidate_event_ids = [event_id for _, event_id in positions]
             linked_event_ids = await self.l3.filter_linked_event_ids(candidate_event_ids)
             deletable_event_ids = await self._filter_l1_retention_candidates(linked_event_ids)
-            for event_id in deletable_event_ids:
+            for batch in _chunked(deletable_event_ids, size=32):
                 async with self._write_lock:
-                    event = await self.l1.get_active_event(event_id)
-                    if event is None:
-                        continue
-                    if not await self._filter_l1_retention_candidates([event_id]):
-                        continue
-                    archive_is_governed = should_archive and (
-                        await self._archive_sources_are_governed(
-                            _l1_archive_source_references(event)
+                    active = []
+                    for event_id in batch:
+                        event = await self.l1.get_active_event(event_id)
+                        if event is not None:
+                            active.append(event)
+                    current_ids = [event["event_id"] for event in active]
+                    covered = await self.l3.filter_linked_event_ids(current_ids)
+                    allowed = set(await self._filter_l1_retention_candidates(covered))
+                    if should_archive:
+                        candidates = [
+                            (event, _l1_archive_source_references(event))
+                            for event in active if event["event_id"] in allowed
+                        ]
+                        governed = await self._governed_archive_references(
+                            {ref for _, refs in candidates for ref in refs}
                         )
-                    )
-                    if should_archive and not archive_is_governed:
-                        await self._archive_l1_event(event, archived_at=archived_at)
-                        removed["archived_events"] += 1
-                    if await self.l1.mark_deleted(event_id):
-                        removed["deleted_events"] += 1
+                        archive = [event for event, refs in candidates if governed.isdisjoint(refs)]
+                        await self._archive_l1_events(archive, archived_at=archived_at)
+                        removed["archived_events"] += len(archive)
+                    if allowed:
+                        removed["deleted_events"] += await self.l1.mark_deleted_many(sorted(allowed))
             await advance_retention_scan_cursor(
                 self.memory_db_path,
                 layer="l1",
@@ -691,36 +693,34 @@ class UnifiedMemoryMaintenanceMixin:
                 limit=RETENTION_SCAN_LIMIT,
                 after=scan.position,
             )
-            for summary in expired_summaries:
-                summary_id = str(summary.get("summary_id") or "")
-                if not summary_id:
-                    continue
+            candidate_ids = [str(row["summary_id"]) for row in expired_summaries]
+            for batch in _chunked(candidate_ids, size=32):
                 async with self._write_lock:
-                    current_summary = await self.l3.get_summary_by_id(summary_id)
-                    if (
-                        current_summary is None
-                        or float(current_summary.get("period_end") or 0.0) >= cutoff
-                        or self._is_l3_summary_retention_protected(current_summary)
-                    ):
-                        continue
-                    event_links = await self.l3.list_summary_event_links(summary_id)
-                    archive_is_governed = should_archive and (
-                        await self._archive_sources_are_governed(
-                            _l3_archive_source_references(current_summary, event_links)
+                    current = await self.l3.fetch_by_ids(batch)
+                    eligible = [
+                        row for row in current
+                        if float(row.get("period_end") or 0.0) < scan_cutoff
+                        and not self._is_l3_summary_retention_protected(row)
+                    ]
+                    if should_archive:
+                        candidates = []
+                        for row in eligible:
+                            summary_id = row["summary_id"]
+                            links = await self.l3.list_summary_event_links(summary_id)
+                            candidates.append((row, links, _l3_archive_source_references(row, links)))
+                        governed = await self._governed_archive_references(
+                            {ref for _, _, refs in candidates for ref in refs}
                         )
-                    )
-                    if should_archive and not archive_is_governed:
-                        await self._archive_l3_summary(
-                            {
-                                "summary": current_summary,
-                                "event_links": event_links,
-                                "task_links": await self.l3.list_summary_task_links(summary_id),
-                            },
-                            archived_at=archived_at,
-                        )
-                        removed["archived_summaries"] += 1
-                    if await self.l3.delete_summary(summary_id):
-                        removed["deleted_summaries"] += 1
+                        archive = [
+                            {"summary": row, "event_links": links,
+                             "task_links": await self.l3.list_summary_task_links(row["summary_id"])}
+                            for row, links, refs in candidates if governed.isdisjoint(refs)
+                        ]
+                        await self._archive_l3_summaries(archive, archived_at=archived_at)
+                        removed["archived_summaries"] += len(archive)
+                    for row in eligible:
+                        if await self.l3.delete_summary(row["summary_id"], expected_updated_at=row["updated_at"]):
+                            removed["deleted_summaries"] += 1
             await advance_retention_scan_cursor(
                 self.memory_db_path,
                 layer="l3",

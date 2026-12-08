@@ -77,7 +77,7 @@ period end and ID, retaining one fixed cutoff throughout a scan. Completed scans
 wrap to revisit evidence after protection changes. Progress advances only after a
 successful page, survives restarts, and resets on full-memory clear. Existing L3
 coverage and live-evidence protections still gate deletion; L1 protection is
-rechecked under the write lock immediately before deletion. These operational
+rechecked with current L3 coverage under the write lock in bounded batches. Each archive batch commits before its source rows can be retired. L3 retirement rechecks the summary revision. These operational
 cursors are excluded from portable snapshots so restored memories start a fresh scan.
 
 ## Destructive Full-Clear Boundary
