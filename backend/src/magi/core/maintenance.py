@@ -35,7 +35,7 @@ class MaintenanceConfig:
     """Configuration for maintenance daemon."""
 
     enabled: bool = True
-    interval_seconds: float = 300.0
+    interval_seconds: float = 3600.0
     health_check: bool = True
     log_rotation_check: bool = True
 
@@ -100,7 +100,7 @@ class MaintenanceDaemon:
             if self.config.health_check:
                 await self._run_health_checks()
             if self.config.log_rotation_check:
-                await self._check_log_rotation()
+                await asyncio.to_thread(self._check_log_rotation)
             if self.maintenance_callback is not None:
                 maintenance_result = self.maintenance_callback()
                 if asyncio.iscoroutine(maintenance_result):
@@ -139,7 +139,7 @@ class MaintenanceDaemon:
             logger.error("Health check failed: %s", exc)
             self._stats.health_checks_failed += 1
 
-    async def _check_log_rotation(self) -> None:
+    def _check_log_rotation(self) -> None:
         try:
             from ..utils.runtime import get_runtime_paths
 

@@ -391,7 +391,7 @@ class MaintenanceSettings(BaseModel):
 
     enabled: bool = Field(default=True, description="Enable maintenance daemon")
     interval_seconds: float = Field(
-        default=300.0, ge=10.0, description="Interval between maintenance runs"
+        default=3600.0, ge=10.0, description="Interval between maintenance runs"
     )
     health_check: bool = Field(default=True, description="Enable health checks")
     log_rotation_check: bool = Field(default=True, description="Enable log rotation checks")

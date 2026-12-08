@@ -15,49 +15,6 @@ from .sqlite import sqlite_connection_async
 logger = get_logger(__name__)
 
 
-LLM_USAGE_ROLLUP_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS llm_usage_rollups (
-    granularity TEXT NOT NULL,
-    bucket_start TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    model TEXT NOT NULL,
-    request_kind TEXT NOT NULL,
-    success INTEGER NOT NULL,
-    calls INTEGER NOT NULL DEFAULT 0,
-    calls_with_usage INTEGER NOT NULL DEFAULT 0,
-    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-    completion_tokens INTEGER NOT NULL DEFAULT 0,
-    total_tokens INTEGER NOT NULL DEFAULT 0,
-    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
-    cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0,
-    cost_usd REAL NOT NULL DEFAULT 0,
-    latency_ms_total INTEGER NOT NULL DEFAULT 0,
-    ttft_ms_total INTEGER NOT NULL DEFAULT 0,
-    ttft_ms_count INTEGER NOT NULL DEFAULT 0,
-    last_rolled_up_at REAL NOT NULL,
-    PRIMARY KEY (granularity, bucket_start, provider, model, request_kind, success)
-);
-CREATE INDEX IF NOT EXISTS idx_llm_usage_rollups_bucket
-    ON llm_usage_rollups(granularity, bucket_start);
-"""
-
-RUNTIME_COMMAND_ROLLUP_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS runtime_command_rollups (
-    granularity TEXT NOT NULL,
-    bucket_start TEXT NOT NULL,
-    command_type TEXT NOT NULL,
-    status TEXT NOT NULL,
-    commands INTEGER NOT NULL DEFAULT 0,
-    retries INTEGER NOT NULL DEFAULT 0,
-    last_rolled_up_at REAL NOT NULL,
-    PRIMARY KEY (granularity, bucket_start, command_type, status)
-);
-CREATE INDEX IF NOT EXISTS idx_runtime_command_rollups_bucket
-    ON runtime_command_rollups(granularity, bucket_start);
-"""
-
-
 class RuntimeOperationalGC:
     """Run retention and rollup cleanup for operational runtime stores."""
 
@@ -216,7 +173,6 @@ class RuntimeOperationalGC:
         async with sqlite_connection_async(db_path, profile="mixed") as db:
             if not await self._table_exists(db, "llm_usage"):
                 return {}
-            await db.executescript(LLM_USAGE_ROLLUP_SCHEMA_SQL)
 
             rolled_up = await self._rollup_llm_usage(db, cutoff=cutoff)
             deleted = await self._delete_rows(
@@ -320,7 +276,6 @@ class RuntimeOperationalGC:
         async with sqlite_connection_async(db_path, profile="mixed") as db:
             if not await self._table_exists(db, "runtime_commands"):
                 return {}
-            await db.executescript(RUNTIME_COMMAND_ROLLUP_SCHEMA_SQL)
 
             rolled_up = await self._rollup_runtime_commands(db, cutoff=completed_cutoff)
             completed_deleted = await self._delete_rows(

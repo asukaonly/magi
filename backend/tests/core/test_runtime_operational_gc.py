@@ -405,3 +405,23 @@ async def test_scheduler_gc_removes_only_expired_history(tmp_path: Path) -> None
         ]
         cursor = await db.execute("SELECT job_id,status FROM source_sync_jobs")
         assert [tuple(row) for row in await cursor.fetchall()] == [("job-queued-old", "queued")]
+
+
+@pytest.mark.parametrize(
+    ("chain", "table", "predicate", "index"),
+    [
+        ("scheduler", "schedule_executions", "status='success' AND COALESCE(finished_at, started_at, created_at) < 1", "idx_execution_retention"),
+        ("scheduler", "source_sync_jobs", "status='failed' AND COALESCE(finished_at, started_at, created_at) < 1", "idx_source_job_retention"),
+        ("message_queue", "runtime_commands", "status='completed' AND updated_at < 1", "idx_command_retention"),
+        ("runtime_trace", "trace_turns", "started_at_ms < 1", "idx_trace_turn_retention"),
+        ("runtime_trace", "user_notifications", "status != 'unread' AND created_at_ms < 1", "idx_read_notification_retention"),
+        ("runtime_trace", "plugin_ingress_events", "(status='completed' OR (status='failed' AND source_kind != 'background_delivery')) AND COALESCE(processed_at_ms, created_at_ms) < 1", "idx_ingress_retention"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_retention_uses_cutoff_index(tmp_path, chain, table, predicate, index):
+    path = tmp_path / "retention.db"
+    apply_chain_schema(chain, path)
+    async with sqlite_connection_async(path) as db:
+        plan = await db.execute_fetchall(f"EXPLAIN QUERY PLAN DELETE FROM {table} WHERE {predicate}")
+    assert any(index in row[3] and "<" in row[3] for row in plan), plan

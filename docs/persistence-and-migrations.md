@@ -1005,7 +1005,10 @@ environment.
 
 Runtime data retention is configured in `~/.magi/config/lifecycle.yaml`,
 materialized from `backend/configs/lifecycle.example.yaml` on first run.
-The maintenance daemon combines memory maintenance with operational GC.
+The operational GC schedule defaults to one hour. It uses migration-owned
+rollup tables and retention indexes in runtime trace v14, message queue v8
+and scheduler v4. Attachment and log directory scans run
+off the event loop. The configured maintenance interval overrides this default.
 
 Current governed runtime cleanup:
 
