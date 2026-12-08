@@ -22,6 +22,8 @@ whose parent project is active. Due dates do not implicitly create reminders.
 Reminder input uses the device timezone; the stored timezone and offset remain
 explicit. Only active or waiting items can retain reminders. Completing,
 cancelling, deferring to someday, or deleting an item invalidates its reminders.
+Reminders synchronize on task changes and startup. An hourly repair pass checks
+persisted schedules. Failed registrations trigger a retry every 30 seconds until repaired.
 The notification center links a delivered reminder back to the current item.
 
 The Agent captures explicit commitments from current user communication without

@@ -31,6 +31,7 @@ def reminders(personal_service, tmp_path, monkeypatch):
         scheduled.pop(schedule_id, None)
 
     module._scheduler = SimpleNamespace(
+        schedule_interval=AsyncMock(),
         schedule_once=AsyncMock(side_effect=schedule_once),
         unschedule=AsyncMock(side_effect=unschedule),
         repository=SimpleNamespace(
@@ -144,8 +145,21 @@ async def test_registration_failure_stays_pending_and_reconciliation_repairs_it(
     register = module._scheduler.schedule_once.side_effect
     module._scheduler.schedule_once.side_effect = RuntimeError("Scheduler unavailable")
     item = await create_reminder(personal_service, clock)
+    assert module._scheduler.schedule_interval.call_args.kwargs["seconds"] == 30
     assert item.reminder_synced_revision != item.reminder_revision
     module._scheduler.schedule_once.side_effect = register
     await module.reconcile()
+    assert module._scheduler.schedule_interval.call_args.kwargs["seconds"] == 3600
     repaired = (await personal_service.store.get("local_user", item.id)).item
     assert repaired.reminder_synced_revision == repaired.reminder_revision and len(scheduled) == 1
+
+
+@pytest.mark.asyncio
+async def test_repair_skips_synced_reminder_writes(personal_service, reminders, monkeypatch):
+    module, clock, _ = reminders
+    await create_reminder(personal_service, clock)
+    mark = AsyncMock(wraps=personal_service.store.mark_reminder)
+    monkeypatch.setattr(personal_service.store, "mark_reminder", mark)
+    await module.reconcile()
+    mark.assert_not_awaited()
+    module._scheduler.schedule_interval.assert_awaited_once()
