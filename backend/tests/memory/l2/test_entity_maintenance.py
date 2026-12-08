@@ -4672,3 +4672,23 @@ async def test_archived_edge_warms_back_on_new_evidence():
         assert row[0] == "active", f"Expected 'active' but got '{row[0]}'"
         assert row[1] == 3  # was 2, +1
         assert row[2] > 0.2  # confidence should have increased
+
+
+@pytest.mark.asyncio
+async def test_core_predicate_sweep_completes_while_another_writer_holds_db(l2_store_with_schema):
+    import asyncio
+
+    from magi.memory.l2.entities.maintenance import L2EntityMaintenanceStats
+
+    store = l2_store_with_schema
+    await store.upsert_knowledge_edge(
+        subject_id="user:self", subject_type="user", predicate="LIKES",
+        object_id="topic:music", object_type="topic", confidence=0.9,
+        evidence_event_ids=["evt-music"], observed_at=time.time(), source_type="conversation",
+    )
+    stats = L2EntityMaintenanceStats()
+    maint = L2EntityMaintenance(db_path=store.db_path)
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await asyncio.wait_for(maint._consolidate_open_predicates(stats), timeout=1)
+    assert stats.open_predicates_consolidated == 0

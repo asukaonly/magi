@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Protocol, cast
 
@@ -42,17 +43,25 @@ class L2EntityPredicateMaintenanceMixin:
 
         async with sqlite_connection_async(host._db_path) as db:
             db.row_factory = aiosqlite.Row
+            distinct = await db.execute_fetchall(
+                "SELECT DISTINCT predicate FROM knowledge_graph WHERE status = 'active'"
+            )
+            candidates = {}
+            for predicate_row in distinct:
+                core = _matching_core_predicates(predicate_row, core_preds_by_group)
+                if core:
+                    candidates[predicate_row["predicate"]] = core
+            if not candidates:
+                return
             consolidated = 0
             invalidated_vector_ids: set[str] = set()
             rewritten_references: dict[str, str] = {}
             now = time.time()
             await db.execute("BEGIN IMMEDIATE")
             try:
-                rows = await _fetch_active_knowledge_graph_rows(db)
+                rows = await _fetch_active_knowledge_graph_rows(db, list(candidates))
                 for row in rows:
-                    core_predicates = _matching_core_predicates(row, core_preds_by_group)
-                    if not core_predicates:
-                        continue
+                    core_predicates = candidates[row["predicate"]]
                     result = await _consolidate_open_predicate_row(db, row, core_predicates, now)
                     if result.triple_id is None:
                         continue
@@ -84,15 +93,17 @@ class L2EntityPredicateMaintenanceMixin:
         return self  # type: ignore[return-value]
 
 
-async def _fetch_active_knowledge_graph_rows(db: aiosqlite.Connection) -> list[aiosqlite.Row]:
+async def _fetch_active_knowledge_graph_rows(
+    db: aiosqlite.Connection, predicates: list[str],
+) -> list[aiosqlite.Row]:
     return cast(
         list[aiosqlite.Row],
         await db.execute_fetchall("""
             SELECT triple_id, subject_id, predicate, object_id,
                    scope_key
             FROM knowledge_graph
-            WHERE status = 'active'
-            """),
+            WHERE status = 'active' AND predicate IN (SELECT value FROM json_each(?))
+            """, (json.dumps(predicates),)),
     )
 
 
