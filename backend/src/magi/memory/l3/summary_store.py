@@ -19,6 +19,7 @@ import aiosqlite
 from ...core.sqlite import sqlite_connection_async
 from ...config.models import EmbeddingBackend
 from ...llm import ScenarioLLMPool
+from ..embedding.batch_worker import EMBEDDING_BATCH_SIZE, EMBEDDING_BATCH_WAIT_SECONDS
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..l1.event_store import L1EventStore
 from ..embedding.ports import VectorIndex, VectorIndexFactory
@@ -414,8 +415,8 @@ class L3SummaryStore(
         )
         self._embedding_worker: asyncio.Task[None] | None = None
         self._embedding_active_count = 0
-        self._embedding_batch_size = 5
-        self._embedding_batch_wait_seconds = 1.0
+        self._embedding_batch_size = EMBEDDING_BATCH_SIZE
+        self._embedding_batch_wait_seconds = EMBEDDING_BATCH_WAIT_SECONDS
         self._embedding_mutation_lock = asyncio.Lock()
         self._operation_guard_factory: Callable[[], Any] | None = None
         self._mutation_version = 0

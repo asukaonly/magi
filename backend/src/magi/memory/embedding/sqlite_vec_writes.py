@@ -77,7 +77,6 @@ class SqliteVecWriteMixin:
                     for item in writable_items
                 }
                 try:
-                    await host._ensure_registry_schema(db)
                     if rebuild_session is not None:
                         await host._prepare_rebuild_cleanup_tracking(db, rebuild_session)
                     for vec_table, dimension in vec_specs.items():
@@ -114,7 +113,6 @@ class SqliteVecWriteMixin:
                 elif not host._rebuild_write_is_current(rebuild_session, entity_id):
                     return
                 try:
-                    await host._ensure_registry_schema(db)
                     async with db.execute(
                         f"SELECT vec_rowid, vec_table FROM {host._registry_table} WHERE {host._entity_column} = ?",
                         (entity_id,),
@@ -154,7 +152,6 @@ class SqliteVecWriteMixin:
                     return
                 model_key = host._embedding_model_key(embedding)
                 try:
-                    await host._ensure_registry_schema(db)
                     async with db.execute(
                         f"""
                         SELECT vec_rowid, vec_table
@@ -194,7 +191,6 @@ class SqliteVecWriteMixin:
                 db = host._require_db()
                 host._record_clear()
                 try:
-                    await host._ensure_registry_schema(db)
                     async with db.execute(
                         "SELECT name FROM sqlite_master"
                         " WHERE type = 'table'"

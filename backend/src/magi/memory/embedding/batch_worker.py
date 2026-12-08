@@ -8,6 +8,9 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol, TypeVar
 
+EMBEDDING_BATCH_SIZE = 32
+EMBEDDING_BATCH_WAIT_SECONDS = 0.1
+
 _Item = TypeVar("_Item")
 logger = logging.getLogger(__name__)
 

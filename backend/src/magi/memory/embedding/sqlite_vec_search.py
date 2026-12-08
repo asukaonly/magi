@@ -31,7 +31,6 @@ class SqliteVecSearchMixin:
         vec_table = host._vec_table_name(host._embedding_model_key(embedding), embedding.dimension)
         async with host._db_lock:
             db = host._require_db()
-            await host._ensure_registry_schema(db)
             if not await host._table_exists(db, vec_table):
                 return []
 
@@ -93,7 +92,6 @@ class SqliteVecSearchMixin:
         await host.initialize()
         async with host._db_lock:
             db = host._require_db()
-            await host._ensure_registry_schema(db)
             ph = ", ".join("?" for _ in entity_ids)
             clauses = [f"{host._entity_column} IN ({ph})"]
             params: list[Any] = list(entity_ids)
