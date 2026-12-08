@@ -50,8 +50,16 @@ def get_sqlite_profile(profile: str | SqliteProfile = "default") -> SqliteProfil
         raise ValueError(f"Unknown SQLite profile: {profile}") from exc
 
 
+@dataclass(frozen=True, slots=True)
+class _WalFileStamp:
+    identity: tuple[int, int]
+    mtime_ns: int
+    ctime_ns: int
+    size: int
+
+
 _wal_lock = RLock()
-_wal_files: dict[Path, tuple[int, int, int]] = {}
+_wal_files: dict[Path, _WalFileStamp] = {}
 
 
 def invalidate_sqlite_wal_cache(db_path: str | Path | None = None) -> None:
@@ -62,10 +70,10 @@ def invalidate_sqlite_wal_cache(db_path: str | Path | None = None) -> None:
             _wal_files.pop(Path(db_path).expanduser().resolve(), None)
 
 
-def _wal_file_stamp(path: Path) -> tuple[int, int, int] | None:
+def _wal_file_stamp(path: Path) -> _WalFileStamp | None:
     try:
         stat = path.stat()
-        return stat.st_dev, stat.st_ino, stat.st_ctime_ns
+        return _WalFileStamp((stat.st_dev, stat.st_ino), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
     except OSError:
         return None
 
@@ -80,9 +88,9 @@ def _has_wal_header(path: Path) -> bool:
         return False
 
 
-def _remember_wal(path: Path, opened: tuple[int, int, int] | None) -> None:
+def _remember_wal(path: Path, opened: _WalFileStamp | None) -> None:
     stamp = _wal_file_stamp(path)
-    if opened and stamp and opened[:2] == stamp[:2] and _has_wal_header(path):
+    if opened and stamp and opened.identity == stamp.identity and _has_wal_header(path):
         with _wal_lock:
             if len(_wal_files) >= 1024:
                 _wal_files.pop(next(iter(_wal_files)))
@@ -91,11 +99,11 @@ def _remember_wal(path: Path, opened: tuple[int, int, int] | None) -> None:
 
 def _wal_profile(
     path: Path, profile: SqliteProfile
-) -> tuple[SqliteProfile, tuple[int, int, int] | None]:
+) -> tuple[SqliteProfile, _WalFileStamp | None]:
     stamp = _wal_file_stamp(path)
     with _wal_lock:
         previous = _wal_files.get(path)
-    if previous and stamp and previous[:2] == stamp[:2]:
+    if previous and stamp and previous.identity == stamp.identity:
         # An external client can switch an existing inode back to DELETE mode.
         if previous == stamp or _has_wal_header(path):
             with _wal_lock:

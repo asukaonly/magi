@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
 from contextlib import closing
 import threading
@@ -515,3 +516,28 @@ async def test_confirmed_wal_shared_by_sync_and_concurrent_async_connections(tmp
     with closing(connect_sqlite(path)) as db:
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert settings == ["WAL", "WAL", "WAL"]
+
+
+def test_wal_cache_detects_external_journal_change_with_constant_ctime(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from magi.core import sqlite as owner
+
+    path = tmp_path / "birth-time.db"
+    stamp = owner._wal_file_stamp
+
+    def birth_time_stamp(file):
+        observed = stamp(file)
+        return replace(observed, ctime_ns=123) if observed else None
+
+    monkeypatch.setattr(owner, "_wal_file_stamp", birth_time_stamp)
+    with closing(connect_sqlite(path)) as db:
+        db.execute("CREATE TABLE items(id)")
+    with closing(connect_sqlite(path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+    previous = path.stat()
+    with closing(sqlite3.connect(path)) as external:
+        assert external.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+    os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns + 2_000_000_000))
+    with closing(connect_sqlite(path)) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
