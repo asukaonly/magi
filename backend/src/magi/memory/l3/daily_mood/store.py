@@ -71,6 +71,11 @@ class DailyMoodAggregateStore:
                         event_count = excluded.event_count,
                         source_event_ids = excluded.source_event_ids,
                         computed_at = excluded.computed_at
+                    WHERE dominant_valence IS NOT excluded.dominant_valence
+                       OR volatility_score IS NOT excluded.volatility_score
+                       OR state_curve_compact IS NOT excluded.state_curve_compact
+                       OR event_count IS NOT excluded.event_count
+                       OR source_event_ids IS NOT excluded.source_event_ids
                     """,
                     (
                         aggregate.day_local_date,
