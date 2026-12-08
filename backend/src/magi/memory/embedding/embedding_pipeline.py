@@ -100,7 +100,7 @@ class MemoryEmbeddingPipeline:
         if not prepared_items:
             return []
 
-        execution_snapshot = self._capture_execution_snapshot()
+        execution_snapshot = await self._capture_execution_snapshot()
         texts = [chunk.text for item in prepared_items for chunk in item.chunks]
         embeddings = await self._embed_texts(texts)
         if not embeddings:
@@ -113,7 +113,7 @@ class MemoryEmbeddingPipeline:
             raise EmbeddingPipelineIncompleteError(
                 "Embedding rebuild returned a mismatched vector count"
             )
-        if not self._execution_snapshot_is_current(execution_snapshot):
+        if not await self._execution_snapshot_is_current(execution_snapshot):
             if self._strict_rebuild_writes():
                 raise EmbeddingRebuildIdentityChangedError(
                     "Embedding identity changed while vectors were being generated"
@@ -137,9 +137,13 @@ class MemoryEmbeddingPipeline:
         results: list[EmbeddingPipelineResult],
     ) -> list[EmbeddingPipelineResult]:
         """Persist previously computed results through the vector index."""
+        if not results:
+            return []
         async with get_embedding_publication_lock():
-            if not all(
-                self._execution_snapshot_is_current(result.execution_snapshot) for result in results
+            snapshot = results[0].execution_snapshot
+            if (
+                any(result.execution_snapshot != snapshot for result in results)
+                or not await self._execution_snapshot_is_current(snapshot)
             ):
                 if self._strict_rebuild_writes():
                     raise EmbeddingRebuildIdentityChangedError(
@@ -304,12 +308,12 @@ class MemoryEmbeddingPipeline:
         checker = getattr(self._vector_index, "in_rebuild_session", None)
         return bool(checker()) if callable(checker) else False
 
-    def _capture_execution_snapshot(self) -> _EmbeddingExecutionSnapshot:
+    async def _capture_execution_snapshot(self) -> _EmbeddingExecutionSnapshot:
         generation = get_embedding_execution_generation()
         profile_getter = getattr(self._embedding_service, "get_active_profile", None)
         if not self._text_builder_version or not callable(profile_getter):
             return _EmbeddingExecutionSnapshot(supported=False, generation=generation)
-        profile = profile_getter(text_builder_version=self._text_builder_version)
+        profile = await profile_getter(text_builder_version=self._text_builder_version)
         if profile is None:
             return _EmbeddingExecutionSnapshot(supported=True, generation=generation)
         dimension = getattr(profile, "dimension", None)
@@ -320,16 +324,18 @@ class MemoryEmbeddingPipeline:
             dimension=int(dimension) if dimension is not None else None,
         )
 
-    def _execution_snapshot_is_current(
+    async def _execution_snapshot_is_current(
         self,
         snapshot: _EmbeddingExecutionSnapshot,
     ) -> bool:
         if snapshot.generation != get_embedding_execution_generation():
             return False
-        return not snapshot.supported or self._capture_execution_snapshot() == snapshot
+        if snapshot.supported and await self._capture_execution_snapshot() != snapshot:
+            return False
+        return snapshot.generation == get_embedding_execution_generation()
 
 
-def verify_active_rebuild_profile(
+async def verify_active_rebuild_profile(
     *,
     embedding_service: Any,
     vector_index: Any,
@@ -342,7 +348,7 @@ def verify_active_rebuild_profile(
     verifier = getattr(vector_index, "verify_rebuild_target", None)
     if not callable(profile_getter) or not callable(identity_builder) or not callable(verifier):
         return
-    profile = profile_getter(text_builder_version=text_builder_version)
+    profile = await profile_getter(text_builder_version=text_builder_version)
     if profile is None:
         verifier(model_key=None)
         return

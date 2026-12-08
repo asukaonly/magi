@@ -1,4 +1,6 @@
+import os
 import sqlite3
+import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -46,3 +48,55 @@ async def test_counts_for_missing_empty_and_partial_databases(tmp_path, monkeypa
         db.executemany("INSERT INTO summaries VALUES (?)", [("ready",), ("pending",)])
     assert await vector_admin.collect_vector_ready_counts() == {**empty, "l1": 1, "l3": 1}
     assert await vector_admin.collect_vector_rebuild_source_counts() == {**empty, "l1": 2, "l3": 2}
+
+
+@pytest.mark.asyncio
+async def test_active_profile_hashes_off_loop_and_observes_model_replacement(tmp_path, monkeypatch):
+    from magi.config.models import EmbeddingMode, LocalEmbeddingSettings
+    from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+
+    owner = threading.get_ident()
+    local = LocalEmbeddingSettings(model_source="external", model_dir_path=str(tmp_path))
+    settings = SimpleNamespace(mode=EmbeddingMode.LOCAL, local=local)
+    config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(embedding=settings)))
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"original")
+    original_time = model.stat()
+    (tmp_path / "config.json").write_text('{"hidden_size": 2}')
+    service = MemoryEmbeddingService(None)
+    actual_fingerprint = identity.compute_local_embedding_model_fingerprint
+    hashed = []
+
+    def fingerprint(config):
+        assert threading.get_ident() != owner
+        result = actual_fingerprint(config)
+        hashed.append(result.identity_key)
+        return result
+
+    monkeypatch.setattr(identity, "compute_local_embedding_model_fingerprint", fingerprint)
+    actual_manager = service._get_local_manager
+
+    def get_manager():
+        assert threading.get_ident() == owner
+        return actual_manager()
+
+    monkeypatch.setattr(service, "_get_local_manager", get_manager)
+    first = await service.get_active_profile(text_builder_version="test_v1")
+    loaded = get_manager()
+    loaded._model_identity = hashed[-1]
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(b"modified")
+    os.utime(replacement, ns=(original_time.st_atime_ns, original_time.st_mtime_ns))
+    replacement.replace(model)
+    second = await service.get_active_profile(text_builder_version="test_v1")
+    assert first.profile_id != second.profile_id and len(set(hashed)) == 2
+    assert get_manager() is not loaded
+
+    def get_adapter():
+        assert threading.get_ident() == owner
+        return SimpleNamespace(supports_embeddings=True, model_name="remote", embedding_dimension=2)
+
+    settings.mode = EmbeddingMode.REMOTE
+    monkeypatch.setattr(service, "_get_adapter", get_adapter)
+    assert (await service.get_active_profile(text_builder_version="test_v1")).model_name == "remote"

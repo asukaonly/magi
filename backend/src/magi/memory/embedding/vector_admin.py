@@ -475,7 +475,7 @@ class EmbeddingRebuildManager:
                 await self._start_layer(job_id, layer)
                 progress = _LayerProgress(self, job_id, layer, processed_total)
                 try:
-                    layer_identity_before = _active_layer_profile_key(
+                    layer_identity_before = await _active_layer_profile_key(
                         unified_memory,
                         layer,
                     )
@@ -485,7 +485,7 @@ class EmbeddingRebuildManager:
                         layer,
                         progress_callback=progress.report,
                     )
-                    if _active_layer_profile_key(unified_memory, layer) != layer_identity_before:
+                    if await _active_layer_profile_key(unified_memory, layer) != layer_identity_before:
                         raise RuntimeError(
                             "Embedding identity changed while the layer was rebuilding"
                         )
@@ -821,7 +821,7 @@ async def rebuild_l2_edge_embeddings(
             valid_entity_ids=sqlite_entity_visibility(db_path, "SELECT triple_id AS entity_id FROM knowledge_graph WHERE status = 'active'"),
             mutation_guard_factory=drainer._vector_source_write_lock,
         )
-        verify_active_rebuild_profile(
+        await verify_active_rebuild_profile(
             embedding_service=embedding_service,
             vector_index=vector_index,
             text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
@@ -916,7 +916,7 @@ async def _run_rebuild_layer(
     raise ValueError(f"Unsupported embedding rebuild layer: {layer}")
 
 
-def _active_layer_profile_key(
+async def _active_layer_profile_key(
     unified_memory: Any,
     layer: str,
 ) -> tuple[str, int | None] | None:
@@ -942,7 +942,7 @@ def _active_layer_profile_key(
     profile_getter = getattr(embedding_service, "get_active_profile", None)
     if not callable(profile_getter):
         return None
-    profile = profile_getter(text_builder_version=text_builder_version)
+    profile = await profile_getter(text_builder_version=text_builder_version)
     if profile is None:
         return None
     dimension = getattr(profile, "dimension", None)

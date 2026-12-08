@@ -349,7 +349,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     ]
 
     class _FakeEmbeddingService:
-        def get_active_profile(self, *, text_builder_version: str):
+        async def get_active_profile(self, *, text_builder_version: str):
             return SimpleNamespace(profile_id=f"local:{text_builder_version}", model_name="bge-small")
 
         async def embed_text(self, text: str) -> EmbeddingResult:

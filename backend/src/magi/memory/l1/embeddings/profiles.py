@@ -19,9 +19,9 @@ class L1EventEmbeddingProfileMixin:
     def get_embedding_text(self, event: MemoryEvent) -> str:
         return cast(str, build_l1_embedding_text(event))
 
-    def get_active_embedding_profile_id(self) -> str | None:
+    async def get_active_embedding_profile_id(self) -> str | None:
         host = cast(L1EventEmbeddingHostProtocol, self)
-        profile_id, _ = host._resolve_active_embedding_profile_id()
+        profile_id, _ = await host._resolve_active_embedding_profile_id()
         return profile_id
 
     def _profile_from_embedding_result(self, embedding: Any) -> EmbeddingProfile:

@@ -89,7 +89,7 @@ class L1EventQueryMixin(
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
         try:
-            profile_id, _ = host._resolve_active_embedding_profile_id()
+            profile_id, _ = await host._resolve_active_embedding_profile_id()
         except Exception:
             profile_id = None
         records = await host.event_repository.fetch_events(event_ids)
@@ -114,7 +114,7 @@ class L1EventQueryMixin(
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
         try:
-            active_embedding_profile_id, _ = host._resolve_active_embedding_profile_id()
+            active_embedding_profile_id, _ = await host._resolve_active_embedding_profile_id()
         except Exception:
             active_embedding_profile_id = None
         record = await host.event_repository.get(
@@ -197,7 +197,7 @@ class L1EventQueryMixin(
         if not event_ids or host._vector_index is None:
             return {}
         try:
-            active_profile_id, _ = host._resolve_active_embedding_profile_id()
+            active_profile_id, _ = await host._resolve_active_embedding_profile_id()
         except Exception:
             return {}
         if active_profile_id is None:
@@ -301,7 +301,7 @@ class L1EventQueryMixin(
         values = locals()
         query_spec = EventQuery(**{field.name: values[field.name] for field in fields(EventQuery)})
         records = await host.event_repository.query_events(query_spec)
-        active_profile = host._resolve_active_embedding_profile_id()[0] if include_embedding_fields else None
+        active_profile = (await host._resolve_active_embedding_profile_id())[0] if include_embedding_fields else None
         return [host._record_to_dict(
             record, include_embedding_fields=include_embedding_fields,
             active_embedding_profile_id=active_profile,
@@ -325,7 +325,7 @@ class L1EventQueryMixin(
             session_id=session_id, center_session_seq=center_session_seq, window=window,
             user_id=user_id, limit=limit, include_metadata_json=include_metadata_json,
         )
-        active_profile = host._resolve_active_embedding_profile_id()[0] if include_embedding_fields else None
+        active_profile = (await host._resolve_active_embedding_profile_id())[0] if include_embedding_fields else None
         return [host._record_to_dict(
             record, include_embedding_fields=include_embedding_fields,
             active_embedding_profile_id=active_profile,

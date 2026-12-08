@@ -11,7 +11,7 @@ from magi.memory.l1.embeddings.common import EMBEDDING_TEXT_BUILDER_VERSION
 
 
 class _ActiveProfileService:
-    def get_active_profile(self, *, text_builder_version: str) -> EmbeddingProfile:
+    async def get_active_profile(self, *, text_builder_version: str) -> EmbeddingProfile:
         return EmbeddingProfile.build(
             provider_name="test",
             model_name="current-model",
@@ -30,7 +30,7 @@ async def test_event_vector_reads_only_use_the_active_profile(tmp_path):
     )
     await store.initialize()
     assert store._vector_index is not None
-    active_profile = service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+    active_profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
     try:
         await store._vector_index.upsert(
             entity_id="event-1::chunk-0",

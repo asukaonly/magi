@@ -80,7 +80,7 @@ class _SwitchableProfileEmbeddingService(_RecordingEmbeddingService):
         self.release_embedding = asyncio.Event()
         self.block_embedding = False
 
-    def get_active_profile(self, *, text_builder_version: str):
+    async def get_active_profile(self, *, text_builder_version: str):
         assert text_builder_version
         return SimpleNamespace(profile_id=self.profile_id, dimension=2)
 

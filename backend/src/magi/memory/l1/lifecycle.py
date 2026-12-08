@@ -108,7 +108,7 @@ class L1EventLifecycleMixin:
             return self._default_async_embeddings
         return bool(config.async_embeddings)
 
-    def _resolve_active_embedding_profile_id(self) -> tuple[str | None, dict[str, Any]]:
+    async def _resolve_active_embedding_profile_id(self) -> tuple[str | None, dict[str, Any]]:
         started_at = time.perf_counter()
         if self._embedding_service is None:
             finished_at = time.perf_counter()
@@ -160,7 +160,7 @@ class L1EventLifecycleMixin:
                 "reason": "profile_getter_missing",
             }
 
-        profile = getter(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+        profile = await getter(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
         finished_at = time.perf_counter()
         return (
             profile.profile_id if profile is not None else None,
@@ -180,7 +180,6 @@ class L1EventLifecycleMixin:
         return {
             "vector_enabled": self._vectors_enabled(),
             "async_embeddings": self._async_embeddings_enabled(),
-            "active_embedding_profile_id": self.get_active_embedding_profile_id(),
             "embedding_queue_size": self._embedding_queue.qsize()
             if self._embedding_queue is not None
             else 0,

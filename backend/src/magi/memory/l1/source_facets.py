@@ -58,7 +58,7 @@ class _L1SourceFacetHostProtocol(Protocol):
 
     def _record_to_dict(self, record: MemoryEventRecord, **kwargs: Any) -> dict[str, Any]: ...
 
-    def _resolve_active_embedding_profile_id(self) -> tuple[str | None, dict[str, Any]]: ...
+    async def _resolve_active_embedding_profile_id(self) -> tuple[str | None, dict[str, Any]]: ...
 
 
 class L1SourceFacetMixin:
@@ -106,7 +106,7 @@ class L1SourceFacetMixin:
         await host.initialize()
         records = await host.event_repository.find_events_by_source_facets(source=source, sources=sources, facet_names=facet_names, normalized_text_values=normalized_text_values, user_id=user_id, time_start=time_start, time_end=time_end, limit=limit)
         try:
-            active_profile = host._resolve_active_embedding_profile_id()[0]
+            active_profile = (await host._resolve_active_embedding_profile_id())[0]
         except Exception:
             active_profile = None
         return [host._record_to_dict(record, active_embedding_profile_id=active_profile) for record in records]

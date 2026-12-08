@@ -132,7 +132,10 @@ def _hash_model_files(*, model_dir: Path, model_path: Path) -> str:
     signature = []
     for path in sorted(set(files)):
         stat = path.stat()
-        signature.append((path.relative_to(model_dir).as_posix(), stat.st_mtime_ns, stat.st_size, stat.st_ino))
+        signature.append((
+            path.relative_to(model_dir).as_posix(), stat.st_mtime_ns, stat.st_ctime_ns,
+            stat.st_size, stat.st_ino,
+        ))
     with _digest_lock:
         return _cached_digest(model_dir.resolve(), tuple(signature))
 
@@ -146,10 +149,10 @@ def clear_local_embedding_fingerprint_cache() -> None:
 
 
 @lru_cache(maxsize=32)
-def _cached_digest(model_dir: Path, signature: tuple[tuple[str, int, int, int], ...]) -> str:
+def _cached_digest(model_dir: Path, signature: tuple[tuple[str, int, int, int, int], ...]) -> str:
     hasher = hashlib.sha256()
     hasher.update(f"runtime:{LOCAL_EMBEDDING_RUNTIME_FAMILY}\n".encode("utf-8"))
-    for relative, _, _, _ in sorted(signature):
+    for relative, *_ in sorted(signature):
         path = model_dir / relative
         hasher.update(relative.encode("utf-8"))
         hasher.update(b"\0")

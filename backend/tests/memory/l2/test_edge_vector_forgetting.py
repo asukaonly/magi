@@ -24,7 +24,10 @@ class _StubEmbeddingProvider:
             for _ in texts
         ]
 
-    def get_active_profile(self, *, text_builder_version: str) -> EmbeddingProfile:
+    async def get_active_profile(self, *, text_builder_version: str) -> EmbeddingProfile:
+        return self._profile(text_builder_version=text_builder_version)
+
+    def _profile(self, *, text_builder_version: str) -> EmbeddingProfile:
         return EmbeddingProfile.build(
             provider_name="fixture",
             model_name="fixture-model",
@@ -38,7 +41,7 @@ class _StubEmbeddingProvider:
         *,
         text_builder_version: str,
     ) -> EmbeddingProfile:
-        return self.get_active_profile(text_builder_version=text_builder_version)
+        return self._profile(text_builder_version=text_builder_version)
 
     def result_for_index(
         self,
@@ -48,7 +51,7 @@ class _StubEmbeddingProvider:
     ) -> EmbeddingResult:
         return replace(
             result,
-            index_identity=self.get_active_profile(
+            index_identity=self._profile(
                 text_builder_version=text_builder_version
             ).profile_id,
         )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -58,8 +59,6 @@ class MemoryEmbeddingService:
         if cache_key != self._local_manager_config_key:
             # Config changed — shutdown old manager if any
             if self._local_manager is not None:
-                import asyncio
-
                 try:
                     loop = asyncio.get_running_loop()
                     loop.create_task(self._local_manager.shutdown())
@@ -81,7 +80,7 @@ class MemoryEmbeddingService:
         config = get_config()
         return config.agent.memory.embedding.mode == EmbeddingMode.OFF
 
-    def get_active_profile(self, *, text_builder_version: str) -> Optional[EmbeddingProfile]:
+    async def get_active_profile(self, *, text_builder_version: str) -> Optional[EmbeddingProfile]:
         if self._is_off_mode():
             return None
         if self._is_local_mode():
@@ -91,10 +90,16 @@ class MemoryEmbeddingService:
             from .local_embedding_identity import compute_local_embedding_model_fingerprint
 
             config = get_config()
-            fingerprint = compute_local_embedding_model_fingerprint(
-                config.agent.memory.embedding.local
+            fingerprint = await asyncio.to_thread(
+                compute_local_embedding_model_fingerprint, config.agent.memory.embedding.local,
             )
-            if fingerprint is None:
+            if not self._is_local_mode() or manager is not self._get_local_manager():
+                return None
+            disk_identity = fingerprint.identity_key if fingerprint is not None else None
+            if manager.model_identity and manager.model_identity != disk_identity:
+                self._local_manager_config_key = None
+                manager = self._get_local_manager()
+            if fingerprint is None or manager is None:
                 return None
             model_name = fingerprint.model_name or manager.model_name or "local"
             dimension = fingerprint.dimension if fingerprint.dimension is not None else manager.dimension

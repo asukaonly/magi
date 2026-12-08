@@ -119,7 +119,7 @@ class L2EntityCatalogEmbeddingMixin:
                 valid_entity_ids=sqlite_entity_visibility(host.db_path, "SELECT entity_id FROM entity_catalog"),
                 mutation_guard_factory=self._entity_vector_write_lock,
             )
-            verify_active_rebuild_profile(
+            await verify_active_rebuild_profile(
                 embedding_service=host._embedding_service,
                 vector_index=host._vector_index,
                 text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,

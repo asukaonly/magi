@@ -177,7 +177,7 @@ async def test_cross_term_semantic_retrieval_and_clean_fts_fallback(
                 identity_key=result.model_identity or result.model_name,
             )
 
-        def get_active_profile(self, *, text_builder_version: str):
+        async def get_active_profile(self, *, text_builder_version: str):
             from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 
             return EmbeddingProfile.build(
@@ -274,7 +274,7 @@ async def test_cross_term_semantic_retrieval_and_clean_fts_fallback(
         )
         monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: missing_cfg)
         real_service = MemoryEmbeddingService(None)
-        assert real_service.get_active_profile(text_builder_version="l1_v1") is None
+        assert await real_service.get_active_profile(text_builder_version="l1_v1") is None
 
         fts_hits = await store.l1.query_events(query="piano", limit=5)
         assert any(item["event_id"] == event_id for item in fts_hits)

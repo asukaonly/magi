@@ -640,7 +640,7 @@ async def test_rebuild_job_fails_when_active_identity_changes_during_a_layer(
     class MutableProfileService:
         profile_id = "profile-a"
 
-        def get_active_profile(self, *, text_builder_version: str):
+        async def get_active_profile(self, *, text_builder_version: str):
             assert text_builder_version
             return SimpleNamespace(profile_id=self.profile_id, dimension=3)
 

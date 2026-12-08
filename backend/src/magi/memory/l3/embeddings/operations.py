@@ -143,7 +143,7 @@ class L3SummaryEmbeddingMixin:
                 """),
                 mutation_guard_factory=host.embedding_mutation_guard,
             )
-            verify_active_rebuild_profile(
+            await verify_active_rebuild_profile(
                 embedding_service=host._embedding_service,
                 vector_index=host._vector_index,
                 text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,

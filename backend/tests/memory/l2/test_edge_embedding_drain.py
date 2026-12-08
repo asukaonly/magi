@@ -27,7 +27,10 @@ class _EmbeddingProvider:
             for _ in texts
         ]
 
-    def get_active_profile(self, *, text_builder_version):
+    async def get_active_profile(self, *, text_builder_version):
+        return self._profile(text_builder_version=text_builder_version)
+
+    def _profile(self, *, text_builder_version):
         return EmbeddingProfile.build(
             provider_name="fixture",
             model_name="fixture-model",
@@ -36,12 +39,12 @@ class _EmbeddingProvider:
         )
 
     def profile_from_result(self, result, *, text_builder_version):
-        return self.get_active_profile(text_builder_version=text_builder_version)
+        return self._profile(text_builder_version=text_builder_version)
 
     def result_for_index(self, result, *, text_builder_version):
         return replace(
             result,
-            index_identity=self.get_active_profile(
+            index_identity=self._profile(
                 text_builder_version=text_builder_version
             ).profile_id,
         )
@@ -119,7 +122,7 @@ async def test_drainer_persists_exact_vector_profile_and_finishes_worker(
             L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
         )
 
-        profile = provider.get_active_profile(
+        profile = await provider.get_active_profile(
             text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION
         )
         assert state[0:2] == ("ready", profile.profile_id)

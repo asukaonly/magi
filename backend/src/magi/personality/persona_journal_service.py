@@ -216,7 +216,7 @@ class PersonaJournalService:
         profile_getter = getattr(embedding_service, "get_active_profile", None)
         if callable(profile_getter):
             try:
-                profile = profile_getter(text_builder_version=_REFLECTION_TEXT_BUILDER_VERSION)
+                profile = await profile_getter(text_builder_version=_REFLECTION_TEXT_BUILDER_VERSION)
             except Exception:
                 return {}
             if profile is None:

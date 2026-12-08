@@ -630,7 +630,7 @@ class _BatchTrackingEmbeddingService:
             model_name=self.model_name, dimension=self.embedding_dimension, vector=vector
         )
 
-    def get_active_profile(self, *, text_builder_version: str):
+    async def get_active_profile(self, *, text_builder_version: str):
         from magi.memory.embedding.embedding_service import EmbeddingProfile
 
         return EmbeddingProfile.build(
@@ -1533,6 +1533,7 @@ async def test_l1_async_embeddings_flush_full_batches_via_batch_api(tmp_path):
         async_embeddings=True,
         embedding_worker_count=1,
     )
+    store._embedding_batch_size = 5
     store._embedding_batch_wait_seconds = 5.0
     await store.initialize()
 
@@ -1970,7 +1971,7 @@ async def test_l1_embedding_staleness_distinguishes_identity_from_provenance(
         before = await store.get_event("profile")
         assert before["embedding_status"] == "ready"
         original_profile = before["embedding_profile_id"]
-        assert original_profile == store.get_active_embedding_profile_id()
+        assert original_profile == await store.get_active_embedding_profile_id()
         if changed_field == "text_builder_version":
             monkeypatch.setattr(lifecycle, "EMBEDDING_TEXT_BUILDER_VERSION", new_value)
         else:
@@ -1978,7 +1979,7 @@ async def test_l1_embedding_staleness_distinguishes_identity_from_provenance(
         after = await store.get_event("profile")
         assert after["embedding_status"] == expected_status
         assert after["embedding_profile_id"] == original_profile
-        assert (store.get_active_embedding_profile_id() != original_profile) == (expected_status == "stale")
+        assert (await store.get_active_embedding_profile_id() != original_profile) == (expected_status == "stale")
         assert service.batch_calls == [["calm note"]]
     finally:
         await store.shutdown()

@@ -41,6 +41,7 @@ class MonitoringMixin:
             l1_stats = self.l1.get_statistics()  # type: ignore[attr-defined]
             stats["l1"] = {
                 **l1_stats,
+                "active_embedding_profile_id": await self.l1.get_active_embedding_profile_id(),
                 "event_count": await self.l1.count_events(),  # type: ignore[attr-defined]
             }
         if self.l2 is not None:  # type: ignore[attr-defined]

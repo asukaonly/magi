@@ -77,7 +77,7 @@ class L1EventEmbeddingMixin(
                 valid_entity_ids=host.event_repository.visible_embedding_chunk_ids,
                 mutation_guard_factory=host.embedding_mutation_guard,
             )
-            verify_active_rebuild_profile(
+            await verify_active_rebuild_profile(
                 embedding_service=host._embedding_service,
                 vector_index=host._vector_index,
                 text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
@@ -116,7 +116,7 @@ class L1EventEmbeddingMixin(
                     [result for result in prepared_results if result.parent_id in current_event_ids]
                 )
                 await host.event_repository.publish_event_embeddings(
-                    self._event_embedding_publications(current_events, results),
+                    await self._event_embedding_publications(current_events, results),
                 )
 
     async def _remove_unembeddable_event_embeddings(
@@ -176,39 +176,39 @@ class L1EventEmbeddingMixin(
 
     async def _mark_event_embeddings_failed(self, events: list[MemoryEvent]) -> None:
         host = cast(L1EventEmbeddingHostProtocol, self)
-        await host.event_repository.publish_event_embeddings([
-            self._failed_event_embedding_update(event) for event in events
-        ])
+        await host.event_repository.publish_event_embeddings(
+            await self._event_embedding_publications(events, []),
+        )
 
-    def _event_embedding_publications(
+    async def _event_embedding_publications(
         self, eligible_events: list[MemoryEvent], results: list[EmbeddingPipelineResult],
     ) -> list[EventEmbeddingPublication]:
         publications: list[EventEmbeddingPublication] = []
         by_event = {result.parent_id: result for result in results}
+        host = cast(L1EventEmbeddingHostProtocol, self)
+        profile = None
+        if any(e.event_id not in by_event and self._embedding_eligible(e) for e in eligible_events):
+            getter = getattr(host._embedding_service, "get_active_profile", None)
+            if host._vectors_enabled() and callable(getter):
+                profile = await getter(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
         for event in eligible_events:
             result = by_event.get(event.event_id)
             if result is None:
-                publications.append(self._failed_event_embedding_update(event))
+                failed_profile = profile if self._embedding_eligible(event) else None
+                publications.append(EventEmbeddingPublication(
+                    source=EventEmbeddingSource.from_event(event), status="failed",
+                    profile_id=failed_profile.profile_id if failed_profile is not None else None,
+                    profile=failed_profile,
+                ))
                 continue
-            profile = self._profile_from_embedding_result(result.embeddings[0])
+            ready_profile = self._profile_from_embedding_result(result.embeddings[0])
             publications.append(EventEmbeddingPublication(
                 source=EventEmbeddingSource.from_event(event), status="ready",
-                profile_id=profile.profile_id, profile=profile,
+                profile_id=ready_profile.profile_id, profile=ready_profile,
                 chunks=tuple(result.chunks), embedded_at=result.embedded_at,
             ))
         return publications
 
-
-    def _failed_event_embedding_update(self, event: MemoryEvent) -> EventEmbeddingPublication:
-        host = cast(L1EventEmbeddingHostProtocol, self)
-        profile_id = self._initial_embedding_profile_id(event)
-        getter = getattr(host._embedding_service, "get_active_profile", None)
-        profile = getter(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION) if callable(getter) else None
-        return EventEmbeddingPublication(
-            source=EventEmbeddingSource.from_event(event), status="failed",
-            profile_id=profile_id,
-            profile=profile if profile is not None and profile.profile_id == profile_id else None,
-        )
 
     def _build_embedding_pipeline(self) -> MemoryEmbeddingPipeline | None:
         host = cast(L1EventEmbeddingHostProtocol, self)
@@ -234,7 +234,7 @@ class L1EventEmbeddingMixin(
             return EMBEDDING_STATUS_SKIPPED
         return EMBEDDING_STATUS_PENDING
 
-    def _initial_embedding_profile_id(self, event: MemoryEvent) -> str | None:
+    async def _initial_embedding_profile_id(self, event: MemoryEvent) -> str | None:
         host = cast(L1EventEmbeddingHostProtocol, self)
         if (
             not host._vectors_enabled()
@@ -242,7 +242,7 @@ class L1EventEmbeddingMixin(
             or not self._embedding_eligible(event)
         ):
             return None
-        return self.get_active_embedding_profile_id()
+        return await self.get_active_embedding_profile_id()
 
 
 

@@ -75,7 +75,7 @@ class L1EventWriteHostProtocol(Protocol):
 
     def _initial_embedding_status(self, event: MemoryEvent) -> str: ...
 
-    def _initial_embedding_profile_id(self, event: MemoryEvent) -> str | None: ...
+    async def _initial_embedding_profile_id(self, event: MemoryEvent) -> str | None: ...
 
     async def _schedule_event_embedding(self, event: MemoryEvent) -> None: ...
 
@@ -134,7 +134,7 @@ class L1EventWriteMixin:
             ),
             metadata=merged_metadata,
             embedding_status=host._initial_embedding_status(event),
-            embedding_profile_id=host._initial_embedding_profile_id(event),
+            embedding_profile_id=await host._initial_embedding_profile_id(event),
             search_text=host.get_search_text(event),
             source_facets=tuple(extract_source_facets(event)),
         ))
