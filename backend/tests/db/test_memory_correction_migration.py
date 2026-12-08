@@ -23,7 +23,7 @@ from magi.memory.l2.corrections.relationship_conflict_effects import (
 )
 from magi.memory.l2.store import L2CognitionStore
 
-MEMORY_HEAD_REVISION = "v65_catalog_name_revision"
+MEMORY_HEAD_REVISION = "v66_promotion_counter"
 
 
 def _memory_migration_config(db_path: Path):

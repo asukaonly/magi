@@ -16,7 +16,6 @@ Counting is idempotent per event id (a re-synced / replayed event is not double-
 """
 from __future__ import annotations
 
-import asyncio
 import time
 
 import aiosqlite
@@ -49,8 +48,6 @@ class L2PromotionCounter:
         promoted_retention_seconds: float = _DEFAULT_PROMOTED_RETENTION_SECONDS,
     ) -> None:
         self._db_path = db_path
-        self._initialized = False
-        self._init_lock = asyncio.Lock()
         # ``promote_cap=None`` disables the cap (uncapped, legacy behaviour).
         self._promote_cap = promote_cap
         self._promote_window_seconds = float(promote_window_seconds)
@@ -60,84 +57,6 @@ class L2PromotionCounter:
             else None
         )
         self._promoted_retention_seconds = max(0.0, float(promoted_retention_seconds))
-
-    @staticmethod
-    async def _ensure(db: aiosqlite.Connection) -> None:
-        """Prepare promotion tables and the lookup indexes used by admission and pruning."""
-        await db.execute(
-            """
-            CREATE TABLE IF NOT EXISTS l2_promotion_counter (
-                source_type           TEXT NOT NULL,
-                key                   TEXT NOT NULL,
-                count                 INTEGER NOT NULL DEFAULT 0,
-                promoted              INTEGER NOT NULL DEFAULT 0,
-                first_seen            REAL NOT NULL,
-                last_seen             REAL NOT NULL,
-                promoted_at           REAL,
-                last_llm_extracted_at REAL,
-                PRIMARY KEY (source_type, key)
-            )
-            """
-        )
-        cols = {
-            r[1] for r in await (await db.execute("PRAGMA table_info(l2_promotion_counter)")).fetchall()
-        }
-        if "promoted_at" not in cols:
-            try:
-                await db.execute("ALTER TABLE l2_promotion_counter ADD COLUMN promoted_at REAL")
-            except aiosqlite.OperationalError:
-                pass
-        if "last_llm_extracted_at" not in cols:
-            try:
-                await db.execute(
-                    "ALTER TABLE l2_promotion_counter ADD COLUMN last_llm_extracted_at REAL"
-                )
-            except aiosqlite.OperationalError:
-                pass
-        # The flood-cap counts recent promotions by promoted_at on every newly-eligible bump.
-        await db.execute(
-            "CREATE INDEX IF NOT EXISTS idx_l2_promotion_promoted_at "
-            "ON l2_promotion_counter(promoted_at)"
-        )
-        # Idempotency ledger: one row per counted event. seen_at lets prune bound it.
-        await db.execute(
-            """
-            CREATE TABLE IF NOT EXISTS l2_promotion_seen (
-                event_id TEXT PRIMARY KEY,
-                seen_at  REAL NOT NULL,
-                admitted INTEGER NOT NULL DEFAULT 0
-            )
-            """
-        )
-        seen_cols = {
-            r[1] for r in await (await db.execute("PRAGMA table_info(l2_promotion_seen)")).fetchall()
-        }
-        if "admitted" not in seen_cols:
-            try:
-                await db.execute(
-                    "ALTER TABLE l2_promotion_seen ADD COLUMN admitted INTEGER NOT NULL DEFAULT 0"
-                )
-            except aiosqlite.OperationalError:
-                pass
-
-        await db.execute(
-            "CREATE INDEX IF NOT EXISTS idx_l2_promotion_last_seen ON l2_promotion_counter(promoted, last_seen)"
-        )
-        await db.execute(
-            "CREATE INDEX IF NOT EXISTS idx_l2_promotion_seen_at ON l2_promotion_seen(seen_at)"
-        )
-
-    async def initialize(self) -> None:
-        if self._initialized:
-            return
-        async with self._init_lock:
-            if self._initialized:
-                return
-            async with sqlite_connection_async(self._db_path) as db:
-                await db.execute("BEGIN IMMEDIATE")
-                await self._ensure(db)
-                await db.commit()
-            self._initialized = True
 
     async def bump(
         self,
@@ -157,7 +76,6 @@ class L2PromotionCounter:
         advancing ``count`` and ``last_seen``.
         """
         stamp = time.time() if now is None else now
-        await self.initialize()
         async with sqlite_connection_async(self._db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             cur = await db.execute(
@@ -279,7 +197,6 @@ class L2PromotionCounter:
             else self._promoted_retention_seconds
         )
         promoted_cutoff = stamp - max(0.0, effective_promoted_ttl)
-        await self.initialize()
         async with sqlite_connection_async(self._db_path) as db:
             cur = await db.execute(
                 "DELETE FROM l2_promotion_counter "

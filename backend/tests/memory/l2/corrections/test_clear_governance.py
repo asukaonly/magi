@@ -34,6 +34,7 @@ from magi.memory.l2.corrections.service import MemoryCorrectionService
 from magi.memory.l2.batch_models import L2BatchJob, L2ProjectionLease
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.pipeline import L2Pipeline
+from magi.memory.l2.promotion_counter import L2PromotionCounter
 from magi.memory.l2.store import L2CognitionStore
 from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
 from magi.memory.shared_clear import clear_shared_structured_memory
@@ -212,31 +213,9 @@ async def test_clear_removes_all_l2_user_memory_tables(tmp_path) -> None:
     await store.initialize()
     now = time.time()
 
+    counter = L2PromotionCounter(db_path)
+    await counter.bump("private-source", "private.example", "private-event", threshold=1, now=now)
     async with aiosqlite.connect(db_path) as db:
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS l2_promotion_counter (
-                source_type TEXT NOT NULL,
-                key TEXT NOT NULL,
-                count INTEGER NOT NULL DEFAULT 0,
-                promoted INTEGER NOT NULL DEFAULT 0,
-                first_seen REAL NOT NULL,
-                last_seen REAL NOT NULL,
-                promoted_at REAL,
-                PRIMARY KEY (source_type, key)
-            )
-            """)
-        await db.execute(
-            "CREATE TABLE IF NOT EXISTS l2_promotion_seen "
-            "(event_id TEXT PRIMARY KEY, seen_at REAL NOT NULL)"
-        )
-        await db.execute(
-            "INSERT INTO l2_promotion_counter VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ("private-source", "private.example", 2, 1, now, now, now),
-        )
-        await db.execute(
-            "INSERT INTO l2_promotion_seen VALUES (?, ?)",
-            ("private-event", now),
-        )
         await db.execute(
             """
             INSERT INTO experience_drafts(

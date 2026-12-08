@@ -70,6 +70,8 @@ PORTABILITY_OPERATIONAL_TABLES = (
     "embedding_rebuild_jobs",
     "l2_event_entity_link_outbox",
     "l2_projection_jobs",
+    "l2_promotion_seen",
+    "l2_promotion_counter",
     "memory_derivation_jobs",
     "memory_retention_scan_cursors",
     "place_geocode_cache",
@@ -82,7 +84,6 @@ _DISPOSABLE_L0_TABLES = (
     "l0_active_entities",
     "l0_temporary_tactics",
 )
-
 
 
 async def create_memory_snapshot(
@@ -547,8 +548,7 @@ def _delete_table_if_present(connection: sqlite3.Connection, table: str) -> None
     if not re.fullmatch(r"[a-z0-9_]+", table):
         raise ValueError("Unsafe SQLite table name")
     row = connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-        (table,),
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
     ).fetchone()
     if row is not None:
         connection.execute(f'DELETE FROM "{table}"')

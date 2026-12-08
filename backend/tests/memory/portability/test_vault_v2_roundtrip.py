@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from magi.db.runner import MIGRATION_TARGETS, run_upgrade_head
+from magi.memory.l2.promotion_counter import L2PromotionCounter
 from magi.memory.portability.backup import build_memory_backup
 from magi.memory.portability.crypto import (
     ENCRYPTED_BACKUP_MAGIC,
@@ -186,6 +187,9 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     src_archive = src_paths.memory_dir / "archive"
     src_archive.mkdir(parents=True, exist_ok=True)
     seeded = _seed_full_vault(src_paths)
+    counter = L2PromotionCounter(str(src_paths.memory_db_path))
+    assert await counter.bump("browser", "private.example", "private-event", threshold=1, now=100) == (1, True)
+    assert await counter.prune_stale(retention_seconds=100, now=101) == 0
     with closing(sqlite3.connect(src_paths.chat_db_path)) as db:
         assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
 
@@ -196,6 +200,9 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
         include_l0=True,
     )
     try:
+        with sqlite3.connect(snapshot.root / "databases" / "memory.db") as conn:
+            assert conn.execute("SELECT * FROM l2_promotion_counter").fetchall() == []
+            assert conn.execute("SELECT * FROM l2_promotion_seen").fetchall() == []
         backup_path, manifest = build_memory_backup(
             snapshot=snapshot,
             output_directory=tmp_path,
@@ -205,6 +212,7 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     finally:
         discard_snapshot(snapshot)
 
+    assert await counter.bump("browser", "private.example", "private-event", threshold=3, now=102) == (1, True)
     assert manifest.format_version == 2
     assert manifest.counts["l1_events"] == 1
     assert manifest.counts["chat_messages"] == 1
@@ -255,6 +263,9 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     tx.commit()
     tx.finalize_commit()
 
+    with sqlite3.connect(dst_paths.memory_db_path) as conn:
+        assert conn.execute("SELECT * FROM l2_promotion_counter").fetchall() == []
+        assert conn.execute("SELECT * FROM l2_promotion_seen").fetchall() == []
     # Assert 100% lossless restoration across every personal vault domain.
     with sqlite3.connect(dst_paths.chat_db_path) as conn:
         assert conn.execute(

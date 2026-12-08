@@ -748,8 +748,9 @@ async def test_encrypted_preflight_never_persists_password_or_source_path(
     assert not (candidate_root / "payload.zip").exists()
 
 
-def _build_old_revision_backup(tmp_path: Path) -> tuple[RuntimePaths, Path]:
+def _build_old_revision_backup(tmp_path: Path, *, promotion_schema: str = "") -> tuple[RuntimePaths, Path]:
     paths = RuntimePaths(tmp_path / "runtime")
+    (paths.memory_dir / "archive").mkdir(parents=True, exist_ok=True)
     snapshot_root = tmp_path / "old-snapshot"
     database_dir = snapshot_root / "databases"
     database_dir.mkdir(parents=True)
@@ -761,6 +762,9 @@ def _build_old_revision_backup(tmp_path: Path) -> tuple[RuntimePaths, Path]:
         memory_path,
         revision="v47_history_import_deletion_privacy",
     )
+    if promotion_schema:
+        with sqlite3.connect(memory_path) as db:
+            db.executescript(promotion_schema)
     counts = count_snapshot_records(l1_path, memory_path, [])
     counts["manual_entry_assets"] = 0
     snapshot = SnapshotBundle(
@@ -834,6 +838,44 @@ async def test_preflight_migrates_known_older_revision_in_private_staging(
         record for record in metadata["staged_files"] if record["path"] == "databases/memory.db"
     )
     assert staged_record["sha256"] == hashlib.sha256(staged_memory.read_bytes()).hexdigest()
+
+
+def test_old_vault_with_admission_state_is_upgraded_and_sanitized(tmp_path: Path) -> None:
+    paths, backup = _build_old_revision_backup(tmp_path, promotion_schema="""
+        CREATE TABLE l2_promotion_counter (
+            source_type TEXT NOT NULL, key TEXT NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0, promoted INTEGER NOT NULL DEFAULT 0,
+            first_seen REAL NOT NULL, last_seen REAL NOT NULL, PRIMARY KEY (source_type, key));
+        ALTER TABLE l2_promotion_counter ADD COLUMN promoted_at REAL;
+        ALTER TABLE l2_promotion_counter ADD COLUMN last_llm_extracted_at REAL;
+        CREATE TABLE l2_promotion_seen (event_id TEXT PRIMARY KEY, seen_at REAL NOT NULL);
+        ALTER TABLE l2_promotion_seen ADD COLUMN admitted INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX idx_l2_promotion_promoted_at ON l2_promotion_counter(promoted_at);
+        CREATE INDEX idx_l2_promotion_last_seen ON l2_promotion_counter(promoted, last_seen);
+        CREATE INDEX idx_l2_promotion_seen_at ON l2_promotion_seen(seen_at);
+        INSERT INTO l2_promotion_counter VALUES ('browser', 'private.example', 3, 1, 1, 2, 2, 2);
+        INSERT INTO l2_promotion_seen VALUES ('private-event', 2, 1);
+    """)
+    inspection = inspect_memory_backup(
+        source_path=backup, password=None, runtime_paths=paths, archive_target=paths.memory_dir / "archive"
+    )
+    assert inspection.compatibility == "upgrade_required"
+    candidate, _, _ = load_restore_candidate(runtime_paths=paths, candidate_id=str(inspection.candidate_id))
+    with sqlite3.connect(candidate / "payload" / "databases" / "memory.db") as db:
+        assert db.execute("SELECT * FROM l2_promotion_counter").fetchall() == []
+        assert db.execute("SELECT * FROM l2_promotion_seen").fetchall() == []
+
+
+def test_old_vault_rejects_unknown_receipt_definition(tmp_path: Path) -> None:
+    paths, backup = _build_old_revision_backup(tmp_path, promotion_schema="""
+        CREATE TABLE l2_promotion_seen (event_id TEXT PRIMARY KEY, seen_at REAL NOT NULL,
+                                         admitted INTEGER NOT NULL DEFAULT 1);
+    """)
+    with pytest.raises(MemoryPortabilityError) as error:
+        inspect_memory_backup(
+            source_path=backup, password=None, runtime_paths=paths, archive_target=paths.memory_dir / "archive"
+        )
+    assert error.value.code == "database_schema_invalid"
 
 
 @pytest.mark.asyncio

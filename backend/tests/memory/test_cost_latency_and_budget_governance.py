@@ -164,7 +164,6 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
 
     # 4. 50 passive source events across 5 recurring keys within 24h (6h cooldown + 3x threshold)
     counter = L2PromotionCounter(str(tmp_path / "promo.db"))
-    await counter.initialize()
     passive_llm_calls = 0
     base_ts = 1_760_000_000.0
     for i in range(50):

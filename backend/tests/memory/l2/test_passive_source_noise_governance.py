@@ -27,7 +27,6 @@ from magi.memory.source_event_projection import build_source_memory_event
 @pytest.mark.asyncio
 async def test_50_same_domain_chrome_events_trigger_at_most_two_full_extractions(tmp_path) -> None:
     counter = L2PromotionCounter(str(tmp_path / "promo.db"))
-    await counter.initialize()
     base = 1_750_000_000.0
     admitted = 0
     for idx in range(50):

@@ -7,17 +7,13 @@ from magi.memory.l2.promotion_counter import L2PromotionCounter
 
 
 def _counter(tmp_path):
-    c = L2PromotionCounter(str(tmp_path / "promo.db"))
-    asyncio.run(c.initialize())
-    return c
+    return L2PromotionCounter(str(tmp_path / "promo.db"))
 
 
 def _capped_counter(tmp_path, *, cap, window=60.0):
-    c = L2PromotionCounter(
+    return L2PromotionCounter(
         str(tmp_path / "promo.db"), promote_cap=cap, promote_window_seconds=window
     )
-    asyncio.run(c.initialize())
-    return c
 
 
 def test_bump_accumulates_and_promotes_at_threshold(tmp_path):
@@ -134,12 +130,15 @@ def test_window_boundary_is_inclusive_at_the_edge(tmp_path):
 
 
 def test_legacy_rows_without_promoted_at_are_migrated_and_do_not_consume_budget(tmp_path):
-    # A DB created before promoted_at existed: _ensure() must ALTER-add the column, and a
+    # A DB created before promoted_at existed must gain that column during upgrade. A
     # pre-existing promoted row (promoted_at=NULL) must stay promoted on re-bump without
     # consuming the new window budget (NULL is never counted by the cap query).
     import aiosqlite
 
-    db_path = str(tmp_path / "legacy.db")
+    from magi.db.runner import run_upgrade_database
+
+    db_path = tmp_path / "legacy.db"
+    run_upgrade_database("memory_shared", db_path, revision="v65_catalog_name_revision")
 
     async def run():
         async with aiosqlite.connect(db_path) as db:
@@ -159,9 +158,12 @@ def test_legacy_rows_without_promoted_at_are_migrated_and_do_not_consume_budget(
             await db.execute(
                 "INSERT INTO l2_promotion_counter VALUES ('chrome','old.com',5,1,100.0,100.0)"
             )
+            await db.execute("INSERT INTO l2_promotion_seen VALUES ('old-event', 100.0)")
             await db.commit()
 
-        c = L2PromotionCounter(db_path, promote_cap=1, promote_window_seconds=60.0)
+        run_upgrade_database("memory_shared", db_path)
+        c = L2PromotionCounter(str(db_path), promote_cap=1, promote_window_seconds=60.0)
+        assert await c.bump("chrome", "old.com", "old-event", threshold=1, now=200.0) == (5, False)
         # legacy promoted row stays promoted on re-bump (count advances, promoted preserved)
         assert await c.bump("chrome", "old.com", "x1", threshold=1, now=200.0) == (6, True)
         # its NULL promoted_at does not occupy the window -> a fresh key can still take the slot
@@ -194,7 +196,6 @@ def test_already_promoted_key_bypasses_the_cap(tmp_path):
         promote_window_seconds=60.0,
         llm_cooldown_seconds=30.0,
     )
-    asyncio.run(c.initialize())
 
     async def run():
         now = 1000.0

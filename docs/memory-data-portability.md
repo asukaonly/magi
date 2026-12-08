@@ -73,7 +73,9 @@ and uses SQLite's online backup API. It checkpoints persisted L0 for a vault
 and for an explicitly selected L0 export. It omits WAL, shared-memory and
 journal sidecars. Raw history-import content, speaker and message identifiers,
 and source-file lists are redacted from the snapshot. Opaque batch-to-event
-lineage supports later batch deletion.
+lineage supports later batch deletion. L2 frequency-admission counters and event
+receipts are device-local. Snapshot creation and restore inspection clear them
+in the private copy. Upgrading a live database preserves its counts and receipts.
 
 ## Vault restore transaction and recovery
 

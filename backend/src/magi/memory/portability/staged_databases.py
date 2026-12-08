@@ -11,6 +11,7 @@ import stat
 from typing import Literal
 import uuid
 
+from ...db.migrations.memory_shared.versions.v66_promotion_counter import legacy_schema_object
 from ...db.runner import (
     MigrationExecutionError,
     MigrationRevisionError,
@@ -221,6 +222,8 @@ def validate_schema_against_revision(
             expected = schema_inventory(reference)
             actual = schema_inventory(candidate)
             unexpected = set(actual) - set(expected) - allowed_dynamic
+            if target_name == "memory_shared" and ("table", "l2_promotion_counter") not in expected:
+                unexpected = {key for key in unexpected if not legacy_schema_object(*key, *actual[key])}
             missing = set(expected) - set(actual)
             if unexpected or missing:
                 raise MemoryPortabilityError(

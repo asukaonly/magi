@@ -158,6 +158,7 @@ def _build_store_patches():
     from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
     from magi.events.runtime_queue import SQLiteRuntimeCommandQueue
     from magi.memory.l2.entities.catalog import L2EntityCatalog
+    from magi.memory.l2.promotion_counter import L2PromotionCounter
     from magi.memory.l2.store import L2CognitionStore
     from magi.memory.l3.summary_store import L3SummaryStore
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
@@ -194,6 +195,7 @@ def _build_store_patches():
                 ],
             ),
         ),
+        (L2PromotionCounter, "__init__", _wrap_init(L2PromotionCounter.__init__, lambda s: [("memory_shared", s._db_path)])),
         (L2CognitionStore, "initialize", _wrap_initialize(L2CognitionStore.initialize, lambda s: [("memory_shared", s.db_path)])),
         (L2EntityCatalog, "initialize", _wrap_initialize(L2EntityCatalog.initialize, lambda s: [("memory_shared", s.db_path)])),
         (L3SummaryStore, "initialize", _wrap_initialize(L3SummaryStore.initialize, lambda s: [("memory_shared", s.db_path)])),
