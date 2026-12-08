@@ -505,7 +505,7 @@ async def _admit_and_wait(
 async def test_memory_update_rules_respect_chat_scope(
     monkeypatch, input_text, reply_text, event_type, render_path
 ) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     analysis_calls: list[dict[str, object]] = []
 
@@ -541,7 +541,7 @@ async def test_memory_update_rules_respect_chat_scope(
 
 @pytest.mark.asyncio
 async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     async def _fake_analyze_interaction(batch, **kwargs):  # type: ignore[no-untyped-def]
         _ = kwargs
@@ -663,7 +663,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     async def _fake_analyze_interaction(batch, **kwargs):  # type: ignore[no-untyped-def]
         _ = kwargs
@@ -744,7 +744,7 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
     chat_store: ChatStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     l0_store = _RecordingAttentionL0()
     unified_memory = _FakeUnifiedMemory(
@@ -901,7 +901,7 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
 async def test_attention_revision_conflict_reanalyzes_fixed_scheduler_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     l0_store = _RecordingAttentionL0(conflict_once=True)
     unified_memory = _FakeUnifiedMemory(l0=l0_store, epoch=3)
@@ -972,7 +972,7 @@ async def test_attention_revision_conflict_reanalyzes_fixed_scheduler_batch(
 async def test_entity_forget_drops_queued_old_turn_but_allows_new_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     cutoff_at = time.time()
     l0_store = _RecordingAttentionL0()
@@ -1041,6 +1041,7 @@ async def test_entity_forget_drops_queued_old_turn_but_allows_new_turn(
                 attention_update_max_delay_seconds=90,
             )
         )
+        scheduler.notify_config_changed()
         assert await scheduler.wait_idle(timeout_seconds=1.0) is True
         assert analyzed_turn_ids == []
         assert l0_store.apply_calls == []
@@ -1060,7 +1061,7 @@ async def test_entity_forget_drops_queued_old_turn_but_allows_new_turn(
 async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_discard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_understanding as postprocess_module
+    import magi.agent.post_turn_batch as postprocess_module
 
     analyzed_turn_ids: list[str] = []
 
