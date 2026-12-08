@@ -5,7 +5,6 @@ import pytest
 from magi.config.loader import ConfigLoader
 from magi.config.secret_refs import externalize_yaml_secrets
 from magi.core import secret_store as stores
-from test_secret_store_migration import _patch_loader_home
 
 
 def test_cached_os_reads_follow_writes_and_environment(monkeypatch, tmp_path):
@@ -51,8 +50,7 @@ def test_externalization_skips_unchanged_and_rolls_back_changed():
     assert store.get(stores.make_secret_ref("agent", "second", "secret")) is None
 
 
-def test_preference_save_preserves_unrelated_files(tmp_path, monkeypatch):
-    _patch_loader_home(monkeypatch, tmp_path)
+def test_preference_save_preserves_unrelated_files():
     loader = ConfigLoader()
     loader.load()
     files = [loader._config_file, loader._llm_config_file, loader._lifecycle_config_file, loader._plugins_index_file]
@@ -64,8 +62,7 @@ def test_preference_save_preserves_unrelated_files(tmp_path, monkeypatch):
     assert loader.load() == loader.reload()
 
 
-def test_last_file_failure_restores_all_prior_files_and_secrets(tmp_path, monkeypatch):
-    _patch_loader_home(monkeypatch, tmp_path)
+def test_last_file_failure_restores_all_prior_files_and_secrets(monkeypatch):
     loader = ConfigLoader()
     loader.load()
     files = [loader._config_file, loader._llm_config_file, loader._lifecycle_config_file, loader._plugins_index_file]
@@ -92,8 +89,7 @@ def test_last_file_failure_restores_all_prior_files_and_secrets(tmp_path, monkey
     assert stores.get_secret_store().get(stores.make_secret_ref("llm", "providers", "sample", "api_key")) is None
 
 
-def test_invalid_config_never_writes_or_rolls_back_secrets(tmp_path, monkeypatch):
-    _patch_loader_home(monkeypatch, tmp_path)
+def test_invalid_config_never_writes_or_rolls_back_secrets(monkeypatch):
     loader = ConfigLoader()
     loader.load()
     store = stores.get_secret_store()
@@ -106,8 +102,7 @@ def test_invalid_config_never_writes_or_rolls_back_secrets(tmp_path, monkeypatch
     delete.assert_not_called()
 
 
-def test_null_lifecycle_can_be_loaded_and_updated(tmp_path, monkeypatch):
-    _patch_loader_home(monkeypatch, tmp_path)
+def test_null_lifecycle_can_be_loaded_and_updated():
     loader = ConfigLoader()
     original = loader.load().lifecycle
     loader._lifecycle_config_file.write_text("lifecycle: null\n", encoding="utf-8")
@@ -119,7 +114,6 @@ def test_null_lifecycle_can_be_loaded_and_updated(tmp_path, monkeypatch):
 
 
 def test_save_cache_reads_effective_secret_after_writing(tmp_path, monkeypatch):
-    _patch_loader_home(monkeypatch, tmp_path)
     store = stores.OSSecretStore(magi_home=tmp_path)
     native = stores.InMemorySecretStore()
     monkeypatch.setattr(stores.sys, "platform", "win32")
