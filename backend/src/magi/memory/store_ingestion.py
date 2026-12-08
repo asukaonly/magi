@@ -114,7 +114,7 @@ class MemoryIngestionMixin:
                         memory_event.user_id,
                     )
 
-        if self.l2_pipeline is not None and ctx.markers.get("l2_job_enqueued"):
+        if ctx.markers.get("l2_job_enqueued") and self.l2_pipeline is not None:
             self.l2_pipeline.notify_projection_work()
 
         if time_range_decision.blocks_derivations:
