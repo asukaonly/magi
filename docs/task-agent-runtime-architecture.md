@@ -1380,6 +1380,12 @@ attachment observations.
   source of truth for active execution recovery;
 - `scheduler.db` — schedules, target state, execution records, and source jobs.
 
+Runtime commands, plugin ingress and source sync wake consumers after committing work.
+Each consumer snapshots the notification generation before its durable claim. A producer
+can wake it from another loop even when a commit races with an empty result. Idle
+consumers recheck SQLite every ten seconds for external writes and recovery. Retry
+deadlines also wake the appropriate worker.
+
 The retired `orchestration_id` column has been removed from chat, trace, and
 background current schemas. `run_id`, `parent_run_id`, turn identity, and task
 identity are the only execution ownership seams.

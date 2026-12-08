@@ -9,6 +9,7 @@ import uuid
 
 import aiosqlite
 
+from ...core.queue_wakeup import source_sync_ready
 from ..contracts import ScheduleDefinition
 from .contracts import SourceSyncEnqueueResult, _SourceJobRepositoryHost
 
@@ -141,6 +142,7 @@ class _SourceSyncJobAdmissionMixin:
                 await db.commit()
         except aiosqlite.IntegrityError:
             return None
+        source_sync_ready.notify()
         return SourceSyncEnqueueResult(
             job_id=job_id,
             execution_id=execution_id,
@@ -150,6 +152,11 @@ class _SourceSyncJobAdmissionMixin:
         host = cast(_SourceJobRepositoryHost, self)
         now = time.time()
         async with host._connect() as db:
+            if not await db.execute_fetchall(
+                "SELECT 1 FROM source_sync_jobs WHERE status='queued' AND next_attempt_at<=? LIMIT 1",
+                (now,),
+            ):
+                return None
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
                 """

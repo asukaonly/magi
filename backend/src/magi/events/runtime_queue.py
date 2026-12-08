@@ -15,6 +15,7 @@ from enum import Enum
 from pathlib import Path
 
 from ..core.operation_barrier import AsyncOperationBarrier
+from ..core.queue_wakeup import runtime_commands_ready
 from ..core.sqlite import sqlite_connection_async
 from .contracts import (
     RefreshChannelsCommand,
@@ -158,7 +159,7 @@ class SQLiteRuntimeCommandQueue:
             payload = command.to_payload()
             payload_json = json.dumps(payload, ensure_ascii=False)
             async with self._write_lock, sqlite_connection_async(self.db_path) as db:
-                return await self._schedule_user_message_once(
+                result = await self._schedule_user_message_once(
                     db,
                     payload=payload,
                     payload_json=payload_json,
@@ -167,6 +168,10 @@ class SQLiteRuntimeCommandQueue:
                     created_at=command.created_at,
                     user_message_generation=self.current_user_message_generation(),
                 )
+
+            if result.outcome is UserMessageScheduleOutcome.SCHEDULED:
+                runtime_commands_ready.notify()
+            return result
 
     async def enqueue_refresh_llm_config(self, command: RefreshLLMConfigCommand) -> int:
         return await self._enqueue_command(
@@ -266,6 +271,7 @@ class SQLiteRuntimeCommandQueue:
             )
             command_id = int(cursor.lastrowid or 0)
             await db.commit()
+            runtime_commands_ready.notify()
             return command_id
 
     async def _schedule_user_message_once(
@@ -460,6 +466,13 @@ class SQLiteRuntimeCommandQueue:
         placeholders = ", ".join("?" for _ in allowed_types)
         now = time.time()
         async with self._write_lock, sqlite_connection_async(self.db_path) as db:
+            ready = await db.execute_fetchall(
+                f"SELECT 1 FROM runtime_commands WHERE (status=? AND command_type IN ({placeholders})) "
+                "OR (status=? AND (claimed_at IS NULL OR claimed_at < ?)) LIMIT 1",
+                (STATUS_PENDING, *allowed_types, STATUS_CLAIMED, now - self.claim_lease_seconds),
+            )
+            if not ready:
+                return None
             await db.execute("BEGIN IMMEDIATE")
             try:
                 await db.execute(
@@ -1017,6 +1030,7 @@ class SQLiteRuntimeCommandQueue:
                     (command_id,),
                 )
                 await db.commit()
+                runtime_commands_ready.notify()
             except BaseException:
                 await db.rollback()
                 raise

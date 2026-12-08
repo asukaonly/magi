@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import asyncio
 import hashlib
 import json
 from typing import Any, TypeVar
 
 import aiosqlite
 
+from ..core.queue_wakeup import plugin_ingress_ready
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from ..core.sqlite_errors import sqlite_async_boundary
 from .contracts import PluginIngressClearStateReader, PluginIngressEventRecord
@@ -98,6 +100,7 @@ class PluginIngressPersistenceMixin:
                     ),
                 )
                 await db.commit()
+                plugin_ingress_ready.notify()
                 return int(cursor.lastrowid)
 
     async def claim_next_plugin_ingress_event(
@@ -111,11 +114,20 @@ class PluginIngressPersistenceMixin:
             cutoff_ms = await self._plugin_ingress_clear_cutoff_ms()
             async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
                 db.row_factory = aiosqlite.Row
-                if cutoff_ms is not None:
+                if cutoff_ms is not None and await db.execute_fetchall(
+                    "SELECT 1 FROM plugin_ingress_events WHERE occurred_at_ms<=? AND source_kind!='background_delivery' LIMIT 1",
+                    (cutoff_ms,),
+                ):
                     await db.execute(
                         "DELETE FROM plugin_ingress_events WHERE occurred_at_ms <= ? AND source_kind != 'background_delivery'",
                         (cutoff_ms,),
                     )
+                if not await db.execute_fetchall(
+                    "SELECT 1 FROM plugin_ingress_events WHERE status='pending' AND next_attempt_at_ms<=? LIMIT 1",
+                    (now_ms,),
+                ):
+                    await db.commit()
+                    return None
                 cursor = await db.execute(
                     """
                     UPDATE plugin_ingress_events
@@ -236,6 +248,7 @@ class PluginIngressPersistenceMixin:
                 """, (record.connection_id, record.connection_epoch, producer_id, record.plugin_target, record.event_type, record.occurred_at_ms,
                       record.payload_json, stream, self._now_ms(), data_epoch, record.source_type))
                 await db.commit()
+                plugin_ingress_ready.notify()
                 return "accepted"
 
     async def recover_background_delivery_claims(self, *, data_epoch: str) -> None:
@@ -281,16 +294,23 @@ class PluginIngressPersistenceMixin:
             )
             await db.commit()
 
+        asyncio.get_running_loop().call_later(1.0, plugin_ingress_ready.notify)
+
     async def retry_background_delivery(self, event_id: int, *, code: str = "handler_failed") -> None:
         """Back off transient handler failures; retain exhausted work for inspection."""
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
-            await db.execute("""UPDATE plugin_ingress_events
+            cursor = await db.execute("""UPDATE plugin_ingress_events
                 SET status=CASE WHEN attempts >= 9 THEN 'failed' ELSE 'pending' END,
                     next_attempt_at_ms=? + MIN(300000, 1000 * (1 << MIN(attempts, 8))),
                     attempts=attempts+1, claimed_by=NULL, claimed_at_ms=NULL,
                     last_error=?
-                WHERE event_id=?""", (self._now_ms(), code, event_id))
+                WHERE event_id=? RETURNING status, next_attempt_at_ms""", (self._now_ms(), code, event_id))
+            retry = await cursor.fetchone()
+            await cursor.close()
             await db.commit()
+        if retry and retry[0] == "pending":
+            delay = max(0, retry[1] - self._now_ms()) / 1000
+            asyncio.get_running_loop().call_later(delay, plugin_ingress_ready.notify)
 
     async def retry_source_delivery(self, *, connection_id: str, source_type: str, delivery_id: int) -> None:
         """Retry only the selected failed observation under the current source scope."""
@@ -304,6 +324,8 @@ class PluginIngressPersistenceMixin:
                     (delivery_id, connection_id, source_type),
                 )
                 await db.commit()
+
+                plugin_ingress_ready.notify()
 
     async def source_delivery_history(self, *, connection_id: str, source_type: str,
                                       before: int | None = None, limit: int = 50) -> list[dict[str, Any]]:

@@ -10,6 +10,7 @@ import time
 from enum import Enum
 from typing import Any, Awaitable, Callable, Protocol, TypeVar
 
+from ..core.queue_wakeup import DURABLE_QUEUE_RECHECK_SECONDS, source_sync_ready
 from ..core.logger import get_logger
 from ..plugins.process_runtime import PluginPermissionError
 from ..scheduler.contracts import (
@@ -57,7 +58,7 @@ class SourceSyncExecutor:
         run_job: SourceSyncJobRunner,
         flush_state: SourceStateFlushRunner | None = None,
         scheduler_service: SourceSyncScheduler | None = None,
-        poll_interval_seconds: float = 0.1,
+        poll_interval_seconds: float = DURABLE_QUEUE_RECHECK_SECONDS,
         max_attempts: int = 4,
         retry_base_seconds: float = 2.0,
         retry_max_seconds: float = 300.0,
@@ -159,6 +160,7 @@ class SourceSyncExecutor:
             if self._state is not SourceSyncExecutorState.RUNNING or resume_requested is None:
                 raise RuntimeError("Source sync executor is not ready to resume")
             resume_requested.set()
+        source_sync_ready.notify()
 
     async def stop(self) -> None:
         with self._lifecycle_lock:
@@ -218,6 +220,7 @@ class SourceSyncExecutor:
             return
         try:
             loop.call_soon_threadsafe(stop_event.set)
+            loop.call_soon_threadsafe(source_sync_ready.notify)
         except RuntimeError:
             return
 
@@ -277,18 +280,23 @@ class SourceSyncExecutor:
         stop_event = self._stop_event
         if stop_event is None:
             raise RuntimeError("Source sync executor stop event was not initialized")
-        while not resume_requested.is_set():
+        while True:
+            generation = source_sync_ready.snapshot()
             if stop_event.is_set():
                 return
-            await self._wait_for_next_poll(stop_event)
+            if resume_requested.is_set():
+                break
+            await source_sync_ready.wait(generation, self._poll_interval_seconds)
 
         await self._repository.recover_running_source_sync_jobs()
 
         while not stop_event.is_set():
             try:
+                generation = source_sync_ready.snapshot()
                 job = await self._repository.claim_next_source_sync_job(claimed_by=self._worker_id)
                 if job is None:
-                    await self._wait_for_next_poll(stop_event)
+                    if not stop_event.is_set():
+                        await source_sync_ready.wait(generation, self._poll_interval_seconds)
                     continue
                 await self._execute_job(job)
             except asyncio.CancelledError:
@@ -389,6 +397,7 @@ class SourceSyncExecutor:
             },
         )
         if requeued:
+            asyncio.get_running_loop().call_later(retry_delay_seconds, source_sync_ready.notify)
             logger.warning(
                 "Source sync scheduled for retry",
                 job_id=str(job["job_id"]),
