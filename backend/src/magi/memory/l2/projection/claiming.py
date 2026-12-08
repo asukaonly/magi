@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -155,11 +156,24 @@ class ProjectionQueueClaimingMixin:
 
         async with sqlite_connection_async(host.db_path) as db:
             db.row_factory = aiosqlite.Row
-            async with db.execute(
-                f"SELECT 1 FROM l2_projection_jobs AS jobs WHERE {ready_projection_job_predicate('jobs')} LIMIT 1"
-            ) as cursor:
-                if await cursor.fetchone() is None:
-                    return []
+            pending = f"""
+                FROM l2_projection_jobs AS jobs
+                WHERE jobs.status = 'pending' AND jobs.attempt_count < jobs.max_attempts
+                  AND {active_projection_event_predicate("jobs.event_id")}
+            """
+            # Read both indexed ranges: a ready owner can coexist with an earlier retry deadline.
+            async with db.execute(f"""
+                SELECT (SELECT COALESCE(jobs.next_retry_at, 0) {pending}
+                        ORDER BY jobs.next_retry_at LIMIT 1),
+                       (SELECT jobs.next_retry_at {pending} AND jobs.next_retry_at > ?
+                        ORDER BY jobs.next_retry_at LIMIT 1)
+            """, (int(now),)) as cursor:
+                earliest, future_retry = await cursor.fetchone()
+            if future_retry is not None and on_deferred_until is not None:
+                # The durable ready predicate compares against whole Unix seconds.
+                on_deferred_until(math.ceil(future_retry))
+            if earliest is None or earliest > int(now):
+                return []
             await db.execute("BEGIN IMMEDIATE")
             pending_total = await host._count_by_status(db, "pending")
             claim_mode = self._claim_mode(pending_total, projection_queue_module)

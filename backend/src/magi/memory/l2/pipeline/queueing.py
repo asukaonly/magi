@@ -115,7 +115,7 @@ class ProjectionQueues:
                     if not self.state.extract_queue.full():
                         if claimed:
                             wakeup.set()
-                        deadline: float | None = self.state.projection_consumer.next_batch_at
+                        deadline: float | None = self.state.projection_consumer.next_claim_at
                         if deadline is not None:
                             poll_interval = min(poll_interval, max(0.0, deadline - time.time()))
             except sqlite3.OperationalError as exc:

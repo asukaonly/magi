@@ -4775,6 +4775,62 @@ async def test_flush_sleeps_until_notified_and_respects_queue_capacity(tmp_path,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("partial_owner", [False, True])
+async def test_restart_wakes_at_persisted_retry_before_idle_or_owner_deadline(tmp_path, monkeypatch, partial_owner):
+    import math
+    import sqlite3
+
+    def open_memory():
+        return build_memory_store(
+            l1_db_path=str(tmp_path / "l1.db"), memory_db_path=str(tmp_path / "memory.db"),
+            persist_dir=str(tmp_path / "memory"), l2_batch_flush_interval_seconds=0,
+        )
+
+    memory = open_memory()
+    await memory.initialize(start_projection_workers=False)
+    try:
+        await memory.ingest_event(_make_memory_event(event_id="retry"))
+        if partial_owner:
+            await memory.ingest_event(_make_memory_event(event_id="waiting-owner"))
+    finally:
+        await memory.shutdown()
+
+    reopened = open_memory()
+    await reopened.initialize(start_projection_workers=False)
+    pipeline = reopened.l2_pipeline
+    checks = []
+    original = pipeline.state.projection_consumer.claim
+
+    async def observe_claim(**kwargs):
+        count = await original(**kwargs)
+        checks.append((count, pipeline.state.projection_consumer.next_claim_at))
+        return count
+
+    monkeypatch.setattr(pipeline.state.projection_consumer, "claim", observe_claim)
+    retry_at = time.time() + 1
+    with sqlite3.connect(reopened.memory_db_path) as db:
+        db.execute("UPDATE l2_projection_jobs SET next_retry_at=? WHERE event_id='retry'", (retry_at,))
+        db.execute("""
+            UPDATE l2_projection_jobs SET batch_owner='partial', min_ready_events=4,
+                max_events=4, max_wait_seconds=30 WHERE event_id='waiting-owner'
+        """)
+    pipeline.state.stats.is_running = True
+    worker = asyncio.create_task(pipeline.queues.run_flush_worker())
+    try:
+        job = await asyncio.wait_for(pipeline.state.extract_queue.get(), 5)
+        pipeline.state.extract_queue.task_done()
+        assert job.event_ids == ["retry"]
+        assert time.time() >= math.ceil(retry_at)
+        assert checks[0] == (0, math.ceil(retry_at))
+        assert [count for count, _ in checks[:2]] == [0, 1]
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        pipeline.state.stats.is_running = False
+        await reopened.shutdown()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("change", ["forget", "correction"])
 async def test_projection_models_overlap_and_governance_discards_late_output(tmp_path, monkeypatch, change):
     from magi.memory.l2.corrections.cache_signals import mark_subject_changed
@@ -4788,7 +4844,14 @@ async def test_projection_models_overlap_and_governance_discards_late_output(tmp
     await memory.initialize()
     arrivals = asyncio.Queue()
     release = asyncio.Event()
-    persisted = []
+    initial_attempts = set()
+    persisted_attempts = set()
+    extract = memory.l2_pipeline.extraction.extract_and_persist
+
+    async def track_attempt(job):
+        if not release.is_set():
+            initial_attempts.add(job.attempt_key)
+        return await extract(job)
 
     async def model(*, event_window, **kwargs):
         arrivals.put_nowait(event_window.event_ids)
@@ -4798,9 +4861,10 @@ async def test_projection_models_overlap_and_governance_discards_late_output(tmp
     original = memory.l2_pipeline.claims.persist_grounded_phase1_claims
 
     async def record(batch, result):
-        persisted.extend(batch.batch_event_ids)
+        persisted_attempts.add(batch.attempt_key)
         return await original(batch, result)
 
+    monkeypatch.setattr(memory.l2_pipeline.extraction, "extract_and_persist", track_attempt)
     monkeypatch.setattr(memory.l2_llm_service, "extract_phase1", model)
     monkeypatch.setattr(memory.l2_pipeline.claims, "persist_grounded_phase1_claims", record)
     try:
@@ -4813,8 +4877,8 @@ async def test_projection_models_overlap_and_governance_discards_late_output(tmp
             mark_subject_changed(memory.l2.db_path, "user:local_user")
         release.set()
         await asyncio.wait_for(memory.l2_pipeline.state.extract_queue.join(), 4)
-        assert persisted == []
-        assert memory.l2_pipeline.state.stats.extract_completed == 0
+        assert len(initial_attempts) == 2
+        assert initial_attempts.isdisjoint(persisted_attempts)
         assert memory.l2_pipeline.state.stats.extract_failed == 0
     finally:
         release.set()

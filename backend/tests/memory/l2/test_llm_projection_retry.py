@@ -189,7 +189,9 @@ async def test_transient_failure_survives_store_restart_and_completes_once(
     first_job = await _claim_job(store, first_pipeline)
     error = await _provider_failure(monkeypatch, TimeoutError())
     monkeypatch.setattr(first_pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=error))
+    assert not first_pipeline.state.projection_wakeup.is_set()
     await first_pipeline.workers._process_extract_job(first_job)
+    assert first_pipeline.state.projection_wakeup.is_set()
     before_restart = await _row(store)
 
     reopened = L2CognitionStore(db_path=store.db_path)
