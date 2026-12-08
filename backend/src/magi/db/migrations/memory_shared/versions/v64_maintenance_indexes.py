@@ -24,12 +24,12 @@ _INDEXES = {
     """,
 }
 
-SCHEMA_SQL = ";".join(f"CREATE INDEX {name} ON {definition}" for name, definition in _INDEXES.items())
+SCHEMA_SQL = ";".join(f"CREATE INDEX IF NOT EXISTS {name} ON {definition}" for name, definition in _INDEXES.items())
 
 
 def upgrade() -> None:
     for name, definition in _INDEXES.items():
-        op.execute(f"CREATE INDEX {name} ON {definition}")
+        op.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {definition}")
 
 
 def downgrade() -> None:
