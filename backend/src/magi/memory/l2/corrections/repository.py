@@ -752,6 +752,7 @@ class MemoryCorrectionRepository:
                 SELECT MIN(ready_at)
                 FROM (
                     SELECT CASE
+                        WHEN status != 'running' AND attempt_count >= ? THEN ?
                         WHEN status = 'pending'
                             THEN COALESCE(next_retry_at, ?)
                         WHEN status = 'failed' AND next_retry_at IS NOT NULL
@@ -761,14 +762,8 @@ class MemoryCorrectionRepository:
                         ELSE NULL
                     END AS ready_at
                     FROM memory_derivation_jobs
-                    WHERE (
-                        attempt_count < ?
-                        AND (
-                            status = 'pending'
-                            OR (status = 'failed' AND next_retry_at IS NOT NULL)
-                        )
-                    )
-                    OR status = 'running'
+                    WHERE status IN ('pending', 'running')
+                       OR (status = 'failed' AND next_retry_at IS NOT NULL)
                     UNION ALL
                     SELECT effective_at AS ready_at
                     FROM memory_corrections
@@ -781,9 +776,8 @@ class MemoryCorrectionRepository:
                 WHERE ready_at IS NOT NULL
                 """,
                 (
-                    checked_at,
+                    bounded_attempts, checked_at, checked_at,
                     max(0.0, float(stale_after_seconds)),
-                    bounded_attempts,
                 ),
             ) as cursor:
                 row = await cursor.fetchone()

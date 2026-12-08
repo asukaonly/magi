@@ -619,5 +619,7 @@ async def test_far_future_transition_gets_exact_retry_schedule() -> None:
 
     assert result.success is True
     assert result.stats["retry_scheduled"] is True
+    cognition_store.process_memory_correction_jobs.assert_not_awaited()
+    cognition_store.next_memory_correction_job_wakeup_at.assert_awaited_once()
     scheduler.schedule_once_earliest.assert_awaited_once()
     assert scheduler.schedule_once_earliest.await_args.kwargs["run_at"] == wakeup_at

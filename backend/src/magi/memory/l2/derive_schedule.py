@@ -128,48 +128,45 @@ async def handle_memory_correction_derivations(
             stats={},
         )
 
-    async with unified.memory_operation_guard():
-        try:
-            stats = await cognition_store.process_memory_correction_jobs(
-                l3_store=getattr(unified, "l3", None),
-                limit=CORRECTION_DERIVATION_BATCH_SIZE,
-                recover_stale_after_seconds=DEFAULT_DERIVATION_STALE_RUNNING_SECONDS,
-                max_attempts=DEFAULT_DERIVATION_MAX_ATTEMPTS,
-            )
-            next_wakeup_at = await cognition_store.next_memory_correction_job_wakeup_at(
-                stale_after_seconds=DEFAULT_DERIVATION_STALE_RUNNING_SECONDS,
-                max_attempts=DEFAULT_DERIVATION_MAX_ATTEMPTS,
-            )
-        except Exception as exc:
-            logger.error("Memory correction derivation run failed", error=str(exc))
-            return ScheduledExecutionResult(
-                success=False,
-                message="correction_derivation_failed",
-                stats={"error": str(exc)},
-            )
-        retry_scheduled = False
-        now = time.time()
-        if (
-            scheduler is not None
-            and next_wakeup_at is not None
-        ):
-            retry_scheduled = await _schedule_correction_retry(
-                scheduler,
-                run_at=max(
-                    float(next_wakeup_at),
-                    now + CORRECTION_DERIVATION_RETRY_SCHEDULE_DELAY_SECONDS,
-                ),
-            )
-
-        return ScheduledExecutionResult(
-            success=True,
-            message="correction_derivation_ok",
-            stats={
-                **stats,
-                "next_wakeup_at": next_wakeup_at,
-                "retry_scheduled": retry_scheduled,
-            },
+    async def next_wakeup() -> float | None:
+        return await cognition_store.next_memory_correction_job_wakeup_at(
+            stale_after_seconds=DEFAULT_DERIVATION_STALE_RUNNING_SECONDS,
+            max_attempts=DEFAULT_DERIVATION_MAX_ATTEMPTS,
         )
+
+    stats = {"completed": 0, "failed": 0, "superseded": 0, "activated": 0}
+    try:
+        next_wakeup_at = await next_wakeup()
+        if next_wakeup_at is not None and next_wakeup_at <= time.time():
+            async with unified.memory_operation_guard():
+                stats = await cognition_store.process_memory_correction_jobs(
+                    l3_store=getattr(unified, "l3", None),
+                    limit=CORRECTION_DERIVATION_BATCH_SIZE,
+                    recover_stale_after_seconds=DEFAULT_DERIVATION_STALE_RUNNING_SECONDS,
+                    max_attempts=DEFAULT_DERIVATION_MAX_ATTEMPTS,
+                )
+                next_wakeup_at = await next_wakeup()
+    except Exception as exc:
+        logger.error("Memory correction derivation run failed", error=str(exc))
+        return ScheduledExecutionResult(
+            success=False,
+            message="correction_derivation_failed",
+            stats={"error": str(exc)},
+        )
+    retry_scheduled = False
+    if scheduler is not None and next_wakeup_at is not None:
+        retry_scheduled = await _schedule_correction_retry(
+            scheduler,
+            run_at=max(
+                float(next_wakeup_at),
+                time.time() + CORRECTION_DERIVATION_RETRY_SCHEDULE_DELAY_SECONDS,
+            ),
+        )
+    return ScheduledExecutionResult(
+        success=True,
+        message="correction_derivation_ok",
+        stats={**stats, "next_wakeup_at": next_wakeup_at, "retry_scheduled": retry_scheduled},
+    )
 
 
 def _existing_cognition_store(unified: Any) -> Any | None:
