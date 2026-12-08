@@ -4808,7 +4808,7 @@ async def test_projection_models_overlap_and_governance_discards_late_output(tmp
             await memory.ingest_event(_make_memory_event(event_id=eid, content="My name is Robin."))
             assert await asyncio.wait_for(arrivals.get(), 4) == [eid]
         if change == "forget":
-            await asyncio.wait_for(memory.l2.tombstone_source_events(["left"], reason="user_delete_event"), 2)
+            assert await asyncio.wait_for(memory.forget_source_event("left"), 4)
         else:
             mark_subject_changed(memory.l2.db_path, "user:local_user")
         release.set()
