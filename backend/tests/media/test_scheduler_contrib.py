@@ -11,6 +11,7 @@ import pytest
 from magi.scheduler.contracts import (
     ScheduledExecutionContext,
     ScheduledExecutionResult,
+    ScheduledTargetState,
     ScheduledTargetType,
 )
 
@@ -22,7 +23,10 @@ def _make_context(
     schedule.target_payload = target_payload or {}
     return ScheduledExecutionContext(
         schedule=schedule,
-        target_state=MagicMock(name="target_state"),
+        target_state=ScheduledTargetState(
+            target_type=ScheduledTargetType.TIMELINE_REPRESENTATIVE_ASSET,
+            target_key="timeline_representative_asset",
+        ),
         runtime_dir=Path("/tmp"),
         triggered_at=triggered_at,
         manual=False,
@@ -129,9 +133,9 @@ async def test_handler_honors_days_override(l2_store_with_schema):
         l2_store=l2_store_with_schema, selector=selector,
     )
 
-    result = await contrib._handle_populate(
-        _make_context(triggered_at, target_payload={"days": 7})
-    )
+    context = _make_context(triggered_at, target_payload={"days": 7})
+    context.target_state.last_cursor = "ep-z"
+    result = await contrib._handle_populate(context)
 
     ep_recent = await l2_store_with_schema.get_episode(episode_id="ep-recent")
     ep_old = await l2_store_with_schema.get_episode(episode_id="ep-old")
@@ -139,6 +143,7 @@ async def test_handler_honors_days_override(l2_store_with_schema):
     assert ep_recent["representative_asset_ref"].startswith("photo-library://")
     assert ep_old["representative_asset_ref"] == ""
     assert result.stats["days_requested"] == 7
+    assert result.next_cursor == "ep-z"
 
 
 @pytest.mark.asyncio

@@ -69,17 +69,17 @@ class RepresentativeAssetPopulateSchedulerContrib:
     ) -> ScheduledExecutionResult:
         payload = getattr(context.schedule, "target_payload", {}) or {}
         try:
-            days = int(payload.get("days")) if "days" in payload else None
+            days = max(0, int(payload.get("days", 0)))
         except (TypeError, ValueError):
-            days = None
+            days = 0
 
         cursor = context.target_state.last_cursor
         list_kwargs = {
-            "missing_asset_after_id": cursor if isinstance(cursor, str) and not days else "",
+            "missing_asset_after_id": "" if days else (cursor or ""),
             "statuses": ["active", "candidate"],
             "limit": self._batch_limit,
         }
-        if days is not None and days > 0:
+        if days:
             triggered_at = float(getattr(context, "triggered_at", 0.0) or 0.0)
             if triggered_at <= 0:
                 triggered_at = datetime.now().timestamp()
@@ -115,12 +115,15 @@ class RepresentativeAssetPopulateSchedulerContrib:
                 populated += 1
 
         stats = {"populated": populated, "skipped": skipped_already_set}
-        if days is not None and days > 0:
+        if days:
             stats["days_requested"] = days
+            next_cursor = cursor
+        else:
+            next_cursor = episodes[-1]["episode_id"] if len(episodes) == self._batch_limit else ""
 
         return ScheduledExecutionResult(
             success=True,
             message=f"populated {populated} refs ({skipped_already_set} already set)",
-            next_cursor=None if days else (episodes[-1]["episode_id"] if len(episodes) == self._batch_limit else ""),
+            next_cursor=next_cursor,
             stats=stats,
         )
