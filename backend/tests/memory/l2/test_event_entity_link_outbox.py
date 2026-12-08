@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from _shared.memory_stores import build_l1_store, build_memory_store, l1_database_path
 
+import asyncio
 import json
 import math
 import sqlite3
@@ -852,3 +853,12 @@ async def test_successful_early_return_stages_empty_but_waits_for_completion(
     assert await l2_store_with_schema.complete_projection_jobs([replay]) == 1
     assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == []
+
+
+@pytest.mark.asyncio
+async def test_empty_outbox_does_not_wait_for_a_writer(l2_store_with_schema):
+    store = l2_store_with_schema
+    await store.initialize()
+    with sqlite3.connect(store.db_path) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        assert await asyncio.wait_for(store.prepare_event_entity_link_outbox(), 2) == []

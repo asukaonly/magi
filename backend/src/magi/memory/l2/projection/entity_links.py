@@ -166,6 +166,11 @@ class EventEntityLinkOutbox:
         now = time.time()
         async with sqlite_connection_async(self._database.db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT 1 FROM l2_event_entity_link_outbox WHERE state IN ('pending', 'ready') LIMIT 1"
+            ) as cursor:
+                if await cursor.fetchone() is None:
+                    return []
             await db.execute("BEGIN IMMEDIATE")
             try:
                 clear_generation = await memory_clear_generation_on_connection(db)
