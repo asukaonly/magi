@@ -61,6 +61,8 @@ The gateway data epoch additionally invalidates offline work on clear/restore.
 The next normal worker retires inbox work and receipts from replaced epochs before
 recovering claims; restricted restore workers leave the inbox paused and intact.
 
+Memory revision `v64_maintenance_indexes` indexes pending active graph embeddings, procedural breaker and retention deadlines, pending procedural traces, and episodic summary provenance.
+
 ## Saved picture stickers
 
 Saved picture stickers are chat-owned files under

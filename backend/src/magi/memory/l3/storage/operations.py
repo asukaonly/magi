@@ -828,6 +828,7 @@ class L3SummaryPersistenceMixin:
                 SELECT * FROM summaries
                 WHERE {active_summary_predicate()}
                   AND summary_category = 'episodic'
+                  AND json_valid(insight_metadata)
                   AND json_extract(insight_metadata, '$.source_episode_id') = ?
                 ORDER BY updated_at DESC
                 LIMIT 1
@@ -850,6 +851,7 @@ class L3SummaryPersistenceMixin:
                 SELECT * FROM summaries
                 WHERE {active_summary_predicate()}
                   AND summary_category = 'episodic'
+                  AND json_valid(insight_metadata)
                   AND json_extract(insight_metadata, '$.source_experience_id') = ?
                 ORDER BY updated_at DESC
                 LIMIT 1
