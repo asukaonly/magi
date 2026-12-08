@@ -967,6 +967,22 @@ describe('config forms', () => {
     expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(3);
   });
 
+  it('refreshes the custom provider protocol while display-name edits stay local', async () => {
+    const custom = { ...llmValue.providers.openai, provider_type: 'custom' as const, api_format: 'openai' as const };
+    const providers: LLMConfig['providers'] = { work: custom };
+    const hook = renderHook(useProviderCatalog, { initialProps: providers });
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    const renamed = { ...custom, display_name: 'Work account' };
+    hook.rerender({ work: renamed });
+    await new Promise(resolve => setTimeout(resolve, 280));
+    expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(1);
+    hook.rerender({ work: { ...renamed, api_format: 'anthropic' } });
+    await waitFor(() => expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(2));
+    expect(configApi.resolveLLMProviderCatalog).toHaveBeenLastCalledWith({
+      providers: { work: { ...renamed, api_format: 'anthropic' } },
+    });
+  });
+
   it.each(['focus', 'online'])('rechecks the plugin catalog on reopen after an idle %s event', async event => {
     const hook = renderHook(useProviderCatalog, { initialProps: llmValue.providers });
     await waitFor(() => expect(hook.result.current.loading).toBe(false));

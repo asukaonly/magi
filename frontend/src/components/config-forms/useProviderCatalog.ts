@@ -23,7 +23,7 @@ function invalidateCatalogs() {
 
 export function catalogRelevantProviderSignature(providers: Providers): string {
   return JSON.stringify(Object.entries(providers).map(([id, provider]) => [
-    id, provider.enabled, provider.provider_type, provider.provider_plan, provider.custom_models,
+    id, provider.enabled, provider.provider_type, provider.provider_plan, provider.api_format, provider.custom_models,
     provider.custom_default_model, provider.model_metadata_overrides,
     (['chat', 'embedding', 'image_generation', 'asr', 'tts'] as const).map(service => provider.services[service].enabled),
   ]));
