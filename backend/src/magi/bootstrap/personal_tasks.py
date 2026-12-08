@@ -26,6 +26,7 @@ _PREFIX = "personal-task:"
 _RECONCILE = "personal-task-reconcile"
 _REPAIR_INTERVAL = 3600
 _RETRY_INTERVAL = 30
+_DELIVERY_GRACE_SECONDS = 300
 
 
 class PersonalTaskRemindersModule(LifecycleModule):
@@ -36,7 +37,9 @@ class PersonalTaskRemindersModule(LifecycleModule):
         )
         self._context = context
         self._sync_lock = asyncio.Lock()
-        self._repair_interval: int | None = None
+        self._hourly_repair_registered = False
+        self._retry_task: asyncio.Task[None] | None = None
+        self._stopping = False
 
     async def init(self) -> None:
         self._scheduler = require_initialized(
@@ -50,11 +53,19 @@ class PersonalTaskRemindersModule(LifecycleModule):
         )
         if self._context.runtime_commands.full_clear_recovery_pending:
             return
-        await self.reconcile()
+        self._stopping = False
         self._service.on_changed = self.reconcile
+        try:
+            await self.reconcile()
+        except Exception:
+            logger.warning("Startup reminder reconciliation will retry", exc_info=True)
 
     async def shutdown(self) -> None:
+        self._stopping = True
         self._service.on_changed = None
+        await self._cancel_retry()
+        async with self._sync_lock:
+            self._hourly_repair_registered = False
 
     async def _eligible(self, item: PersonalItem) -> bool:
         if item.status not in {"active", "waiting"} or item.remind_at is None:
@@ -71,28 +82,52 @@ class PersonalTaskRemindersModule(LifecycleModule):
     async def reconcile(self) -> None:
         """Repair desired reminders after commits or crashes without a second queue."""
         async with self._sync_lock, self._service.lock:
+            if self._stopping:
+                return
             try:
-                pending = await self._repair_reminders()
+                await self._repair_reminders()
+                if not self._hourly_repair_registered:
+                    await self._register_hourly_repair()
             except Exception:
-                await self._set_repair_interval(_RETRY_INTERVAL)
+                if not self._stopping and self._retry_task is None:
+                    self._retry_task = asyncio.create_task(self._retry_until_repaired())
                 raise
-            await self._set_repair_interval(_RETRY_INTERVAL if pending else _REPAIR_INTERVAL)
+            await self._cancel_retry()
 
-    async def _set_repair_interval(self, interval: int) -> None:
-        if self._repair_interval == interval:
-            return
+    async def _retry_until_repaired(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(_RETRY_INTERVAL)
+                try:
+                    await self.reconcile()
+                except Exception:
+                    logger.warning("Personal reminder retry remains pending", exc_info=True)
+                else:
+                    return
+        finally:
+            if self._retry_task is asyncio.current_task():
+                self._retry_task = None
+
+    async def _cancel_retry(self) -> None:
+        task = self._retry_task
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self._retry_task = None
+
+    async def _register_hourly_repair(self) -> None:
         await self._scheduler.schedule_interval(
             schedule_id=_RECONCILE,
             target_type=ScheduledTargetType.PERSONAL_TASK_RECONCILE,
             target_key=_RECONCILE,
-            seconds=interval,
+            seconds=_REPAIR_INTERVAL,
             target_payload={},
             metadata={"owner_kind": "system"},
         )
-        self._repair_interval = interval
+        self._hourly_repair_registered = True
 
-    async def _repair_reminders(self) -> bool:
-        pending = False
+    async def _repair_reminders(self) -> None:
+        registration_error: Exception | None = None
         items = {item.id: item for item in await self._service.store.reminder_items()}
         schedules = {
             s.schedule_id: s
@@ -111,12 +146,12 @@ class PersonalTaskRemindersModule(LifecycleModule):
             run_at = time_epoch(item.remind_at, item.timezone)
             if (
                 await self._eligible(item)
-                and run_at
-                and run_at > time.time()
+                and run_at is not None
+                and run_at >= time.time() - _DELIVERY_GRACE_SECONDS
                 and item.reminder_delivered_revision != item.reminder_revision
             ):
                 schedule_id = f"{_PREFIX}{item.id}:{item.reminder_revision}"
-                if schedule_id not in schedules:
+                if schedule_id not in schedules or item.reminder_synced_revision != item.reminder_revision:
                     try:
                         await self._scheduler.schedule_once(
                             schedule_id=schedule_id,
@@ -130,13 +165,14 @@ class PersonalTaskRemindersModule(LifecycleModule):
                             },
                             metadata={"owner_kind": "personal_task"},
                         )
-                    except Exception:
+                    except Exception as exc:
                         logger.warning(
                             "Personal reminder registration remains pending",
                             item_id=item.id,
                             exc_info=True,
                         )
-                        pending = True
+                        if registration_error is None:
+                            registration_error = exc
                         continue
             if item.reminder_synced_revision != item.reminder_revision:
                 await self._service.store.mark_reminder(item)
@@ -168,7 +204,8 @@ class PersonalTaskRemindersModule(LifecycleModule):
                     dedupe_key=notification.dedupe_key,
                 )
 
-        return pending
+        if registration_error is not None:
+            raise registration_error
 
     async def _reconcile_tick(self, context: ScheduledExecutionContext) -> ScheduledExecutionResult:
         await self.reconcile()
@@ -192,7 +229,7 @@ class PersonalTaskRemindersModule(LifecycleModule):
             due = time_epoch(item.remind_at, item.timezone)
             if due is None or time.time() < due:
                 return ScheduledExecutionResult(success=True, message="personal_reminder_not_due")
-            if time.time() - due > 300:
+            if time.time() - due > _DELIVERY_GRACE_SECONDS:
                 return ScheduledExecutionResult(
                     success=True, message="personal_reminder_missed_while_offline"
                 )

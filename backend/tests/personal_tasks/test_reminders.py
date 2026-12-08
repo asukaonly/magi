@@ -1,8 +1,9 @@
 """Reminders converge with current commitments and never resurrect dismissed alerts."""
 
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -138,20 +139,112 @@ async def test_retime_completion_and_missed_deadline_do_not_send_old_alerts(
 
 
 @pytest.mark.asyncio
-async def test_registration_failure_stays_pending_and_reconciliation_repairs_it(
-    personal_service, reminders
+@pytest.mark.parametrize("delay,expected", [(61, True), (360, True), (361, False)])
+async def test_scheduler_outage_retries_and_respects_delivery_grace(
+    personal_service, reminders, monkeypatch, delay, expected
 ):
     module, clock, scheduled = reminders
-    register = module._scheduler.schedule_once.side_effect
-    module._scheduler.schedule_once.side_effect = RuntimeError("Scheduler unavailable")
+    await module.reconcile()
+    assert module._scheduler.schedule_interval.call_args.kwargs["seconds"] == 3600
+    monkeypatch.setattr("magi.bootstrap.personal_tasks._RETRY_INTERVAL", 0.01)
+    list_schedules = module._scheduler.repository.list_schedules
+    list_working = list_schedules.side_effect
+    list_schedules.side_effect = RuntimeError("Reminder schedules unavailable")
+    module._scheduler.schedule_interval.side_effect = RuntimeError("Interval registration unavailable")
+
     item = await create_reminder(personal_service, clock)
-    assert module._scheduler.schedule_interval.call_args.kwargs["seconds"] == 30
+    retry = module._retry_task
+    assert retry is not None
+    assert item.reminder_synced_revision != item.reminder_revision
+    with pytest.raises(RuntimeError, match="Reminder schedules unavailable"):
+        await module.reconcile()
+    assert module._retry_task is retry
+
+    clock["now"] += delay
+    list_schedules.side_effect = list_working
+    await asyncio.wait_for(asyncio.shield(retry), 2)
+    repaired = (await personal_service.store.get("local_user", item.id)).item
+    assert repaired.reminder_synced_revision == repaired.reminder_revision
+    assert module._retry_task is None
+    assert len(scheduled) == int(expected)
+    if expected:
+        context = SimpleNamespace(schedule=next(iter(scheduled.values())))
+        assert (await module._fire(context)).message == "personal_reminder_delivered"
+        assert (await module._fire(context)).message == "personal_reminder_already_delivered"
+    assert module._notifications.unread_count("local_user") == int(expected)
+
+
+@pytest.mark.asyncio
+async def test_external_repair_cancels_sleeping_retry(personal_service, reminders):
+    module, clock, scheduled = reminders
+    register = module._scheduler.schedule_once.side_effect
+    async def persist_without_binding(**kwargs):
+        await register(**kwargs)
+        raise RuntimeError("Job store unavailable after definition write")
+
+    module._scheduler.schedule_once.side_effect = persist_without_binding
+    item = await create_reminder(personal_service, clock)
+    retry = module._retry_task
+    assert retry is not None
     assert item.reminder_synced_revision != item.reminder_revision
     module._scheduler.schedule_once.side_effect = register
     await module.reconcile()
-    assert module._scheduler.schedule_interval.call_args.kwargs["seconds"] == 3600
+    assert retry.cancelled() and module._retry_task is None
+    assert module._scheduler.schedule_once.await_count == 2
     repaired = (await personal_service.store.get("local_user", item.id)).item
     assert repaired.reminder_synced_revision == repaired.reminder_revision and len(scheduled) == 1
+
+
+@pytest.mark.asyncio
+async def test_startup_failure_retries_and_shutdown_cancels_before_restart(
+    personal_service, reminders, monkeypatch
+):
+    module, clock, scheduled = reminders
+    scheduler = module._scheduler
+    scheduler.register_handler = Mock()
+    module._context = SimpleNamespace(
+        scheduler=SimpleNamespace(scheduler_service=scheduler),
+        runtime_commands=SimpleNamespace(full_clear_recovery_pending=False),
+    )
+    monkeypatch.setattr("magi.bootstrap.personal_tasks.get_notification_store", lambda: module._notifications)
+    personal_service.on_changed = None
+    item = await create_reminder(personal_service, clock)
+    list_schedules = scheduler.repository.list_schedules
+    list_working = list_schedules.side_effect
+    list_schedules.side_effect = RuntimeError("Scheduler unavailable")
+    await module.init()
+    retry = module._retry_task
+    assert retry is not None and personal_service.on_changed == module.reconcile
+    await module.shutdown()
+    assert retry.cancelled() and personal_service.on_changed is None
+
+    list_schedules.side_effect = list_working
+    await module.init()
+    assert len(scheduled) == 1
+    repaired = (await personal_service.store.get("local_user", item.id)).item
+    assert repaired.reminder_synced_revision == repaired.reminder_revision
+    await module.shutdown()
+    scheduler.schedule_interval.reset_mock()
+    await module.init()
+    scheduler.schedule_interval.assert_awaited_once()
+    await module.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_hourly_registration_recovers_on_independent_timer(reminders, monkeypatch):
+    module, _, _ = reminders
+    monkeypatch.setattr("magi.bootstrap.personal_tasks._RETRY_INTERVAL", 0.01)
+    register = module._scheduler.schedule_interval
+    register.side_effect = RuntimeError("Interval registration unavailable")
+    with pytest.raises(RuntimeError, match="Interval registration unavailable"):
+        await module.reconcile()
+    retry = module._retry_task
+    assert retry is not None
+    register.side_effect = None
+    await asyncio.wait_for(asyncio.shield(retry), 2)
+    assert register.await_count == 2
+    assert register.call_args.kwargs["seconds"] == 3600
+    assert module._retry_task is None
 
 
 @pytest.mark.asyncio

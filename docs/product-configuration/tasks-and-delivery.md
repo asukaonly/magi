@@ -23,7 +23,11 @@ Reminder input uses the device timezone; the stored timezone and offset remain
 explicit. Only active or waiting items can retain reminders. Completing,
 cancelling, deferring to someday, or deleting an item invalidates its reminders.
 Reminders synchronize on task changes and startup. An hourly repair pass checks
-persisted schedules. Failed registrations trigger a retry every 30 seconds until repaired.
+persisted schedules. If registration or reconciliation fails, one in-process
+timer retries every 30 seconds, including while the scheduler database is
+unavailable. Startup retries pending revisions from storage. A reminder that
+became due during the interruption can be delivered once within five minutes
+of its deadline.
 The notification center links a delivered reminder back to the current item.
 
 The Agent captures explicit commitments from current user communication without
