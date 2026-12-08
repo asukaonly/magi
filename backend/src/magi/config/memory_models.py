@@ -474,7 +474,7 @@ class MemoryL2Settings(BaseModel):
         description="Maximum LLM-backed experience seed selection calls per automatic consolidation run; extra seeds use local selection.",
     )
     edge_embedding_drain_interval_seconds: float = Field(
-        default=5.0,
+        default=30.0,
         ge=1.0,
         description="Idle poll interval (seconds) for the dedicated L2 edge-embedding drain.",
     )

@@ -673,7 +673,7 @@ async def test_l2_edge_worker_finishes_active_drain_before_clear(tmp_path) -> No
     class Drainer:
         calls = 0
 
-        async def drain_once(self, *, batch_limit: int) -> int:
+        async def drain_once(self, *, batch_limit: int, raise_on_error: bool) -> int:
             assert batch_limit == 1
             self.calls += 1
             if self.calls == 1:

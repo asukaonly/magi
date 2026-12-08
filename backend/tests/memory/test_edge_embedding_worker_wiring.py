@@ -89,7 +89,7 @@ async def test_edge_embedding_worker_not_started_without_embedding_service(tmp_p
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "interval,expected", [(None, 5.0), (42.0, 42.0)], ids=["default", "override"]
+    "interval,expected", [(None, 30.0), (42.0, 42.0)], ids=["default", "override"]
 )
 async def test_edge_embedding_worker_uses_config_interval(
     tmp_path: Path, interval, expected

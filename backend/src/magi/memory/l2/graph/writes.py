@@ -300,10 +300,12 @@ class RelationshipWriter:
         *,
         rules: RelationshipRules,
         evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
+        on_commit: Callable[[], None] | None = None,
     ) -> None:
         self._db_path = db_path
         self._rules = rules
         self._evidence_timestamps = evidence_timestamps
+        self._on_commit = on_commit
 
     @asynccontextmanager
     async def _transaction(
@@ -315,6 +317,8 @@ class RelationshipWriter:
             if leases:
                 await assert_current_projection_attempt(db, leases)
             yield db
+        if self._on_commit is not None:
+            self._on_commit()
 
     async def upsert(
         self, observation: RelationshipObservation, *, projection_leases: Iterable[L2ProjectionLease],

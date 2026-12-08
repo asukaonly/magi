@@ -189,6 +189,8 @@ async def test_failed_provider_keeps_pending_edge_and_writes_no_vector(
         assert await drainer.drain_once() == 0
         assert provider.calls == [["user:u LIKES person:jay\nA music preference\nu likes jay"]]
         assert "fixture provider failed" in caplog.text
+        with pytest.raises(RuntimeError, match="fixture provider failed"):
+            await drainer.drain_once(raise_on_error=True)
         assert [row["triple_id"] for row in await store.get_pending_edge_embeddings(limit=10)] == [
             triple_id
         ]

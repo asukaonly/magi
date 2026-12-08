@@ -380,6 +380,7 @@ class UnifiedMemoryStore(
         self._edge_embedding_worker = L2EdgeEmbeddingWorker(
             drainer=self._edge_embedding_drainer,
             idle_interval_seconds=drain_interval,
+            pending_event=self.l2.edge_embedding_changed if self.l2 is not None else None,
         )
 
     @staticmethod
@@ -387,11 +388,11 @@ class UnifiedMemoryStore(
         memory_config_getter: Callable[[], Any] | None,
     ) -> float:
         if memory_config_getter is None:
-            return 5.0
+            return 30.0
         try:
             return memory_config_getter().l2.edge_embedding_drain_interval_seconds
         except Exception:
-            return 5.0
+            return 30.0
 
     @staticmethod
     def _build_l3_store(

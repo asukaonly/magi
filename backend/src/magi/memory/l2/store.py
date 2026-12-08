@@ -152,8 +152,10 @@ class L2CognitionStore:
             links=self.entity_links,
             correction_guard=lambda: self.memory_correction_job_guard(),
         )
+        self.edge_embedding_changed = asyncio.Event()
         self._relationship_writer = RelationshipWriter(
             self.db_path, rules=self.graph_rules, evidence_timestamps=self.resolve_evidence_timestamps,
+            on_commit=self.edge_embedding_changed.set,
         )
         self._assertion_writer = AssertionWriter(
             self.db_path,

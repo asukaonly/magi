@@ -42,7 +42,7 @@ class _EdgeEmbeddingSnapshot:
 
 
 class EdgeEmbeddingDrainer:
-    """Embed knowledge_graph edges with embedding_status='pending'. Never raises."""
+    """Embed pending active graph edges after verifying their latest source state."""
 
     def __init__(
         self,
@@ -55,7 +55,7 @@ class EdgeEmbeddingDrainer:
         self._embedding_service = embedding_service
         self._edge_vector_index = edge_vector_index
 
-    async def drain_once(self, *, batch_limit: int = 200) -> int:
+    async def drain_once(self, *, batch_limit: int = 200, raise_on_error: bool = False) -> int:
         """Embed one batch of pending edges. Returns the number of edges embedded."""
         if self._embedding_service is None or self._edge_vector_index is None:
             return 0
@@ -67,6 +67,8 @@ class EdgeEmbeddingDrainer:
         try:
             return await self.embed_rows_if_current(rows)
         except Exception as exc:
+            if raise_on_error:
+                raise
             logger.warning("Failed to embed pending edges: %s", exc)
             return 0
 
@@ -303,10 +305,12 @@ class L2EdgeEmbeddingWorker:
         self,
         *,
         drainer: EdgeEmbeddingDrainer,
-        idle_interval_seconds: float = 5.0,
+        idle_interval_seconds: float = 30.0,
+        pending_event: asyncio.Event | None = None,
         batch_limit: int = 200,
     ) -> None:
         self._drainer = drainer
+        self._pending = pending_event or asyncio.Event()
         self._idle_interval = max(0.01, float(idle_interval_seconds))
         self._batch_limit = int(batch_limit)
         self._running = False
@@ -336,15 +340,21 @@ class L2EdgeEmbeddingWorker:
     async def _run_loop(self) -> None:
         backoff = self._idle_interval
         while self._running:
+            self._pending.clear()
             try:
                 async with optional_operation_guard(self._operation_guard_factory):
-                    n = await self._drainer.drain_once(batch_limit=self._batch_limit)
+                    n = await self._drainer.drain_once(batch_limit=self._batch_limit, raise_on_error=True)
                 backoff = self._idle_interval
                 if n >= self._batch_limit:
                     continue  # likely more pending — drain again immediately
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # defensive; drain_once is already never-raise
+            except Exception as exc:
                 logger.warning("edge embedding drain loop error: %s", exc)
                 backoff = min(backoff * 6, 300.0)
-            await asyncio.sleep(backoff)
+                await asyncio.sleep(backoff)
+                continue
+            try:
+                await asyncio.wait_for(self._pending.wait(), timeout=self._idle_interval)
+            except asyncio.TimeoutError:
+                pass
