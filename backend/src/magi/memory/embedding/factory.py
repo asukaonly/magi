@@ -39,8 +39,9 @@ class ChromaVectorIndexFactory:
                 retry_interval=settings.reconcile_interval_seconds,
                 request_timeout=settings.request_timeout_seconds,
                 automatic_recovery=False,
+                initial_recovery_delay=settings.reconcile_interval_seconds * (position + 1) / len(_LAYERS),
             )
-            for layer in _LAYERS
+            for position, layer in enumerate(_LAYERS)
         }
 
     async def start_recovery(self) -> None:

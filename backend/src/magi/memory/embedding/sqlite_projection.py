@@ -9,7 +9,7 @@ import re
 from uuid import uuid4
 from typing import Any
 
-from ...core.sqlite import sqlite_transaction_async
+from ...core.sqlite import sqlite_connection_async, sqlite_transaction_async
 from .embedding_service import EmbeddingResult
 from .projection import VectorProjection, VectorProjectionOperation, embedding_model_key
 
@@ -231,7 +231,7 @@ class SqliteVectorProjectionRepository:
         if entity_ids is not None:
             where += " AND entity_id IN (SELECT value FROM json_each(?))"
             parameters += (json.dumps(entity_ids),)
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             cursor = await db.execute(
                 f"SELECT * FROM vector_projection_entries WHERE {where} ORDER BY entity_id,model_key",
                 parameters,
@@ -254,7 +254,7 @@ class SqliteVectorProjectionRepository:
         ]
 
     async def pending(self, namespace: str, *, limit: int = 100) -> list[VectorProjectionOperation]:
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             cursor = await db.execute(
                 "SELECT * FROM vector_projection_operations WHERE namespace=? ORDER BY operation_id LIMIT ?",
                 (namespace, max(1, min(limit, 1000))),
@@ -300,7 +300,7 @@ class SqliteVectorProjectionRepository:
 
     async def collections(self, namespace: str) -> dict[str, bool]:
         """Retain content-free retired collection identities for late-write cleanup."""
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT c.collection_id,c.generation=n.generation FROM vector_projection_collections c "
                 "JOIN vector_projection_namespaces n ON n.namespace=c.namespace WHERE c.namespace=?",
@@ -309,7 +309,7 @@ class SqliteVectorProjectionRepository:
                 return {str(row[0]): bool(row[1]) for row in await cursor.fetchall()}
 
     async def record_ids(self, namespace: str, collection_id: str) -> set[str]:
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT record_id FROM vector_projection_entries WHERE namespace=? AND collection_id=?",
                 (namespace, collection_id),
@@ -322,7 +322,7 @@ class SqliteVectorProjectionRepository:
             return set()
         if len(candidates) > 250:
             raise ValueError("Vector reconciliation pages cannot exceed 250 records")
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT record_id FROM vector_projection_entries WHERE namespace=? AND collection_id=? "
                 f"AND record_id IN ({','.join('?' for _ in candidates)})",
@@ -331,7 +331,7 @@ class SqliteVectorProjectionRepository:
                 return {str(row[0]) for row in await cursor.fetchall()}
 
     async def search_collections(self, namespace: str, model_key: str, dimension: int) -> list[str]:
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT DISTINCT collection_id FROM vector_projection_entries "
                 "WHERE namespace=? AND model_key=? AND dimension=? AND published=1",
@@ -340,7 +340,7 @@ class SqliteVectorProjectionRepository:
                 return [str(row[0]) for row in await cursor.fetchall()]
 
     async def page(self, namespace: str, *, after: str, limit: int) -> list[str]:
-        async with sqlite_transaction_async(self._db_path) as db:
+        async with sqlite_connection_async(self._db_path, profile="readonly") as db:
             async with db.execute(
                 "SELECT DISTINCT entity_id FROM vector_projection_entries WHERE namespace=? AND entity_id>? "
                 "ORDER BY entity_id LIMIT ?",

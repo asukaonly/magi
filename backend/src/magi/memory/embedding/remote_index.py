@@ -65,6 +65,7 @@ class RemoteVectorIndex:
         retry_interval: float = 5.0,
         request_timeout: float = 30.0,
         automatic_recovery: bool = True,
+        initial_recovery_delay: float | None = None,
         reconciliation_interval: float = 3600,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -77,6 +78,12 @@ class RemoteVectorIndex:
         self._retry_interval = retry_interval
         self._request_timeout = request_timeout
         self._automatic_recovery = automatic_recovery
+        self._initial_recovery_delay = (
+            retry_interval if initial_recovery_delay is None else initial_recovery_delay
+        )
+        self._pending_recovery = True
+        self._journal_version = 0
+        self._drain_lock = asyncio.Lock()
         self._reconciliation_interval = reconciliation_interval
         self._clock = clock
         self._next_reconciliation = 0.0
@@ -98,6 +105,7 @@ class RemoteVectorIndex:
             if self._initialized:
                 return
             await self._repository.bind(self._namespace, self._backend_identity)
+            self._pending_recovery = True
             self._initialized = True
             if self._automatic_recovery:
                 self._start_worker()
@@ -133,6 +141,13 @@ class RemoteVectorIndex:
     def in_rebuild_session(self) -> bool:
         return self._session() is not None
 
+    @asynccontextmanager
+    async def _journal_write(self) -> AsyncIterator[None]:
+        async with self._write_lock:
+            self._pending_recovery = True
+            self._journal_version += 1
+            yield
+
     def _writable(self, entity_id: str) -> bool:
         session = self._session()
         if session is None:
@@ -164,7 +179,7 @@ class RemoteVectorIndex:
             token = self._context.set(session)
             try:
                 yield
-                async with self._write_lock:
+                async with self._journal_write():
                     if session.changed:
                         raise EmbeddingRebuildIdentityChangedError(
                             "Embedding identity changed during vector rebuild"
@@ -180,7 +195,7 @@ class RemoteVectorIndex:
                                         entity_id=entity_id,
                                         model_key=row.model_key,
                                     )
-                        await self._drain()
+                await self._drain()
             finally:
                 session.active = False
                 self._rebuild = None
@@ -197,7 +212,7 @@ class RemoteVectorIndex:
         if not items:
             return
         await self.initialize()
-        async with self._write_lock:
+        async with self._journal_write():
             session = self._session()
             if session is not None:
                 identities = {
@@ -214,9 +229,9 @@ class RemoteVectorIndex:
                 session.identity = next(iter(identities))
             writable = [item for item in items if self._writable(item["entity_id"])]
             await self._repository.upsert_many(self._namespace, writable)
-            await self._drain()
-            if session is not None:
-                session.refreshed.update(item["entity_id"] for item in writable)
+        await self._drain()
+        if session is not None:
+            session.refreshed.update(item["entity_id"] for item in writable)
 
     async def delete_entity(self, *, entity_id: str) -> None:
         await self._delete(entity_id, None)
@@ -226,7 +241,7 @@ class RemoteVectorIndex:
 
     async def _delete(self, entity_id: str, model_key: str | None) -> None:
         await self.initialize()
-        async with self._write_lock:
+        async with self._journal_write():
             if self._writable(entity_id):
                 await self._repository.delete(
                     self._namespace, entity_id=entity_id, model_key=model_key
@@ -237,7 +252,7 @@ class RemoteVectorIndex:
                     or (session.identity is not None and model_key == session.identity[0])
                 ):
                     session.refreshed.discard(entity_id)
-                await self._drain()
+        await self._drain()
 
     async def clear(self) -> None:
         await self.retire()
@@ -246,15 +261,14 @@ class RemoteVectorIndex:
     async def retire(self) -> None:
         """Fence every old remote write before attempting network cleanup."""
         await self.initialize()
-        async with self._write_lock:
+        async with self._journal_write():
             self._generation += 1
             await self._repository.clear(self._namespace)
 
     async def flush(self) -> None:
         """Publish pending intents and remove obsolete remote revisions."""
         await self.initialize()
-        async with self._write_lock:
-            await self._drain()
+        await self._drain()
         await self._reconcile()
 
     async def _reconcile(self) -> None:
@@ -272,31 +286,41 @@ class RemoteVectorIndex:
     async def recover_once(self) -> None:
         """Retry durable changes frequently and audit remote collections infrequently."""
         await self.initialize()
-        async with self._write_lock:
-            await self._drain()
+        await self._drain()
         if self._clock() >= self._next_reconciliation:
             # A failed audit must not turn every retry tick into another full scan.
             self._next_reconciliation = self._clock() + self._reconciliation_interval
             await self._reconcile()
 
     async def _drain(self) -> None:
-        while operations := await self._repository.pending(self._namespace):
-            for operation in operations:
-                async with asyncio.timeout(self._request_timeout):
-                    await self._client.apply(operation)
-                await self._repository.acknowledge(self._namespace, operation)
+        async with self._drain_lock:
+            while True:
+                async with self._write_lock:
+                    operations = await self._repository.pending(self._namespace)
+                    if not operations:
+                        self._pending_recovery = False
+                        return
+                    self._pending_recovery = True
+                    version = self._journal_version
+                for operation in operations:
+                    if version != self._journal_version:
+                        break
+                    async with asyncio.timeout(self._request_timeout):
+                        await self._client.apply(operation)
+                    await self._repository.acknowledge(self._namespace, operation)
 
     async def _recover(self) -> None:
+        await asyncio.sleep(self._initial_recovery_delay)
         while True:
-            # Let startup governance and normal ingestion run before remote recovery.
+            if self._pending_recovery or self._clock() >= self._next_reconciliation:
+                try:
+                    await self.recover_once()
+                except Exception as error:
+                    logger.warning(
+                        "Vector projection recovery deferred",
+                        extra={"layer": self._namespace, "error_type": type(error).__name__},
+                    )
             await asyncio.sleep(self._retry_interval)
-            try:
-                await self.recover_once()
-            except Exception as error:
-                logger.warning(
-                    "Vector projection recovery deferred",
-                    extra={"layer": self._namespace, "error_type": type(error).__name__},
-                )
 
     async def prune_orphans(
         self,
@@ -313,7 +337,7 @@ class RemoteVectorIndex:
                 if mutation_guard_factory is not None:
                     await stack.enter_async_context(mutation_guard_factory())
                 await stack.enter_async_context(self._source_lock)
-                await stack.enter_async_context(self._write_lock)
+                await stack.enter_async_context(self._journal_write())
                 ids = await self._repository.page(
                     self._namespace, after=after, limit=max(1, min(batch_size, 1000))
                 )
@@ -326,8 +350,8 @@ class RemoteVectorIndex:
                     if self._writable(entity_id):
                         await self._repository.delete(self._namespace, entity_id=entity_id)
                         deleted += 1
-                await self._drain()
                 after = ids[-1]
+            await self._drain()
 
     async def search(
         self,
@@ -340,67 +364,78 @@ class RemoteVectorIndex:
         if limit <= 0:
             return []
         await self.initialize()
-        async with self._write_lock:
-            key = embedding_model_key(embedding)
-            hits: list[VectorSearchHit] = []
-            for collection in await self._repository.search_collections(
-                self._namespace, key, embedding.dimension
-            ):
-                # Stale remote IDs are excluded before ranking the visible results.
-                current_ids = await self._repository.record_ids(self._namespace, collection)
-                count = min(max(limit * 2, 32), max(1, len(current_ids)))
-                while True:
-                    async with asyncio.timeout(self._request_timeout):
-                        remote = await self._client.search(
-                            collection, embedding.vector, count, partition_value
-                        )
-                    rows = await self._repository.current(
-                        self._namespace, entity_ids=list({hit.entity_id for hit in remote})
+        key = embedding_model_key(embedding)
+        hits: list[RemoteVectorHit] = []
+        for collection in await self._repository.search_collections(
+            self._namespace, key, embedding.dimension
+        ):
+            # Stale remote IDs are excluded before ranking the visible results.
+            current_ids = await self._repository.record_ids(self._namespace, collection)
+            count = min(max(limit * 2, 32), max(1, len(current_ids)))
+            while True:
+                async with asyncio.timeout(self._request_timeout):
+                    remote = await self._client.search(
+                        collection, embedding.vector, count, partition_value
                     )
-                    current = {
-                        (row.record_id, row.entity_id)
-                        for row in rows
-                        if row.published
-                        and row.model_key == key
-                        and row.dimension == embedding.dimension
-                        and (partition_value is None or row.partition_value == partition_value)
-                    }
-                    visible = [
-                        VectorSearchHit(hit.entity_id, hit.distance)
-                        for hit in remote
-                        if (hit.record_id, hit.entity_id) in current
-                        and (max_distance is None or hit.distance <= max_distance)
-                    ]
-                    if len(visible) >= limit or len(remote) < count:
-                        hits.extend(visible)
-                        break
-                    count *= 2
-            return sorted(hits, key=lambda hit: (hit.distance, hit.entity_id))[:limit]
+                rows = await self._repository.current(
+                    self._namespace, entity_ids=list({hit.entity_id for hit in remote})
+                )
+                current = {
+                    (row.record_id, row.entity_id)
+                    for row in rows
+                    if row.published
+                    and row.model_key == key
+                    and row.dimension == embedding.dimension
+                    and (partition_value is None or row.partition_value == partition_value)
+                }
+                visible = [
+                    hit for hit in remote
+                    if (hit.record_id, hit.entity_id) in current
+                    and (max_distance is None or hit.distance <= max_distance)
+                ]
+                if len(visible) >= limit or len(remote) < count:
+                    hits.extend(visible)
+                    break
+                count *= 2
+        current_rows = await self._repository.current(
+            self._namespace, entity_ids=list({hit.entity_id for hit in hits})
+        )
+        published = {row.record_id for row in current_rows if row.published}
+        return [
+            VectorSearchHit(hit.entity_id, hit.distance)
+            for hit in sorted(hits, key=lambda hit: (hit.distance, hit.entity_id))
+            if hit.record_id in published
+        ][:limit]
 
     async def get_vectors(
         self, *, entity_ids: list[str], model_key: str | None = None, dimension: int | None = None
     ) -> dict[str, list[float]]:
         await self.initialize()
-        async with self._write_lock:
-            rows = [
-                row
-                for row in await self._repository.current(self._namespace, entity_ids=entity_ids)
-                if row.published
-                and (model_key is None or row.model_key == model_key)
-                and (dimension is None or row.dimension == dimension)
-            ]
-            result: dict[str, list[float]] = {}
-            for collection in {row.collection_id for row in rows}:
-                selected = [row for row in rows if row.collection_id == collection]
-                async with asyncio.timeout(self._request_timeout):
-                    vectors = await self._client.vectors(
-                        collection, [row.record_id for row in selected]
-                    )
-                for row in selected:
-                    if row.record_id in vectors:
-                        if len(vectors[row.record_id]) != row.dimension:
-                            raise ValueError(
-                                "Remote vector dimension does not match its current identity"
-                            )
-                        result[row.entity_id] = vectors[row.record_id]
-            return result
+        rows = [
+            row
+            for row in await self._repository.current(self._namespace, entity_ids=entity_ids)
+            if row.published
+            and (model_key is None or row.model_key == model_key)
+            and (dimension is None or row.dimension == dimension)
+        ]
+        vectors_by_record: dict[str, list[float]] = {}
+        for collection in {row.collection_id for row in rows}:
+            selected = [row for row in rows if row.collection_id == collection]
+            async with asyncio.timeout(self._request_timeout):
+                vectors = await self._client.vectors(
+                    collection, [row.record_id for row in selected]
+                )
+            for row in selected:
+                if row.record_id in vectors:
+                    if len(vectors[row.record_id]) != row.dimension:
+                        raise ValueError(
+                            "Remote vector dimension does not match its current identity"
+                        )
+                    vectors_by_record[row.record_id] = vectors[row.record_id]
+        if not vectors_by_record:
+            return {}
+        current = await self._repository.current(self._namespace, entity_ids=entity_ids)
+        return {
+            row.entity_id: vectors_by_record[row.record_id] for row in current
+            if row.published and row.record_id in vectors_by_record
+        }

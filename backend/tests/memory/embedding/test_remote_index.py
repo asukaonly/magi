@@ -72,13 +72,14 @@ async def setup_index(tmp_path, ensure_db_schema):
     remote = FakeRemote()
     indexes = []
 
-    def create(client=remote):
+    def create(client=remote, *, retry_interval=3600, **options):
         index = RemoteVectorIndex(
             namespace="l1",
             backend_identity="test-server",
             repository=repository,
             client=client,
-            retry_interval=3600,
+            retry_interval=retry_interval,
+            **options,
         )
         indexes.append(index)
         return index
@@ -299,3 +300,79 @@ async def test_remote_audit_allows_reads_and_preserves_concurrent_new_revisions(
     current, = await repository.current("l1")
     assert current.record_id in remote.data[current.collection_id]
     assert await index.get_vectors(entity_ids=["event"]) == {"event": [3, 0]}
+
+
+@pytest.mark.asyncio
+async def test_retire_fences_records_while_remote_write_is_in_flight(setup_index):
+    create, remote, repository = setup_index
+    index = create()
+    started, release = asyncio.Event(), asyncio.Event()
+    original = remote.apply
+
+    async def paused(operation):
+        started.set()
+        await release.wait()
+        await original(operation)
+
+    remote.apply = paused
+    write = asyncio.create_task(index.upsert(entity_id="event", embedding=embedding()))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        await asyncio.wait_for(index.retire(), 2)
+        assert await repository.current("l1") == []
+    finally:
+        release.set()
+        await write
+    assert await repository.pending("l1") == []
+    assert await index.search(embedding=embedding(), limit=1) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["search", "vectors"])
+async def test_in_flight_read_hides_retired_records(setup_index, method):
+    create, remote, _ = setup_index
+    index = create()
+    await index.upsert(entity_id="event", embedding=embedding())
+    started, release = asyncio.Event(), asyncio.Event()
+    original = getattr(remote, method)
+
+    async def paused(*args):
+        result = await original(*args)
+        started.set()
+        await release.wait()
+        return result
+
+    setattr(remote, method, paused)
+    read = asyncio.create_task(
+        index.search(embedding=embedding(), limit=1)
+        if method == "search" else index.get_vectors(entity_ids=["event"])
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        await asyncio.wait_for(index.retire(), 2)
+    finally:
+        release.set()
+        result = await read
+    assert result == ([] if method == "search" else {})
+
+
+@pytest.mark.asyncio
+async def test_clean_recovery_ticks_skip_the_journal(setup_index):
+    from unittest.mock import AsyncMock
+
+    create, _, repository = setup_index
+    ticks = 0
+    elapsed = asyncio.Event()
+
+    def clock():
+        nonlocal ticks
+        ticks += 1
+        if ticks >= 8:
+            elapsed.set()
+        return 1.0
+
+    index = create(retry_interval=0.005, clock=clock)
+    repository.pending = AsyncMock(wraps=repository.pending)
+    await index.initialize()
+    await asyncio.wait_for(elapsed.wait(), 2)
+    assert repository.pending.await_count == 1
