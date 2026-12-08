@@ -37,6 +37,7 @@ from ..projection.fencing import (
     assert_projection_attempt_key,
     normalize_projection_leases,
 )
+from ..storage.database import CognitionDatabase
 from ..storage.utils import max_evidence_event_ids
 from .candidate_normalization import (
     canonicalize_trait_value,
@@ -388,18 +389,63 @@ class AssertionWriter:
 
     def __init__(
         self,
-        db_path: str,
+        database: CognitionDatabase,
         *,
         count_independent_evidence: Callable[[list[str]], Awaitable[int]],
         evidence_timestamps: Callable[[list[str]], Awaitable[dict[str, float]]],
         refresh_snapshot: Callable[[str, str], Awaitable[dict[str, Any] | None]],
         notify_change: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
-        self._db_path = db_path
+        self._db_path = database.db_path
+        self._initialize = database.initialize
         self._count_independent_evidence = count_independent_evidence
         self._evidence_timestamps = evidence_timestamps
         self._refresh_snapshot = refresh_snapshot
         self._notify_change = notify_change
+
+    async def upsert_assertion_candidate(
+        self,
+        candidate: Dict[str, Any],
+        *,
+        projection_leases: Iterable[L2ProjectionLease] = (),
+        post_turn_effect_key: str | None = None,
+    ) -> str:
+        """Persist a normalized assertion candidate."""
+        result = await self.upsert(
+            candidate,
+            projection_leases=projection_leases,
+            post_turn_effect_key=post_turn_effect_key,
+        )
+        return result.assertion_id
+
+    async def upsert_derived_assertion(self, candidate: dict[str, Any]) -> bool:
+        """Report whether the governed write changed an assertion or its evidence."""
+        result = await self.upsert(candidate, derived_from_observations=True)
+        return result.persisted and result.changed
+
+    async def upsert_assertion_candidate_with_receipt(
+        self,
+        candidate: Dict[str, Any],
+        *,
+        claim_outcome_context: ClaimTargetOutcomeContext,
+        projection_leases: Iterable[L2ProjectionLease] = (),
+    ) -> dict[str, Any]:
+        """Atomically persist an assertion, Claim outcomes, and a receipt."""
+
+        lease_items = list(projection_leases)
+        if not lease_items:
+            raise ValueError("projection_leases are required for assertion receipts")
+        result = await self.upsert(
+            candidate,
+            claim_outcome_context=claim_outcome_context,
+            projection_leases=lease_items,
+        )
+        return {
+            "assertion_id": result.assertion_id,
+            "governance_action": result.governance_action.value,
+            "persisted": result.persisted,
+            "reason_code": result.reason_code,
+        }
 
     async def upsert(
         self,
@@ -411,6 +457,7 @@ class AssertionWriter:
         derived_from_observations: bool = False,
     ) -> _AssertionWriteResult:
         """Persist the candidate, its evidence and any requested receipt in one transaction."""
+        await self._initialize()
         now = time.time()
         lease_items = normalize_projection_leases(projection_leases, required=False)
         if claim_outcome_context is not None:

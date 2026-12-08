@@ -158,7 +158,7 @@ class L2CognitionStore:
             on_commit=self.edge_embedding_changed.set,
         )
         self._assertion_writer = AssertionWriter(
-            self.db_path,
+            database,
             count_independent_evidence=self.count_independent_evidence,
             evidence_timestamps=self.resolve_evidence_timestamps,
             refresh_snapshot=lambda entity_id, entity_type: self.refresh_entity_snapshot(
@@ -272,6 +272,9 @@ class L2CognitionStore:
         self.update_edge_embedding_status = self.edge_embeddings.update_edge_embedding_status
         self.search_edges_by_embedding = self.edge_embeddings.search_edges_by_embedding
 
+        self.upsert_assertion_candidate = self._assertion_writer.upsert_assertion_candidate
+        self.upsert_derived_assertion = self._assertion_writer.upsert_derived_assertion
+        self.upsert_assertion_candidate_with_receipt = self._assertion_writer.upsert_assertion_candidate_with_receipt
         self.reconcile_entity = self.reconciliation.reconcile_entity
 
         self.refresh_entity_snapshot = self.snapshots.refresh_entity_snapshot
@@ -457,53 +460,6 @@ class L2CognitionStore:
     def build_rule_graph_candidates(self, event: MemoryEvent) -> list[L2KnowledgeEdgeWrite]:
         """Build deterministic graph candidates from lightweight rules."""
         return extract_graph_candidates(event)
-
-    async def upsert_assertion_candidate(
-        self,
-        candidate: Dict[str, Any],
-        *,
-        projection_leases: Iterable[L2ProjectionLease] = (),
-        post_turn_effect_key: str | None = None,
-    ) -> str:
-        """Persist a normalized assertion candidate."""
-        await self.initialize()
-        result = await self._assertion_writer.upsert(
-            candidate,
-            projection_leases=projection_leases,
-            post_turn_effect_key=post_turn_effect_key,
-        )
-        return result.assertion_id
-
-    async def upsert_derived_assertion(self, candidate: dict[str, Any]) -> bool:
-        """Report whether the governed write changed an assertion or its evidence."""
-        await self.initialize()
-        result = await self._assertion_writer.upsert(candidate, derived_from_observations=True)
-        return result.persisted and result.changed
-
-    async def upsert_assertion_candidate_with_receipt(
-        self,
-        candidate: Dict[str, Any],
-        *,
-        claim_outcome_context: ClaimTargetOutcomeContext,
-        projection_leases: Iterable[L2ProjectionLease] = (),
-    ) -> dict[str, Any]:
-        """Atomically persist an assertion, Claim outcomes, and a receipt."""
-
-        lease_items = list(projection_leases)
-        if not lease_items:
-            raise ValueError("projection_leases are required for assertion receipts")
-        await self.initialize()
-        result = await self._assertion_writer.upsert(
-            candidate,
-            claim_outcome_context=claim_outcome_context,
-            projection_leases=lease_items,
-        )
-        return {
-            "assertion_id": result.assertion_id,
-            "governance_action": result.governance_action.value,
-            "persisted": result.persisted,
-            "reason_code": result.reason_code,
-        }
 
     async def upsert_pending_review_with_receipt(
         self,
