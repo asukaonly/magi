@@ -2162,3 +2162,29 @@ def test_ready_runtime_noop_put_returns_receipt_without_writes(monkeypatch):
     response = client.put("/config/", json=body)
     assert response.status_code == 200 and response.json()["data"] == body
     save.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_live_background_config_changes_wake_the_owning_services(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    from magi.api.routers import config as routes
+    from magi.bootstrap import persona_reflection
+    from magi.core import container, runtime_bindings
+
+    wake = Mock()
+    service = SimpleNamespace(scheduler=SimpleNamespace(notify_config_changed=wake))
+    runtime = SimpleNamespace(get_post_turn_understanding_service=lambda: service)
+    scheduler = object()
+    refresh = AsyncMock()
+    monkeypatch.setattr(routes, "_runtime_ready", lambda: True)
+    monkeypatch.setattr(runtime_bindings, "get_optional_agent_runtime", lambda: runtime)
+    monkeypatch.setattr(container, "optional_binding", lambda name: scheduler)
+    monkeypatch.setattr(persona_reflection, "refresh_persona_reflection_schedule", refresh)
+    monkeypatch.setattr("magi.bootstrap.initialize_agent_runtime", AsyncMock())
+    token = routes._refresh_paths.set(frozenset({"agent.memory.l0.enabled", "agent.personality.enable_state_memory"}))
+    try:
+        await routes._refresh_or_initialize_runtime_after_config_update(reason="config_updated")
+    finally:
+        routes._refresh_paths.reset(token)
+    wake.assert_called_once_with()
+    refresh.assert_awaited_once_with(scheduler)

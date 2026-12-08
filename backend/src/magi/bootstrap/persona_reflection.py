@@ -8,6 +8,8 @@ from ..personality.persona_journal_service import PersonaJournalService, bind_pe
 from ..personality.persona_repository import PersonaRepository
 from ..personality.reflection_store import ReflectionStore
 from ..personal_tasks.store import PersonalTaskStore
+from ..config import get_config
+from ..scheduler.service import SchedulerService
 from ..scheduler.contracts import ScheduledExecutionContext, ScheduledExecutionResult, ScheduledTargetType
 from .context import RuntimeBootstrapContext, require_initialized
 from .lifecycle import LifecycleModule
@@ -20,6 +22,18 @@ async def forget_persona_and_task_derivatives(context: RuntimeBootstrapContext, 
     references = tuple(event_ids)
     await forget_persona_growth_sources(paths.growth_db_path, references)
     await forget_session_state_sources(paths.emotional_db_path, references)
+
+
+async def refresh_persona_reflection_schedule(scheduler: SchedulerService) -> None:
+    settings = get_config().agent.personality
+    if not (settings.enable_background_reflection and settings.enable_state_memory):
+        await scheduler.unschedule("persona-reflection")
+        return
+    await scheduler.schedule_interval(
+        schedule_id="persona-reflection", target_type=ScheduledTargetType.PERSONA_REFLECTION,
+        target_key="persona-reflection", seconds=900, target_payload={},
+        metadata={"owner_kind": "system"},
+    )
 
 
 class PersonaReflectionModule(LifecycleModule):
@@ -41,11 +55,7 @@ class PersonaReflectionModule(LifecycleModule):
         scheduler = require_initialized(self._context.scheduler.scheduler_service, "scheduler")
         scheduler.register_handler(ScheduledTargetType.PERSONA_REFLECTION, self._run)
         if not self._context.runtime_commands.full_clear_recovery_pending:
-            await scheduler.schedule_interval(
-                schedule_id="persona-reflection", target_type=ScheduledTargetType.PERSONA_REFLECTION,
-                target_key="persona-reflection", seconds=900, target_payload={},
-                metadata={"owner_kind": "system"},
-            )
+            await refresh_persona_reflection_schedule(scheduler)
 
     async def _allow_event(self, event: dict, persona_id: str) -> bool:
         if event["source"] != "chat":

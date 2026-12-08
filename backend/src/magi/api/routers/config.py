@@ -324,6 +324,22 @@ async def _refresh_or_initialize_runtime_after_config_update(
     from ...bootstrap import initialize_agent_runtime
     paths = _refresh_paths.get()
     deferred = not _runtime_ready()
+    if not deferred and (paths is None or _affects(paths, "agent.memory.l0")):
+        from ...core.runtime_bindings import get_optional_agent_runtime
+
+        runtime = get_optional_agent_runtime()
+        service = runtime.get_post_turn_understanding_service() if runtime is not None else None
+        if service is not None and service.scheduler is not None:
+            service.scheduler.notify_config_changed()
+    if not deferred and (paths is None or _affects(
+        paths, "agent.personality.enable_background_reflection", "agent.personality.enable_state_memory"
+    )):
+        from ...bootstrap.persona_reflection import refresh_persona_reflection_schedule
+        from ...core.container import optional_binding
+
+        scheduler = optional_binding("scheduler_service")
+        if scheduler is not None:
+            await refresh_persona_reflection_schedule(scheduler)
     if paths is not None and not deferred and not _affects(
         paths, "llm", "network", "agent.memory", "speech", "plugins", "lifecycle", "tools"
     ):
