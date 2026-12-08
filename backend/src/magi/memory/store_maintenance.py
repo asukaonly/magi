@@ -633,11 +633,7 @@ class UnifiedMemoryMaintenanceMixin:
             deletable_event_ids = await self._filter_l1_retention_candidates(linked_event_ids)
             for batch in _chunked(deletable_event_ids, size=32):
                 async with self._write_lock:
-                    active = []
-                    for event_id in batch:
-                        event = await self.l1.get_active_event(event_id)
-                        if event is not None:
-                            active.append(event)
+                    active = await self.l1.get_active_events(batch)
                     current_ids = [event["event_id"] for event in active]
                     covered = await self.l3.filter_linked_event_ids(current_ids)
                     allowed = set(await self._filter_l1_retention_candidates(covered))
@@ -703,24 +699,26 @@ class UnifiedMemoryMaintenanceMixin:
                         and not self._is_l3_summary_retention_protected(row)
                     ]
                     if should_archive:
+                        event_links, task_links = await self.l3.get_archive_links(
+                            [row["summary_id"] for row in eligible]
+                        )
                         candidates = []
                         for row in eligible:
-                            summary_id = row["summary_id"]
-                            links = await self.l3.list_summary_event_links(summary_id)
+                            links = event_links.get(row["summary_id"], [])
                             candidates.append((row, links, _l3_archive_source_references(row, links)))
                         governed = await self._governed_archive_references(
                             {ref for _, _, refs in candidates for ref in refs}
                         )
                         archive = [
                             {"summary": row, "event_links": links,
-                             "task_links": await self.l3.list_summary_task_links(row["summary_id"])}
+                             "task_links": task_links.get(row["summary_id"], [])}
                             for row, links, refs in candidates if governed.isdisjoint(refs)
                         ]
                         await self._archive_l3_summaries(archive, archived_at=archived_at)
                         removed["archived_summaries"] += len(archive)
-                    for row in eligible:
-                        if await self.l3.delete_summary(row["summary_id"], expected_updated_at=row["updated_at"]):
-                            removed["deleted_summaries"] += 1
+                    removed["deleted_summaries"] += await self.l3.delete_summaries(
+                        {row["summary_id"]: row["updated_at"] for row in eligible}
+                    )
             await advance_retention_scan_cursor(
                 self.memory_db_path,
                 layer="l3",

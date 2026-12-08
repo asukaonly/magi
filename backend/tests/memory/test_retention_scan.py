@@ -203,9 +203,30 @@ async def test_l1_retirement_rechecks_and_archives_a_bounded_group(memory, monke
     await _cover_events(memory, event_ids)
     recheck = AsyncMock(wraps=memory._filter_l1_retention_candidates)
     archive = AsyncMock(wraps=memory._archive_l1_events)
+    hydrate = AsyncMock(wraps=memory.l1.get_active_events)
+    monkeypatch.setattr(memory.l1, "get_active_events", hydrate)
     monkeypatch.setattr(memory, "_filter_l1_retention_candidates", recheck)
     monkeypatch.setattr(memory, "_archive_l1_events", archive)
     removed = await memory.cleanup_l1_data()
     assert removed["deleted_events"] == removed["archived_events"] == 33
     assert [len(call.args[0]) for call in recheck.await_args_list] == [33, 32, 1]
     assert [len(call.args[0]) for call in archive.await_args_list] == [32, 1]
+    assert [len(call.args[0]) for call in hydrate.await_args_list] == [32, 1]
+
+
+@pytest.mark.asyncio
+async def test_batch_retirement_preserves_changed_summary_and_its_links(memory):
+    event_ids = await _seed_events(memory, 2)
+    old_id = await _cover_events(memory, event_ids[:1])
+    changed_id = await _cover_events(memory, event_ids[1:])
+    before = await memory.l3.fetch_by_ids([changed_id, old_id])
+    revisions = {row["summary_id"]: row["updated_at"] for row in before}
+    async with aiosqlite.connect(memory.memory_db_path) as db:
+        await db.execute("UPDATE summaries SET updated_at = updated_at + 1 WHERE summary_id = ?", (changed_id,))
+        await db.commit()
+    assert await memory.l3.delete_summaries(revisions) == 1
+    assert await memory.l3.get_summary_by_id(old_id) is None
+    assert await memory.l3.get_summary_by_id(changed_id) is not None
+    links, _ = await memory.l3.get_archive_links([changed_id, old_id])
+    assert list(links) == [changed_id]
+    assert [link["event_id"] for link in links[changed_id]] == event_ids[1:]

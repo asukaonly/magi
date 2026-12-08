@@ -75,10 +75,13 @@ Scheduled L1 and L3 retention scan at most 10,000 candidates per pass. Each laye
 persists an indexed keyset cursor ordered by event timestamp and ID or summary
 period end and ID, retaining one fixed cutoff throughout a scan. Completed scans
 wrap to revisit evidence after protection changes. Progress advances only after a
-successful page, survives restarts, and resets on full-memory clear. Existing L3
-coverage and live-evidence protections still gate deletion; L1 protection is
-rechecked with current L3 coverage under the write lock in bounded batches. Each archive batch commits before its source rows can be retired. L3 retirement rechecks the summary revision. These operational
-cursors are excluded from portable snapshots so restored memories start a fresh scan.
+successful page, survives restarts, and resets on full-memory clear. L1 retirement
+reads active event payloads and verifies current L3 coverage and evidence
+protection together in bounded batches under the write lock. L3 archives read
+the batch's event and task links from one snapshot. Each archive batch commits
+before its source rows can be retired. L3 retirement checks each summary's
+revision inside the deletion transaction. Restored portable snapshots start a
+fresh scan.
 
 ## Destructive Full-Clear Boundary
 

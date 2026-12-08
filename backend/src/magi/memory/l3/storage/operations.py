@@ -446,44 +446,41 @@ class L3SummaryPersistenceMixin:
 
     async def delete_summary(self, summary_id: str, *, expected_updated_at: float | None = None) -> bool:
         """Delete one summary together with its search/vector artifacts."""
+        return bool(await self.delete_summaries({summary_id: expected_updated_at}))
+
+    async def delete_summaries(self, expected: dict[str, float | None]) -> int:
+        """Retire matching revisions and their search/vector artifacts as a batch."""
+        if not expected:
+            return 0
         host = cast(_L3SummaryPersistenceHostProtocol, self)
         await host.initialize()
-
-        chunk_ids: list[str] = []
-        deleted_count = 0
         async with sqlite_connection_async(host.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            if expected_updated_at is not None:
-                await db.execute("BEGIN IMMEDIATE")
-                async with db.execute(
-                    "SELECT 1 FROM summaries WHERE summary_id = ? AND updated_at = ?",
-                    (summary_id, expected_updated_at),
-                ) as cursor:
-                    if await cursor.fetchone() is None:
-                        return False
-            async with db.execute(
-                f"SELECT chunk_id FROM {SUMMARY_CHUNKS_TABLE} WHERE summary_id = ?",
-                (summary_id,),
-            ) as cursor:
-                rows = await cursor.fetchall()
-            chunk_ids = [str(row["chunk_id"]) for row in rows]
-
-            await db.execute("DELETE FROM summary_event_links WHERE summary_id = ?", (summary_id,))
-            await db.execute("DELETE FROM summary_task_links WHERE summary_id = ?", (summary_id,))
-            await db.execute(
-                f"DELETE FROM {SUMMARY_CHUNKS_TABLE} WHERE summary_id = ?", (summary_id,)
+            await db.execute("BEGIN IMMEDIATE")
+            rows = await db.execute_fetchall(
+                """SELECT s.summary_id FROM json_each(?) requested
+                   JOIN summaries s ON s.summary_id = requested.key
+                   WHERE requested.value IS NULL OR s.updated_at = requested.value""",
+                (json.dumps(expected),),
             )
-            await db.execute("DELETE FROM l3_summaries_fts WHERE summary_id = ?", (summary_id,))
-            cursor = await db.execute("DELETE FROM summaries WHERE summary_id = ?", (summary_id,))
-            deleted_count = int(cursor.rowcount or 0)
+            if not rows:
+                return 0
+            ids = json.dumps([row[0] for row in rows])
+            selected = "summary_id IN (SELECT value FROM json_each(?))"
+            chunks = await db.execute_fetchall(
+                f"SELECT chunk_id FROM {SUMMARY_CHUNKS_TABLE} WHERE {selected}", (ids,),
+            )
+            for table in (
+                "summary_event_links", "summary_task_links", SUMMARY_CHUNKS_TABLE,
+                "l3_summaries_fts", "summaries",
+            ):
+                await db.execute(f"DELETE FROM {table} WHERE {selected}", (ids,))
             await db.commit()
 
-        if deleted_count > 0:
-            if host._vector_index is not None:
-                for chunk_id in chunk_ids:
-                    await host._vector_index.delete_entity(entity_id=chunk_id)
-            host._bump_mutation_version()
-        return deleted_count > 0
+        if host._vector_index is not None:
+            for (chunk_id,) in chunks:
+                await host._vector_index.delete_entity(entity_id=str(chunk_id))
+        host._bump_mutation_version()
+        return len(rows)
 
     async def clear(self) -> int:
         """Delete all summaries."""
@@ -836,6 +833,32 @@ class L3SummaryPersistenceMixin:
             ) as cursor:
                 rows = await cursor.fetchall()
         return [row_to_summary_task_link(row) for row in rows]
+
+    async def get_archive_links(
+        self, summary_ids: list[str],
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+        """Read event and task memberships from the same archive snapshot."""
+        event_links: dict[str, list[dict[str, Any]]] = {}
+        task_links: dict[str, list[dict[str, Any]]] = {}
+        if not summary_ids:
+            return event_links, task_links
+        host = cast(_L3SummaryPersistenceHostProtocol, self)
+        await host.initialize()
+        ids = json.dumps(summary_ids)
+        async with sqlite_connection_async(host.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN")
+            for table, convert, result in (
+                ("summary_event_links", row_to_summary_event_link, event_links),
+                ("summary_task_links", row_to_summary_task_link, task_links),
+            ):
+                rows = await db.execute_fetchall(
+                    f"""SELECT * FROM {table} WHERE summary_id IN (SELECT value FROM json_each(?))
+                        ORDER BY created_at, link_id""", (ids,),
+                )
+                for row in rows:
+                    result.setdefault(row["summary_id"], []).append(convert(row))
+        return event_links, task_links
 
     async def get_episodic_summary_by_episode_id(self, episode_id: str) -> Optional[Dict[str, Any]]:
         """Return the most recent L3 episodic summary linked to an L2 episode."""

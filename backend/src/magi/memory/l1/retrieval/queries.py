@@ -84,6 +84,17 @@ class L1EventQueryMixin(
         return await self._get_event_by_id(event_id, active_only=True)
 
 
+    async def get_active_events(self, event_ids: list[str]) -> list[dict[str, Any]]:
+        """Read active event snapshots for a bounded retention batch."""
+        host = cast(L1EventQueryHostProtocol, self)
+        await host.initialize()
+        try:
+            profile_id, _ = host._resolve_active_embedding_profile_id()
+        except Exception:
+            profile_id = None
+        records = await host.event_repository.fetch_events(event_ids)
+        return [host._record_to_dict(record, active_embedding_profile_id=profile_id) for record in records]
+
     async def get_user_visible_event(self, event_id: str) -> Optional[Dict[str, Any]]:
         """Fetch an active event that is allowed on user-facing surfaces."""
         return await self._get_event_by_id(
