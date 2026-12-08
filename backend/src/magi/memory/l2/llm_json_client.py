@@ -20,7 +20,7 @@ from ...llm import (
 )
 from ..model_egress import MemoryModelEgress
 from .model_egress import bound_recipient
-from ...llm.background_budget import get_background_llm_budget_guard
+from ...llm.background_budget import BackgroundBudgetExceededError, get_background_llm_budget_guard
 from ...llm.error_classifier import ClassifiedError, classify_exception, is_rate_limit_exception
 
 logger = get_logger("magi.memory.l2.llm_service")
@@ -42,7 +42,7 @@ class L2LLMUnavailableError(L2LLMJsonError):
     """Raised when an L2 model call has no configured adapter."""
 
 
-class L2LLMBudgetExceededError(L2LLMJsonError):
+class L2LLMBudgetExceededError(BackgroundBudgetExceededError, L2LLMJsonError):
     """Raised when a background L2 model call is deferred by the daily token budget."""
 
     retryable = True
@@ -139,10 +139,7 @@ class L2LLMJsonClientMixin:
         )
         budget = await get_background_llm_budget_guard().check(call.request_kind)
         if not budget.allowed:
-            raise L2LLMBudgetExceededError(
-                f"Background LLM daily token budget exceeded for {call.request_kind} "
-                f"(used={budget.used_tokens}, budget={budget.budget_tokens})"
-            )
+            raise L2LLMBudgetExceededError(budget)
         target = self._get_json_target(call)
         if target is None:
             raise L2LLMUnavailableError(
@@ -277,6 +274,8 @@ class L2LLMJsonClientMixin:
                     provider_bridge=target.provider_bridge,
                     max_output_tokens=max_output_tokens,
                 )
+            except BackgroundBudgetExceededError as exc:
+                raise L2LLMBudgetExceededError(exc.decision) from exc
             except Exception as exc:
                 if await self._handle_json_call_failure(
                     exc=exc,

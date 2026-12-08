@@ -17,7 +17,7 @@ from ....event_contracts import MemoryEvent
 from ...entities.identity import entity_hint_id, normalized_entity_name
 from ...entity_names import valid_entity_name
 from ...entity_types import EXTRACTABLE_ENTITY_TYPES
-from ...llm_json_client import L2LLMJsonError
+from ...llm_json_client import L2LLMBudgetExceededError, L2LLMJsonError
 from ...models import (
     L2BatchEntityResolutionItem,
     L2BatchEvent,
@@ -555,6 +555,8 @@ class EntityResolver:
                 items=llm_batch_items,
                 source=source,
             )
+        except L2LLMBudgetExceededError:
+            raise
         except L2LLMJsonError as exc:
             logger.warning(
                 "L2 Phase 1 entity resolution degraded",

@@ -10,7 +10,7 @@ from typing import Any
 from ....core.logger import get_logger
 from ...l1.event_store import L1EventStore
 from ..entities.identity_repository import EntityIdentityUnavailableError
-from ..llm_json_client import L2LLMJsonError
+from ..llm_json_client import L2LLMBudgetExceededError, L2LLMJsonError
 from ..models import L2BatchJob
 from ..projection.models import TerminalClaimFailureContext
 from ..projection.jobs import ProjectionJobs
@@ -262,6 +262,11 @@ class ProjectionJobConsumer:
 
     async def fail(self, job: L2BatchJob, exc: Exception) -> None:
         if self._repository is not None and job.projection_leases:
+            if isinstance(exc, L2LLMBudgetExceededError):
+                await self._repository.defer_projection_jobs(
+                    job.projection_leases, until=exc.decision.reset_at,
+                )
+                return
             requeue = (
                 exc.retryable if isinstance(exc, L2LLMJsonError)
                 else not isinstance(exc, EntityIdentityUnavailableError)

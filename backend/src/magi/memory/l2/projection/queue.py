@@ -643,6 +643,12 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                 await db.rollback()
                 raise
 
+    async def defer(self, leases: Iterable[L2ProjectionLease], *, until: float) -> int:
+        return await self._finish_attempts(
+            leases, completed=False, error_text="daily_background_token_budget_exceeded",
+            defer_until=until,
+        )
+
     async def fail(
         self,
         leases: Iterable[L2ProjectionLease],
@@ -839,6 +845,7 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
         completed: bool,
         error_text: str | None = None,
         requeue: bool = False,
+        defer_until: float | None = None,
         terminal_callback: ProjectionTerminalCallback | None = None,
         completion_callback: ProjectionCompletionCallback | None = None,
     ) -> int:
@@ -888,6 +895,7 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                 batch_replay_requested = any(state[1] for state in attempt_state_by_event.values())
                 terminal = (
                     not completed
+                    and defer_until is None
                     and not batch_replay_requested
                     and (
                         not requeue
@@ -926,6 +934,13 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                         terminal_at = None
                         completed_at = None
                         next_error = None
+                    elif defer_until is not None:
+                        status = "pending"
+                        next_attempt_count = max(0, lease.attempt_count - 1)
+                        next_retry_at = defer_until
+                        terminal_at = None
+                        completed_at = None
+                        next_error = error_text
                     elif terminal:
                         status = "failed"
                         next_attempt_count = lease.attempt_count

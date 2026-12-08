@@ -251,6 +251,13 @@ class ProjectionJobs:
         await self._database.initialize()
         return await self._projection_queue.touch_running(leases=normalized)
 
+    async def defer_projection_jobs(
+        self, leases: Iterable[L2ProjectionLease], *, until: float,
+    ) -> int:
+        """Release a budget-limited batch without consuming its attempt allowance."""
+        await self._database.initialize()
+        return await self._projection_queue.defer(leases, until=until)
+
     async def fail_projection_jobs(
         self,
         leases: Iterable[L2ProjectionLease],

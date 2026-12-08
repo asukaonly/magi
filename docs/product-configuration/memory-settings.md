@@ -193,6 +193,10 @@ inventory, readable fields, and recovery behavior, see
 
 ### Memory layer behavior
 
+When an L2 extraction reaches the daily background token cap, its durable batch
+returns to pending until the budget resets. Restarting the service preserves
+the deadline and the remaining retry allowance. Deterministic work can continue.
+
 - `L1` is the long-term foundation
 - `L2`, `L3`, and `L4` depend on `L1`
 - `L0` is derived short-term attention, not transcript truth or durable user

@@ -10,9 +10,12 @@ import aiosqlite
 import httpx
 import pytest
 
+from magi.llm.background_budget import BackgroundBudgetDecision, BackgroundBudgetExceededError
+
 from magi.llm import LLMRequestPriority, LLMScenario
 from magi.memory.l2.llm_json_client import (
     L2InvalidJsonResponseError,
+    L2LLMBudgetExceededError,
     L2LLMCallError,
     L2LLMUnavailableError,
     _L2JsonCall,
@@ -214,6 +217,43 @@ async def test_transient_failure_survives_store_restart_and_completes_once(
     assert (await _row(reopened))["status"] == "completed"
     success.assert_awaited_once()
     assert await reopened.claim_projection_jobs(consumer_name="duplicate", limit=1) == []
+
+
+@pytest.mark.asyncio
+async def test_budget_exhaustion_preserves_attempt_and_reset_across_restart(
+    l2_store_with_schema, monkeypatch,
+):
+    store = l2_store_with_schema
+    await store.enqueue_projection_job(event_id="limited", source="chat", event_type="UserMessage")
+    pipeline = _pipeline(store)
+    job = await _claim_job(store, pipeline)
+    reset = time.time() + 600
+    decision = BackgroundBudgetDecision(
+        allowed=False, budget_tokens=10, used_tokens=10, reset_at=reset,
+        request_kind="memory:l2_phase1_extract", reason="daily_background_token_budget_exceeded",
+    )
+    service = L2LLMService(None)
+    monkeypatch.setattr(service, "_call_json_once", AsyncMock(side_effect=BackgroundBudgetExceededError(decision)))
+    with pytest.raises(L2LLMBudgetExceededError) as caught:
+        await service._call_json_with_retries(
+            call=_L2JsonCall(
+                system_prompt="", prompt="", request_kind=decision.request_kind,
+                turn_id=None, session_id=None, scenario=LLMScenario.AUXILIARY,
+                disable_thinking=True, priority=LLMRequestPriority.LOW,
+            ),
+            target=_L2JsonTarget(adapter=None, provider_bridge=None),
+            context={}, started_at=time.perf_counter(),
+        )
+    monkeypatch.setattr(pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=caught.value))
+    await pipeline.workers._process_extract_job(job)
+    reopened = L2CognitionStore(db_path=store.db_path)
+    row = await _row(reopened)
+    assert (row["status"], row["attempt_count"], row["next_retry_at"]) == ("pending", 0, reset)
+    assert await reopened.claim_projection_jobs(consumer_name="early", limit=1) == []
+    await _make_retry_due(reopened)
+    next_job = await _claim_job(reopened, _pipeline(reopened))
+    assert next_job.projection_leases[0].attempt_count == 1
+    assert next_job.projection_leases[0].lease_token != job.projection_leases[0].lease_token
 
 
 @pytest.mark.asyncio
