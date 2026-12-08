@@ -1718,6 +1718,7 @@ async def test_l3_async_embeddings_flush_full_batches_via_batch_api(tmp_path):
         embedding_service=embedding_service,
         async_embeddings=True,
     )
+    store._embedding_batch_size = 5
     store._embedding_batch_wait_seconds = 5.0
     await store.initialize()
 
