@@ -40,6 +40,7 @@ class UserPortraitProjectionScheduler:
         self._sleep = sleep
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._lock = asyncio.Lock()
+        self._dirty: set[str] = set()
 
     async def schedule_assertion_change(self, assertion: Any) -> None:
         """Schedule a refresh when the changed assertion belongs to a local user."""
@@ -49,17 +50,17 @@ class UserPortraitProjectionScheduler:
         await self.schedule_user(user_id)
 
     async def schedule_user(self, user_id: str) -> None:
-        """Schedule or replace the delayed refresh for one user."""
+        """Coalesce changes within a bounded refresh window for one user."""
         clean_user_id = str(user_id or "").strip()
         if not clean_user_id:
             return
-        delay = max(0.0, self._current_delay_seconds())
         async with self._lock:
+            self._dirty.add(clean_user_id)
             existing = self._tasks.get(clean_user_id)
             if existing is not None and not existing.done():
-                existing.cancel()
+                return
             self._tasks[clean_user_id] = asyncio.create_task(
-                self._run_after_delay(clean_user_id, delay),
+                self._run_refreshes(clean_user_id),
             )
 
     async def wait_idle(self) -> None:
@@ -76,29 +77,32 @@ class UserPortraitProjectionScheduler:
         async with self._lock:
             tasks = list(self._tasks.values())
             self._tasks.clear()
+            self._dirty.clear()
         for task in tasks:
             if not task.done():
                 task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _run_after_delay(self, user_id: str, delay_seconds: float) -> None:
+    async def _run_refreshes(self, user_id: str) -> None:
         current_task = asyncio.current_task()
         try:
-            if delay_seconds > 0:
-                await self._sleep(delay_seconds)
-            await self._refresh_callback(user_id)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # pragma: no cover - defensive runtime guard
-            logger.warning(
-                "User portrait projection refresh failed",
-                extra={"user_id": user_id, "error": str(exc)},
-            )
+            while True:
+                delay = max(0.0, self._current_delay_seconds())
+                if delay:
+                    await self._sleep(delay)
+                self._dirty.discard(user_id)
+                try:
+                    await self._refresh_callback(user_id)
+                except Exception:
+                    logger.exception("User portrait projection refresh failed", extra={"user_id": user_id})
+                if user_id not in self._dirty:
+                    return
         finally:
-            async with self._lock:
-                if current_task is not None and self._tasks.get(user_id) is current_task:
-                    self._tasks.pop(user_id, None)
+            # No await between checking the dirty flag and retiring this worker.
+            if self._tasks.get(user_id) is current_task:
+                self._tasks.pop(user_id, None)
+                self._dirty.discard(user_id)
 
     def _current_delay_seconds(self) -> float:
         value = self._delay_seconds() if callable(self._delay_seconds) else self._delay_seconds

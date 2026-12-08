@@ -169,7 +169,8 @@ exist. User feedback or correction on a user assertion
 should enqueue a debounced portrait projection refresh after the assertion
 update succeeds. The delay is controlled by
 `agent.memory.l2.portrait_projection_refresh_delay_seconds`, and multiple
-assertion changes for the same user within that window are coalesced.
+assertion changes for the same user within that window are coalesced. The first change
+starts the window. Changes during an active refresh schedule one follow-up refresh.
 
 Bootstrap is only responsible for injecting the first assistant opening for a
 persona. After that opening is persisted, all profile extraction returns to the

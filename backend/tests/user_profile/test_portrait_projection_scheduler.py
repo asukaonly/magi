@@ -54,8 +54,28 @@ async def test_scheduler_debounces_multiple_user_assertion_changes():
             sleeper.set_result(None)
     await scheduler.wait_idle()
 
-    assert delays == [12.0, 12.0]
+    assert delays == [12.0]
     assert calls == ["local_user"]
+
+
+@pytest.mark.asyncio
+async def test_changes_during_refresh_produce_one_followup():
+    entered, release = asyncio.Event(), asyncio.Event()
+    completed = []
+
+    async def refresh(user_id):
+        entered.set()
+        await release.wait()
+        completed.append(user_id)
+
+    scheduler = UserPortraitProjectionScheduler(refresh_callback=refresh, delay_seconds=0)
+    await scheduler.schedule_user("user")
+    await asyncio.wait_for(entered.wait(), 1)
+    await scheduler.schedule_user("user")
+    await scheduler.schedule_user("user")
+    release.set()
+    await asyncio.wait_for(scheduler.wait_idle(), 1)
+    assert completed == ["user", "user"]
 
 
 @pytest.mark.asyncio
