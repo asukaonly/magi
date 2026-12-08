@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 
 from ...config.llm_registry import (
     LLMProviderRegistryModel,
@@ -10,6 +10,8 @@ from ...config.llm_registry import (
     resolve_embedding_dimension,
     resolve_llm_profile,
 )
+from ...config.memory_models import PrivacyFilterSettings
+from ...memory.privacy_filter import evaluate_source_privacy, redact_cloud_egress_text
 from ...config.models import LLMCapabilitiesSettings
 from ...core.logger import get_logger
 from .config_schemas import (
@@ -34,6 +36,9 @@ from .config_schemas import (
     MemoryL4ConfigModel,
     MemoryRerankerConfigModel,
     PrivacyFilterConfigModel,
+    PrivacyFilterTestDataModel,
+    PrivacyFilterTestRequest,
+    PrivacyFilterTestResponse,
     QueryExpansionConfigModel,
 )
 from .config_update_paths import selection_limits_from_registry_limits
@@ -404,3 +409,67 @@ __all__ = [
     "build_memory_config",
     "load_full_personality",
 ]
+
+
+def build_privacy_filter_preview(
+    payload: PrivacyFilterTestRequest, *, rules: PrivacyFilterConfigModel, chat_llm_is_local: bool,
+) -> PrivacyFilterTestResponse:
+    """Evaluate the sample against the selected draft or saved privacy settings."""
+    settings = PrivacyFilterSettings(
+        enabled=rules.enabled,
+        default_action=rules.default_action,
+        blocked_domain_patterns=list(rules.blocked_domain_patterns),
+        blocked_path_patterns=list(rules.blocked_path_patterns),
+        redact_cloud_egress=rules.redact_cloud_egress,
+    )
+    metadata: Dict[str, Any] = {}
+    if payload.url.strip():
+        metadata["url"] = payload.url.strip()
+    if payload.path.strip():
+        metadata["path"] = payload.path.strip()
+
+    decision = evaluate_source_privacy(
+        source_name="privacy_test",
+        content=payload.sample_text,
+        metadata=metadata,
+        settings=settings,
+    )
+
+    sample_for_redaction = payload.sample_text or payload.url or payload.path
+    cloud_egress_outcome: Literal[
+        "not_ingested",
+        "blocked_local_only",
+        "local_chat_model",
+        "sent_redacted",
+        "sent_unchanged",
+    ]
+    if decision.action == "drop":
+        cloud_egress_outcome = "not_ingested"
+        redacted_text, was_redacted = "", False
+    elif decision.action == "local_only":
+        cloud_egress_outcome = "blocked_local_only"
+        redacted_text, was_redacted = "", False
+    elif chat_llm_is_local:
+        cloud_egress_outcome = "local_chat_model"
+        redacted_text, was_redacted = sample_for_redaction, False
+    elif settings.enabled and settings.redact_cloud_egress and sample_for_redaction:
+        redacted_text, was_redacted = redact_cloud_egress_text(sample_for_redaction)
+        cloud_egress_outcome = "sent_redacted" if was_redacted else "sent_unchanged"
+    else:
+        redacted_text, was_redacted = sample_for_redaction, False
+        cloud_egress_outcome = "sent_unchanged"
+
+    return PrivacyFilterTestResponse(
+        success=True,
+        message="OK",
+        data=PrivacyFilterTestDataModel(
+            action=decision.action,
+            matched_rule=decision.matched_rule,
+            reason=decision.reason,
+            evaluated_rules="draft" if payload.privacy_filter is not None else "saved",
+            chat_llm_is_local=chat_llm_is_local,
+            cloud_egress_outcome=cloud_egress_outcome,
+            redacted_text=redacted_text,
+            was_redacted=was_redacted,
+        ),
+    )

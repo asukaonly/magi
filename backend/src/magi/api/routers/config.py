@@ -6,7 +6,7 @@ import asyncio
 from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
-from typing import Any, Callable, Coroutine, Dict, List, Literal, Optional
+from typing import Any, Callable, Coroutine, Dict, List, Optional
 
 from ...config.yaml_registry import safe_load_yaml
 from fastapi import APIRouter, HTTPException, Request
@@ -20,13 +20,8 @@ from ...core.secret_store import get_secret_store
 from ...config.memory_models import (
     DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
     DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
-    PrivacyFilterSettings,
 )
-from ...memory.privacy_filter import (
-    evaluate_source_privacy,
-    is_active_chat_llm_local,
-    redact_cloud_egress_text,
-)
+from ...memory.privacy_filter import is_active_chat_llm_local
 from ...config.embedding_coordination import (
     embedding_execution_signature,
     get_embedding_config_update_lock,
@@ -57,6 +52,7 @@ from .config_update_paths import (
     normalize_masked_config_secrets as _normalize_masked_config_secrets,
 )
 from .config_response_builders import (
+    build_privacy_filter_preview,
     build_llm_config_model as _build_llm_config_model,
     build_memory_config as _build_memory_config,
     load_full_personality as _load_full_personality,
@@ -74,7 +70,6 @@ from .config_schemas import (
     OnboardingTemplateDataModel,
     OnboardingTemplateResponse,
     PersonalitySettingsModel,
-    PrivacyFilterTestDataModel,
     PrivacyFilterTestRequest,
     PrivacyFilterTestResponse,
     SecretStorageStatusModel,
@@ -795,76 +790,9 @@ async def get_security_status():
 @config_router.post("/privacy-filter/test", response_model=PrivacyFilterTestResponse)
 async def test_privacy_filter(payload: PrivacyFilterTestRequest):
     """Dry-run privacy filter rules and cloud egress handling against a sample input."""
-    evaluated_rules: Literal["draft", "saved"]
-    if payload.privacy_filter is not None:
-        evaluated_rules = "draft"
-        settings = PrivacyFilterSettings(
-            enabled=payload.privacy_filter.enabled,
-            default_action=payload.privacy_filter.default_action,
-            blocked_domain_patterns=list(payload.privacy_filter.blocked_domain_patterns),
-            blocked_path_patterns=list(payload.privacy_filter.blocked_path_patterns),
-            redact_cloud_egress=payload.privacy_filter.redact_cloud_egress,
-        )
-    else:
-        evaluated_rules = "saved"
-        active = _build_system_config().memory.privacy_filter
-        settings = PrivacyFilterSettings(
-            enabled=active.enabled,
-            default_action=active.default_action,
-            blocked_domain_patterns=list(active.blocked_domain_patterns),
-            blocked_path_patterns=list(active.blocked_path_patterns),
-            redact_cloud_egress=active.redact_cloud_egress,
-        )
-
-    metadata: Dict[str, Any] = {}
-    if payload.url.strip():
-        metadata["url"] = payload.url.strip()
-    if payload.path.strip():
-        metadata["path"] = payload.path.strip()
-
-    decision = evaluate_source_privacy(
-        source_name="privacy_test",
-        content=payload.sample_text,
-        metadata=metadata,
-        settings=settings,
-    )
-
-    chat_llm_is_local = bool(is_active_chat_llm_local())
-    sample_for_redaction = payload.sample_text or payload.url or payload.path
-    cloud_egress_outcome: Literal[
-        "not_ingested",
-        "blocked_local_only",
-        "local_chat_model",
-        "sent_redacted",
-        "sent_unchanged",
-    ]
-    if decision.action == "drop":
-        cloud_egress_outcome = "not_ingested"
-        redacted_text, was_redacted = "", False
-    elif decision.action == "local_only":
-        cloud_egress_outcome = "blocked_local_only"
-        redacted_text, was_redacted = "", False
-    elif chat_llm_is_local:
-        cloud_egress_outcome = "local_chat_model"
-        redacted_text, was_redacted = sample_for_redaction, False
-    elif settings.enabled and settings.redact_cloud_egress and sample_for_redaction:
-        redacted_text, was_redacted = redact_cloud_egress_text(sample_for_redaction)
-        cloud_egress_outcome = "sent_redacted" if was_redacted else "sent_unchanged"
-    else:
-        redacted_text, was_redacted = sample_for_redaction, False
-        cloud_egress_outcome = "sent_unchanged"
-
-    return PrivacyFilterTestResponse(
-        success=True,
-        message="OK",
-        data=PrivacyFilterTestDataModel(
-            action=decision.action,
-            matched_rule=decision.matched_rule,
-            reason=decision.reason,
-            evaluated_rules=evaluated_rules,
-            chat_llm_is_local=chat_llm_is_local,
-            cloud_egress_outcome=cloud_egress_outcome,
-            redacted_text=redacted_text,
-            was_redacted=was_redacted,
-        ),
+    rules = payload.privacy_filter
+    if rules is None:
+        rules = _build_system_config().memory.privacy_filter
+    return build_privacy_filter_preview(
+        payload, rules=rules, chat_llm_is_local=bool(is_active_chat_llm_local()),
     )
