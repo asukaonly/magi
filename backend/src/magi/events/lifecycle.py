@@ -11,7 +11,12 @@ from typing import Any
 
 from ..bootstrap.lifecycle import LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
-from ..core.queue_wakeup import DURABLE_QUEUE_RECHECK_SECONDS, plugin_ingress_ready, runtime_commands_ready
+from ..core.queue_wakeup import (
+    DURABLE_QUEUE_RECHECK_SECONDS,
+    QueuePoll,
+    plugin_ingress_ready,
+    runtime_commands_ready,
+)
 from ..core.logger import get_logger
 from magi_plugin_sdk.ingress import PluginIngressEventRecord
 from .backend import MessageBusBackend
@@ -198,11 +203,11 @@ class RuntimeCommandProcessorModule(LifecycleModule):
             await asyncio.sleep(self._poll_interval_seconds)
             return
 
-        generation = runtime_commands_ready.snapshot()
+        poll = runtime_commands_ready.snapshot()
         command = None
         async with queue.clear_sensitive_command_operation():
             if not self._draining:
-                command = await self._claim_next_command(queue)
+                command = await self._claim_next_command(queue, poll)
             if command is not None:
                 await self._process_claimed_command(
                     queue=queue,
@@ -211,7 +216,7 @@ class RuntimeCommandProcessorModule(LifecycleModule):
                 )
 
         if command is None:
-            await runtime_commands_ready.wait(generation, self._poll_interval_seconds)
+            await runtime_commands_ready.wait(poll, self._poll_interval_seconds)
 
     async def _process_claimed_command(
         self,
@@ -288,9 +293,10 @@ class RuntimeCommandProcessorModule(LifecycleModule):
         published = await self._execute_runtime_command(command, message_bus)
         await self._complete_runtime_command(queue, command, published)
 
-    async def _claim_next_command(self, queue: Any) -> Any | None:
+    async def _claim_next_command(self, queue: Any, poll: QueuePoll) -> Any | None:
         return await queue.claim_next(
             consumer_name="runtime_worker",
+            poll=poll,
             command_types=(
                 RuntimeCommandType.USER_MESSAGE,
                 RuntimeCommandType.REFRESH_LLM_CONFIG,
@@ -506,7 +512,7 @@ class PluginIngressProcessorModule(LifecycleModule):
 
         while self._running:
             try:
-                generation = plugin_ingress_ready.snapshot()
+                poll = plugin_ingress_ready.snapshot()
                 async with store.plugin_ingress_operation():
                     if recovery_pending:
                         # This consumer has finished awaiting its handler. Keep ownership
@@ -515,7 +521,7 @@ class PluginIngressProcessorModule(LifecycleModule):
                         recovery_pending = False
                     recovery_pending = True
                     event = await store.claim_next_plugin_ingress_event(
-                        consumer_name=consumer_name
+                        consumer_name=consumer_name, poll=poll,
                     )
                     if event is not None and await self._global_clear_pending():
                         await store.clear_plugin_ingress_events()
@@ -524,7 +530,7 @@ class PluginIngressProcessorModule(LifecycleModule):
                         await self._dispatch_event(store, event)
                     recovery_pending = False
                 if event is None:
-                    await plugin_ingress_ready.wait(generation, self._poll_interval_seconds)
+                    await plugin_ingress_ready.wait(poll, self._poll_interval_seconds)
                     continue
             except asyncio.CancelledError:
                 raise

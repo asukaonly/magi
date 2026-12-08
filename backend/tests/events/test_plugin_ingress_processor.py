@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from magi.events.plugin_ingress import PluginIngressRegistry
@@ -431,6 +432,58 @@ async def test_plugin_ingress_processor_discards_queue_while_global_clear_pendin
 
         assert await store.get_plugin_ingress_event(event_id) is None
         assert handler.events == []
+    finally:
+        await processor.shutdown()
+        await store.shutdown()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [True, False])
+async def test_ingress_retry_wakes_at_durable_deadline(tmp_path, monkeypatch, restart):
+    from uuid import uuid4
+
+    from magi.events.lifecycle import PluginIngressProcessorModule
+    from magi.events.plugin_ingress import PluginIngressHandlerRegistration
+
+    epoch = str(uuid4())
+    monkeypatch.setenv("MAGI_DATA_EPOCH", epoch)
+    store = RuntimeTraceStore(db_path=str(tmp_path / "trace.db"))
+    context = RuntimeBootstrapContext()
+    context.runtime_trace.store = store
+    delivered = asyncio.Event()
+    attempts = []
+
+    class RetryHandler:
+        async def handle_event(self, event, payload):
+            attempts.append(time.time())
+            if not restart and len(attempts) == 1:
+                raise RuntimeError("temporary")
+            delivered.set()
+
+    processor = PluginIngressProcessorModule(
+        context, registry=ingress_registry([
+            PluginIngressHandlerRegistration("target", "observed", RetryHandler(), replay_safe=True)
+        ]),
+        connection_store=SimpleNamespace(ingress_epoch=lambda _: "epoch_test"),
+        global_clear_pending=AsyncMock(return_value=False), poll_interval_seconds=60,
+    )
+    await store.accept_background_event(
+        producer_id="device", data_epoch=epoch, event_id="receipt", stream="observations", sequence=1,
+        record=StoredPluginIngressEventRecord(
+            event_id=0, connection_id="conn_test", connection_epoch="epoch_test",
+            producer="device", plugin_target="target", event_type="observed",
+            source_kind="background_delivery", occurred_at_ms=1,
+        ),
+    )
+    if restart:
+        event = await store.claim_next_plugin_ingress_event(consumer_name="previous-process")
+        started = time.time()
+        # A restarted consumer cannot inherit a timer from the old event loop.
+        await asyncio.to_thread(asyncio.run, store.retry_background_delivery(event.event_id))
+    await processor.init()
+    try:
+        await asyncio.wait_for(delivered.wait(), 5)
+        first = started if restart else attempts[0]
+        assert attempts[-1] - first >= 0.99
     finally:
         await processor.shutdown()
         await store.shutdown()

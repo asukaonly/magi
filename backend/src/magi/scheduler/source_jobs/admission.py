@@ -9,7 +9,7 @@ import uuid
 
 import aiosqlite
 
-from ...core.queue_wakeup import source_sync_ready
+from ...core.queue_wakeup import QueuePoll, source_sync_ready
 from ..contracts import ScheduleDefinition
 from .contracts import SourceSyncEnqueueResult, _SourceJobRepositoryHost
 
@@ -148,14 +148,19 @@ class _SourceSyncJobAdmissionMixin:
             execution_id=execution_id,
         )
 
-    async def claim_next_source_sync_job(self, *, claimed_by: str) -> Optional[dict[str, object]]:
+    async def claim_next_source_sync_job(
+        self, *, claimed_by: str, poll: QueuePoll | None = None,
+    ) -> Optional[dict[str, object]]:
         host = cast(_SourceJobRepositoryHost, self)
         now = time.time()
         async with host._connect() as db:
-            if not await db.execute_fetchall(
-                "SELECT 1 FROM source_sync_jobs WHERE status='queued' AND next_attempt_at<=? LIMIT 1",
-                (now,),
-            ):
+            cursor = await db.execute(
+                "SELECT next_attempt_at FROM source_sync_jobs WHERE status='queued' ORDER BY next_attempt_at LIMIT 1"
+            )
+            head = await cursor.fetchone()
+            if head is None or head[0] > now:
+                if head is not None and poll is not None:
+                    poll.due_at = float(head[0])
                 return None
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
@@ -172,6 +177,8 @@ class _SourceSyncJobAdmissionMixin:
             row = await cursor.fetchone()
             if row is None:
                 await db.rollback()
+                if poll is not None:
+                    poll.due_at = 0.0
                 return None
             job_id = str(row["job_id"])
             updated = await db.execute(

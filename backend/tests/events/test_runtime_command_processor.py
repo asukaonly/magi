@@ -894,3 +894,29 @@ async def test_runtime_command_processor_requeues_handler_failure(
         await processor.wait_until_idle(timeout_seconds=0.1)
     finally:
         await queue.stop()
+
+@pytest.mark.asyncio
+async def test_runtime_processor_wakes_when_claim_lease_expires(tmp_path, monkeypatch):
+    queue = SQLiteRuntimeCommandQueue(db_path=str(tmp_path / "commands.db"), claim_lease_seconds=0.2)
+    await queue.start()
+    command_id = await queue.enqueue_refresh_llm_config(RefreshLLMConfigCommand(source="test"))
+    prior = await queue.claim_next(consumer_name="previous", command_types=[RuntimeCommandType.REFRESH_LLM_CONFIG])
+    assert prior.command_id == command_id
+    context = RuntimeBootstrapContext()
+    context.runtime_commands.runtime_command_queue = queue
+    context.message_bus.message_bus = object()
+    processor = RuntimeCommandProcessorModule(context, poll_interval_seconds=60)
+    processed = asyncio.Event()
+
+    async def finish(*, queue, command, message_bus):
+        assert command.command_id == command_id and command.retry_count == 1
+        await queue.ack(command.command_id)
+        processed.set()
+
+    monkeypatch.setattr(processor, "_process_claimed_command", finish)
+    await processor.init()
+    try:
+        await asyncio.wait_for(processed.wait(), 5)
+    finally:
+        await processor.shutdown()
+        await queue.stop()

@@ -8,6 +8,7 @@ import time
 from typing import Any, Optional, cast
 import uuid
 
+from ...core.queue_wakeup import source_sync_ready
 from ..contracts import ScheduledExecutionResult
 from .contracts import (
     SourceSyncSuccessSettlement,
@@ -202,6 +203,8 @@ class _SourceSyncJobSettlementMixin:
                     f"{job['target_type']}:{job['target_key']}"
                 )
             await db.commit()
+            if requeued:
+                source_sync_ready.notify()
             return requeued
 
     async def settle_source_sync_job_success(

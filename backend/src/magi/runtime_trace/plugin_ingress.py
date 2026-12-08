@@ -4,19 +4,34 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-import asyncio
 import hashlib
 import json
 from typing import Any, TypeVar
 
 import aiosqlite
 
-from ..core.queue_wakeup import plugin_ingress_ready
+from ..core.queue_wakeup import QueuePoll, plugin_ingress_ready
 from ..core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from ..core.sqlite_errors import sqlite_async_boundary
 from .contracts import PluginIngressClearStateReader, PluginIngressEventRecord
 
 T = TypeVar("T")
+
+
+_CLAIMABLE_INGRESS = """
+FROM plugin_ingress_events e
+WHERE e.status = 'pending'
+  AND (SELECT COUNT(*) FROM plugin_ingress_events busy WHERE busy.status='claimed' AND busy.plugin_target=e.plugin_target) < 2
+  AND NOT EXISTS (SELECT 1 FROM plugin_ingress_events busy WHERE busy.status='claimed' AND busy.connection_id=e.connection_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM plugin_ingress_events older
+    WHERE e.source_kind = 'background_delivery'
+      AND older.source_kind = e.source_kind
+      AND older.producer = e.producer AND older.cursor_key = e.cursor_key
+      AND older.event_id < e.event_id
+      AND older.status IN ('pending', 'claimed', 'failed')
+  )
+"""
 
 
 class PluginIngressPersistenceMixin:
@@ -107,6 +122,7 @@ class PluginIngressPersistenceMixin:
         self,
         *,
         consumer_name: str,
+        poll: QueuePoll | None = None,
     ) -> PluginIngressEventRecord | None:
         async with self.plugin_ingress_operation():
             await self.initialize()
@@ -122,32 +138,25 @@ class PluginIngressPersistenceMixin:
                         "DELETE FROM plugin_ingress_events WHERE occurred_at_ms <= ? AND source_kind != 'background_delivery'",
                         (cutoff_ms,),
                     )
-                if not await db.execute_fetchall(
-                    "SELECT 1 FROM plugin_ingress_events WHERE status='pending' AND next_attempt_at_ms<=? LIMIT 1",
-                    (now_ms,),
-                ):
+                cursor = await db.execute(
+                    f"SELECT e.next_attempt_at_ms {_CLAIMABLE_INGRESS} ORDER BY e.next_attempt_at_ms LIMIT 1"
+                )
+                head = await cursor.fetchone()
+                if head is None or head[0] > now_ms:
+                    if head is not None and poll is not None:
+                        poll.due_at = head[0] / 1000.0
                     await db.commit()
                     return None
                 cursor = await db.execute(
-                    """
+                    f"""
                     UPDATE plugin_ingress_events
                     SET status = 'claimed',
                         claimed_by = ?,
                         claimed_at_ms = ?
                     WHERE event_id = (
                         SELECT e.event_id
-                        FROM plugin_ingress_events e
-                        WHERE e.status = 'pending' AND e.next_attempt_at_ms <= ?
-                          AND (SELECT COUNT(*) FROM plugin_ingress_events busy WHERE busy.status='claimed' AND busy.plugin_target=e.plugin_target) < 2
-                          AND NOT EXISTS (SELECT 1 FROM plugin_ingress_events busy WHERE busy.status='claimed' AND busy.connection_id=e.connection_id)
-                          AND NOT EXISTS (
-                            SELECT 1 FROM plugin_ingress_events older
-                            WHERE e.source_kind = 'background_delivery'
-                              AND older.source_kind = e.source_kind
-                              AND older.producer = e.producer AND older.cursor_key = e.cursor_key
-                              AND older.event_id < e.event_id
-                              AND older.status IN ('pending', 'claimed', 'failed')
-                          )
+                        {_CLAIMABLE_INGRESS}
+                          AND e.next_attempt_at_ms <= ?
                         ORDER BY e.created_at_ms ASC, e.event_id ASC
                         LIMIT 1
                     )
@@ -157,6 +166,9 @@ class PluginIngressPersistenceMixin:
                 )
                 row = await cursor.fetchone()
                 await db.commit()
+                if row is None and poll is not None:
+                    # A concurrent claim changed eligibility after our initial read.
+                    poll.due_at = 0.0
             return self._row_to_record(PluginIngressEventRecord, row)
 
     async def clear_plugin_ingress_events(self) -> int:
@@ -294,7 +306,7 @@ class PluginIngressPersistenceMixin:
             )
             await db.commit()
 
-        asyncio.get_running_loop().call_later(1.0, plugin_ingress_ready.notify)
+        plugin_ingress_ready.notify()
 
     async def retry_background_delivery(self, event_id: int, *, code: str = "handler_failed") -> None:
         """Back off transient handler failures; retain exhausted work for inspection."""
@@ -304,13 +316,12 @@ class PluginIngressPersistenceMixin:
                     next_attempt_at_ms=? + MIN(300000, 1000 * (1 << MIN(attempts, 8))),
                     attempts=attempts+1, claimed_by=NULL, claimed_at_ms=NULL,
                     last_error=?
-                WHERE event_id=? RETURNING status, next_attempt_at_ms""", (self._now_ms(), code, event_id))
+                WHERE event_id=? RETURNING status""", (self._now_ms(), code, event_id))
             retry = await cursor.fetchone()
             await cursor.close()
             await db.commit()
         if retry and retry[0] == "pending":
-            delay = max(0, retry[1] - self._now_ms()) / 1000
-            asyncio.get_running_loop().call_later(delay, plugin_ingress_ready.notify)
+            plugin_ingress_ready.notify()
 
     async def retry_source_delivery(self, *, connection_id: str, source_type: str, delivery_id: int) -> None:
         """Retry only the selected failed observation under the current source scope."""
@@ -369,6 +380,7 @@ class PluginIngressPersistenceMixin:
                       AND (? IS NULL OR connection_id=?) AND (? IS NULL OR producer=?) AND (? IS NULL OR cursor_key=?)""",
                     (connection_id,connection_id,producer_id,producer_id,stream,stream))
                 await db.commit()
+                plugin_ingress_ready.notify()
 
     async def discard_background_stream(self, *, connection_id: str, producer_id: str, stream: str) -> None:
         """Explicitly erase waiting work, never race an executing handler or remove its watermark."""

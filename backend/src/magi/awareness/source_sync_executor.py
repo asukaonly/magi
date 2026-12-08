@@ -281,22 +281,22 @@ class SourceSyncExecutor:
         if stop_event is None:
             raise RuntimeError("Source sync executor stop event was not initialized")
         while True:
-            generation = source_sync_ready.snapshot()
+            poll = source_sync_ready.snapshot()
             if stop_event.is_set():
                 return
             if resume_requested.is_set():
                 break
-            await source_sync_ready.wait(generation, self._poll_interval_seconds)
+            await source_sync_ready.wait(poll, self._poll_interval_seconds)
 
         await self._repository.recover_running_source_sync_jobs()
 
         while not stop_event.is_set():
             try:
-                generation = source_sync_ready.snapshot()
-                job = await self._repository.claim_next_source_sync_job(claimed_by=self._worker_id)
+                poll = source_sync_ready.snapshot()
+                job = await self._repository.claim_next_source_sync_job(claimed_by=self._worker_id, poll=poll)
                 if job is None:
                     if not stop_event.is_set():
-                        await source_sync_ready.wait(generation, self._poll_interval_seconds)
+                        await source_sync_ready.wait(poll, self._poll_interval_seconds)
                     continue
                 await self._execute_job(job)
             except asyncio.CancelledError:
@@ -399,7 +399,6 @@ class SourceSyncExecutor:
             },
         )
         if requeued:
-            asyncio.get_running_loop().call_later(retry_delay_seconds, source_sync_ready.notify)
             logger.warning(
                 "Source sync scheduled for retry",
                 job_id=str(job["job_id"]),

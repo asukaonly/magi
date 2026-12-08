@@ -1383,8 +1383,9 @@ attachment observations.
 Runtime commands, plugin ingress and source sync wake consumers after committing work.
 Each consumer snapshots the notification generation before its durable claim. A producer
 can wake it from another loop even when a commit races with an empty result. Idle
-consumers recheck SQLite every ten seconds for external writes and recovery. Retry
-deadlines also wake the appropriate worker.
+consumers recheck SQLite every ten seconds for external writes and recovery. An empty claim also returns the earliest eligible plugin or source retry deadline,
+or the next command lease expiry. The consumer waits until that deadline when
+it falls before the external-write recheck, including on its first scan after restart.
 
 The retired `orchestration_id` column has been removed from chat, trace, and
 background current schemas. `run_id`, `parent_run_id`, turn identity, and task

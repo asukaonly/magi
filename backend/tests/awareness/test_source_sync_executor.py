@@ -966,8 +966,8 @@ async def test_source_sync_executor_retries_transient_failure_until_success(tmp_
     executor = SourceSyncExecutor(
         repository=repository,
         run_job=run_job,
-        poll_interval_seconds=0.01,
-        retry_base_seconds=0.0,
+        poll_interval_seconds=60,
+        retry_base_seconds=0.1,
         max_attempts=3,
     )
     await executor.start()
@@ -1138,3 +1138,28 @@ async def test_empty_sync_skips_maintenance(tmp_path, monkeypatch):
     await executor._execute_job(job)
     assert (await repository.get_source_sync_job(job_id))["status"] == "success"
     assert scheduled == []
+
+@pytest.mark.asyncio
+async def test_source_worker_waits_for_persisted_retry_deadline_on_restart(tmp_path):
+    repository = ScheduleRepository(tmp_path / "scheduler.db")
+    await repository.initialize()
+    job_id = await _enqueue_job(repository, _build_source_schedule())
+    await repository.claim_next_source_sync_job(claimed_by="previous-process")
+    failed_at = time.time()
+    await repository.settle_source_sync_job_failure(
+        job_id, error="temporary", failed_at=failed_at, retry_delay_seconds=0.3,
+        max_attempts=3, scheduler_job_id=None,
+    )
+    calls = []
+
+    async def run_job(job):
+        calls.append(time.time())
+        return ScheduledExecutionResult(success=True, stats={"source_change_count": 0})
+
+    executor = SourceSyncExecutor(repository=repository, run_job=run_job, poll_interval_seconds=60)
+    await executor.start()
+    try:
+        await _wait_for_job_status(repository, job_id, "success", timeout_seconds=4)
+        assert len(calls) == 1 and calls[0] >= failed_at + 0.3
+    finally:
+        await executor.stop()

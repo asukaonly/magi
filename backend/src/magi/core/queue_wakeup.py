@@ -4,6 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
+from dataclasses import dataclass
+
+
+@dataclass(slots=True)
+class QueuePoll:
+    """One consumer's notification generation and earliest durable deadline."""
+
+    generation: int
+    due_at: float | None = None
 
 
 class QueueWakeup:
@@ -14,9 +24,9 @@ class QueueWakeup:
         self._generation = 0
         self._waiters: set[asyncio.Future[None]] = set()
 
-    def snapshot(self) -> int:
+    def snapshot(self) -> QueuePoll:
         with self._lock:
-            return self._generation
+            return QueuePoll(self._generation)
 
     def notify(self) -> None:
         with self._lock:
@@ -35,13 +45,15 @@ class QueueWakeup:
         if not waiter.done():
             waiter.set_result(None)
 
-    async def wait(self, generation: int, timeout: float) -> None:
+    async def wait(self, poll: QueuePoll, timeout: float) -> None:
         waiter = asyncio.get_running_loop().create_future()
         with self._lock:
-            if generation != self._generation:
+            if poll.generation != self._generation:
                 return
             self._waiters.add(waiter)
         try:
+            if poll.due_at is not None:
+                timeout = min(timeout, max(0.0, poll.due_at - time.time()))
             await asyncio.wait_for(waiter, timeout)
         except asyncio.TimeoutError:
             pass

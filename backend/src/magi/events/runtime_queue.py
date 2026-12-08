@@ -14,7 +14,7 @@ from enum import Enum
 from pathlib import Path
 
 from ..core.operation_barrier import AsyncOperationBarrier
-from ..core.queue_wakeup import runtime_commands_ready
+from ..core.queue_wakeup import QueuePoll, runtime_commands_ready
 from ..core.sqlite import sqlite_connection_async
 from .contracts import (
     RefreshChannelsCommand,
@@ -458,6 +458,7 @@ class SQLiteRuntimeCommandQueue:
         *,
         consumer_name: str,
         command_types: Iterable[RuntimeCommandType],
+        poll: QueuePoll | None = None,
     ) -> RuntimeQueuedCommand | None:
         await self._initialize()
         allowed_types = tuple(command_type.value for command_type in command_types)
@@ -467,12 +468,18 @@ class SQLiteRuntimeCommandQueue:
         placeholders = ", ".join("?" for _ in allowed_types)
         now = time.time()
         async with self._write_lock, sqlite_connection_async(self.db_path) as db:
-            ready = await db.execute_fetchall(
-                f"SELECT 1 FROM runtime_commands WHERE (status=? AND command_type IN ({placeholders})) "
-                "OR (status=? AND (claimed_at IS NULL OR claimed_at < ?)) LIMIT 1",
-                (STATUS_PENDING, *allowed_types, STATUS_CLAIMED, now - self.claim_lease_seconds),
+            cursor = await db.execute(
+                f"""SELECT CASE WHEN EXISTS (
+                    SELECT 1 FROM runtime_commands WHERE status=? AND command_type IN ({placeholders})
+                ) THEN 0 ELSE (SELECT COALESCE(claimed_at + ?, 0) FROM runtime_commands
+                               WHERE status=? ORDER BY claimed_at LIMIT 1) END""",
+                (STATUS_PENDING, *allowed_types, self.claim_lease_seconds, STATUS_CLAIMED),
             )
-            if not ready:
+            head = await cursor.fetchone()
+            due_at = head[0] if head is not None else None
+            if due_at is None or due_at > now:
+                if poll is not None:
+                    poll.due_at = due_at
                 return None
             await db.execute("BEGIN IMMEDIATE")
             try:
@@ -486,7 +493,7 @@ class SQLiteRuntimeCommandQueue:
                         last_error = 'CLAIM_LEASE_EXPIRED',
                         updated_at = ?
                     WHERE status = ?
-                      AND (claimed_at IS NULL OR claimed_at < ?)
+                      AND (claimed_at IS NULL OR claimed_at <= ?)
                     """,
                     (
                         STATUS_PENDING,
@@ -526,6 +533,8 @@ class SQLiteRuntimeCommandQueue:
                 raise
 
         if row is None:
+            if poll is not None:
+                poll.due_at = 0.0
             return None
 
         payload = json.loads(str(row[2]))
