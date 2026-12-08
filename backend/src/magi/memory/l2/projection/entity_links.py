@@ -25,27 +25,7 @@ from ...entity_link_projection import (
 from ..batch_models import L2ProjectionLease, derive_projection_attempt_key
 from ..storage.database import CognitionDatabase
 from .fencing import assert_current_projection_attempt, normalize_projection_leases
-
-
-@dataclass(frozen=True, slots=True)
-class L2EventEntityLinkOutboxItem:
-    """One revision-fenced desired entity-link set for an L1 event."""
-
-    event_id: str
-    revision: int
-    batch_key: str
-    lease_token: str
-    attempt_count: int
-    clear_generation: int
-    desired_links: tuple[DesiredEntityLink, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class L2EventEntityLinkOutboxBatch:
-    """One atomically published multi-event desired-set batch."""
-
-    batch_key: str
-    items: tuple[L2EventEntityLinkOutboxItem, ...]
+from .models import L2EventEntityLinkOutboxBatch, L2EventEntityLinkOutboxItem, outbox_batches_from_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,7 +209,7 @@ class EventEntityLinkOutbox:
             except BaseException:
                 await db.rollback()
                 raise
-        return _outbox_batches_from_rows(ready_rows)
+        return outbox_batches_from_rows(ready_rows)
 
     async def acknowledge_event_entity_link_projection_batch(
         self,
@@ -877,32 +857,6 @@ def _governance_batch_key(prefix: str, operation_key: str, payload: Any) -> str:
         default=list,
     )
     return f"{prefix}:" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
-
-
-def _outbox_batches_from_rows(
-    rows: Sequence[Mapping[str, Any]],
-) -> list[L2EventEntityLinkOutboxBatch]:
-    items_by_batch: dict[str, list[L2EventEntityLinkOutboxItem]] = {}
-    for row in rows:
-        batch_key = str(row["batch_key"])
-        items_by_batch.setdefault(batch_key, []).append(
-            L2EventEntityLinkOutboxItem(
-                event_id=str(row["event_id"]),
-                revision=int(row["revision"]),
-                batch_key=batch_key,
-                lease_token=str(row["lease_token"]),
-                attempt_count=int(row["attempt_count"]),
-                clear_generation=int(row["clear_generation"]),
-                desired_links=desired_entity_links_from_json(str(row["desired_links_json"])),
-            )
-        )
-    return [
-        L2EventEntityLinkOutboxBatch(
-            batch_key=batch_key,
-            items=tuple(sorted(items, key=lambda item: item.event_id)),
-        )
-        for batch_key, items in items_by_batch.items()
-    ]
 
 
 __all__ = [
