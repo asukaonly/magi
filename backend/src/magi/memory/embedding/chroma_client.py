@@ -96,8 +96,13 @@ class ChromaVectorClient:
         return response.raise_for_status()
 
     async def _named_collection(self, method: str, name: str) -> httpx.Response | None:
+        return await self._collection_request(method, f"{self._collections}/{_segment(name)}")
+
+    async def _collection_request(
+        self, method: str, path: str, *, body: dict[str, Any] | None = None
+    ) -> httpx.Response | None:
         try:
-            return await self._request(method, f"{self._collections}/{_segment(name)}")
+            return await self._request(method, path, body=body)
         except httpx.HTTPStatusError as error:
             if error.response.status_code != 404:
                 raise
@@ -121,7 +126,7 @@ class ChromaVectorClient:
         elif operation.kind == "delete":
             target = await self._named_collection("GET", name)
             if target is not None:
-                await self._request(
+                await self._collection_request(
                     "POST",
                     f"{self._records_path(target)}/delete",
                     body={"ids": [operation.record_id]},
@@ -166,7 +171,10 @@ class ChromaVectorClient:
         if target is None:
             return []
         path = self._records_path(target)
-        count = (await self._request("GET", f"{path}/count")).json()
+        response = await self._collection_request("GET", f"{path}/count")
+        if response is None:
+            return []
+        count = response.json()
         if type(count) is not int or count < 0:
             raise ValueError("Chroma returned an invalid record count")
         if not count:
@@ -178,7 +186,9 @@ class ChromaVectorClient:
         }
         if partition is not None:
             body["where"] = {"partition": partition}
-        response = await self._request("POST", f"{path}/query", body=body)
+        response = await self._collection_request("POST", f"{path}/query", body=body)
+        if response is None:
+            return []
         result = _QueryResult.model_validate_json(response.content)
         return [
             RemoteVectorHit(record_id, metadata.entity_id, math.sqrt(distance))
@@ -193,7 +203,7 @@ class ChromaVectorClient:
         target = await self._named_collection("GET", collection)
         if target is None:
             return {}
-        response = await self._request(
+        response = await self._collection_request(
             "POST",
             f"{self._records_path(target)}/get",
             body={
@@ -201,6 +211,8 @@ class ChromaVectorClient:
                 "include": ["embeddings"],
             },
         )
+        if response is None:
+            return {}
         result = _Vectors.model_validate_json(response.content)
         return dict(zip(result.ids, result.embeddings, strict=True))
 
@@ -214,14 +226,18 @@ class ChromaVectorClient:
         path = self._records_path(target)
         offset = 0
         while True:
-            response = await self._request(
+            response = await self._collection_request(
                 "POST", f"{path}/get", body={"limit": 250, "offset": offset, "include": []}
             )
+            if response is None:
+                return
             ids = _RecordIds.model_validate_json(response.content).ids
             current = await current_ids(ids)
             stale = [record_id for record_id in ids if record_id not in current]
             if stale:
-                await self._request("POST", f"{path}/delete", body={"ids": stale})
+                deletion = await self._collection_request("POST", f"{path}/delete", body={"ids": stale})
+                if deletion is None:
+                    return
             offset += len(ids) - len(stale)
             if len(ids) < 250:
                 return

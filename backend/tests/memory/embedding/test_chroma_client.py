@@ -48,6 +48,39 @@ async def test_missing_collection_checks_the_configured_database(chroma, monkeyp
     assert paths == [f"{expected}/collections/missing", expected]
 
 
+@pytest.mark.parametrize("endpoint", ["count", "query", "get"])
+@pytest.mark.parametrize("database_status", [200, 404, 503])
+async def test_missing_collection_after_lookup_checks_database(chroma, endpoint, database_status):
+    requests = []
+
+    def reply(request):
+        target = request.url.path.rsplit("/", 1)[-1]
+        requests.append(target)
+        if target == "collection":
+            return httpx.Response(200, json={"id": "10a20594-1671-4cb6-88bb-55732fb74e7d"})
+        if target == endpoint:
+            return httpx.Response(404, json={"error": "NotFoundError"})
+        if target == "count":
+            return httpx.Response(200, json=1)
+        assert target == "default_database"
+        detail = {"error": "NotFoundError"} if database_status == 404 else {}
+        return httpx.Response(database_status, json=detail)
+
+    client = chroma(reply)
+    read = (
+        client.vectors("collection", ["record"]) if endpoint == "get"
+        else client.search("collection", [1.0], 1, None)
+    )
+    if database_status == 200:
+        assert await read == ({} if endpoint == "get" else [])
+    else:
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            await read
+        assert error.value.response.status_code == database_status
+    expected_endpoints = ["count", "query"] if endpoint == "query" else [endpoint]
+    assert requests == ["collection", *expected_endpoints, "default_database"]
+
+
 @pytest.mark.parametrize(
     "status, detail",
     [(401, {"error": "Unauthorized"}), (503, {}), (404, {"detail": "Not Found"}), (404, None)],

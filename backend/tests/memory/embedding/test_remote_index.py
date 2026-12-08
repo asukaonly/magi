@@ -260,6 +260,35 @@ async def test_real_chroma_http_distance_partition_update_restart_and_clear(real
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["count", "query", "get"])
+async def test_real_chroma_clear_during_read(real_chroma_client, setup_index, monkeypatch, endpoint):
+    create, _, _ = setup_index
+    index = create(real_chroma_client)
+    await index.upsert(entity_id="event", embedding=embedding())
+    started, release = asyncio.Event(), asyncio.Event()
+    send = real_chroma_client._http.send
+
+    async def pause_before_request(request, **kwargs):
+        if request.url.path.endswith(f"/{endpoint}"):
+            started.set()
+            await release.wait()
+        return await send(request, **kwargs)
+
+    monkeypatch.setattr(real_chroma_client._http, "send", pause_before_request)
+    read = asyncio.create_task(
+        index.get_vectors(entity_ids=["event"]) if endpoint == "get"
+        else index.search(embedding=embedding(), limit=1)
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        await asyncio.wait_for(index.clear(), 5)
+    finally:
+        release.set()
+        result = await read
+    assert result == ({} if endpoint == "get" else [])
+
+
+@pytest.mark.asyncio
 async def test_idle_recovery_does_not_repeat_full_collection_audits(setup_index):
     from unittest.mock import AsyncMock
 
@@ -332,11 +361,16 @@ async def test_retire_fences_records_while_remote_write_is_in_flight(setup_index
 async def test_in_flight_read_hides_retired_records(setup_index, method):
     create, remote, _ = setup_index
     index = create()
-    await index.upsert(entity_id="event", embedding=embedding())
+    await index.upsert_many([
+        {"entity_id": f"event-{i}", "embedding": embedding()} for i in range(32)
+    ])
     started, release = asyncio.Event(), asyncio.Event()
     original = getattr(remote, method)
+    calls = 0
 
     async def paused(*args):
+        nonlocal calls
+        calls += 1
         result = await original(*args)
         started.set()
         await release.wait()
@@ -345,7 +379,7 @@ async def test_in_flight_read_hides_retired_records(setup_index, method):
     setattr(remote, method, paused)
     read = asyncio.create_task(
         index.search(embedding=embedding(), limit=1)
-        if method == "search" else index.get_vectors(entity_ids=["event"])
+        if method == "search" else index.get_vectors(entity_ids=["event-0"])
     )
     try:
         await asyncio.wait_for(started.wait(), 2)
@@ -354,6 +388,21 @@ async def test_in_flight_read_hides_retired_records(setup_index, method):
         release.set()
         result = await read
     assert result == ([] if method == "search" else {})
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_full_page_of_stale_hits_does_not_hide_a_live_result(setup_index):
+    create, remote, repository = setup_index
+    index = create()
+    await index.upsert(entity_id="live", embedding=embedding(100))
+    row, = await repository.current("l1")
+    for i in range(32):
+        remote.data[row.collection_id][f"old-{i}"] = {
+            "entity_id": "live", "vector": [1.0, 0.0], "metadata": {},
+        }
+    result = await index.search(embedding=embedding(), limit=1)
+    assert [hit.entity_id for hit in result] == ["live"]
 
 
 @pytest.mark.asyncio

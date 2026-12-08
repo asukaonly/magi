@@ -370,8 +370,7 @@ class RemoteVectorIndex:
             self._namespace, key, embedding.dimension
         ):
             # Stale remote IDs are excluded before ranking the visible results.
-            current_ids = await self._repository.record_ids(self._namespace, collection)
-            count = min(max(limit * 2, 32), max(1, len(current_ids)))
+            count = max(limit * 2, 32)
             while True:
                 async with asyncio.timeout(self._request_timeout):
                     remote = await self._client.search(
@@ -395,6 +394,10 @@ class RemoteVectorIndex:
                 ]
                 if len(visible) >= limit or len(remote) < count:
                     hits.extend(visible)
+                    break
+                if not visible and collection not in await self._repository.search_collections(
+                    self._namespace, key, embedding.dimension
+                ):
                     break
                 count *= 2
         current_rows = await self._repository.current(

@@ -349,5 +349,8 @@ Chroma namespace rejects a different remote endpoint identity instead of silentl
 leaving its existing data behind. Remote access can fail independently of source
 persistence: failed projection operations remain durable and are retried. The
 storage adapter filters obsolete revisions before returning search results.
+A collection cleared during a search or vector read yields no matches once the
+client confirms the configured database still exists. Database and service
+errors propagate to the caller.
 
 The [memory API client](../../frontend/src/api/modules/memory.ts) exposes the endpoints and their typed results. The response models for [working memory](../../frontend/src/api/modules/memory/attention.ts), [knowledge](../../frontend/src/api/modules/memory/knowledge.ts) and [experiences](../../frontend/src/api/modules/memory/experiences.ts) live with their respective domains.
