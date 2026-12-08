@@ -2,13 +2,45 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from magi.memory.l3 import summary_schedule
-from magi.scheduler.contracts import ScheduledTargetType
+from magi.scheduler.contracts import ScheduledExecutionResult, ScheduledTargetType
+from magi.scheduler.service import SchedulerService
+
+
+@pytest.mark.asyncio
+async def test_overlapping_hour_and_day_summaries_both_run(tmp_path, ensure_db_schema):
+    db_path = tmp_path / "scheduler.db"
+    ensure_db_schema("scheduler", db_path)
+    service = SchedulerService(db_path=db_path, runtime_dir=tmp_path)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handle(context):
+        if context.schedule.target_payload["period_type"] == "hour":
+            entered.set()
+            await release.wait()
+        return ScheduledExecutionResult(success=True)
+
+    await service.start()
+    try:
+        await summary_schedule.L3SummaryScheduleContrib().register_schedules(service)
+        service.register_handler(ScheduledTargetType.MEMORY_L3_SUMMARY, handle)
+        hourly = asyncio.create_task(service.execute_schedule(summary_schedule.SCHEDULE_ID_L3_HOUR))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=3)
+            day = await service.execute_schedule(summary_schedule.SCHEDULE_ID_L3_DAY)
+            assert day.success
+        finally:
+            release.set()
+            assert (await hourly).success
+    finally:
+        await service.stop()
 
 
 class _FakeScheduler:
@@ -60,7 +92,7 @@ async def test_l3_summary_schedule_registers_month_period(monkeypatch: pytest.Mo
     }
     month = schedules_by_id["memory-l3-summary:month"]
     assert month["target_type"] is ScheduledTargetType.MEMORY_L3_SUMMARY
-    assert month["target_key"] == summary_schedule.TARGET_KEY_L3_SUMMARY
+    assert all(row["target_key"] == row["schedule_id"] for row in scheduler.intervals)
     assert month["seconds"] == 30 * 24 * 60 * 60
     assert month["target_payload"] == {"period_type": "month"}
     assert {

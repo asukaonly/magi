@@ -18,7 +18,6 @@ SCHEDULE_ID_L3_HOUR = "memory-l3-summary:hour"
 SCHEDULE_ID_L3_DAY = "memory-l3-summary:day"
 SCHEDULE_ID_L3_WEEK = "memory-l3-summary:week"
 SCHEDULE_ID_L3_MONTH = "memory-l3-summary:month"
-TARGET_KEY_L3_SUMMARY = "memory_l3_summary"
 SCHEDULE_ID_L3_ACTIVITY_PREFIX = "memory-l3-activity:"
 
 _CORE_PERIOD_SCHEDULES: tuple[tuple[str, str], ...] = (
@@ -117,7 +116,7 @@ class L3SummaryScheduleContrib:
             await scheduler.schedule_interval(
                 schedule_id=schedule_id,
                 target_type=ScheduledTargetType.MEMORY_L3_SUMMARY,
-                target_key=TARGET_KEY_L3_SUMMARY,
+                target_key=schedule_id,
                 seconds=_PERIOD_INTERVALS[period_type],
                 target_payload={"period_type": period_type},
             )
@@ -153,7 +152,7 @@ class L3SummaryScheduleContrib:
                 await scheduler.schedule_interval(
                     schedule_id=schedule_id,
                     target_type=ScheduledTargetType.MEMORY_L3_SUMMARY,
-                    target_key=TARGET_KEY_L3_SUMMARY,
+                    target_key=schedule_id,
                     seconds=_PERIOD_INTERVALS[window],
                     target_payload={
                         "period_type": window,
@@ -171,7 +170,7 @@ class L3SummaryScheduleContrib:
                 await scheduler.unschedule(
                     stale_id,
                     target_type=ScheduledTargetType.MEMORY_L3_SUMMARY,
-                    target_key=TARGET_KEY_L3_SUMMARY,
+                    target_key=stale_id,
                 )
         self._activity_schedule_ids = new_ids
         if new_ids:
@@ -185,12 +184,12 @@ class L3SummaryScheduleContrib:
             await scheduler.unschedule(
                 sid,
                 target_type=ScheduledTargetType.MEMORY_L3_SUMMARY,
-                target_key=TARGET_KEY_L3_SUMMARY,
+                target_key=sid,
             )
         for sid in self._activity_schedule_ids:
             await scheduler.unschedule(
                 sid,
                 target_type=ScheduledTargetType.MEMORY_L3_SUMMARY,
-                target_key=TARGET_KEY_L3_SUMMARY,
+                target_key=sid,
             )
         self._activity_schedule_ids.clear()
