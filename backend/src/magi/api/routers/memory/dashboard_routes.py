@@ -105,9 +105,10 @@ async def _enrich_pending_assertions(l2: Any, items: list[dict[str, Any]]) -> li
     successors: list[dict[str, Any]] = []
     successor_positions: dict[int, int] = {}
     pending = [i for i, item in enumerate(items) if _clean_text(item.get("superseded_by"))]
-    resolved = dict(zip(pending, await asyncio.gather(*(
+    successors = await asyncio.gather(*(
         _resolve_superseded_successor(l2, items[i]) for i in pending
-    ))))
+    ))
+    resolved = dict(zip(pending, successors, strict=True))
     for index, item in enumerate(items):
         assertion = dict(item)
         successor = resolved.get(index)
