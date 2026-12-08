@@ -12,49 +12,11 @@ import aiosqlite
 from ....core.sqlite import sqlite_connection_async
 from ....core.sqlite_reads import fetch_sqlite_rows
 from ...source_event_governance import matching_time_range_forget_barriers
-from .codec import L2EpisodeStoreBaseMixin
+from .codec import EPISODE_INSERT_SQL, L2EpisodeStoreBaseMixin, episode_insert_values
 
 
 class ForgottenEpisodeTimeRangeError(RuntimeError):
     """Raised when an episode would recreate a forgotten occurrence range."""
-
-
-_EPISODE_LIST_INSERT_COLUMNS = {
-    "primary_entity_ids",
-    "primary_place_ids",
-    "primary_topic_keys",
-    "continuity_signals",
-}
-_EPISODE_INSERT_COLUMNS = (
-    "episode_id",
-    "episode_type",
-    "status",
-    "time_start",
-    "time_end",
-    "parent_episode_id",
-    "label",
-    "summary",
-    "dominant_mode",
-    "primary_entity_ids",
-    "primary_place_ids",
-    "primary_topic_keys",
-    "continuity_signals",
-    "formation_method",
-    "confidence",
-    "source_event_count",
-    "slice_narrative",
-    "slice_sensory_detail",
-    "magi_standout",
-    "standout_score",
-    "standout_reason",
-    "representative_asset_ref",
-    "created_at",
-    "updated_at",
-)
-_EPISODE_INSERT_SQL = f"""
-    INSERT INTO episodes({", ".join(_EPISODE_INSERT_COLUMNS)})
-    VALUES ({", ".join("?" for _ in _EPISODE_INSERT_COLUMNS)})
-"""
 
 
 def _merge_json_lists(*raw_values: Any) -> list[str]:
@@ -74,24 +36,6 @@ def _merge_json_lists(*raw_values: Any) -> list[str]:
                 seen.add(text)
                 merged.append(text)
     return merged
-
-
-def _episode_json_list(values: list[str] | None) -> str:
-    return json.dumps(values or [], ensure_ascii=False)
-
-
-def _episode_insert_values(row: dict[str, Any]) -> tuple[Any, ...]:
-    return tuple(
-        _episode_insert_value(column, row.get(column)) for column in _EPISODE_INSERT_COLUMNS
-    )
-
-
-def _episode_insert_value(column: str, value: Any) -> Any:
-    if column in _EPISODE_LIST_INSERT_COLUMNS:
-        return _episode_json_list(value)
-    if column == "magi_standout":
-        return 1 if value else 0
-    return value
 
 
 @dataclass(frozen=True)
@@ -449,7 +393,7 @@ class L2EpisodeCrudMixin(L2EpisodeStoreBaseMixin):
 
     async def _insert_episode_row(self, row: dict[str, Any]) -> None:
         async with sqlite_connection_async(self._database.db_path) as db:
-            await db.execute(_EPISODE_INSERT_SQL, _episode_insert_values(row))
+            await db.execute(EPISODE_INSERT_SQL, episode_insert_values(row))
             await db.commit()
 
     async def get_episode(self, *, episode_id: str) -> Optional[Dict[str, Any]]:
