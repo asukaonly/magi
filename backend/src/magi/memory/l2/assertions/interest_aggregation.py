@@ -9,8 +9,7 @@ Design:
   predicate-bound evidence across multiple original L1 occurrence days.
 - Looks up canonical names for all qualifying topic objects in one batch.
 - Builds one assertion candidate per topic and persists each via
-  ``store.upsert_assertion_candidate``, the same public entry that the L2
-  pipeline uses for assertion candidates.  This means:
+  the governed assertion writer shared with the L2 pipeline:
     * source-aware safety is automatic: ``source_domain="external_activity"``
       classifies as ``source_tier="inferred"``, so an inferred interest can
       never overwrite a user's self-stated preference.
@@ -58,7 +57,7 @@ async def aggregate_interests(
     Returns:
         Stats dict with keys:
             - ``edges_seen``: total INTERESTED_IN edges found (any count)
-            - ``topics_aggregated``: edges that met min_observations threshold
+            - ``topics_aggregated``: topics whose assertion or evidence changed
     """
     stats = await evaluate_graph_derived_assertion_rule(
         store,

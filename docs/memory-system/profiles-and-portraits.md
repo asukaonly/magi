@@ -186,10 +186,10 @@ profile write path. Empty or low-signal extraction is a valid outcome and must
 not be presented as a successful durable memory.
 Recent portrait lines remain tentative, while durable lines have already passed
 the normal assertion promotion boundary. A completed source backfill triggers
-the L2 derive task, and successful derived-profile writes explicitly enqueue the
-same debounced portrait refresh used by ordinary assertion changes. This keeps
+the L2 derive task. Graph-derived assertions use the span of their original
+observations on first write. A change to the derived fields or supporting
+evidence enqueues the same debounced portrait refresh used by ordinary assertion changes. This keeps
 cold-start personalization timely without creating a second profile pipeline.
-
 
 Periodic assertion reconciliation advances a numeric entity-scan cursor across
 bounded runs. Equal timestamps do not skip entities. A stale check updates the

@@ -128,6 +128,7 @@ async def append_claim_evidence_event_ids(
                 created_at,
                 created_at if admitted is False else None,
                 admitted is True,
+                admitted is True,
             )
         )
     await db.executemany(
@@ -173,6 +174,13 @@ async def append_claim_evidence_event_ids(
                 memory_claim_evidence_events.created_at,
                 excluded.created_at
             )
+        WHERE (excluded.support_withdrawn_at IS NULL AND ? AND support_withdrawn_at IS NOT NULL)
+           OR excluded.created_at < created_at
+           OR excluded.observed_at_is_approximate < observed_at_is_approximate
+           OR (excluded.observed_at_is_approximate = observed_at_is_approximate AND (
+                   excluded.observed_at < observed_at OR excluded.observed_from < observed_from
+                   OR excluded.observed_to > observed_to
+               ))
         """,
         rows,
     )

@@ -28,13 +28,14 @@ class _EvidenceEventStore:
         *,
         spread_days: bool = True,
     ) -> None:
+        self.now = time.time()
         self.timestamps = timestamps
         self.spread_days = spread_days
 
     async def get_event_timestamps(self, event_ids: list[str]) -> dict[str, float]:
         if self.timestamps is None:
             unique_ids = sorted(set(event_ids))
-            latest = time.time()
+            latest = self.now
             interval = 86_400 if self.spread_days else 0.001
             return {
                 event_id: latest - (len(unique_ids) - index - 1) * interval
@@ -271,6 +272,7 @@ async def test_rule_is_idempotent(l2_store_with_schema):
         _interest_rule(),
         l1_store=l1_store,
     )
+    first_rows = await _assertions_for(store)
     second = await evaluate_graph_derived_assertion_rule(
         store,
         _interest_rule(),
@@ -278,7 +280,8 @@ async def test_rule_is_idempotent(l2_store_with_schema):
     )
 
     assert first["assertions_written"] == 1
-    assert second["assertions_written"] == 1
+    assert await _assertions_for(store) == first_rows
+    assert second["assertions_written"] == 0
     assertions = await _assertions_for(store)
     assert [item["trait_name"] for item in assertions] == ["interest.rust"]
     assert json.loads(assertions[0]["evidence_events"]) == ["rs-1", "rs-2", "rs-3"]

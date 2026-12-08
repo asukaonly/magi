@@ -474,6 +474,12 @@ class L2CognitionStore:
         )
         return result.assertion_id
 
+    async def upsert_derived_assertion(self, candidate: dict[str, Any]) -> bool:
+        """Report whether the governed write changed an assertion or its evidence."""
+        await self.initialize()
+        result = await self._assertion_writer.upsert(candidate, derived_from_observations=True)
+        return result.persisted and result.changed
+
     async def upsert_assertion_candidate_with_receipt(
         self,
         candidate: Dict[str, Any],

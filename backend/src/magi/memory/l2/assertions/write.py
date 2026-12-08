@@ -77,36 +77,10 @@ ORDER BY updated_at DESC
 LIMIT 1
 """
 
-_UPDATE_VOLATILE_ASSERTION_SQL = """
-UPDATE tom_trait_assertions
-SET trait_value = ?, confidence_score = ?, evidence_events = ?,
-    slot_key = ?, claim_fingerprint = ?, scope_key = ?, scope_json = ?,
-    validation_state = ?, status = ?, last_validated_at = ?,
-    first_inferred_at = ?,
-    target_entity_type = ?, target_scope = ?, temporal_scope = ?,
-    decay_policy = ?, decay_anchor_at = ?, context_ref_id = ?,
-    expires_at = ?, natural_summary = ?, updated_at = ?,
-    semantic_lineage_key = ?, target_window_json = ?
-WHERE assertion_id = ?
-"""
-
 _SUPERSEDE_ASSERTION_SQL = """
 UPDATE tom_trait_assertions
 SET status = 'superseded', superseded_by = ?, superseded_at = ?, updated_at = ?,
     valid_to = ?
-WHERE assertion_id = ?
-"""
-
-_UPDATE_SAME_VALUE_ASSERTION_SQL = """
-UPDATE tom_trait_assertions
-SET trait_value = ?, confidence_score = ?, evidence_events = ?,
-    slot_key = ?, claim_fingerprint = ?, scope_key = ?, scope_json = ?,
-    validation_state = ?, status = ?,
-    last_validated_at = ?, first_inferred_at = ?,
-    target_entity_type = ?, target_scope = ?, temporal_scope = ?,
-    decay_policy = ?, decay_anchor_at = ?, context_ref_id = ?,
-    expires_at = ?, natural_summary = ?, updated_at = ?,
-    semantic_lineage_key = ?, target_window_json = ?
 WHERE assertion_id = ?
 """
 
@@ -148,6 +122,7 @@ class _AssertionWriteResult:
     should_notify: bool = True
     governance_action: CorrectionPolicyAction = CorrectionPolicyAction.ACCEPT_ACTIVE
     persisted: bool = True
+    changed: bool = True
     claim_outcomes_written: bool = False
     reason_code: str | None = None
 
@@ -265,40 +240,21 @@ def _assertion_insert_values(
     )
 
 
-def _existing_assertion_update_values(
-    *,
-    assertion_id: str,
-    candidate: Dict[str, Any],
-    merge_context: AssertionMergeContext,
-    validation_state: str,
-    confidence: float,
+async def _update_assertion_if_changed(
+    db: aiosqlite.Connection,
+    existing: aiosqlite.Row,
+    fields: dict[str, Any],
     now: float,
-) -> tuple[Any, ...]:
-    return (
-        merge_context.next_value,
-        confidence,
-        json.dumps(merge_context.merged_evidence, ensure_ascii=False),
-        candidate["slot_key"],
-        candidate["claim_fingerprint"],
-        candidate["scope_key"],
-        candidate["scope_json"],
-        validation_state,
-        "superseded" if candidate.get("valid_to") is not None else validation_state,
-        merge_context.last_validated_at,
-        merge_context.first_inferred_at,
-        candidate["target_entity_type"],
-        candidate["target_scope"],
-        candidate["temporal_scope"],
-        candidate["decay_policy"],
-        candidate["decay_anchor_at"],
-        candidate["context_ref_id"],
-        candidate["expires_at"],
-        candidate["natural_summary"],
-        now,
-        candidate["semantic_lineage_key"],
-        candidate["target_window_json"],
-        assertion_id,
+) -> bool:
+    """Update matching fields and their revision together under the write transaction."""
+    if all(existing[name] == value for name, value in fields.items()):
+        return False
+    assignments = ", ".join(f"{name} = ?" for name in fields)
+    await db.execute(
+        f"UPDATE tom_trait_assertions SET {assignments}, updated_at = ? WHERE assertion_id = ?",
+        (*fields.values(), now, existing["assertion_id"]),
     )
+    return True
 
 
 _TEMPORAL_SCOPE_STRENGTH = {
@@ -386,6 +342,7 @@ def _initial_assertion_state(
     *,
     trait_name: str,
     evidence_count: int,
+    time_span_hours: float = 0.0,
 ) -> tuple[str, float]:
     base_confidence = max(
         float(candidate.get("confidence_score", 0.0) or 0.0),
@@ -395,7 +352,7 @@ def _initial_assertion_state(
         current_state=str(candidate.get("validation_state", "tentative") or "tentative"),
         current_confidence=base_confidence,
         evidence_count=evidence_count,
-        time_span_hours=0.0,
+        time_span_hours=time_span_hours,
         trait_name=trait_name,
         user_feedback=None,
     )
@@ -451,6 +408,7 @@ class AssertionWriter:
         claim_outcome_context: ClaimTargetOutcomeContext | None = None,
         projection_leases: Iterable[L2ProjectionLease] = (),
         post_turn_effect_key: str | None = None,
+        derived_from_observations: bool = False,
     ) -> _AssertionWriteResult:
         """Persist the candidate, its evidence and any requested receipt in one transaction."""
         now = time.time()
@@ -619,12 +577,14 @@ class AssertionWriter:
                             result = await self._insert_new_assertion(
                                 db=db, candidate=normalized_candidate,
                                 trait_name=trait_name, now=now,
+                                derived_from_observations=derived_from_observations,
                             )
                         else:
                             result = await self._merge_existing_assertion(
                                 db=db, existing=existing, candidate=normalized_candidate,
                                 trait_name=trait_name, now=now,
                             )
+                changes_before_evidence = db.total_changes
                 await append_claim_evidence_event_ids(
                     db,
                     target_kind=CorrectionTargetKind.ASSERTION,
@@ -643,6 +603,10 @@ class AssertionWriter:
                         db, result.assertion_id, normalized_candidate["claim_fingerprint"],
                         normalized_candidate["evidence_events"],
                     )
+                    result.changed |= db.total_changes > changes_before_evidence
+                if not result.changed:
+                    result.should_notify = False
+                    result.triggered_stable = False
                 await self._append_atomic_claim_outcomes(
                     db,
                     context=claim_outcome_context,
@@ -845,23 +809,14 @@ class AssertionWriter:
         )
         if valid_to is not None:
             last_validated_at = min(last_validated_at, valid_to)
-        await db.execute(
-            """
-            UPDATE tom_trait_assertions
-            SET evidence_events = ?, first_inferred_at = ?, last_validated_at = ?,
-                updated_at = ?
-            WHERE assertion_id = ?
-            """,
-            (
-                json.dumps(evidence, ensure_ascii=False),
-                min(float(row["first_inferred_at"]), float(candidate["first_inferred_at"])),
-                last_validated_at,
-                now,
-                policy.target_id,
-            ),
-        )
+        changed = await _update_assertion_if_changed(db, row, {
+            "evidence_events": json.dumps(evidence, ensure_ascii=False),
+            "first_inferred_at": min(float(row["first_inferred_at"]), float(candidate["first_inferred_at"])),
+            "last_validated_at": last_validated_at,
+        }, now)
         return _AssertionWriteResult(
             assertion_id=policy.target_id,
+            changed=changed,
             should_notify=False,
             governance_action=policy.action,
         )
@@ -908,22 +863,12 @@ class AssertionWriter:
         now: float,
     ) -> _AssertionWriteResult:
         assertion_id = str(existing["assertion_id"])
-        await db.execute(
-            """
-            UPDATE tom_trait_assertions
-            SET evidence_events = ?, first_inferred_at = ?, last_validated_at = ?,
-                updated_at = ?
-            WHERE assertion_id = ?
-            """,
-            (
-                json.dumps(merge_context.merged_evidence, ensure_ascii=False),
-                merge_context.first_inferred_at,
-                merge_context.last_validated_at,
-                now,
-                assertion_id,
-            ),
-        )
-        return _AssertionWriteResult(assertion_id=assertion_id, should_notify=False)
+        changed = await _update_assertion_if_changed(db, existing, {
+            "evidence_events": json.dumps(merge_context.merged_evidence, ensure_ascii=False),
+            "first_inferred_at": merge_context.first_inferred_at,
+            "last_validated_at": merge_context.last_validated_at,
+        }, now)
+        return _AssertionWriteResult(assertion_id=assertion_id, should_notify=False, changed=changed)
 
     async def _insert_new_assertion(
         self,
@@ -932,6 +877,7 @@ class AssertionWriter:
         candidate: Dict[str, Any],
         trait_name: str,
         now: float,
+        derived_from_observations: bool = False,
     ) -> _AssertionWriteResult:
         """Insert a brand-new assertion row using the shared state machine."""
         evidence_count = len(candidate["evidence_events"])
@@ -939,6 +885,10 @@ class AssertionWriter:
             candidate,
             trait_name=trait_name,
             evidence_count=await self._count_independent_evidence(candidate["evidence_events"]),
+            time_span_hours=(
+                _time_span_hours(candidate["first_inferred_at"], candidate["last_validated_at"])
+                if derived_from_observations else 0.0
+            ),
         )
         assertion_id = f"assert_{uuid.uuid4().hex}"
         await db.execute(
@@ -999,23 +949,14 @@ class AssertionWriter:
         if existing_shadow is not None:
             shadow_merge = build_assertion_merge_context(existing_shadow, candidate)
             shadow_id = str(existing_shadow["assertion_id"])
-            await db.execute(
-                """
-                UPDATE tom_trait_assertions
-                SET evidence_events = ?, first_inferred_at = ?, last_validated_at = ?,
-                    updated_at = ?
-                WHERE assertion_id = ?
-                """,
-                (
-                    json.dumps(shadow_merge.merged_evidence, ensure_ascii=False),
-                    shadow_merge.first_inferred_at,
-                    shadow_merge.last_validated_at,
-                    now,
-                    shadow_id,
-                ),
-            )
+            changed = await _update_assertion_if_changed(db, existing_shadow, {
+                "evidence_events": json.dumps(shadow_merge.merged_evidence, ensure_ascii=False),
+                "first_inferred_at": shadow_merge.first_inferred_at,
+                "last_validated_at": shadow_merge.last_validated_at,
+            }, now)
             return _AssertionWriteResult(
                 assertion_id=shadow_id,
+                changed=changed,
                 should_notify=False,
                 governance_action=CorrectionPolicyAction.CREATE_SHADOW,
             )
@@ -1230,11 +1171,6 @@ class AssertionWriter:
         action: str,
         now: float,
     ) -> _AssertionWriteResult:
-        sql = (
-            _UPDATE_VOLATILE_ASSERTION_SQL
-            if action == "updated_in_place"
-            else _UPDATE_SAME_VALUE_ASSERTION_SQL
-        )
         assertion_id = str(existing["assertion_id"])
         if merge_context.value_changed:
             # A volatile slot reuses its row ID when the user changes their mind.
@@ -1242,24 +1178,29 @@ class AssertionWriter:
                 "DELETE FROM tom_assertion_evidence_memberships WHERE assertion_id = ?",
                 (assertion_id,),
             )
-        else:
+        fields = {name: candidate[name] for name in (
+            "slot_key", "claim_fingerprint", "scope_key", "scope_json",
+            "target_entity_type", "target_scope", "temporal_scope", "decay_policy",
+            "decay_anchor_at", "context_ref_id", "expires_at", "natural_summary",
+            "semantic_lineage_key", "target_window_json",
+        )}
+        fields.update(
+            trait_value=merge_context.next_value,
+            confidence_score=confidence,
+            evidence_events=json.dumps(merge_context.merged_evidence, ensure_ascii=False),
+            validation_state=validation_state,
+            status="superseded" if candidate.get("valid_to") is not None else validation_state,
+            last_validated_at=merge_context.last_validated_at,
+            first_inferred_at=merge_context.first_inferred_at,
+        )
+        changed = await _update_assertion_if_changed(db, existing, fields, now)
+        if changed and not merge_context.value_changed and existing["status"] == "superseded":
             await db.execute(
                 """UPDATE l2_preference_exclusion_effects SET applied_at = ?
                 WHERE target_kind = 'assertion' AND target_id = ?
-                  AND effective_at IS ? AND applied_at = ? AND ? = 'superseded'""",
-                (now, assertion_id, existing["valid_to"], existing["updated_at"], existing["status"]),
+                  AND effective_at IS ? AND applied_at = ?""",
+                (now, assertion_id, existing["valid_to"], existing["updated_at"]),
             )
-        await db.execute(
-            sql,
-            _existing_assertion_update_values(
-                assertion_id=assertion_id,
-                candidate=candidate,
-                merge_context=merge_context,
-                validation_state=validation_state,
-                confidence=confidence,
-                now=now,
-            ),
-        )
         logger.debug(
             "L2 assertion upserted",
             assertion_id=assertion_id,
@@ -1273,6 +1214,7 @@ class AssertionWriter:
         return _AssertionWriteResult(
             assertion_id=assertion_id,
             triggered_stable=validation_state == "stable",
+            changed=changed,
         )
 
     async def _refresh_snapshot_after_stable(

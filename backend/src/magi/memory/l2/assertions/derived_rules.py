@@ -305,7 +305,8 @@ async def _write_derived_assertion_candidates(
         )
         if candidate is None:
             continue
-        await store.upsert_assertion_candidate(candidate)
+        if not await store.upsert_derived_assertion(candidate):
+            continue
         assertions_written += 1
         logger.debug(
             "graph-derived assertion rule wrote assertion",

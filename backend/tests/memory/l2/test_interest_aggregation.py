@@ -256,7 +256,7 @@ async def test_aggregate_interests_is_idempotent(l2_store_with_schema):
     first_id = first_rows[0]["assertion_id"]
     assert sorted(json.loads(first_rows[0]["evidence_events"])) == ["go-e1", "go-e2", "go-e3"]
     stats2 = await aggregate_interests(store, l1_store=l1_store, min_observations=3)
-    assert stats2["topics_aggregated"] == 1
+    assert stats2["topics_aggregated"] == 0
 
     # Must be exactly ONE non-shadow assertion row for this trait
     assertions = await _get_assertions(store)
