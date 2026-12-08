@@ -70,10 +70,11 @@ async def handle_l4_maintenance(context: ScheduledExecutionContext) -> Scheduled
 
         try:
             async with sqlite_connection_async(db_path) as db:
-                await _decay_breakers(db, now=now, cfg=cfg, stats=stats)
                 await _check_pending_traces(db, cfg=cfg, stats=stats)
-                await _soft_delete_inactive(db, now=now, cfg=cfg, stats=stats)
-                await db.commit()
+                if await _has_due_mutations(db, now=now, cfg=cfg):
+                    await _decay_breakers(db, now=now, cfg=cfg, stats=stats)
+                    await _soft_delete_inactive(db, now=now, cfg=cfg, stats=stats)
+                    await db.commit()
         except Exception as exc:
             logger.error("L4 maintenance failed", error=str(exc))
             return ScheduledExecutionResult(
@@ -92,6 +93,25 @@ async def handle_l4_maintenance(context: ScheduledExecutionContext) -> Scheduled
                 "pending_warnings": stats.pending_warnings,
             },
         )
+
+
+async def _has_due_mutations(db, *, now, cfg) -> bool:
+    # Candidate probes use deadline indexes. Each UPDATE rechecks governance and
+    # eligibility, so a concurrent change between the probe and write is safe.
+    async with db.execute(
+        """
+        SELECT 1 FROM procedural_skills WHERE deleted_at IS NULL
+            AND circuit_breaker_state = 'open' AND circuit_breaker_opened_at <= ?
+        UNION ALL SELECT 1 FROM procedural_skills WHERE deleted_at IS NULL
+            AND circuit_breaker_state = 'half_open' AND last_used_at <= ?
+        UNION ALL SELECT 1 FROM procedural_skills WHERE deleted_at IS NULL
+            AND last_used_at <= ? AND total_attempts < ?
+        LIMIT 1
+        """,
+        (now - cfg.breaker_open_timeout_seconds, now - cfg.breaker_halfopen_idle_seconds,
+         now - cfg.inactive_skill_retention_days * 86400, cfg.inactive_skill_min_attempts),
+    ) as cursor:
+        return await cursor.fetchone() is not None
 
 
 async def _decay_breakers(db, *, now, cfg, stats) -> None:
