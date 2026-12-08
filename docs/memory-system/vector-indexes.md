@@ -55,5 +55,8 @@ from enqueue through completion of the embedding write. Items a worker has
 dequeued count as active while it waits for the rest of a batch. Canceled and
 failed batches release their active count. Check per-source embedding status
 and indexed vectors when measuring coverage.
+L1 and L3 workers retry a failed asynchronous batch once after a short delay.
+If it fails again, they log the failure and continue with the next batch.
+The stored parents remain available for a vector rebuild.
 
 Vector indexes must separate incompatible embeddings by hard identity. Remote embedding identity is `model + dimension + text_builder_version`; provider ID, base URL, API format, and provider type are provenance and may produce a soft warning but not a forced table split. Local embedding identity is `model_file_hash + dimension + text_builder_version`, where `model_file_hash` is derived from the ONNX model and tokenizer/config sidecar files. The sqlite-vec registry stores the hard index identity, so changing models or text-builder versions does not silently query stale vectors. When operators intentionally change embedding identity, Settings warns before saving and the rebuild job can regenerate all layer vectors in the background.

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol, TypeVar
 
 _Item = TypeVar("_Item")
+logger = logging.getLogger(__name__)
 
 
 class _BatchState(Protocol):
@@ -50,7 +52,17 @@ async def run_embedding_batch_worker(
                         break
                 except asyncio.TimeoutError:
                     break
-            await process(batch)
+            for attempt in range(2):
+                try:
+                    await process(batch)
+                    break
+                except Exception as exc:
+                    logger.warning(
+                        "Embedding batch failed: attempt=%d size=%d error_type=%s",
+                        attempt + 1, len(batch), type(exc).__name__,
+                    )
+                    if attempt == 0:
+                        await asyncio.sleep(0.25)
         finally:
             state._embedding_active_count -= len(batch)
             for _ in batch:

@@ -74,11 +74,7 @@ async def test_pending_covers_queue_collection_and_write(tmp_path, layer, exit_a
                     await worker
             else:
                 release.set()
-                if exit_at == "write_error":
-                    with pytest.raises(ValueError, match="Embedding failed"):
-                        await worker
-                else:
-                    await worker
+                await worker
 
         await asyncio.wait_for(queue.join(), timeout=2)
         assert pending() == 0
@@ -89,3 +85,25 @@ async def test_pending_covers_queue_collection_and_write(tmp_path, layer, exit_a
     finally:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [1, 2])
+async def test_failed_batch_does_not_stop_subsequent_work(tmp_path, failures):
+    store = build_l1_store(db_path=str(tmp_path / "l1.db"), embedding_service=object())
+    store._embedding_batch_size = 1
+    processed = []
+
+    async def write(batch):
+        processed.extend(batch)
+        if len(processed) <= failures:
+            raise OSError("Transient write failure")
+
+    store._maybe_upsert_event_embeddings = write
+    queue = store._embedding_queue
+    for item in ("first", "next", None):
+        queue.put_nowait(item)
+    await asyncio.wait_for(store._run_embedding_worker(), timeout=2)
+    await asyncio.wait_for(queue.join(), timeout=1)
+    assert processed == ["first", "first", "next"]
+    assert store._embedding_active_count == 0
