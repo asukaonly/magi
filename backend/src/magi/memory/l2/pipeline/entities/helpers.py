@@ -24,7 +24,8 @@ class EntityEvidence:
         """Build casefold(name/alias/id) -> entity_id lookup from the catalog."""
         if self.state.entity_catalog is None:
             return {}
-        return await self.state.entity_catalog.get_name_index()
+        index: dict[str, str] = await self.state.entity_catalog.get_name_index()
+        return index
 
     async def enrich_resolution_candidates(
         self, candidates: list[dict], *, current_texts: list[str] | None = None,

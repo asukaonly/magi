@@ -48,7 +48,7 @@ class ProjectionQueues:
         if not session_id or self.state.cognition_store is None:
             return []
 
-        accumulated = await self.state.session_entities.take(session_id)
+        accumulated: list[str] = await self.state.session_entities.take(session_id)
         if accumulated:
             logger.info(
                 "L2 session-end review enqueued",
@@ -87,7 +87,8 @@ class ProjectionQueues:
             capacity = queue.maxsize - queue.qsize()
             if capacity <= 0:
                 return 0
-            return await self.state.projection_consumer.claim(limit=capacity, force=force)
+            claimed: int = await self.state.projection_consumer.claim(limit=capacity, force=force)
+            return claimed
 
     async def accumulate_session_entities(
         self,

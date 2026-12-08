@@ -98,6 +98,7 @@ TYPE_GATE_FILES=(
   magi/memory/l1/ports.py
   magi/memory/l1/storage_snapshot.py
   magi/memory/embedding/ports.py
+  magi/memory/l2/entity_names.py
   magi/memory/l2/assertion_display.py
   magi/memory/l2/corrections/history.py
   magi/core/chat_read_models.py
