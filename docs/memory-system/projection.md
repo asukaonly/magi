@@ -18,6 +18,7 @@ The default execution model:
 
 A committed L2 admission wakes the flush worker. A ten-second recovery scan
 also covers interrupted L1 handoffs, due retries and writes from other processes.
+A partially filled owner batch schedules a wakeup at its configured flush deadline.
 Manual and background claims share a capacity check before taking durable leases. A full extraction queue leaves further work in the database.
 
 The flush poller survives SQLite `BUSY`/`LOCKED` failures while claiming work.

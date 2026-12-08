@@ -11,7 +11,7 @@ import json
 
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from typing import Any, Dict, cast
+from typing import Any, Dict
 
 import aiosqlite
 
@@ -373,24 +373,6 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
             except BaseException:
                 await db.rollback()
                 raise
-
-    async def claim_ready(
-        self,
-        *,
-        consumer_name: str,
-        limit: int,
-    ) -> list[Dict[str, Any]]:
-        """Claim ready jobs while rejecting non-positive limits."""
-
-        if int(limit) <= 0:
-            return []
-        return cast(
-            list[Dict[str, Any]],
-            await super().claim_ready(
-                consumer_name=consumer_name,
-                limit=limit,
-            ),
-        )
 
     async def claim(
         self,

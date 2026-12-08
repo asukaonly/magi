@@ -2030,11 +2030,13 @@ async def test_queued_projection_recovery_uses_queued_timeout(
 async def test_claim_ready_projection_jobs_waits_for_owner_to_fill_batch(
     tmp_path, source, event_type, owner, count, max_events, wait_seconds
 ):
+    from magi.memory.l2.projection.queue import DEFAULT_L2_STEADY_STATE_MAX_WAIT_SECONDS
     from magi.memory.l2.store import L2CognitionStore
 
     store = L2CognitionStore(db_path=str(tmp_path / "l2.db"))
     await store.initialize()
 
+    before_enqueue = time.time()
     for suffix in range(count):
         await store.enqueue_projection_job(
             event_id=f"evt-owner-wait-{suffix}",
@@ -2045,13 +2047,18 @@ async def test_claim_ready_projection_jobs_waits_for_owner_to_fill_batch(
             max_wait_seconds=wait_seconds,
         )
 
+    deadlines = []
     claimed = await store.claim_ready_projection_jobs(
         consumer_name="runtime_worker",
         limit=10,
+        on_deferred_until=deadlines.append,
     )
     stats = await store.get_projection_backlog_stats()
 
     assert claimed == []
+    [deadline] = deadlines
+    wait = min(wait_seconds, DEFAULT_L2_STEADY_STATE_MAX_WAIT_SECONDS)
+    assert before_enqueue + wait <= deadline <= time.time() + wait
     assert stats["pending"] == count
     assert stats["claimed"] == 0
 

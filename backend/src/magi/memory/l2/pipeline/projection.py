@@ -45,6 +45,7 @@ class ProjectionJobConsumer:
         self._drain_links = drain_links
         self._claim_limit = claim_limit
         self._next_stale_scan = 0.0
+        self.next_batch_at: float | None = None
         self._stale_queued_timeout = stale_queued_timeout
         self._stale_running_timeout = stale_running_timeout
         self.heartbeat_interval_seconds = heartbeat_interval_seconds
@@ -79,9 +80,11 @@ class ProjectionJobConsumer:
                 limit=claim_limit,
             )
         else:
+            self.next_batch_at = None
             claimed_rows = await self._repository.claim_ready_projection_jobs(
                 consumer_name=self.name,
                 limit=claim_limit,
+                on_deferred_until=self._record_batch_deadline,
             )
         if not claimed_rows:
             return 0
@@ -134,6 +137,10 @@ class ProjectionJobConsumer:
             await self._enqueue(job)
             enqueued += 1
         return enqueued
+
+    def _record_batch_deadline(self, due_at: float) -> None:
+        if self.next_batch_at is None or due_at < self.next_batch_at:
+            self.next_batch_at = due_at
 
     async def execute(
         self,

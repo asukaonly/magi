@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -110,8 +111,13 @@ class ProjectionQueues:
             try:
                 async with self.state.memory_operation_guard():
                     await self._drain_projection_handoffs()
-                    if await self._claim_with_capacity() and not self.state.extract_queue.full():
-                        wakeup.set()
+                    claimed = await self._claim_with_capacity()
+                    if not self.state.extract_queue.full():
+                        if claimed:
+                            wakeup.set()
+                        deadline: float | None = self.state.projection_consumer.next_batch_at
+                        if deadline is not None:
+                            poll_interval = min(poll_interval, max(0.0, deadline - time.time()))
             except sqlite3.OperationalError as exc:
                 # Extended SQLite result codes keep the primary code in the low byte.
                 primary_code = getattr(exc, "sqlite_errorcode", 0) & 0xFF

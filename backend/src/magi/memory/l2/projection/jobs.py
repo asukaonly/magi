@@ -141,6 +141,7 @@ class ProjectionJobs:
         *,
         consumer_name: str,
         limit: int,
+        on_deferred_until: Callable[[float], None] | None = None,
     ) -> list[Dict[str, Any]]:
         """Claim pending jobs whose owner bucket is ready for extraction."""
         if int(limit) <= 0:
@@ -149,6 +150,7 @@ class ProjectionJobs:
         return await self._projection_queue.claim_ready(
             consumer_name=consumer_name,
             limit=limit,
+            on_deferred_until=on_deferred_until,
         )
 
     async def claim_projection_jobs(

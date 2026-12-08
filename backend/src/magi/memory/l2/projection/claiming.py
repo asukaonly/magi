@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Dict, Protocol, cast
 
@@ -142,11 +143,14 @@ class ProjectionQueueClaimingMixin:
         *,
         consumer_name: str,
         limit: int,
+        on_deferred_until: Callable[[float], None] | None = None,
     ) -> list[Dict[str, Any]]:
         """Claim pending jobs whose owner bucket is ready for extraction."""
         host = self._claiming_host()
         projection_queue_module = _projection_queue_module()
-        requested_limit = max(1, int(limit))
+        requested_limit = int(limit)
+        if requested_limit <= 0:
+            return []
         now = time.time()
 
         async with sqlite_connection_async(host.db_path) as db:
@@ -163,6 +167,7 @@ class ProjectionQueueClaimingMixin:
                 db,
                 limit=requested_limit,
                 now=now,
+                on_deferred_until=on_deferred_until,
                 claim_mode=claim_mode,
                 projection_queue_module=projection_queue_module,
             )
@@ -198,6 +203,7 @@ class ProjectionQueueClaimingMixin:
         now: float,
         claim_mode: str,
         projection_queue_module: Any,
+        on_deferred_until: Callable[[float], None] | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         selected_event_ids: list[str] = []
         effective_owner_by_event_id: dict[str, str] = {}
@@ -221,6 +227,7 @@ class ProjectionQueueClaimingMixin:
                 claim_mode=claim_mode,
                 remaining=remaining,
                 now=now,
+                on_deferred_until=on_deferred_until,
                 steady_wait_cap=steady_wait_cap,
             )
             if self._should_defer_to_tail_merge(bucket, claim_mode, claim_count):
@@ -246,6 +253,7 @@ class ProjectionQueueClaimingMixin:
                 low_frequency_owners_by_tail=low_frequency_owners_by_tail,
                 remaining=remaining,
                 now=now,
+                on_deferred_until=on_deferred_until,
             )
             selected_event_ids.extend(tail_event_ids)
             effective_owner_by_event_id.update(tail_owner_map)
@@ -260,6 +268,7 @@ class ProjectionQueueClaimingMixin:
         remaining: int,
         now: float,
         steady_wait_cap: float,
+        on_deferred_until: Callable[[float], None] | None = None,
     ) -> int:
         policy, wait_reachable = _build_owner_policy(
             max_events=bucket.max_events,
@@ -274,6 +283,8 @@ class ProjectionQueueClaimingMixin:
             oldest_age_seconds=bucket.oldest_age_seconds(now),
         )
         flush_reason = decide_flush(state, policy, batching_enabled=wait_reachable)
+        if flush_reason is None and wait_reachable and on_deferred_until is not None:
+            on_deferred_until(bucket.oldest_created_at + policy.max_wait_seconds)
         return _bucket_claim_count(
             pending_count=bucket.pending_count,
             ready_events=policy.min_ready_events or policy.max_events,
@@ -376,6 +387,7 @@ class ProjectionQueueClaimingMixin:
         low_frequency_owners_by_tail: dict[str, list[_OwnerBucket]],
         remaining: int,
         now: float,
+        on_deferred_until: Callable[[float], None] | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         selected_event_ids: list[str] = []
         effective_owner_by_event_id: dict[str, str] = {}
@@ -387,6 +399,7 @@ class ProjectionQueueClaimingMixin:
                 grouped_buckets,
                 remaining=remaining,
                 now=now,
+                on_deferred_until=on_deferred_until,
             )
             if claim_count <= 0:
                 continue
@@ -415,6 +428,7 @@ class ProjectionQueueClaimingMixin:
         *,
         remaining: int,
         now: float,
+        on_deferred_until: Callable[[float], None] | None = None,
     ) -> int:
         pending_count = sum(bucket.pending_count for bucket in grouped_buckets)
         max_events = min(max(1, bucket.max_events) for bucket in grouped_buckets)
@@ -442,6 +456,8 @@ class ProjectionQueueClaimingMixin:
             tail_policy,
             batching_enabled=effective_wait_seconds is not None,
         )
+        if tail_flush is None and effective_wait_seconds is not None and on_deferred_until is not None:
+            on_deferred_until(oldest_created_at + effective_wait_seconds)
         return _tail_claim_count(
             pending_count=pending_count,
             max_events=max_events,
