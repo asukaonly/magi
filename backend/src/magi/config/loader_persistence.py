@@ -95,7 +95,7 @@ class ConfigLoaderPersistenceMixin:
         llm_overrides = hydrate_yaml_secrets(previous_llm_disk, secret_store=secret_store)
         llm_effective = deep_merge_dict(llm_defaults, llm_overrides)
         lifecycle_yaml = self._load_yaml_file(self._lifecycle_config_file)
-        lifecycle_payload = deepcopy(lifecycle_yaml.get("lifecycle", lifecycle_yaml))
+        lifecycle_payload = deepcopy(self._lifecycle_payload(lifecycle_yaml))
         return _ConfigSaveWorkspace(
             agent_yaml=agent_yaml,
             llm_defaults=llm_defaults,
@@ -146,11 +146,11 @@ class ConfigLoaderPersistenceMixin:
         self._set_nested_yaml(workspace.plugins_index, f"packages.{relative_path}", value)
 
     def _validate_save_workspace(
-        self, workspace: _ConfigSaveWorkspace, agent_disk: dict, llm_disk: dict
+        self, workspace: _ConfigSaveWorkspace, agent_yaml: dict, llm_overrides: dict
     ) -> tuple[AppConfig, dict[str, Any]]:
         validation_payload = self._build_validation_payload(
-            agent_disk,
-            deep_merge_dict(workspace.llm_defaults, llm_disk),
+            agent_yaml,
+            deep_merge_dict(workspace.llm_defaults, llm_overrides),
             workspace.lifecycle_payload,
             workspace.plugins_index,
         )
@@ -160,6 +160,7 @@ class ConfigLoaderPersistenceMixin:
     def _write_save_workspace(self, workspace: _ConfigSaveWorkspace) -> tuple[AppConfig, dict[str, Any]]:
         secret_store = get_secret_store()
         llm_overrides = extract_dict_overrides(workspace.llm_defaults, workspace.llm_effective)
+        validated = self._validate_save_workspace(workspace, workspace.agent_yaml, llm_overrides)
         written: list[tuple[Path, _FileSnapshot]] = []
         agent_rollback: list[tuple[str, str | None]] = []
         llm_rollback: list[tuple[str, str | None]] = []
@@ -176,7 +177,9 @@ class ConfigLoaderPersistenceMixin:
                 secret_store=secret_store,
                 previous_disk_data=workspace.previous_llm_disk,
             )
-            validated = self._validate_save_workspace(workspace, agent_disk, llm_disk)
+            if agent_rollback or llm_rollback:
+                # An environment override may take precedence over a newly stored secret.
+                validated = self._validate_save_workspace(workspace, agent_disk, llm_disk)
             for path, data, previous in (
                 (self._config_file, agent_disk, workspace.previous_agent_disk),
                 (self._llm_config_file, llm_disk, workspace.previous_llm_disk),

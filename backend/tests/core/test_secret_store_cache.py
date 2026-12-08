@@ -90,3 +90,47 @@ def test_last_file_failure_restores_all_prior_files_and_secrets(tmp_path, monkey
     assert attempts == files
     assert [path.read_bytes() for path in files] == before
     assert stores.get_secret_store().get(stores.make_secret_ref("llm", "providers", "sample", "api_key")) is None
+
+
+def test_invalid_config_never_writes_or_rolls_back_secrets(tmp_path, monkeypatch):
+    _patch_loader_home(monkeypatch, tmp_path)
+    loader = ConfigLoader()
+    loader.load()
+    store = stores.get_secret_store()
+    write = Mock(wraps=store.set)
+    delete = Mock(wraps=store.delete)
+    monkeypatch.setattr(store, "set", write)
+    monkeypatch.setattr(store, "delete", delete)
+    assert not loader.save({"llm.providers.openai.api_key": "sample", "llm.selections.core": []})
+    write.assert_not_called()
+    delete.assert_not_called()
+
+
+def test_null_lifecycle_can_be_loaded_and_updated(tmp_path, monkeypatch):
+    _patch_loader_home(monkeypatch, tmp_path)
+    loader = ConfigLoader()
+    original = loader.load().lifecycle
+    loader._lifecycle_config_file.write_text("lifecycle: null\n", encoding="utf-8")
+    assert loader.reload().lifecycle == original
+    assert loader.save({"preferences.developer_mode": True})
+    assert loader.load().lifecycle == original
+    assert loader.save({"lifecycle.runtime_trace.raw_retention_days": 12})
+    assert loader.reload().lifecycle.runtime_trace.raw_retention_days == 12
+
+
+def test_save_cache_reads_effective_secret_after_writing(tmp_path, monkeypatch):
+    _patch_loader_home(monkeypatch, tmp_path)
+    store = stores.OSSecretStore(magi_home=tmp_path)
+    native = stores.InMemorySecretStore()
+    monkeypatch.setattr(stores.sys, "platform", "win32")
+    monkeypatch.setattr(store, "_windows_get", native.get)
+    monkeypatch.setattr(store, "_windows_set", native.set)
+    ref = stores.make_secret_ref("llm", "providers", "openai", "api_key")
+    monkeypatch.setenv(stores._env_var_name_for_ref(ref), "environment-value")
+    with stores.override_secret_store(store):
+        loader = ConfigLoader()
+        loader.load()
+        assert loader.save({"llm.providers.openai.api_key": "stored-value"})
+        assert native.get(ref) == "stored-value"
+        assert loader.load().llm.providers["openai"].api_key == "environment-value"
+        assert loader.load() == loader.reload()

@@ -206,6 +206,13 @@ class ConfigLoaderFileOpsMixin:
             )
             return raw
 
+    @staticmethod
+    def _lifecycle_payload(data: Dict[str, Any]) -> Dict[str, Any]:
+        section = data.get("lifecycle")
+        if isinstance(section, dict):
+            return section
+        return {key: value for key, value in data.items() if key != "lifecycle"}
+
     def _load_yaml(self) -> Dict[str, Any]:
         """Load and parse YAML configuration file, hydrating secret references in memory."""
         secret_store = get_secret_store()
@@ -213,10 +220,7 @@ class ConfigLoaderFileOpsMixin:
         data = self._merge_split_plugin_config(data)
         data["llm"] = self._load_effective_llm_config()
         lifecycle_data = self._load_yaml_file(self._lifecycle_config_file)
-        if isinstance(lifecycle_data.get("lifecycle"), dict):
-            data["lifecycle"] = lifecycle_data["lifecycle"]
-        else:
-            data["lifecycle"] = lifecycle_data
+        data["lifecycle"] = self._lifecycle_payload(lifecycle_data)
         return hydrate_yaml_secrets(data, secret_store=secret_store)
 
     def _load_effective_llm_config(self) -> Dict[str, Any]:
