@@ -73,6 +73,19 @@ class ScheduleConflictError(ValueError):
     """A schedule mutation was based on an obsolete definition."""
 
 
+def interval_cadence_hash(schedule: ScheduleDefinition) -> str | None:
+    """Identify an interval deadline independently of its payload and registration."""
+    if schedule.trigger.trigger_type != TriggerType.INTERVAL:
+        return None
+    identity = (
+        schedule.schedule_id,
+        schedule.target_type.value,
+        schedule.target_key,
+        float(schedule.trigger.config.get("seconds", 60.0)),
+    )
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
 def schedule_creation_fingerprint(definition: ScheduleDefinition) -> str:
     """Bind a create identifier to its original request without retaining its text."""
     fields = {
