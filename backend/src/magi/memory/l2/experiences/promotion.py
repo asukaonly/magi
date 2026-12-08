@@ -409,7 +409,6 @@ def _promotion_stats(
     *,
     outcomes: list[SeedPromotionOutcome],
     discovery_candidates: int,
-    active_episode_count: int,
 ) -> ExperiencePromotionStats:
     processed = sum(outcome.processed for outcome in outcomes)
     promoted = sum(outcome.promoted for outcome in outcomes)
@@ -435,14 +434,13 @@ async def promote_experiences_from_episodes(
     target_seed_id: str | None = None,
 ) -> ExperiencePromotionStats:
     """Promote active episode substrate rows through durable experience seeds."""
-    active_episodes = await store.list_episodes(status="active", limit=500)
     await _hide_bad_existing_experiences(store)
     seeds, discovery_candidates = await _load_promotion_seeds(
         store,
         repeated_goal_selector=repeated_goal_selector,
         target_seed_id=target_seed_id,
     )
-    existing_sets = await _existing_active_episode_member_sets(store)
+    existing_sets = await _existing_active_episode_member_sets(store) if seeds else []
     outcomes: list[SeedPromotionOutcome] = []
     limited_selector = _limit_selector_calls(selector, max_selector_calls=max_selector_calls)
 
@@ -460,7 +458,6 @@ async def promote_experiences_from_episodes(
     return _promotion_stats(
         outcomes=outcomes,
         discovery_candidates=discovery_candidates,
-        active_episode_count=len(active_episodes),
     )
 
 

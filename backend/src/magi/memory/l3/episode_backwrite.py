@@ -139,15 +139,15 @@ async def backwrite_experience_review(
 
     label, content = summary_display_fields(summary)
     updates: dict[str, Any] = {}
-    if label:
+    if label and label != experience.get("title"):
         updates["title"] = label
-    if content:
+    if content and content != experience.get("magi_interpretation"):
         updates["magi_interpretation"] = content
     intent = str(metadata.get("intent") or "").strip()
-    if intent and _experience_generated_field_needs_backwrite(experience, "intent"):
+    if intent and intent != experience.get("intent") and _experience_generated_field_needs_backwrite(experience, "intent"):
         updates["intent"] = intent
     outcome = str(metadata.get("outcome") or "").strip()
-    if outcome and _experience_generated_field_needs_backwrite(experience, "outcome"):
+    if outcome and outcome != experience.get("outcome") and _experience_generated_field_needs_backwrite(experience, "outcome"):
         updates["outcome"] = outcome
     if not updates:
         return False
