@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Iterable, Protocol
 
@@ -12,6 +13,11 @@ from .llm_client import diary_input_fingerprint
 from .output_schema import DiaryNarrativeOutput
 
 logger = get_logger("magi.timeline.narrative.orchestrator")
+
+
+class _DiaryMemoryBoundary(Protocol):
+    def memory_operation_guard(self) -> AbstractAsyncContextManager: ...
+    def memory_operation_epoch(self) -> int: ...
 
 
 class _L2EpisodeStoreProtocol(Protocol):
@@ -67,18 +73,20 @@ class DiaryNarrativeOrchestrator:
       1. List active L2 episodes that overlap [period_start, period_end].
       2. If none, return without calling LLM.
       3. Call DiaryNarrativeLLMClient.generate(...).
-      4. If essence is non-empty, upsert an L3 summary via upsert_candidate(insight_key=...).
-      5. For each slice in the output, update the matching L2 episode's narrative fields.
+      4. Recheck the clear epoch and episode evidence before publishing.
+      5. Write the L2 narrative slices, then the L3 summary and its fingerprint.
     """
 
     def __init__(
         self,
         *,
+        memory_boundary: _DiaryMemoryBoundary,
         l2_store: _L2EpisodeStoreProtocol,
         l3_store: _L3SummaryStoreProtocol,
         llm_client: _DiaryLLMClientProtocol,
         l1_store: _L1EventStoreProtocol | None = None,
     ) -> None:
+        self._boundary = memory_boundary
         self._l2_store = l2_store
         self._l3_store = l3_store
         self._llm_client = llm_client
@@ -98,36 +106,15 @@ class DiaryNarrativeOrchestrator:
         place_hints: Iterable[str] = (),
         force: bool = False,
     ) -> OrchestratorResult:
-        episodes = await self._list_window_episodes(
-            period_start=period_start,
-            period_end=period_end,
-        )
-
-        if not episodes:
-            logger.info(
-                "Diary generation skipped: no episodes in window",
-                scale=scale,
-                period_start=period_start,
-                period_end=period_end,
-            )
-            return self._result(
-                period_start=period_start,
-                period_end=period_end,
-                scale=scale,
-                episode_count=0,
-            )
-
         places = tuple(place_hints)
-        excerpts = await self._collect_excerpts(episodes)
-        fingerprint = diary_input_fingerprint(
-            scale=scale, period_start=period_start, period_end=period_end,
-            episodes=episodes, place_hints=places, excerpts_by_episode=excerpts,
-        )
-        if not force and await self._l3_store.diary_matches_input(insight_key, fingerprint):
-            return self._result(
-                period_start=period_start, period_end=period_end,
-                scale=scale, episode_count=len(episodes),
-            )
+        async with self._boundary.memory_operation_guard():
+            epoch = self._boundary.memory_operation_epoch()
+            episodes, excerpts, fingerprint = await self._read_input(scale, period_start, period_end, places)
+            if not episodes or (not force and await self._l3_store.diary_matches_input(insight_key, fingerprint)):
+                return self._result(
+                    period_start=period_start, period_end=period_end,
+                    scale=scale, episode_count=len(episodes),
+                )
         output = await self._llm_client.generate(
             scale=scale, period_start=period_start, period_end=period_end,
             episodes=episodes, place_hints=places, excerpts_by_episode=excerpts,
@@ -148,18 +135,29 @@ class DiaryNarrativeOrchestrator:
                 episode_count=len(episodes),
             )
 
-        slices_written = await self._write_episode_slices(
-            episodes=episodes,
-            output=output,
-        )
-        await self._write_period_essence(
-            output=output,
-            fingerprint=fingerprint,
-            scale=scale,
-            period_start=period_start,
-            period_end=period_end,
-            insight_key=insight_key,
-        )
+        async with self._boundary.memory_operation_guard():
+            if epoch != self._boundary.memory_operation_epoch():
+                return self._result(
+                    scale=scale, period_start=period_start, period_end=period_end, episode_count=0,
+                )
+            current_episodes, _, current_fingerprint = await self._read_input(scale, period_start, period_end, places)
+            if fingerprint != current_fingerprint:
+                return self._result(
+                    scale=scale, period_start=period_start, period_end=period_end,
+                    episode_count=len(current_episodes),
+                )
+            slices_written = await self._write_episode_slices(
+                episodes=episodes,
+                output=output,
+            )
+            await self._write_period_essence(
+                output=output,
+                fingerprint=fingerprint,
+                scale=scale,
+                period_start=period_start,
+                period_end=period_end,
+                insight_key=insight_key,
+            )
         return self._result(
             period_start=period_start,
             period_end=period_end,
@@ -168,6 +166,17 @@ class DiaryNarrativeOrchestrator:
             essence_prose_chars=len(output.essence_prose),
             slices_written=slices_written,
         )
+
+    async def _read_input(
+        self, scale: str, period_start: float, period_end: float, places: tuple[str, ...],
+    ) -> tuple[list[dict], dict[str, list[str]], str]:
+        episodes = await self._list_window_episodes(period_start=period_start, period_end=period_end)
+        excerpts = await self._collect_excerpts(episodes)
+        fingerprint = diary_input_fingerprint(
+            scale=scale, period_start=period_start, period_end=period_end,
+            episodes=episodes, place_hints=places, excerpts_by_episode=excerpts,
+        )
+        return episodes, excerpts, fingerprint
 
     async def _list_window_episodes(
         self,

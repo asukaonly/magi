@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from magi.memory.l2.store import L2CognitionStore
 from magi.memory.l3.summary_store import L3SummaryStore
 from magi.timeline.narrative.orchestrator import DiaryNarrativeOrchestrator
 from magi.timeline.narrative.output_schema import DiaryNarrativeOutput, DiarySliceNarrative
+
+
+class _Boundary:
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.epoch = 0
+
+    def memory_operation_guard(self):
+        return self.lock
+
+    def memory_operation_epoch(self):
+        return self.epoch
 
 
 class _StubClient:
@@ -76,6 +90,7 @@ async def test_generate_for_window_writes_essence_to_l3_and_narratives_to_l2(
     client = _StubClient(stub_output)
 
     orchestrator = DiaryNarrativeOrchestrator(
+        memory_boundary=_Boundary(),
         l2_store=l2_store_with_schema,
         l3_store=l3_store,
         llm_client=client,
@@ -126,6 +141,7 @@ async def test_generate_for_window_skips_when_no_episodes(
 
     client = _StubClient(DiaryNarrativeOutput(essence_prose="", slices=[]))
     orchestrator = DiaryNarrativeOrchestrator(
+        memory_boundary=_Boundary(),
         l2_store=l2_store_with_schema, l3_store=l3_store, llm_client=client,
     )
 
@@ -182,6 +198,7 @@ async def test_generate_for_window_handles_empty_llm_output(
     assert output.slices == []
     client = _StubClient(output)
     orchestrator = DiaryNarrativeOrchestrator(
+        memory_boundary=_Boundary(),
         l2_store=l2_store_with_schema,
         l3_store=l3_store,
         llm_client=client,
@@ -236,6 +253,7 @@ async def test_generate_for_window_forwards_l1_excerpts_to_llm(
 
     client = _StubClient(DiaryNarrativeOutput(essence_prose="x", slices=[]))
     orchestrator = DiaryNarrativeOrchestrator(
+        memory_boundary=_Boundary(),
         l2_store=l2_store_with_schema, l3_store=l3_store, llm_client=client,
         l1_store=l1_store,
     )
@@ -252,3 +270,42 @@ async def test_generate_for_window_forwards_l1_excerpts_to_llm(
     queried_windows = [(c["start_time"], c["end_time"]) for c in l1_store.calls]
     assert (100.0, 200.0) in queried_windows
     assert (300.0, 400.0) in queried_windows
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["clear", "edit"])
+async def test_model_wait_releases_guard_and_discards_stale_diary(l2_store_with_schema, change):
+    store = l2_store_with_schema
+    l3 = L3SummaryStore(db_path=store.db_path)
+    await l3.initialize()
+    await store.create_episode(episode_id="ep", time_start=100, time_end=200)
+    await store.update_episode(episode_id="ep", status="active")
+    boundary = _Boundary()
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class DelayedClient:
+        async def generate(self, **kwargs):
+            entered.set()
+            await release.wait()
+            return DiaryNarrativeOutput(
+                essence_prose="stale", slices=[DiarySliceNarrative(episode_id="ep", slice_narrative="stale")],
+            )
+
+    orchestrator = DiaryNarrativeOrchestrator(
+        memory_boundary=boundary, l2_store=store, l3_store=l3, llm_client=DelayedClient(),
+    )
+    task = asyncio.create_task(orchestrator.generate_for_window(
+        scale="day", period_start=0, period_end=300, insight_key="diary",
+    ))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        async with asyncio.timeout(2), boundary.lock:
+            if change == "clear":
+                boundary.epoch += 1
+            else:
+                await store.update_episode(episode_id="ep", label="new evidence")
+    finally:
+        release.set()
+        result = await task
+    assert result.essence_prose_chars == result.slices_written == 0
+    assert await l3._find_summary_by_insight_key(insight_key="diary") is None
+    assert not (await store.get_episode(episode_id="ep"))["slice_narrative"]

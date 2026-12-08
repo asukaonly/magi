@@ -169,13 +169,15 @@ class TimelineSchedulersModule(LifecycleModule):
 
         llm_client = DiaryNarrativeLLMClient(scenario_llm_pool=deps.scenario_pool)
         orchestrator = DiaryNarrativeOrchestrator(
+            memory_boundary=self._context.memory.unified_memory,
             l2_store=deps.l2_store,
             l3_store=deps.l3_store,
             llm_client=llm_client,
             l1_store=deps.l1_store,
         )
         contrib = DiaryNarrativeSchedulerContrib(orchestrator=orchestrator)
-        await contrib.register_schedules(deps.scheduler_service)
+        # The orchestrator guards its evidence reads and writes around the model call.
+        await contrib.register_schedules(self._context.scheduler.scheduler_service)
         self._contribs.append(contrib)
         logger_schedulers.info("Registered TIMELINE_DIARY_NARRATIVE scheduler")
 

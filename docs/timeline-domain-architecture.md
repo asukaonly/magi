@@ -231,6 +231,9 @@ review surface belong in `docs/dev/` rather than this root architecture
 document.
 
 Scheduled diary generation fingerprints the complete model prompt and its episode ID mapping. An unchanged day reuses the completed diary. Changed evidence and explicit manual regeneration run the model again.
+Diary generation releases the memory guard during inference. Before publishing,
+it rechecks the clear epoch and the input fingerprint under the guard. The
+orchestrator discards the pending response if either has changed.
 
 ## Module Responsibilities
 
