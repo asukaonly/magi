@@ -1,14 +1,9 @@
-"""Subscribes to domain events on the bus and routes them into UnifiedMemoryStore.
-
-Heavy work (translation + DB writes) is offloaded onto asyncio.create_task so the
-event-bus publish loop is never blocked. Tests can call drain() to await all
-inflight ingest tasks before assertions or before shutdown.
-"""
+"""Process translated memory events in admission order on a bounded background queue."""
 
 from __future__ import annotations
 import asyncio
 import logging
-from typing import Set
+from magi.memory.event_contracts import MemoryEvent
 
 from magi.events.events import Event, EventTypes, published_memory_epoch
 from magi.memory.event_translation import translate
@@ -33,11 +28,15 @@ class MemoryIngestionSubscriber:
         self._bus = event_bus
         self._unified = unified_memory
         self._sub_ids: list[str] = []
-        self._inflight: Set[asyncio.Task] = set()
+        self._queue: asyncio.Queue[tuple[MemoryEvent, int]] = asyncio.Queue(maxsize=128)
+        self._worker: asyncio.Task[None] | None = None
+        self._admission_lock = asyncio.Lock()
+        self._stopped = False
 
     async def start(self) -> None:
+        self._stopped = False
         for event_type in _SUBSCRIBED_EVENT_TYPES:
-            sid = await self._bus.subscribe(event_type, self._on_event)
+            sid = await self._bus.subscribe(event_type, self._on_event, allow_backpressure=True)
             self._sub_ids.append(sid)
 
     async def stop(self) -> None:
@@ -47,12 +46,12 @@ class MemoryIngestionSubscriber:
             except Exception:
                 logger.exception("memory ingestion subscriber unsubscribe failed")
         self._sub_ids.clear()
+        async with self._admission_lock:
+            self._stopped = True
         await self.drain()
 
     async def drain(self) -> None:
-        if not self._inflight:
-            return
-        await asyncio.gather(*list(self._inflight), return_exceptions=True)
+        await self._queue.join()
 
     async def _on_event(self, event: Event) -> None:
         expected_epoch = published_memory_epoch(event)
@@ -65,9 +64,20 @@ class MemoryIngestionSubscriber:
         memory_event = translate(event)
         if memory_event is None:
             return
-        task = asyncio.create_task(self._safe_ingest(memory_event, expected_epoch))
-        self._inflight.add(task)
-        task.add_done_callback(self._inflight.discard)
+        async with self._admission_lock:
+            if self._stopped:
+                return
+            await self._queue.put((memory_event, expected_epoch))
+            if self._worker is None or self._worker.done():
+                self._worker = asyncio.create_task(self._consume_ready())
+
+    async def _consume_ready(self) -> None:
+        while not self._queue.empty():
+            event, epoch = self._queue.get_nowait()
+            try:
+                await self._safe_ingest(event, epoch)
+            finally:
+                self._queue.task_done()
 
     async def _safe_ingest(self, memory_event, expected_epoch: int) -> None:
         try:

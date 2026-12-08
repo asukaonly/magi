@@ -19,6 +19,7 @@ class _Subscription(TypedDict):
     event_type: str
     handler: Callable[[Event], object]
     mode: str
+    allow_backpressure: bool
     filter_func: Callable[[Event], bool] | None
 
 
@@ -96,6 +97,8 @@ class InMemoryMessageBusBackend(MessageBusBackend):
         handler: Callable,
         propagation_mode: str = "broadcast",
         filter_func: Optional[Callable[[Event], bool]] = None,
+        *,
+        allow_backpressure: bool = False,
     ) -> str:
         """Register a local subscriber for one event type."""
         subscription_id = f"{event_type}_{id(handler)}_{asyncio.get_running_loop().time()}"
@@ -104,6 +107,7 @@ class InMemoryMessageBusBackend(MessageBusBackend):
             "event_type": event_type,
             "handler": handler,
             "mode": propagation_mode,
+            "allow_backpressure": allow_backpressure,
             "filter_func": filter_func,
         }
         self._subscriptions[event_type].append(subscription)
@@ -224,6 +228,7 @@ class InMemoryMessageBusBackend(MessageBusBackend):
 
     async def _handle_event_with_timeout(self, subscription: _Subscription, event: Event) -> bool:
         handler = subscription["handler"]
+        timeout = None if subscription["allow_backpressure"] else self.handler_timeout_seconds
         semaphore = self._broadcast_semaphore
 
         async def _run_handler() -> bool:
@@ -238,9 +243,9 @@ class InMemoryMessageBusBackend(MessageBusBackend):
 
         try:
             if semaphore is None:
-                return await asyncio.wait_for(_run_handler(), timeout=self.handler_timeout_seconds)
+                return await asyncio.wait_for(_run_handler(), timeout=timeout)
             async with semaphore:
-                return await asyncio.wait_for(_run_handler(), timeout=self.handler_timeout_seconds)
+                return await asyncio.wait_for(_run_handler(), timeout=timeout)
         except asyncio.TimeoutError:
             self._stats.handler_timeout_count += 1
             logger.warning("Message bus handler timed out", extra={"event_type": event.type})

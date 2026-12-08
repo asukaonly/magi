@@ -77,6 +77,8 @@ class MessageBusBackend(ABC):
         handler: Callable,
         propagation_mode: str = "broadcast",
         filter_func: Optional[Callable[[Event], bool]] = None,
+        *,
+        allow_backpressure: bool = False,
     ) -> str:
         """
         Subscribe to event
@@ -86,6 +88,7 @@ class MessageBusBackend(ABC):
             handler: event handler function (async def handler(event: Event))
             propagation_mode: propagation mode ("broadcast" | "competing")
             filter_func: event filter function (only process when returns True)
+            allow_backpressure: let a bounded subscriber wait for queue capacity
 
         Returns:
             str: Subscription id

@@ -166,6 +166,43 @@ async def test_translation_returning_none_is_skipped(fake_bus):
 
 
 @pytest.mark.asyncio
+async def test_slow_ingestion_backpressures_delivery_in_order():
+    bus = InMemoryMessageBusBackend(num_workers=1, handler_timeout_seconds=0.01)
+    entered, release = asyncio.Event(), asyncio.Event()
+    written = []
+
+    async def ingest(event, *, expected_epoch):
+        entered.set()
+        await release.wait()
+        written.append(event.content)
+
+    memory = MagicMock()
+    memory.ingest_event = ingest
+    bus.bind_memory_operation_epoch(lambda: 0)
+    sub = MemoryIngestionSubscriber(event_bus=bus, unified_memory=memory)
+    sub._queue = asyncio.Queue(maxsize=1)
+    await sub.start()
+    await bus.start()
+    try:
+        for i in range(4):
+            assert await bus.publish(_published_event(
+                event_type=EventTypes.USER_MESSAGE_RECEIVED,
+                data=UserMessageReceived(content=str(i), context=TaskContext("s", str(i), None, "u")),
+            ))
+        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.sleep(0.05)
+        assert sub._queue.qsize() == 1
+        release.set()
+        await asyncio.wait_for(bus._queue.join(), 2)
+        await sub.drain()
+        assert written == ["0", "1", "2", "3"]
+    finally:
+        release.set()
+        await sub.stop()
+        await bus.stop()
+
+
+@pytest.mark.asyncio
 async def test_ingest_failure_is_swallowed(fake_bus):
     unified = MagicMock()
     unified.memory_operation_epoch.return_value = 0

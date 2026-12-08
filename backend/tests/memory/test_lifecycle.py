@@ -173,7 +173,7 @@ class _FakeMessageBus:
     def bind_memory_operation_epoch(self, getter) -> None:  # type: ignore[no-untyped-def]
         self.bound_epoch_getters.append(getter)
 
-    async def subscribe(self, event_type, handler, *, propagation_mode=None):  # type: ignore[no-untyped-def]
+    async def subscribe(self, event_type, handler, *, propagation_mode=None, allow_backpressure=False):  # type: ignore[no-untyped-def]
         self._next += 1
         sid = f"sub-{self._next}"
         self.subscriptions.append((event_type, handler))

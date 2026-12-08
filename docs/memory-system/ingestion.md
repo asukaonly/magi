@@ -4,6 +4,10 @@
 
 ## Event Contract and Routing
 
+The local event subscriber queues up to 128 translated events and processes them
+in admission order. When full, it waits for capacity before accepting the next
+event. Each queued event carries its publication epoch through ingestion.
+
 All data entering durable memory is normalized into the `MemoryEvent` defined in [backend/src/magi/memory/event_contracts.py](../../backend/src/magi/memory/event_contracts.py).
 
 A fully normalized durable `MemoryEvent` carries these required fields, either supplied by the producer or derived during normalization:
