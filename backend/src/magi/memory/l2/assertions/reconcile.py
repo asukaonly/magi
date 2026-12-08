@@ -33,11 +33,9 @@ class _ReconciledAssertionWrite:
     @property
     def changed(self) -> bool:
         return (
-            self.expected["validation_state"] != self.status
-            or self.expected["status"] != self.status
-            or self.expected["confidence_score"] != self.confidence
-            or self.expected["last_validated_at"] != self.last_seen
-        )
+            self.expected["validation_state"], self.expected["status"],
+            self.expected["confidence_score"], self.expected["last_validated_at"],
+        ) != (self.status, self.status, self.confidence, self.last_seen)
 
 
 class AssertionReconciler:
