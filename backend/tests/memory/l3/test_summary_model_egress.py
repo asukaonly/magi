@@ -171,14 +171,17 @@ async def generate(kind, store, rows):
 @pytest.mark.parametrize("local", [False, True])
 async def test_summary_model_wire_and_stored_evidence(tmp_path, kind, local):
     rows = EvidenceRows()
-    async with summary_transport(local=local) as (pool, bodies):
+    replies = [json.dumps({"content": DRAFT, "label": "Reading club"})] if kind == "episode" else []
+    async with summary_transport(local=local, replies=replies) as (pool, bodies):
         store = L3SummaryStore(
             db_path=str(tmp_path / "summary.db"), vector_enabled=False, scenario_llm_pool=pool
         )
         summary = await generate(kind, store, rows)
         assert summary is not None
         reloaded = await store.get_summary_by_id(summary["summary_id"])
-    assert len(bodies) == (1 if kind == "experience" else 2)
+    assert len(bodies) == (2 if kind == "topic" else 1)
+    if kind == "episode":
+        assert reloaded["content"] == DRAFT
     for body in bodies:
         assert (PRIVATE in body) == local
         assert (PROTECTED_PATH in body) == local
