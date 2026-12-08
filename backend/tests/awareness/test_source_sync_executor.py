@@ -677,7 +677,7 @@ async def test_source_sync_has_more_queues_continuation_and_defers_derivations(t
                 success=True,
                 message="source_sync_completed",
                 next_cursor="cursor-2",
-                stats={"items": 200, "has_more": True},
+                stats={"source_change_count": 200, "has_more": True},
             )
         second_started.set()
         await release_second.wait()
@@ -685,7 +685,7 @@ async def test_source_sync_has_more_queues_continuation_and_defers_derivations(t
             success=True,
             message="source_sync_completed",
             next_cursor="cursor-3",
-            stats={"items": 20, "has_more": False},
+            stats={"source_change_count": 0, "has_more": False},
         )
 
     executor = SourceSyncExecutor(
@@ -713,6 +713,7 @@ async def test_source_sync_has_more_queues_continuation_and_defers_derivations(t
         "connection_id": "test-account",
         "source_type": "test-source",
         "manual": False,
+        "post_sync_maintenance_pending": True,
     }
     assert summarize_calls == []
     assert derive_calls == []
@@ -1117,3 +1118,23 @@ async def test_source_sync_executor_recovers_when_failure_settlement_is_interrup
     assert run_attempts == 2
     assert settlement_attempts == 1
     assert completed_job["attempt_count"] == 2
+
+@pytest.mark.asyncio
+async def test_empty_sync_skips_maintenance(tmp_path, monkeypatch):
+    repository = ScheduleRepository(tmp_path / "scheduler.db")
+    await repository.initialize()
+    job_id = await _enqueue_job(repository, _build_source_schedule())
+    job = await repository.claim_next_source_sync_job(claimed_by="test")
+    assert job["job_id"] == job_id
+
+    async def empty(_job):
+        return ScheduledExecutionResult(success=True, stats={"source_change_count": 0})
+
+    executor = SourceSyncExecutor(repository=repository, run_job=empty)
+    executor._owner_loop = asyncio.get_running_loop()
+    executor._execution_lock = asyncio.Lock()
+    scheduled = []
+    monkeypatch.setattr(executor, "_queue_post_sync_maintenance", scheduled.append)
+    await executor._execute_job(job)
+    assert (await repository.get_source_sync_job(job_id))["status"] == "success"
+    assert scheduled == []

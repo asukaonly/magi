@@ -361,7 +361,9 @@ class SourceSyncExecutor:
                 error=str(exc),
             )
 
-        if not continue_sync:
+        payload = job["payload"]
+        earlier_changes = isinstance(payload, dict) and payload.get("post_sync_maintenance_pending")
+        if not continue_sync and (earlier_changes or result.stats.get("source_change_count") != 0):
             self._queue_post_sync_maintenance(str(job["source_type"]))
 
     async def _settle_failed_job(

@@ -26,7 +26,7 @@ def _continuation_identifiers(parent_job_id: str) -> tuple[str, str]:
     )
 
 
-def _continuation_payload(job: Mapping[str, Any]) -> dict[str, object]:
+def _continuation_payload(job: Mapping[str, Any], result: ScheduledExecutionResult) -> dict[str, object]:
     payload = json.loads(str(job["payload_json"]) or "{}")
     connection_id = payload.get("connection_id") if isinstance(payload, dict) else None
     if not isinstance(connection_id, str) or not connection_id.strip():
@@ -39,6 +39,8 @@ def _continuation_payload(job: Mapping[str, Any]) -> dict[str, object]:
     }
     if isinstance(payload, dict) and isinstance(payload.get("sync_request"), dict):
         continuation_payload["sync_request"] = dict(payload["sync_request"])
+    if payload.get("post_sync_maintenance_pending") or result.stats.get("source_change_count") != 0:
+        continuation_payload["post_sync_maintenance_pending"] = True
     return continuation_payload
 
 
@@ -426,7 +428,7 @@ class _SourceSyncJobSettlementMixin:
                             str(job["source_type"]),
                             1 if bool(job["manual"]) else 0,
                             json.dumps(
-                                _continuation_payload(job),
+                                _continuation_payload(job, result),
                                 ensure_ascii=False,
                             ),
                             completed_at,

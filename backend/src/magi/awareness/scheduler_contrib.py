@@ -587,7 +587,7 @@ class SourceSchedulerContrib:
                             "source_sync_mode": "manual" if manual else "scheduled"},
             )
             stats = dict(_merge_sync_request_stats(result.stats, sync_request) or {})
-            stats.update({"has_more": not result.complete, "continue_sync": not result.complete,
+            stats.update({"source_change_count": len(result.changes), "has_more": not result.complete, "continue_sync": not result.complete,
                           "backfill_has_more": not result.complete, "connection_id": connection.connection_id})
             return ScheduledExecutionResult(
                 success=True, message="source_sync_completed", next_cursor=accepted.cursor,
