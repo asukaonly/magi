@@ -16,6 +16,10 @@ The default execution model:
 7. The consumer renews running leases during extraction and follow-up work. It completes exactly the bound lease set after writeback. A lost lease fences completion, and cancelling the worker during heartbeat shutdown leaves the attempt eligible for recovery. Failures use the durable retry policy to return the attempt to `pending` or mark it `failed`.
 8. Model output must be a JSON object matching the stage's required top-level fields and field types. Repairable structural metadata is normalized before validation. In Phase 1, a missing or invalid `temporal_cue` rejects that candidate; valid typed semantics are not replaced by phrase matching. An invalid Phase 1 claim is rejected individually so one bad candidate cannot discard valid peers or fail the projection job. Invalid top-level JSON or stage structure still receives one stricter format retry. Repeated failure of the required Phase 1 extraction marks the projection job `failed`; failure of optional entity disambiguation leaves those mentions unresolved and completes with an explicit degraded-stage marker. Non-model infrastructure failures may still requeue to `pending`.
 
+A committed L2 admission wakes the flush worker. A ten-second recovery scan
+also covers interrupted L1 handoffs, due retries and writes from other processes.
+Manual and background claims share a capacity check before taking durable leases. A full extraction queue leaves further work in the database.
+
 The flush poller survives SQLite `BUSY`/`LOCKED` failures while claiming work.
 It releases the operation guard and retries on the next polling interval;
 durable pending jobs and stale-lease recovery remain the source of truth.

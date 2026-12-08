@@ -129,7 +129,8 @@ class PipelineLifecycle:
         if self.state.stats.is_running:
             raise RuntimeError("L2 pipeline must be stopped before reset")
         self.state.lifecycle_epoch += 1
-        self.state.extract_queue = asyncio.Queue()
+        self.state.extract_queue = asyncio.Queue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
+        self.state.projection_wakeup.clear()
         self.state.reconcile_queue = asyncio.Queue()
         self.state.snapshot_queue = asyncio.Queue()
         self.state.entity_locks = {}

@@ -180,6 +180,10 @@ class L2Pipeline:
     async def flush_session(self, session_id: str) -> list[str]:
         return await self.queues.flush_session(session_id)
 
+    def notify_projection_work(self) -> None:
+        """Wake the consumer after a durable admission commits."""
+        self.state.projection_wakeup.set()
+
     async def flush_pending_projection_jobs(self) -> int:
         return await self.queues.flush_pending_projection_jobs()
 

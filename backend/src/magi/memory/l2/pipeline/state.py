@@ -143,7 +143,9 @@ class PipelineState:
         self.projection_handoff_callback = projection_handoff_callback
         self.extraction_profile_provider = extraction_profile_provider
         self.batch_flush_interval_seconds = max(0, int(batch_flush_interval_seconds))
-        self.extract_queue = asyncio.Queue()
+        self.extract_queue = asyncio.Queue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
+        self.claim_lock = asyncio.Lock()
+        self.projection_wakeup = asyncio.Event()
         self.reconcile_queue = asyncio.Queue()
         self.snapshot_queue = asyncio.Queue()
         self.extract_worker_count = DEFAULT_L2_EXTRACT_WORKER_COUNT

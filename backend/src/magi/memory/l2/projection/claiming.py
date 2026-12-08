@@ -151,6 +151,11 @@ class ProjectionQueueClaimingMixin:
 
         async with sqlite_connection_async(host.db_path) as db:
             db.row_factory = aiosqlite.Row
+            async with db.execute(
+                f"SELECT 1 FROM l2_projection_jobs AS jobs WHERE {ready_projection_job_predicate('jobs')} LIMIT 1"
+            ) as cursor:
+                if await cursor.fetchone() is None:
+                    return []
             await db.execute("BEGIN IMMEDIATE")
             pending_total = await host._count_by_status(db, "pending")
             claim_mode = self._claim_mode(pending_total, projection_queue_module)

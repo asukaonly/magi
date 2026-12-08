@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -42,6 +43,7 @@ class ProjectionJobConsumer:
         self._enqueue = enqueue
         self._drain_links = drain_links
         self._claim_limit = claim_limit
+        self._next_stale_scan = 0.0
         self._stale_queued_timeout = stale_queued_timeout
         self._stale_running_timeout = stale_running_timeout
         self.heartbeat_interval_seconds = heartbeat_interval_seconds
@@ -62,10 +64,12 @@ class ProjectionJobConsumer:
         if self._repository is None or self._l1_store is None:
             return 0
 
-        await self._repository.requeue_stale_projection_jobs(
-            queued_timeout_seconds=self._stale_queued_timeout,
-            running_timeout_seconds=self._stale_running_timeout,
-        )
+        if time.monotonic() >= self._next_stale_scan:
+            await self._repository.requeue_stale_projection_jobs(
+                queued_timeout_seconds=self._stale_queued_timeout,
+                running_timeout_seconds=self._stale_running_timeout,
+            )
+            self._next_stale_scan = time.monotonic() + min(60, self._stale_running_timeout)
         await self._drain_links()
         claim_limit = max(1, int(limit or self._claim_limit))
         if force:

@@ -4725,7 +4725,7 @@ async def test_flush_worker_does_not_hide_non_contention_database_errors(tmp_pat
     error = sqlite3.OperationalError("no such table: l2_projection_jobs")
     error.sqlite_errorcode = sqlite3.SQLITE_ERROR
 
-    async def broken_schema():
+    async def broken_schema(**kwargs):
         raise error
 
     monkeypatch.setattr(pipeline.state.projection_consumer, "claim", broken_schema)
@@ -4735,3 +4735,30 @@ async def test_flush_worker_does_not_hide_non_contention_database_errors(tmp_pat
             await pipeline.queues.run_flush_worker()
     finally:
         pipeline.state.stats.is_running = False
+
+
+@pytest.mark.asyncio
+async def test_flush_sleeps_until_notified_and_respects_queue_capacity(tmp_path, monkeypatch):
+    pipeline = await _build_pipeline(temp_dir=str(tmp_path))
+    pipeline.state.extract_queue = asyncio.Queue(maxsize=1)
+    calls = asyncio.Queue()
+
+    async def claim(*, limit, force):
+        calls.put_nowait((limit, force))
+        return 0
+
+    monkeypatch.setattr(pipeline.state.projection_consumer, "claim", claim)
+    pipeline.state.stats.is_running = True
+    worker = asyncio.create_task(pipeline.queues.run_flush_worker())
+    try:
+        assert await asyncio.wait_for(calls.get(), 1) == (1, False)
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(calls.get(), 0.3)
+        pipeline.notify_projection_work()
+        assert await asyncio.wait_for(calls.get(), 1) == (1, False)
+        pipeline.state.extract_queue.put_nowait(None)
+        assert await pipeline.flush_pending_projection_jobs() == 0
+        assert calls.empty()
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)

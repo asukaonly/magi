@@ -15,7 +15,7 @@ from ..models import L2BatchJob
 
 logger = get_logger(__name__)
 
-DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS = 0.2
+DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS = 10.0
 _SQLITE_BUSY_PRIMARY_CODE = 5
 _SQLITE_LOCKED_PRIMARY_CODE = 6
 
@@ -77,13 +77,21 @@ class ProjectionQueues:
         if self.state.cognition_store is None:
             return 0
         await self._drain_projection_handoffs()
-        batch_count = await self.state.projection_consumer.claim(force=True)
+        batch_count = await self._claim_with_capacity(force=True)
         if batch_count:
             logger.info(
                 "L2 manual durable projection flush enqueued",
                 batch_count=batch_count,
             )
         return int(batch_count)
+
+    async def _claim_with_capacity(self, *, force: bool = False) -> int:
+        async with self.state.claim_lock:
+            queue = self.state.extract_queue
+            capacity = queue.maxsize - queue.qsize()
+            if capacity <= 0:
+                return 0
+            return await self.state.projection_consumer.claim(limit=capacity, force=force)
 
     def accumulate_session_entities(
         self,
@@ -102,22 +110,27 @@ class ProjectionQueues:
         return asdict(self.state.stats)
 
     async def run_flush_worker(self) -> None:
-        poll_interval = DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
+        wakeup = self.state.projection_wakeup
         while self.state.stats.is_running:
-            try:
-                await asyncio.sleep(poll_interval)
-            except asyncio.CancelledError:
-                break
+            wakeup.clear()
+            poll_interval = DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
             try:
                 async with self.state.memory_operation_guard():
                     await self._drain_projection_handoffs()
-                    await self.state.projection_consumer.claim()
+                    if await self._claim_with_capacity() and not self.state.extract_queue.full():
+                        wakeup.set()
             except sqlite3.OperationalError as exc:
                 # Extended SQLite result codes keep the primary code in the low byte.
                 primary_code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
                 if primary_code not in {_SQLITE_BUSY_PRIMARY_CODE, _SQLITE_LOCKED_PRIMARY_CODE}:
                     raise
                 logger.warning("L2 projection polling deferred by database contention", exc_info=True)
+                poll_interval = 0.2
+            if self.state.stats.is_running:
+                try:
+                    await asyncio.wait_for(wakeup.wait(), timeout=poll_interval)
+                except asyncio.TimeoutError:
+                    pass
 
     async def _drain_projection_handoffs(self) -> None:
         callback = self.state.projection_handoff_callback

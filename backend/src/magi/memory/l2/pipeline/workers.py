@@ -89,6 +89,8 @@ class ProjectionWorkers:
 
         while True:
             job = await self.state.extract_queue.get()
+            if self.state.extract_queue.empty():
+                self.state.projection_wakeup.set()
             try:
                 if job is None:
                     break
