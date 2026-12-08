@@ -603,46 +603,19 @@ class SchedulerService:
                 started_at=started_at,
             )
 
-        started_at, early_result = await self._acquire_execution_lock(schedule)
-        if early_result is not None:
-            return early_result
-
-        execution_id = await self._repository.create_execution_record(
-            schedule_id=schedule.schedule_id,
-            target_type=schedule.target_type,
-            target_key=schedule.target_key,
-            manual=effective_manual,
-            started_at=started_at,
+        admission = await self._repository.begin_handler_execution(
+            schedule, manual=effective_manual, started_at=started_at,
         )
-
-        return await self._prepare_handler_execution(
-            schedule=schedule,
-            execution_id=execution_id,
-            effective_manual=effective_manual,
-            started_at=started_at,
-            data_generation=self._data_generation,
-        )
-
-    async def _prepare_handler_execution(
-        self,
-        *,
-        schedule: ScheduleDefinition,
-        execution_id: str,
-        effective_manual: bool,
-        started_at: float,
-        data_generation: int,
-    ) -> _ExecutionPrep:
-        state = await self._repository.get_target_state(
-            schedule.target_type,
-            schedule.target_key,
-        )
+        if admission is None:
+            return self._early_execution_prep("target_busy")
+        execution_id, state = admission
         return _ExecutionPrep(
             schedule=schedule,
             state=state,
             execution_id=execution_id,
             effective_manual=effective_manual,
             started_at=started_at,
-            data_generation=data_generation,
+            data_generation=self._data_generation,
         )
 
     async def _load_execution_schedule(
@@ -660,19 +633,6 @@ class SchedulerService:
                 target_payload={**schedule.target_payload, **override_payload},
             )
         return schedule, None
-
-    async def _acquire_execution_lock(
-        self,
-        schedule: ScheduleDefinition,
-    ) -> tuple[float, _ExecutionPrep | None]:
-        started_at = time.time()
-        acquired = await self._repository.acquire_target_lock(
-            schedule.target_type,
-            schedule.target_key,
-        )
-        if acquired:
-            return started_at, None
-        return started_at, self._early_execution_prep("target_busy")
 
     async def _prepare_source_sync_execution(
         self,
@@ -750,14 +710,9 @@ class SchedulerService:
                     schedule,
                     data_generation,
                 )
-                await self._repository.record_target_result(
-                    schedule.target_type,
-                    schedule.target_key,
-                    result=result,
-                    scheduler_job_id=schedule.job_id or schedule.schedule_id,
-                )
                 await self._repository.complete_execution_result(
                     execution_id,
+                    schedule=schedule,
                     result=result,
                     scheduler_job_id=schedule.job_id or schedule.schedule_id,
                     finished_at=time.time(),
@@ -772,14 +727,9 @@ class SchedulerService:
                     schedule,
                     data_generation,
                 )
-                await self._repository.record_target_failure(
-                    schedule.target_type,
-                    schedule.target_key,
-                    error=error,
-                    scheduler_job_id=schedule.job_id or schedule.schedule_id,
-                )
                 await self._repository.complete_execution_failure(
                     execution_id,
+                    schedule=schedule,
                     error=error,
                     scheduler_job_id=schedule.job_id or schedule.schedule_id,
                     finished_at=time.time(),

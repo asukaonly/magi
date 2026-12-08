@@ -6,6 +6,8 @@ import json
 import time
 from typing import Optional
 
+import aiosqlite
+
 from .contracts import ScheduledExecutionResult, ScheduledTargetState, ScheduledTargetType
 
 
@@ -95,26 +97,28 @@ class SchedulerTargetStateRepositoryMixin:
         target_type: ScheduledTargetType,
         target_key: str,
     ) -> bool:
-        now = time.time()
         async with self._connect() as db:
-            await db.execute(
-                """
-                INSERT INTO target_state (target_type, target_key, updated_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT(target_type, target_key) DO NOTHING
-                """,
-                (target_type.value, target_key, now),
-            )
-            cursor = await db.execute(
-                """
-                UPDATE target_state
-                SET running = 1, last_run_at = ?, updated_at = ?
-                WHERE target_type = ? AND target_key = ? AND running = 0
-                """,
-                (now, now, target_type.value, target_key),
-            )
+            state = await self._lock_target(db, target_type, target_key, time.time())
             await db.commit()
-            return cursor.rowcount == 1
+            return state is not None
+
+    async def _lock_target(
+        self, db: aiosqlite.Connection, target_type: ScheduledTargetType,
+        target_key: str, started_at: float,
+    ) -> ScheduledTargetState | None:
+        rows = await db.execute_fetchall(
+            """
+            INSERT INTO target_state (target_type, target_key, running, last_run_at, updated_at)
+            VALUES (?, ?, 1, ?, ?)
+            ON CONFLICT(target_type, target_key) DO UPDATE SET
+                running = 1, last_run_at = excluded.last_run_at, updated_at = excluded.updated_at
+            WHERE running = 0
+            RETURNING running, last_run_at, last_success_at, last_error, last_cursor,
+                      watermark_ts, scheduler_job_id, stats_json, updated_at
+            """,
+            (target_type.value, target_key, started_at, started_at),
+        )
+        return self._target_state_from_row(target_type, target_key, rows[0]) if rows else None
 
     async def record_target_result(
         self,
@@ -124,37 +128,43 @@ class SchedulerTargetStateRepositoryMixin:
         result: ScheduledExecutionResult,
         scheduler_job_id: Optional[str],
     ) -> None:
-        now = time.time()
         async with self._connect() as db:
-            await db.execute(
-                """
-                UPDATE target_state
-                SET running = 0,
-                    last_success_at = CASE WHEN ? THEN ? ELSE last_success_at END,
-                    last_error = ?,
-                    last_cursor = CASE WHEN ? THEN ? ELSE last_cursor END,
-                    watermark_ts = CASE WHEN ? THEN ? ELSE watermark_ts END,
-                    scheduler_job_id = ?,
-                    stats_json = ?,
-                    updated_at = ?
-                WHERE target_type = ? AND target_key = ?
-                """,
-                (
-                    int(result.success),
-                    now,
-                    None if result.success else str(result.stats.get("error") or result.message or "Scheduled execution failed"),
-                    int(result.success),
-                    result.next_cursor,
-                    int(result.success),
-                    result.watermark_ts,
-                    scheduler_job_id,
-                    json.dumps(result.stats, ensure_ascii=False),
-                    now,
-                    target_type.value,
-                    target_key,
-                ),
-            )
+            await self._record_target_result(db, target_type, target_key, result, scheduler_job_id, time.time())
             await db.commit()
+
+    @staticmethod
+    async def _record_target_result(
+        db: aiosqlite.Connection, target_type: ScheduledTargetType, target_key: str,
+        result: ScheduledExecutionResult, scheduler_job_id: str | None, now: float,
+    ) -> None:
+        await db.execute(
+            """
+            UPDATE target_state
+            SET running = 0,
+                last_success_at = CASE WHEN ? THEN ? ELSE last_success_at END,
+                last_error = ?,
+                last_cursor = CASE WHEN ? THEN ? ELSE last_cursor END,
+                watermark_ts = CASE WHEN ? THEN ? ELSE watermark_ts END,
+                scheduler_job_id = ?,
+                stats_json = ?,
+                updated_at = ?
+            WHERE target_type = ? AND target_key = ?
+            """,
+            (
+                int(result.success),
+                now,
+                None if result.success else str(result.stats.get("error") or result.message or "Scheduled execution failed"),
+                int(result.success),
+                result.next_cursor,
+                int(result.success),
+                result.watermark_ts,
+                scheduler_job_id,
+                json.dumps(result.stats, ensure_ascii=False),
+                now,
+                target_type.value,
+                target_key,
+            ),
+        )
 
     async def update_target_cursor(
         self,
@@ -193,26 +203,32 @@ class SchedulerTargetStateRepositoryMixin:
         error: str,
         scheduler_job_id: Optional[str],
     ) -> None:
-        now = time.time()
         async with self._connect() as db:
-            await db.execute(
-                """
-                UPDATE target_state
-                SET running = 0,
-                    last_error = ?,
-                    scheduler_job_id = ?,
-                    updated_at = ?
-                WHERE target_type = ? AND target_key = ?
-                """,
-                (
-                    error,
-                    scheduler_job_id,
-                    now,
-                    target_type.value,
-                    target_key,
-                ),
-            )
+            await self._record_target_failure(db, target_type, target_key, error, scheduler_job_id, time.time())
             await db.commit()
+
+    @staticmethod
+    async def _record_target_failure(
+        db: aiosqlite.Connection, target_type: ScheduledTargetType, target_key: str,
+        error: str, scheduler_job_id: str | None, now: float,
+    ) -> None:
+        await db.execute(
+            """
+            UPDATE target_state
+            SET running = 0,
+                last_error = ?,
+                scheduler_job_id = ?,
+                updated_at = ?
+            WHERE target_type = ? AND target_key = ?
+            """,
+            (
+                error,
+                scheduler_job_id,
+                now,
+                target_type.value,
+                target_key,
+            ),
+        )
 
     async def clear_target_schedule_binding(
         self,

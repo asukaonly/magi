@@ -6,7 +6,9 @@ import json
 import uuid
 from typing import Optional
 
-from .contracts import ScheduledExecutionResult, ScheduledTargetType
+import aiosqlite
+
+from .contracts import ScheduleDefinition, ScheduledExecutionResult, ScheduledTargetState, ScheduledTargetType
 
 
 class SchedulerExecutionRepositoryMixin:
@@ -21,28 +23,50 @@ class SchedulerExecutionRepositoryMixin:
         manual: bool,
         started_at: float,
     ) -> str:
-        execution_id = f"exec_{uuid.uuid4().hex}"
         async with self._connect() as db:
-            await db.execute(
-                """
-                INSERT INTO schedule_executions (
-                    execution_id, schedule_id, target_type, target_key, manual, status,
-                    started_at, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, 'running', ?, ?)
-                """,
-                (
-                    execution_id,
-                    schedule_id,
-                    target_type.value,
-                    target_key,
-                    1 if manual else 0,
-                    started_at,
-                    started_at,
-                ),
+            execution_id = await self._insert_execution(db, schedule_id, target_type, target_key, manual, started_at)
+            await db.commit()
+            return execution_id
+
+    @staticmethod
+    async def _insert_execution(
+        db: aiosqlite.Connection, schedule_id: str, target_type: ScheduledTargetType,
+        target_key: str, manual: bool, started_at: float,
+    ) -> str:
+        execution_id = f"exec_{uuid.uuid4().hex}"
+        await db.execute(
+            """
+            INSERT INTO schedule_executions (
+                execution_id, schedule_id, target_type, target_key, manual, status,
+                started_at, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'running', ?, ?)
+            """,
+            (
+                execution_id,
+                schedule_id,
+                target_type.value,
+                target_key,
+                1 if manual else 0,
+                started_at,
+                started_at,
+            ),
+        )
+        return execution_id
+
+    async def begin_handler_execution(
+        self, schedule: ScheduleDefinition, *, manual: bool, started_at: float,
+    ) -> tuple[str, ScheduledTargetState] | None:
+        """Claim the target and create its execution in the same transaction."""
+        async with self._connect() as db:
+            state = await self._lock_target(db, schedule.target_type, schedule.target_key, started_at)
+            if state is None:
+                return None
+            execution_id = await self._insert_execution(
+                db, schedule.schedule_id, schedule.target_type, schedule.target_key, manual, started_at,
             )
             await db.commit()
-        return execution_id
+            return execution_id, state
 
     async def complete_execution_result(
         self,
@@ -51,21 +75,20 @@ class SchedulerExecutionRepositoryMixin:
         result: ScheduledExecutionResult,
         scheduler_job_id: Optional[str],
         finished_at: float,
+        schedule: ScheduleDefinition | None = None,
     ) -> None:
         async with self._connect() as db:
-            cursor = await db.execute(
-                "SELECT started_at FROM schedule_executions WHERE execution_id = ?",
-                (execution_id,),
-            )
-            row = await cursor.fetchone()
-            started_at = float(row[0]) if row and row[0] is not None else finished_at
+            if schedule is not None:
+                await self._record_target_result(
+                    db, schedule.target_type, schedule.target_key, result, scheduler_job_id, finished_at,
+                )
             await db.execute(
                 """
                 UPDATE schedule_executions
                 SET status = ?,
                     error = ?,
                     finished_at = ?,
-                    duration_ms = ?,
+                    duration_ms = MAX(0, (? - COALESCE(started_at, ?)) * 1000),
                     result_message = ?,
                     stats_json = ?,
                     next_cursor = ?,
@@ -77,7 +100,8 @@ class SchedulerExecutionRepositoryMixin:
                     "success" if result.success else "failed",
                     None if result.success else str(result.stats.get("error") or result.message or "Scheduled execution failed"),
                     finished_at,
-                    max(0.0, (finished_at - started_at) * 1000.0),
+                    finished_at,
+                    finished_at,
                     result.message,
                     json.dumps(result.stats, ensure_ascii=False),
                     result.next_cursor if result.success else None,
@@ -95,27 +119,27 @@ class SchedulerExecutionRepositoryMixin:
         error: str,
         scheduler_job_id: Optional[str],
         finished_at: float,
+        schedule: ScheduleDefinition | None = None,
     ) -> None:
         async with self._connect() as db:
-            cursor = await db.execute(
-                "SELECT started_at FROM schedule_executions WHERE execution_id = ?",
-                (execution_id,),
-            )
-            row = await cursor.fetchone()
-            started_at = float(row[0]) if row and row[0] is not None else finished_at
+            if schedule is not None:
+                await self._record_target_failure(
+                    db, schedule.target_type, schedule.target_key, error, scheduler_job_id, finished_at,
+                )
             await db.execute(
                 """
                 UPDATE schedule_executions
                 SET status = 'failed',
                     finished_at = ?,
-                    duration_ms = ?,
+                    duration_ms = MAX(0, (? - COALESCE(started_at, ?)) * 1000),
                     error = ?,
                     scheduler_job_id = ?
                 WHERE execution_id = ?
                 """,
                 (
                     finished_at,
-                    max(0.0, (finished_at - started_at) * 1000.0),
+                    finished_at,
+                    finished_at,
                     error,
                     scheduler_job_id,
                     execution_id,

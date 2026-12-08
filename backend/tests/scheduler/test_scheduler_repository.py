@@ -731,3 +731,31 @@ async def test_source_sync_jobs_keep_accounts_and_semantic_types_distinct(tmp_pa
         assert job["plugin_id"] == "test-plugin"
         assert job["payload"]["source_id"] == "timeline.calendar"
         assert job["payload"]["connection_id"] in {"account-personal", "account-work"}
+
+
+@pytest.mark.asyncio
+async def test_handler_admission_and_settlement_commit_atomically(tmp_path):
+    path = tmp_path / "scheduler.db"
+    repository = ScheduleRepository(path)
+    await repository.initialize()
+    schedule = _build_source_schedule()
+    await repository.upsert_schedule(schedule)
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("""CREATE TRIGGER reject_execution BEFORE INSERT ON schedule_executions
+                     BEGIN SELECT RAISE(ABORT, 'admission failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="admission failed"):
+            await repository.begin_handler_execution(schedule, manual=False, started_at=1)
+        assert not (await repository.get_target_state(schedule.target_type, schedule.target_key)).running
+
+        conn.execute("DROP TRIGGER reject_execution")
+        execution_id, state = await repository.begin_handler_execution(schedule, manual=False, started_at=1)
+        assert state.running
+        conn.execute("""CREATE TRIGGER reject_result BEFORE UPDATE ON schedule_executions
+                     BEGIN SELECT RAISE(ABORT, 'settlement failed'); END""")
+        with pytest.raises(sqlite3.IntegrityError, match="settlement failed"):
+            await repository.complete_execution_result(
+                execution_id, schedule=schedule, result=ScheduledExecutionResult(success=True),
+                scheduler_job_id=schedule.schedule_id, finished_at=2,
+            )
+        assert (await repository.get_target_state(schedule.target_type, schedule.target_key)).running
+        assert conn.execute("SELECT status FROM schedule_executions").fetchone()[0] == "running"
