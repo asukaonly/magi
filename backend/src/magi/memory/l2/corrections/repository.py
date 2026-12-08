@@ -851,7 +851,7 @@ class MemoryCorrectionRepository:
                     SET status = 'failed', next_retry_at = NULL,
                         last_error = COALESCE(last_error, 'Maximum attempts reached'),
                         updated_at = ?
-                    WHERE status IN ('pending', 'failed')
+                    WHERE (status = 'pending' OR (status = 'failed' AND next_retry_at IS NOT NULL))
                       AND attempt_count >= ?
                     """,
                     (claimed_at, bounded_attempts),
@@ -863,7 +863,7 @@ class MemoryCorrectionRepository:
                         last_error = 'Blocked by failed profile derivation',
                         updated_at = ?
                     WHERE dependent.job_kind = 'portrait'
-                      AND dependent.status IN ('pending', 'failed')
+                      AND (dependent.status = 'pending' OR (dependent.status = 'failed' AND dependent.next_retry_at IS NOT NULL))
                       AND EXISTS (
                           SELECT 1
                           FROM memory_derivation_jobs AS prerequisite
