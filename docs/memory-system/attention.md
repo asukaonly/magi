@@ -58,6 +58,8 @@ The default attention-update policy is:
 - Enforce a 90-second maximum delay from the first pending accepted turn, even
   if later activity keeps resetting the idle timer
 
+Saving attention settings wakes pending batches to recalculate their deadlines. A ten-second fallback picks up configuration edits made outside the settings API.
+
 These values are configurable as
 `attention_update_turn_threshold`,
 `attention_update_idle_seconds`, and

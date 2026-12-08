@@ -191,7 +191,7 @@ async def test_scheduler_reloads_config_while_a_turn_is_waiting() -> None:
     scheduler = L0AttentionUpdateScheduler(
         processor=processor,
         config_getter=lambda: SimpleNamespace(l0=config),
-        config_poll_interval_seconds=0.005,
+        config_poll_interval_seconds=60,
     )
     try:
         await scheduler.enqueue(_turn("turn-1"))
@@ -200,6 +200,7 @@ async def test_scheduler_reloads_config_while_a_turn_is_waiting() -> None:
 
         config.attention_update_idle_seconds = 0.01
         config.attention_update_max_delay_seconds = 1.0
+        scheduler.notify_config_changed()
 
         assert await scheduler.wait_idle(timeout_seconds=1.0) is True
         assert [[turn.turn_id for turn in batch] for batch in batches] == [["turn-1"]]

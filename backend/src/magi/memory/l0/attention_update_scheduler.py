@@ -20,7 +20,7 @@ DEFAULT_ATTENTION_UPDATE_IDLE_SECONDS = 30.0
 DEFAULT_ATTENTION_UPDATE_MAX_DELAY_SECONDS = 90.0
 DEFAULT_RETRY_INITIAL_SECONDS = 1.0
 DEFAULT_RETRY_MAX_SECONDS = 30.0
-DEFAULT_CONFIG_POLL_INTERVAL_SECONDS = 0.25
+DEFAULT_CONFIG_POLL_INTERVAL_SECONDS = 10.0
 DEFAULT_PROCESSED_TURN_DEDUPE_LIMIT = 1024
 DEFAULT_MAX_BATCH_TURNS = 20
 DEFAULT_MAX_PENDING_TURNS_PER_SESSION = 60
@@ -162,6 +162,11 @@ class L0AttentionUpdateScheduler:
         self._idle_event = asyncio.Event()
         self._idle_event.set()
         self._closed = False
+
+    def notify_config_changed(self) -> None:
+        """Recalculate deadlines for sessions waiting on the previous policy."""
+        for state in self._states.values():
+            state.wake_event.set()
 
     async def enqueue(self, turn: AcceptedL0AttentionTurn) -> bool:
         """Queue one accepted turn unless its session/turn identity is invalid or known."""
