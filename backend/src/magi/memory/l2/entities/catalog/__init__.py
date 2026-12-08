@@ -79,6 +79,7 @@ class L2EntityCatalog(
         vector_enabled: bool = True,
     ) -> None:
         self.db_path = str(Path(db_path).expanduser())
+        self._name_index_cache: tuple[bytes, dict[str, str]] | None = None
         indexes = vector_index_factory or SqliteVectorIndexFactory(
             l1_db_path=self.db_path, memory_db_path=self.db_path,
         )
@@ -107,6 +108,7 @@ class L2EntityCatalog(
         self._initialized = True
 
     async def close(self) -> None:
+        self._name_index_cache = None
         await self._vector_index.close()
         await self._edge_vector_index.close()
         self._initialized = False

@@ -30,6 +30,10 @@ it and verify both the durable batch lease and the correction/withdrawal revisio
 before consuming a response. This permits overlapping model requests while a
 source withdrawal or identity correction can fence an outstanding result.
 
+Graph grounding reuses an index of unambiguous Unicode-folded catalog IDs,
+names and aliases. Each lookup checks the SQLite revision. A name, alias or
+identity change invalidates the index in the same transaction as the write.
+
 Graceful L2 shutdown stops the flush poller, drains accepted extraction work,
 then drains reconciliation, and finally drains snapshot refreshes. Each stage
 can enqueue work for the next stage, so downstream consumers remain alive until

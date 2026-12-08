@@ -24,28 +24,7 @@ class EntityEvidence:
         """Build casefold(name/alias/id) -> entity_id lookup from the catalog."""
         if self.state.entity_catalog is None:
             return {}
-        entities = await self.state.entity_catalog.list_entities(limit=None)
-        index: dict[str, str] = {}
-        ambiguous: set[str] = set()
-
-        def add_key(raw_value: object, entity_id: str) -> None:
-            key = str(raw_value or "").strip().casefold()
-            if key in ambiguous:
-                return
-            if key in index and index[key] != entity_id:
-                index.pop(key)
-                ambiguous.add(key)
-            elif key and entity_id:
-                index[key] = entity_id
-
-        for entity in entities:
-            name = str(entity.get("canonical_name", "")).strip().casefold()
-            entity_id = str(entity.get("entity_id", ""))
-            add_key(entity_id, entity_id)
-            add_key(name, entity_id)
-            for alias in entity.get("aliases", []) or []:
-                add_key(alias, entity_id)
-        return index
+        return await self.state.entity_catalog.get_name_index()
 
     async def enrich_resolution_candidates(
         self, candidates: list[dict], *, current_texts: list[str] | None = None,

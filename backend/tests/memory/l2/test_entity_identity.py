@@ -85,3 +85,34 @@ async def test_unresolved_homonyms_do_not_share_identity_or_replay_count(tmp_pat
     assert first == replay
     assert first[0] != second[0]
     assert len(await pipeline.state.entity_catalog.list_entities()) == 2
+
+
+@pytest.mark.asyncio
+async def test_grounding_names_follow_external_catalog_changes_and_restore(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "memory.db"
+    catalog = L2EntityCatalog(db_path=str(path), vector_enabled=False)
+    for entity_id in ("a", "b"):
+        await catalog.upsert_entity(entity_id=entity_id, canonical_name=entity_id, entity_type="media")
+    baseline = await catalog.get_name_index()
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE entity_catalog SET updated_at=updated_at+1")
+        assert await catalog.get_name_index() is baseline
+        db.execute("UPDATE entity_catalog SET canonical_name='Straße' WHERE entity_id='a'")
+        db.commit()
+        assert (await catalog.get_name_index())["strasse"] == "a"
+        db.execute("""
+            INSERT INTO entity_aliases(entity_id, alias_text, normalized_alias, created_at, updated_at)
+            VALUES ('b', 'STRASSE', 'strasse', 0, 0)
+        """)
+        db.commit()
+        assert "strasse" not in await catalog.get_name_index()
+        with sqlite3.connect(tmp_path / "backup.db") as backup:
+            db.backup(backup)
+            db.execute("DELETE FROM entity_aliases")
+            db.execute("DELETE FROM entity_catalog WHERE entity_id='b'")
+            db.commit()
+            assert await catalog.get_name_index() == {"a": "a", "strasse": "a"}
+            backup.backup(db)
+        assert await catalog.get_name_index() == {"a": "a", "b": "b"}

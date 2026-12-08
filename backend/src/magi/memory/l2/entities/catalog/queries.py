@@ -25,6 +25,7 @@ def _normalize_catalog_entity_type(entity_type: Optional[str]) -> Optional[str]:
 
 class _EntityCatalogQueryHostProtocol(Protocol):
     db_path: str
+    _name_index_cache: tuple[bytes, dict[str, str]] | None
 
     async def initialize(self) -> None: ...
 
@@ -38,6 +39,38 @@ class _EntityCatalogQueryHostProtocol(Protocol):
 
 class L2EntityCatalogQueryMixin:
     """Read, listing, and natural-language entity query behavior."""
+
+    async def get_name_index(self) -> dict[str, str]:
+        """Read the unambiguous grounding names in a single catalog snapshot."""
+        host = self._query_host()
+        await host.initialize()
+        async with sqlite_connection_async(host.db_path) as db:
+            await db.execute("BEGIN")
+            async with db.execute("SELECT revision FROM entity_catalog_name_revision WHERE id=1") as cursor:
+                revision = (await cursor.fetchone())[0]
+            cached = host._name_index_cache
+            if cached is not None and cached[0] == revision:
+                return cached[1]
+
+            index: dict[str, str] = {}
+            ambiguous: set[str] = set()
+            async with db.execute("""
+                SELECT entity_id, canonical_name FROM entity_catalog
+                UNION ALL SELECT entity_id, entity_id FROM entity_catalog
+                UNION ALL SELECT ea.entity_id, ea.alias_text FROM entity_aliases ea
+                    JOIN entity_catalog ec ON ec.entity_id=ea.entity_id
+            """) as cursor:
+                async for entity_id, surface in cursor:
+                    key = _normalize_alias(surface)
+                    if not key or key in ambiguous:
+                        continue
+                    if key in index and index[key] != entity_id:
+                        ambiguous.add(key)
+                        del index[key]
+                    else:
+                        index[key] = entity_id
+            host._name_index_cache = (revision, index)
+            return index
 
     async def person_reference_sources(self, text: str, *, limit: int) -> list[dict[str, str]]:
         """Find exact person names and their source IDs, without expanding the graph."""
