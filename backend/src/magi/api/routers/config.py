@@ -332,9 +332,12 @@ async def _refresh_or_initialize_runtime_after_config_update(
         from ...bootstrap.persona_reflection import refresh_persona_reflection_schedule
         from ...core.container import optional_binding
 
-        scheduler = optional_binding("scheduler_service")
-        if scheduler is not None:
-            await refresh_persona_reflection_schedule(scheduler)
+        try:
+            scheduler = optional_binding("scheduler_service")
+            if scheduler is not None:
+                await refresh_persona_reflection_schedule(scheduler)
+        except Exception:
+            logger.exception("Failed to refresh the persona reflection schedule", reason=reason)
     if paths is not None and not deferred and not _affects(
         paths, "llm", "network", "agent.memory", "speech", "plugins", "lifecycle", "tools"
     ):
@@ -442,7 +445,6 @@ async def get_config_endpoint(request: Request):
 @config_router.put("/", response_model=ConfigResponse)
 async def update_config(request: Request, config: SystemConfigModel):
     try:
-
         baseline_runtime = None
         baseline_registry = None
         current_snapshot: SystemConfigModel

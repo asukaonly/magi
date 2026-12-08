@@ -2163,6 +2163,41 @@ def test_ready_runtime_noop_put_returns_receipt_without_writes(monkeypatch):
     assert response.status_code == 200 and response.json()["data"] == body
     save.assert_not_called()
 
+
+def test_reflection_scheduler_failure_preserves_config_receipt_and_other_refreshes(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from dependency_injector import providers
+    from magi.core.container import get_container
+    from magi.scheduler.service import SchedulerDataClearInProgressError
+
+    scheduler = AsyncMock()
+    scheduler.schedule_interval.side_effect = SchedulerDataClearInProgressError("Clear in progress")
+    init, llm, channels = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(config_module, "_runtime_ready", lambda: True)
+    monkeypatch.setattr("magi.bootstrap.initialize_agent_runtime", init)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_llm_refresh_command", llm)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_channels_refresh_command", channels)
+
+    client = _config_client()
+    body = client.get("/config/").json()["data"]
+    body["personalitySettings"]["background_reflection_enabled"] = True
+    body["personalitySettings"]["state_memory_enabled"] = True
+    body["network"]["port"] += 1
+    with get_container().scheduler_service.override(providers.Object(scheduler)):
+        response = client.put("/config/", json=body)
+
+    scheduler.schedule_interval.assert_awaited_once()
+    assert response.status_code == 200, response.text
+    receipt = response.json()["data"]
+    assert receipt == client.get("/config/").json()["data"]
+    assert receipt["personalitySettings"]["background_reflection_enabled"] is True
+    assert receipt["network"]["port"] == body["network"]["port"]
+    init.assert_awaited_once_with()
+    llm.assert_awaited_once_with(reason="config_updated")
+    channels.assert_awaited_once_with(reason="config_updated")
+
+
 @pytest.mark.asyncio
 async def test_live_background_config_changes_wake_the_owning_services(monkeypatch):
     from types import SimpleNamespace
