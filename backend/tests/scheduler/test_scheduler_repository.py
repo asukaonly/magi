@@ -295,6 +295,7 @@ async def test_settle_source_sync_job_success_atomically_admits_continuation(tmp
         "source_type": "test-source",
         "manual": True,
         "sync_request": schedule.target_payload["sync_request"],
+        "post_sync_maintenance_pending": True,
     }
     assert target_state.running is True
     assert target_state.last_cursor == "cursor-2"
