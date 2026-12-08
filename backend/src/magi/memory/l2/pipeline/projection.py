@@ -13,6 +13,7 @@ from ...l1.event_store import L1EventStore
 from ..entities.identity_repository import EntityIdentityUnavailableError
 from ..llm_json_client import L2LLMBudgetExceededError, L2LLMJsonError
 from ..models import L2BatchJob
+from ..projection.errors import ProjectionInputsChangedError
 from ..projection.models import TerminalClaimFailureContext
 from ..projection.jobs import ProjectionJobs
 from .projection_batches import ProjectionBatchBuilder
@@ -269,6 +270,12 @@ class ProjectionJobConsumer:
             if isinstance(exc, L2LLMBudgetExceededError):
                 await self._repository.defer_projection_jobs(
                     job.projection_leases, until=exc.decision.reset_at,
+                    reason="daily_background_token_budget_exceeded",
+                )
+                return
+            if isinstance(exc, ProjectionInputsChangedError):
+                await self._repository.defer_projection_jobs(
+                    job.projection_leases, until=time.time(), reason="projection_inputs_changed",
                 )
                 return
             requeue = (

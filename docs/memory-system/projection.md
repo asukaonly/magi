@@ -25,6 +25,11 @@ It releases the operation guard and retries on the next polling interval;
 durable pending jobs and stale-lease recovery remain the source of truth.
 Other database errors still propagate so broken schemas are not hidden.
 
+Extractors release the correction/write guard during model calls. They reacquire
+it and verify both the durable batch lease and the correction/withdrawal revision
+before consuming a response. This permits overlapping model requests while a
+source withdrawal or identity correction can fence an outstanding result.
+
 Graceful L2 shutdown stops the flush poller, drains accepted extraction work,
 then drains reconciliation, and finally drains snapshot refreshes. Each stage
 can enqueue work for the next stage, so downstream consumers remain alive until

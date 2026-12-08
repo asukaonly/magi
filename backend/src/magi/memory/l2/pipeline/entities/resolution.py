@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from magi.memory.l2.pipeline.model_window import projection_model_window
 from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
 from magi.memory.l2.pipeline.entities.id_resolution import EntityIdentifier
 from magi.memory.l2.pipeline.state import PipelineState
@@ -551,10 +552,11 @@ class EntityResolver:
         if not llm_batch_items or self.state.llm_service is None:
             return {}
         try:
-            return await self.state.llm_service.resolve_entities_batch(
-                items=llm_batch_items,
-                source=source,
-            )
+            async with projection_model_window():
+                return await self.state.llm_service.resolve_entities_batch(
+                    items=llm_batch_items,
+                    source=source,
+                )
         except L2LLMBudgetExceededError:
             raise
         except L2LLMJsonError as exc:

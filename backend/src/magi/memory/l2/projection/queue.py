@@ -643,9 +643,9 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                 await db.rollback()
                 raise
 
-    async def defer(self, leases: Iterable[L2ProjectionLease], *, until: float) -> int:
+    async def defer(self, leases: Iterable[L2ProjectionLease], *, until: float, reason: str) -> int:
         return await self._finish_attempts(
-            leases, completed=False, error_text="daily_background_token_budget_exceeded",
+            leases, completed=False, error_text=reason,
             defer_until=until,
         )
 

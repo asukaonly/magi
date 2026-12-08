@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.memory.l2.pipeline.extraction import BatchExtractor
+from magi.memory.l2.pipeline.model_window import projection_write_scope
 from magi.memory.l2.pipeline.queueing import ProjectionQueues
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
@@ -103,7 +104,7 @@ class ProjectionWorkers:
         if self.state.cognition_store is None:
             await self._process_extract_job_locked(job)
             return
-        async with self.state.cognition_store.memory_correction_job_guard():
+        async with projection_write_scope(self.state.cognition_store, job):
             await self._process_extract_job_locked(job)
 
     async def _process_extract_job_locked(self, job: L2BatchJob) -> None:

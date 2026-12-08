@@ -1149,7 +1149,7 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
             l2_batch_flush_interval_seconds=0,
             scenario_llm_pool=_FakeScenarioPool(adapter),
         )
-        await store.initialize()
+        await store.initialize(start_projection_workers=False)
         try:
             assert store.l1 is not None
             assert store.l2 is not None
@@ -1177,6 +1177,10 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
             prior_assistant.author_type = "assistant"
             await store.l1.store(prior_user)
             await store.l1.store(prior_assistant)
+            # These rows are existing conversation context, not new extraction inputs.
+            await store.l1.complete_cognition_handoff(prior_user.event_id)
+            await store.l1.complete_cognition_handoff(prior_assistant.event_id)
+            await store.l2_pipeline.start()
 
             await store.ingest_event(
                 {
@@ -4762,3 +4766,49 @@ async def test_flush_sleeps_until_notified_and_respects_queue_capacity(tmp_path,
     finally:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["forget", "correction"])
+async def test_projection_models_overlap_and_governance_discards_late_output(tmp_path, monkeypatch, change):
+    from magi.memory.l2.corrections.cache_signals import mark_subject_changed
+    from magi.memory.l2.models import L2Phase1Result
+
+    memory = build_memory_store(
+        l1_db_path=str(tmp_path / "l1.db"), memory_db_path=str(tmp_path / "memory.db"),
+        persist_dir=str(tmp_path / "memory"), l2_batch_flush_interval_seconds=0,
+        scenario_llm_pool=_FakeScenarioPool(_FakeAdapter("{}")),
+    )
+    await memory.initialize()
+    arrivals = asyncio.Queue()
+    release = asyncio.Event()
+    persisted = []
+
+    async def model(*, event_window, **kwargs):
+        arrivals.put_nowait(event_window.event_ids)
+        await release.wait()
+        return L2Phase1Result.from_dict({})
+
+    original = memory.l2_pipeline.claims.persist_grounded_phase1_claims
+
+    async def record(batch, result):
+        persisted.extend(batch.batch_event_ids)
+        return await original(batch, result)
+
+    monkeypatch.setattr(memory.l2_llm_service, "extract_phase1", model)
+    monkeypatch.setattr(memory.l2_pipeline.claims, "persist_grounded_phase1_claims", record)
+    try:
+        for eid in ["left", "right"]:
+            await memory.ingest_event(_make_memory_event(event_id=eid, content="My name is Robin."))
+            assert await asyncio.wait_for(arrivals.get(), 4) == [eid]
+        if change == "forget":
+            await asyncio.wait_for(memory.l2.tombstone_source_events(["left"], reason="user_delete_event"), 2)
+        else:
+            mark_subject_changed(memory.l2.db_path, "user:local_user")
+        release.set()
+        await asyncio.wait_for(memory.l2_pipeline.state.extract_queue.join(), 4)
+        assert persisted == []
+        assert memory.l2_pipeline.state.stats.extract_completed == 0
+    finally:
+        release.set()
+        await memory.shutdown()

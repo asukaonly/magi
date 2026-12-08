@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from magi.memory.l2.pipeline.model_window import projection_model_window
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
@@ -93,18 +94,19 @@ class EntityIdentifier:
                 candidate_entities = await EntityEvidence(self.state, self.values).enrich_resolution_candidates(
                     candidate_entities, current_texts=[event.content],
                 )
-                llm_resolution = await self.state.llm_service.resolve_entity(
-                    mention=L2EntityResolutionMention(
-                        mention_text=mention_text,
-                        entity_type=entity_type,
-                        context_text=event.content,
-                        source_metadata=event.metadata_json or {},
-                    ),
-                    candidate_entities=[
-                        L2EntityCandidate.from_dict(item) for item in candidate_entities
-                    ],
-                    source=event.source,
-                )
+                async with projection_model_window():
+                    llm_resolution = await self.state.llm_service.resolve_entity(
+                        mention=L2EntityResolutionMention(
+                            mention_text=mention_text,
+                            entity_type=entity_type,
+                            context_text=event.content,
+                            source_metadata=event.metadata_json or {},
+                        ),
+                        candidate_entities=[
+                            L2EntityCandidate.from_dict(item) for item in candidate_entities
+                        ],
+                        source=event.source,
+                    )
                 if llm_resolution.decision == "match" and llm_resolution.matched_entity_id in {
                     item["entity_id"] for item in candidate_entities
                 }:

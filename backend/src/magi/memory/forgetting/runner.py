@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from ...events.events import EventTypes
+from ..l2.corrections.cache_signals import invalidate_projection_inputs
 from .cleanup import ForgetLayerCleanup
 from .models import (
     ForgetOperation,
@@ -253,6 +254,7 @@ class DurableForgetRunner:
         l2 = self._host.l2
         if operation.selector.kind == "entity" and l2 is not None:
             async with l2.memory_correction_job_guard():
+                invalidate_projection_inputs(l2.db_path)
                 yield
             return
         yield

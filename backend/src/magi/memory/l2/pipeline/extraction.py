@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from magi.memory.l2.pipeline.model_window import projection_model_window
 from magi.memory.l2.pipeline.claim_persistence import ClaimWriter
 from magi.memory.l2.pipeline.context import ProjectionContext
 from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
@@ -671,13 +672,14 @@ class BatchExtractor:
             history_context_count=len(batch.history_contexts),
             existing_entity_count=len(batch.existing_entities),
         )
-        phase1_result = await self.state.llm_service.extract_phase1(
-            event_window=batch.event_window,
-            focal_subject=batch.focal_subject,
-            existing_entities=batch.existing_entities,
-            context_messages=batch.context_messages,
-            extraction_instructions=batch.extraction_profile.extraction_instructions,
-        )
+        async with projection_model_window():
+            phase1_result = await self.state.llm_service.extract_phase1(
+                event_window=batch.event_window,
+                focal_subject=batch.focal_subject,
+                existing_entities=batch.existing_entities,
+                context_messages=batch.context_messages,
+                extraction_instructions=batch.extraction_profile.extraction_instructions,
+            )
         self._ground_phase1_result(batch, phase1_result)
         await self.claims.persist_grounded_phase1_claims(batch, phase1_result)
         profile_signal_object_refs = self.values.collect_profile_signal_object_refs(phase1_result)

@@ -23,7 +23,7 @@ from ..assertions.promotion_forgetting import (
 from ..assertions.source_event_claims import assertion_claims_for_events
 from ..assertions.source_event_forgetting import remove_assertion_evidence
 from ..claims.repository import redact_grounded_claims_for_source_events
-from ..corrections.cache_signals import mark_subject_changed
+from ..corrections.cache_signals import invalidate_projection_inputs, mark_subject_changed
 from ..corrections.forget_governance import ForgottenClaim
 from ..corrections.forget_lineage import (
     apply_correction_forget_barriers,
@@ -83,6 +83,7 @@ class SourceEventForgetting:
             return 0
         affected_subjects: dict[str, int] = {}
         async with self._correction_guard():
+            invalidate_projection_inputs(self._database.db_path)
             async with sqlite_connection_async(self._database.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 await db.execute("BEGIN IMMEDIATE")
@@ -186,6 +187,7 @@ class SourceEventForgetting:
         affected_subjects: dict[str, int] = {}
         result = _empty_result()
         async with self._correction_guard():
+            invalidate_projection_inputs(self._database.db_path)
             async with sqlite_connection_async(self._database.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 await db.execute("BEGIN IMMEDIATE")
