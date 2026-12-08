@@ -78,3 +78,32 @@ async def test_failed_open_can_be_retried_in_the_same_request(tmp_path, monkeypa
             await sqlite_reads.fetch_sqlite_rows(path, "SELECT 1", ())
         assert await sqlite_reads.fetch_sqlite_rows(path, "SELECT 1", ()) == [(1,)]
     db.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_batch_uses_canonical_file_keys_and_keeps_memory_databases_private(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    path = tmp_path / "items.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE items(value INTEGER)")
+        db.execute("INSERT INTO items VALUES (7)")
+
+    opened = AsyncMock(wraps=sqlite_reads.connect_aiosqlite)
+    monkeypatch.setattr(sqlite_reads, "connect_aiosqlite", opened)
+    with sqlite_reads.share_sqlite_reads():
+        for alias in ["items.db", "~/items.db", path]:
+            rows = await sqlite_reads.fetch_sqlite_rows(alias, "SELECT value FROM items", ())
+            assert rows[0]["value"] == 7
+        assert [call.args[0] for call in opened.await_args_list] == [path.resolve()] * 3
+        opened.reset_mock()
+        results = await asyncio.gather(*(
+            sqlite_reads.fetch_sqlite_rows(alias, "SELECT value FROM items", ())
+            for alias in ["items.db", "~/items.db", path]
+        ))
+        assert [rows[0]["value"] for rows in results] == [7, 7, 7]
+        rows = await sqlite_reads.fetch_sqlite_rows(":memory:", "PRAGMA database_list", ())
+        assert rows[0]["file"] == ""
+    opened.assert_awaited_once_with(path.resolve(), profile="readonly")
+    assert not (tmp_path / ":memory:").exists()
