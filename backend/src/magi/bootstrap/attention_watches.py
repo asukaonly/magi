@@ -83,6 +83,12 @@ class AttentionWatchesModule(LifecycleModule):
         async with self._tasks.lock, self._memory.memory_operation_guard():
             if self._tasks._clearing:
                 return ScheduledExecutionResult(success=True)
+            previous = {
+                row.dedupe_key: row for row in await asyncio.to_thread(
+                    self._notifications.list_by_kind, user_id=user_id, kind="attention_watch"
+                )
+            }
+            changed = False
             valid_keys = set()
             offset = 0
             while True:
@@ -93,6 +99,8 @@ class AttentionWatchesModule(LifecycleModule):
                         continue
                     key = f"{watch.id}:{watch.version}"
                     valid_keys.add(key)
+                    if key in previous:
+                        continue
                     await asyncio.to_thread(
                         self._notifications.insert_once,
                         NotificationRow(
@@ -104,12 +112,11 @@ class AttentionWatchesModule(LifecycleModule):
                             payload_json=json.dumps({"watch_id": watch.id}),
                         ),
                     )
+                    changed = True
                 if len(rows) < 50:
                     break
                 offset += 50
-            for notification in await asyncio.to_thread(
-                self._notifications.list_by_kind, user_id=user_id, kind="attention_watch"
-            ):
+            for notification in previous.values():
                 if notification.dedupe_key not in valid_keys:
                     await asyncio.to_thread(
                         self._notifications.delete_by_dedupe,
@@ -117,6 +124,9 @@ class AttentionWatchesModule(LifecycleModule):
                         kind="attention_watch",
                         dedupe_key=notification.dedupe_key,
                     )
+                    changed = True
+        if not changed:
+            return ScheduledExecutionResult(success=True)
         await _emit_notification_added_signal(
             user_id=user_id,
             unread_count=await asyncio.to_thread(self._notifications.unread_count, user_id),
