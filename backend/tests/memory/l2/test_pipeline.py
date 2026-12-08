@@ -4815,6 +4815,7 @@ async def test_projection_models_overlap_and_governance_discards_late_output(tmp
         await asyncio.wait_for(memory.l2_pipeline.state.extract_queue.join(), 4)
         assert persisted == []
         assert memory.l2_pipeline.state.stats.extract_completed == 0
+        assert memory.l2_pipeline.state.stats.extract_failed == 0
     finally:
         release.set()
         await memory.shutdown()

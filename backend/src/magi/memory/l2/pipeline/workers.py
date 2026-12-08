@@ -242,7 +242,10 @@ class ProjectionWorkers:
         ]
 
     async def _fail_extract_job(self, job: L2BatchJob, exc: Exception) -> None:
-        await self.state.projection_consumer.fail(job, exc)
+        disposition = await self.state.projection_consumer.fail(job, exc)
+        if disposition == "deferred":
+            logger.info("L2 extraction deferred", job_id=job.job_id, reason=type(exc).__name__)
+            return
         self.state.stats.extract_failed += 1
         logger.error(
             "L2 extract failed",

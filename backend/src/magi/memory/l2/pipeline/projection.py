@@ -6,7 +6,7 @@ import asyncio
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal
 
 from ....core.logger import get_logger
 from ...l1.event_store import L1EventStore
@@ -265,19 +265,19 @@ class ProjectionJobConsumer:
             normalized[key] = value
         return normalized
 
-    async def fail(self, job: L2BatchJob, exc: Exception) -> None:
+    async def fail(self, job: L2BatchJob, exc: Exception) -> Literal["deferred", "failed"]:
         if self._repository is not None and job.projection_leases:
             if isinstance(exc, L2LLMBudgetExceededError):
                 await self._repository.defer_projection_jobs(
                     job.projection_leases, until=exc.decision.reset_at,
                     reason="daily_background_token_budget_exceeded",
                 )
-                return
+                return "deferred"
             if isinstance(exc, ProjectionInputsChangedError):
                 await self._repository.defer_projection_jobs(
                     job.projection_leases, until=time.time(), reason="projection_inputs_changed",
                 )
-                return
+                return "deferred"
             requeue = (
                 exc.retryable if isinstance(exc, L2LLMJsonError)
                 else not isinstance(exc, EntityIdentityUnavailableError)
@@ -298,3 +298,4 @@ class ProjectionJobConsumer:
                 ),
             )
             await self._drain_links()
+        return "failed"

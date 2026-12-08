@@ -246,6 +246,7 @@ async def test_budget_exhaustion_preserves_attempt_and_reset_across_restart(
         )
     monkeypatch.setattr(pipeline.extraction, "extract_and_persist", AsyncMock(side_effect=caught.value))
     await pipeline.workers._process_extract_job(job)
+    assert pipeline.get_statistics()["extract_failed"] == 0
     reopened = L2CognitionStore(db_path=store.db_path)
     row = await _row(reopened)
     assert (row["status"], row["attempt_count"], row["next_retry_at"]) == ("pending", 0, reset)
