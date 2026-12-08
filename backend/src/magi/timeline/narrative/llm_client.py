@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Iterable, Optional
 
 from ...config.models import LLMScenario
@@ -74,6 +76,18 @@ class DiaryNarrativeLLMClient(L2LLMJsonClientMixin):
         output = DiaryNarrativeOutput.from_raw(raw)
         _restore_slice_episode_ids(output, short_to_full)
         return output
+
+
+def diary_input_fingerprint(
+    *, scale: str, period_start: float, period_end: float, episodes: list[dict],
+    place_hints: Iterable[str], excerpts_by_episode: dict[str, list[str]],
+) -> str:
+    prompt, episode_ids = _build_generation_prompt(
+        scale=scale, period_start=period_start, period_end=period_end, episodes=episodes,
+        place_hints=place_hints, excerpts_by_episode=excerpts_by_episode,
+    )
+    evidence = json.dumps([DIARY_NARRATIVE_SYSTEM_PROMPT, prompt, episode_ids], ensure_ascii=False)
+    return hashlib.sha256(evidence.encode("utf-8")).hexdigest()
 
 
 def _build_generation_prompt(

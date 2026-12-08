@@ -107,6 +107,14 @@ async def test_generate_for_window_writes_essence_to_l3_and_narratives_to_l2(
 
     assert len(client.calls) == 1
     assert client.calls[0]["excerpts_by_episode"] == {}
+    window = dict(scale="day", period_start=0.0, period_end=500.0, insight_key="diary-2026-05-17")
+    await orchestrator.generate_for_window(**window)
+    assert len(client.calls) == 1
+    await l2_store_with_schema.update_episode(episode_id="ep-a", label="Later evidence")
+    await orchestrator.generate_for_window(**window)
+    assert len(client.calls) == 2
+    await orchestrator.generate_for_window(**window, force=True)
+    assert len(client.calls) == 3
 
 
 @pytest.mark.asyncio

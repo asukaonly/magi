@@ -738,6 +738,18 @@ class L3SummaryPersistenceMixin:
             source_task_ids,
         )
 
+    async def diary_matches_input(self, insight_key: str, fingerprint: str) -> bool:
+        """Check a completed diary against its current source prompt."""
+        host = cast(_L3SummaryPersistenceHostProtocol, self)
+        await host.initialize()
+        async with sqlite_connection_async(host.db_path) as db:
+            rows = await db.execute_fetchall(
+                f"SELECT 1 FROM summaries WHERE insight_key=? AND {active_summary_predicate()} "
+                "AND json_extract(insight_metadata, '$.diary_input_fingerprint')=? LIMIT 1",
+                (insight_key, fingerprint),
+            )
+            return bool(rows)
+
     async def _find_summary_by_insight_key(self, insight_key: str) -> Optional[Dict[str, Any]]:
         host = cast(_L3SummaryPersistenceHostProtocol, self)
         async with sqlite_connection_async(host.db_path) as db:

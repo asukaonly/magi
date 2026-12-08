@@ -8,6 +8,7 @@ from typing import Iterable, Protocol
 from ...core.logger import get_logger
 from ...memory.l3.models import L3Candidate
 from .event_excerpts import build_excerpts
+from .llm_client import diary_input_fingerprint
 from .output_schema import DiaryNarrativeOutput
 
 logger = get_logger("magi.timeline.narrative.orchestrator")
@@ -20,6 +21,8 @@ class _L2EpisodeStoreProtocol(Protocol):
 
 
 class _L3SummaryStoreProtocol(Protocol):
+    async def diary_matches_input(self, insight_key: str, fingerprint: str) -> bool: ...
+
     async def upsert_candidate(
         self,
         *,
@@ -93,6 +96,7 @@ class DiaryNarrativeOrchestrator:
         period_end: float,
         insight_key: str,
         place_hints: Iterable[str] = (),
+        force: bool = False,
     ) -> OrchestratorResult:
         episodes = await self._list_window_episodes(
             period_start=period_start,
@@ -113,12 +117,20 @@ class DiaryNarrativeOrchestrator:
                 episode_count=0,
             )
 
-        output = await self._generate_diary_output(
-            scale=scale,
-            period_start=period_start,
-            period_end=period_end,
-            episodes=episodes,
-            place_hints=place_hints,
+        places = tuple(place_hints)
+        excerpts = await self._collect_excerpts(episodes)
+        fingerprint = diary_input_fingerprint(
+            scale=scale, period_start=period_start, period_end=period_end,
+            episodes=episodes, place_hints=places, excerpts_by_episode=excerpts,
+        )
+        if not force and await self._l3_store.diary_matches_input(insight_key, fingerprint):
+            return self._result(
+                period_start=period_start, period_end=period_end,
+                scale=scale, episode_count=len(episodes),
+            )
+        output = await self._llm_client.generate(
+            scale=scale, period_start=period_start, period_end=period_end,
+            episodes=episodes, place_hints=places, excerpts_by_episode=excerpts,
         )
 
         if not output.essence_prose and not output.slices:
@@ -136,16 +148,17 @@ class DiaryNarrativeOrchestrator:
                 episode_count=len(episodes),
             )
 
+        slices_written = await self._write_episode_slices(
+            episodes=episodes,
+            output=output,
+        )
         await self._write_period_essence(
             output=output,
+            fingerprint=fingerprint,
             scale=scale,
             period_start=period_start,
             period_end=period_end,
             insight_key=insight_key,
-        )
-        slices_written = await self._write_episode_slices(
-            episodes=episodes,
-            output=output,
         )
         return self._result(
             period_start=period_start,
@@ -169,28 +182,11 @@ class DiaryNarrativeOrchestrator:
             limit=200,
         )
 
-    async def _generate_diary_output(
-        self,
-        *,
-        scale: str,
-        period_start: float,
-        period_end: float,
-        episodes: list[dict],
-        place_hints: Iterable[str],
-    ) -> DiaryNarrativeOutput:
-        return await self._llm_client.generate(
-            scale=scale,
-            period_start=period_start,
-            period_end=period_end,
-            episodes=episodes,
-            place_hints=place_hints,
-            excerpts_by_episode=await self._collect_excerpts(episodes),
-        )
-
     async def _write_period_essence(
         self,
         *,
         output: DiaryNarrativeOutput,
+        fingerprint: str,
         scale: str,
         period_start: float,
         period_end: float,
@@ -204,6 +200,7 @@ class DiaryNarrativeOrchestrator:
             content=output.essence_prose,
             source_event_ids=[],
             insight_key=insight_key,
+            insight_metadata={"diary_input_fingerprint": fingerprint},
         )
         await self._l3_store.upsert_candidate(
             candidate=candidate,

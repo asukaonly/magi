@@ -61,6 +61,7 @@ class _OrchestratorProtocol(Protocol):
         period_end: float,
         insight_key: str,
         place_hints=...,
+        force: bool = False,
     ) -> object: ...
 
 
@@ -122,23 +123,25 @@ class DiaryNarrativeSchedulerContrib:
         """
         triggered_date = _triggered_date(context)
         days = _days_to_generate(context)
-        run = await self._generate_recent_diary_days(triggered_date, days)
+        run = await self._generate_recent_diary_days(triggered_date, days, force=context.manual)
         return _build_execution_result(triggered_date, days, run)
 
     async def _generate_recent_diary_days(
         self,
         triggered_date: date,
         days: int,
+        *, force: bool,
     ) -> DiaryNarrativeRun:
         run = DiaryNarrativeRun()
         for window in _diary_windows(triggered_date, days):
-            await self._generate_diary_window(window, run)
+            await self._generate_diary_window(window, run, force=force)
         return run
 
     async def _generate_diary_window(
         self,
         window: DiaryNarrativeWindow,
         run: DiaryNarrativeRun,
+        *, force: bool,
     ) -> None:
         try:
             result = await self._orchestrator.generate_for_window(
@@ -147,6 +150,7 @@ class DiaryNarrativeSchedulerContrib:
                 period_end=window.period_end,
                 insight_key=window.insight_key,
                 place_hints=[],
+                force=force,
             )
         except Exception as exc:
             logger.warning(

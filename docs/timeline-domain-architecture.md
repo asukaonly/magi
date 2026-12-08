@@ -230,6 +230,8 @@ Detailed execution plans, delivery sequencing, and temporary UI workups for the
 review surface belong in `docs/dev/` rather than this root architecture
 document.
 
+Scheduled diary generation fingerprints the complete model prompt and its episode ID mapping. An unchanged day reuses the completed diary. Changed evidence and explicit manual regeneration run the model again.
+
 ## Module Responsibilities
 
 ### `service.py` — TimelineService
