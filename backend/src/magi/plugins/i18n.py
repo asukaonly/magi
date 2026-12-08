@@ -32,7 +32,10 @@ def get_plugin_i18n(plugin_id: str, plugin_dir: str) -> PluginI18n:
     with _i18n_lock:
         files = []
         for path in sorted((root / "i18n").glob("*.json")):
-            stat = path.stat()
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
             files.append((path.name, stat.st_ino, stat.st_mtime_ns, stat.st_size))
         signature = tuple(files)
         cached = _i18n_cache.get(key)

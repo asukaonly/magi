@@ -235,3 +235,29 @@ def test_plugin_translation_cache_tracks_files_and_reload(tmp_path):
     assert second.t("title", language="en") == "Second"
     clear_plugin_i18n_cache("sample")
     assert get_plugin_i18n("sample", str(tmp_path)) is not second
+
+
+def test_plugin_translation_cache_handles_files_disappearing_during_scan(tmp_path, monkeypatch):
+    from magi.plugins.i18n import get_plugin_i18n
+
+    folder = tmp_path / "i18n"
+    folder.mkdir()
+    (folder / "en.json").write_text('{"title": "Fallback"}')
+    zh = folder / "zh-CN.json"
+    zh.write_text('{"title": "Previous"}')
+    original = get_plugin_i18n("sample", str(tmp_path))
+    assert original.t("title", language="zh-CN") == "Previous"
+
+    stat = Path.stat
+
+    def remove_before_stat(path, *args, **kwargs):
+        if path == zh:
+            zh.unlink(missing_ok=True)
+        return stat(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "stat", remove_before_stat)
+        remaining = get_plugin_i18n("sample", str(tmp_path))
+        assert remaining.t("title", language="zh-CN") == "Fallback"
+    zh.write_text('{"title": "Restored"}')
+    assert get_plugin_i18n("sample", str(tmp_path)).t("title", language="zh-CN") == "Restored"
