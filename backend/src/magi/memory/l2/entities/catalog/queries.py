@@ -40,6 +40,34 @@ class _EntityCatalogQueryHostProtocol(Protocol):
 class L2EntityCatalogQueryMixin:
     """Read, listing, and natural-language entity query behavior."""
 
+    async def get_mention(self, mention_id: int) -> Optional[dict[str, Any]]:
+        host = self._query_host()
+        await host.initialize()
+        async with sqlite_connection_async(host.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT mention_id, mention_text, normalized_surface, entity_type,
+                       evidence_event_ids, evidence_text, resolved_entity_id, confidence
+                FROM entity_mentions
+                WHERE mention_id = ?
+                """,
+                (mention_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+        if row is None:
+            return None
+        return {
+            "mention_id": int(row["mention_id"]),
+            "mention_text": str(row["mention_text"]),
+            "normalized_surface": str(row["normalized_surface"]),
+            "entity_type": row["entity_type"],
+            "evidence_event_ids": json.loads(row["evidence_event_ids"] or "[]"),
+            "evidence_text": row["evidence_text"],
+            "resolved_entity_id": row["resolved_entity_id"],
+            "confidence": float(row["confidence"]) if row["confidence"] is not None else None,
+        }
+
     async def get_name_index(self) -> dict[str, str]:
         """Read the unambiguous grounding names in a single catalog snapshot."""
         host = self._query_host()

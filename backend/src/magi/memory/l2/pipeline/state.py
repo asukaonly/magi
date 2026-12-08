@@ -14,6 +14,7 @@ from ....core.logger import get_logger
 from ...event_contracts import MemoryEvent
 from ...hybrid_retrieval.entity_semantic_builder import EntityScopedSemanticBuilder
 from ...l1.event_store import L1EventStore
+from ..corrections.cache_signals import projection_input_revision
 from ..batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
 from ..entities.catalog import L2EntityCatalog
 from ..llm_service import L2LLMService
@@ -175,6 +176,27 @@ class PipelineState:
             return
         async with factory():
             yield
+
+    def cached_resolution(
+        self, key: tuple[str, str | None],
+    ) -> tuple[str | None, float | None] | None:
+        if self.cognition_store is not None:
+            revision = projection_input_revision(self.cognition_store.db_path)
+            if self.resolution_revision != revision:
+                self.entity_resolution_cache.clear()
+                self.resolution_revision = revision
+        cached = self.entity_resolution_cache.pop(key, None)
+        if cached is not None:
+            self.entity_resolution_cache[key] = cached
+        return cached
+
+    def remember_resolution(
+        self, key: tuple[str, str | None], entity_id: str | None, confidence: float | None,
+    ) -> None:
+        cache = self.entity_resolution_cache
+        if key not in cache and len(cache) >= ENTITY_RESOLUTION_CACHE_LIMIT:
+            del cache[next(iter(cache))]
+        cache[key] = (entity_id, confidence)
 
     async def acquire_entity_locks(self, entity_ids: list[str]) -> list[asyncio.Lock]:
         """Acquire per-entity locks in sorted order to prevent deadlocks.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -54,6 +55,34 @@ class SourceForgetClaim:
             normalize_source_event_ids(self.event_ids),
         )
 
+    def encode(self) -> str:
+        return json.dumps(
+            {
+                "event_ids": list(self.event_ids),
+                "source": self.source,
+                "source_item_id": self.source_item_id,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+
+    @classmethod
+    def decode(cls, value: str) -> SourceForgetClaim | None:
+        try:
+            payload = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        try:
+            return cls(
+                source=str(payload.get("source") or ""),
+                source_item_id=str(payload.get("source_item_id") or ""),
+                event_ids=tuple(str(event_id) for event_id in payload.get("event_ids", [])),
+            )
+        except (TypeError, ValueError):
+            return None
 
 @dataclass(frozen=True, slots=True)
 class SourceForgetGateResult:

@@ -94,3 +94,48 @@ __all__ = [
     "_Phase1ExtractionFlow",
     "_PreparedExtractionBatch",
 ]
+
+
+def _structured_only_result(batch: _PreparedExtractionBatch) -> dict[str, Any]:
+    return {
+        "relation_count": batch.direct_write_count,
+        "assertion_count": 0,
+        "touched_entity_ids": [],
+        "touched_place_ids": [],
+        "touched_topic_keys": [],
+        "snapshot_refresh_entity_ids": [],
+        "skipped": False,
+        "evidence_class": batch.classification.evidence_class,
+        "profile_id": batch.extraction_profile.profile_id,
+        "mention_count": 0,
+        "direct_write_count": batch.direct_write_count,
+        "graph_candidate_count": 0,
+        "materialization_count": 0,
+        "rejected_graph_candidate_count": 0,
+        "contradiction_hint_count": 0,
+        "structured_only": True,
+    }
+
+
+def _empty_phase1_result_payload(
+    batch: _PreparedExtractionBatch,
+    phase1_flow: _Phase1ExtractionFlow,
+) -> dict[str, Any]:
+    return {
+        "relation_count": batch.direct_write_count,
+        "assertion_count": 0,
+        "touched_entity_ids": [],
+        "touched_place_ids": [],
+        "touched_topic_keys": [],
+        "snapshot_refresh_entity_ids": [],
+        "skipped": False,
+        "evidence_class": batch.classification.evidence_class,
+        "profile_id": batch.extraction_profile.profile_id,
+        "mention_count": len(phase1_flow.phase1_result.entities),
+        "direct_write_count": batch.direct_write_count,
+        "graph_candidate_count": 0,
+        "materialization_count": 0,
+        "rejected_graph_candidate_count": 0,
+        "contradiction_hint_count": 0,
+        "degraded_stages": list(phase1_flow.phase1_result.diagnostics.get("degraded_stages", [])),
+    }

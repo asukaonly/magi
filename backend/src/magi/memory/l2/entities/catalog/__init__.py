@@ -615,33 +615,6 @@ class L2EntityCatalog(
                 await db.rollback()
                 raise
 
-    async def get_mention(self, mention_id: int) -> Optional[dict[str, Any]]:
-        await self.initialize()
-        async with sqlite_connection_async(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(
-                """
-                SELECT mention_id, mention_text, normalized_surface, entity_type,
-                       evidence_event_ids, evidence_text, resolved_entity_id, confidence
-                FROM entity_mentions
-                WHERE mention_id = ?
-                """,
-                (mention_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-        if row is None:
-            return None
-        return {
-            "mention_id": int(row["mention_id"]),
-            "mention_text": str(row["mention_text"]),
-            "normalized_surface": str(row["normalized_surface"]),
-            "entity_type": row["entity_type"],
-            "evidence_event_ids": json.loads(row["evidence_event_ids"] or "[]"),
-            "evidence_text": row["evidence_text"],
-            "resolved_entity_id": row["resolved_entity_id"],
-            "confidence": float(row["confidence"]) if row["confidence"] is not None else None,
-        }
-
     async def clear(self) -> int:
         """Delete all catalog entities, aliases, and mention evidence."""
         await self.initialize()

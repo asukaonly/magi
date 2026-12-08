@@ -46,6 +46,8 @@ from .extraction_contracts import (
     L2ExtractionPlan,
     _Phase1ExtractionFlow,
     _PreparedExtractionBatch,
+    _empty_phase1_result_payload,
+    _structured_only_result,
 )
 from .history_markdown import HISTORY_DOCUMENT_EVENT_TYPE
 
@@ -135,51 +137,6 @@ def _policy_requires_extraction_context(policy: PolicyDecision) -> bool:
     return (
         policy.allow_entity_extraction or policy.allow_assertion_write or policy.allow_graph_write
     )
-
-
-def _structured_only_result(batch: _PreparedExtractionBatch) -> dict[str, Any]:
-    return {
-        "relation_count": batch.direct_write_count,
-        "assertion_count": 0,
-        "touched_entity_ids": [],
-        "touched_place_ids": [],
-        "touched_topic_keys": [],
-        "snapshot_refresh_entity_ids": [],
-        "skipped": False,
-        "evidence_class": batch.classification.evidence_class,
-        "profile_id": batch.extraction_profile.profile_id,
-        "mention_count": 0,
-        "direct_write_count": batch.direct_write_count,
-        "graph_candidate_count": 0,
-        "materialization_count": 0,
-        "rejected_graph_candidate_count": 0,
-        "contradiction_hint_count": 0,
-        "structured_only": True,
-    }
-
-
-def _empty_phase1_result_payload(
-    batch: _PreparedExtractionBatch,
-    phase1_flow: _Phase1ExtractionFlow,
-) -> dict[str, Any]:
-    return {
-        "relation_count": batch.direct_write_count,
-        "assertion_count": 0,
-        "touched_entity_ids": [],
-        "touched_place_ids": [],
-        "touched_topic_keys": [],
-        "snapshot_refresh_entity_ids": [],
-        "skipped": False,
-        "evidence_class": batch.classification.evidence_class,
-        "profile_id": batch.extraction_profile.profile_id,
-        "mention_count": len(phase1_flow.phase1_result.entities),
-        "direct_write_count": batch.direct_write_count,
-        "graph_candidate_count": 0,
-        "materialization_count": 0,
-        "rejected_graph_candidate_count": 0,
-        "contradiction_hint_count": 0,
-        "degraded_stages": list(phase1_flow.phase1_result.diagnostics.get("degraded_stages", [])),
-    }
 
 
 def _prepared_extraction_batch(

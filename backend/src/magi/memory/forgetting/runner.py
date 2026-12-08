@@ -499,7 +499,7 @@ class DurableForgetRunner:
                             "",
                             "target",
                             "source_owner",
-                            self._encode_source_claim(claim),
+                            claim.encode(),
                         )
                         for claim in source_gate.claims
                     ),
@@ -818,7 +818,7 @@ class DurableForgetRunner:
             return
         claims: dict[tuple[str, str], SourceForgetClaim] = {}
         for encoded in encoded_claims:
-            claim = self._decode_source_claim(encoded)
+            claim = SourceForgetClaim.decode(encoded)
             if claim is None:
                 raise RuntimeError("Persisted source-forget owner claim is invalid")
             key = (claim.source, claim.source_item_id)
@@ -832,36 +832,6 @@ class DurableForgetRunner:
                 ),
             )
         await finalize_source_owners(tuple(claims.values()))
-
-    @staticmethod
-    def _encode_source_claim(claim: SourceForgetClaim) -> str:
-        return json.dumps(
-            {
-                "event_ids": list(claim.event_ids),
-                "source": claim.source,
-                "source_item_id": claim.source_item_id,
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-
-    @staticmethod
-    def _decode_source_claim(value: str) -> SourceForgetClaim | None:
-        try:
-            payload = json.loads(value)
-        except (TypeError, ValueError):
-            return None
-        if not isinstance(payload, dict):
-            return None
-        try:
-            return SourceForgetClaim(
-                source=str(payload.get("source") or ""),
-                source_item_id=str(payload.get("source_item_id") or ""),
-                event_ids=tuple(str(event_id) for event_id in payload.get("event_ids", [])),
-            )
-        except (TypeError, ValueError):
-            return None
 
     async def _cleanup_reference_batch(
         self,

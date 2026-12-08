@@ -4317,7 +4317,7 @@ class TestEntityResolutionCache:
         first = await resolve_fresh("evt-cache-1")
         assert len(first) == 1 and first[0].resolved_entity_id
         assert resolve.await_count == 1
-        monkeypatch.setattr("magi.memory.l2.pipeline.entities.resolution.ENTITY_RESOLUTION_CACHE_LIMIT", 1)
+        monkeypatch.setattr("magi.memory.l2.pipeline.state.ENTITY_RESOLUTION_CACHE_LIMIT", 1)
         second = await resolve_fresh("evt-cache-1")
         assert [item.resolved_entity_id for item in second] == [first[0].resolved_entity_id]
         assert resolve.await_count == 1
