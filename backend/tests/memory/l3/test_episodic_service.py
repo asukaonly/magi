@@ -93,20 +93,17 @@ async def test_generation_availability_preserves_evidence_and_controls_model_cal
     else:
         assert result.candidate.insight_metadata["label"] == "Generated label"
         assert result.candidate.insight_metadata.get("fallback") is not True
-        assert bridge.await_count == (2 if method == "generate_episodic_candidate" else 1)
+        assert bridge.await_count == 1
 
 
 @pytest.mark.asyncio
-async def test_keeps_prose_when_structure_fails():
+async def test_keeps_prose_when_optional_metadata_is_missing_or_invalid():
     service = EpisodicSummaryLLMService(enabled=True, scenario_llm_pool=object())
 
     class _FakeBridge:
         async def chat_response(self, **kwargs: object) -> SimpleNamespace:
-            if kwargs.get("json_mode"):
-                return SimpleNamespace(content="{not-json")
-            return SimpleNamespace(
-                content="这段经历主要是在 V2EX 和 Kimi 之间切换，围绕 AI 工具做轻量探索。"
-            )
+            assert kwargs["json_mode"] is True
+            return SimpleNamespace(content='{"content":"这段经历主要是在 V2EX 和 Kimi 之间切换，围绕 AI 工具做轻量探索。","key_topics":42}')
 
     service._get_llm_target = lambda: (SimpleNamespace(provider_name="fake", model_name="fake-model"), _FakeBridge())  # type: ignore[method-assign]
 
@@ -457,7 +454,7 @@ async def test_generation_delivers_verbatim_and_optional_folded_evidence_to_prov
     from magi.memory.l3.episodic_service import LLMProviderBridge
 
     bridge = AsyncMock(
-        side_effect=[SimpleNamespace(content="A grounded summary."), SimpleNamespace(content="{}")]
+        return_value=SimpleNamespace(content='{"content":"A grounded summary."}')
     )
     monkeypatch.setattr(LLMProviderBridge, "chat_response", bridge)
     pool = MagicMock()
@@ -492,7 +489,7 @@ async def test_generation_delivers_verbatim_and_optional_folded_evidence_to_prov
     )
     assert result.used_fallback is False
     assert result.candidate.source_event_ids == (["c1", "m1"] if has_folded else ["m1"])
-    assert bridge.await_count == 2
+    assert bridge.await_count == 1
     rendered = bridge.await_args_list[0].kwargs["messages"][0]["content"]
     assert ("Activity summary" in rendered) is has_folded
     assert ("浏览：v2ex（共 1 次）" in rendered) is has_folded

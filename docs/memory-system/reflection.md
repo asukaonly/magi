@@ -127,9 +127,7 @@ when the provider returned invalid JSON. Rule-backed summaries remain an interna
 retry/debug lower bound; they are not normal Summary-page content unless a
 UI-specific quality gate explicitly allows them.
 
-Thematic topic summaries and episodic/experience summaries also generate prose
-before optional structure; their structure-only failures preserve accepted
-prose. Temporal summaries additionally require the evidence review described
+Thematic topic summaries generate prose before optional structure. Episodic summaries request prose and metadata together in one JSON response. A valid body survives absent optional fields with the evidence-based fallback label. Experience reviews also use a single structured request. Temporal summaries additionally require the evidence review described
 above. L3 insight renderers apply a display-quality gate: incomplete host fact
 descriptions and text that still looks like a raw machine signal are skipped.
 The renderer never fabricates a replacement from a trait family or enum value.
