@@ -967,6 +967,19 @@ describe('config forms', () => {
     expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(3);
   });
 
+  it.each(['focus', 'online'])('rechecks the plugin catalog on reopen after an idle %s event', async event => {
+    const hook = renderHook(useProviderCatalog, { initialProps: llmValue.providers });
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    hook.unmount();
+    window.dispatchEvent(new Event(event));
+    expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(1);
+
+    const reopened = renderHook(useProviderCatalog, { initialProps: llmValue.providers });
+    await waitFor(() => expect(reopened.result.current.loading).toBe(false));
+    expect(configApi.resolveLLMProviderCatalog).toHaveBeenCalledTimes(2);
+    expect(configApi.getLLMCustomProviderTemplate).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the configured builtin providers with local icons in the provider list', async () => {
     render(
       <LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" showSectionIntro={false} />

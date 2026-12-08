@@ -32,10 +32,18 @@ export function catalogRelevantProviderSignature(providers: Providers): string {
 function subscribe(listener: () => void) {
   if (!observing) {
     observing = true;
+    const invalidateWhileIdle = () => {
+      if (!listeners.size) invalidateCatalogs();
+    };
+    window.addEventListener('focus', invalidateWhileIdle);
+    window.addEventListener('online', invalidateWhileIdle);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') invalidateWhileIdle();
+    });
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, event => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (detail && typeof detail === 'object' && 'resource' in detail && detail.resource !== 'plugins') return;
-      if (!listeners.size) invalidateCatalogs();
+      invalidateWhileIdle();
     });
   }
   if (!listeners.size) unsubscribe = subscribeCenterRefresh(invalidateCatalogs, ['plugins']);
