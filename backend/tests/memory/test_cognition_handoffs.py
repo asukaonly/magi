@@ -69,6 +69,27 @@ async def test_handoff_survives_enqueue_failure_restart_and_duplicate(runtime_pa
 
 
 @pytest.mark.asyncio
+async def test_handoff_reads_missing_sources_in_one_batch(runtime_paths_with_schema, monkeypatch):
+    memory = _memory(runtime_paths_with_schema)
+    await memory.initialize(start_projection_workers=False)
+    try:
+        accepted = await memory.ingest_event(_event("delivered"))
+        with monkeypatch.context() as failure:
+            failure.setattr(memory.l2, "enqueue_projection_job", AsyncMock(side_effect=RuntimeError))
+            missing = [(await memory.ingest_event(_event(key)))["event_id"] for key in ("a", "b")]
+        read = AsyncMock(wraps=memory.l1.get_active_memory_events)
+        monkeypatch.setattr(memory.l1, "get_active_memory_events", read)
+        assert await memory.drain_l1_cognition_handoffs() == 3
+        read.assert_awaited_once()
+        assert set(read.await_args.args[0]) == set(missing)
+        assert await memory.l2.projection_jobs.existing_event_ids([accepted["event_id"], *missing]) == {
+            accepted["event_id"], *missing,
+        }
+    finally:
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_handoff_ack_failure_does_not_duplicate_projection(runtime_paths_with_schema, monkeypatch):
     memory = _memory(runtime_paths_with_schema)
     await memory.initialize(start_projection_workers=False)

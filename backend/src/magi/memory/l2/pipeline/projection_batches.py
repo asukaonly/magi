@@ -40,11 +40,12 @@ class ProjectionBatchBuilder:
     ) -> tuple[list[L2BatchJob], list[L2ProjectionLease]]:
         state = _ProjectionBatchBuildState()
 
+        events = await l1_store.get_active_memory_events([str(row["event_id"]) for row in rows])
         for row in rows:
             event_id = str(row.get("event_id", "")).strip()
             if not event_id:
                 continue
-            event = await l1_store.get_memory_event(event_id)
+            event = events.get(event_id)
             if event is None:
                 state.missing_leases.append(_projection_lease(row))
                 continue

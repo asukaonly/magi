@@ -262,14 +262,25 @@ class MemoryIngestionMixin:
         completed = 0
         async with self._clear_barrier.operation(), self._write_lock:
             event_ids = await self.l1.list_ready_cognition_handoffs(limit=limit)
+            if not event_ids:
+                return 0
+            delivered = await self.l2.projection_jobs.existing_event_ids(event_ids)
+            missing = [event_id for event_id in event_ids if event_id not in delivered]
+            try:
+                events = await self.l1.get_active_memory_events(missing)
+            except Exception:
+                # Isolate unreadable inputs so their siblings can still be acknowledged.
+                events = None
             layer = L2ProjectionLayer(
                 self.l2,
                 batch_flush_interval_seconds=getattr(self, "_l2_batch_flush_interval_seconds", None),
             )
             for event_id in event_ids:
                 try:
-                    visible = await self.l1.get_active_event(event_id)
-                    event = await self.l1.get_memory_event(event_id) if visible is not None else None
+                    if events is None and event_id not in delivered:
+                        event = (await self.l1.get_active_memory_events([event_id])).get(event_id)
+                    else:
+                        event = events.get(event_id) if events is not None else None
                     if event is not None:
                         decision = await self._govern_event_time_range(event)
                         blocked = decision.blocks_derivations or await self._any_source_reference_is_tombstoned(
@@ -284,7 +295,11 @@ class MemoryIngestionMixin:
                                 markers = result.markers
                                 if markers.get("l2_skip_reason") in {"classification_error", "policy_error"}:
                                     raise RuntimeError("Cognition handoff policy is unavailable")
-                                if not markers.get("l2_job_skipped_by_policy") and not await self.l2.has_projection_job(event_id=event_id):
+                                if (
+                                    not markers.get("l2_job_skipped_by_policy")
+                                    and not markers.get("l2_job_enqueued")
+                                    and not await self.l2.has_projection_job(event_id=event_id)
+                                ):
                                     raise RuntimeError("Cognition handoff has no durable projection job")
                     await self.l1.complete_cognition_handoff(event_id)
                     completed += 1

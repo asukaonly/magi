@@ -65,15 +65,24 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
 
     async def has_job(self, *, event_id: str) -> bool:
         """Return whether a durable projection job exists for an L1 event."""
-        normalized_event_id = str(event_id or "").strip()
-        if not normalized_event_id:
-            return False
+        return bool(await self.existing_event_ids([event_id]))
+
+    async def existing_event_ids(self, event_ids: list[str]) -> set[str]:
+        """Find already-delivered obligations without loading projection payloads."""
+        ids = list(dict.fromkeys(value.strip() for value in event_ids if value and value.strip()))
+        if not ids:
+            return set()
+        found: set[str] = set()
         async with sqlite_connection_async(self.db_path) as db:
-            cursor = await db.execute(
-                "SELECT 1 FROM l2_projection_jobs WHERE event_id = ? LIMIT 1",
-                (normalized_event_id,),
-            )
-            return await cursor.fetchone() is not None
+            for offset in range(0, len(ids), 500):
+                chunk = ids[offset:offset + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                async with db.execute(
+                    f"SELECT event_id FROM l2_projection_jobs WHERE event_id IN ({placeholders})",
+                    chunk,
+                ) as cursor:
+                    found.update(row[0] for row in await cursor.fetchall())
+        return found
 
     async def enqueue(
         self,

@@ -77,12 +77,7 @@ class ProjectionWorkers:
                 if str(event_id or "").strip()
             }
         )
-        timestamps: dict[str, float] = {}
-        for event_id in event_ids:
-            event = await l1_store.get_event(event_id)
-            if event is not None:
-                timestamps[event_id] = float(event["timestamp"])
-        return timestamps
+        return await l1_store.get_event_timestamps(event_ids)
 
     async def run_extract_worker(self) -> None:
         if self.state.cognition_store is None:

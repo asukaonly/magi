@@ -130,6 +130,12 @@ class ProjectionJobs:
         await self._database.initialize()
         return await self._projection_queue.has_job(event_id=event_id)
 
+    async def existing_event_ids(self, event_ids: list[str]) -> set[str]:
+        if not event_ids:
+            return set()
+        await self._database.initialize()
+        return await self._projection_queue.existing_event_ids(event_ids)
+
     async def claim_ready_projection_jobs(
         self,
         *,

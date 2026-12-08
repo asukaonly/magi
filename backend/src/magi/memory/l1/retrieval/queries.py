@@ -124,6 +124,20 @@ class L1EventQueryMixin(
         return host._record_to_memory_event(record) if record is not None else None
 
 
+    async def get_active_memory_events(self, event_ids: list[str]) -> dict[str, MemoryEvent]:
+        """Read current canonical inputs in bounded batches across storage providers."""
+        if not event_ids:
+            return {}
+        host = cast(L1EventQueryHostProtocol, self)
+        await host.initialize()
+        records = {}
+        ids = list(dict.fromkeys(event_ids))
+        for offset in range(0, len(ids), 500):
+            for record in await host.event_repository.fetch_events(ids[offset:offset + 500]):
+                event = host._record_to_memory_event(record)
+                records[event.event_id] = event
+        return records
+
     async def get_event_timestamps(self, event_ids: List[str]) -> Dict[str, float]:
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()

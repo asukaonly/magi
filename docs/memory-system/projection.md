@@ -41,6 +41,9 @@ their workers stop, including indexes opened lazily by source-event cleanup.
 `l1_cognition_handoffs` closes the gap between an accepted L1 write and a
 durable L2 projection job. The existing L2 flush worker (and manual flush)
 retries these obligations under the memory clear barrier and write lock. It
+checks delivered job IDs together and loads active canonical L1 inputs for the
+remaining obligations in bounded pages. The batch builder and evidence timestamp
+reader also hydrate one page at a time. The handoff worker
 acknowledges only an existing durable job or an explicit current policy/forget
 disposition; classifier or policy failures remain pending with bounded backoff.
 Source deletion removes its obligation in the L1 transaction, and replay still

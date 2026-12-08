@@ -242,22 +242,17 @@ class ProjectionContext:
     state: PipelineState
     values: ProjectionValues
 
-    async def _load_stored_event(self, event: MemoryEvent) -> MemoryEvent:
-        if self.state.l1_store is None:
-            return event
-        stored_event: MemoryEvent | None = await self.state.l1_store.get_memory_event(event.event_id)
-        if stored_event is None:
-            return event
-        return stored_event
-
     async def load_batch_events(self, job: L2BatchJob) -> list[MemoryEvent]:
-        batch_events: list[MemoryEvent] = []
-        for payload in job.events:
-            event = self._deserialize_batch_event(payload)
-            if event is None:
-                continue
-            batch_events.append(await self._load_stored_event(event))
-        return batch_events
+        batch_events = [
+            event for payload in job.events
+            if (event := self._deserialize_batch_event(payload)) is not None
+        ]
+        if self.state.l1_store is None:
+            return batch_events
+        stored = await self.state.l1_store.get_active_memory_events([event.event_id for event in batch_events])
+        if job.projection_leases:
+            return [stored[event.event_id] for event in batch_events if event.event_id in stored]
+        return [stored.get(event.event_id, event) for event in batch_events]
 
     def _deserialize_batch_event(self, payload: dict[str, Any]) -> MemoryEvent | None:
         if not isinstance(payload, dict):
