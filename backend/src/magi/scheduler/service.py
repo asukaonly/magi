@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
+import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -124,6 +126,8 @@ class SchedulerService:
             job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 120},
             timezone=ZoneInfo("UTC"),
         )
+        self._interval_deadlines: dict[str, float] = {}
+        self._checkpointed = False
         self._running = False
         self._active = False
         self._stopping = False
@@ -137,6 +141,8 @@ class SchedulerService:
             return
         await self._repository.initialize()
         await self._repository.reset_running_flags()
+        self._interval_deadlines = await self._repository.take_interval_deadlines()
+        self._checkpointed = False
         try:
             await finish_cleanup(self._start_engine(paused=paused))
         except BaseException:
@@ -160,6 +166,28 @@ class SchedulerService:
             return
         await self._scheduler_call(self._scheduler.resume)
         self._active = True
+
+    async def checkpoint_intervals_for_shutdown(self) -> None:
+        """Capture recurring deadlines before contributors remove their schedules."""
+        async with self._schedule_lock:
+            if not self._running or self._checkpointed:
+                return
+            await self._scheduler_call(self._scheduler.pause)
+            self._active = False
+            schedules = await self._repository.list_schedules(enabled_only=True)
+            jobs = {job.id: job.next_run_time for job in await self._scheduler_call(self._scheduler.get_jobs)}
+            deadlines = {}
+            for schedule in schedules:
+                key = _interval_cadence_hash(schedule)
+                if key is None:
+                    continue
+                next_run = jobs.get(schedule.job_id or schedule.schedule_id)
+                if next_run is not None:
+                    deadlines[key] = next_run.timestamp()
+                elif key in self._interval_deadlines:
+                    deadlines[key] = self._interval_deadlines[key]
+            await self._repository.save_interval_deadlines(deadlines)
+            self._checkpointed = True
 
     async def stop(self) -> None:
         if not self._running:
@@ -240,6 +268,9 @@ class SchedulerService:
                 return existing
             self._build_trigger(definition.trigger)
             await self._repository.upsert_schedule(definition, expected_revision=expected_revision, create_only=create_only)
+            if existing is not None and (not definition.enabled or existing.trigger != definition.trigger):
+                if (key := _interval_cadence_hash(existing)) is not None:
+                    self._interval_deadlines.pop(key, None)
             if definition.enabled:
                 await self._upsert_job(definition, preserve_next_run=existing is not None and existing.trigger == definition.trigger)
             else:
@@ -389,6 +420,8 @@ class SchedulerService:
     ) -> None:
         schedule = await self._repository.get_schedule(schedule_id)
         await self._repository.delete_schedule(schedule_id, expected_revision=expected_revision)
+        if schedule is not None and (key := _interval_cadence_hash(schedule)) is not None:
+            self._interval_deadlines.pop(key, None)
         job_id = schedule.job_id if schedule is not None else schedule_id
         try:
             await self._scheduler_call(self._scheduler.remove_job, job_id)
@@ -780,6 +813,7 @@ class SchedulerService:
                     await self._scheduler_call(self._scheduler.remove_job, schedule.job_id or schedule.schedule_id)
                 except Exception:
                     pass
+            self._interval_deadlines.clear()
             return await self._repository.clear_user_data()
 
     async def run_user_agent_effect(
@@ -864,11 +898,15 @@ class SchedulerService:
     async def refresh_availability(self) -> None:
         """Reconcile paused jobs after capability startup or reconfiguration."""
         async with self._schedule_lock:
-            for schedule in await self._repository.list_schedules(enabled_only=True):
+            schedules = await self._repository.list_schedules(enabled_only=True)
+            registered = {_interval_cadence_hash(schedule) for schedule in schedules}
+            for key in self._interval_deadlines.keys() - registered:
+                del self._interval_deadlines[key]
+            for schedule in schedules:
                 job = await self._scheduler_call(self._scheduler.get_job, schedule.job_id or schedule.schedule_id)
                 ready = self._target_ready(schedule.target_type)
-                if not ready and job is not None:
-                    await self._scheduler_call(self._scheduler.pause_job, job.id)
+                if not ready and job is not None and job.next_run_time is not None:
+                    await self._upsert_job(schedule)
                 elif ready and (job is None or job.next_run_time is None):
                     await self._upsert_job(schedule)
 
@@ -907,8 +945,14 @@ class SchedulerService:
         with self._scheduler._jobstores_lock:
             add_kwargs: dict[str, object] = {}
             existing = self._scheduler.get_job(job_id)
+            key = _interval_cadence_hash(schedule)
+            remembered = self._interval_deadlines.get(key) if key else None
             if preserve_next_run and existing is not None and existing.next_run_time is not None:
                 add_kwargs["next_run_time"] = existing.next_run_time
+                if key and not target_ready:
+                    self._interval_deadlines[key] = existing.next_run_time.timestamp()
+            elif remembered is not None:
+                add_kwargs["next_run_time"] = self._coerce_datetime(remembered)
             if not target_ready:
                 add_kwargs["next_run_time"] = None
             self._scheduler.add_job(
@@ -922,6 +966,8 @@ class SchedulerService:
                 misfire_grace_time=None,
                 **add_kwargs,
             )
+            if key and target_ready:
+                self._interval_deadlines.pop(key, None)
 
     def _build_trigger(self, trigger: TriggerDefinition):
         if trigger.trigger_type == TriggerType.ONCE:
@@ -939,6 +985,14 @@ class SchedulerService:
         if isinstance(value, datetime):
             return value
         return datetime.fromtimestamp(float(value), tz=timezone.utc)
+
+
+def _interval_cadence_hash(schedule: ScheduleDefinition) -> str | None:
+    if schedule.trigger.trigger_type != TriggerType.INTERVAL:
+        return None
+    identity = (schedule.schedule_id, schedule.target_type.value, schedule.target_key,
+                float(schedule.trigger.config.get("seconds", 60.0)))
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def _same_once_trigger(left: ScheduleDefinition, right: ScheduleDefinition) -> bool:

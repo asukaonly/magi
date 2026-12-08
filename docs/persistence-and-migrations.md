@@ -1001,6 +1001,12 @@ Reserved or experimental stores that are not in `MIGRATION_TARGETS`
 may still use store-owned DDL until they graduate into a migration
 environment.
 
+Scheduler v5 checkpoints each enabled interval's next deadline before contributors
+detach at shutdown. A cadence hash binds the deadline to its schedule, target
+and interval. On restart a matching contributor recovers the deadline once its
+capability is ready. Only current contributors can register work. The checkpoint
+stores no payloads and full data clearing erases it.
+
 ## Operational lifecycle cleanup
 
 Runtime data retention is configured in `~/.magi/config/lifecycle.yaml`,

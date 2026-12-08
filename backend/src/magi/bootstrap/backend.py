@@ -171,6 +171,13 @@ async def _shutdown_agent_runtime(*, strict: bool = False) -> None:
     shutdown_error: Exception | None = None
     try:
         if orchestrator is not None:
+            context = _resolve_from_container("runtime_bootstrap_context")
+            scheduler = context.scheduler.scheduler_service if context is not None else None
+            if scheduler is not None:
+                try:
+                    await scheduler.checkpoint_intervals_for_shutdown()
+                except Exception:
+                    logger.warning("Could not checkpoint interval deadlines", exc_info=True)
             await orchestrator.shutdown(strict=strict)
     except Exception as exc:
         shutdown_error = exc

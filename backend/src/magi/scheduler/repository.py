@@ -83,6 +83,21 @@ class ScheduleRepository(
             )
             await db.commit()
 
+    async def take_interval_deadlines(self) -> dict[str, float]:
+        """Claim the previous process's checkpoint before re-registering contributions."""
+        async with self._connect() as db:
+            rows = await db.execute_fetchall(
+                "DELETE FROM interval_restart_deadlines RETURNING cadence_hash, next_run_at"
+            )
+            await db.commit()
+            return dict(rows)
+
+    async def save_interval_deadlines(self, deadlines: dict[str, float]) -> None:
+        async with self._connect() as db:
+            await db.execute("DELETE FROM interval_restart_deadlines")
+            await db.executemany("INSERT INTO interval_restart_deadlines VALUES (?, ?)", deadlines.items())
+            await db.commit()
+
     async def reset_running_flags(self) -> None:
         async with self._connect() as db:
             await db.execute("UPDATE target_state SET running = 0")
@@ -118,6 +133,7 @@ class ScheduleRepository(
                         (user_target_type,),
                     )
                     user_jobs = max(0, int(jobs_cursor.rowcount or 0))
+                await db.execute("DELETE FROM interval_restart_deadlines")
                 source_jobs_cursor = await db.execute("DELETE FROM source_sync_jobs")
                 await db.execute(
                     """

@@ -987,3 +987,42 @@ async def test_unavailable_capability_preserves_once_job_until_resume(tmp_path):
         assert handler.await_count == 1
     finally:
         await service.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed_interval", [False, True])
+async def test_shutdown_checkpoint_survives_contributor_detach_and_readiness(tmp_path, changed_interval):
+    from datetime import datetime, timedelta, timezone
+
+    path = tmp_path / "scheduler.db"
+    schedule = dict(schedule_id="memory-maint", target_type=ScheduledTargetType.MEMORY_L2_MAINTENANCE,
+                    target_key="global", seconds=86400, target_payload={})
+    original = SchedulerService(db_path=path, runtime_dir=tmp_path)
+    await original.start(paused=True)
+    sentinel = datetime.now(timezone.utc) + timedelta(seconds=120)
+    try:
+        await original.schedule_interval(**schedule)
+        original._scheduler.modify_job(schedule["schedule_id"], next_run_time=sentinel)
+        await original.checkpoint_intervals_for_shutdown()
+        await original.unschedule(schedule["schedule_id"])
+    finally:
+        await original.stop()
+
+    ready = False
+    restored = SchedulerService(db_path=path, runtime_dir=tmp_path, target_ready=lambda _: ready)
+    await restored.start(paused=True)
+    try:
+        assert await restored.repository.get_schedule(schedule["schedule_id"]) is None
+        if changed_interval:
+            schedule["seconds"] *= 2
+        await restored.schedule_interval(**schedule)
+        assert restored._scheduler.get_job(schedule["schedule_id"]).next_run_time is None
+        ready = True
+        await restored.refresh_availability()
+        next_run = restored._scheduler.get_job(schedule["schedule_id"]).next_run_time
+        if changed_interval:
+            assert next_run > sentinel + timedelta(days=1)
+        else:
+            assert next_run == sentinel
+    finally:
+        await restored.stop()
