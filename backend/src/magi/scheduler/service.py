@@ -126,6 +126,7 @@ class SchedulerService:
             timezone=ZoneInfo("UTC"),
         )
         self._interval_deadlines: dict[str, float] = {}
+        self._persisted_interval_deadlines: dict[str, float] = {}
         self._checkpointed = False
         self._running = False
         self._active = False
@@ -140,7 +141,8 @@ class SchedulerService:
             return
         await self._repository.initialize()
         await self._repository.reset_running_flags()
-        self._interval_deadlines = await self._repository.take_interval_deadlines()
+        self._interval_deadlines = await self._repository.load_interval_deadlines()
+        self._persisted_interval_deadlines = dict(self._interval_deadlines)
         self._checkpointed = False
         try:
             await finish_cleanup(self._start_engine(paused=paused))
@@ -175,7 +177,7 @@ class SchedulerService:
             self._active = False
             schedules = await self._repository.list_schedules(enabled_only=True)
             jobs = {job.id: job.next_run_time for job in await self._scheduler_call(self._scheduler.get_jobs)}
-            deadlines = {}
+            deadlines = dict(self._interval_deadlines)
             for schedule in schedules:
                 key = interval_cadence_hash(schedule)
                 if key is None:
@@ -183,8 +185,6 @@ class SchedulerService:
                 next_run = jobs.get(schedule.job_id or schedule.schedule_id)
                 if next_run is not None:
                     deadlines[key] = next_run.timestamp()
-                elif key in self._interval_deadlines:
-                    deadlines[key] = self._interval_deadlines[key]
             await self._repository.save_interval_deadlines(deadlines)
             self._checkpointed = True
 
@@ -813,6 +813,7 @@ class SchedulerService:
                 except Exception:
                     pass
             self._interval_deadlines.clear()
+            self._persisted_interval_deadlines.clear()
             return await self._repository.clear_user_data()
 
     async def run_user_agent_effect(
@@ -894,13 +895,10 @@ class SchedulerService:
             watermark_ts=watermark_ts,
         )
 
-    async def refresh_availability(self) -> None:
+    async def refresh_availability(self, *, contributors_ready: bool = False) -> None:
         """Reconcile paused jobs after capability startup or reconfiguration."""
         async with self._schedule_lock:
             schedules = await self._repository.list_schedules(enabled_only=True)
-            registered = {interval_cadence_hash(schedule) for schedule in schedules}
-            for key in self._interval_deadlines.keys() - registered:
-                del self._interval_deadlines[key]
             for schedule in schedules:
                 job = await self._scheduler_call(self._scheduler.get_job, schedule.job_id or schedule.schedule_id)
                 ready = self._target_ready(schedule.target_type)
@@ -908,6 +906,14 @@ class SchedulerService:
                     await self._upsert_job(schedule)
                 elif ready and (job is None or job.next_run_time is None):
                     await self._upsert_job(schedule)
+
+            if contributors_ready:
+                registered = {interval_cadence_hash(schedule) for schedule in schedules}
+                for key in self._interval_deadlines.keys() - registered:
+                    del self._interval_deadlines[key]
+            if self._persisted_interval_deadlines != self._interval_deadlines:
+                await self._repository.save_interval_deadlines(self._interval_deadlines)
+                self._persisted_interval_deadlines = dict(self._interval_deadlines)
 
     async def _restore_persisted_jobs(self) -> None:
         async with self._schedule_lock:
@@ -927,20 +933,10 @@ class SchedulerService:
         self, schedule: ScheduleDefinition, trigger: Any, job_id: str,
         target_ready: bool, preserve_next_run: bool,
     ) -> None:
-        # Preserve an already-scheduled job's next_run across re-registration.
-        # _upsert_job runs on every app start (via _restore_persisted_jobs and the
-        # contribs' register_schedules). Without this, an INTERVAL trigger recomputes
-        # next_run = now + interval each time, so a long-interval job (e.g. 24h L2
-        # maintenance) is perpetually reset on a desktop app that restarts more often
-        # than the interval, and never fires (#85). The persistent jobstore already
-        # holds the live next_run after start(); reuse it instead of resetting.
-        # misfire_grace_time=None makes a run that came due while the app was down
-        # fire as catch-up on the next start (coalesce=True collapses multiple missed
-        # runs into one) instead of being skipped — on a desktop app the exact
-        # interval window is rarely hit, so the default 120s grace would drop the run
-        # until the next full interval.
-        # Read and replace under the same lock used by due-job processing. A tick
-        # must not advance the deadline between our snapshot and replacement.
+        # Keep the existing cadence when contributors register again. Replacing
+        # under the job store's lock prevents a concurrent tick from advancing
+        # the deadline between our read and write. Coalesced unlimited misfires
+        # run an overdue interval once when the desktop comes back online.
         with self._scheduler._jobstores_lock:
             add_kwargs: dict[str, object] = {}
             existing = self._scheduler.get_job(job_id)

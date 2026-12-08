@@ -83,13 +83,10 @@ class ScheduleRepository(
             )
             await db.commit()
 
-    async def take_interval_deadlines(self) -> dict[str, float]:
-        """Claim the previous process's checkpoint before re-registering contributions."""
-        async with self._connect() as db:
-            rows = await db.execute_fetchall(
-                "DELETE FROM interval_restart_deadlines RETURNING cadence_hash, next_run_at"
-            )
-            await db.commit()
+    async def load_interval_deadlines(self) -> dict[str, float]:
+        """Read the checkpoint without consuming deadlines for deferred contributors."""
+        async with self._connect(profile="readonly") as db:
+            rows = await db.execute_fetchall("SELECT cadence_hash, next_run_at FROM interval_restart_deadlines")
             return dict(rows)
 
     async def save_interval_deadlines(self, deadlines: dict[str, float]) -> None:

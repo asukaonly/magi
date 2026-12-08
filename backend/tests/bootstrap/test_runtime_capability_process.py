@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 
 _RUNTIME_PROBE = r'''
@@ -79,15 +80,84 @@ asyncio.run(main())
 '''
 
 
-def test_model_configuration_reuses_storage_and_resumes_capabilities(tmp_path):
+_DEADLINE_PROBE = r'''
+import asyncio
+from datetime import datetime, timezone
+import os
+import sys
+
+os.environ["MAGI_HOME"] = sys.argv[1]
+from magi.bootstrap.backend import initialize_agent_runtime, initialize_base_runtime, shutdown_agent_runtime
+from magi.config import get_config, save_config, reload_config
+from magi.config.models import LLMProviderSettings, LLMSelectionSettings
+from magi.core.container import get_container, wire_container
+from magi.scheduler.contracts import interval_cadence_hash
+
+async def main():
+    phase, timestamp = sys.argv[2], float(sys.argv[3])
+    wire_container()
+    config = get_config()
+    for layer in (config.agent.memory.l1, config.agent.memory.l2, config.agent.memory.l3, config.agent.memory.l4):
+        layer.vectors_enabled = False
+    provider = LLMProviderSettings(provider_type="openai", display_name="Isolated", enabled=phase=="checkpoint")
+    provider.api_key = provider.services.chat.api_key = "test-only"
+    provider.base_url = provider.services.chat.base_url = "http://127.0.0.1:9/v1"
+    selection = LLMSelectionSettings(provider_id="isolated", model="gpt-4o-mini")
+    def save():
+        assert save_config({
+            "llm.providers": {"isolated": provider.model_dump(mode="json")},
+            "llm.selections": {"core": selection.model_dump(mode="json")},
+            "agent.memory": config.agent.memory.model_dump(mode="json"),
+        })
+        reload_config()
+    save()
+    await initialize_base_runtime()
+    try:
+        await initialize_agent_runtime()
+        scheduler = get_container().runtime_bootstrap_context().scheduler.scheduler_service
+        schedule_id = "memory-l3-summary:day"
+        deadline = datetime.fromtimestamp(timestamp, timezone.utc)
+        if phase == "checkpoint":
+            assert await scheduler.get_schedule(schedule_id) is not None
+            await asyncio.to_thread(scheduler._scheduler.modify_job, schedule_id, next_run_time=deadline)
+        else:
+            assert await scheduler.get_schedule(schedule_id) is None
+            saved = await scheduler.repository.load_interval_deadlines()
+            assert timestamp in saved.values()
+            if phase == "resume":
+                provider.enabled = True
+                save()
+                await initialize_agent_runtime()
+                key = interval_cadence_hash(await scheduler.get_schedule(schedule_id))
+                assert saved[key] == timestamp
+                assert scheduler._scheduler.get_job(schedule_id).next_run_time == deadline
+                assert key not in await scheduler.repository.load_interval_deadlines()
+    finally:
+        await shutdown_agent_runtime(strict=True)
+
+asyncio.run(main())
+'''
+
+
+def _run_probe(tmp_path, script, *args):
     repo = Path(__file__).resolve().parents[3]
     env = {
         **os.environ,
         "PYTHONPATH": os.pathsep.join(str(repo / path) for path in ("sdk/src", "chat-storage/src", "backend/src")),
     }
     result = subprocess.run(
-        [sys.executable, "-c", _RUNTIME_PROBE, str(tmp_path / "service")],
+        [sys.executable, "-c", script, str(tmp_path / "service"), *args],
         env=env, cwd=repo, capture_output=True, text=True, timeout=90,
     )
     assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
-    assert result.stdout.count("ROUNDTRIP") == 3
+    return result.stdout
+
+
+def test_model_configuration_reuses_storage_and_resumes_capabilities(tmp_path):
+    assert _run_probe(tmp_path, _RUNTIME_PROBE).count("ROUNDTRIP") == 3
+
+
+def test_deferred_boot_keeps_interval_until_contributor_resumes_after_restart(tmp_path):
+    deadline = str(round(time.time() + 600, 6))
+    for phase in ("checkpoint", "defer", "resume"):
+        _run_probe(tmp_path, _DEADLINE_PROBE, phase, deadline)

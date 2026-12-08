@@ -135,7 +135,10 @@ async def _initialize_agent_runtime() -> None:
 
     scheduler = context.scheduler.scheduler_service
     if scheduler is not None and not context.runtime_commands.full_clear_recovery_pending:
-        await scheduler.refresh_availability()
+        await scheduler.refresh_availability(
+            contributors_ready=_is_runtime_initialized()
+            and all(state["state"] == "ready" for state in states.values())
+        )
 
     from .maintenance_worker import is_restore_worker
     if _is_runtime_initialized() and not is_restore_worker():

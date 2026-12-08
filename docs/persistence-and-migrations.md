@@ -1004,8 +1004,10 @@ environment.
 Scheduler v5 checkpoints each enabled interval's next deadline before contributors
 detach at shutdown. A cadence hash binds the deadline to its schedule, target
 and interval. On restart a matching contributor recovers the deadline once its
-capability is ready. Only current contributors can register work. The checkpoint
-stores no payloads and full data clearing erases it.
+capability is ready. During deferred startup, unregistered contributors retain
+their deadlines across further restarts. Once all capabilities are ready,
+bootstrap discards deadlines with no registered schedule. The checkpoint stores
+no payloads and full data clearing erases it.
 
 ## Operational lifecycle cleanup
 
