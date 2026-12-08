@@ -8,10 +8,10 @@ branch_labels = None
 depends_on = None
 
 _STATEMENTS = [
-    """CREATE TABLE entity_catalog_name_revision (
+    """CREATE TABLE IF NOT EXISTS entity_catalog_name_revision (
         id INTEGER PRIMARY KEY CHECK (id = 1), revision BLOB NOT NULL
     )""",
-    "INSERT INTO entity_catalog_name_revision VALUES (1, randomblob(16))",
+    "INSERT OR IGNORE INTO entity_catalog_name_revision VALUES (1, randomblob(16))",
 ]
 _TRIGGERS = []
 for table, columns in (
@@ -27,7 +27,7 @@ for table, columns in (
             condition = "WHEN " + " OR ".join(f"OLD.{col} IS NOT NEW.{col}" for col in columns)
         _TRIGGERS.append(name)
         _STATEMENTS.append(f"""
-            CREATE TRIGGER {name} AFTER {event} ON {table} {condition}
+            CREATE TRIGGER IF NOT EXISTS {name} AFTER {event} ON {table} {condition}
             BEGIN UPDATE entity_catalog_name_revision SET revision=randomblob(16) WHERE id=1; END
         """)
 
