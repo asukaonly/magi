@@ -44,7 +44,6 @@ async def handle_l2_entity_maintenance(
     context: ScheduledExecutionContext,
 ) -> ScheduledExecutionResult:
     """Run L2 catalog/graph cleanup; no-ops when L2 is off or memory is unavailable."""
-    _ = context
     memory_cfg = get_config().agent.memory
     if not memory_cfg.l2.enabled:
         return ScheduledExecutionResult(success=True, message="l2_disabled_skip", stats={})
@@ -84,6 +83,7 @@ async def handle_l2_entity_maintenance(
             ),
             lifecycle=_lifecycle_from_config(l2_cfg),
         )
+        maint.reconcile_after_rowid = int(context.target_state.last_cursor or 0)
         try:
             stats = await maint.run(
                 min_mentions_to_keep=int(l2_cfg.maintenance_min_mentions),
@@ -112,6 +112,7 @@ async def handle_l2_entity_maintenance(
         return ScheduledExecutionResult(
             success=True,
             message="maintenance_ok",
+            next_cursor=str(maint.reconcile_after_rowid),
             stats={
                 **asdict(stats),
                 "promotion_counter_pruned": pruned,

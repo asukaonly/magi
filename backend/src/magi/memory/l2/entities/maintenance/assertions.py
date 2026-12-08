@@ -27,6 +27,7 @@ class _AssertionMaintenanceHostProtocol(Protocol):
     FAST_DECAY_TTL: float
     SESSION_DECAY_TTL: float
     RECONCILE_STALE_THRESHOLD: float
+    reconcile_after_rowid: int
     RECONCILE_BATCH_SIZE: int
     RECONCILE_MAX_TOTAL: int
 
@@ -106,38 +107,44 @@ class L2EntityAssertionMaintenanceMixin:
 
         stale_cutoff = time.time() - host.RECONCILE_STALE_THRESHOLD
         total_processed = 0
-        last_updated_at: float = 0.0
 
         while total_processed < host.RECONCILE_MAX_TOTAL:
+            page_size = min(host.RECONCILE_BATCH_SIZE, host.RECONCILE_MAX_TOTAL - total_processed)
             async with sqlite_connection_async(host._db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     """
-                    SELECT DISTINCT entity_id, entity_type, MIN(updated_at) AS min_updated
-                    FROM tom_trait_assertions
-                    WHERE validation_state IN ('tentative', 'corroborated')
-                      AND status NOT IN ('superseded', 'archived', 'expired', 'user_rejected')
-                      AND updated_at < ?
-                      AND updated_at > ?
-                    GROUP BY entity_id, entity_type
-                    ORDER BY min_updated ASC
+                    SELECT a.rowid AS position, a.entity_id, a.entity_type
+                    FROM tom_trait_assertions a
+                    WHERE a.rowid > ?
+                      AND NOT EXISTS (
+                        SELECT 1 FROM tom_trait_assertions prior
+                        WHERE prior.entity_id = a.entity_id AND prior.entity_type = a.entity_type
+                          AND prior.rowid < a.rowid
+                      )
+                      AND EXISTS (
+                        SELECT 1 FROM tom_trait_assertions stale
+                        WHERE stale.entity_id = a.entity_id AND stale.entity_type = a.entity_type
+                          AND stale.validation_state IN ('tentative', 'corroborated')
+                          AND stale.status NOT IN ('superseded', 'archived', 'expired', 'user_rejected')
+                          AND stale.updated_at < ?
+                      )
+                    ORDER BY a.rowid
                     LIMIT ?
                     """,
-                    (stale_cutoff, last_updated_at, host.RECONCILE_BATCH_SIZE),
+                    (host.reconcile_after_rowid, stale_cutoff, page_size),
                 ) as cursor:
                     rows = await cursor.fetchall()
-
-            if not rows:
-                break
 
             for row in rows:
                 entity_id = str(row["entity_id"])
                 entity_type = str(row["entity_type"])
-                last_updated_at = float(row["min_updated"])
+                host.reconcile_after_rowid = int(row["position"])
                 try:
                     outcomes = await store.reconcile_entity(
                         entity_id=entity_id,
                         entity_type=entity_type,
+                        changes_only=True,
                     )
                     if outcomes:
                         stats.entities_reconciled += 1
@@ -155,7 +162,8 @@ class L2EntityAssertionMaintenanceMixin:
                     )
 
             total_processed += len(rows)
-            if len(rows) < host.RECONCILE_BATCH_SIZE:
+            if len(rows) < page_size:
+                host.reconcile_after_rowid = 0
                 break
 
     def _assertion_maintenance_host(self) -> _AssertionMaintenanceHostProtocol:

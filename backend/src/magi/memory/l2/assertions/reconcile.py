@@ -30,6 +30,15 @@ class _ReconciledAssertionWrite:
     outcome: ReconciledTraitOutcome
     expected: dict[str, Any]
 
+    @property
+    def changed(self) -> bool:
+        return (
+            self.expected["validation_state"] != self.status
+            or self.expected["status"] != self.status
+            or self.expected["confidence_score"] != self.confidence
+            or self.expected["last_validated_at"] != self.last_seen
+        )
+
 
 class AssertionReconciler:
     """Recompute assertion state from its independent evidence."""
@@ -51,6 +60,7 @@ class AssertionReconciler:
         entity_id: str,
         entity_type: str | None = None,
         evidence_timestamps: dict[str, float] | None = None,
+        changes_only: bool = False,
     ) -> list[ReconciledTraitOutcome]:
         """Re-evaluate assertion confidence and stability for one entity."""
         assertions = await self._active_reconcile_assertions(
@@ -97,6 +107,8 @@ class AssertionReconciler:
                     evidence_count=count,
                 )
             )
+        if changes_only:
+            writes = [write for write in writes if write.changed]
         outcomes = await self._write_reconciled_assertions(writes)
         _log_reconcile_outcomes(
             entity_id=entity_id,
@@ -208,39 +220,43 @@ class AssertionReconciler:
         writes: list[_ReconciledAssertionWrite],
     ) -> list[ReconciledTraitOutcome]:
         """Publish only results whose source snapshot still matches storage."""
+        if not writes:
+            return []
+        snapshot_matches = """
+            WHERE assertion_id = ?
+              AND status NOT IN ('superseded', 'archived', 'expired', 'invalidated', 'user_rejected', 'shadow')
+              AND updated_at IS ? AND status IS ? AND validation_state IS ?
+              AND confidence_score IS ? AND trait_value IS ?
+              AND NULLIF(user_feedback, '') IS ? AND NULLIF(user_feedback_at, 0) IS ?
+              AND json(COALESCE(evidence_events, '[]')) = json(?)
+              AND first_inferred_at IS ? AND last_validated_at IS ?
+        """
         now = time.time()
         committed: list[ReconciledTraitOutcome] = []
         async with sqlite_connection_async(self._db_path) as db:
             for write in writes:
                 expected = write.expected
-                result = await db.execute(
-                    """
-                    UPDATE tom_trait_assertions
-                    SET confidence_score = ?, validation_state = ?, status = ?,
-                        last_validated_at = ?, updated_at = ?
-                    WHERE assertion_id = ?
-                      AND status NOT IN ('superseded', 'archived', 'expired', 'invalidated', 'user_rejected', 'shadow')
-                      AND updated_at IS ? AND status IS ? AND validation_state IS ?
-                      AND confidence_score IS ? AND trait_value IS ?
-                      AND NULLIF(user_feedback, '') IS ? AND NULLIF(user_feedback_at, 0) IS ?
-                      AND json(COALESCE(evidence_events, '[]')) = json(?)
-                      AND first_inferred_at IS ? AND last_validated_at IS ?
-                    """,
-                    (
-                        write.confidence,
-                        write.status,
-                        write.status,
-                        write.last_seen,
-                        now,
-                        write.assertion_id,
-                        expected["updated_at"], expected["status"], expected["validation_state"],
-                        expected["confidence_score"], expected["trait_value"],
-                        expected.get("user_feedback"), expected.get("user_feedback_at"),
-                        json.dumps(expected.get("evidence_events") or []),
-                        expected["first_inferred_at"], expected["last_validated_at"],
-                    ),
+                snapshot = (
+                    write.assertion_id,
+                    expected["updated_at"], expected["status"], expected["validation_state"],
+                    expected["confidence_score"], expected["trait_value"],
+                    expected.get("user_feedback"), expected.get("user_feedback_at"),
+                    json.dumps(expected.get("evidence_events") or []),
+                    expected["first_inferred_at"], expected["last_validated_at"],
                 )
-                if result.rowcount == 1:
+                if write.changed:
+                    result = await db.execute(
+                        """UPDATE tom_trait_assertions
+                           SET confidence_score = ?, validation_state = ?, status = ?,
+                               last_validated_at = ?, updated_at = ? """ + snapshot_matches,
+                        (write.confidence, write.status, write.status, write.last_seen, now, *snapshot),
+                    )
+                    current = result.rowcount == 1
+                else:
+                    current = bool(await db.execute_fetchall(
+                        "SELECT 1 FROM tom_trait_assertions " + snapshot_matches, snapshot,
+                    ))
+                if current:
                     committed.append(write.outcome)
             await db.commit()
         return committed

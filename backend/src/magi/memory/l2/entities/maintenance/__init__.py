@@ -152,6 +152,7 @@ class L2EntityMaintenance(
         self._edge_vector_index = edge_vector_index
         self._cognition_store = cognition_store
         self._run_lock = asyncio.Lock()
+        self.reconcile_after_rowid = 0
 
         lc = lifecycle or L2MaintenanceLifecycle()
         self._lifecycle = lc

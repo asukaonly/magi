@@ -189,3 +189,9 @@ the normal assertion promotion boundary. A completed source backfill triggers
 the L2 derive task, and successful derived-profile writes explicitly enqueue the
 same debounced portrait refresh used by ordinary assertion changes. This keeps
 cold-start personalization timely without creating a second profile pipeline.
+
+
+Periodic assertion reconciliation advances a numeric entity-scan cursor across
+bounded runs. Equal timestamps do not skip entities. A stale check updates the
+assertion and rebuilds its snapshot only when evidence changes its derived state,
+confidence, or validation time.

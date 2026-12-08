@@ -86,8 +86,10 @@ async def _seed_canonical_name(
 
 
 def _make_dummy_context() -> Any:
-    """Return a minimal execution context — handler ignores it entirely."""
-    return MagicMock()
+    """Start a fresh scheduler pass."""
+    context = MagicMock()
+    context.target_state.last_cursor = None
+    return context
 
 
 def _build_mock_unified(store: L2CognitionStore, db_path: str) -> Any:

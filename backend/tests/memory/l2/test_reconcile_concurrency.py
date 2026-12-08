@@ -57,3 +57,42 @@ async def test_stale_reconcile_is_neither_written_nor_published(l2_store_with_sc
     finally:
         resume_write.set()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_stale_sweep_resumes_tied_entities_without_touching_unchanged_rows(l2_store_with_schema):
+    from unittest.mock import AsyncMock
+
+    from magi.memory.l2.entities.maintenance import L2EntityMaintenance, L2EntityMaintenanceStats
+
+    store = l2_store_with_schema
+    for entity_id in ("user:a", "user:b", "user:c"):
+        candidate = {
+            "entity_id": entity_id, "entity_type": "user",
+            "trait_name": "stress_level", "trait_family": "stress", "trait_value": "high",
+            "evidence_events": ["event-a"], "source_domain": "chat",
+            "volatility_index": 0.5, "inference_depth": "direct",
+            "first_inferred_at": 100.0, "last_validated_at": 100.0,
+        }
+        await store.upsert_assertion_candidate(candidate)
+        await store.reconcile_entity(entity_id=entity_id)
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute("UPDATE tom_trait_assertions SET updated_at = 1")
+        await db.commit()
+
+    store.reconcile_entity = AsyncMock(wraps=store.reconcile_entity)
+    store.refresh_entity_snapshot = AsyncMock()
+    maintenance = L2EntityMaintenance(db_path=store.db_path, cognition_store=store)
+    maintenance.RECONCILE_BATCH_SIZE = 1
+    maintenance.RECONCILE_MAX_TOTAL = 2
+    stats = L2EntityMaintenanceStats()
+    await maintenance._reconcile_stale_entities(stats)
+    assert maintenance.reconcile_after_rowid > 0
+    await maintenance._reconcile_stale_entities(stats)
+    assert maintenance.reconcile_after_rowid == 0
+    assert [c.kwargs["entity_id"] for c in store.reconcile_entity.await_args_list] == [
+        "user:a", "user:b", "user:c",
+    ]
+    store.refresh_entity_snapshot.assert_not_awaited()
+    assert await store.reconcile_entity(entity_id="user:a")
+    assert (await store.list_tom_assertions(entity_id="user:a"))[0]["updated_at"] == 1

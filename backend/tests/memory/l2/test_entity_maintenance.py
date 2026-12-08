@@ -3330,7 +3330,8 @@ async def test_reconcile_stale_entities_preserves_recent_controls(monkeypatch):
         # Backdate so maintenance considers this stale
         async with sqlite_connection_async(db_path) as db:
             await db.execute(
-                "UPDATE tom_trait_assertions SET updated_at = ? WHERE entity_id = 'user:u1'",
+                "UPDATE tom_trait_assertions SET updated_at = ?, validation_state = 'tentative', "
+                "status = 'tentative' WHERE entity_id = 'user:u1'",
                 (old_time,),
             )
             await db.commit()
@@ -3351,7 +3352,7 @@ async def test_reconcile_stale_entities_preserves_recent_controls(monkeypatch):
         assertions = await store.list_tom_assertions(entity_id="user:u1")
         assert assertions[0]["validation_state"] == "corroborated"
 
-        reconcile.assert_awaited_once_with(entity_id="user:u1", entity_type="user")
+        reconcile.assert_awaited_once_with(entity_id="user:u1", entity_type="user", changes_only=True)
         refresh.assert_awaited_once_with(entity_id="user:u1", entity_type="user")
         assert await store.list_tom_assertions(entity_id="user:recent") == recent_before
 
