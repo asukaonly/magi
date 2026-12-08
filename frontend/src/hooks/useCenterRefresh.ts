@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { subscribeCenterRefresh } from '@/realtime/center-refresh';
 
 /** Reconcile read snapshots without replaying mutations or remounting an editor. */
-export function useCenterRefresh(refresh: () => Promise<unknown> | void, resources: readonly string[], enabled = true): void {
+export function useCenterRefresh(refresh: (cycle: symbol) => Promise<unknown> | void, resources: readonly string[], enabled = true): void {
   const latest = useRef(refresh);
   latest.current = refresh;
   const resourceKey = resources.join("\0");
@@ -10,20 +10,22 @@ export function useCenterRefresh(refresh: () => Promise<unknown> | void, resourc
     if (!enabled) return;
     let active = true;
     let running = false;
-    let queued = false;
-    const reconcile = async () => {
+    let queued: symbol | undefined;
+    const reconcile = async (cycle: symbol) => {
       if (!active) return;
-      if (running) { queued = true; return; }
+      queued = cycle;
+      if (running) return;
       running = true;
       try {
-        do {
-          queued = false;
-          try { await latest.current(); }
+        while (queued && active) {
+          const current = queued;
+          queued = undefined;
+          try { await latest.current(current); }
           catch { /* The owning loader reports read errors and retains its snapshot. */ }
-        } while (queued && active);
+        }
       } finally { running = false; }
     };
-    const unsubscribe = subscribeCenterRefresh(() => { void reconcile(); }, resourceKey.split("\0"));
+    const unsubscribe = subscribeCenterRefresh(cycle => { void reconcile(cycle); }, resourceKey.split("\0"));
     return () => { active = false; unsubscribe(); };
   }, [enabled, resourceKey]);
 }

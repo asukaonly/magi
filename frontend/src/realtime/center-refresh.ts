@@ -1,6 +1,6 @@
 import { APP_EVENTS } from '@/constants/events';
 
-type Subscription = { listener: () => void; resources: ReadonlySet<string> };
+type Subscription = { listener: (cycle: symbol) => void; resources: ReadonlySet<string> };
 const listeners = new Set<Subscription>();
 let timer: number | null = null;
 let interval: number | null = null;
@@ -22,8 +22,9 @@ function schedule(resources?: readonly string[]): void {
     refreshAll = false;
     pendingResources.clear();
     lastRefreshAt = Date.now();
+    const cycle = Symbol();
     for (const { listener, resources: scope } of listeners) {
-      if (all || [...changed].some((resource) => scope.has(resource))) listener();
+      if (all || [...changed].some((resource) => scope.has(resource))) listener(cycle);
     }
   }, Math.max(250, 2_000 - (Date.now() - lastRefreshAt)));
 }
@@ -45,7 +46,7 @@ function onMaintenance(event: Event): void {
 }
 
 /** Resource hints refresh affected views; focus and the fallback clock reconcile all snapshots. */
-export function subscribeCenterRefresh(listener: () => void, resources: readonly string[]): () => void {
+export function subscribeCenterRefresh(listener: (cycle: symbol) => void, resources: readonly string[]): () => void {
   if (listeners.size === 0) {
     lastRefreshAt = 0;
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onStateChanged);

@@ -1,5 +1,5 @@
 import { getRuntimeGeneration } from '@/runtime/config';
-import { getCachedSystemConfig, seedSystemConfigCache } from '@/runtime/config-read-cache';
+import { fetchSharedSystemConfig, getCachedSystemConfig } from '@/runtime/config-read-cache';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +36,7 @@ interface UseSettingsConfigReturn {
   patchDraftConfig: (updater: (draft: SystemConfig) => void) => void;
   syncNormalizedLlmConfig: (nextLlmConfig: SystemConfig['llm']) => void;
   patchDraftControlSettings: (updater: (draft: ControlSettingsDTO) => void) => void;
-  fetchConfig: (options?: { silent?: boolean; discardDraft?: boolean }) => Promise<void>;
+  fetchConfig: (options?: { silent?: boolean; discardDraft?: boolean; cycle?: symbol }) => Promise<void>;
   loadControlSettings: (options?: { silent?: boolean; discardDraft?: boolean }) => Promise<void>;
   handleLanguageDraftChange: (value: string) => void;
   updateMemoryToggle: (field: MemoryToggleFieldId, checked: boolean) => void;
@@ -112,25 +112,22 @@ export function useSettingsConfig({
   const controlRequestId = useRef(0);
   useEffect(() => () => { configRequestId.current += 1; controlRequestId.current += 1; }, []);
 
-  const fetchConfig = useCallback(async ({ silent = false, discardDraft = false }: { silent?: boolean; discardDraft?: boolean } = {}) => {
+  const fetchConfig = useCallback(async ({ silent = false, discardDraft = false, cycle }: { silent?: boolean; discardDraft?: boolean; cycle?: symbol } = {}) => {
     const requestId = ++configRequestId.current;
     const savedAtStart = savedConfigRef.current;
     const draftAtStart = serialize(currentDrafts.current.draftConfig);
     if (!silent) { setLoading(true); setConfigError(null); }
     try {
       const owner = getRuntimeGeneration();
-      const previous = getCachedSystemConfig();
-      const response = await configApi.get();
+      const response = await fetchSharedSystemConfig(configApi.get, cycle ?? true);
       if (owner !== getRuntimeGeneration()) return;
-      const confirmed = getCachedSystemConfig();
-      const nextConfig = confirmed && previous !== confirmed ? confirmed : requireConfiguration(response);
+      const nextConfig = requireConfiguration(response);
       if (requestId !== configRequestId.current) return;
       if (savedConfigRef.current !== savedAtStart) return;
       const current = currentDrafts.current;
       if (discardDraft && serialize(current.draftConfig) !== draftAtStart) return;
       if (silent && !discardDraft && serialize(current.savedConfig) !== serialize(current.draftConfig)) return;
       setConfigError(null);
-      seedSystemConfigCache(nextConfig, owner);
       setSavedConfig(nextConfig);
       setDraftConfig(structuredClone(nextConfig));
       if (!silent) { setSavedThemeMode(themeMode); setDraftThemeMode(themeMode); }
@@ -163,8 +160,8 @@ export function useSettingsConfig({
     }
   }, [t, setSavedControlSettings]);
 
-  useCenterRefresh(async () => {
-    await Promise.all([fetchConfig({ silent: true }), loadControlSettings({ silent: true })]);
+  useCenterRefresh(async cycle => {
+    await Promise.all([fetchConfig({ silent: true, cycle }), loadControlSettings({ silent: true })]);
   }, ["config","control"], !loading);
 
   const handleLanguageDraftChange = useCallback((value: string) => {

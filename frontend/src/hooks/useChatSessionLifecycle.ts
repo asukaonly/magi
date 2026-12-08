@@ -111,7 +111,7 @@ export function useChatSessionLifecycle({
   const bootstrappedSessionIdRef = useRef<string | null>(null);
 
   const beginRead = useRequestOwner('chat-lifecycle');
-  const loadCoreModelConfig = useCallback(async (force = false) => {
+  const loadCoreModelConfig = useCallback(async (force: boolean | symbol = false) => {
     const isCurrent = beginRead('model-config');
     try {
       const response = await fetchSharedSystemConfig(configApi.get, force);
@@ -390,7 +390,7 @@ export function useChatSessionLifecycle({
     } catch { return undefined; }
   }, [beginRead]);
 
-  useCenterRefresh(() => loadCoreModelConfig(true), ['config']);
+  useCenterRefresh(cycle => loadCoreModelConfig(cycle), ['config']);
   useCenterRefresh(() => loadPersonaSnapshot('display-refresh'), ['personality', 'personas']);
   useCenterRefresh(() => currentSessionId
     ? requestHistory(currentSessionId, { force: true, maxAttempts: 1, showError: false })

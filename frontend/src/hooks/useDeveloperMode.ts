@@ -4,7 +4,7 @@ import { APP_EVENTS, subscribeToAppEvent } from '@/constants/events';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { getRuntimeGeneration, subscribeRuntimeReset } from '@/runtime/config';
 
-import { fetchSharedSystemConfig, getCachedSystemConfig, subscribeSystemConfigCache } from '@/runtime/config-read-cache';
+import { fetchSharedSystemConfig, getCachedSystemConfig, subscribeSystemConfigCache, type ConfigRefresh } from '@/runtime/config-read-cache';
 
 /**
  * Developer and operator tools require a confirmed developer_mode preference
@@ -17,11 +17,11 @@ export function useDeveloperMode(): boolean | null {
   const [developerMode, setDeveloperMode] = useState<boolean | null>(readConfirmed);
   const revision = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (cause: ConfigRefresh = false) => {
     const request = ++revision.current;
     const generation = getRuntimeGeneration();
     try {
-      await fetchSharedSystemConfig(configApi.get, true);
+      await fetchSharedSystemConfig(configApi.get, cause);
     } finally {
       if (generation === getRuntimeGeneration() && request === revision.current) {
         setDeveloperMode(getCachedSystemConfig()?.preferences.developer_mode ?? false);
@@ -30,7 +30,7 @@ export function useDeveloperMode(): boolean | null {
   }, []);
 
   useEffect(() => {
-    const reload = () => { void refresh().catch(() => undefined); };
+    const reload = (event?: Event) => { void refresh(event).catch(() => undefined); };
     const unsubscribeCache = subscribeSystemConfigCache(() => {
       setDeveloperMode(getCachedSystemConfig()?.preferences.developer_mode ?? null);
     });
