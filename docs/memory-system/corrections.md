@@ -368,7 +368,9 @@ the last successfully fenced Profile or Portrait as explicitly stale instead of
 overwriting it with an empty result. A future-dated situation change stores its time
 range immediately but advances the subject revision only when that time arrives.
 The pending transition is durable and idempotent; the scheduler keeps the earliest
-activation time while the periodic sweep recovers missed wakeups. Page-originated
+activation time while the periodic sweep recovers missed wakeups. The sweep
+holds the shared memory operation guard from its first deadline read through
+retry registration, so clear and vault operations can wait for both. Page-originated
 corrections also create a durable, generic L1 audit marker with
 `cognition_eligible=false`; a chat-originated correction points to its existing
 L1 source event instead. The audit marker records only the correction identity

@@ -623,3 +623,51 @@ async def test_far_future_transition_gets_exact_retry_schedule() -> None:
     cognition_store.next_memory_correction_job_wakeup_at.assert_awaited_once()
     scheduler.schedule_once_earliest.assert_awaited_once()
     assert scheduler.schedule_once_earliest.await_args.kwargs["run_at"] == wakeup_at
+
+
+async def test_correction_probe_and_retry_registration_share_clear_barrier():
+    from magi.core.operation_barrier import AsyncOperationBarrier
+
+    barrier = AsyncOperationBarrier()
+    wakeup_at = time.time() + 3600
+    schedule_started, finish_schedule = asyncio.Event(), asyncio.Event()
+    cognition = SimpleNamespace(
+        next_memory_correction_job_wakeup_at=AsyncMock(return_value=wakeup_at),
+        process_memory_correction_jobs=AsyncMock(),
+    )
+    unified = SimpleNamespace(l2=cognition, memory_operation_guard=barrier.operation)
+
+    async def schedule(**kwargs):
+        assert kwargs["run_at"] == wakeup_at
+        schedule_started.set()
+        await finish_schedule.wait()
+
+    scheduler = SimpleNamespace(schedule_once_earliest=schedule)
+    config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(l2=SimpleNamespace(enabled=True))))
+    entered = asyncio.Event()
+    async def exclusive():
+        async with barrier.exclusive():
+            entered.set()
+
+    with (
+        patch("magi.memory.l2.derive_schedule.get_config", return_value=config),
+        patch("magi.memory.l2.derive_schedule.get_unified_memory", return_value=unified),
+    ):
+        async with barrier.exclusive():
+            worker = asyncio.create_task(handle_memory_correction_derivations(None, scheduler=scheduler))
+            await asyncio.sleep(0)
+            cognition.next_memory_correction_job_wakeup_at.assert_not_awaited()
+        clearing = None
+        try:
+            await asyncio.wait_for(schedule_started.wait(), 2)
+            clearing = asyncio.create_task(exclusive())
+            await asyncio.sleep(0)
+            assert not entered.is_set()
+            finish_schedule.set()
+            assert (await asyncio.wait_for(worker, 2)).stats["retry_scheduled"] is True
+            await asyncio.wait_for(clearing, 2)
+            assert entered.is_set()
+            cognition.process_memory_correction_jobs.assert_not_awaited()
+        finally:
+            finish_schedule.set()
+            await asyncio.gather(worker, *([clearing] if clearing else []), return_exceptions=True)
