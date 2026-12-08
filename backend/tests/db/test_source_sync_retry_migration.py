@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from alembic import command
+from alembic.script import ScriptDirectory
 
 from magi.db.runner import MIGRATION_TARGETS, _build_config
 
@@ -48,9 +49,10 @@ async def test_scheduler_v1_upgrades_source_sync_jobs_for_durable_retries(tmp_pa
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()
 
     assert "next_attempt_at" in columns
+    assert "idx_source_job_retention" in indexes
     assert "idx_source_sync_jobs_status_due_created" in indexes
     assert "idx_source_sync_jobs_status_created" not in indexes
-    assert revision == ("v3",)
+    assert revision == (ScriptDirectory.from_config(config).get_current_head(),)
 
     with sqlite3.connect(db_path) as connection:
         assert (
