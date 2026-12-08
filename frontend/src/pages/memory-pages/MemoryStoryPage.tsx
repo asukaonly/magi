@@ -74,7 +74,7 @@ export const MemoryStoryPage = () => {
   const scope = JSON.stringify([activeFilter, i18n.language]);
   const [items, setItems] = usePageSnapshot(itemsCache, scope);
   const [stats, setStats] = usePageSnapshot(statsCache, scope);
-  const [loading, setLoading] = useState(() => !itemsCache.cache.get(scope));
+  const [loading, setLoading] = useState(() => !itemsCache.cache.peek(scope));
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = usePageSnapshot(hasMoreCache, scope);
   const [detailStory, setDetailStory] = useState<StoryItem | null>(null);

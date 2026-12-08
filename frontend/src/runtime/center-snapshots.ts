@@ -25,6 +25,9 @@ export function createCenterSnapshots<T>(capacity = 16) {
     return owner;
   }
   return {
+    peek(key: string): T | undefined {
+      return generation === getRuntimeGeneration() ? values.get(key) : undefined;
+    },
     get(key: string): T | undefined {
       current();
       const value = values.get(key);
