@@ -53,6 +53,7 @@ from ..storage.utils import (
 )
 from .fact_kind import validate_fact_kind
 from .support import (
+    relationship_period_end,
     apply_projection_admission,
     bounded_evidence_ids,
     merge_evidence,
@@ -180,15 +181,6 @@ def _edge_natural_summary(
 
 def _prefer_longer_evidence_text(*, existing: str, new: str) -> str:
     return new if len(new) > len(existing) else existing
-
-
-def _relationship_period_end(relationship: Mapping[str, Any]) -> float | None:
-    ends = [
-        float(relationship[field])
-        for field in ("valid_to", "expires_at", "deprecated_at")
-        if relationship[field] is not None
-    ]
-    return min(ends, default=None)
 
 
 def _evidence_in_period(
@@ -570,7 +562,7 @@ class RelationshipWriter:
             start = existing["valid_from"]
             if start is None:
                 start = existing["first_observed_at"]
-            prior_end = _relationship_period_end(existing)
+            prior_end = relationship_period_end(existing)
             end = prior_end
             if end is not None and write.observed_at >= end:
                 # A recurrence must not pull evidence out of the closed period.
@@ -644,7 +636,7 @@ class RelationshipWriter:
                     persisted=False,
                     reason_code="historical_graph_projection_deferred",
                 )
-            prior_end = _relationship_period_end(existing)
+            prior_end = relationship_period_end(existing)
             if prior_end is not None and write.observed_at < prior_end:
                 # Reimport inside a bounded period must preserve its known end,
                 # even if this observation omitted the original validity fields.
@@ -819,7 +811,7 @@ class RelationshipWriter:
                 return "defer"
         if existing is None:
             return "merge"
-        closure = _relationship_period_end(existing)
+        closure = relationship_period_end(existing)
         # Retention archival changes availability, not the factual period.
         # Admission above still enforces governance and observation ordering.
         if (str(existing["status"]) == "archived" and closure is None

@@ -33,6 +33,15 @@ class RelationshipPeriodSupport:
         return [record.event_id for record in self.active_records] + self.untracked_event_ids
 
 
+def relationship_period_end(relationship: Mapping[str, Any]) -> float | None:
+    ends = [
+        float(relationship[field])
+        for field in ("valid_to", "expires_at", "deprecated_at")
+        if relationship[field] is not None
+    ]
+    return min(ends, default=None)
+
+
 def active_period_evidence(
     head: Mapping[str, Any] | aiosqlite.Row,
     raw_ids: Iterable[str],
