@@ -103,6 +103,10 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
     async def initialize(self) -> None:
         async with self._db_lock:
             if self._initialized:
+                db = self._require_db()
+                if not await self._table_exists(db, self._registry_table):
+                    await self._ensure_registry_schema(db)
+                    await db.commit()
                 return
             db = await connect_aiosqlite(self._db_path, profile="hot_write")
             try:
