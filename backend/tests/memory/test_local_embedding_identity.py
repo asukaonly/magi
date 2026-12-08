@@ -100,3 +100,66 @@ async def test_active_profile_hashes_off_loop_and_observes_model_replacement(tmp
     settings.mode = EmbeddingMode.REMOTE
     monkeypatch.setattr(service, "_get_adapter", get_adapter)
     assert (await service.get_active_profile(text_builder_version="test_v1")).model_name == "remote"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("switch_mode", [False, True])
+async def test_pending_local_profile_lookup_resolves_the_current_identity(tmp_path, monkeypatch, switch_mode):
+    import asyncio
+
+    from magi.config.models import EmbeddingMode, LocalEmbeddingSettings
+    from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"original")
+    local = LocalEmbeddingSettings(model_source="external", model_dir_path=str(tmp_path))
+    settings = SimpleNamespace(mode=EmbeddingMode.LOCAL, local=local)
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: SimpleNamespace(
+        agent=SimpleNamespace(memory=SimpleNamespace(embedding=settings)),
+    ))
+    service = MemoryEmbeddingService(None)
+    manager = service._get_local_manager()
+    actual_fingerprint = identity.compute_local_embedding_model_fingerprint
+    manager._model_identity = actual_fingerprint(local).identity_key
+    model.write_bytes(b"replacement")
+    started = [asyncio.Event(), asyncio.Event()]
+    release = [threading.Event(), threading.Event()]
+    loop = asyncio.get_running_loop()
+    lock = threading.Lock()
+    calls = 0
+
+    def controlled_fingerprint(config):
+        nonlocal calls
+        with lock:
+            position = calls
+            calls += 1
+        if position < 2:
+            loop.call_soon_threadsafe(started[position].set)
+            assert release[position].wait(5)
+        return actual_fingerprint(config)
+
+    monkeypatch.setattr(identity, "compute_local_embedding_model_fingerprint", controlled_fingerprint)
+    monkeypatch.setattr(service, "_get_adapter", lambda: SimpleNamespace(
+        supports_embeddings=True, model_name="remote", embedding_dimension=2,
+    ))
+    first = asyncio.create_task(service.get_active_profile(text_builder_version="v1"))
+    second = None
+    try:
+        await asyncio.wait_for(started[0].wait(), 2)
+        second = asyncio.create_task(service.get_active_profile(text_builder_version="v1"))
+        await asyncio.wait_for(started[1].wait(), 2)
+        if switch_mode:
+            settings.mode = EmbeddingMode.REMOTE
+        release[0].set()
+        first_profile = await asyncio.wait_for(first, 2)
+        release[1].set()
+        second_profile = await asyncio.wait_for(second, 2)
+        assert first_profile is not None and second_profile is not None
+        assert second_profile.profile_id == first_profile.profile_id
+        assert first_profile.model_name == ("remote" if switch_mode else tmp_path.name)
+        if not switch_mode:
+            assert service._get_local_manager() is not manager
+    finally:
+        for gate in release:
+            gate.set()
+        await asyncio.gather(first, *([second] if second else []), return_exceptions=True)

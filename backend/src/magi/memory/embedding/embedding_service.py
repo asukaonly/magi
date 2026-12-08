@@ -75,26 +75,22 @@ class MemoryEmbeddingService:
         config = get_config()
         return config.agent.memory.embedding.mode == EmbeddingMode.LOCAL
 
-    def _is_off_mode(self) -> bool:
-        """Check if embedding is disabled."""
-        config = get_config()
-        return config.agent.memory.embedding.mode == EmbeddingMode.OFF
-
     async def get_active_profile(self, *, text_builder_version: str) -> Optional[EmbeddingProfile]:
-        if self._is_off_mode():
-            return None
-        if self._is_local_mode():
+        for _ in range(3):
+            settings = get_config().agent.memory.embedding
+            if settings.mode == EmbeddingMode.OFF:
+                return None
+            if settings.mode != EmbeddingMode.LOCAL:
+                return self._remote_profile(text_builder_version)
             manager = self._get_local_manager()
             if manager is None:
                 return None
             from .local_embedding_identity import compute_local_embedding_model_fingerprint
 
-            config = get_config()
-            fingerprint = await asyncio.to_thread(
-                compute_local_embedding_model_fingerprint, config.agent.memory.embedding.local,
-            )
+            fingerprint = await asyncio.to_thread(compute_local_embedding_model_fingerprint, settings.local)
             if not self._is_local_mode() or manager is not self._get_local_manager():
-                return None
+                # Another lookup may already have replaced this manager while the hash ran.
+                continue
             disk_identity = fingerprint.identity_key if fingerprint is not None else None
             if manager.model_identity and manager.model_identity != disk_identity:
                 self._local_manager_config_key = None
@@ -111,11 +107,14 @@ class MemoryEmbeddingService:
                 identity_kind="local",
                 identity_key=fingerprint.identity_key,
                 provenance={
-                    "model_source": str(config.agent.memory.embedding.local.model_source),
+                    "model_source": str(settings.local.model_source),
                     "model_dir_path": str(fingerprint.model_dir),
                 },
             )
 
+        return None
+
+    def _remote_profile(self, text_builder_version: str) -> EmbeddingProfile | None:
         adapter = self._get_adapter()
         if adapter is None:
             return None

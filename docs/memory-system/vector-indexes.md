@@ -52,7 +52,9 @@ rules.
 
 Local model fingerprinting and native runtime cleanup run off the event loop.
 Profile reads check model and sidecar file signatures before reusing a digest,
-including during rebuild validation. Queue statistics read worker state directly.
+including during rebuild validation. A lookup that overlaps a model replacement
+or a mode switch resolves the current profile again. Queue statistics read
+worker state directly.
 Each embedding request retains its session and tokenizer through all sub-batches,
 including when the idle timer unloads the manager's current model.
 
