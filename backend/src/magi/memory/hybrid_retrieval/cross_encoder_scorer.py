@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import gc
+import json
 import logging
 import time
 from pathlib import Path
 from typing import Any, Optional
 
+from ..onnx_runtime import release_onnx_runtime
 from ..onnx_variants import _find_onnx_model
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,12 @@ class CrossEncoderScorer:
         if self._session is not None:
             return
 
+        self._session, self._tokenizer, self._max_length = await asyncio.to_thread(self._load_runtime)
+        self._last_used = time.monotonic()
+        self._schedule_idle_check()
+        logger.info("Cross-encoder model loaded: %s", self._model_dir.name)
+
+    def _load_runtime(self) -> tuple[Any, Any, int]:
         try:
             import onnxruntime as ort
             from tokenizers import Tokenizer
@@ -93,12 +100,11 @@ class CrossEncoderScorer:
             raise FileNotFoundError(f"tokenizer.json not found in {self._model_dir}")
 
         config_path = self._model_dir / "config.json"
+        max_length = 512
         if config_path.exists():
-            import json
-
             try:
                 cfg = json.loads(config_path.read_text(encoding="utf-8"))
-                self._max_length = cfg.get("max_position_embeddings", cfg.get("max_length", 512))
+                max_length = cfg.get("max_position_embeddings", cfg.get("max_length", 512))
             except Exception:
                 pass
 
@@ -108,25 +114,15 @@ class CrossEncoderScorer:
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
         logger.info("Loading cross-encoder model: %s", model_path.name)
-        self._session = await asyncio.to_thread(
-            ort.InferenceSession,
-            str(model_path),
-            opts,
-            providers=["CPUExecutionProvider"],
-        )
-        self._tokenizer = await asyncio.to_thread(Tokenizer.from_file, str(tokenizer_path))
-        self._last_used = time.monotonic()
-        self._schedule_idle_check()
-        logger.info("Cross-encoder model loaded: %s", self._model_dir.name)
+        session = ort.InferenceSession(str(model_path), opts, providers=["CPUExecutionProvider"])
+        return session, Tokenizer.from_file(str(tokenizer_path)), max_length
 
     async def _unload(self) -> None:
         async with self._lock:
             if self._session is not None:
-                del self._session
-                del self._tokenizer
-                self._session = None
-                self._tokenizer = None
-                gc.collect()
+                runtime = [self._session, self._tokenizer]
+                self._session = self._tokenizer = None
+                await asyncio.to_thread(release_onnx_runtime, runtime)
                 logger.info("Cross-encoder model unloaded")
 
     def _schedule_idle_check(self) -> None:

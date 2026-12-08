@@ -118,6 +118,35 @@ class TestEmbed:
         assert result[3] is None
 
 
+@pytest.mark.asyncio
+async def test_unload_during_inference_keeps_all_sub_batches(monkeypatch):
+    import asyncio
+    import threading
+
+    manager = LocalEmbeddingManager(_make_config())
+    session, tokenizer = object(), object()
+    manager._session, manager._tokenizer = session, tokenizer
+    started = asyncio.Event()
+    resume = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def encode(texts, batch_session, batch_tokenizer):
+        assert (batch_session, batch_tokenizer) == (session, tokenizer)
+        loop.call_soon_threadsafe(started.set)
+        assert resume.wait(3)
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr(manager, "_encode_sub_batch", encode)
+    task = asyncio.create_task(manager.embed_batch(["example"] * 65))
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        await manager.shutdown()
+        assert not manager.is_loaded
+    finally:
+        resume.set()
+    assert await task == [[1.0]] * 65
+
+
 class TestEncodeSyncPooling:
     """Test _encode_sync pooling strategies with mocked session/tokenizer."""
 
@@ -201,7 +230,7 @@ class TestEncodeSyncPooling:
         mgr._session.run.return_value = [
             np.array([[[3, 4, 0, 0], [6, 8, 0, 0], [9, 12, 0, 0]], short], dtype=np.float32)
         ]
-        result = mgr._encode_sync(["hello", "hi"])
+        result = mgr._encode_sync(["hello", "hi"], mgr._session, mgr._tokenizer)
         if normalize:
             expected = [[0.6, 0.8, 0, 0], {"cls": [5 / 13, 12 / 13, 0, 0], "mean": [29 / (1325 ** .5), 22 / (1325 ** .5), 0, 0], "last_token": [12 / 13, 5 / 13, 0, 0]}[pooling]]
         np.testing.assert_allclose(result, expected, atol=1e-6)
@@ -241,7 +270,7 @@ class TestEncodeSyncPooling:
             "head_dim": 64,
         }
 
-        mgr._encode_sync(["hello", "hi"])
+        mgr._encode_sync(["hello", "hi"], mgr._session, mgr._tokenizer)
 
         # Verify run was called with all required feeds
         call_args = mgr._session.run.call_args
@@ -257,7 +286,7 @@ class TestEncodeSyncPooling:
     def test_only_first_output_requested(self):
         """session.run should request only hidden states, not KV-cache outputs."""
         mgr = self._make_mgr_with_session("cls", normalize=False)
-        mgr._encode_sync(["hello", "hi"])
+        mgr._encode_sync(["hello", "hi"], mgr._session, mgr._tokenizer)
         call_args = mgr._session.run.call_args
         output_names = call_args[0][0]
         assert output_names == ["last_hidden_state"]

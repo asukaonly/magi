@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import gc
 import json
 import logging
 import time
 from dataclasses import dataclass
 from typing import Any
+
+from ..onnx_runtime import release_onnx_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +30,11 @@ class LocalEmbeddingLifecycleMixin:
         if self._session is not None:
             return
 
-        ort, tokenizer_cls = _load_optional_embedding_modules()
-        assets = self._resolve_embedding_assets()
-        self._load_model_config(assets.model_dir)
+        ort, tokenizer_cls = await asyncio.to_thread(_load_optional_embedding_modules)
+        assets = await asyncio.to_thread(self._resolve_embedding_assets)
+        self._model_config = await asyncio.to_thread(self._read_model_config, assets.model_dir)
         self._apply_model_metadata(assets.model_dir, assets.meta)
-        self._model_identity = self._compute_model_identity()
+        self._model_identity = await asyncio.to_thread(self._compute_model_identity)
 
         opts = _build_session_options(ort)
         await self._open_embedding_runtime(
@@ -80,10 +81,12 @@ class LocalEmbeddingLifecycleMixin:
             meta=meta,
         )
 
-    def _load_model_config(self, model_dir: Any) -> None:
+    @staticmethod
+    def _read_model_config(model_dir: Any) -> dict[str, Any]:
         config_path = model_dir / "config.json"
         if config_path.exists():
-            self._model_config = json.loads(config_path.read_text(encoding="utf-8"))
+            return json.loads(config_path.read_text(encoding="utf-8"))
+        return {}
 
     def _apply_model_metadata(self, model_dir: Any, meta: Any | None) -> None:
         if meta:
@@ -119,26 +122,23 @@ class LocalEmbeddingLifecycleMixin:
             self._model_name,
             assets.model_path.name,
         )
-        self._session = await asyncio.to_thread(
+        session = await asyncio.to_thread(
             ort.InferenceSession,
             str(assets.model_path),
             session_options,
             providers=["CPUExecutionProvider"],
         )
-        self._tokenizer = await asyncio.to_thread(
-            tokenizer_cls.from_file, str(assets.tokenizer_path)
-        )
+        tokenizer = await asyncio.to_thread(tokenizer_cls.from_file, str(assets.tokenizer_path))
+        self._session, self._tokenizer = session, tokenizer
 
     async def _unload(self) -> None:
         """Unload model and free memory."""
         async with self._lock:
             if self._session is not None:
                 model_name = self._model_name
-                del self._session
-                del self._tokenizer
-                self._session = None
-                self._tokenizer = None
-                gc.collect()
+                runtime = [self._session, self._tokenizer]
+                self._session = self._tokenizer = None
+                await asyncio.to_thread(release_onnx_runtime, runtime)
                 logger.info("Local embedding model unloaded: %s", model_name)
 
     def _schedule_idle_check(self) -> None:

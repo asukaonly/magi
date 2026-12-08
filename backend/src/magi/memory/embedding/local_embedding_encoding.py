@@ -10,25 +10,23 @@ class LocalEmbeddingEncodingMixin:
 
     _MAX_ENCODE_BATCH = 64
 
-    def _encode_sync(self, texts: list[str]) -> list[list[float]]:
+    def _encode_sync(self, texts: list[str], session: Any, tokenizer: Any) -> list[list[float]]:
         """Synchronous batch encode, expected to run in a thread pool."""
         if not texts:
             return []
         if len(texts) <= self._MAX_ENCODE_BATCH:
-            return self._encode_sub_batch(texts)
+            return self._encode_sub_batch(texts, session, tokenizer)
 
         all_vectors: list[list[float]] = []
         for start in range(0, len(texts), self._MAX_ENCODE_BATCH):
             sub = texts[start : start + self._MAX_ENCODE_BATCH]
-            all_vectors.extend(self._encode_sub_batch(sub))
+            all_vectors.extend(self._encode_sub_batch(sub, session, tokenizer))
         return all_vectors
 
-    def _encode_sub_batch(self, texts: list[str]) -> list[list[float]]:
+    def _encode_sub_batch(self, texts: list[str], session: Any, tokenizer: Any) -> list[list[float]]:
         """Encode a single sub-batch of texts through ONNX."""
         import numpy as np
 
-        session = self._session
-        tokenizer = self._tokenizer
         if session is None or tokenizer is None:
             return []
 

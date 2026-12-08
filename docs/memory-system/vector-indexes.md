@@ -50,6 +50,10 @@ with left padding; a token count is not a position. Normalization preserves the
 selected vector direction. CLS and mean pooling retain their own token-selection
 rules.
 
+Local model fingerprinting and native runtime cleanup run off the event loop.
+Each embedding request retains its session and tokenizer through all sub-batches,
+including when the idle timer unloads the manager's current model.
+
 The background status endpoint counts L1 events and L3 summaries as pending
 from enqueue through completion of the embedding write. Items a worker has
 dequeued count as active while it waits for the rest of a batch. Canceled and

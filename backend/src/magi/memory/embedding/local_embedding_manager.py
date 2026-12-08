@@ -68,10 +68,7 @@ class LocalEmbeddingManager(
         """Generate an embedding vector for a single text."""
         if not text or not text.strip():
             return None
-        async with self._lock:
-            await self._ensure_loaded()
-        self._last_used = time.monotonic()
-        vectors = await asyncio.to_thread(self._encode_sync, [text.strip()])
+        vectors = await self._encode([text.strip()])
         return vectors[0] if vectors else None
 
     async def embed_batch(self, texts: list[str]) -> list[Optional[list[float]]]:
@@ -84,17 +81,20 @@ class LocalEmbeddingManager(
         if not non_empty_indices:
             return [None] * len(texts)
 
-        async with self._lock:
-            await self._ensure_loaded()
-        self._last_used = time.monotonic()
-
         non_empty_texts = [stripped[i] for i in non_empty_indices]
-        raw_vectors = await asyncio.to_thread(self._encode_sync, non_empty_texts)
+        raw_vectors = await self._encode(non_empty_texts)
 
         results: list[Optional[list[float]]] = [None] * len(texts)
         for idx, vec in zip(non_empty_indices, raw_vectors, strict=False):
             results[idx] = vec
         return results
+
+    async def _encode(self, texts: list[str]) -> list[list[float]]:
+        async with self._lock:
+            await self._ensure_loaded()
+            session, tokenizer = self._session, self._tokenizer
+            self._last_used = time.monotonic()
+        return await asyncio.to_thread(self._encode_sync, texts, session, tokenizer)
 
     async def shutdown(self) -> None:
         """Clean shutdown: cancel idle timer and unload model."""
