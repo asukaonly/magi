@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
 import asyncio
-import hashlib
 import json
 import re
 import time
@@ -25,6 +24,8 @@ from .contracts import (
     RuntimeQueuedCommand,
     SourceSyncCommand,
     UserMessageCommand,
+    normalize_delivery_attempt_no,
+    user_message_payload_fingerprint,
 )
 
 STATUS_PENDING = "pending"
@@ -147,7 +148,7 @@ class SQLiteRuntimeCommandQueue:
         command: UserMessageCommand,
     ) -> UserMessageScheduleResult:
         """Schedule exactly the requested delivery attempt for one logical turn."""
-        attempt_no = _normalize_delivery_attempt_no(command.delivery_attempt_no)
+        attempt_no = normalize_delivery_attempt_no(command.delivery_attempt_no)
         correlation_id = str(command.correlation_id or "").strip()
         if not correlation_id:
             raise ValueError("User-message correlation ID is required")
@@ -285,7 +286,7 @@ class SQLiteRuntimeCommandQueue:
         created_at: float,
         user_message_generation: int,
     ) -> UserMessageScheduleResult:
-        payload_fingerprint = _payload_fingerprint(payload)
+        payload_fingerprint = user_message_payload_fingerprint(payload)
         await db.execute("BEGIN IMMEDIATE")
         try:
             if await _user_message_scope_is_blocked(
@@ -1149,31 +1150,6 @@ class SQLiteRuntimeCommandQueue:
                     (command_id,),
                 )
             await db.commit()
-
-
-def _payload_fingerprint(payload: dict[str, object]) -> str:
-    stable_payload = dict(payload)
-    stable_payload.pop("delivery_attempt_no", None)
-    stable_payload.pop("runtime_command_id", None)
-    canonical = json.dumps(
-        stable_payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _normalize_delivery_attempt_no(value: int) -> int:
-    if isinstance(value, bool):
-        raise ValueError("Delivery attempt number must be a non-negative integer")
-    try:
-        normalized = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Delivery attempt number must be a non-negative integer") from exc
-    if normalized < 0:
-        raise ValueError("Delivery attempt number must be a non-negative integer")
-    return normalized
 
 
 def _normalize_full_clear_transaction_id(value: object) -> str:

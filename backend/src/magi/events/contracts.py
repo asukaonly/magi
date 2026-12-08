@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 import uuid
@@ -43,6 +44,31 @@ class UserMessageCommand:
         payload.pop("delivery_attempt_no")
         payload.pop("runtime_command_id")
         return payload
+
+
+def user_message_payload_fingerprint(payload: dict[str, object]) -> str:
+    stable_payload = dict(payload)
+    stable_payload.pop("delivery_attempt_no", None)
+    stable_payload.pop("runtime_command_id", None)
+    canonical = json.dumps(
+        stable_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def normalize_delivery_attempt_no(value: int) -> int:
+    if isinstance(value, bool):
+        raise ValueError("Delivery attempt number must be a non-negative integer")
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Delivery attempt number must be a non-negative integer") from exc
+    if normalized < 0:
+        raise ValueError("Delivery attempt number must be a non-negative integer")
+    return normalized
 
 
 @dataclass(slots=True)
