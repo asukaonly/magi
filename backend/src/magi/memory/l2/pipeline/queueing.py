@@ -28,31 +28,27 @@ class ProjectionQueues:
     values: ProjectionValues
 
     async def enqueue_entities(self, entity_ids: list[str]) -> bool:
-        normalized = sorted(
-            {entity_id.strip() for entity_id in entity_ids if entity_id and entity_id.strip()}
-        )
-        if not normalized or self.state.cognition_store is None:
+        if self.state.cognition_store is None:
             return False
-        await self.state.reconcile_queue.put(normalized)
-        self.state.stats.reconcile_enqueued += 1
-        return True
+        added = self.state.reconcile_queue.enqueue(entity_ids)
+        if added:
+            self.state.stats.reconcile_enqueued += 1
+        return added is not None
 
     async def enqueue_snapshot_refresh(self, entity_ids: list[str]) -> bool:
-        normalized = sorted(
-            {entity_id.strip() for entity_id in entity_ids if entity_id and entity_id.strip()}
-        )
-        if not normalized or self.state.cognition_store is None:
+        if self.state.cognition_store is None:
             return False
-        await self.state.snapshot_queue.put(normalized)
-        self.state.stats.snapshot_enqueued += 1
-        return True
+        added = self.state.snapshot_queue.enqueue(entity_ids)
+        if added:
+            self.state.stats.snapshot_enqueued += 1
+        return added is not None
 
     async def flush_session(self, session_id: str) -> list[str]:
         """Enqueue reconciliation for entities touched during a completed session."""
         if not session_id or self.state.cognition_store is None:
             return []
 
-        accumulated = sorted(self.state.session_touched_entities.pop(session_id, set()))
+        accumulated = await self.state.session_entities.take(session_id)
         if accumulated:
             logger.info(
                 "L2 session-end review enqueued",
@@ -93,18 +89,14 @@ class ProjectionQueues:
                 return 0
             return await self.state.projection_consumer.claim(limit=capacity, force=force)
 
-    def accumulate_session_entities(
+    async def accumulate_session_entities(
         self,
         session_id: str | None,
         entity_ids: list[str],
     ) -> None:
         if not session_id or not entity_ids:
             return
-        bucket = self.state.session_touched_entities.get(session_id)
-        if bucket is None:
-            bucket = set()
-            self.state.session_touched_entities[session_id] = bucket
-        bucket.update(entity_ids)
+        await self.state.session_entities.add(session_id, entity_ids)
 
     def get_statistics(self) -> dict[str, Any]:
         return asdict(self.state.stats)

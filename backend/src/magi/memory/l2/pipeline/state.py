@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from weakref import WeakValueDictionary
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -23,10 +24,12 @@ from ..models import (
 )
 from ..promotion_counter import L2PromotionCounter
 from ..store import L2CognitionStore
+from .buffers import EntityReviewQueue, SessionEntityBuffer
 from .projection import ProjectionJobConsumer
 
 logger = get_logger(__name__)
 
+ENTITY_RESOLUTION_CACHE_LIMIT = 1024
 DEFAULT_L2_EXTRACT_WORKER_COUNT = 5
 DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS = 60
 DEFAULT_L2_PROJECTION_CLAIM_LIMIT = (
@@ -93,16 +96,15 @@ class PipelineState:
     extraction_profile_provider: Callable[[], Iterable[Any]] | None
     batch_flush_interval_seconds: int
     extract_queue: asyncio.Queue[L2BatchJob | None]
-    reconcile_queue: asyncio.Queue[list[str] | None]
-    snapshot_queue: asyncio.Queue[list[str] | None]
+    reconcile_queue: EntityReviewQueue
+    snapshot_queue: EntityReviewQueue
     extract_worker_count: int
     extract_workers: list[asyncio.Task[None]]
     flush_worker: asyncio.Task[None] | None
     reconcile_worker: asyncio.Task[None] | None
     snapshot_worker: asyncio.Task[None] | None
-    entity_locks: dict[str, asyncio.Lock]
-    entity_locks_guard: asyncio.Lock
-    session_touched_entities: dict[str, set[str]]
+    entity_locks: WeakValueDictionary[str, asyncio.Lock]
+    session_entities: SessionEntityBuffer
     entity_resolution_cache: dict[tuple[str, str | None], tuple[str | None, float | None]]
     stats: L2PipelineStats
     projection_consumer: ProjectionJobConsumer
@@ -146,17 +148,17 @@ class PipelineState:
         self.extract_queue = asyncio.Queue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
         self.claim_lock = asyncio.Lock()
         self.projection_wakeup = asyncio.Event()
-        self.reconcile_queue = asyncio.Queue()
-        self.snapshot_queue = asyncio.Queue()
+        self.reconcile_queue = EntityReviewQueue()
+        self.snapshot_queue = EntityReviewQueue()
         self.extract_worker_count = DEFAULT_L2_EXTRACT_WORKER_COUNT
         self.extract_workers = []
         self.flush_worker = None
         self.reconcile_worker = None
         self.snapshot_worker = None
-        self.entity_locks = {}
-        self.entity_locks_guard = asyncio.Lock()
-        self.session_touched_entities = {}
+        self.entity_locks = WeakValueDictionary()
+        self.session_entities = SessionEntityBuffer()
         self.entity_resolution_cache = {}
+        self.resolution_revision = 0
         self.stats = L2PipelineStats()
         self.lifecycle_epoch = 0
         self.operation_guard_factory = None
@@ -180,12 +182,16 @@ class PipelineState:
         Returns the list of acquired locks (caller must release them).
         """
         locks: list[asyncio.Lock] = []
-        for eid in sorted(entity_ids):
-            async with self.entity_locks_guard:
-                lock = self.entity_locks.get(eid)
+        try:
+            for entity_id in sorted(set(entity_ids)):
+                lock = self.entity_locks.get(entity_id)
                 if lock is None:
                     lock = asyncio.Lock()
-                    self.entity_locks[eid] = lock
-            await lock.acquire()
-            locks.append(lock)
+                    self.entity_locks[entity_id] = lock
+                await lock.acquire()
+                locks.append(lock)
+        except BaseException:
+            for lock in reversed(locks):
+                lock.release()
+            raise
         return locks

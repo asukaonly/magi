@@ -42,22 +42,8 @@ class EntityIdentifier:
         if self.state.entity_catalog is None:
             return (None, None)
 
-        cache_key = (f"{event.event_id}:{mention_text.strip().casefold()}", entity_type)
-        cache: dict[tuple[str, str | None], tuple[str | None, float | None]] | None = getattr(
-            self, "_entity_resolution_cache", None
-        )
-        if cache is not None and cache_key in cache:
-            cached = cache[cache_key]
-            logger.debug(
-                "L2 entity resolution cache hit",
-                mention_text=mention_text,
-                entity_type=entity_type,
-                cached_entity_id=cached[0],
-            )
-            return cached
-
         with bind_recipient(self.state.llm_service):
-            result = await self._resolve_entity_id_uncached(
+            return await self._resolve_entity_id_uncached(
                 mention=mention,
                 entity_type=entity_type,
                 mention_text=mention_text,
@@ -66,10 +52,6 @@ class EntityIdentifier:
                 source_event_ids=source_event_ids,
                 projection_leases=projection_leases,
             )
-
-        if cache is not None:
-            cache[cache_key] = result
-        return result
 
     async def _resolve_entity_id_uncached(
         self,

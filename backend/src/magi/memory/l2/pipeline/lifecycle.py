@@ -11,6 +11,7 @@ from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.workers import ProjectionWorkers
 
 from ....core.logger import get_logger
+from .buffers import EntityReviewQueue
 from .projection import ProjectionJobConsumer
 from .projection_batches import ProjectionBatchBuilder
 from .state import (
@@ -70,6 +71,7 @@ class PipelineLifecycle:
 
     async def shutdown(self) -> None:
         if not self.state.stats.is_running:
+            await self.state.session_entities.clear()
             return
 
         self.state.lifecycle_epoch += 1
@@ -97,6 +99,7 @@ class PipelineLifecycle:
                 except asyncio.CancelledError:
                     pass
 
+        await self.state.session_entities.clear()
         self.state.extract_workers = []
         self.state.flush_worker = None
         self.state.reconcile_worker = None
@@ -131,11 +134,10 @@ class PipelineLifecycle:
         self.state.lifecycle_epoch += 1
         self.state.extract_queue = asyncio.Queue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
         self.state.projection_wakeup.clear()
-        self.state.reconcile_queue = asyncio.Queue()
-        self.state.snapshot_queue = asyncio.Queue()
-        self.state.entity_locks = {}
-        self.state.entity_locks_guard = asyncio.Lock()
-        self.state.session_touched_entities = {}
+        self.state.reconcile_queue = EntityReviewQueue()
+        self.state.snapshot_queue = EntityReviewQueue()
+        self.state.entity_locks.clear()
+        await self.state.session_entities.clear()
         self.state.entity_resolution_cache = {}
         self.state.stats = L2PipelineStats()
         self.state.projection_consumer = self.new_projection_consumer()

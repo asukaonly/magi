@@ -9,7 +9,8 @@ from typing import Any
 from magi.memory.l2.pipeline.model_window import projection_model_window
 from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
 from magi.memory.l2.pipeline.entities.id_resolution import EntityIdentifier
-from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.corrections.cache_signals import projection_input_revision
+from magi.memory.l2.pipeline.state import ENTITY_RESOLUTION_CACHE_LIMIT, PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from .....core.logger import get_logger
@@ -484,9 +485,15 @@ class EntityResolver:
                 return
             pending_item.entity.resolved_id = None
 
+        if self.state.cognition_store is not None:
+            revision = projection_input_revision(self.state.cognition_store.db_path)
+            if self.state.resolution_revision != revision:
+                self.state.entity_resolution_cache.clear()
+                self.state.resolution_revision = revision
         cache = self.state.entity_resolution_cache
         if pending_item.cache_key in cache:
-            cached_id, cached_confidence = cache[pending_item.cache_key]
+            cached_id, cached_confidence = cache.pop(pending_item.cache_key)
+            cache[pending_item.cache_key] = (cached_id, cached_confidence)
             logger.debug(
                 "L2 entity resolution cache hit",
                 mention_text=pending_item.mention_text,
@@ -720,7 +727,10 @@ class EntityResolver:
         self,
         pending_item: PendingEntityResolution,
     ) -> None:
-        self.state.entity_resolution_cache[pending_item.cache_key] = (
+        cache = self.state.entity_resolution_cache
+        if pending_item.cache_key not in cache and len(cache) >= ENTITY_RESOLUTION_CACHE_LIMIT:
+            del cache[next(iter(cache))]
+        cache[pending_item.cache_key] = (
             pending_item.resolved_entity_id,
             pending_item.resolved_confidence,
         )

@@ -137,7 +137,7 @@ async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> N
         "person:old",
         0.99,
     )
-    pipeline.state.session_touched_entities["session-old"] = {"person:old"}
+    await pipeline.state.session_entities.add("session-old", ["person:old"])
     pipeline.state.stats.extract_completed = 3
     await pipeline.state.extract_queue.put(
         L2BatchJob(
@@ -175,6 +175,64 @@ async def test_pipeline_reset_discards_resolution_cache_and_session_state() -> N
 
     assert result == ("person:new", 0.8)
     assert uncached_calls == 1
-    assert pipeline.state.session_touched_entities == {}
+    assert await pipeline.state.session_entities.take("session-old") == []
     assert pipeline.state.stats.extract_completed == 0
     assert pipeline.state.extract_queue.empty()
+
+
+@pytest.mark.asyncio
+async def test_full_clear_discards_spilled_session_membership() -> None:
+    from magi.memory.l2.pipeline.buffers import SessionEntityBuffer
+
+    pipeline = L2Pipeline(None)
+    buffer = SessionEntityBuffer(limit=1)
+    pipeline.state.session_entities = buffer
+    try:
+        await buffer.add("one", ["a", "b"])
+        await buffer.add("two", ["c", "c"])
+        assert await buffer.take("one") == ["a", "b"]
+        await pipeline.reset_after_clear()
+        assert await buffer.take("two") == []
+    finally:
+        await buffer.clear()
+
+
+@pytest.mark.asyncio
+async def test_pending_review_ids_coalesce_and_inflight_updates_are_kept() -> None:
+    pipeline = L2Pipeline(None)
+    pipeline.state.cognition_store = object()
+    for queue, enqueue in (
+        (pipeline.state.reconcile_queue, pipeline.queues.enqueue_entities),
+        (pipeline.state.snapshot_queue, pipeline.queues.enqueue_snapshot_refresh),
+    ):
+        assert await enqueue(["user:one", "user:two"])
+        assert await enqueue(["user:two"])
+        assert queue.qsize() == 1
+        assert await queue.get() == ["user:one", "user:two"]
+        assert await enqueue(["user:one"])
+        queue.task_done()
+        assert await queue.get() == ["user:one"]
+        queue.task_done()
+        assert queue.empty()
+
+
+@pytest.mark.asyncio
+async def test_entity_locks_release_on_cancellation_and_disappear_after_use() -> None:
+    pipeline = L2Pipeline(None)
+    state = pipeline.state
+    holder = await state.acquire_entity_locks(["b", "b"])
+    waiter = asyncio.create_task(state.acquire_entity_locks(["a", "b"]))
+    await asyncio.sleep(0)
+    assert state.entity_locks["a"].locked()
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    holder.pop().release()
+    for entity_id in ("a", "b"):
+        locks = await asyncio.wait_for(state.acquire_entity_locks([entity_id]), 1)
+        locks.pop().release()
+    del waiter
+    await asyncio.sleep(0)
+    import gc
+    gc.collect()
+    assert not state.entity_locks

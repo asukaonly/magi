@@ -134,7 +134,7 @@ class ProjectionWorkers:
     ) -> None:
         touched_entity_ids = result.get("touched_entity_ids", [])
         if isinstance(touched_entity_ids, list) and touched_entity_ids:
-            self.queues.accumulate_session_entities(job.session_id, touched_entity_ids)
+            await self.queues.accumulate_session_entities(job.session_id, touched_entity_ids)
             await self.queues.enqueue_entities(touched_entity_ids)
 
         snapshot_refresh_entity_ids = result.get("snapshot_refresh_entity_ids", [])

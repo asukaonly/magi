@@ -3020,16 +3020,16 @@ async def test_reconcile_worker_promotes_assertions_and_refreshes_snapshots(capl
 @pytest.mark.asyncio
 async def test_session_flush_queues_accumulated_entities_and_preserves_other_sessions(tmp_path):
     pipeline = await _build_pipeline(temp_dir=str(tmp_path), batch_flush_interval_seconds=9999)
-    pipeline.queues.accumulate_session_entities(None, ["user:ignored"])
-    pipeline.queues.accumulate_session_entities("s1", [])
-    pipeline.queues.accumulate_session_entities("s1", ["user:u1", "person:alice"])
-    pipeline.queues.accumulate_session_entities("s1", ["person:alice", "place:tokyo"])
-    pipeline.queues.accumulate_session_entities("s2", ["user:u2"])
+    await pipeline.queues.accumulate_session_entities(None, ["user:ignored"])
+    await pipeline.queues.accumulate_session_entities("s1", [])
+    await pipeline.queues.accumulate_session_entities("s1", ["user:u1", "person:alice"])
+    await pipeline.queues.accumulate_session_entities("s1", ["person:alice", "place:tokyo"])
+    await pipeline.queues.accumulate_session_entities("s2", ["user:u2"])
     assert await pipeline.flush_session("missing") == []
     assert pipeline.state.reconcile_queue.empty() and pipeline.state.snapshot_queue.empty()
     expected = ["person:alice", "place:tokyo", "user:u1"]
     assert await pipeline.flush_session("s1") == expected
-    assert pipeline.state.session_touched_entities == {"s2": {"user:u2"}}
+    assert await pipeline.state.session_entities.take("s2") == ["user:u2"]
     for queue in [pipeline.state.reconcile_queue, pipeline.state.snapshot_queue]:
         assert queue.get_nowait() == expected
         queue.task_done()
@@ -3052,12 +3052,12 @@ async def test_session_end_flushes_owned_entities_only_when_l2_enabled(tmp_path,
     await store.initialize()
     try:
         if enable_l2:
-            store.l2_pipeline.queues.accumulate_session_entities("s-end", ["user:u1"])
-            store.l2_pipeline.queues.accumulate_session_entities("s-other", ["user:u2"])
+            await store.l2_pipeline.queues.accumulate_session_entities("s-end", ["user:u1"])
+            await store.l2_pipeline.queues.accumulate_session_entities("s-other", ["user:u2"])
         assert await store.on_session_end("s-end") == (["user:u1"] if enable_l2 else [])
         assert await store.on_session_end("s-end") == []
         if enable_l2:
-            assert store.l2_pipeline.state.session_touched_entities == {"s-other": {"user:u2"}}
+            assert await store.l2_pipeline.state.session_entities.take("s-other") == ["user:u2"]
             assert store.get_l2_pipeline_stats()["reconcile_enqueued"] == 1
             assert store.get_l2_pipeline_stats()["snapshot_enqueued"] == 1
     finally:
@@ -4317,11 +4317,17 @@ class TestEntityResolutionCache:
         first = await resolve_fresh("evt-cache-1")
         assert len(first) == 1 and first[0].resolved_entity_id
         assert resolve.await_count == 1
+        monkeypatch.setattr("magi.memory.l2.pipeline.entities.resolution.ENTITY_RESOLUTION_CACHE_LIMIT", 1)
         second = await resolve_fresh("evt-cache-1")
         assert [item.resolved_entity_id for item in second] == [first[0].resolved_entity_id]
         assert resolve.await_count == 1
         await resolve_fresh("evt-cache-2")
         assert resolve.await_count == 2
+        assert len(pipeline.state.entity_resolution_cache) <= 1
+        from magi.memory.l2.corrections.cache_signals import mark_all_subjects_changed
+        mark_all_subjects_changed(pipeline.state.cognition_store.db_path)
+        await resolve_fresh("evt-cache-1")
+        assert resolve.await_count == 3
 
     @pytest.mark.asyncio
     async def test_degraded_resolution_does_not_seed_an_identity_cache(self):

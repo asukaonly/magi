@@ -564,6 +564,7 @@ class DurableForgetRunner:
                 )
             )
             if self._host.l2_pipeline is not None:
+                await self._host.l2_pipeline.state.session_entities.forget_entity(str(payload["entity_id"]))
                 result[
                     "event_entity_link_projections"
                 ] = await self._host.l2_pipeline.links.drain_event_entity_link_outbox(

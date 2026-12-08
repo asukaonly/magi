@@ -1498,6 +1498,11 @@ async def test_entity_forget_waits_for_active_l2_projection_batch(
     await memory.l2_entity_catalog.upsert_entity(
         canonical_name="Unrelated Person", entity_type="person", entity_id="person:unrelated"
     )
+    from magi.memory.l2.pipeline.buffers import SessionEntityBuffer
+    memory.l2_pipeline.state.session_entities = SessionEntityBuffer(limit=1)
+    await memory.l2_pipeline.queues.accumulate_session_entities(
+        "forget-session", ["person:private", "person:unrelated"],
+    )
     forget_task: asyncio.Task[dict[str, object]] | None = None
 
     try:
@@ -1524,6 +1529,7 @@ async def test_entity_forget_waits_for_active_l2_projection_batch(
             assert not forget_task.done()
 
         await asyncio.wait_for(forget_task, timeout=2.0)
+        assert await memory.l2_pipeline.flush_session("forget-session") == ["person:unrelated"]
         assert (await memory.l1.get_event("event-private-person"))["deleted_at"] is not None
         assert await memory.l2_entity_catalog.list_entities(entity_ids=["person:private"]) == []
         assert (await memory.l1.get_event("event-unrelated-person"))["deleted_at"] is None

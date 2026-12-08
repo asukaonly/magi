@@ -34,6 +34,14 @@ Graph grounding reuses an index of unambiguous Unicode-folded catalog IDs,
 names and aliases. Each lookup checks the SQLite revision. A name, alias or
 identity change invalidates the index in the same transaction as the write.
 
+Reconciliation and snapshot queues coalesce duplicate pending entity IDs. A
+change arriving during active work schedules one follow-up. Entity locks live
+only while a caller holds or waits for them. Identity resolutions are cached
+for up to 1,024 evidence-scoped keys and invalidated on corrections or withdrawal.
+Session-end review keeps up to 4,096 session/entity pairs in memory. Beyond
+that limit a private temporary SQLite file holds the IDs until session review,
+entity forgetting, shutdown or clear.
+
 Graceful L2 shutdown stops the flush poller, drains accepted extraction work,
 then drains reconciliation, and finally drains snapshot refreshes. Each stage
 can enqueue work for the next stage, so downstream consumers remain alive until
