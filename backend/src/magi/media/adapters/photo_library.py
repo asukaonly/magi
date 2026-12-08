@@ -12,6 +12,7 @@ the registry's collect_assets fan-out).
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from typing import Any, Protocol
 
 
@@ -33,6 +34,30 @@ class PhotoLibraryMediaSource:
 
     def __init__(self, *, l1_store: _L1StoreProtocol) -> None:
         self._l1_store = l1_store
+
+    async def windows_with_assets(self, windows: list[tuple[float, float]]) -> set[tuple[float, float]]:
+        """Resolve several episode windows with bounded reads of canonical photo events."""
+        if not windows:
+            return set()
+        events = await self._l1_store.query_events(
+            source_filters=list(PHOTO_LIBRARY_SOURCE_FILTERS),
+            start_time=min(start for start, _ in windows),
+            end_time=max(end for _, end in windows),
+            limit=500,
+        )
+        if len(events) == 500 and len(windows) > 1:
+            middle = len(windows) // 2
+            first = await self.windows_with_assets(windows[:middle])
+            return first | await self.windows_with_assets(windows[middle:])
+        times = sorted(
+            float(event["timestamp"]) for event in events if extract_photo_library_asset_ref(event)
+        )
+        found = set()
+        for start, end in windows:
+            index = bisect_left(times, start)
+            if index < len(times) and times[index] <= end:
+                found.add((start, end))
+        return found
 
     async def list_assets(self, *, start: float, end: float) -> list[dict]:
         try:

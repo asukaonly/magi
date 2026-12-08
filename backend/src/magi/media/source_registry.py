@@ -23,6 +23,11 @@ class MediaSource(Protocol):
         ...
 
 
+@runtime_checkable
+class WindowedMediaSource(Protocol):
+    async def windows_with_assets(self, windows: list[tuple[float, float]]) -> set[tuple[float, float]]: ...
+
+
 class MediaSourceRegistry:
     """In-memory registry of media sources, populated at bootstrap.
 
@@ -46,6 +51,28 @@ class MediaSourceRegistry:
 
     def iter_sources(self) -> Iterable[MediaSource]:
         return list(self._sources.values())
+
+    async def windows_with_assets(self, windows: list[tuple[float, float]]) -> set[tuple[float, float]]:
+        """Report asset presence without fetching the same stream for every episode."""
+        remaining = set(windows)
+        found = set()
+        for source in self._sources.values():
+            if not remaining:
+                break
+            if isinstance(source, WindowedMediaSource):
+                try:
+                    found.update(await source.windows_with_assets(sorted(remaining)))
+                except Exception:
+                    continue
+            else:
+                for start, end in remaining:
+                    try:
+                        if await source.list_assets(start=start, end=end):
+                            found.add((start, end))
+                    except Exception:
+                        continue
+            remaining.difference_update(found)
+        return found
 
     async def collect_assets(self, *, start: float, end: float) -> List[dict]:
         """Fan out to every registered source and concatenate their assets."""

@@ -84,22 +84,18 @@ class StandoutScoringSchedulerContrib:
         scored = 0
         promoted = 0
 
-        for ep in episodes_sorted:
+        windows = [
+            (float(ep.get("time_start") or 0), float(ep.get("time_end") or ep.get("time_start") or 0))
+            for ep in episodes_sorted
+        ]
+        with_assets = await self._media_registry.windows_with_assets(windows)
+        for ep, window in zip(episodes_sorted, windows, strict=True):
             ep_entities = [str(e) for e in (ep.get("primary_entity_ids") or []) if e]
             first_seen = [e for e in ep_entities if e not in seen_entities]
             seen_entities.update(ep_entities)
 
-            # has_photos check via media registry
-            ts = float(ep.get("time_start") or 0.0)
-            te = float(ep.get("time_end") or ts)
-            try:
-                assets = await self._media_registry.collect_assets(start=ts, end=te)
-            except Exception:
-                assets = []
-            has_photos = bool(assets)
-
             signals = StandoutSignals(
-                has_photos=has_photos,
+                has_photos=window in with_assets,
                 state_shift_count=0,  # Plan 3+ when L3 markers wire in
                 first_seen_entities=first_seen,
             )
@@ -121,10 +117,11 @@ class StandoutScoringSchedulerContrib:
             if is_standout and not already_standout:
                 update_fields["magi_standout"] = True
 
-            await self._l2_store.update_episode(
-                episode_id=ep["episode_id"],
-                **update_fields,
-            )
+            if any(ep.get(key) != value for key, value in update_fields.items()):
+                await self._l2_store.update_episode(
+                    episode_id=ep["episode_id"],
+                    **update_fields,
+                )
             scored += 1
             if is_standout or already_standout:
                 promoted += 1
