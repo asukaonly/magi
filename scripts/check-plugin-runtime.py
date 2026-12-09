@@ -88,6 +88,7 @@ os.environ["MAGI_HOME"] = runtime_home.name
 sys.path[:0] = [str(HOST_ROOT / "sdk/src"), str(HOST_ROOT / "chat-storage/src"), str(HOST_ROOT / "backend/src")]
 
 from magi.awareness.ingestion_gateway import SourceIngestionGateway
+from magi.db.runner import run_upgrade_database
 from magi.memory.l2.pipeline.extraction import resolve_llm_extraction
 from magi.memory.l2.promotion_counter import L2PromotionCounter
 from magi.memory.source_event_projection import build_source_memory_event
@@ -246,7 +247,9 @@ async def check_chrome_history_promotion(sources: SourceRegistry, connection_id:
     assert resolved is not None
     _, _, source, _ = resolved
     gateway = SourceIngestionGateway(event_bus=None, memory_committer=None)
-    counter = L2PromotionCounter(str(root / "chrome-promotion.db"))
+    db_path = root / "chrome-promotion.db"
+    await asyncio.to_thread(run_upgrade_database, "memory_shared", db_path)
+    counter = L2PromotionCounter(str(db_path))
     translations = PluginI18n(source.plugin_id, source.plugin_dir)
     for visit, domain, expected in [
         (1, "a.example", False), (1, "a.example", False), (2, "b.example", False),
