@@ -40,6 +40,7 @@ from magi.agent.task_agents.common import (
     UserMessagePayload,
 )
 from magi.agent.runtime.contracts import FactRecord
+from magi.agent import post_turn_batch
 from magi.agent.post_turn_understanding import (
     AcceptedConversationOutcome,
 )
@@ -505,8 +506,6 @@ async def _admit_and_wait(
 async def test_memory_update_rules_respect_chat_scope(
     monkeypatch, input_text, reply_text, event_type, render_path
 ) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     analysis_calls: list[dict[str, object]] = []
 
     async def _fake_analyze_interaction(batch, **kwargs):
@@ -516,13 +515,13 @@ async def test_memory_update_rules_respect_chat_scope(
         )
 
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "get_personality_feature_flags",
         lambda: SimpleNamespace(
             state_memory_enabled=True, state_transition_enabled=True
         ),
     )
-    monkeypatch.setattr(postprocess_module, "analyze_interaction_batch", _fake_analyze_interaction)
+    monkeypatch.setattr(post_turn_batch, "analyze_interaction_batch", _fake_analyze_interaction)
     memory = _RecordingPersonalityMemory()
     service = PostTurnUnderstandingService(unified_memory=None, self_memory=memory)
     await _admit_and_wait(
@@ -541,8 +540,6 @@ async def test_memory_update_rules_respect_chat_scope(
 
 @pytest.mark.asyncio
 async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     async def _fake_analyze_interaction(batch, **kwargs):  # type: ignore[no-untyped-def]
         _ = kwargs
         turn_analysis = InteractionAnalysis(
@@ -579,7 +576,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "get_personality_feature_flags",
         lambda: SimpleNamespace(
             state_memory_enabled=True,
@@ -587,7 +584,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
         ),
     )
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "analyze_interaction_batch",
         _fake_analyze_interaction,
     )
@@ -663,8 +660,6 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     async def _fake_analyze_interaction(batch, **kwargs):  # type: ignore[no-untyped-def]
         _ = kwargs
         turn_analysis = InteractionAnalysis(
@@ -692,7 +687,7 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "get_personality_feature_flags",
         lambda: SimpleNamespace(
             state_memory_enabled=True,
@@ -700,7 +695,7 @@ async def test_memory_updates_route_task_preferences_to_l4(monkeypatch) -> None:
         ),
     )
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "analyze_interaction_batch",
         _fake_analyze_interaction,
     )
@@ -744,8 +739,6 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
     chat_store: ChatStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     l0_store = _RecordingAttentionL0()
     unified_memory = _FakeUnifiedMemory(
         l0=l0_store,
@@ -781,7 +774,7 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         )
 
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "get_personality_feature_flags",
         lambda: SimpleNamespace(
             state_memory_enabled=True,
@@ -789,7 +782,7 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
         ),
     )
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "analyze_interaction_batch",
         _fake_analyze_interaction_batch,
     )
@@ -901,8 +894,6 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
 async def test_attention_revision_conflict_reanalyzes_fixed_scheduler_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     l0_store = _RecordingAttentionL0(conflict_once=True)
     unified_memory = _FakeUnifiedMemory(l0=l0_store, epoch=3)
     personality_memory = _RecordingPersonalityMemory()
@@ -926,14 +917,14 @@ async def test_attention_revision_conflict_reanalyzes_fixed_scheduler_batch(
         )
 
     monkeypatch.setattr(
-        postprocess_module,
+        post_turn_batch,
         "get_personality_feature_flags",
         lambda: SimpleNamespace(
             state_memory_enabled=True,
             state_transition_enabled=True,
         ),
     )
-    monkeypatch.setattr(postprocess_module, "analyze_interaction_batch", _fake_analyze)
+    monkeypatch.setattr(post_turn_batch, "analyze_interaction_batch", _fake_analyze)
     service = PostTurnUnderstandingService(
         unified_memory=unified_memory,
         self_memory=personality_memory,
@@ -972,8 +963,6 @@ async def test_attention_revision_conflict_reanalyzes_fixed_scheduler_batch(
 async def test_entity_forget_drops_queued_old_turn_but_allows_new_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     cutoff_at = time.time()
     l0_store = _RecordingAttentionL0()
     unified_memory = _FakeUnifiedMemory(
@@ -998,7 +987,7 @@ async def test_entity_forget_drops_queued_old_turn_but_allows_new_turn(
             ),
         )
 
-    monkeypatch.setattr(postprocess_module, "analyze_interaction_batch", _fake_analyze)
+    monkeypatch.setattr(post_turn_batch, "analyze_interaction_batch", _fake_analyze)
     service = PostTurnUnderstandingService(
         unified_memory=unified_memory,
         self_memory=None,
@@ -1061,8 +1050,6 @@ async def test_entity_forget_drops_queued_old_turn_but_allows_new_turn(
 async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_discard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import magi.agent.post_turn_batch as postprocess_module
-
     analyzed_turn_ids: list[str] = []
 
     async def _fake_analyze(batch, **_kwargs):  # type: ignore[no-untyped-def]
@@ -1072,7 +1059,7 @@ async def test_agent_lifecycle_preserves_shared_pending_attention_until_runtime_
             attention_actions=(),
         )
 
-    monkeypatch.setattr(postprocess_module, "analyze_interaction_batch", _fake_analyze)
+    monkeypatch.setattr(post_turn_batch, "analyze_interaction_batch", _fake_analyze)
 
     def _service_with_pending_turn(
         turn_id: str,

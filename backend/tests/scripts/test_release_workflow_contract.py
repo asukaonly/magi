@@ -92,17 +92,17 @@ def test_release_ci_verifier_executes_exact_commit_policy(tmp_path, run_case, ac
         if run_case == "missing"
         else [
             {
-                "databaseId": 123,
+                "id": 123,
                 "event": "pull_request" if run_case == "pull_request" else "push",
-                "headBranch": "topic" if run_case == "different_branch" else "main",
-                "headSha": "another-commit" if run_case == "wrong_commit" else "release-commit",
+                "head_branch": "topic" if run_case == "different_branch" else "main",
+                "head_sha": "another-commit" if run_case == "wrong_commit" else "release-commit",
                 "conclusion": "failure" if run_case == "failed" else "success",
                 "workflow": "unrelated.yml" if run_case == "different_workflow" else "ci.yml",
             }
         ]
     )
     if run_case == "older_full":
-        rows.insert(0, {**rows[0], "databaseId": 456})
+        rows.insert(0, {**rows[0], "id": 456})
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _command_double(
@@ -111,6 +111,14 @@ def test_release_ci_verifier_executes_exact_commit_policy(tmp_path, run_case, ac
         """
 import json, os, subprocess, sys
 args = sys.argv[1:]
+if args[0] == "api" and "/workflows/" in args[1]:
+    assert args[1] == "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?per_page=100" and "--paginate" in args
+    rows = [row for row in json.loads(os.environ["FAKE_RUNS"]) if row["workflow"] == "ci.yml"]
+    # gh applies --jq separately to each response page.
+    for row in rows:
+        subprocess.run([os.environ["REAL_JQ"], "-r", args[args.index("--jq") + 1]],
+                       input=json.dumps({"workflow_runs": [row]}), text=True, check=True)
+    sys.exit(0)
 if args[0] == "api":
     assert "/actions/runs/123/artifacts?" in args[1], args
     assets = [{"name": "desktop-" + target, "expired": os.environ["RUN_CASE"] == "expired" and target.startswith("x86")}
@@ -123,22 +131,12 @@ if args[:2] == ["run", "view"]:
     assert '"Full validation"' in args[args.index("--jq") + 1]
     print("0" if os.environ["RUN_CASE"] == "partial" or args[2] == "456" else "1")
     sys.exit(0)
-assert args[:2] == ["run", "list"], args
-rows = json.loads(os.environ["FAKE_RUNS"])
-for flag, key in [("--workflow", "workflow"), ("--commit", "headSha"), ("--status", "conclusion"), ("--branch", "headBranch")]:
-    if flag in args:
-        rows = [row for row in rows if row[key] == args[args.index(flag) + 1]]
-if "--jq" in args:
-    result = subprocess.run([os.environ["REAL_JQ"], "-r", args[args.index("--jq") + 1]],
-        input=json.dumps(rows), text=True, capture_output=True, check=True)
-    value = result.stdout.strip()
-    print("" if value == "null" else value)
-else:
-    print(json.dumps(rows))
+raise AssertionError(args)
 """,
     )
     (tmp_path / "scripts").mkdir()
     shutil.copy(REPO_ROOT / "scripts/release-candidates.sh", tmp_path / "scripts")
+    shutil.copy(REPO_ROOT / "scripts/release-ci-runs.sh", tmp_path / "scripts")
     verify = next(step for step in jobs["verify-ci"]["steps"] if step.get("id") == "verify")
     result = subprocess.run(
         [bash, "-euo", "pipefail", "-c", verify["run"]],
@@ -192,17 +190,16 @@ if name == "git":
     elif args[:1] not in (["add"], ["push"], ["tag"]):
         raise AssertionError(args)
 elif name == "gh":
-    if args[0] == "api":
+    if args[0] == "api" and "/artifacts?" in args[1]:
         print("missing" if os.environ["FAKE_CI"] == "expired" and "/123/" in args[1] else "ready")
-    elif args[:2] == ["run", "list"]:
-        assert args[args.index("--workflow") + 1] == "ci.yml"
-        expected_head = os.environ["EXPECTED_CI_HEAD"]
-        assert args[args.index("--commit") + 1] == expected_head
+    elif args[0] == "api":
+        assert args[1] == "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?per_page=100"
+        assert "--paginate" in args
+        assert os.environ["RELEASE_CI_SHA"] == os.environ["EXPECTED_CI_HEAD"]
         ci = os.environ["FAKE_CI"]
         if ci == "delayed" and not head_file.with_suffix(".registered").exists():
             head_file.with_suffix(".registered").touch()
-        elif "--event" in args:
-            assert args[args.index("--event") + 1] == "workflow_dispatch"
+        elif os.environ["RELEASE_CI_EVENT"] == "workflow_dispatch":
             if ci == "stale_manual" and not head_file.with_suffix(".stale").exists():
                 head_file.with_suffix(".stale").touch()
                 print("123")
@@ -244,6 +241,7 @@ def _run_release_script(tmp_path, *, state, mode="patch", ci="success"):
     script = root / "scripts/bump-release.sh"
     shutil.copyfile(REPO_ROOT / "scripts/bump-release.sh", script)
     shutil.copy(REPO_ROOT / "scripts/release-candidates.sh", root / "scripts")
+    shutil.copy(REPO_ROOT / "scripts/release-ci-runs.sh", root / "scripts")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for command in ("git", "gh", "python", "sleep"):

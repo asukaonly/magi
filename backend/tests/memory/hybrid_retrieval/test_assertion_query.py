@@ -215,13 +215,16 @@ async def test_public_recall_returns_corrected_name_through_typed_intent(tmp_pat
     try:
         await _ingest(store, event_id="name-source", content="我叫明日香")
         current = (await store.l2.list_current_assertions(entity_id="user:u1"))[0]
-        await store.l2.apply_assertion_correction(
+        correction = await store.l2.apply_assertion_correction(
             assertion_id=current["assertion_id"],
             request_id="correct-name",
             actor_id="user:u1",
             correction_kind=CorrectionKind.RECORD_ERROR,
             replacement_value="新名字",
         )
+
+        assert correction is not None
+        replacement_id = correction["current_assertion"]["assertion_id"]
 
         class IntentBridge:
             async def chat(self, **kwargs):
@@ -262,12 +265,13 @@ async def test_public_recall_returns_corrected_name_through_typed_intent(tmp_pat
         )
         assert [item["trait_value"] for item in result.l2_assertions] == ["新名字"]
 
-        await store.l2.apply_assertion_correction(
-            assertion_id=result.l2_assertions[0]["assertion_id"],
+        withdrawal = await store.l2.apply_assertion_correction(
+            assertion_id=replacement_id,
             request_id="remove-name",
             actor_id="user:u1",
             correction_kind=CorrectionKind.RECORD_ERROR,
         )
+        assert withdrawal is not None and withdrawal["created"]
         result = await service.query(
             build_query(query=query, user_id="u1", query_mode="exact_fact")
         )
