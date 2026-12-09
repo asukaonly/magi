@@ -34,11 +34,7 @@ from ..config import PluginSettings, get_config, save_config
 from . import package_preconditions, package_publication
 from .base import Plugin
 from .contribution_registration import PluginContributionRegistrar
-from .contracts import (
-    PluginCapability,
-    PluginManifest,
-    PluginPackageState,
-)
+from .contracts import PluginCapability, PluginManifest, PluginPackageState
 from .discovery import (
     build_package_states,
     discover_plugin_manifests,

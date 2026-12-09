@@ -41,9 +41,7 @@ _RESERVED_PLUGIN_IDENTIFIERS = {
 
 def _reject_reserved_plugin_identifier(value: str) -> str:
     if value in _RESERVED_PLUGIN_IDENTIFIERS:
-        raise ValueError(
-            "Plugin identifier is reserved by the host or operating system"
-        )
+        raise ValueError("Plugin identifier is reserved by the host or operating system")
     return value
 
 

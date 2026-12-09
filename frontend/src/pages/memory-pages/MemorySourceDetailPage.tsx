@@ -4,13 +4,7 @@ import { SourceSyncIssue } from '@/components/sources/SourceSyncIssue';
 import { SourceSyncHistory } from '@/components/sources/SourceSyncHistory';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { asEventHandler } from '@/utils/as-event-handler';
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import {

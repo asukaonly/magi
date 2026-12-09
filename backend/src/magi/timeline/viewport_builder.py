@@ -19,7 +19,7 @@ from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpr
 from .state_band_builder import TimelineStateBandBuilder
 from .viewport_clusters import TimelineClusterPresentationBuilder
 from .viewport_experiences import TimelineExperienceLinker
-from .viewport_i18n import is_zh_locale, normalize_locale, source_label, timeline_t
+from .viewport_i18n import normalize_locale, source_label, timeline_t
 from .viewport_overview import TimelineOverviewBuilder
 from .viewport_state_summary import TimelineStateSummaryBuilder
 from .viewport_themes import ThemeCardBuilder
@@ -141,7 +141,7 @@ class TimelineViewportBuilder:
         focus: str = "self",
         locale: str = "en",
     ) -> dict[str, Any]:
-        locale = self._normalize_locale(locale)
+        locale = normalize_locale(locale)
         interpreted_query = self._query_interpreter.interpret(query=query, start=start, end=end)
         if scale in ('week', 'month'):
             return await TimelinePeriodReviewBuilder(l1_store=self._l1, l3_store=self._l3).build(
@@ -778,22 +778,6 @@ class TimelineViewportBuilder:
         transitions.sort(key=lambda t: t["changed_at"])
         return transitions
 
-    @staticmethod
-    def _normalize_locale(locale: str | None) -> str:
-        return normalize_locale(locale)
-
-    @staticmethod
-    def _is_zh_locale(locale: str | None) -> bool:
-        return is_zh_locale(locale)
-
-    @staticmethod
-    def _timeline_t(key: str, locale: str | None, *, fallback: str, **kwargs: Any) -> str:
-        return timeline_t(key, locale, fallback=fallback, **kwargs)
-
-    @staticmethod
-    def _source_label(source_type: Any, locale: str) -> str:
-        return source_label(source_type, locale)
-
     def _build_source_mix(
         self,
         *,
@@ -817,7 +801,7 @@ class TimelineViewportBuilder:
         return [
             {
                 "source_type": source_type,
-                "label": self._source_label(source_type, locale),
+                "label": source_label(source_type, locale),
                 "event_count": int(event_counts.get(source_type, 0)),
                 "duration_seconds": float(duration_seconds.get(source_type, 0.0)),
             }
@@ -867,7 +851,7 @@ class TimelineViewportBuilder:
             if first_sentence and len(first_sentence) <= 60:
                 return first_sentence
         category = str(summary.get("summary_category") or "window")
-        return self._timeline_t(
+        return timeline_t(
             "theme.reflection_title",
             locale,
             fallback="{category} Reflection",
@@ -884,7 +868,7 @@ class TimelineViewportBuilder:
                 activity_snapshot.get("title")
                 or event.get("event_type")
                 or event.get("event_id")
-                or self._timeline_t("raw_event.title", locale, fallback="Event")
+                or timeline_t("raw_event.title", locale, fallback="Event")
             ),
             "summary": str(activity_snapshot.get("summary") or event.get("content") or ""),
             "source_type": str(

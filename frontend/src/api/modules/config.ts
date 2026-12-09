@@ -1,10 +1,7 @@
 import { getRuntimeGeneration } from '@/runtime/config';
 import { seedSystemConfigCache } from '@/runtime/config-read-cache';
 import { withoutDevicePreferences, type DevicePreferences } from '@/runtime/device-preferences';
-/**
- * Config management API and type definitions.
- */
-import { api, unwrapGatewayPayload, type GatewayResponse } from '../client';
+import { api, unwrapGatewayPayload } from '../client';
 import type { components } from '../generated/config-types';
 import {
   parseConfigResponse,
@@ -13,8 +10,7 @@ import {
   parsePrivacyFilterTestResponse,
   parseSecurityStatusResponse,
 } from '../config-contract';
-import type { PersonalityConfig } from './personas';
-import { DEFAULT_PERSONALITY_CONFIG } from './personas';
+import { DEFAULT_PERSONALITY_CONFIG, type PersonalityConfig } from './personas';
 
 export type PersonalitySettingsConfig = components['schemas']['PersonalitySettingsModel'];
 
@@ -397,13 +393,9 @@ export interface TestLLMProviderConnectionResponse {
 export type { PersonalityConfig };
 
 export type MemoryL0Config = components['schemas']['MemoryL0ConfigModel'];
-
 export type MemoryL1Config = components['schemas']['MemoryL1ConfigModel'];
-
 export type MemoryL2Config = components['schemas']['MemoryL2ConfigModel'];
-
 export type MemoryL3Config = components['schemas']['MemoryL3ConfigModel'];
-
 export type MemoryL4Config = components['schemas']['MemoryL4ConfigModel'];
 
 export type CrossEncoderConfig = components['schemas']['CrossEncoderConfigModel'];
@@ -604,8 +596,6 @@ export const resolveProviderModels = (
   };
 };
 
-const unwrapConfigResponse = <T>(response: GatewayResponse<T>): T => unwrapGatewayPayload<T>(response);
-
 export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   speech: {
     asr: { enabled: false, mode: 'local', local_model_id: 'sensevoice-zh-en-ja-ko-yue', provider_id: '', language: 'auto' },
@@ -805,19 +795,19 @@ export const configApi = {
     return response;
   },
   embeddingPreflight: async (config: Partial<SystemConfig>): Promise<EmbeddingConfigPreflight> =>
-    unwrapConfigResponse(await api.post<EmbeddingConfigPreflight>('/config/embedding-preflight', toCenterConfig(config))),
+    unwrapGatewayPayload(await api.post<EmbeddingConfigPreflight>('/config/embedding-preflight', toCenterConfig(config))),
   getTemplate: () => api.get<unknown>('/config/template').then(parseConfigResponse),
   test: (config: Partial<SystemConfig>) => api.post<SystemConfig>('/config/test', toCenterConfig(config)),
   getLLMProviderCatalog: async (): Promise<LLMProviderCatalog> =>
-    unwrapConfigResponse(await api.get<LLMProviderCatalog>('/llm/providers/catalog')),
+    unwrapGatewayPayload(await api.get<LLMProviderCatalog>('/llm/providers/catalog')),
   resolveLLMProviderCatalog: async (payload: LLMProviderCatalogResolveRequest): Promise<LLMProviderCatalog> =>
-    unwrapConfigResponse(await api.post<LLMProviderCatalog>('/llm/providers/catalog', payload)),
+    unwrapGatewayPayload(await api.post<LLMProviderCatalog>('/llm/providers/catalog', payload)),
   getLLMCustomProviderTemplate: async (): Promise<LLMCustomProviderTemplateData> =>
-    unwrapConfigResponse(await api.get<LLMCustomProviderTemplateData>('/llm/providers/custom-template')),
+    unwrapGatewayPayload(await api.get<LLMCustomProviderTemplateData>('/llm/providers/custom-template')),
   discoverLLMProviderModels: async (payload: DiscoverLLMProviderModelsRequest): Promise<DiscoverLLMProviderModelsResponse> =>
-    unwrapConfigResponse(await api.post<DiscoverLLMProviderModelsResponse>('/llm/providers/discover-models', payload)),
+    unwrapGatewayPayload(await api.post<DiscoverLLMProviderModelsResponse>('/llm/providers/discover-models', payload)),
   testLLMProviderConnection: async (payload: TestLLMProviderConnectionRequest): Promise<TestLLMProviderConnectionResponse> =>
-    unwrapConfigResponse(await api.post<TestLLMProviderConnectionResponse>('/llm/providers/test', payload)),
+    unwrapGatewayPayload(await api.post<TestLLMProviderConnectionResponse>('/llm/providers/test', payload)),
   getOnboardingStatus: () => api.get<unknown>('/config/onboarding-status').then(parseOnboardingStatusResponse),
   getOnboardingTemplate: () => api.get<unknown>('/config/onboarding-template').then(parseOnboardingTemplateResponse),
   updateOnboardingDraft: (config: OnboardingConfigUpdate) =>
