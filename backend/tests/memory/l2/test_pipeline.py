@@ -4759,7 +4759,7 @@ async def test_flush_sleeps_until_notified_and_respects_queue_capacity(tmp_path,
 
     monkeypatch.setattr(pipeline.state.projection_consumer, "claim", claim)
     pipeline.state.stats.is_running = True
-    worker = asyncio.create_task(pipeline.queues.run_flush_worker())
+    pipeline.state.flush_worker = asyncio.create_task(pipeline.queues.run_flush_worker())
     try:
         assert await asyncio.wait_for(calls.get(), 1) == (1, False)
         with pytest.raises(asyncio.TimeoutError):
@@ -4770,8 +4770,7 @@ async def test_flush_sleeps_until_notified_and_respects_queue_capacity(tmp_path,
         assert await pipeline.flush_pending_projection_jobs() == 0
         assert calls.empty()
     finally:
-        worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+        await pipeline.shutdown()
 
 
 @pytest.mark.asyncio
@@ -4815,7 +4814,7 @@ async def test_restart_wakes_at_persisted_retry_before_idle_or_owner_deadline(tm
                 max_events=4, max_wait_seconds=30 WHERE event_id='waiting-owner'
         """)
     pipeline.state.stats.is_running = True
-    worker = asyncio.create_task(pipeline.queues.run_flush_worker())
+    pipeline.state.flush_worker = asyncio.create_task(pipeline.queues.run_flush_worker())
     try:
         job = await asyncio.wait_for(pipeline.state.extract_queue.get(), 5)
         pipeline.state.extract_queue.task_done()
@@ -4824,9 +4823,6 @@ async def test_restart_wakes_at_persisted_retry_before_idle_or_owner_deadline(tm
         assert checks[0] == (0, math.ceil(retry_at))
         assert [count for count, _ in checks[:2]] == [0, 1]
     finally:
-        worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
-        pipeline.state.stats.is_running = False
         await reopened.shutdown()
 
 
