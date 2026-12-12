@@ -73,7 +73,16 @@ async def guard_printed_lookup(response: dict[str, Any]) -> None:
     """Sanitize a printed invocation before the transcript, journal and final reply."""
     assistant = response.get("assistant_message")
     content = response.get("content") or (assistant.get("content") if isinstance(assistant, dict) else "")
-    if not isinstance(content, str) or not is_memory_call_text(content):
+    # The plain-text provider parser assigns these IDs to XML-shaped output.
+    # It cannot grant permission to turn an example into a personal data read.
+    synthetic = any(
+        str(getattr(call, "id", "")).startswith("legacy_call_")
+        and getattr(call, "name", "") == "memory_query"
+        for call in response.get("tool_calls") or []
+    ) and not (isinstance(assistant, dict) and assistant.get("tool_calls"))
+    if synthetic:
+        response.pop("tool_calls")
+    elif not isinstance(content, str) or not is_memory_call_text(content):
         return
     # A provider-native call still has to execute through the governed path.
     # Drop any duplicate narration containing its raw arguments.
@@ -243,6 +252,7 @@ async def execute_required_recall(
     )
     if not (
         request.execution_preset == "chat" and request.parent_run_id is None and request.checkpoint is None
+        and request.allow_memory_lookup and "memory_query" not in state.suppressed_tool_names
         and (request.user_id and request.user_id == request.turn.user_id)
         and request.session_id == request.turn.session_id
         and ("memory_query" in state.selected_tool_names or unsupported)

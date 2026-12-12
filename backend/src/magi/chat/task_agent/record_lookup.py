@@ -41,6 +41,21 @@ _OTHER_TASK = re.compile(
     re.I,
 )
 _TRIM = " \t,:：，。.!！?？"
+_DECLINE = re.compile(
+    r"(?:^|[,，。.!！?？]\s*)(?:"
+    r"(?:请你?|这次|这回|先)*(?:不要|别|不许|禁止|不用|无需)(?:再|去)?"
+    r"(?:查阅|查看|看|查询|查找|查|搜索|搜|翻阅|翻|读取|访问|使用|用|检索)"
+    r"(?:(?:我(?:的)?)?(?:历史|以前|之前|过去|个人)?的?(?:记忆|记录|日记|笔记|档案)|(?=\s*[,，。.!！?？]|\s*$))"
+    r"|(?:please\s+)?(?:don['’]t|do not|never)\s+"
+    r"(?:search(?: through)?|check|look (?:up|in|through)|use|read|access)\s+"
+    r"(?:my |our |the )?(?:old |past |saved |personal )?(?:memor(?:y|ies)|records?|history|notes?|diary)\b)",
+    re.I,
+)
+
+
+def declines_record_lookup(text: str) -> bool:
+    """Honor a direct instruction against opening saved records this turn."""
+    return _DECLINE.search(text.strip()) is not None
 
 
 def explicit_record_query(payload: UserMessagePayload) -> str | None:

@@ -267,6 +267,8 @@ class FunctionCallingLoopRunner:
             state.failure_signature_counts = dict(checkpoint.failure_signature_counts)
             state.repeated_blocker_tool_names = set(checkpoint.repeated_blocker_tool_names)
             state.suppressed_tool_names = set(checkpoint.suppressed_tool_names)
+        if not run_input.allow_memory_lookup:
+            state.suppressed_tool_names.add("memory_query")
         state.run_plan_reader = run_input.run_plan_reader
         state.model_context_port = run_input.model_context_port
         state.model_context_turn_id = run_input.turn_id

@@ -41,7 +41,7 @@ class PromptSelfMemoryMixin:
         persona_name: str,
         allow_implicit_memory: bool = True,
     ) -> SelfMemoryContext:
-        payload = retrieved_memory_payload or {}
+        payload = (retrieved_memory_payload or {}) if allow_implicit_memory else {}
         preference_memory = payload.get("preference_memory", {})
         if not isinstance(preference_memory, dict):
             preference_memory = {}
@@ -78,7 +78,10 @@ class PromptSelfMemoryMixin:
                 recent_life_brief_redacted = False
 
         journal_entries: List[Dict[str, Any]] = []
-        service = self.persona_journal_service_factory() if self.persona_journal_service_factory else None
+        service = (
+            self.persona_journal_service_factory()
+            if allow_implicit_memory and self.persona_journal_service_factory else None
+        )
         if service is not None:
             try:
                 journal_entries = await service.relevant(
@@ -98,6 +101,7 @@ class PromptSelfMemoryMixin:
                 scenario=scenario,
                 selected_tools=selected_tools,
                 recent_user_context_cue=recent_user_context_cue,
+                allow_implicit_memory=allow_implicit_memory,
             )
 
         return SelfMemoryContext(
@@ -120,6 +124,7 @@ class PromptSelfMemoryMixin:
         scenario: str,
         selected_tools: List[str],
         recent_user_context_cue: str | None = None,
+        allow_implicit_memory: bool = True,
     ) -> PersonaTurnPlan:
         config = PersonalityConfig()
         session_state = None
@@ -128,9 +133,9 @@ class PromptSelfMemoryMixin:
         shared_norms: List[Dict[str, Any]] = []
         features = get_personality_feature_flags()
 
-        if self_memory is not None:
-            if hasattr(self_memory, "get_core_personality"):
-                config = await self_memory.get_core_personality() or config
+        if self_memory is not None and hasattr(self_memory, "get_core_personality"):
+            config = await self_memory.get_core_personality() or config
+        if allow_implicit_memory and self_memory is not None:
             if (
                 features.state_transition_enabled
                 and session_id

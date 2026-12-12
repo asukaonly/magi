@@ -61,6 +61,13 @@ from ....skills.allowed_tools_rules import ToolRule, parse_allowed_tools
 logger = get_logger(__name__)
 
 
+def _allows_memory_lookup(request: ExecutionRequest) -> bool:
+    return (
+        getattr(request.context, "recall_feedback", None) is None
+        and getattr(request.admission, "allow_memory_lookup", True) is True
+    )
+
+
 def _build_session_continuity_block(context: Any) -> str:
     summary = str(getattr(context, "session_summary", None) or "").strip()
     if not summary:
@@ -132,7 +139,7 @@ def _build_context_sources(
     sources: list[dict[str, Any]] = []
     self_memory = getattr(prompt_context, "self_memory", None)
     retrieval = getattr(self_memory, "retrieval_memory", None)
-    memory_query_available = "memory_query" in request.capabilities.tools
+    memory_query_available = _allows_memory_lookup(request) and "memory_query" in request.capabilities.tools
     resolved_memory_availability = (
         "available"
         if memory_query_available or memory_availability == "available"
@@ -256,10 +263,10 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         return resolver if resolver is not None else NullAttachmentResolver()
 
     async def build_request(self, request: ExecutionRequest) -> PreparedAgentRunRequest:
-        prompt_package = await self._build_prompt_package(request)
         selected_tools = list(request.capabilities.tools)
-        if getattr(request.context, "recall_feedback", None):
+        if not _allows_memory_lookup(request):
             selected_tools = [name for name in selected_tools if name != "memory_query"]
+        prompt_package = await self._build_prompt_package(request, selected_tools)
         system_prompt = self._apply_static_system_guidance(
             system_prompt=prompt_package.system_prompt,
             selected_tools=selected_tools,
@@ -347,7 +354,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             static_blocks.append(attachment_guidance)
         return _append_static_blocks_before_cache_boundary(system_prompt, static_blocks)
 
-    async def _build_prompt_package(self, request: ExecutionRequest) -> Any:
+    async def _build_prompt_package(self, request: ExecutionRequest, selected_tools: list[str]) -> Any:
         return await self._deps.context_service.build_prompt_package(
             user_id=request.context.user_id,
             session_id=request.context.session_id,
@@ -356,14 +363,14 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
                 request.context, resolver=self._attachment_resolver
             ),
             task_category="general",
-            tools=request.capabilities.tools,
+            tools=selected_tools,
             persona_action_tools=[],
             scenario=Scenario.CHAT,
             recent_tool_errors=request.context.recent_tool_errors,
             workspace_path=_resolve_turn_workspace_path(request.context),
             persona_id=getattr(request.context, "active_persona_id", None),
             allow_implicit_memory=(
-                getattr(request.context, "recall_feedback", None) is None
+                _allows_memory_lookup(request)
                 and getattr(request.admission, "required_memory_query", None) is None
             ),
         )
@@ -423,7 +430,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         )
         turn_id = getattr(request.context.latest_payload, "turn_id", None)
         session_id = str(getattr(request.context, "session_id", "") or "").strip()
-        if turn_id:
+        if turn_id and getattr(request.admission, "required_memory_query", None) is None:
             self_mem = getattr(getattr(request, "prompt_context", None), "self_memory", None)
             excluded_count = int(getattr(self_mem, "recent_life_brief_excluded_count", 0) or 0)
             brief_redacted = bool(getattr(self_mem, "recent_life_brief_redacted", False))
@@ -527,6 +534,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             working_context=request.working_context,
             selected_tools=request.selected_tools,
             required_memory_query=getattr(request.admission, "required_memory_query", None),
+            allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
             run_id=run_id,
             session_id=request.context.session_id,

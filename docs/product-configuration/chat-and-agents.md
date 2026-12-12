@@ -78,6 +78,12 @@ a result. The chat stream holds potential whole-reply tool syntax until it
 can distinguish that syntax from prose. Multi-tool tasks keep the normal
 completion checks so other operations can still be reported.
 
+“Don't search my records” or “不要查我的记忆” disables fresh memory
+lookups, profile hints, persona journal entries and recent activity summaries
+for that turn. The current conversation and any content you supply remain in
+scope. Rechecking an earlier answer uses its surviving citations, without
+opening a new search.
+
 ### Chat progress and activity details
 
 Sending a message returns the chat to the bottom. While the reader stays there,

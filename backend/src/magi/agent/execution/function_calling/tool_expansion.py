@@ -25,7 +25,7 @@ def apply_tool_expansion_from_results(
     additions = _filter_known_additions(
         host,
         raw_append_tools=raw_append_tools,
-        known_names=set(state.selected_tool_names),
+        known_names=set(state.selected_tool_names) | state.suppressed_tool_names,
     )
     additions = _ensure_validation_companion(
         host,

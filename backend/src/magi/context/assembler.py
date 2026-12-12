@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from .schema import (
     IdentityConstraintContext,
+    ProfileMemoryContext,
     PromptAssemblyContext,
     ToolCatalogContext,
 )
@@ -96,9 +97,9 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         identity = self._build_identity_constraints(
             persona_turn_plan=self_mem.persona_turn_plan,
         )
-        profile = await self._build_profile_memory_context(
-            self_memory=self_memory,
-            user_id=user_id,
+        profile = (
+            await self._build_profile_memory_context(self_memory=self_memory, user_id=user_id)
+            if allow_implicit_memory else ProfileMemoryContext()
         )
         runtime = build_runtime_system_context(
             agent_id=agent_id,

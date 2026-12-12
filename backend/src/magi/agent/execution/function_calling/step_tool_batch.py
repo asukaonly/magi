@@ -324,7 +324,7 @@ class FunctionCallingToolBatchExecutor:
                         "multiple times in this run. Choose a different tool or finish "
                         "with the evidence already gathered."
                         if repeated_blocker
-                        else "Tool is unavailable for the rest of this run after a terminal error."
+                        else "Tool is unavailable for this run. Use only the evidence already gathered."
                     ),
                     error_code=("REPEATED_TOOL_BLOCKER" if repeated_blocker else "TOOL_SUPPRESSED"),
                 ),

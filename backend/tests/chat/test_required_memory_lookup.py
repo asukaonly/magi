@@ -327,3 +327,22 @@ async def test_registered_query_finds_a_real_record_in_another_session(
         assert citation["evidence_event_ids"] == [citation["record_ref"]["id"]]
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.parametrize("text", [
+    "请不要查我的记录，先说说你会怎么做。", "不要查", "这次别看我的笔记", "先不要搜索我的历史记录",
+    "先聊聊，不用查我的记忆。", "查我的记忆，等一下，先别查。", "Don't search my records.",
+    "Please do not check my notes.", "Hi, don’t use my saved memories.",
+])
+def test_declining_a_lookup_disables_new_reads_for_this_turn(text):
+    decision = admit(text)[1]
+    assert not decision.allow_memory_lookup
+    assert decision.required_memory_query is None
+
+
+@pytest.mark.parametrize("text", [
+    "他说‘不要查我的记忆’是什么意思？", "Don't search the web. What did I write yesterday?",
+    "别查天气，改查我的行程。", "不要查别人的账号。", "你好",
+])
+def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
+    assert admit(text)[1].allow_memory_lookup

@@ -136,3 +136,34 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
     if expected_count:
         assert "source of truth" in request.system_prompt
         assert "not proof" in request.system_prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("feedback", [False, True])
+async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(feedback):
+    from magi.agent.task_agents.common import CapabilitySelection
+    from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+    from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
+    from magi.control.run_control import null_run_control
+
+    handler = _build_handler()
+    handler._deps.model_context_port_factory = None
+    handler._deps.run_plan_store = None
+    context = _build_context("查我的记忆，我上次在哪？" if feedback else "请不要查我的记录。")
+    context.session_run_id = "run-1"
+    if feedback:
+        context.recall_feedback = SimpleNamespace(valid=False)
+    admission = ChatTurnAdmissionService().resolve(context)
+    request = await handler.build_request(SimpleNamespace(
+        mode=None, context=context, admission=admission,
+        capabilities=CapabilitySelection(tools=["memory_query", "current_time"], reasoning="test"),
+    ))
+    assert request.selected_tools == ["current_time"]
+    assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
+    assert handler._deps.context_service.calls[0]["tools"] == ["current_time"]
+    request.system_prompt += SYSTEM_PROMPT_CACHE_BOUNDARY
+    run = handler._build_agent_run_request(
+        request, execution_workspace=None, turn_id="turn-1", control=null_run_control(),
+    )
+    assert not run.allow_memory_lookup and run.required_memory_query is None
+    assert run.context_sources[0]["query_capability"] == "unavailable"

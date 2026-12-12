@@ -1024,6 +1024,17 @@ per-turn blob:
   for every call in the run, but is removed when the run is promoted to the
   Session Accepted Surface.
 
+For an explicit retained lookup, an opt-out such as “不要查我的记录”, or
+feedback on a prior answer, `allow_implicit_memory=False` skips memory
+retrieval, profile and portrait reads, journal entries, recent life briefs,
+session persona state and relationship history. Static persona configuration
+and the current user input remain available. For opt-outs and old-answer
+feedback the run also suppresses `memory_query` through tool selection,
+discovery and invocation. A prior answer can be rechecked only against its
+still-authorized cited evidence. Printed XML parsed from plain text cannot
+authorize a personal lookup. A native structured call still needs ordinary
+tool permissions.
+
 A launch-only typed envelope is the short-lived subset of run-local context used
 to explain why a child or detached run started. It remains distinct from Working
 Context, survives any compaction before the first provider call, and is removed

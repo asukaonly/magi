@@ -65,6 +65,46 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
             [],
         )
 
+    async def test_restricted_turn_skips_profile_journal_state_and_even_supplied_implicit_payload(self):
+        profile = SimpleNamespace(
+            get_display_name=AsyncMock(return_value="test-profile-name"),
+            get_preference_summary=AsyncMock(return_value={"favorite": "test-favorite"}),
+            get_portrait_prompt_summary=AsyncMock(return_value=["test-profile-summary"]),
+        )
+        brief = SimpleNamespace(build_brief=AsyncMock(return_value=SimpleNamespace(
+            entries=["test-life-brief"], recent_user_context_cue=None,
+        )))
+        journal = SimpleNamespace(relevant=AsyncMock(return_value=[{"text": "test-journal-entry"}]))
+        memory = _FakeMemory()
+        memory.get_session_state = AsyncMock(return_value=None)
+        memory.get_relationship = AsyncMock(return_value={})
+        memory.get_milestones = AsyncMock(return_value=[])
+        memory.list_relationship_norms = AsyncMock(return_value=[])
+        assembler = PromptContextAssembler(user_profile_service=profile, recent_life_brief_service=brief)
+        assembler.persona_journal_service_factory = lambda: journal
+        request = dict(
+            agent_id="chat-agent", agent_type="chat", scenario="chat", task_category="general",
+            user_id="owner", session_id="session", self_memory=memory, persona_name="default",
+            user_message="Please do not search my records.",
+            retrieved_memory_payload={"l0_workbench": [{"text": "test-workbench"}]},
+        )
+        restricted = await assembler.assemble(**request, allow_implicit_memory=False)
+        for reader in (
+            profile.get_display_name, profile.get_preference_summary, profile.get_portrait_prompt_summary,
+            journal.relevant, brief.build_brief, memory.get_session_state, memory.get_relationship,
+            memory.get_milestones, memory.list_relationship_norms,
+        ):
+            reader.assert_not_awaited()
+        self.assertEqual(restricted.profile_memory.prompt_summary, [])
+        self.assertEqual(restricted.self_memory.retrieval_memory.l0_workbench, [])
+        self.assertIsNotNone(restricted.self_memory.persona_turn_plan)
+        request["user_message"] = "How have I been doing?"
+        ordinary = await assembler.assemble(**request)
+        self.assertEqual(ordinary.profile_memory.prompt_summary, ["test-profile-summary"])
+        self.assertEqual(ordinary.self_memory.persona_journal_entries, [{"text": "test-journal-entry"}])
+        self.assertEqual(ordinary.self_memory.recent_life_brief, ["test-life-brief"])
+        self.assertEqual(ordinary.self_memory.retrieval_memory.l0_workbench, [{"text": "test-workbench"}])
+
     async def test_build_prompt_package_exposes_unavailable_memory_without_failing_turn(self):
         service = ContextAssemblyService(
             agent_id="chat-agent",

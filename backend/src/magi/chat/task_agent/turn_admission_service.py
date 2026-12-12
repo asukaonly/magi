@@ -12,7 +12,7 @@ from magi.agent.task_agents.handlers.contracts import (
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import explicit_record_query
+from .record_lookup import declines_record_lookup, explicit_record_query
 
 
 class ChatTurnAdmissionService:
@@ -28,6 +28,10 @@ class ChatTurnAdmissionService:
             )
         required_memory_query = None
         payload = context.latest_payload
+        allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
+            isinstance(payload, UserMessagePayload)
+            and (payload.recall_feedback is not None or declines_record_lookup(payload.content))
+        )
         if (
             isinstance(payload, UserMessagePayload)
             and not any((payload.attachments, payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
@@ -42,7 +46,7 @@ class ChatTurnAdmissionService:
                     "memory_withdrawal", ExecutionMode.FORGET,
                     "The user requested withdrawal of a named personal memory.",
                 )
-            if getattr(context, "recall_feedback", None) is None:
+            if allow_memory_lookup:
                 required_memory_query = explicit_record_query(payload)
         return _decision(
             "unified_agent_run",
@@ -50,6 +54,7 @@ class ChatTurnAdmissionService:
             "Ordinary user turns enter the unified agent loop without classification.",
             reasoning_preference=_reasoning_preference(context),
             required_memory_query=required_memory_query,
+            allow_memory_lookup=allow_memory_lookup,
             ux_plan=TurnUXPlan(trace_display_mode=TraceDisplayMode.COLLAPSIBLE),
         )
 
@@ -61,11 +66,13 @@ def _decision(
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO,
     ux_plan: TurnUXPlan | None = None,
     required_memory_query: str | None = None,
+    allow_memory_lookup: bool = True,
 ) -> TurnAdmissionDecision:
     return TurnAdmissionDecision(
         run_kind=run_kind,
         execution_mode=mode,
         required_memory_query=required_memory_query,
+        allow_memory_lookup=allow_memory_lookup,
         reasoning=reasoning,
         reasoning_preference=reasoning_preference,
         ux_plan=ux_plan or TurnUXPlan(),

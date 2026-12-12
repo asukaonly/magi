@@ -135,3 +135,36 @@ async def test_ordinary_prose_and_json_are_unchanged(chat, text):
     chat._call_llm_with_tools.return_value = reply(text)
     assert (await run(chat)).content == text
     chat._execute_tool_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_provider_parsed_plain_text_cannot_authorize_a_lookup(chat):
+    from magi.agent.execution.function_calling.llm_payloads import build_llm_response_payload
+    from magi.config.models import ThinkingDepth
+    from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
+
+    parsed = ProviderBridgeResponseMixin().normalize_content_response(
+        "<tool_call>memory_query<arg_key>query</arg_key><arg_value>private</arg_value></tool_call>"
+    )
+    assert parsed.tool_calls[0].name == "memory_query"
+    chat._call_llm_with_tools.return_value = build_llm_response_payload(
+        provider_response=parsed, content=parsed.content, streamed=False, thinking_depth=ThinkingDepth.NONE,
+        context_compactor=SimpleNamespace(record_input_tokens=lambda _: None, get_usage=lambda: None),
+        duration_ms=1, model_name="fake", provider_name="fake",
+    )
+    outcome = await run(chat)
+    assert "可核实" in outcome.content
+    chat._execute_tool_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_unsolicited_native_tool_call_cannot_bypass_a_blocked_turn(chat):
+    chat._call_llm_with_tools.side_effect = [request(), reply("好的，不会查找。")]
+    result = await run_agent(
+        chat,
+        turn=UserTurnInput(text="不要查我的记录", attachments=[], user_id="owner", session_id="s"),
+        system_prompt="system prompt", selected_tools=[], allow_memory_lookup=False, user_id="owner",
+        session_id="s", turn_id="turn", max_iterations=3,
+    )
+    chat._execute_tool_call.assert_not_awaited()
+    assert result.succeeded and "不会查找" in result.content
