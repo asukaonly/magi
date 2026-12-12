@@ -16,11 +16,11 @@ const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
 type Page = ConversationHistory | SessionListResponse;
 export type ChatReadSnapshot<T extends Page> = { data: T; checkedAt: number; stale: boolean };
-type Window<T extends Page> = { pages: T[]; checkedAt: number; stale: boolean };
-type Stored = { version: 1; entries: { key: string; checkedAt: number; data: unknown }[] };
+type Window<T extends Page> = { pages: T[]; checkedAt: number; stale: boolean; refreshCitations?: boolean };
+type Stored = { version: 1; entries: { key: string; checkedAt: number; refreshCitations?: boolean; data: unknown }[] };
 const storedSchema = z.object({
   version: z.literal(1),
-  entries: z.array(z.object({ key: z.string(), checkedAt: z.number().finite(), data: z.unknown() })).max(MAX_CACHED_SESSIONS + 1),
+  entries: z.array(z.object({ key: z.string(), checkedAt: z.number().finite(), refreshCitations: z.boolean().optional(), data: z.unknown() })).max(MAX_CACHED_SESSIONS + 1),
 });
 const histories = new Map<string, Window<ConversationHistory>>();
 const sessions = new Map<string, Window<SessionListResponse>>();
@@ -57,6 +57,9 @@ function readStored(): Stored {
     if (raw && raw.length * 2 <= MAX_CACHE_BYTES) {
       const parsed = storedSchema.safeParse(JSON.parse(raw, omitRecall));
       if (parsed.success && (raw.includes('"recalled_memories"') || raw.includes('"recalled_memory_summary"'))) {
+        for (const entry of parsed.data.entries) {
+          if (entry.key !== keyFor()) entry.refreshCitations = true;
+        }
         centerLocalStorage().setItem(CACHE_KEY, JSON.stringify(parsed.data));
       }
       if (parsed.success) return parsed.data;
@@ -69,7 +72,10 @@ function storeHead(key: string, data: Page, checkedAt: number): void {
   if (key.startsWith('magi.center.unbound.')) return;
   try {
     const entries = readStored().entries.filter((item) => item.key !== key && checkedAt - item.checkedAt < CACHE_TTL_MS);
-    entries.unshift({ key, checkedAt, data });
+    const refreshCitations = 'messages' in data && data.messages.some(({ payload }) =>
+      payload && typeof payload === 'object' && ('recalled_memories' in payload || 'recalled_memory_summary' in payload),
+    );
+    entries.unshift({ key, checkedAt, data, refreshCitations });
     let historyCount = 0;
     for (let index = 0; index < entries.length;) {
       if (entries[index].key !== keyFor() && ++historyCount > MAX_CACHED_SESSIONS) entries.splice(index, 1);
@@ -92,7 +98,7 @@ function restore<T extends Page>(key: string, parse: (value: unknown) => T, entr
   try {
     const data = parse(saved.data);
     if (data.not_modified || data.user_id !== DEFAULT_USER_ID) return undefined;
-    return { pages: [data], checkedAt: saved.checkedAt, stale: true };
+    return { pages: [data], checkedAt: saved.checkedAt, stale: true, refreshCitations: saved.refreshCitations };
   } catch { return undefined; }
 }
 
@@ -213,7 +219,7 @@ async function readWindow<T extends Page>(
           if (next.not_modified || next.revision !== existing?.pages[0].revision) throw { status: 409 };
           pages = [...existing.pages, next];
         } else {
-          const head = await fetchPage(existing && !existing.stale ? { known_revision: existing.pages[0].revision } : {});
+          const head = await fetchPage(existing && !existing.refreshCitations ? { known_revision: existing.pages[0].revision } : {});
           assertCurrent();
           if (head.not_modified) {
             if (!existing || existing.pages[0].revision !== head.revision) throw new Error('Unowned chat cache validation');

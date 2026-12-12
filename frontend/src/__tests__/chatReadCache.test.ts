@@ -366,6 +366,10 @@ it('keeps chat text offline without retaining or restoring private recall snapsh
   expect(stored).toContain('independent answer');
   expect(stored).not.toContain('private-marker');
   resetChatReadMemory();
+  vi.mocked(messagesApi.getHistory).mockResolvedValueOnce(page);
+  await refreshChatHistory('chat');
+  expect(messagesApi.getHistory).toHaveBeenLastCalledWith(DEFAULT_USER_ID, 'chat', { limit: CHAT_PAGE_SIZE });
+  resetChatReadMemory();
   saveHistory(page);
   expect(cachedChatHistory('chat')?.data.messages[0].payload).toEqual({});
   expect(centerLocalStorage().getItem(CACHE_KEY)).not.toContain('private-marker');
