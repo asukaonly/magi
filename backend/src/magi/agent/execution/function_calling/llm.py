@@ -390,6 +390,20 @@ async def _call_llm_without_tools_params(
         raise
 
 
+def _is_blank_chat_step(request: FunctionCallingLlmRequest, result: object) -> bool:
+    """Require a clean provider stop, not just a blanked or stripped completion."""
+    if request.execution_preset != "chat" or request.request_kind != "function_calling:chat_tools":
+        return False
+    if not isinstance(result, ToolsProviderCallResult):
+        return False
+    response = result.provider_response
+    metadata = response.metadata or {}
+    return (
+        metadata.get("blank_chat_stop") is True and metadata.get("finish_reason") == "stop"
+        and not response.tool_calls and not response.assistant_message and not response.content.strip()
+    )
+
+
 async def _call_with_generation_recovery(
     prepared: _PreparedLlmCall,
     request: FunctionCallingLlmRequest,
@@ -402,11 +416,11 @@ async def _call_with_generation_recovery(
     budget = build_context_window_budget(profile)
     delays = getattr(prepared.host, "_RATE_LIMIT_BACKOFF_SECONDS", (1.0, 2.0, 4.0, 8.0))
     for attempt in range(max(2, len(delays)) + 1):
+        next_limit = request.max_tokens
+        delay = 0.0
         try:
-            return await invoke(request)
+            result = await invoke(request)
         except Exception as exc:
-            next_limit = request.max_tokens
-            delay = 0.0
             if isinstance(exc, OutputLimitReached):
                 if attempt >= 2:
                     raise
@@ -441,21 +455,25 @@ async def _call_with_generation_recovery(
                 retry_reason = "stream_retry"
             else:
                 raise
+        else:
+            if attempt or not _is_blank_chat_step(request, result):
+                return result
+            retry_reason = "blank_chat_retry"
 
-            await _wait_for_generation_retry(delay, control)
-            if request.request_kind == "function_calling:final_response":
-                await consume_task_llm_calls()
-            else:
-                # Tool decisions must leave the prepaid final-answer call untouched.
-                await reserve_task_llm_calls()
-            logger.warning(
-                "Retrying model generation",
-                request_id=request.request_id, attempt=attempt + 1,
-                max_tokens=next_limit, reason=retry_reason,
-            )
-            # Regenerate only this model step; no partial tool call enters execution/history.
-            await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label=retry_reason))
-            request = replace(request, request_id=str(uuid.uuid4())[:8], max_tokens=next_limit)
+        await _wait_for_generation_retry(delay, control)
+        if request.request_kind == "function_calling:final_response":
+            await consume_task_llm_calls()
+        else:
+            # Tool decisions must leave the prepaid final-answer call untouched.
+            await reserve_task_llm_calls()
+        logger.warning(
+            "Retrying model generation",
+            request_id=request.request_id, attempt=attempt + 1,
+            max_tokens=next_limit, reason=retry_reason,
+        )
+        # Regenerate only this model step; no partial tool call enters execution/history.
+        await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label=retry_reason))
+        request = replace(request, request_id=str(uuid.uuid4())[:8], max_tokens=next_limit)
     raise AssertionError("Generation recovery loop exited without a result")
 
 

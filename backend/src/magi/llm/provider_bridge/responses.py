@@ -12,6 +12,8 @@ import uuid
 from typing import Any
 from urllib.parse import urlsplit
 
+from openai.types.chat import ChatCompletion, ChatCompletionChunk
+
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
 from ..parsers import parse_legacy_tool_calls, sanitize_llm_text
@@ -19,6 +21,34 @@ from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 from ...config.models import ThinkingDepth
 
 logger = logging.getLogger(__name__)
+
+
+def is_blank_chat_part(response: Any) -> bool:
+    """Recognize empty native Chat Completions data before any text sanitization."""
+    if not isinstance(response, (ChatCompletion, ChatCompletionChunk)) or response.model_extra:
+        return False
+    if not response.choices:
+        return isinstance(response, ChatCompletionChunk) and response.usage is not None
+    if len(response.choices) != 1:
+        return False
+    choice = response.choices[0]
+    if choice.model_extra or choice.logprobs is not None or choice.finish_reason not in (None, "stop"):
+        return False
+    message = response.choices[0].message if isinstance(response, ChatCompletion) else response.choices[0].delta
+    # Never infer emptiness from normalized text. Refusal markers, legacy or
+    # partial calls, filter results and unknown extensions must all veto retry.
+    if message is None or message.role not in (None, "assistant"):
+        return False
+    if message.refusal is not None or message.function_call is not None or message.tool_calls:
+        return False
+    if getattr(message, "audio", None) is not None or getattr(message, "annotations", None):
+        return False
+    if any(
+        name not in {"reasoning", "reasoning_content"} or not isinstance(value, str)
+        for name, value in (message.model_extra or {}).items()
+    ):
+        return False
+    return message.content is None or (isinstance(message.content, str) and not message.content.strip())
 
 
 def google_tool_signature(call: Any) -> dict[str, Any]:
@@ -408,6 +438,8 @@ class ProviderBridgeResponseMixin:
 
         provider_response = self._build_content_response(content)
         provider_response.metadata = self._build_openai_metadata(choice, message, raw_tool_calls)
+        if not content.strip() and getattr(choice, "finish_reason", None) == "stop" and is_blank_chat_part(response):
+            provider_response.metadata["blank_chat_stop"] = True
         provider_response.usage = self._extract_openai_usage(response)
         return provider_response
 

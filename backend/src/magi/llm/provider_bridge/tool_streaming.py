@@ -18,7 +18,7 @@ from ..streaming_events import LLMStreamEvent, emit_stream_event
 from .models import ProviderResponse, ProviderToolCall, ToolStreamResult
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
-from .responses import google_tool_signature
+from .responses import google_tool_signature, is_blank_chat_part
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
 from ...config.models import ThinkingDepth
 
@@ -55,6 +55,8 @@ class _AnthropicToolStreamState:
 
 @dataclass
 class _OpenAIToolStreamState:
+    blank_so_far: bool = True
+    stopped: bool = False
     tool_calls_by_index: Dict[int, Dict[str, Any]] = field(default_factory=dict)
     content_parts: List[str] = field(default_factory=list)
     reasoning_parts: List[str] = field(default_factory=list)
@@ -490,6 +492,10 @@ class ProviderBridgeToolStreamingMixin:
         chunk: Any,
         state: _OpenAIToolStreamState,
     ) -> None:
+        if state.blank_so_far:
+            state.blank_so_far = is_blank_chat_part(chunk) and not (state.stopped and chunk.choices)
+            if state.blank_so_far and chunk.choices:
+                state.stopped = chunk.choices[0].finish_reason == "stop"
         if not chunk.choices:
             if hasattr(chunk, "usage") and chunk.usage is not None:
                 state.usage_data = chunk.usage
@@ -695,7 +701,8 @@ class ProviderBridgeToolStreamingMixin:
                 usage=usage,
             )
         else:
-            provider_response = ProviderResponse(content=content_text, usage=usage)
+            metadata = {"blank_chat_stop": True, "finish_reason": "stop"} if state.blank_so_far and state.stopped else {}
+            provider_response = ProviderResponse(content=content_text, usage=usage, metadata=metadata)
 
         return ToolStreamResult(
             provider_response=provider_response,

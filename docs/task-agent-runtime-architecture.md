@@ -1484,7 +1484,13 @@ and connection failures already handled by SDK request retries are not retried
 again here. Tool-generation retries reserve additional capacity without spending
 the prepaid final-answer call. If no retry capacity remains, the run uses that
 reserved call for a no-tools final response instead of executing another tool
-decision with no capacity left to explain its result.
+decision with no capacity left to explain its result. In the chat tool loop,
+a first Chat Completions attempt ending in an explicit `stop` with blank raw
+text can retry once before committing a message or dispatching tools. The
+bridge checks the original response or every stream chunk. A refusal, filter
+signal, tool fragment, nonblank text removed by sanitization or unrecognized
+extension prevents this retry. The warning reason is `blank_chat_retry`.
+Another blank response remains a generation failure.
 
 Stream completion must be explicit: Chat Completions requires a finish reason,
 Anthropic requires its stop reason and message-stop event, and Responses requires
