@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import Any
 
@@ -32,7 +33,8 @@ class PersonalRetrievalService:
 
     def __init__(self, *, memory: Any, registry: Any, store: Any, get_connection: Any,
                  governance: Any, projection: Any = None, max_sources: int = 3,
-                 source_timeout: float = 15, resolve_names: Any = None) -> None:
+                 source_timeout: float = 15,
+                 resolve_names: Callable[[set[str]], Awaitable[dict[str, str]]] | None = None) -> None:
         self.memory, self.registry, self.store = memory, registry, store
         self.get_connection, self.governance, self.projection = get_connection, governance, projection
         self.max_sources, self.source_timeout = max_sources, source_timeout
