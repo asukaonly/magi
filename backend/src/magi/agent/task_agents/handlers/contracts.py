@@ -135,6 +135,7 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     task_hint: dict[str, Any] = field(default_factory=dict)
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO
     capability_resolution: CapabilityResolution | None = None
+    required_memory_query: str | None = None
 
 
 @dataclass(slots=True)

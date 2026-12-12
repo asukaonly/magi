@@ -1,0 +1,308 @@
+"""Admit explicit record reads and execute them through the governed chat tool path."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.execution.capability_resolver import CapabilityResolver
+from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCallResult
+from magi.agent.execution.function_calling import required_recall
+from magi.agent.task_agents.common import IncomingFactKind, PreparedAgentRunRequest, UserMessagePayload
+from magi.agent.task_agents.handlers.handlers import AgentRunHandler
+from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
+from magi.control.cancel import EventCancelToken
+from magi.control.run_control import null_run_control
+from magi.core.tool_capabilities import ToolCapabilities
+from magi.i18n import language_context
+from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+from magi.tools.registry import ToolRegistry
+
+QUESTION = "帮我查一下以前的记录，南栖岛冬季改线后从哪里坐船？"
+PRIVATE = "请查一下我的记录，雪岭山谷的储物柜在哪里？"
+SONG = "请查一下我的记忆，9 月 2 日听了哪首歌，谁唱的？"
+
+
+def admit(text, **kwargs):
+    turn = UserMessagePayload(user_id="owner", session_id="s", turn_id="turn", content=text, **kwargs)
+    context = SimpleNamespace(
+        incoming_fact_kind=IncomingFactKind.USER_MESSAGE, planner_fact_kind=IncomingFactKind.OTHER_FACT,
+        planner_fact=None, latest_payload=turn, latest_user_message=text, session_id="s", user_id="owner",
+        session_run_id="run", session_run_revision=1, runtime_key="chat:s", history=[],
+    )
+    decision = ChatTurnAdmissionService().resolve(context)
+    assert decision.execution_mode is None
+    return context, decision
+
+
+@pytest.mark.parametrize(("text", "query"), [
+    (QUESTION, "南栖岛冬季改线后从哪里坐船？"),
+    (SONG, "9 月 2 日听了哪首歌，谁唱的？"),
+    ("请查一下我记录里的南栖岛冬季轮渡信息", "南栖岛冬季轮渡信息"),
+    ("帮我回忆我上次看了什么电影", "我上次看了什么电影"),
+    ("请查一下我的记忆", ""),
+    ("Search my records for the winter ferry", "the winter ferry"),
+    ("Please check my memory: where did I put my camera?", "where did I put my camera?"),
+    ("Could you look through my old notes for my last trip?", "my last trip?"),
+])
+def test_preserve_user_question(text, query):
+    assert admit(text)[1].required_memory_query == query
+
+
+@pytest.mark.parametrize("text", [
+    "查历史记录，三国是哪一年？", "查询以前的记录", "请查一下我的记忆，把陶笛删除",
+    "帮我查一下 Rust lifetime 怎么写", "你记得我吗？", "把你刚才那段话改短点",
+    "他说：帮我查一下我的记忆，陶笛", "请不要查我的记录", "请查我的记录，然后帮我写一段话",
+    "查一下我的记录这句话怎么翻译？", "我在学怎么用「查我的记录」", "在网上查一下我的订单",
+    "查我的记录，只查工作账号里的相片", "参考我以前的记录，帮我翻译成英文",
+    "查查我的记忆力怎么样？", "查一下我的记录功能怎么用", "Check my memory usage",
+    "What does 'check my memory' mean?", "Check my records and write an email",
+    "Don't look through my records", "Search the web for my ferry", "Search my files for notes",
+])
+def test_ordinary_negated_quoted_and_mixed_requests_do_not_prequery(text):
+    assert admit(text)[1].required_memory_query is None
+
+
+@pytest.mark.parametrize("extras", [
+    {"source": "group"}, {"attachments": [{"id": "asset"}]}, {"recall_feedback": object()},
+    {"reply_to_message_id": "original"}, {"skill_invocation": {"name": "quoted"}},
+])
+def test_non_owner_and_feedback_requests_do_not_read_new_evidence(extras):
+    assert admit(QUESTION, **extras)[1].required_memory_query is None
+
+
+def recall(statement="冬季最后一班船从青鹭码头出发。", **updates):
+    return {"recall": {
+        "findings": [{"statement": statement, "occurred_at": 1796817600, "source": "notes",
+                      "source_layer": "L1", "feedback_ref": "event:note-1"}],
+        "answerability": "sufficient", "insufficient_evidence": False, "status": "found",
+        "coverage": {"can_claim_total": False}, **updates,
+    }}
+
+
+@pytest.fixture
+def runtime(monkeypatch):
+    caps = ToolCapabilities(
+        memory_query=SimpleNamespace(build_query=lambda **kw: SimpleNamespace(**kw)),
+        personal_retrieval=SimpleNamespace(retrieve=AsyncMock(return_value=recall())),
+    )
+    registry = ToolRegistry()
+    registry.register(MemoryQueryTool)
+    monkeypatch.setattr(
+        "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
+    )
+    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: None)
+    gateway = AllowAllPermissionGateway()
+    gateway.gate = AsyncMock(wraps=gateway.gate)
+    host = FunctionCallingOrchestrator(
+        tool_registry=registry, permission_gateway=gateway,
+        llm_adapter=SimpleNamespace(model_name="fake", provider_name="fake"),
+    )
+    host._call_llm_with_tools = AsyncMock(return_value={"content": "<tool_call>memory_query</tool_call>"})
+    with language_context("zh-CN"):
+        yield host, caps.personal_retrieval.retrieve
+    host._call_llm_with_tools.assert_not_awaited()
+
+
+async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=True):
+    host, _ = runtime
+    ctx, admission = admit(text)
+    if not supports_calls:
+        admission.capability_resolution = CapabilityResolver(host.tool_registry).resolve(model_supports_tool_calls=False)
+    prepared = PreparedAgentRunRequest(
+        mode=None, context=ctx, admission=admission, capabilities=SimpleNamespace(),
+        selected_tools=["memory_query"] if tools else [], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+    )
+    ctrl = null_run_control()
+    if token:
+        ctrl.cancel_token = token
+    plans = SimpleNamespace(current_run_plan=lambda session, run_id: None)
+    handler = AgentRunHandler(SimpleNamespace(model_context_port_factory=None, run_plan_store=plans))
+    request = handler._build_agent_run_request(prepared, execution_workspace=None, turn_id="turn", control=ctrl)
+    return await host.run(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "detail"), [(QUESTION, "青鹭码头"), (SONG, "橘洲《芦苇与白雁》")])
+async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, detail):
+    host, retrieve = runtime
+    retrieve.return_value = recall(detail)
+    result = await run(runtime, question)
+    assert result.succeeded and detail in result.content
+    assert "memory_query" not in result.content
+    host.permission_gateway.gate.assert_awaited_once()
+    retrieve.assert_awaited_once()
+    req = retrieve.await_args.args[0]
+    assert req.user_id == "owner" and req.session_id is None
+    assert req.exclude_user_text == question and req.query == admit(question)[1].required_memory_query
+    assert retrieve.await_args.kwargs["retrieval_policy"] == "memory_only"
+    assert result.message_payload["recalled_memories"][0]["record_ref"] == {"kind": "event", "id": "note-1"}
+
+
+@pytest.mark.asyncio
+async def test_model_without_function_calling_still_checks_the_governed_tool(runtime):
+    result = await run(runtime, tools=False, supports_calls=False)
+    assert "青鹭码头" in result.content
+    runtime[1].assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_no_capability_or_ambiguous_command_goes_to_clarification(runtime):
+    assert "无法使用" in (await run(runtime, tools=False)).content
+    assert "哪件事" in (await run(runtime, "查我的记忆")).content
+    runtime[1].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("updates", "message"), [
+    ({"findings": [], "status": "not_found", "insufficient_evidence": True}, "没找到足够"),
+    ({"status": "conflicted"}, "多条"),
+    ({"answerability": "partial", "insufficient_evidence": True}, "不能确认"),
+    ({"coverage": {"reason": "unconfirmed_fact_subject"}}, "没找到足够"),
+    ({"coverage": {"archive_coverage": {"status": "failed", "next_cursor": "secret-cursor"}},
+      "answerability": "partial", "insufficient_evidence": True}, "找记忆"),
+    ({"coverage": {"can_claim_total": True, "total_count": 9}}, "9 条"),
+])
+async def test_unverified_claims_not_used_as_answers(runtime, updates, message):
+    runtime[1].return_value = recall(**updates)
+    result = await run(runtime)
+    assert message in result.content and "青鹭" not in result.content
+    assert "secret-cursor" not in str(result.to_dict())
+    runtime[1].assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_runtime_error_stops_without_exposing_error_or_guessing(runtime):
+    runtime[1].side_effect = RuntimeError("private://marker")
+    result = await run(runtime)
+    assert "失败" in result.content and "private" not in str(result.to_dict())
+    assert not result.message_payload
+    runtime[1].assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_retry_only_after_an_early_timeout_and_with_same_limits(runtime):
+    runtime[1].side_effect = [
+        recall(findings=[], coverage={"reason": "local_retrieval_timeout"}), recall(),
+    ]
+    result = await run(runtime)
+    assert "青鹭" in result.content
+    assert runtime[1].await_count == 2
+    assert all(call.kwargs["retrieval_policy"] == "memory_only" for call in runtime[1].await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_timeout_releases_pending_read(runtime, monkeypatch):
+    cancelled = asyncio.Event()
+
+    async def wait(*args, **kwargs):
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.set()
+
+    runtime[1].side_effect = wait
+    monkeypatch.setattr(required_recall, "_LOOKUP_BUDGET_SECONDS", 0.1)
+    result = await run(runtime)
+    assert cancelled.is_set()
+    assert "超时" in result.content
+    runtime[1].assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancellation_discards_a_late_success(runtime):
+    token = EventCancelToken()
+
+    async def finish(*args, **kwargs):
+        token.cancel()
+        return recall()
+
+    runtime[1].side_effect = finish
+    result = await run(runtime, token=token)
+    assert result.status == "cancelled" and not result.content and not result.message_payload
+
+
+@pytest.mark.asyncio
+async def test_policy_denial_is_not_retried(runtime, monkeypatch):
+    async def deny(*, tool_call, **_):
+        return ToolCallResult(tool_call.id, tool_call.name, False, error_code="PERMISSION_DENIED")
+
+    monkeypatch.setattr(runtime[0], "_gate_tool_call", deny)
+    result = await run(runtime)
+    assert "权限" in result.content
+    runtime[1].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "detail"), [
+    (QUESTION, "青鹭码头"), (SONG, "芦苇与白雁"), (PRIVATE, "粉色长廊"), (PRIVATE, None),
+])
+async def test_registered_query_finds_a_real_record_in_another_session(
+    runtime, tmp_path, monkeypatch, question, detail,
+):
+    from _shared.memory_schema import apply_memory_shared_schema
+    from _shared.memory_stores import build_memory_store
+    from _shared.personal_retrieval import personal_port
+    from magi.bootstrap.tool_capabilities import _HostMemoryQueryPort
+    from magi.chat.projector import ChatProjector
+    from magi.config.memory_models import PrivacyFilterSettings
+    from magi.memory.event_translation import translate
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+    from magi.memory.unified_store import MemoryStoreTuning
+
+    memory_db = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(memory_db)
+    memory = build_memory_store(
+        persist_dir=str(tmp_path), l1_db_path=str(tmp_path / "l1.db"), memory_db_path=memory_db,
+        enable_l0=False, enable_l2=False, enable_l3=False, enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l1_vectors=False, async_embeddings=False),
+    )
+
+    class Bus:
+        async def publish(self, event):
+            await memory.ingest_event(translate(event))
+            return True
+
+    await memory.initialize()
+    try:
+        for index, (note, timestamp) in enumerate([
+            ("9月2日，我在南栖岛等最后一班船，那晚风很大。回程耳机里一直在放橘洲的《芦苇与白雁》。", 1788343200000),
+            ("我今天再次去了南栖岛，冬季夜航已经改线，最后一班船现在从青鹭码头出发。", 1796817600000),
+            (QUESTION, 1796817610000),
+            ("我在雪岭山谷的储物柜在粉色长廊拐角处。https://private.invalid/info", 1796817620000),
+        ]):
+            await ChatProjector(event_bus=Bus()).project_user_message(
+                message_id=f"ferry-note-{index}", session_id="earlier", turn_id=f"turn-{index}",
+                user_id="owner", created_at_ms=timestamp, content=note,
+            )
+        settings = PrivacyFilterSettings(blocked_domain_patterns=["private.invalid"])
+        monkeypatch.setattr("magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda *_: settings)
+        for module in ("service", "service_postprocessing", "service_backstops"):
+            monkeypatch.setattr(
+                f"magi.memory.hybrid_retrieval.{module}.is_active_chat_llm_local",
+                lambda: question == PRIVATE and detail is not None,
+            )
+        query = _HostMemoryQueryPort()
+        query._service = HybridRetrievalService(memory)
+        caps = ToolCapabilities(memory_query=query, personal_retrieval=personal_port(query))
+        monkeypatch.setattr(
+            "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
+        )
+        result = await run(runtime, question)
+        assert result.succeeded
+        if detail is None:
+            assert "粉色长廊" not in str(result.to_dict()) and "private.invalid" not in str(result.to_dict())
+            return
+        if question != PRIVATE:
+            assert detail in result.content, result.to_dict()
+        citation = result.message_payload["recalled_memories"][0]
+        assert detail in citation["statement"]
+        assert citation["record_ref"]["kind"] == "event"
+        assert citation["evidence_event_ids"] == [citation["record_ref"]["id"]]
+    finally:
+        await memory.shutdown()

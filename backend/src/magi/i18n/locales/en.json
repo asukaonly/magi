@@ -16,6 +16,20 @@
       "ambiguous": "I couldn't determine which sources to withdraw. Which original message did you mean?",
       "unconfirmed": "I couldn't confirm that all matching memories were withdrawn."
     },
+    "lookup": {
+      "clarify": "Which detail should I look up? A date, name or keyword will help.",
+      "timeout": "The memory search timed out. I cannot confirm this yet. Try again or narrow the date range in Search memories.",
+      "unavailable": "Memory search is unavailable. Please check your memory settings and try again.",
+      "denied": "I do not have permission to search those records. I cannot confirm the answer.",
+      "failed": "The memory search failed. I cannot confirm the answer. Try again or open Search memories.",
+      "incomplete": "Some records are still unchecked. Add a date or continue in Search memories.",
+      "missing": "I did not find enough evidence in the records I checked. Can you give me a date or another clue?",
+      "partial": "I found related records, but they do not settle the question. Please check the sources or add another clue.",
+      "ambiguous": "Several records could fit, or they disagree. Which date or person did you mean?",
+      "inspect": "I found a matching record. Open the attached memory to check the original.",
+      "found": "From your saved records — {excerpt}",
+      "count": "The verified range contains {count} matching records."
+    },
     "remember": {
       "local_only": "Saved on this device. Your current cloud chat model cannot access this memory.",
       "saved": "Saved. You can ask me about it in another conversation.",

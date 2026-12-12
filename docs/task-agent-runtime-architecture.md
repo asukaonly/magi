@@ -25,8 +25,9 @@ Last reviewed against the implementation: 2026-08-25.
    step proposes a final response and passes the completion gate. It is not a
    separate execution mode or handler.
 2. **No ordinary-turn semantic pre-router.** `ChatTurnAdmissionService` only
-   recognizes non-user domain facts and standalone commands to remember or forget.
-   All remaining user turns go to the model. `CapabilityResolver`
+   recognizes non-user domain facts and standalone memory commands. An explicit
+   personal-record read stays in the unified loop with a required lookup.
+   All other ordinary user turns go to the model. `CapabilityResolver`
    builds an initial bounded capability surface deterministically.
 3. **Code governs invariants, not task semantics.** Permissions, destructive
    controls, effect replay, validation requirements, budgets, and repair bounds
@@ -569,6 +570,19 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   clarification before withdrawing any evidence. The receipt gives the count
   only after durable withdrawal completes. Chat history has its own deletion
   operation.
+- a standalone owner request to look up retained personal records carries
+  `required_memory_query` on the unified admission. This is a narrow command
+  grammar for English and Chinese. The run executes the registered read-only
+  `memory_query` with `memory_only`, the current principal and normal tool
+  permissions. A model without function calling can still use this operation
+  when the registered capability was rejected solely for that model limitation.
+  The tool has one eight-second budget including at most one early transient
+  retry. Cancellation and withdrawal discard pending replies. The run journals
+  attempt timing and outcome without adding the tool arguments or record bodies
+  to those events. The host uses structured answerability, coverage and existing
+  citation references to finalize the reply without a main-model generation
+  or speculative streaming. Retrieval's own configured services and privacy
+  checks still apply. Feedback on a previous answer keeps its bounded scope.
 - other ordinary user messages return the `unified_agent_run` admission with no
   route-derived execution mode;
 - every ordinary model-facing run deterministically requests a collapsible trace

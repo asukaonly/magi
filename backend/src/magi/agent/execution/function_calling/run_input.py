@@ -63,6 +63,7 @@ class AgentRunRequest:
     skill_preapproval_rules: tuple[ToolRule, ...] = ()
     model_context_port: ModelContextPort | None = None
     current_turn_in_model_context: bool = False
+    required_memory_query: str | None = None
 
     control: RunControl | None = None
 

@@ -12,6 +12,8 @@ from magi.agent.task_agents.handlers.contracts import (
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
+from .record_lookup import explicit_record_query
+
 
 class ChatTurnAdmissionService:
     """Separate domain events from ordinary user turns without semantic routing."""
@@ -24,6 +26,7 @@ class ChatTurnAdmissionService:
                 ExecutionMode.FACT_ONLY,
                 "Non-user fact does not start a model-facing run.",
             )
+        required_memory_query = None
         payload = context.latest_payload
         if (
             isinstance(payload, UserMessagePayload)
@@ -39,11 +42,14 @@ class ChatTurnAdmissionService:
                     "memory_withdrawal", ExecutionMode.FORGET,
                     "The user requested withdrawal of a named personal memory.",
                 )
+            if getattr(context, "recall_feedback", None) is None:
+                required_memory_query = explicit_record_query(payload)
         return _decision(
             "unified_agent_run",
             None,
             "Ordinary user turns enter the unified agent loop without classification.",
             reasoning_preference=_reasoning_preference(context),
+            required_memory_query=required_memory_query,
             ux_plan=TurnUXPlan(trace_display_mode=TraceDisplayMode.COLLAPSIBLE),
         )
 
@@ -54,10 +60,12 @@ def _decision(
     reasoning: str,
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO,
     ux_plan: TurnUXPlan | None = None,
+    required_memory_query: str | None = None,
 ) -> TurnAdmissionDecision:
     return TurnAdmissionDecision(
         run_kind=run_kind,
         execution_mode=mode,
+        required_memory_query=required_memory_query,
         reasoning=reasoning,
         reasoning_preference=reasoning_preference,
         ux_plan=ux_plan or TurnUXPlan(),

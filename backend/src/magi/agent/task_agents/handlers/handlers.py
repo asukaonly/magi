@@ -362,7 +362,10 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             recent_tool_errors=request.context.recent_tool_errors,
             workspace_path=_resolve_turn_workspace_path(request.context),
             persona_id=getattr(request.context, "active_persona_id", None),
-            allow_implicit_memory=getattr(request.context, "recall_feedback", None) is None,
+            allow_implicit_memory=(
+                getattr(request.context, "recall_feedback", None) is None
+                and getattr(request.admission, "required_memory_query", None) is None
+            ),
         )
 
     def _apply_working_context_guidance(
@@ -414,7 +417,10 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
 
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
-        streaming_enabled = getattr(request.context, "streaming_chat_enabled", False)
+        streaming_enabled = (
+            getattr(request.context, "streaming_chat_enabled", False)
+            and getattr(request.admission, "required_memory_query", None) is None
+        )
         turn_id = getattr(request.context.latest_payload, "turn_id", None)
         session_id = str(getattr(request.context, "session_id", "") or "").strip()
         if turn_id:
@@ -520,6 +526,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             runtime_world_state=request.runtime_world_state,
             working_context=request.working_context,
             selected_tools=request.selected_tools,
+            required_memory_query=getattr(request.admission, "required_memory_query", None),
             user_id=request.context.user_id,
             run_id=run_id,
             session_id=request.context.session_id,

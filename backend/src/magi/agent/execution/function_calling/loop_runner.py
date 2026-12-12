@@ -26,6 +26,7 @@ from ..reasoning import ReasoningState
 from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
+from .required_recall import execute_required_recall
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -93,6 +94,22 @@ class FunctionCallingLoopRunner:
         self._repair_model_message_protocol(state, phase="run_start")
         await self._sync_model_context(state)
         await self._journal.start(state, run_input)
+        if run_input.required_memory_query is not None:
+            boundary = await self._poll_control_boundary(state, control)
+            if boundary is not None:
+                return await self._record_terminal_outcome(state, boundary)
+            step = await execute_required_recall(self._host, state, run_input, control)
+            # Discard late results on cancellation, withdrawal or replacement.
+            if await control.cancel_token.is_cancelled() or control.retract_signal.is_requested():
+                state.message_payload.clear()
+                return await self._record_terminal_outcome(state, _build_cancelled_outcome(state, step))
+            resolved = await self._handle_step_outcome(state=state, step_outcome=step, run_input=run_input)
+            if resolved is None:
+                resolved = ExecutionOutcome(
+                    status="blocked", content="", iterations=state.iteration,
+                    failure_reason="lookup_completion_blocked",
+                )
+            return await self._record_terminal_outcome(state, resolved)
         capability_outcome = await self._model_capability_flow.prepare(
             state=state,
             run_input=run_input,

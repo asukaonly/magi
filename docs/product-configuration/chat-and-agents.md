@@ -56,6 +56,22 @@ Current product expectations:
 - Magi does not run a separate long-task classifier or expose an automatic-routing threshold; the active agent may request typed detach during execution when the task, remaining budget, and available background runtime justify it
 - users can move an eligible active task to the background manually from the chat surface; both model-requested and user-requested detach pass through the same deterministic governance path
 
+### Looking up a saved record
+
+Ask a standalone question such as “Search my records for the winter ferry”
+or “请查一下我的记忆，我相机放在哪里了？”. In an owner chat, Magi searches
+retained records across sessions within the current chat privacy scope. It
+does not contact the original source to check its present state. A short
+supported entry can appear as a dated quote with a citation. Partial evidence,
+conflicts, incomplete archive coverage, permission failures and timeouts
+have different replies. Narrow the dates or continue in **Search memories**
+when a search is incomplete.
+
+This applies to direct record searches. Quoting a command, asking to edit
+a document using prior notes, replying to an earlier answer, and requesting
+live source verification stay on their existing paths. Compound questions
+and implicit references still depend on the model and retrieval quality.
+
 ### Chat progress and activity details
 
 Sending a message returns the chat to the bottom. While the reader stays there,
