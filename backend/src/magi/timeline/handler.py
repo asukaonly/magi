@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from ..config import AppConfig
 from magi_plugin_sdk.runtime import SourceChange, SourceChangeBatch
 from ..awareness.source_ingestion import SourceBatchIngestor
+from ..awareness.source_ranges import check_source_scope
 from ..awareness.source_store import SourceStore
 from ..plugins.operation_execution import plugin_runtime_operation
 from ..utils.runtime import get_runtime_paths
@@ -69,6 +70,9 @@ def build_timeline_handler(
         ):
             return {"handled": False, "reason": "source_disabled", "source_type": source_type}
 
+        check_source_scope(source_type, {
+            **default_settings, **current_settings.get("sources", {}).get(source_type, {}),
+        }, [change])
         allowed_edge_whitelist = [
             str(edge_type)
             for edge_type in _get_nested_setting(
@@ -92,6 +96,7 @@ def build_timeline_handler(
         )
         await ingestor.ingest(
             connection=source.connection, source=source, pending=pending, boundary=boundary,
+            external_enrichment=spec.metadata.get("external_enrichment"),
             rule_revision=package_state.manifest.version, allowed_edge_whitelist=allowed_edge_whitelist,
             provenance={
                 "correlation_id": str(payload.get("correlation_id") or ""),

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from magi_plugin_sdk.runtime import SourceChangeBatch
+from magi_plugin_sdk.runtime import SourceChange, SourceChangeBatch
 
 from ..utils.calendar_timezone import local_calendar_timezone_id
 
@@ -56,3 +58,55 @@ def check_backfill(batch: SourceChangeBatch, request: dict[str, Any], source_typ
             if isinstance(until, (float, int)) and until > start:
                 continue
         raise PermissionError("Source returned an unverified time or a record outside the authorized interval")
+
+
+def _selection(settings: dict[str, Any], field: str) -> set[str]:
+    values = settings.get(field)
+    if not isinstance(values, list) or not values or not all(isinstance(v, str) and v.strip() for v in values):
+        raise PermissionError("Select at least one source location before collecting")
+    return set(values)
+
+
+def check_source_scope(
+    source_type: str, settings: dict[str, Any], changes: list[SourceChange], *, bounded: bool = False,
+) -> None:
+    """Match incoming identities to the connection, before queueing or recovery."""
+    locations: set[Path] = set()
+    calendars: set[str] = set()
+    if source_type == "calendar":
+        calendars = _selection(settings, "selected_calendar_ids")
+    if source_type in {"git_activity", "photo_library_directory"}:
+        field = "repos" if source_type == "git_activity" else "source_paths"
+        locations = {Path(value).expanduser().resolve() for value in _selection(settings, field)}
+    for change in changes:
+        if change.operation == "delete":
+            continue
+        item = change.payload
+        authorized = True
+        if source_type == "calendar":
+            authorized = item.get("calendar_id") in calendars
+        elif source_type == "git_activity":
+            path = item.get("repo_path")
+            authorized = isinstance(path, str) and Path(path).is_absolute() and Path(path).resolve() in locations
+        elif source_type == "chrome_history":
+            profile = settings.get("profile") or "Default"
+            authorized = item.get("profile") == profile
+            if root := settings.get("source_path"):
+                expected = hashlib.sha256(f"{root}:{profile}".encode()).hexdigest()
+                authorized = authorized and item.get("profile_key") == expected
+        elif source_type in {"photo_library_directory", "photo_library_apple_photos"}:
+            paths = item.get("member_paths")
+            authorized = isinstance(paths, list) and len(paths) == 1 and isinstance(paths[0], str)
+            if authorized and locations:
+                path = Path(paths[0])
+                authorized = path.is_absolute() and bool(locations.intersection(path.resolve().parents))
+            if authorized:
+                authorized = all(
+                    isinstance(photo, dict) and photo.get("path") == paths[0]
+                    for photo in item.get("representative_photos", [])
+                )
+            if bounded:
+                authorized = authorized and item.get("capture_time_source") in {"exif", "apple_photos"}
+                authorized = authorized and change.occurred_at == item.get("first_capture_ts") == item.get("last_capture_ts")
+        if not authorized:
+            raise PermissionError("Source returned evidence outside the selected connection scope")

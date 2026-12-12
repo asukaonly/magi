@@ -108,3 +108,19 @@ today up to confirmation in the service's calendar time zone. Custom dates
 include the full last day. Each page uses the same bounds and connection grant.
 Changing permissions invalidates outstanding historical work. A backfill does
 not change normal progress or enable ongoing access to older material.
+
+### Source grants, receipts and coverage
+
+Source selection is checked before queueing, staging and processing a pending
+page. Calendar IDs, browser profiles, canonical repository paths and photo
+members must fit the chosen connection. An empty calendar selection allows
+no collection. Queued pushes are bound to the original connection revision.
+For dated photos the host accepts individual assets with known capture times.
+The NetEase metadata callback needs the HTTPS enrichment declaration, and
+Last.fm lookups additionally require an explicit strategy and permitted input.
+
+The latest check and unresolved dated windows describe different things.
+The source list and details show policy exclusions and unverified windows
+separately from the number imported. A successful run does not establish
+completeness. Retained source evidence carries the same gap information into
+recall and cannot support an exhaustive answer across an unresolved interval.

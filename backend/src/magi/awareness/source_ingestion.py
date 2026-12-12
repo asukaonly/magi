@@ -52,6 +52,7 @@ class SourceBatchIngestor:
         rule_revision: str,
         allowed_edge_whitelist: list[str],
         allow_pre_clear_events: bool = False,
+        external_enrichment: str | None = None,
         provenance: dict[str, Any] | None = None,
     ) -> SourceCheckpoint:
         if not rule_revision:
@@ -83,9 +84,15 @@ class SourceBatchIngestor:
                 output.domain_payload["exclude_from_llm"] = True
                 # Metadata callbacks may perform optional third-party lookups.
                 metadata = SourceOutputMetadata()
+            elif output.source_type == "netease_music" and external_enrichment != "lastfm_https":
+                # Unverified enrichment callbacks may transmit track details in clear text.
+                metadata = SourceOutputMetadata()
             else:
                 if output.source_type == "netease_music":
-                    fetched = {**fetched, "_allow_external_enrichment": True}
+                    sources = connection.settings.get("sources")
+                    settings = sources.get(output.source_type) if isinstance(sources, dict) else None
+                    enabled = isinstance(settings, dict) and settings.get("tag_strategy") == "lastfm"
+                    fetched = {**fetched, "_allow_external_enrichment": enabled}
                 metadata = await source.extract_metadata(fetched)
             evidence = version.get("evidence_ref")
             if evidence is None:

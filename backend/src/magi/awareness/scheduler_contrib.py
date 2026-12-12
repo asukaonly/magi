@@ -36,7 +36,7 @@ from .source_sync import SourceSyncContext, ScopedSourceRuntimePaths
 from .source_store import SourceCheckpointConflict, SourceStore, source_change_digest
 from .source_ingestion import SourceBatchIngestor
 from .source_privacy import change_privacy
-from .source_ranges import check_backfill, freeze_backfill
+from .source_ranges import check_backfill, check_source_scope, freeze_backfill
 
 if TYPE_CHECKING:
     from .ingestion_gateway import SourceIngestionGateway
@@ -429,7 +429,8 @@ class SourceSchedulerContrib:
             result = await self._run_admitted_source_sync(
                 schedule_id="collector", target_key=target_key, source_type=source_type,
                 connection_id=connection_id, manual=False, target_state=state,
-                sync_payload={"source_change": change.model_dump(mode="json")}, admitted_at=time.time(),
+                sync_payload={"source_change": change.model_dump(mode="json"),
+                              "connection_revision": target.source.connection.revision}, admitted_at=time.time(),
             )
             if not result.success:
                 raise RuntimeError("Collector ingestion did not complete")
@@ -464,6 +465,10 @@ class SourceSchedulerContrib:
         change = SourceChange.model_validate(payload.get("source_change"))
         target = self._resolve_source_sync_target(source_type, connection_id=connection_id, require_pull=False)
         self._source_sync_settings(connection=target.source.connection, source_type=source_type, spec=target.spec)
+        check_source_scope(source_type, {
+            **target.spec.metadata.get("default_settings", {}),
+            **target.source.connection.settings.get("sources", {}).get(source_type, {}),
+        }, [change])
         if change_privacy(change).action == "drop" or await self._source_ingestor.blocked_changes(
             connection_id, target.source.source_id, [change],
         ):
@@ -476,6 +481,7 @@ class SourceSchedulerContrib:
             target_payload={
                 "plugin_id": target.plugin_id, "connection_id": connection_id,
                 "source_type": source_type, "manual": False,
+                "connection_revision": target.source.connection.revision,
                 "source_change": change.model_dump(mode="json"),
             },
             metadata={"connection_id": connection_id, "source_type": source_type, "trigger": "ingress"},
@@ -551,6 +557,14 @@ class SourceSchedulerContrib:
             connection=connection, source_type=source_type, spec=target.spec,
         )
         sync_request = _extract_backfill_sync_request(sync_payload)
+        grant = {
+            **target.spec.metadata.get("default_settings", {}),
+            **connection.settings.get("sources", {}).get(source_type, {}),
+        }
+        if pushed_change and (sync_payload or {}).get("connection_revision") != connection.revision:
+            raise PermissionError("Source permissions changed after push admission")
+        bounded = bool(sync_request and sync_request.get("backfill_scope") != "full")
+        check_source_scope(source_type, grant, [])
         checkpoint = await self.source_store.checkpoint(connection, target.source.source_id, source_type)
         pending = await self.source_store.pending(checkpoint)
         if pushed_change is not None and pending is not None:
@@ -607,6 +621,12 @@ class SourceSchedulerContrib:
                     raise TypeError("Sources must return SourceChangeBatch")
                 if not result.complete and result.next_cursor == last_cursor:
                     raise ValueError("Incomplete source batch must advance its opaque cursor")
+                current = self._resolve_source_sync_target(
+                    source_type, connection_id=connection_id, require_pull=pushed_change is None,
+                )
+                if current.source.connection != connection or current.source.source_id != target.source.source_id:
+                    raise PermissionError("Source permissions changed during collection")
+                check_source_scope(source_type, grant, result.changes, bounded=bounded)
                 if sync_request is not None:
                     check_backfill(result, sync_request, source_type)
                 if result.stats.get("error"):
@@ -616,6 +636,9 @@ class SourceSchedulerContrib:
                     connection, checkpoint, result, backfill_key=backfill_key, blocked=blocked,
                 )
             result = pending.batch
+            check_source_scope(source_type, grant, result.changes, bounded=bounded)
+            if sync_request is not None:
+                check_backfill(result, sync_request, source_type)
             package = self._plugin_manager.get_package(target.plugin_id)
             if package is None:
                 raise RuntimeError("Source plugin package is no longer installed")
@@ -624,6 +647,7 @@ class SourceSchedulerContrib:
                 boundary=ingestion_boundary, rule_revision=package.manifest.version,
                 allowed_edge_whitelist=settings.allowed_edge_whitelist,
                 allow_pre_clear_events=allow_pre_clear_events,
+                external_enrichment=target.spec.metadata.get("external_enrichment"),
                 provenance={"source_domain": target.spec.domain,
                             "source_provider": target.spec.query_capabilities.provider if target.spec.query_capabilities else "",
                             "scheduler_schedule_id": schedule_id, "scheduler_target_key": target_key,

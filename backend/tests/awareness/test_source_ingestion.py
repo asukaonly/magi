@@ -533,3 +533,26 @@ async def test_forgotten_replay_never_enters_source_journal_or_enrichment(tmp_pa
             assert [r[0] for r in await db.execute_fetchall("SELECT object_id FROM source_versions")] == ["two"]
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_old_push_grant_cannot_be_accepted_after_settings_change(tmp_path):
+    source = NotesSource(owner(), tmp_path)
+    memory, contrib, _ = await setup_runtime(tmp_path, {"account-a": source})
+    contrib._scheduler_service.schedule_once = AsyncMock()
+    try:
+        await contrib.queue_source_change({
+            "connection_id": "account-a", "source_type": "notes", "source_change": source.batch.changes[0].model_dump(),
+        })
+        call = contrib._scheduler_service.schedule_once.await_args.kwargs
+        payload = call["target_payload"]
+        assert payload["connection_revision"] == source.connection.revision
+        source.connection = source.connection.model_copy(update={"revision": source.connection.revision + 1})
+        with pytest.raises(PermissionError, match="permissions changed"):
+            await contrib._run_source_sync(
+                schedule_id=call["schedule_id"], target_key=call["target_key"], source_type="notes",
+                manual=False, target_state=SimpleNamespace(last_success_at=None), sync_payload=payload,
+            )
+        assert not await events(memory)
+    finally:
+        await memory.shutdown()
