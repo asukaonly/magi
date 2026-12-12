@@ -134,7 +134,10 @@ class FactSupport:
         named = self.named_ids is not None and event_id in self.named_ids
         if self.named_ids is not None and not named and item.get("kind", "event") == "event":
             return "insufficient"
-        if item.get("correction_status") == "later_corrected" or (event and event.get("correction_status") == "later_corrected"):
+        corrected = item.get("correction_status") == "later_corrected" or (
+            event is not None and event.get("correction_status") == "later_corrected"
+        )
+        if corrected and item.get("evidence_semantics") != "historical_record":
             return "contextual"
         if self.attribute is not None:
             return self._specific_support(text)
