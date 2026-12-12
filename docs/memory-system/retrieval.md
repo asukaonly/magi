@@ -497,7 +497,11 @@ statement, required relation and explicit subject. Live results cannot
 inherit that verdict. If the match remains conditional, the answering model
 can quote the relevant detail as a possibility and ask for confirmation.
 A valid quote establishes provenance. Its relevance still depends on the
-model's interpretation.
+model's interpretation. Require independent evidence of the requested
+action and value or a matching directional relation before using a purely
+semantic paraphrase as direct support. If no field is recognized, check
+the remaining content terms on that clause even for an exact title.
+Otherwise retain a conditional lead.
 
 ### Recorded values and time
 

@@ -121,6 +121,7 @@ class FactSupport:
     exact: bool = False
     named_ids: frozenset[str] | None = None
     support_spans: dict[str, list[int]] | None = None
+    detail_terms: frozenset[str] = frozenset()
 
     def assess(
         self, item: dict[str, Any], *, event: dict[str, Any] | None = None,
@@ -142,10 +143,14 @@ class FactSupport:
         if self.attribute is not None:
             return self._specific_support(text)
         semantic = _semantic_candidate((event or {}) if projected else item)
-        if event and item.get("kind") == "event" and self._verified_sentence(event, text):
+        verified = bool(event and item.get("kind") == "event" and self._verified_sentence(event, text))
+        # Quoting an authentic record does not prove the subject or attribute.
+        # Only a separately corroborated action and value, or a directional
+        # relation, can support an otherwise purely semantic paraphrase.
+        if verified and self.field and (self.event or self.field.name in {"above", "below", "origin"}):
             return "direct"
 
-        level: SupportLevel = "insufficient"
+        level: SupportLevel = "conditional" if verified else "insufficient"
         # Route descriptions often put the service, change and explicit point
         # of departure in adjacent parts of one sentence.
         route = self.field and self.field.name == "origin" and not self.exact
@@ -170,8 +175,12 @@ class FactSupport:
             if self.field and not self.field.value.search(clause):
                 continue
             if subject:
-                return "direct"
-            if self.field and semantic:
+                if self.field or self.detail_terms.issubset(_terms(clause)):
+                    return "direct"
+                # Without a known relation, the missing query terms might
+                # be the very property or qualifier being asked about.
+                level = "conditional"
+            elif self.field and semantic:
                 level = "conditional"
         return level
 
@@ -263,6 +272,7 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
     return FactSupport(
         terms, field=field, event=event, exact=bool(explicit), named_ids=named_ids,
         support_spans=spans if isinstance(spans, dict) else None,
+        detail_terms=_terms(description) if not field else frozenset(),
     )
 
 

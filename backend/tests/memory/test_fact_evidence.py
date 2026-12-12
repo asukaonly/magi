@@ -142,3 +142,15 @@ def test_later_corrected_original_cannot_confirm_current_subject():
     source = {**original("My hat is in the car."), "correction_status": "later_corrected"}
     findings = [{"kind": "event", "statement": source["content"], "memory_ref": "id"}]
     assert unsupported_fact(query, {}, findings, events=[source]) is not None
+
+
+@pytest.mark.parametrize(("query", "statement"), [
+    ('Who edited "Ocean Almanac"?', "Ocean Almanac was printed in April."),
+    ("What was the station service manager's email?", "The station service manager arrived early."),
+    ("What color was the rental truck?", "The courier van was red."),
+])
+def test_verbatim_quote_does_not_replace_the_requested_property_or_identity(query, statement):
+    event = original(statement)
+    trace = {"fact_verification": {"support_spans": {"id": [0, len(statement)]}}}
+    findings = [{"kind": "event", "statement": statement, "memory_ref": "id"}]
+    assert unsupported_fact(query, trace, findings, events=[event]) == "conditional_fact_support"
