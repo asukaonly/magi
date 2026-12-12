@@ -249,6 +249,40 @@ async def test_policy_denial_is_not_retried(runtime, monkeypatch):
     runtime[1].assert_not_awaited()
 
 
+async def run_owner_handler(runtime, question):
+    from magi.agent.task_agents.common import CapabilitySelection, ExecutionRequest
+    from magi.chat.task_agent.prompt_service import ChatPromptService
+    from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
+
+    host, _ = runtime
+    context, admission = admit(question)
+    context.recent_tool_errors = []
+    context.streaming_chat_enabled = True
+    admission.capability_resolution = CapabilityResolver(host.tool_registry).resolve()
+    implicit = AsyncMock()
+    handler = AgentRunHandler(SimpleNamespace(
+        background_launch_service=None, session_run_coordinator=None, model_context_port_factory=None,
+        run_plan_store=SimpleNamespace(current_run_plan=lambda session, run_id: None),
+        function_calling_orchestrator=host, prompt_service=ChatPromptService(),
+        context_service=ContextAssemblyService(
+            agent_id="owner", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
+            prompt_context_renderer=PromptContextRenderer(), retrieval_memory_provider=implicit,
+        ),
+    ))
+    request = await handler.build_request(ExecutionRequest(
+        mode=None, context=context, admission=admission,
+        capabilities=CapabilitySelection(
+            tools=list(admission.capability_resolution.initial_exposed_tools), reasoning="registered tools",
+        ),
+    ))
+    assert "memory_query" in request.selected_tools
+    result = await handler.execute(request)
+    implicit.assert_not_awaited()
+    assert result.streamed is False and result.turn_id == "turn"
+    assert result.execution_outcome["status"] == "completed"
+    return result
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("question", "detail"), [
     (QUESTION, "青鹭码头"), (SONG, "芦苇与白雁"), (PRIVATE, "粉色长廊"), (PRIVATE, None),
@@ -310,17 +344,16 @@ async def test_registered_query_finds_a_real_record_in_another_session(
         monkeypatch.setattr(
             "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
         )
-        result = await run(runtime, question)
-        assert result.succeeded
+        result = await run_owner_handler(runtime, question)
         if detail is None:
             if question == CAMERA:
-                assert "抽屉" not in result.content and "合同" not in result.content
-                assert not result.message_payload.get("recalled_memories"), result.to_dict()
-                assert "无法使用" not in result.content and "失败" not in result.content
-            assert "粉色长廊" not in str(result.to_dict()) and "private.invalid" not in str(result.to_dict())
+                assert "抽屉" not in result.response_text and "合同" not in result.response_text
+                assert not result.message_payload.get("recalled_memories"), result
+                assert "无法使用" not in result.response_text and "失败" not in result.response_text
+            assert "粉色长廊" not in str(result) and "private.invalid" not in str(result)
             return
         if question != PRIVATE:
-            assert detail in result.content, result.to_dict()
+            assert detail in result.response_text, result
         citation = result.message_payload["recalled_memories"][0]
         assert detail in citation["statement"]
         assert citation["record_ref"]["kind"] == "event"
