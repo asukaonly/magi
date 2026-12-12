@@ -33,6 +33,7 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.privacy_filter import (
     evaluate_source_privacy,
     is_local_llm_endpoint,
+    should_exclude_event_from_llm,
     redact_cloud_egress_text,
 )
 from magi.memory.source_ingestion import SourceEventCommitter
@@ -149,11 +150,8 @@ async def test_ingestion_gateway_tags_local_only_and_drops_when_configured(tmp_p
                 title="Chase Online Login",
                 body="Visited Chase Online Login",
             ),
-            domain_payload={
-                "url": "https://secure.chase.com/login",
-                "title": "Chase Online Login",
-                "summary": "Visited Chase Online Login",
-            },
+            provenance={"canonical_url": "https://secure.chase.com/login"},
+            domain_payload={"source_facets": [{"name": "browser.domain", "text": "secure.chase.com"}]},
         )
         bank_res = await gateway.ingest(chrome_source, bank_output)
         assert bank_res.ingested is True
@@ -493,3 +491,21 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
     assert local_ctx is not None
     assert local_ctx["is_local_provider"] is True
     assert local_ctx["redacted"] is False
+
+
+@pytest.mark.parametrize("metadata", [
+    {"activity_snapshot": {"provenance": {"canonical_url": "https://secure.chase.com/home"}}},
+    {"source_facets": [{"name": "browser.domain", "text": "secure.chase.com"}]},
+    {"content_blocks": [{"kind": "text", "value": "https://secure.chase.com"}]},
+    {"provenance": {"file_path": "/home/secret file.pem"}},
+    {"activity_snapshot": {"members": [{"repo_path": "/home/private/docs"}]}},
+])
+def test_privacy_for_nested_source_fields_and_replay(metadata):
+    settings = PrivacyFilterSettings(default_action="drop", blocked_path_patterns=["*.pem", "/home/private/*"])
+    assert evaluate_source_privacy(metadata=metadata, settings=settings).action == "drop"
+    assert should_exclude_event_from_llm({"metadata_json": metadata}, is_local_provider=False, settings=settings)
+    flagged = {"payload": metadata, "exclude_from_llm": True}
+    assert evaluate_source_privacy(metadata=flagged, settings=settings).action == "drop"
+    settings.enabled = False
+    assert evaluate_source_privacy(metadata=flagged, settings=settings).action == "local_only"
+    assert evaluate_source_privacy(metadata=metadata, settings=settings).action == "allow"

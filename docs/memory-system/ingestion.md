@@ -221,3 +221,12 @@ Key integration points:
   should not require memory metadata to store a `timeline`-named structure.
 
 ---
+
+### Source privacy inputs
+
+The host evaluates the source payload, narration, content blocks, provenance,
+structured facets and retained activity snapshots using the same rules as the
+settings preview. The most restrictive matching decision wins. Automatic drop
+takes precedence over an explicit local-only flag. Turning automatic detection
+off preserves explicit restrictions. Cloud readers check retained metadata again
+under the current rules, including for records saved before a rule changed.

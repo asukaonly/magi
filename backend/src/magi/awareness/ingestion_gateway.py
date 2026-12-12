@@ -92,7 +92,6 @@ class SourceIngestionGateway:
                 "Source event dropped by privacy filter",
                 source_id=source.source_id,
                 reason=privacy_decision.reason,
-                rule=privacy_decision.matched_rule,
             )
             return SourceIngestionResult(
                 event_id=event_id,
@@ -229,8 +228,6 @@ class SourceIngestionGateway:
         output_dict = dict(payload.output_dict or {})
         domain_payload = dict(output_dict.get("domain_payload") or {})
         projection = dict(payload.projection_dict or {})
-        projection_meta = dict(projection.get("metadata") or {})
-        merged_meta = {**domain_payload, **projection_meta}
         content = str(
             projection.get("content")
             or projection.get("summary")
@@ -241,7 +238,7 @@ class SourceIngestionGateway:
         return evaluate_source_privacy(
             source_name=str(payload.source_id or payload.source_name or ""),
             content=content,
-            metadata=merged_meta,
+            metadata={"output": output_dict, "projection": projection},
         )
 
     @staticmethod

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatch
 import ipaddress
@@ -51,6 +51,7 @@ _US_SSN_RE = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
 
 _URL_METADATA_KEYS = (
     "url",
+    "canonical_url",
     "page_url",
     "href",
     "link",
@@ -72,12 +73,22 @@ _PATH_METADATA_KEYS = (
     "working_directory",
     "directory",
     "target_path",
+    "repo_path",
+    "repository_path",
+    "source_path",
+    "absolute_path",
+    "raw_payload_ref",
 )
 _TEXT_METADATA_KEYS = (
     "command",
     "cmd",
     "title",
     "page_title",
+    "text",
+    "body",
+    "content",
+    "value",
+    "pinned_payload",
     "summary",
 )
 
@@ -267,73 +278,55 @@ def redact_structured_for_cloud(value: Any) -> tuple[Any, bool]:
     return value, False
 
 
-def _extract_urls_and_domains(content: str, metadata: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+def _source_fields(metadata: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """Read the same structured fields before staging, after projection and on replay."""
+    pending: list[tuple[str, Any]] = [("", metadata)]
+    while pending:
+        key, value = pending.pop()
+        if isinstance(value, Mapping):
+            # Facets store the field name separately, e.g. browser.domain.
+            name, text = value.get("name"), value.get("text")
+            if isinstance(name, str) and isinstance(text, str):
+                yield name.rsplit(".", 1)[-1], text.strip()
+            if _metadata_has_exclude_flag(value):
+                yield "exclude_from_llm", "true"
+            pending.extend((str(k), v) for k, v in value.items())
+        elif isinstance(value, (list, tuple)):
+            pending.extend((key, v) for v in value)
+        elif isinstance(value, str) and value.strip():
+            yield key, value.strip()
+
+
+def _privacy_inputs(
+    content: str, metadata: Mapping[str, Any],
+) -> tuple[list[str], list[str], list[str], list[str], bool]:
     urls: list[str] = []
     domains: list[str] = []
-
-    def _add_url(candidate: str) -> None:
-        cleaned = candidate.strip()
-        if not cleaned:
-            return
-        urls.append(cleaned)
-        parsed = urlparse(cleaned if "://" in cleaned else f"https://{cleaned}")
-        host = str(parsed.hostname or "").strip().lower()
-        if host:
-            domains.append(host)
-
-    for key in _URL_METADATA_KEYS:
-        val = metadata.get(key)
-        if isinstance(val, str) and val.strip():
-            _add_url(val)
-
-    for key in _DOMAIN_METADATA_KEYS:
-        val = metadata.get(key)
-        if isinstance(val, str) and val.strip():
-            host = val.strip().lower()
-            if "://" in host:
-                _add_url(host)
-            else:
-                domains.append(host.split("/")[0].split(":")[0])
-
-    timeline = metadata.get("timeline")
-    if isinstance(timeline, Mapping):
-        for key in (*_URL_METADATA_KEYS, *_DOMAIN_METADATA_KEYS):
-            val = timeline.get(key)
-            if isinstance(val, str) and val.strip():
-                if key in _DOMAIN_METADATA_KEYS and "://" not in val:
-                    domains.append(val.strip().lower().split("/")[0].split(":")[0])
-                else:
-                    _add_url(val)
-
-    for text in _iter_candidate_texts(content, metadata):
-        for match in _URL_RE.findall(text):
-            _add_url(match)
-
-    return urls, domains
-
-
-def _extract_paths(content: str, metadata: Mapping[str, Any]) -> list[str]:
     paths: list[str] = []
-    for key in _PATH_METADATA_KEYS:
-        val = metadata.get(key)
-        if isinstance(val, str) and val.strip():
-            paths.append(val.strip())
-    for text in _iter_candidate_texts(content, metadata):
-        for match in _PATH_TOKEN_RE.findall(text):
-            if match:
-                paths.append(match.strip())
-    return paths
-
-
-def _iter_candidate_texts(content: str, metadata: Mapping[str, Any]) -> list[str]:
-    texts: list[str] = []
-    if content:
-        texts.append(content)
-    for key in _TEXT_METADATA_KEYS:
-        val = metadata.get(key)
-        if isinstance(val, str) and val.strip():
-            texts.append(val)
-    return texts
+    texts = [content] if content else []
+    restricted = is_excluded_from_llm(metadata)
+    for key, value in _source_fields(metadata):
+        if key == "exclude_from_llm" and value == "true":
+            restricted = True
+        if key in _URL_METADATA_KEYS or key in _DOMAIN_METADATA_KEYS:
+            urls.append(value)
+        if key in _PATH_METADATA_KEYS:
+            paths.append(value)
+        if key in _TEXT_METADATA_KEYS or key in _URL_METADATA_KEYS or key in _PATH_METADATA_KEYS:
+            texts.append(value)
+    for text in texts:
+        urls.extend(_URL_RE.findall(text))
+        paths.extend(_PATH_TOKEN_RE.findall(text))
+    for url in urls:
+        try:
+            host = urlparse(url if "://" in url else f"https://{url}").hostname
+        except ValueError:
+            # A malformed address cannot establish permission for cloud use.
+            restricted = True
+            continue
+        if host:
+            domains.append(host.rstrip(".").lower())
+    return urls, domains, paths, texts, restricted
 
 
 def _match_domain_or_url_pattern(
@@ -394,18 +387,15 @@ def evaluate_source_privacy(
     cfg = resolve_privacy_filter_settings(settings)
     meta = dict(metadata or {})
 
-    if is_excluded_from_llm(meta):
-        return PrivacyDecision(
-            action="local_only",
-            matched_rule="exclude_from_llm",
-            reason="explicit_local_only",
-        )
-
+    urls, domains, paths, texts, restricted = _privacy_inputs(content, meta)
+    fallback = (
+        PrivacyDecision(action="local_only", matched_rule="exclude_from_llm", reason="explicit_local_only")
+        if restricted else PrivacyDecision()
+    )
     if not cfg.enabled:
-        return PrivacyDecision(action="allow")
+        return fallback
 
     action: PrivacyAction = "drop" if cfg.default_action == "drop" else "local_only"
-    urls, domains = _extract_urls_and_domains(content, meta)
     for pattern in cfg.blocked_domain_patterns:
         if _match_domain_or_url_pattern(pattern, urls=urls, domains=domains):
             return PrivacyDecision(
@@ -414,7 +404,6 @@ def evaluate_source_privacy(
                 reason="blocked_domain_pattern",
             )
 
-    paths = _extract_paths(content, meta)
     for pattern in cfg.blocked_path_patterns:
         if _match_path_pattern(pattern, paths=paths):
             return PrivacyDecision(
@@ -423,7 +412,7 @@ def evaluate_source_privacy(
                 reason="blocked_path_pattern",
             )
 
-    for text in _iter_candidate_texts(content, meta):
+    for text in texts:
         _, changed = redact_cloud_egress_text(text)
         if changed:
             return PrivacyDecision(
@@ -432,7 +421,7 @@ def evaluate_source_privacy(
                 reason="sensitive_secret_detected",
             )
 
-    return PrivacyDecision(action="allow")
+    return fallback
 
 
 def should_exclude_event_from_llm(
