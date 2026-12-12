@@ -110,6 +110,14 @@ def _entity_name(assertion: Mapping[str, Any], field: str) -> str:
     return name if name and name != identity else ""
 
 
+def assertion_target_text(assertion: Mapping[str, Any]) -> str:
+    """Use the catalog for entity-bound targets, governed literals otherwise."""
+    if assertion.get("target_entity_id"):
+        return _entity_name(assertion, "target_entity")
+    literal = assertion.get("target")
+    return literal.strip() if isinstance(literal, str) else ""
+
+
 def _summary_contains_identity(
     assertion: Mapping[str, Any], summary: str, *, literal_value: str | None,
 ) -> bool:
@@ -196,13 +204,7 @@ def render_assertion_fact(
         grounded_predicate_wording(predicate) if predicate else None
     )
     if wording:
-        target = _entity_name(assertion, "target_entity") if choices else value
-        if choices and not target and not assertion.get("target_entity_id"):
-            # Only the governed target reader supplies this literal. Never parse
-            # slot keys, infer catalog names or recover free-text summaries.
-            literal = assertion.get("target")
-            if isinstance(literal, str):
-                target = literal.strip()
+        target = assertion_target_text(assertion) if choices else value
         target_resolved = bool(target)
         if not target:
             if not choices:
@@ -261,17 +263,17 @@ async def decorate_assertion_display(
         }
         result.append(item)
 
-    if db_path:
-        candidates = []
-        for item in result:
-            if item.get("target_entity_id") or not item.get("value_options"):
-                continue
-            # A cached target is not continuing authorization.
-            item.pop("target", None)
-            if item.get("assertion_id") and (
-                summary_policy == SummaryPolicy.STRUCTURED_ONLY or not item.get("natural_summary")
-            ):
-                candidates.append(item)
+    candidates = []
+    for item in result:
+        if not item.get("value_options"):
+            continue
+        # A cached target is not continuing authorization.
+        cached_target = item.pop("target", None)
+        if not item.get("target_entity_id") and item.get("assertion_id") and (
+            cached_target or summary_policy == SummaryPolicy.STRUCTURED_ONLY or not item.get("natural_summary")
+        ):
+            candidates.append(item)
+    if db_path and candidates:
         await hydrate_assertion_targets(
             db_path, candidates, effective_at=time.time(), effective_range=None,
         )

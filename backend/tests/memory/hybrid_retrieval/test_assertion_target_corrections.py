@@ -7,11 +7,20 @@ import time
 import aiosqlite
 import pytest
 
+from magi.context.assembler import PromptContextAssembler
+from magi.context.renderer import PromptContextRenderer
+from magi.context.user_profile_service import UserProfileService
+from magi.i18n import language_context
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
-from magi.memory.hybrid_retrieval.models import L2Conditions
+from magi.memory.hybrid_retrieval.models import L2Conditions, RetrievalPayload, RetrievalQuery
 from magi.memory.l2.assertion_display import FactCompleteness, render_assertion_fact
+from magi.memory.l2.corrections.cache_signals import subject_change_signal
 from magi.memory.l2.corrections.models import CorrectionKind, CorrectionTargetKind
+from magi.memory.retrieval_projection import project_historical_recall
 from magi.user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
+from magi.user_profile.portrait_projection_repository import UserPortraitProjectionRepository
+from magi.user_profile.ports import UserProjectionRepositories
+from magi.user_profile.projection_repository import UserProfileProjectionRepository
 from magi.memory.l2.retrieval.assertion_targets import hydrate_assertion_targets
 from memory.l2.test_preference_exclusions import _open, _read
 from memory.l2.test_preference_lifecycle import _claim_response, _ingest_response
@@ -158,12 +167,64 @@ async def test_target_snapshot_does_not_cross_changed_assertion_identity(text_pr
     store = text_preference
     first = await _correct(store)
     assertion = dict(first["current_assertion"])
-    assertion.pop("target", None)
+    assertion["target"] = "stale literal"
+    assertion["target_entity_name"] = "stale name"
     assertion[field] = value
     await hydrate_assertion_targets(
         store.l2.db_path, [assertion], effective_at=time.time(), effective_range=None,
     )
     assert "target" not in assertion
+    assert "target_entity_name" not in assertion
+
+
+def _assembler(store):
+    path = store.memory_db_path
+    repositories = UserProjectionRepositories(
+        profile=UserProfileProjectionRepository(path),
+        portrait=UserPortraitProjectionRepository(path),
+        subject_change_signal=lambda subject: subject_change_signal(path, subject),
+    )
+    return PromptContextAssembler(
+        user_profile_service=UserProfileService(store, cache_ttl=3600, repositories=repositories)
+    )
+
+
+async def _chat_context(assembler, session):
+    context = await assembler.assemble(
+        agent_id="chat", agent_type="chat", scenario="chat", task_category="chat",
+        user_id="u1", session_id=session, persona_name="Magi", user_message="你好",
+    )
+    return PromptContextRenderer().render_prompt_layers(context).working_context
+
+
+@pytest.mark.asyncio
+async def test_manual_preference_supersedes_warm_chat_and_new_session_after_forget(text_preference):
+    store = text_preference
+    with language_context("zh-CN"):
+        active = _assembler(store)
+        initial = await _chat_context(active, "original")
+        assert "用户不喜欢陶笛" not in initial
+        await _correct(
+            store, correction_kind=CorrectionKind.SITUATION_CHANGED,
+            effective_at=time.time(), reason="INTERNAL-NOTE",
+        )
+        for removed in (False, True):
+            if removed:
+                await store.forget_source_events([_SOURCE])
+            for assembler, session in ((active, "original"), (_assembler(store), "new")):
+                current = await _chat_context(assembler, session)
+                assert "用户不喜欢陶笛" in current
+                assert "用户喜欢陶笛" not in current and "INTERNAL-NOTE" not in current
+            envelope = project_historical_recall(
+                payload=RetrievalPayload(l2_assertions=await _recall(store)),
+                request=RetrievalQuery(query="我对陶笛的看法？", query_mode="exact_fact"),
+                canonical_names={"user:u1": "本人"},
+            )
+            fact, = envelope.findings
+            assert (fact["target"], fact["value"]) == (_TARGET, "dislike")
+            assert fact["authority_ref"].startswith("correction:")
+            assert "INTERNAL-NOTE" not in str(envelope)
+
 
 async def _displayed_preference(store, assertion_id, value, *, expected_target=_TARGET):
     rows = await store.l2.list_current_assertions(entity_id="user:u1")
@@ -243,6 +304,12 @@ async def test_catalog_target_and_unresolved_object_remain_distinct(tmp_path):
         result = await _correct(store)
         current = result["current_assertion"]
         await _displayed_preference(store, current["assertion_id"], "dislike", expected_target="苹果")
+        envelope = project_historical_recall(
+            payload=RetrievalPayload(l2_assertions=[current]),
+            request=RetrievalQuery(query="我对苹果的看法？"),
+            canonical_names={current["target_entity_id"]: "苹果", "user:u1": "本人"},
+        )
+        assert envelope.findings[0]["target"] == "苹果"
         await store.forget_source_events(["apple"])
         await _displayed_preference(store, current["assertion_id"], "dislike", expected_target="苹果")
         async with aiosqlite.connect(store.l2.db_path) as db:
@@ -250,7 +317,7 @@ async def test_catalog_target_and_unresolved_object_remain_distinct(tmp_path):
             await db.commit()
         row, = await store.l2.presentation.decorate_assertions([{**current, "target": "untrusted"}])
         assert row["display_status"] == "partial"
-        assert "untrusted" not in row["display_text"]
+        assert "untrusted" not in str(row)
         portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
         assert not portrait.prompt_summary
     finally:

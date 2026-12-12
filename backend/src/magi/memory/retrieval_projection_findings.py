@@ -17,6 +17,7 @@ from .entity_display import display_name_for
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.result_fusion import preserve_l1_rerank_window
+from .l2.assertion_display import assertion_target_text, assertion_value_options
 from .recall_rendering import is_echo_finding
 from .retrieval_projection_summary import split_relationship_statement
 
@@ -552,14 +553,8 @@ def _project_assertions(
 
     Returns ``(findings, dropped_count)``.
 
-    When ``canonical_names`` is provided, subject and ``target_entity_id``
-    are resolved via :func:`magi.memory.entity_display.display_name_for`
-    (catalog → slug → ``(未命名 {type})`` → None). Assertions are only
-    dropped when the resolver returns None AND no upstream pre-resolved
-    field exists.
-
-    When ``canonical_names`` is None, behavior matches the legacy fallback
-    chain (``subject`` then ``entity_id``) for backward compatibility.
+    Controlled preferences require both a valid stance and a governed target.
+    An entity identifier or a placeholder cannot stand in for that target.
     """
     findings: list[dict[str, Any]] = []
     dropped = 0
@@ -572,9 +567,10 @@ def _project_assertions(
             continue
 
         predicate = _assertion_predicate(item)
-        value, should_drop = _assertion_value(item, canonical_names)
-        target, unresolved_target = _assertion_target(item, canonical_names)
-        if should_drop or unresolved_target:
+        target = _assertion_target(item, canonical_names)
+        choices = assertion_value_options(item)
+        value = str(item.get("trait_value") or "").strip() if choices else _assertion_value(item, target)
+        if (choices and value not in choices) or (not target and (choices or item.get("target_entity_id"))):
             dropped += 1
             continue
         if not subject or not predicate or not value:
@@ -605,43 +601,24 @@ def _assertion_predicate(item: dict[str, Any]) -> str:
     ).strip()
 
 
-def _assertion_value(
-    item: dict[str, Any],
-    canonical_names: dict[str, str] | None,
-) -> tuple[str, bool]:
-    direct_value = (
+def _assertion_value(item: dict[str, Any], target: str) -> str:
+    return (
         str(item.get("claim") or "").strip()
         or str(item.get("content") or "").strip()
         or str(item.get("trait_value") or "").strip()
+        or (target if item.get("target_entity_id") else "")
     )
-    if direct_value:
-        return direct_value, False
-
-    target_id = str(item.get("target_entity_id") or "").strip()
-    if not target_id:
-        return "", False
-    if canonical_names is None:
-        return target_id, False
-
-    resolved_target = display_name_for(target_id, canonical_names)
-    if not resolved_target:
-        return "", True
-    return resolved_target, False
 
 
 def _assertion_target(
     item: dict[str, Any],
     canonical_names: dict[str, str] | None,
-) -> tuple[str, bool]:
+) -> str:
     """Resolve the fact object independently of its scalar or polarity value."""
     target_id = str(item.get("target_entity_id") or "").strip()
-    pre_resolved = str(item.get("target_entity_name") or item.get("target") or "").strip()
-    if not target_id:
-        return pre_resolved, False
-    if canonical_names is None:
-        return pre_resolved or target_id, False
-    target = display_name_for(target_id, canonical_names) or pre_resolved
-    return target or "", not bool(target)
+    if target_id and canonical_names is not None:
+        item = {**item, "target_entity_name": canonical_names.get(target_id)}
+    return assertion_target_text(item)
 
 
 def _assertion_finding(

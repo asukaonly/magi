@@ -29,6 +29,9 @@ async def hydrate_assertion_targets(
     """Attach catalog names or governed Claim literals without proposing facts."""
     if not assertions:
         return
+    for item in assertions:
+        item.pop("target", None)
+        item.pop("target_entity_name", None)
     selected = {str(item["assertion_id"]): item for item in assertions}
     target_ids = list(dict.fromkeys(
         str(item["target_entity_id"]) for item in assertions if item.get("target_entity_id")

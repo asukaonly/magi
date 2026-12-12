@@ -4,8 +4,32 @@ entity_id, the finding is dropped — never rendered as a hash placeholder."""
 
 from __future__ import annotations
 
+import pytest
+
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
+
+
+@pytest.mark.parametrize(
+    "fields,names",
+    [
+        ({"target_entity_id": "item:missing_from_catalog"}, {}),
+        ({"target_entity_id": "item:private_id", "target": "stale literal"}, None),
+        ({"target_entity_id": "item:private_id", "target_entity_name": "cached name"}, {}),
+        ({"target_entity_id": "item:private_id"}, {"item:private_id": "item:private_id"}),
+        ({"target": ""}, {}),
+    ],
+)
+def test_answer_projection_requires_a_governed_preference_target(fields, names):
+    payload = RetrievalPayload(l2_assertions=[{
+        "entity_id": "user:u1", "trait_name": "preference.affinity", "trait_value": "like",
+        "validation_state": "confirmed", "authority_ref": "correction:manual", **fields,
+    }])
+    result = project_historical_recall(
+        payload=payload, request=RetrievalQuery(query="我喜欢什么？"), canonical_names=names,
+    )
+    assert not result.findings and result.insufficient_evidence
+    assert payload.trace["dropped_unresolved_entity_count"] == 1
 
 
 def test_unresolved_entity_id_is_dropped_not_leaked():

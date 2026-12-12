@@ -67,7 +67,10 @@ Users can interact with L2 artifacts directly:
   A new independent manual correction made after a source event was forgotten
   may establish the same value again. Only the new version is displayable under
   that authority. The old event, forgotten version and its notes remain hidden.
-  Missing names stay unresolved and cannot supply a portrait prompt fact.
+  Missing names stay unresolved and cannot supply a portrait prompt fact or
+  a memory-query finding. The answer projection requires a governed target for
+  a controlled preference. A catalog miss cannot fall back to an entity ID,
+  its slug, an old display name or a literal from a different authority.
 - **Episode annotation**: `update_episode()` supports `user_label`, `user_note`, `user_pinned` fields
 - **Episode review curation**: active episodes can regenerate their L3 recap,
   add or remove suggested member events, merge with a suggested active episode,
