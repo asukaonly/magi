@@ -1,15 +1,17 @@
 from __future__ import annotations
 
-import shutil
-import os
 import copy
-import sys
+import hashlib
+import os
+import shutil
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from magi.awareness.source_ranges import check_source_scope
 from magi.config.models import AppConfig, PluginSettings
 from magi.plugins import package_files as package_files_module
 from magi.plugins.manager import PluginManager
@@ -398,7 +400,15 @@ def test_chrome_history_requires_connection_and_defaults_source_disabled(
     activation_flow = spec.metadata["activation_flow"]
     assert activation_flow["enabled_key"] == "sources.chrome_history.enabled"
     assert activation_flow["configured_key"] == "sources.chrome_history.initial_sync_configured"
-    assert activation_flow["fields"][0]["key"] == "sources.chrome_history.initial_sync_policy"
+    profile, policy, days = activation_flow["fields"]
+    assert profile["key"] == "sources.chrome_history.profile" and profile["default"] == "Default"
+    assert profile["section"] == "general"
+    assert policy["key"] == "sources.chrome_history.initial_sync_policy"
+    assert policy["default"] == "lookback_days"
+    assert [option["value"] for option in policy["options"]] == ["full", "lookback_days", "from_now"]
+    assert days["key"] == "sources.chrome_history.initial_sync_lookback_days" and days["default"] == 7
+    assert days["depends_on_key"] == policy["key"] and days["depends_on_values"] == ["lookback_days"]
+    assert spec.metadata["backfill_scopes"] == ["last_7_days", "last_30_days", "custom", "full"]
     assert all(field.key != "sources.chrome_history.source_path" for field in spec.fields)
     assert all(field.key != "sources.chrome_history.edge_whitelist" for field in spec.fields)
     sync_mode_field = next(
@@ -473,6 +483,23 @@ async def test_chrome_history_source_collects_events_and_relations(
     assert any(field.key == "sources.chrome_history.profile" for field in spec.fields)
     assert len(result.changes) == 3
     assert result.next_cursor == "103"
+    assert result.complete and result.coverage.scope.start is not None
+    assert result.coverage.scope.end is None
+    grant = {"source_path": str(chrome_root), "profile": "Default"}
+    check_source_scope("chrome_history", grant, result.changes, bounded=True)
+    for wrong_grant in ({**grant, "profile": "Profile 1"}, {**grant, "source_path": str(tmp_path)}):
+        with pytest.raises(PermissionError):
+            check_source_scope("chrome_history", wrong_grant, result.changes, bounded=True)
+    for change in result.changes:
+        item = change.payload
+        assert item["profile"] == "Default"
+        assert item["profile_key"] == hashlib.sha256(f"{chrome_root}:Default".encode()).hexdigest()
+        assert item["url"].startswith("https://")
+        assert change.occurred_at == item["visit_time"] >= result.coverage.scope.start
+        assert change.object_id == source.source_item_identity({**item, "title": "New title"})
+        assert change.object_id != source.source_item_identity({**item, "profile": "Profile 1"})
+        assert change.object_id != source.source_item_identity({**item, "visit_time": change.occurred_at + 1})
+    assert len({change.object_id for change in result.changes}) == 3
 
     incremental = await source.collect_items(
         SourceSyncContext(
@@ -493,9 +520,11 @@ async def test_chrome_history_source_collects_events_and_relations(
         "103",
     ]
 
+    assert incremental.changes == result.changes[1:]
     output = await source.build_output(result.changes[1].payload)
     assert output.source_type == "chrome_history"
-    assert output.source_item_id == "102"
+    assert output.source_item_id == result.changes[1].object_id
+    assert output.occurred_at == result.changes[1].occurred_at
     assert "chrome_history" in output.tags
     assert "github.com" in output.tags
     assert output.provenance["browser"] == "chrome"
@@ -527,7 +556,7 @@ async def test_chrome_history_source_collects_events_and_relations(
 
 
 @pytest.mark.asyncio
-async def test_chrome_history_source_merges_burst_visits_and_keeps_cursor(
+async def test_chrome_history_source_keeps_burst_visits_and_marks_two_timeline_groups(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -571,26 +600,33 @@ async def test_chrome_history_source_merges_burst_visits_and_keeps_cursor(
         )
     )
 
-    assert len(result.changes) == 2
+    assert [change.payload["visit_id"] for change in result.changes] == ["201", "202", "203", "204", "205"]
+    assert len({change.object_id for change in result.changes}) == 5
     assert result.next_cursor == "205"
     assert result.stats["raw_count"] == 5
 
     mermaid_item = result.changes[0].payload
-    lastfm_item = result.changes[1].payload
-
-    assert mermaid_item["source_item_id"] == "201-203"
-    assert mermaid_item["merged_visit_count"] == 3
-    assert mermaid_item["url"] == "https://mermaid.live/edit"
-    assert mermaid_item["canonical_url"] == "https://mermaid.live/edit"
-
-    mermaid_output = await source.build_output(mermaid_item)
-    assert mermaid_output.source_type == "chrome_history"
-    assert mermaid_output.source_item_id == "201-203"
-    # SourceOutput carries activity+narration now; the visit summary lives in
-    # narration.body ("{title} ({count} visits)").
-    assert mermaid_output.narration.body.endswith("(3 visits)")
-    assert mermaid_output.provenance["merged_visit_count"] == 3
-    assert mermaid_output.provenance["canonical_url"] == "https://mermaid.live/edit"
+    assert [change.payload["url"] for change in result.changes[:3]] == [
+        f"https://mermaid.live/edit#pako:{fragment}" for fragment in ("first", "second", "third")
+    ]
+    groups = []
+    for change in result.changes:
+        item = change.payload
+        output = await source.build_output(item)
+        assert output.source_type == "chrome_history"
+        assert output.source_item_id == change.object_id
+        assert output.occurred_at == change.occurred_at == item["visit_time"]
+        assert output.provenance["first_visit_id"] == output.provenance["last_visit_id"] == item["visit_id"]
+        assert output.provenance["merged_visit_count"] == item["merged_visit_count"] == 1
+        assert output.narration.body == source.t("summary.single_visit", title=item["title"])
+        assert output.provenance["canonical_url"] == item["canonical_url"]
+        assert output.provenance["timeline_group"] == {"key": item["burst_merge_key"], "gap_seconds": 1800}
+        groups.append(item["burst_merge_key"])
+    assert groups[0] and groups[0] == groups[1] == groups[2]
+    assert groups[3] and groups[3] == groups[4] != groups[0]
+    assert [change.payload["canonical_url"] for change in result.changes] == (
+        ["https://mermaid.live/edit"] * 3 + ["https://last.fm/music/Radiohead"] * 2
+    )
 
     mermaid_metadata = await source.extract_metadata(mermaid_item)
     assert [candidate["predicate"] for candidate in mermaid_metadata.relation_candidates] == [
@@ -601,13 +637,9 @@ async def test_chrome_history_source_merges_burst_visits_and_keeps_cursor(
         for candidate in mermaid_metadata.relation_candidates
     )
 
-    assert lastfm_item["source_item_id"] == "204-205"
-    assert lastfm_item["merged_visit_count"] == 2
-    assert lastfm_item["url"] == "https://last.fm/music/Radiohead"
-
 
 @pytest.mark.asyncio
-async def test_chrome_history_source_merges_search_visits_despite_query_churn(
+async def test_chrome_history_source_groups_distinct_search_visits_despite_query_churn(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -651,14 +683,18 @@ async def test_chrome_history_source_merges_search_visits_despite_query_churn(
         )
     )
 
-    assert len(result.changes) == 1
+    assert [change.payload["visit_id"] for change in result.changes] == ["301", "302", "303", "304"]
     assert result.next_cursor == "304"
     assert result.stats["raw_count"] == 4
 
-    item = result.changes[0].payload
-    assert item["source_item_id"] == "301-304"
-    assert item["merged_visit_count"] == 4
-    assert item["domain"] == "google.com"
+    assert len({change.object_id for change in result.changes}) == 4
+    assert len({change.payload["url"] for change in result.changes}) == 4
+    outputs = [await source.build_output(change.payload) for change in result.changes]
+    assert [output.source_item_id for output in outputs] == [change.object_id for change in result.changes]
+    assert {output.provenance["merged_visit_count"] for output in outputs} == {1}
+    assert {output.provenance["domain"] for output in outputs} == {"google.com"}
+    group = outputs[0].provenance["timeline_group"]
+    assert group["key"] and all(output.provenance["timeline_group"] == group for output in outputs)
 
 
 @pytest.mark.asyncio
