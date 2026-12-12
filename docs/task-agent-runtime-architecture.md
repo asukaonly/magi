@@ -25,9 +25,10 @@ Last reviewed against the implementation: 2026-08-25.
    step proposes a final response and passes the completion gate. It is not a
    separate execution mode or handler.
 2. **No ordinary-turn semantic pre-router.** `ChatTurnAdmissionService` only
-   recognizes non-user domain facts and standalone memory commands. An explicit
-   personal-record read stays in the unified loop with a required lookup.
-   All other ordinary user turns go to the model. `CapabilityResolver`
+   recognizes non-user domain facts, standalone memory commands and a narrow
+   class of owner questions that require a retained fact check. All personal
+   reads stay in the unified loop. Natural questions still need a model answer.
+   `CapabilityResolver`
    builds an initial bounded capability surface deterministically.
 3. **Code governs invariants, not task semantics.** Permissions, destructive
    controls, effect replay, validation requirements, budgets, and repair bounds
@@ -588,6 +589,20 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   one clarification, while unsupported answers remain unconfirmed. Explicit
   original reads and scoped counts keep their own presentation rules.
   Feedback on a previous answer keeps its bounded scope.
+- a short, standalone question with a personal historical anchor and a requested
+  detail can set `verify_personal_fact`. This flag only requires a first
+  evidence read. It changes neither the execution mode nor the tool catalog.
+  It excludes mixed work, explicit account restrictions, attachments, external
+  delivery, quoted commands, previous-answer feedback and opt-outs. The owner,
+  session and current text must agree. A crisis or emotional register takes
+  precedence. The host skips unrelated implicit recall. On a fresh root chat
+  with the registered read-only capability exposed, an initial tool batch
+  sends the original question and `memory_only` through ordinary permission
+  checks. The journal identifies the request as `personal_fact_check` and
+  omits the question from the request event. The paired call and result stay
+  in model context. The model generates the answer and can request further
+  evidence. A checkpoint does not initiate a second host read. These bounded
+  Chinese and English patterns cannot resolve every indirect question.
 - for model-selected memory reads, the system prompt asks for the original
   personal question before answering, preserving explicit scope without
   guessing extra filters. The turn-level persona guidance distinguishes casual
@@ -1035,8 +1050,8 @@ per-turn blob:
   for every call in the run, but is removed when the run is promoted to the
   Session Accepted Surface.
 
-For an explicit retained lookup, an opt-out such as “不要查我的记录”, or
-feedback on a prior answer, `allow_implicit_memory=False` skips memory
+For an explicit retained lookup, a first personal fact check, an opt-out
+such as “不要查我的记录”, or feedback on a prior answer, `allow_implicit_memory=False` skips memory
 retrieval, profile and portrait reads, journal entries, recent life briefs,
 session persona state and relationship history. Static persona configuration
 and the current user input remain available. For opt-outs and old-answer

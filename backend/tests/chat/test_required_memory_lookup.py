@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -87,7 +88,7 @@ def recall(statement="冬季最后一班船从青鹭码头出发。", **updates)
 
 
 @pytest.fixture
-def runtime(monkeypatch):
+def chat_runtime(monkeypatch):
     caps = ToolCapabilities(
         memory_query=SimpleNamespace(build_query=SimpleNamespace, make_conversation_turn=SimpleNamespace),
         personal_retrieval=SimpleNamespace(retrieve=AsyncMock(return_value=recall())),
@@ -107,7 +108,12 @@ def runtime(monkeypatch):
     host._call_llm_with_tools = AsyncMock(return_value={"content": "<tool_call>memory_query</tool_call>"})
     with language_context("zh-CN"):
         yield host, caps.personal_retrieval.retrieve
-    host._call_llm_with_tools.assert_not_awaited()
+
+
+@pytest.fixture
+def runtime(chat_runtime):
+    yield chat_runtime
+    chat_runtime[0]._call_llm_with_tools.assert_not_awaited()
 
 
 async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=True, **layers):
@@ -435,3 +441,113 @@ def test_declining_a_lookup_disables_new_reads_for_this_turn(text):
 ])
 def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
     assert admit(text)[1].allow_memory_lookup
+
+
+@pytest.mark.parametrize("question", [
+    "上周我读的那篇散文，作者叫什么？",
+    "想起上次听的那首歌，谁唱的？",
+    "我相册里那张草原的照片是在哪拍的？",
+    "我之前把图标改成了青色，是在哪个分支提交的？",
+    "What title did I give the draft last week?",
+    "Which club was on the badge in my photos?",
+    "Who was my first skating coach?",
+])
+def test_natural_question_requires_evidence_without_becoming_an_explicit_command(question):
+    decision = admit(question)[1]
+    assert decision.verify_personal_fact and decision.allow_memory_lookup
+    assert decision.required_memory_query is None
+    assert decision.run_kind == "unified_agent_run"
+
+
+@pytest.mark.parametrize("question", [
+    "我上次喝了咖啡，咖啡因有什么作用？", "我最近听歌，推荐几首吧。", "我上次去跑步，应该怎么拉伸？",
+    "我日历里下次审核是几点？然后帮我叫车", "我上次去了哪？只查工作账号",
+    "翻译‘我上次去了哪里？’", "“我昨天看过哪本书？”里的谓语是哪个？",
+    "How do I change the timezone of my calendar?", "How much flour do I need for scones?",
+    "How could I build a radio?", "If I had a boat, what would I name it?",
+    "Where did I leave the book? Then write a poem.", "What did I read? Search only in this account.",
+    "Translate 'What did I watch yesterday?' into German.", "What did I say about this? Explain the grammar.",
+    "请查我的记录，我上次看了哪部电影？",
+])
+def test_no_host_fact_check_for_advice_examples_scope_or_mixed_requests(question):
+    assert not admit(question)[1].verify_personal_fact
+
+
+@pytest.mark.parametrize("text", [
+    "我上次拍的照片在哪，但不要查我的记录", "我昨天去了哪？只看这条消息，禁止检索任何历史信息。",
+    "不要调用记忆，也别查我的日历。明天的会议几点？", "请别查我的相册。",
+    "What did I watch without looking at my history?", "Who did I meet, but don't consult saved memories?",
+    "Without checking any personal records, where did I go?", "Use only this sentence. What did I hear?",
+])
+def test_personal_question_cannot_override_a_refusal(text):
+    decision = admit(text)[1]
+    assert not decision.allow_memory_lookup and not decision.verify_personal_fact
+
+
+@pytest.mark.parametrize("extras", [
+    {"source": "group"}, {"reply_to_message_id": "r"}, {"first_context": {"data": "context"}},
+    {"attachments": [{"id": "a"}]}, {"recall_feedback": object()}, {"personal_task_id": "t"},
+    {"skill_invocation": {"name": "example"}}, {"run_disposition": "steer"},
+])
+def test_host_fact_check_requires_standalone_owner_input(extras):
+    assert not admit("Where did I park last night?", **extras)[1].verify_personal_fact
+
+
+@pytest.mark.parametrize("field", ["user_id", "session_id", "latest_user_message"])
+def test_host_fact_check_requires_matching_ingress(field):
+    context, _ = admit("Where did I park last night?")
+    setattr(context, field, "replaced")
+    assert not ChatTurnAdmissionService().resolve(context).verify_personal_fact
+
+
+@pytest.mark.asyncio
+async def test_personal_fact_uses_governed_first_read_and_model_for_reply(chat_runtime):
+    host, retrieve = chat_runtime
+    retrieve.return_value = _guided()
+    question = "我之前看的冬季轮渡改线后，从哪坐船？"
+    host._call_llm_with_tools.return_value = {"content": "改线后从青鹭码头出发。"}
+    outcome = await run(chat_runtime, question)
+    assert outcome.succeeded and outcome.iterations == 2
+    assert outcome.content == "改线后从青鹭码头出发。"
+    retrieve.assert_awaited_once()
+    host.permission_gateway.gate.assert_awaited_once()
+    host._call_llm_with_tools.assert_awaited_once()
+    req = retrieve.await_args.args[0]
+    assert req.query == req.exclude_user_text == question
+    assert req.user_id == "owner"
+    assert retrieve.await_args.kwargs["retrieval_policy"] == "memory_only"
+    messages = host._call_llm_with_tools.await_args.kwargs["messages"]
+    pairs = [msg for msg in messages if msg["role"] == "tool"]
+    assert len(pairs) == 1
+    assistant = messages[messages.index(pairs[0]) - 1]
+    call = assistant["tool_calls"][0]
+    assert assistant["role"] == "assistant" and call["id"] == pairs[0]["tool_call_id"]
+    assert json.loads(call["function"]["arguments"]) == {"query": question, "retrieval_policy": "memory_only"}
+    assert "青鹭码头" in pairs[0]["content"] and "旧码头" not in pairs[0]["content"]
+    assert [item["record_ref"]["id"] for item in outcome.message_payload["recalled_memories"]] == ["note-2"]
+
+
+@pytest.mark.asyncio
+async def test_host_first_read_respects_denial_without_invoking_provider(runtime, monkeypatch):
+    async def deny(*, tool_call, **_):
+        return ToolCallResult(tool_call.id, tool_call.name, False, error_code="PERMISSION_DENIED")
+
+    monkeypatch.setattr(runtime[0], "_gate_tool_call", deny)
+    result = await run(runtime, "Where did I leave my watch?")
+    assert "权限" in result.content and not result.message_payload
+    runtime[1].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("special", ["crisis", "emotional", "no_tool", "ordinary"])
+async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runtime, special):
+    host, retrieve = chat_runtime
+    host._call_llm_with_tools.return_value = {"content": "Hello."}
+    question = "How are you?" if special == "ordinary" else "Where did I leave my watch?"
+    result = await run(
+        chat_runtime, question, tools=special != "no_tool",
+        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=SimpleNamespace(register=special))),
+    )
+    assert result.content == "Hello."
+    retrieve.assert_not_awaited()
+    host._call_llm_with_tools.assert_awaited_once()

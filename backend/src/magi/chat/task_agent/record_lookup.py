@@ -34,45 +34,99 @@ _PRIOR = re.compile(
 _OTHER_TASK = re.compile(
     r"[\r\n`]|记忆力|功能怎么|用法|怎么使用|怎么用|是什么意思|不要查|别查|不用查|不许查|别搜|不要搜|别翻|无需查|"
     r"这句|这段话|改写|翻译|起草|写一|帮我写|然后|顺便|并(?:且|帮我|生成|写|发送|删除)|"
-    r"删除|撤回|清除|清空|改成|不要翻|不想查|别去查|先别|只看|只用|不要用|不要看|"
+    r"删除|撤回|清除|清空|不要翻|不想查|别去查|先别|只看|只用|不要用|不要看|"
     r"联网|实时|官网|只查|仅查|只搜|仅搜|仅限|限定|账号|账户|"
-    r"\b(?:don't|do not|never|translate|rewrite|draft|compose|then|online|web|live|"
+    r"\b(?:don't|do not|never|translate|rewrite|draft (?:a|an|the|me)|compose|then|online|web|live|"
     r"account|usage|ram|leak|delete|forget|clear|only (?:in|from)|and (?:write|send|create|summarize|generate))\b",
     re.I,
 )
+_COMMAND_EDIT = re.compile(r"改成|\bdraft\b", re.I)
 _TRIM = " \t,:：，。.!！?？"
+# The user may decline after a question and may name a particular source.
 _DECLINE = re.compile(
-    r"(?:^|[,，。.!！?？]\s*)(?:"
-    r"(?:请你?|这次|这回|先)*(?:不要|别|不许|禁止|不用|无需)(?:再|去)?"
-    r"(?:查阅|查看|看|查询|查找|查|搜索|搜|翻阅|翻|读取|访问|使用|用|检索)"
-    r"(?:(?:我(?:的)?)?(?:历史|以前|之前|过去|个人)?的?(?:记忆|记录|日记|笔记|档案)|(?=\s*[,，。.!！?？]|\s*$))"
-    r"|(?:please\s+)?(?:don['’]t|do not|never)\s+"
-    r"(?:search(?: through)?|check|look (?:up|in|through)|use|read|access)\s+"
-    r"(?:my |our |the )?(?:old |past |saved |personal )?(?:memor(?:y|ies)|records?|history|notes?|diary)\b)",
+    r"""(?<![「『‘“"'])(?:不要|别|不许|禁止|不用|无需|不能)(?:再|去|主动|调用工具|帮我)*"""
+    r"(?:查阅|查看|查询|查找|查|搜索|搜|翻阅|翻|读取|访问|使用|用|调用|检索|参考|看)"
+    r"(?:(?:任何|以前|过去|过往|我|的|个人|保存|历史|本地|浏览){0,6}"
+    r"(?:记忆|记录|历史|回忆|照片|相册|日历|日程|笔记|档案|日记|数据)|(?=\s*[,，。.!！?？]|\s*$))"
+    r"|(?:仅|只)(?:看|根据|凭|使用|用)(?:本|这)(?:条|一条|个|次)?(?:消息|句话|问题|输入|段话)"
+    r"""|(?<![「『‘“"'])\b(?:without|don['’]t|do not|never|no)\s+"""
+    r"(?:search(?:ing)?(?: through)?|check(?:ing)?|look(?:ing)?(?: up| at| in| through)?|us(?:e|ing)|"
+    r"read(?:ing)?|access(?:ing)?|consult(?:ing)?|open(?:ing)?)\s+"
+    r"(?:(?:any|my|our|the|your|old|past|personal|saved|stored|browsing|chat)\s+){0,5}"
+    r"(?:memor(?:y|ies)|records?|history|notes?|calendar|photos?|diary|data|anything up)\b"
+    r"|\b(?:use|consider|rely on) only (?:this|the current) (?:message|sentence|prompt|question)\b",
     re.I,
 )
 
 
 def declines_record_lookup(text: str) -> bool:
     """Honor a direct instruction against opening saved records this turn."""
-    return _DECLINE.search(text.strip()) is not None
+    return bool(_DECLINE.search(text.strip()))
 
 
-def explicit_record_query(payload: UserMessagePayload) -> str | None:
-    """Return the retained query, an empty clarification, or no host obligation."""
-    if (
+def _standalone_owner(payload: UserMessagePayload) -> bool:
+    return not (
         payload.source not in {"api", "magi-chat", "chat_sse"}
         or payload.personal_task_id
         or payload.first_context
         or payload.reply_to_message_id
         or payload.delivery_targets
-    ):
+    )
+
+
+def explicit_record_query(payload: UserMessagePayload) -> str | None:
+    """Return the retained query, an empty clarification, or no host obligation."""
+    if not _standalone_owner(payload):
         return None
     text = payload.content.strip()
     match = _COMMAND.match(text) or _PRIOR.match(text)
-    if match is None or _OTHER_TASK.search(text):
+    if match is None or _COMMAND_EDIT.search(text) or _OTHER_TASK.search(text):
         return None
     if match.groupdict().get("past") and "我" not in match.group():
         return None
     query = text[match.end():].lstrip(_TRIM)
     return query if query.strip(_TRIM) else ""
+
+
+# Require both a question about a detail and a personal historical anchor.
+# Topic words (e.g. "music") or a first-person pronoun alone are insufficient.
+_DETAIL = re.compile(
+    r"哪|谁|几|多少|多久|什么|何时|啥|要不要|有没有|是不是|吗[?？]?$"
+    r"|\b(?:who|whose|what|which|where|when|how (?:many|much|long|far|often)|did (?:i|we))\b", re.I,
+)
+_PERSONAL = re.compile(
+    r"(?:我(?:们)?|想起|记得|记不清|忘了)(?:在|是|还|刚刚?|当时)?"
+    r"(?:上(?:次|回|周|月)|之前|以前|昨天|前天|去年|那(?:次|天|晚|时)|曾经|最近)"
+    r"|(?:上次|上周|那天|之前|昨天|以前|当时|最近|那回).{0,10}我"
+    r"|(?:我(?:们)?|之前|上次|那天|当时).{0,14}(?:看|听|读|刷|拍|说|买|去|写|订|约|做|改|用|放|存|提交|收藏|分享|提到)(?:过|了|的)"
+    r"|我(?:们)?(?:的)?(?:日历|日程|相册|照片|笔记|预约|记录|播放列表|提交记录)(?:上|中|里|的|有)"
+    r"|我(?:给|把|在).{1,22}的那(?:个|条|首|张|篇|段|款)"
+    r"|\b(?:did|had|was|were) (?:i|we)\b|\bcould (?:i|we) .{0,64}\b(?:before|after|last|yesterday)\b"
+    r"|\b(?:i|we) (?:[a-z]{3,}ed|had|took|saw|heard|set|put|kept|left|went|told|read|bought|made|sent|wrote|got|said)\b"
+    r"|\b(?:my|our) (?:last|previous|first|old|recent|saved|photos?|pictures?|notes?|calendar|"
+    r"records?|schedule|booking|appointment|commit|change|playlist|history|journal)\b"
+    r"|\b(?:was|were) (?:my|our)\b", re.I,
+)
+_EXCLUDE = re.compile(
+    r"""^[「『“‘"']|[。！？!?].+|\.\s+\w|如果|假设|假如|应该|合适|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
+    r"为什么|什么是|什么(?:作用|用处|区别|影响|含义)|一般|通常|原理|举例|教我|做个|"
+    r"帮我(?:做|订|约|安排)|这句话|语法|词义|解释|推荐(?:几|一|个|些|一下|给我)|"
+    r"帮我改|请改|密码|验证码|密钥|口令|救命|紧急|崩溃|自杀|去死|刚才你|你刚才|仅用|(?<!要)不要|别用|"
+    r"\b(?:if|imagine|suppose|hypothetical|should|would|usually|generally|advice|recommend|"
+    r"why|explain|example|grammar|meaning|password|passcode|secret|crisis|emergency|"
+    r"remind me|you just|please (?:book|schedule|send)|how (?:do|can|could|should) i|only use)\b", re.I,
+)
+
+
+def asks_personal_fact(payload: UserMessagePayload) -> bool:
+    """Require a first read only for a standalone owner question about a recorded detail."""
+    text = payload.content.strip()
+    return bool(
+        _standalone_owner(payload)
+        and payload.run_disposition == "message"
+        and len(text) <= 320
+        and not _OTHER_TASK.search(text)
+        and not _EXCLUDE.search(text)
+        and _DETAIL.search(text)
+        and _PERSONAL.search(text)
+    )

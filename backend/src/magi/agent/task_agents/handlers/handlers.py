@@ -372,6 +372,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             allow_implicit_memory=(
                 _allows_memory_lookup(request)
                 and getattr(request.admission, "required_memory_query", None) is None
+                and not getattr(request.admission, "verify_personal_fact", False)
             ),
         )
 
@@ -520,6 +521,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         run_id = str(request.context.session_run_id or "").strip()
         if not run_id:
             raise RuntimeError("Chat agent run requires a canonical run_id")
+        plan = getattr(getattr(request.prompt_context, "self_memory", None), "persona_turn_plan", None)
         return AgentRunRequest(
             turn=UserTurnInput(
                 text=request.context.latest_user_message,
@@ -534,6 +536,10 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             working_context=request.working_context,
             selected_tools=request.selected_tools,
             required_memory_query=getattr(request.admission, "required_memory_query", None),
+            verify_personal_fact=(
+                getattr(request.admission, "verify_personal_fact", False)
+                and getattr(plan, "register", None) not in {"emotional", "crisis"}
+            ),
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
             run_id=run_id,

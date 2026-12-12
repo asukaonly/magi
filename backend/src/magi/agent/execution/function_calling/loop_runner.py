@@ -267,6 +267,13 @@ class FunctionCallingLoopRunner:
             state.failure_signature_counts = dict(checkpoint.failure_signature_counts)
             state.repeated_blocker_tool_names = set(checkpoint.repeated_blocker_tool_names)
             state.suppressed_tool_names = set(checkpoint.suppressed_tool_names)
+        state.verify_personal_fact = (
+            run_input.verify_personal_fact and run_input.allow_memory_lookup
+            and run_input.execution_preset == "chat" and run_input.parent_run_id is None
+            and checkpoint is None and not run_input.turn.attachments and not run_input.reply_context
+            and bool(run_input.user_id) and run_input.user_id == run_input.turn.user_id
+            and bool(run_input.session_id) and run_input.session_id == run_input.turn.session_id
+        )
         if not run_input.allow_memory_lookup:
             state.suppressed_tool_names.add("memory_query")
         state.run_plan_reader = run_input.run_plan_reader

@@ -173,3 +173,22 @@ async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(
     )
     assert not run.allow_memory_lookup and run.required_memory_query is None
     assert run.context_sources[0]["query_capability"] == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit_memory():
+    from magi.agent.task_agents.common import CapabilitySelection
+    from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+
+    context = _build_context("What did I name the paper I submitted last week?")
+    admission = ChatTurnAdmissionService().resolve(context)
+    handler = _build_handler()
+    tools = ["current_time", "memory_query"]
+    request = await handler.build_request(SimpleNamespace(
+        mode=None, context=context, admission=admission,
+        capabilities=CapabilitySelection(tools=tools, reasoning="test"),
+    ))
+    assert admission.verify_personal_fact and admission.required_memory_query is None
+    assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
+    assert request.selected_tools == tools
+    assert "without a completed query" in request.system_prompt

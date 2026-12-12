@@ -64,6 +64,7 @@ class AgentRunRequest:
     model_context_port: ModelContextPort | None = None
     current_turn_in_model_context: bool = False
     required_memory_query: str | None = None
+    verify_personal_fact: bool = False
     allow_memory_lookup: bool = True
 
     control: RunControl | None = None

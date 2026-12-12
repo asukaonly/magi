@@ -12,7 +12,7 @@ from ...cancel import CancelToken, null_cancel_token
 from ..model_context_port import ModelContextRunClosedError
 from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
-from .required_recall import guard_printed_lookup
+from .required_recall import guard_printed_lookup, personal_fact_call
 from .step_models import (
     FunctionCallingStepOutcome,
     FunctionCallingStepState,
@@ -101,6 +101,18 @@ class FunctionCallingStepExecutor:
                 },
             )
         iteration_started_at_ms = await self._start_iteration(ctx, iteration)
+        lookup = personal_fact_call(self._driver, state, ctx.user_message)
+        if lookup is not None:
+            if await cancel_token.is_cancelled() or (control and control.retract_signal.is_requested()):
+                return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
+            # Keep the paired call/result in model context, never attribute a host
+            # decision to the provider or emit speculative text before permission.
+            self._driver._append_message(state.messages, lookup["assistant_message"])
+            return await self._tool_batch_executor.handle_tool_call_response(
+                state=state, response=lookup, ctx=ctx, iteration=iteration,
+                iteration_started_at_ms=iteration_started_at_ms, cancel_token=cancel_token,
+                host_fact_check=True,
+            )
         response, terminal_outcome = await self._call_llm_for_step(
             state=state,
             ctx=ctx,

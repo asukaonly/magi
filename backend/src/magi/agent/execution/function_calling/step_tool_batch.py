@@ -44,15 +44,26 @@ class FunctionCallingToolBatchExecutor:
         iteration: int,
         iteration_started_at_ms: int | None,
         cancel_token: CancelToken,
+        host_fact_check: bool = False,
     ) -> FunctionCallingStepOutcome:
         tool_calls = response["tool_calls"]
-        await self._journal.record_request(
-            state=state,
-            tool_calls=tool_calls,
-            response=response,
-            ctx=ctx,
-            iteration=iteration,
-        )
+        if host_fact_check:
+            if state.journal:
+                call = tool_calls[0]
+                await state.journal.append(
+                    AgentRunEventType.TOOL_CALL_REQUESTED, step_index=iteration,
+                    payload={"origin": "personal_fact_check", "tool_calls": [
+                        {"id": call.id, "name": call.name, "arguments": {"retrieval_policy": "memory_only"}},
+                    ]},
+                )
+        else:
+            await self._journal.record_request(
+                state=state,
+                tool_calls=tool_calls,
+                response=response,
+                ctx=ctx,
+                iteration=iteration,
+            )
         records, terminal_outcome = await self._execute_tool_batch(
             state=state,
             tool_calls=tool_calls,

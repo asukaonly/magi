@@ -1,8 +1,9 @@
-"""Execute one explicit retained-record lookup inside the owner chat run."""
+"""Govern retained-record reads inside the owner chat run."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from dataclasses import replace
@@ -279,6 +280,30 @@ async def _attempt(
     except Exception:
         # Never copy provider errors, paths or source data into the user reply.
         return ToolCallResult(call.id, call.name, False, error_code="EXECUTION_ERROR")
+
+
+def personal_fact_call(
+    host: Any, state: FunctionCallingStepState, question: str,
+) -> dict[str, Any] | None:
+    """Pair one host-initiated read with a normal model-facing tool result."""
+    if (
+        not state.verify_personal_fact or state.iteration != 1 or state.tool_evidence
+        or "memory_query" not in state.selected_tool_names or "memory_query" in state.suppressed_tool_names
+        or (state.model_capabilities is not None and not state.model_capabilities.supports_tool_calls)
+        or resolve_tool_capability_metadata(host.tool_registry, "memory_query").effect_class != ToolEffectClass.READ_ONLY
+    ):
+        return None
+    call = ToolCall(uuid4().hex, "memory_query", {"query": question, "retrieval_policy": "memory_only"})
+    return {
+        "tool_calls": [call],
+        "assistant_message": {
+            "role": "assistant", "content": "",
+            "tool_calls": [{
+                "id": call.id, "type": "function",
+                "function": {"name": call.name, "arguments": json.dumps(call.arguments, ensure_ascii=False)},
+            }],
+        },
+    }
 
 
 async def execute_required_recall(

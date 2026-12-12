@@ -136,6 +136,7 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO
     capability_resolution: CapabilityResolution | None = None
     required_memory_query: str | None = None
+    verify_personal_fact: bool = False
     allow_memory_lookup: bool = True
 
 

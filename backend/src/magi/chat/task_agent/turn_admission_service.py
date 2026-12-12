@@ -12,7 +12,7 @@ from magi.agent.task_agents.handlers.contracts import (
 from magi.agent.execution.reasoning import ReasoningPreference
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import declines_record_lookup, explicit_record_query
+from .record_lookup import asks_personal_fact, declines_record_lookup, explicit_record_query
 
 
 class ChatTurnAdmissionService:
@@ -27,6 +27,7 @@ class ChatTurnAdmissionService:
                 "Non-user fact does not start a model-facing run.",
             )
         required_memory_query = None
+        verify_personal_fact = False
         payload = context.latest_payload
         allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
             isinstance(payload, UserMessagePayload)
@@ -48,6 +49,13 @@ class ChatTurnAdmissionService:
                 )
             if allow_memory_lookup:
                 required_memory_query = explicit_record_query(payload)
+                verify_personal_fact = (
+                    required_memory_query is None
+                    and payload.user_id == context.user_id
+                    and payload.session_id == context.session_id
+                    and payload.content == context.latest_user_message
+                    and asks_personal_fact(payload)
+                )
         return _decision(
             "unified_agent_run",
             None,
@@ -55,6 +63,7 @@ class ChatTurnAdmissionService:
             reasoning_preference=_reasoning_preference(context),
             required_memory_query=required_memory_query,
             allow_memory_lookup=allow_memory_lookup,
+            verify_personal_fact=verify_personal_fact,
             ux_plan=TurnUXPlan(trace_display_mode=TraceDisplayMode.COLLAPSIBLE),
         )
 
@@ -67,12 +76,14 @@ def _decision(
     ux_plan: TurnUXPlan | None = None,
     required_memory_query: str | None = None,
     allow_memory_lookup: bool = True,
+    verify_personal_fact: bool = False,
 ) -> TurnAdmissionDecision:
     return TurnAdmissionDecision(
         run_kind=run_kind,
         execution_mode=mode,
         required_memory_query=required_memory_query,
         allow_memory_lookup=allow_memory_lookup,
+        verify_personal_fact=verify_personal_fact,
         reasoning=reasoning,
         reasoning_preference=reasoning_preference,
         ux_plan=ux_plan or TurnUXPlan(),

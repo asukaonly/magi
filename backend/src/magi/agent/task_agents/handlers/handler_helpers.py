@@ -32,12 +32,12 @@ MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
         "# Memory Query Guidance",
         "When the user asks about their own past experiences, activities, personal facts, preferences or earlier conversations, "
         "call `memory_query` before answering, even for an indirect question or a vague recollection. "
-        "The returned records are the source of truth. Never invent a plausible personal detail.",
+        "The returned records are the source of truth. Never invent a plausible personal detail or say you checked records without a completed query.",
         "For the first lookup, pass the user's complete original question verbatim in `query`. "
         "Keep the user's stated restrictions. Do not guess a date, account, source, session or other filter.",
         "Skip memory lookup for general questions, casual conversation or tasks that do not need personal records. "
         "Respect requests not to look up memory.",
-        "If the initial lookup does not answer a personal-fact question, call memory_query with query='explicitly saved memory', query_mode='exact_fact', and retrieval_policy='memory_only' to check what the user asked to remember. Use only relevant, current evidence.",
+        "If the user is asking about a prior explicit save and the initial lookup did not resolve it, call memory_query with query='explicitly saved memory', query_mode='exact_fact', and retrieval_policy='memory_only' to check what the user asked to remember. Use only relevant, current evidence.",
         "Only a host-issued save receipt confirms an explicit memory. For a save and another action in the same message, ask for a separate standalone remember request for the detail.",
         "Prompt memory is selective; an omission is not proof that no record exists. If lookup fails or coverage is partial, state the limitation plainly.",
         "Follow the host's fact_guidance for the original question. Use only delivered quotes in context. "
