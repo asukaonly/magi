@@ -99,11 +99,20 @@ def check_source_scope(
         locations = {Path(value).expanduser().resolve() for value in _selection(settings, field)}
     for change in changes:
         if change.operation == "delete":
+            if change.payload or change.resources:
+                raise ValueError("Source deletions cannot contain payloads or resources")
             continue
         item = change.payload
+        if source_type in _TIMED_SOURCES and change.occurred_at is None:
+            raise ValueError("Source omitted the observation time. Check the source plugin before retrying.")
+        if source_type == "chrome_history":
+            url = item.get("url")
+            if not isinstance(url, str) or not url.strip():
+                raise ValueError("Source omitted the visited URL. Privacy rules cannot be verified.")
         authorized = True
         if source_type == "calendar":
-            authorized = item.get("calendar_id") in calendars
+            calendar_id = item.get("calendar_id")
+            authorized = isinstance(calendar_id, str) and calendar_id in calendars
         elif source_type == "git_activity" and paired_collector:
             repo = _collector_repository(item.get("repo_path"))
             authorized = not remote_repos or repo in remote_repos
@@ -141,6 +150,9 @@ _SELECTION_KEYS = {
     "photo_library_directory": ("source_paths",),
     "photo_library_apple_photos": ("photos_library_path",),
 }
+
+
+_TIMED_SOURCES = frozenset(_SELECTION_KEYS) | {"calendar", "system_media"}
 
 
 def live_selection(

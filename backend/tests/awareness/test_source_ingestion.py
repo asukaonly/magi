@@ -601,3 +601,16 @@ async def test_forget_clear_cache_restart_and_reimport_only_new_versions(tmp_pat
         assert len([row for row in active if "Revised note" in row["content"]]) == 1
     finally:
         await memory.shutdown()
+
+
+def test_resource_name_uses_the_same_source_privacy_rules(monkeypatch):
+    from magi_plugin_sdk.runtime import ResourceRef
+    from magi.awareness.source_privacy import change_privacy
+    from magi.memory import privacy_filter
+
+    cfg = privacy_filter.PrivacyFilterSettings(default_action="drop", blocked_path_patterns=["*.pem"])
+    monkeypatch.setattr(privacy_filter, "resolve_privacy_filter_settings", lambda settings=None: cfg)
+    resource = ResourceRef(resource_id="secret", connection_id="account-a", version="v", size_bytes=1,
+                           media_type="application/octet-stream", display_name="sensitive.pem")
+    change = SourceChange(object_id="note", version="one", resources=[resource])
+    assert change_privacy(change).action == "drop"

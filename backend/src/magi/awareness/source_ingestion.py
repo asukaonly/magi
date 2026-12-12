@@ -67,7 +67,8 @@ class SourceBatchIngestor:
             if change.operation == "delete" or version["receipt"] is not None:
                 continue
             # Pending batches can outlive an authorization or privacy rule.
-            if change_privacy(change).action == "drop":
+            initial_privacy = change_privacy(change)
+            if initial_privacy.action == "drop":
                 await self.store.record_receipt(pending, change, event_id=None, outcome="privacy_dropped")
                 continue
             fetched = await source.fetch_item(deepcopy(change.payload))
@@ -80,7 +81,7 @@ class SourceBatchIngestor:
             if privacy.action == "drop":
                 await self.store.record_receipt(pending, change, event_id=None, outcome="privacy_dropped")
                 continue
-            if privacy.action == "local_only":
+            if privacy.action == "local_only" or initial_privacy.action == "local_only":
                 output.domain_payload["exclude_from_llm"] = True
                 # Metadata callbacks may perform optional third-party lookups.
                 metadata = SourceOutputMetadata()

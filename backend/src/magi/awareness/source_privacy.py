@@ -10,7 +10,10 @@ from ..memory.privacy_filter import PrivacyDecision, evaluate_source_privacy
 def change_privacy(change: SourceChange) -> PrivacyDecision:
     if change.operation == "delete":
         return PrivacyDecision()
-    return evaluate_source_privacy(metadata=change.payload)
+    return evaluate_source_privacy(metadata={
+        "payload": change.payload,
+        "resources": [{"path": resource.display_name} for resource in change.resources],
+    })
 
 
 def filter_private_changes(

@@ -1507,3 +1507,11 @@ and `initial_sync_end_ts` (exclusive) on every page. Filter original members
 before grouping and populate `SourceChange.occurred_at` in seconds. The host
 rejects unverifiable times and out-of-range pages. Calendar events may overlap
 the start. Report failures as exceptions, never as a successful empty page.
+
+The browser, music, media, calendar, photo and Git source contracts require
+an observation timestamp on every incoming upsert, including live updates.
+Browser visits also require their original URL. A missing field fails the
+page before queueing or journaling, leaving its cursor available for a
+corrected read. Policy exclusions can advance progress. Display names of
+attached resources participate in the path policy. A source deletion must
+carry neither a payload nor attached resources.

@@ -41,15 +41,15 @@ def test_custom_history_uses_local_calendar_boundaries_and_overlap():
 
 @pytest.mark.parametrize(("source_type", "settings", "selected", "other"), [
     ("calendar", {"selected_calendar_ids": ["work"]}, {"calendar_id": "work"}, {"calendar_id": "home"}),
-    ("chrome_history", {"profile": "work"}, {"profile": "work"}, {"profile": "home"}),
+    ("chrome_history", {"profile": "work"}, {"profile": "work", "url": "https://example.org"}, {"profile": "home", "url": "https://example.org"}),
     ("git_activity", {"repos": ["/work"]}, {"repo_path": "/work"}, {"repo_path": "/work/subrepo"}),
     ("photo_library_directory", {"source_paths": ["/work"]},
         {"member_paths": ["/work/image.jpg"]}, {"member_paths": ["/work/../home/image.jpg"]}),
 ])
 def test_selection_rejects_unverified_or_outside_identities(source_type, settings, selected, other):
-    change = SourceChange(object_id="x", version="1", payload=selected)
+    change = SourceChange(object_id="x", version="1", occurred_at=100, payload=selected)
     check_source_scope(source_type, settings, [change])
-    for bad in [{}, other]:
+    for bad in [({"url": "https://example.org"} if source_type == "chrome_history" else {}), other]:
         with pytest.raises(PermissionError):
             check_source_scope(source_type, settings, [change, change.model_copy(update={"payload": bad})])
 
@@ -59,7 +59,7 @@ def test_browser_root_and_photo_representatives_are_bound_to_the_grant():
         check_source_scope("calendar", {"selected_calendar_ids": []}, [])
     with pytest.raises(PermissionError):
         check_source_scope("chrome_history", {"source_path": "/one"}, [
-            SourceChange(object_id="x", version="1", payload={"profile": "Default", "profile_key": "another"}),
+            SourceChange(object_id="x", version="1", occurred_at=100, payload={"url": "https://example.org", "profile": "Default", "profile_key": "another"}),
         ])
     change = SourceChange(object_id="x", version="1", occurred_at=10, payload={
         "member_paths": ["/work/image.jpg"], "first_capture_ts": 10, "last_capture_ts": 10,
@@ -77,7 +77,7 @@ def test_browser_root_and_photo_representatives_are_bound_to_the_grant():
 
 @pytest.mark.parametrize("repo", ["/device/work", r"D:\work\project"])
 def test_paired_git_requires_canonical_device_paths_and_honors_center_selection(repo):
-    change = SourceChange(object_id="commit", version="v1", payload={"repo_path": repo})
+    change = SourceChange(object_id="commit", version="v1", occurred_at=100, payload={"repo_path": repo})
     with pytest.raises(PermissionError):
         check_source_scope("git_activity", {"repos": []}, [change])
     for settings in ({}, {"repos": []}, {"repos": [repo]}):
@@ -134,7 +134,7 @@ async def test_only_verified_device_can_stage_or_retry_git_without_center_reposi
     contrib._source_ingestor.ingest = AsyncMock(return_value=SimpleNamespace(
         imported=1, excluded=0, cursor=None,
     ))
-    change = SourceChange(object_id="commit", version="v1", payload={"repo_path": "/device/repo"})
+    change = SourceChange(object_id="commit", version="v1", occurred_at=100, payload={"repo_path": "/device/repo"})
     request = dict(connection_id="account", source_type="git_activity",
                    capability=capability.identity(), change=change)
     with pytest.raises(PermissionError):
@@ -157,3 +157,23 @@ async def test_only_verified_device_can_stage_or_retry_git_without_center_reposi
     with pytest.raises(PermissionError, match="bound collector"):
         await contrib.ingest_collector_change(client_id="paired", **request)
     contrib._source_ingestor.ingest.assert_awaited_once()
+
+
+@pytest.mark.parametrize("field", ["url", "time"])
+def test_unverifiable_visits_stop_before_persistent_queue(field):
+    from magi.awareness.source_ranges import check_source_scope
+    change = SourceChange(
+        object_id="visit", version="v", occurred_at=None if field == "time" else 200,
+        payload={"profile": "Default", "title": "private-marker", "url": "" if field == "url" else "https://a.test"},
+    )
+    with pytest.raises(ValueError, match="Source omitted") as failure:
+        check_source_scope("chrome_history", {}, [change])
+    assert "private-marker" not in str(failure.value)
+
+
+def test_source_deletion_cannot_smuggle_content_into_push_queue():
+    from magi.awareness.source_ranges import check_source_scope
+    with pytest.raises(ValueError, match="cannot contain"):
+        check_source_scope("notes", {}, [
+            SourceChange(object_id="object", version="v", operation="delete", payload={"text": "private-marker"}),
+        ])
