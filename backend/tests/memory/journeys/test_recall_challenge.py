@@ -126,7 +126,8 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     probe.install(monkeypatch)
     rows = []
     try:
-        await memory.initialize()
+        # Source commits enqueue durable L2 work, but this replay has no extraction model.
+        await memory.initialize(start_projection_workers=False)
         start = time.perf_counter()
         ids = await sync_sources(tmp_path, memory, store, records)
         ingest_seconds = time.perf_counter() - start

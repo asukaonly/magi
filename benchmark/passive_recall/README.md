@@ -62,7 +62,8 @@ these replay inputs.
 Run from the repository root with a managed local model already installed.
 Leave out both embedding variables to measure lexical retrieval. Optionally
 supply `MAGI_EVAL_LOCAL_RERANKER_DIR` and `MAGI_EVAL_RERANKER_VARIANT` for an
-installed cross-encoder. No chat model or remote service is used.
+installed cross-encoder. No chat model or remote service is used. Background
+L2 extraction is disabled to avoid replaying queued jobs without a model.
 
 ```sh
 MAGI_EVAL_LOCAL_EMBEDDING_DIR="$HOME/.magi/cache/models/embed/bge-small-zh-v1.5" \
