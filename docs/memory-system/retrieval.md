@@ -468,6 +468,10 @@ A candidate may be useful context while its subject or requested attribute is
 unconfirmed. For supported questions (including object location and music
 credits), check the subject and detail together in the released evidence.
 A missing field stays partial even when a relevance model kept the record.
+For supported identifier and color requests a matching label alone cannot
+supply the value. Check explicitly separate factual subquestions against the
+same visible page. A later-corrected record can provide historical context
+but cannot confirm a current answer.
 Unambiguous direct support comes first. Recheck after merging live versions
 and paging, and withhold direct-answer hints and totals on an unsupported
 page. These checks are conservative heuristics, not general entailment.

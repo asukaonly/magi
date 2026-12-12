@@ -57,12 +57,40 @@ _METHOD = RequestedField(
         r"|\b(?:by|using|use|check|look for|need to|should|must|steps? to)\s+\w+", re.I,
     ),
 )
-_FIELDS = (_BELOW, _ABOVE, _ORIGIN, _LOCATION, _DATE, _METHOD)
+_ACCESS_CODE = re.compile(
+    r"\b(?:access|pickup|entry|locker|parcel|postal|door|confirmation|tracking|verification|security) code\b", re.I,
+)
+_IDENTIFIER = RequestedField(
+    "identifier",
+    re.compile(r"编号|号码|单号|序列号|取件码|验证码|邮编|\b(?:number|identifier|code)\b(?! of)", re.I),
+    re.compile(
+        r"(?:编号|号码|单号|序列号|取件码|验证码|邮编|号)(?:是|为|写作|[:：=])?\s*[a-z0-9][a-z0-9-]*\d[a-z0-9-]*"
+        r"|\b(?:number|identifier|code|item|serial|no\.?)\s*(?:is|was|[:=#])?\s*"
+        r"(?=[a-z0-9-]*\d)[a-z0-9-]+\b", re.I,
+    ),
+)
+_COLOR = RequestedField(
+    "color",
+    re.compile(r"什么颜色|哪种颜色|颜色是|何种颜色|\bcolou?r\b", re.I),
+    re.compile(
+        r"(?:颜色|色调)\s*(?:是|为|[:：=])\s*[\w]{1,12}色|[红橙黄绿蓝紫白黑灰棕粉金银褐青]色"
+        r"|\b(?:red|orange|yellow|green|blue|purple|white|black|grey|gray|brown|pink|teal|violet|silver|gold)\b",
+        re.I,
+    ),
+)
+_FIELDS = (_BELOW, _ABOVE, _ORIGIN, _IDENTIFIER, _COLOR, _LOCATION, _DATE, _METHOD)
 
 
 def requested_field(query: str) -> RequestedField | None:
     """Recognize a supported field without inferring source scope or dates."""
-    return next((field for field in _FIELDS if field.question.search(query)), None)
+    for field in _FIELDS:
+        match = field.question.search(query)
+        if not match:
+            continue
+        if field is _IDENTIFIER and match[0].casefold() == "code" and not _ACCESS_CODE.search(query):
+            continue
+        return field
+    return None
 
 
 # Plan and occurrence are separate claims. Bind the relevant action to its value.

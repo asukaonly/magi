@@ -112,3 +112,33 @@ def test_unrelated_summary_does_not_supply_missing_detail() -> None:
         {"kind": "reflection", "statement": "A picnic at Beach Court.", "memory_ref": "b"},
     ]
     assert unsupported_fact("Where was the piano appointment?", {}, answers, events=[]) is not None
+
+
+@pytest.mark.parametrize(("question", "irrelevant", "answer"), [
+    ("我的护照号码是什么？", "我的护照号码已更改。", "我的护照号码是E1234567。"),
+    ('What is the color of "Cloud"?', "Cloud was a film.", "Cloud is blue."),
+    ("What is my parcel code?", "My parcel code was updated in 2022.", "My parcel code is Q-314."),
+])
+def test_attribute_requires_an_asserted_value(question, irrelevant, answer):
+    check = requested_fact(question, {})
+    assert check is not None
+    assert check.assess(original(irrelevant)) != "direct"
+    assert check.assess(original(answer)) == "direct"
+
+
+def test_distinct_question_parts_both_need_evidence_on_visible_page():
+    query = "Where was the piano appointment and when was the violin appointment?"
+    answers = [
+        {"kind": "event", "statement": "Piano appointment at White Hall.", "memory_ref": "a"},
+        {"kind": "event", "statement": "Violin appointment on Monday.", "memory_ref": "b"},
+    ]
+    assert unsupported_fact(query, {}, answers[:1], events=[]) is not None
+    assert unsupported_fact(query, {}, answers[1:], events=[]) is not None
+    assert unsupported_fact(query, {}, answers, events=[]) is None
+
+
+def test_later_corrected_original_cannot_confirm_current_subject():
+    query = "Where is my hat?"
+    source = {**original("My hat is in the car."), "correction_status": "later_corrected"}
+    findings = [{"kind": "event", "statement": source["content"], "memory_ref": "id"}]
+    assert unsupported_fact(query, {}, findings, events=[source]) is not None

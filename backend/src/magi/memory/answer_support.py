@@ -134,6 +134,8 @@ class FactSupport:
         named = self.named_ids is not None and event_id in self.named_ids
         if self.named_ids is not None and not named and item.get("kind", "event") == "event":
             return "insufficient"
+        if item.get("correction_status") == "later_corrected" or (event and event.get("correction_status") == "later_corrected"):
+            return "contextual"
         if self.attribute is not None:
             return self._specific_support(text)
         semantic = _semantic_candidate((event or {}) if projected else item)
@@ -265,6 +267,18 @@ def unsupported_fact(
     """Only direct evidence on the current page can support an unqualified answer."""
     if not findings:
         return None
+    # Do not let a single answer to one independently phrased question
+    # authorize an answer to the other. Check the page again after slicing.
+    parts = re.split(
+        r"(?:[?？;；]\s*|(?:,?\s+and\s+|，(?:以及|还有)?))(?=(?:where|who|when|how|which|what)\b|"
+        r"[^，。！？；]{0,24}(?:在哪|哪里|哪家|谁|多少|几时|什么|几号|几点))",
+        query[:1024], flags=re.I,
+    )
+    if len(parts) > 1 and all(is_fact_question(part) for part in parts):
+        if len(parts) > 4 or any(requested_fact(part, trace) is None for part in parts):
+            return "unconfirmed_fact_attribute"
+        reasons = [unsupported_fact(part, trace, findings, events=events) for part in parts]
+        return next((reason for reason in reasons if reason), None)
     requirement = requested_fact(query, trace)
     if requirement is None:
         return None
