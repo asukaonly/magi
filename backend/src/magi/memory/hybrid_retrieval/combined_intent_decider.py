@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from magi.utils.calendar_timezone import local_calendar_timezone_id
 
-from .explicit_intent import explicit_record_intent, rejected_operation, visible_request
+from .explicit_intent import asks_for_last_record, explicit_record_intent, rejected_operation, visible_request
 from .query_temporal import resolve_query_temporal
 from .answerability import extract_query_tokens
 from .intent_evaluation import EvaluationRecord, compute_diff
@@ -223,6 +223,11 @@ class IntentDecider:
             final_decision = rule_decision
             decision_source = "rule_fallback"
 
+        shape = final_decision.recall_shape
+        if (shape.operation == "search" and shape.freshness == "retained"
+                and shape.domain_hint not in {"mail", "calendar"} and asks_for_last_record(inp.query)
+                and final_decision.query_mode == "exact_fact" and inp.query_mode_hint in {None, "exact_fact"}):
+            final_decision.recall_shape = replace(shape, operation="latest_observation", desired_coverage="sample")
         final_decision.source = decision_source
 
         if self._shadow_eval_enabled and self._eval_callback is not None:

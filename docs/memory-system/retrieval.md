@@ -44,7 +44,10 @@ A request for the last recorded observation of a specific subject and property
 uses the `latest_observation` recall shape. The existing grounding pass selects
 comparable observations, and the memory tool orders visible originals by their
 occurrence time. The answer is scoped to the retrieved records. Tied latest
-times, undated comparisons, or unavailable grounding leave the order unresolved.
+times, undated comparisons, or unavailable grounding without a deterministic
+field match leave the order unresolved. A domain suggested for follow-up does
+not reclassify a standalone retained measurement as a connected source.
+Explicit source restrictions and requested source fields still apply.
 This operation does not require a date window or establish present live state.
 
 On a single named subject's fact lookup, an L1 original can anchor the subject

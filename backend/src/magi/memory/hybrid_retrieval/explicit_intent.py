@@ -30,6 +30,9 @@ _WINDOW = re.compile(
     re.I,
 )
 _LATEST = re.compile(r"\b(?:latest|most recently|most recent)\b|最近一次|最新", re.I)
+_LAST_RECORD = re.compile(
+    r"\blast (?:[\w-]+ ){0,4}(?:recorded|observed|measured)\b|(?:最后一次|上一次|上次)(?:记录|测量|测得|观测)", re.I,
+)
 _COUNT = re.compile(
     r"\b(?:how many|how often|number of)\b|(?:^|[,;]\s*)count\b|多少次|几个|几次|几笔|多少(?:首|张|封|条|个)|统计数量",
     re.I,
@@ -156,3 +159,10 @@ def rejected_operation(query: str, operation: str) -> bool:
     """Reject model-selected cues found exclusively in a title or negative clause."""
     cue = {"count": _COUNT, "latest_observation": _LATEST}.get(operation)
     return bool(cue and cue.search(query) and not cue.search(visible_request(query)))
+
+
+def asks_for_last_record(query: str) -> bool:
+    """Recognize explicit recorded values when semantic routing only selected search."""
+    if len(query) > 256 or _QUOTES.search(query) or _NEGATED.search(query) or _COMPLEX.search(query):
+        return False
+    return bool(_LAST_RECORD.search(query) and not _COUNT.search(query) and not _WINDOW.search(query))

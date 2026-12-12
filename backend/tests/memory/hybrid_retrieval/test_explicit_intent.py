@@ -126,3 +126,18 @@ async def test_caller_time_range_and_mode_stay_authoritative_on_explicit_time_wi
     chat.assert_not_awaited()
     assert result.query_mode == "exact_fact"
     assert (result.time_range.start, result.time_range.end) == (10, 11)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "expected"), [
+    ("最后一次记录的树苗高度是多少？", "latest_observation"),
+    ("上次测量的包裹重量是多少？", "latest_observation"),
+    ("What was the last pressure recorded for this valve?", "latest_observation"),
+    ("比较上一次测量和昨天的值", "search"),
+    ("Find the term ‘last recorded’", "search"),
+    ("不需要最后一次记录的重量", "search"),
+])
+async def test_last_recorded_value_survives_an_unhelpful_search_suggestion(query, expected):
+    decider, _ = _classifier({"query_mode": "exact_fact", "recall_shape": {"operation": "search"}}, fast_path_enabled=False)
+    result = await decider.decide(IntentDeciderInput(query=query))
+    assert result.recall_shape.operation == expected

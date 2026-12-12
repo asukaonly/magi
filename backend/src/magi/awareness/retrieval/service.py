@@ -164,9 +164,21 @@ class PersonalRetrievalService:
                 for window in accepted_windows.values()
             )
         local_answer = bool(recall["findings"] or recall.get("structured_results")) and not recall["insufficient_evidence"]
+        eligible: set[str] | None = None
         # Historical source content must expose the requested fields, not only a summary.
         if scope.domain and scope.domain in {"mail", "notes", "calendar"} and local_answer:
-            local_answer = any(set(fields) <= set(event_metadata(e).get("source_content_fields") or []) for e in payload.l1_events)
+            eligible = {
+                str(event["event_id"]) for event in payload.l1_events
+                if event.get("event_id") and set(fields) <= set(event_metadata(event).get("source_content_fields") or [])
+            }
+            # A guessed follow-up domain is not the provenance of a standalone retained observation.
+            if (shape.operation == "latest_observation" and not restricted and not current and fields == ["content"]):
+                eligible.update(
+                    str(event["event_id"]) for event in payload.l1_events
+                    if event.get("event_id") and not event_source_ref(event) and event.get("source") not in {"mail", "notes", "calendar"}
+                    and not event_metadata(event).get("source_connection_id")
+                )
+            local_answer = any(item.get("memory_ref") in eligible for item in recall["findings"])
         needs_source = bool(scope.object_id or scope.thread_id) or retrieval_policy == "verify_source" or current or (exhaustive and not local_exhaustive) or not local_answer
         live: list[dict[str, Any]] = []
         if needs_source and retrieval_policy != "memory_only" and not request.read_event_id:
@@ -299,6 +311,8 @@ class PersonalRetrievalService:
             enough = False
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
         if unresolved or (latest_observation and not latest_resolved):
+            enough = False
+        if eligible is not None and not needs_source and page and page[0].get("memory_ref") not in eligible:
             enough = False
         if rejection:
             enough = total_allowed = False

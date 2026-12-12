@@ -619,3 +619,19 @@ async def test_numeric_reading_must_belong_to_the_property_in_its_clause(tmp_pat
     assert recall["findings"][0]["memory_ref"] == "a"
     assert recall["answerability"] == "sufficient"
     assert recall["answering_hints"]["must_not_claim_current_state"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "fields", "expected"), [
+    ("field_notes", ["content"], "sufficient"),
+    ("calendar", ["content"], "partial"),
+    ("field_notes", ["labels"], "partial"),
+])
+async def test_followup_domain_guess_does_not_determine_the_originals_authority(tmp_path, source, fields, expected):
+    payload = local_payload([
+        {"event_id": "field", "content": "Recorded list length is 120.", "source": source, "timestamp": 100},
+    ], domain_hint="calendar", operation="latest_observation", required_fields=fields)
+    payload.trace["grounding_filter"] = {"applied": True, "kept_events": 1}
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="What was the last recorded list length?")))["recall"]
+    assert recall["answerability"] == expected
