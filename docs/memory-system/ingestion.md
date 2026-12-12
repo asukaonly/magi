@@ -230,3 +230,13 @@ settings preview. The most restrictive matching decision wins. Automatic drop
 takes precedence over an explicit local-only flag. Turning automatic detection
 off preserves explicit restrictions. Cloud readers check retained metadata again
 under the current rules, including for records saved before a rule changed.
+
+Push scheduling and batch staging exclude recognized drops before durable
+admission. Pending revisions are rechecked on recovery and output is checked
+before metadata enrichment and resource import. For local-only revisions the
+host skips optional metadata callbacks because they can contact third parties.
+A late exclusion receives a terminal privacy_dropped receipt without an event ID.
+The journal clears its evidence, owned resources and staged content. Genuine
+write errors still prevent acknowledgement. This boundary applies to data the
+host receives. Installed plugin code can read input in its own process before
+the host sees it.

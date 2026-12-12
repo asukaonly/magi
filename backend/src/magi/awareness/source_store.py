@@ -19,6 +19,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import InvocationIdentity, PluginConnection, ResourceRef, SourceChange, SourceChangeBatch
 
 from ..core.sqlite import sqlite_connection_async
+from .source_privacy import filter_private_changes
 from ..db.runner import run_upgrade_database
 from magi_plugin_sdk.runtime import SourceCoverage
 
@@ -199,6 +200,7 @@ class SourceStore:
             raise TypeError("Sources must return SourceChangeBatch")
         if checkpoint.connection_id != connection.connection_id:
             raise PermissionError("Source checkpoint connection mismatch")
+        batch, dropped = filter_private_changes(batch)
         serialized = batch.model_dump_json()
         if len(serialized.encode()) > 32 * 1024 * 1024:
             raise ValueError("Source batch exceeds the host size limit")
@@ -225,6 +227,13 @@ class SourceStore:
                 return PendingSourceBatch(previous[0][0], checkpoint, SourceChangeBatch.model_validate_json(serialized))
             for change in batch.changes:
                 await self._stage_change(db, checkpoint, change)
+            for refused in dropped:
+                for ref in refused.resources:
+                    await db.execute(
+                        "DELETE FROM source_resources WHERE connection_id=? AND resource_id=? AND is_evidence=0 "
+                        "AND NOT EXISTS (SELECT 1 FROM source_resource_owners WHERE resource_id=?)",
+                        (connection.connection_id, ref.resource_id, ref.resource_id),
+                    )
             batch_id = uuid.uuid4().hex
             await db.execute(
                 "INSERT INTO source_batches VALUES (?, ?, ?, ?, ?)",
@@ -295,9 +304,12 @@ class SourceStore:
             return row
 
     async def record_receipt(
-        self, pending: PendingSourceBatch, change: SourceChange, *, event_id: str, outcome: str
+        self, pending: PendingSourceBatch, change: SourceChange, *, event_id: str | None, outcome: str
     ) -> None:
-        if outcome not in {"persisted", "duplicate", "governed_skip"} or not event_id:
+        if outcome == "privacy_dropped":
+            if event_id is not None:
+                raise ValueError("Privacy exclusions cannot claim a memory event")
+        elif outcome not in {"persisted", "duplicate", "governed_skip"} or not event_id:
             raise ValueError("Source acceptance requires a terminal memory receipt")
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -307,7 +319,7 @@ class SourceStore:
                 "UPDATE source_versions SET receipt_json = ? WHERE connection_id = ? AND source_id = ? AND object_id = ? AND version = ?",
                 (_json({"event_id": event_id, "outcome": outcome}), *key),
             )
-            if outcome == "governed_skip":
+            if outcome in {"governed_skip", "privacy_dropped"}:
                 await db.execute(
                     "DELETE FROM source_resources WHERE resource_id IN (SELECT evidence_id FROM source_versions "
                     "WHERE connection_id = ? AND source_id = ? AND object_id = ? AND version = ?)", key,
@@ -364,7 +376,7 @@ class SourceStore:
             if not rows:
                 raise SourceCheckpointConflict("Source batch was cleared before acceptance")
             batch = SourceChangeBatch.model_validate_json(rows[0][0])
-            governed_omissions = False
+            governed_omissions = bool(batch.stats.get("privacy_dropped"))
             for change in batch.changes:
                 key = (checkpoint.connection_id, checkpoint.source_id, change.object_id, change.version)
                 versions = await db.execute_fetchall(
@@ -372,9 +384,11 @@ class SourceStore:
                 )
                 if not versions or (change.operation == "upsert" and not versions[0][0]):
                     raise RuntimeError("Source batch has an unconfirmed memory revision")
-                if versions[0][0] and json.loads(versions[0][0]).get("outcome") == "governed_skip":
+                if versions[0][0] and json.loads(versions[0][0]).get("outcome") in {"governed_skip", "privacy_dropped"}:
                     governed_omissions = True
                 if versions[0][1]:
+                    continue
+                if versions[0][0] and json.loads(versions[0][0]).get("outcome") == "privacy_dropped":
                     continue
                 await db.execute(
                     "INSERT INTO source_objects VALUES (?, ?, ?, ?, ?) ON CONFLICT(connection_id, source_id, object_id) "
@@ -396,7 +410,7 @@ class SourceStore:
             )
             if batch.coverage is not None:
                 coverage = batch.coverage
-                if governed_omissions:
+                if governed_omissions and "governed_omissions" not in coverage.gaps:
                     coverage = coverage.model_copy(update={
                         "completeness": "partial", "gaps": [*coverage.gaps, "governed_omissions"],
                     })

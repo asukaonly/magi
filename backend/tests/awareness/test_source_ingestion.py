@@ -434,3 +434,79 @@ async def test_plugin_candidates_require_acceptance_and_survive_refresh_without_
     finally:
         bind_personal_task_service(None)
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_privacy_drop_filters_before_queue_stage_and_enrichment(tmp_path, monkeypatch):
+    from magi.config.memory_models import PrivacyFilterSettings
+
+    cfg = PrivacyFilterSettings(default_action="drop")
+    monkeypatch.setattr("magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda settings=None: cfg)
+    source = NotesSource(owner(), tmp_path)
+    hidden = SourceChange(object_id="hidden", version="v1", payload={
+        "id": "hidden", "text": "raw-private-marker", "canonical_url": "https://secure.chase.com/home",
+    })
+    source.batch.changes.insert(1, hidden)
+    source.extract_metadata = AsyncMock(wraps=source.extract_metadata)
+    memory, contrib, _ = await setup_runtime(tmp_path, {"account-a": source})
+    contrib._scheduler_service.schedule_once = AsyncMock()
+    try:
+        await contrib.queue_source_change({
+            "source_type": "notes", "connection_id": "account-a", "source_change": hidden.model_dump(),
+        })
+        contrib._scheduler_service.schedule_once.assert_not_awaited()
+        source.fail_object = "two"
+        with pytest.raises(RuntimeError, match="Transient"):
+            await sync(contrib)
+        async with sqlite_connection_async(contrib.source_store.db_path) as db:
+            for table in ("source_batches", "source_versions", "source_resources"):
+                rows = await db.execute_fetchall(f"SELECT * FROM {table}")
+                assert "raw-private-marker" not in str([tuple(row) for row in rows])
+        source.fail_object = None
+        result = await sync(contrib)
+        assert result.stats["privacy_dropped"] == 1
+        assert len(await events(memory)) == 2
+        assert [c.args[0]["id"] for c in source.extract_metadata.await_args_list] == ["one", "two"]
+        source.batch = SourceChangeBatch(changes=[hidden], next_cursor="all-excluded")
+        assert (await sync(contrib)).next_cursor == "all-excluded"
+        assert len(await events(memory)) == 2
+    finally:
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["drop", "local_only"])
+async def test_privacy_decision_after_build_precedes_external_callbacks(tmp_path, monkeypatch, action):
+    from magi.config.memory_models import PrivacyFilterSettings
+
+    cfg = PrivacyFilterSettings(default_action=action)
+    monkeypatch.setattr("magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda settings=None: cfg)
+    source = NotesSource(owner(), tmp_path)
+    original = source.build_output
+
+    async def build(item):
+        output = await original(item)
+        if item["id"] == "one":
+            output.provenance["canonical_url"] = "https://secure.chase.com"
+        return output
+
+    source.build_output = build
+    source.extract_metadata = AsyncMock(wraps=source.extract_metadata)
+    memory, contrib, _ = await setup_runtime(tmp_path, {"account-a": source})
+    try:
+        assert (await sync(contrib)).next_cursor == "opaque:1"
+        source.extract_metadata.assert_awaited_once()
+        assert source.extract_metadata.await_args.args[0]["id"] == "two"
+        assert len(await events(memory)) == (1 if action == "drop" else 2)
+        checkpoint = await contrib.source_store.checkpoint(owner(), "notes.source", "notes")
+        version = await contrib.source_store.version(checkpoint, source.batch.changes[0])
+        if action == "drop":
+            assert version["receipt"] == {"event_id": None, "outcome": "privacy_dropped"}
+            assert version["evidence_ref"] is None
+            cfg.enabled = False
+            await sync(contrib)
+            assert len(await events(memory)) == 1
+        else:
+            assert any("exclude_from_llm" in row["metadata_json"] for row in await events(memory))
+    finally:
+        await memory.shutdown()

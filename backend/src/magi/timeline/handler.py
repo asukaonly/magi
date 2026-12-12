@@ -96,6 +96,9 @@ def build_timeline_handler(
                 "timeline_task_agent_id": str(payload.get("target_task_agent_id") or ""),
             },
         )
+        if not pending.batch.changes:
+            return {"handled": True, "event_id": None, "reason": "privacy_dropped",
+                    "source_type": source_type, "connection_id": connection_id}
         version = await store.version(checkpoint, change)
         return {"handled": True, "event_id": (version["receipt"] or {}).get("event_id"),
                 "source_type": source_type, "connection_id": connection_id}

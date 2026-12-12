@@ -31,6 +31,7 @@ from ..plugins.operation_execution import plugin_runtime_operation
 from .source_sync import SourceSyncContext, ScopedSourceRuntimePaths
 from .source_store import SourceCheckpointConflict, SourceStore, source_change_digest
 from .source_ingestion import SourceBatchIngestor
+from .source_privacy import change_privacy
 
 if TYPE_CHECKING:
     from .ingestion_gateway import SourceIngestionGateway
@@ -439,7 +440,7 @@ class SourceSchedulerContrib:
             self._plugin_manager.connection_store.bind_collector(connection_id, source_type, client_id)
         await self.sync_schedules()
 
-    async def queue_source_change(self, payload: dict[str, Any]) -> ScheduleDefinition:
+    async def queue_source_change(self, payload: dict[str, Any]) -> ScheduleDefinition | None:
         """Durably queue broker-bound source ingress without reentering its worker."""
         connection_id = str(payload.get("connection_id") or "")
         source_type = str(payload.get("source_type") or "")
@@ -448,6 +449,8 @@ class SourceSchedulerContrib:
         change = SourceChange.model_validate(payload.get("source_change"))
         target = self._resolve_source_sync_target(source_type, connection_id=connection_id, require_pull=False)
         self._source_sync_settings(connection=target.source.connection, source_type=source_type, spec=target.spec)
+        if change_privacy(change).action == "drop":
+            return None
         return await self._scheduler_service.schedule_once(
             schedule_id=f"source-ingress:{connection_id}:{uuid.uuid4().hex}",
             target_type=ScheduledTargetType.SOURCE_SYNC,

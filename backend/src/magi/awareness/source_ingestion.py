@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from magi_plugin_sdk.runtime import PluginConnection, ResourceRef
-from magi_plugin_sdk.sources import Source
+from magi_plugin_sdk.sources import Source, SourceOutputMetadata
 
+from ..memory.privacy_filter import evaluate_source_privacy
+from .source_privacy import change_privacy
 from ..memory.source_event_governance import source_revision_identity
 from ..memory.source_ingestion import SourceIngestionBoundary
 from .ingestion_gateway import SourceIngestionGateway
@@ -50,11 +52,26 @@ class SourceBatchIngestor:
             version = await self.store.version(pending.checkpoint, change)
             if change.operation == "delete" or version["receipt"] is not None:
                 continue
+            # Pending batches can outlive an authorization or privacy rule.
+            if change_privacy(change).action == "drop":
+                await self.store.record_receipt(pending, change, event_id=None, outcome="privacy_dropped")
+                continue
             fetched = await source.fetch_item(deepcopy(change.payload))
             output = await source.build_output(fetched)
-            metadata = await source.extract_metadata(fetched)
             if output.source_type != pending.checkpoint.source_type:
                 raise ValueError("Source output changed its declared semantic source type")
+            privacy = evaluate_source_privacy(metadata={
+                "raw": change.payload, "fetched": fetched, "output": output.to_dict(),
+            })
+            if privacy.action == "drop":
+                await self.store.record_receipt(pending, change, event_id=None, outcome="privacy_dropped")
+                continue
+            if privacy.action == "local_only":
+                output.domain_payload["exclude_from_llm"] = True
+                # Metadata callbacks may perform optional third-party lookups.
+                metadata = SourceOutputMetadata()
+            else:
+                metadata = await source.extract_metadata(fetched)
             evidence = version.get("evidence_ref")
             if evidence is None:
                 raise SourceCheckpointConflict("Source evidence was revoked before memory ingestion")
@@ -98,9 +115,12 @@ class SourceBatchIngestor:
             )
             if result.stats.get("skip_reason") == "memory_clear_epoch_changed":
                 raise SourceCheckpointConflict("Memory was cleared during source ingestion")
+            if result.stats.get("memory_outcome") == "privacy_dropped":
+                await self.store.record_receipt(pending, change, event_id=None, outcome="privacy_dropped")
+                continue
             if not result.ingested:
                 raise RuntimeError("Source revision memory ingestion was not confirmed")
-            if metadata.task_proposals:
+            if metadata.task_proposals and not result.stats.get("projection_skipped"):
                 from ..personal_tasks.source_proposals import ingest_source_task_proposals
 
                 await ingest_source_task_proposals(

@@ -31,7 +31,7 @@ async def test_source_revision_key_survives_connection_cache_clear(tmp_path):
             source_id=source_id, connection=owner, context=SimpleNamespace(resources_dir=tmp_path),
             fetch_item=AsyncMock(return_value=change.payload),
             build_output=AsyncMock(return_value=SimpleNamespace(
-                source_type="notes", raw_payload_ref=None, domain_payload={}, provenance={},
+                source_type="notes", raw_payload_ref=None, domain_payload={}, provenance={}, to_dict=lambda: {},
             )),
             extract_metadata=AsyncMock(return_value=SimpleNamespace(task_proposals=[])),
         )
