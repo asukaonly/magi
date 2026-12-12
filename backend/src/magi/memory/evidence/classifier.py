@@ -140,6 +140,12 @@ _REQUEST_LEAD_CJK = (
     "替我",
     "让我",
     "麻烦你",
+    "查一下",
+    "搜一下",
+    "找一下",
+    "查查我的",
+    "检索我的",
+    "搜索我的",
 )
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -238,7 +244,9 @@ EVIDENCE_RULES: tuple[_EvidenceRule, ...] = (
     _EvidenceRule(
         name="user_authored_history_archive",
         evidence_class=EvidenceClass.USER_SELF_REPORT,
-        matches=lambda ctx: ctx.user_authored_history,
+        matches=lambda ctx: ctx.user_authored_history and (
+            ctx.event.event_type == _HISTORY_IMPORT_DOCUMENT_EVENT_TYPE or ctx.user_intent is None
+        ),
     ),
     _EvidenceRule(
         name="user_memory_withdrawal",
@@ -461,10 +469,21 @@ def asserted_evidence_clauses(content: str | None) -> list[str]:
     return runs
 
 
+_RECALL_PREMISE = re.compile(
+    r"^(?:我(?:好像|依稀|似乎)?记得|印象中|我印象里|我好像|我是不是|"
+    r"I (?:think|recall|remember|thought)\b|as far as I remember\b)", re.I,
+)
+
+
 def _detect_user_intent(content: str | None) -> str | None:
-    if any(_SELF_STATEMENT.search(clause) for clause in asserted_evidence_clauses(content)):
+    intent = _detect_clause_intent(content)
+    if intent is None:
         return None
-    return _detect_clause_intent(content)
+    # A tentative premise of a question does not confirm the answer.
+    for clause in asserted_evidence_clauses(content):
+        if _SELF_STATEMENT.search(clause) and not _RECALL_PREMISE.search(clause):
+            return None
+    return intent
 
 
 def _detect_clause_intent(content: str | None) -> str | None:

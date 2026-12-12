@@ -262,7 +262,7 @@ def test_classifier_does_not_apply_document_rule_to_near_misses(event):
     assert classification.reason_code == "user_question_lead_or_mark"
 
 
-def test_classifier_treats_archived_user_chat_question_as_self_report() -> None:
+def test_classifier_preserves_question_authority_on_archived_user_chat() -> None:
     from magi.memory.evidence import classify_event_evidence
 
     classification = classify_event_evidence(
@@ -272,8 +272,8 @@ def test_classifier_treats_archived_user_chat_question_as_self_report() -> None:
         )
     )
 
-    assert classification.evidence_class == "user_self_report"
-    assert classification.reason_code == "user_authored_history_archive"
+    assert classification.evidence_class == "user_question"
+    assert classification.reason_code == "user_question_lead_or_mark"
 
 
 def test_classifier_maps_assistant_tool_grounded():
@@ -502,6 +502,11 @@ def test_first_context_low_signal_input_cannot_write_l2(message):
     ("我喜欢爵士乐，你推荐什么？", "user_self_report"),
     ("我住在杭州。你推荐什么？", "user_self_report"),
     ("我喜欢爵士乐吗？", "user_question"),
+    ("我记得南栖岛改线了，冬季从哪里坐船？", "user_question"),
+    ("I think I left my keys there, where are they?", "user_question"),
+    ("请查一下我记录里的南栖岛冬季轮渡信息", "user_request"),
+    ("查一下我之前的记录", "user_request"),
+    ("我上周搬去了南京，还记得是哪天吗？", "user_self_report"),
     ("如果我喜欢爵士乐，你推荐什么？", "user_question"),
     ('他说“我喜欢爵士乐”，你推荐什么？', "user_question"),
 ])

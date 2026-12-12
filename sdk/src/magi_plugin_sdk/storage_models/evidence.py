@@ -116,7 +116,7 @@ class GraphScope(_LabeledIntEnum):
         }
 
 
-EVIDENCE_RULE_VERSION = 6
+EVIDENCE_RULE_VERSION = 7
 
 
 @dataclass(slots=True)

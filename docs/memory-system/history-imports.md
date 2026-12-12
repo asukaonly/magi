@@ -118,7 +118,9 @@ source-order, parent-message, and timestamp semantics. The user identifies their
 own participant identity in the host-owned confirmation UI; display names are not
 identity keys. Counterpart turns remain non-cognitive L1 context, while confirmed
 user turns follow the ordinary L2 assertion/graph/portrait pipeline. Historical
-questions and requests are archive evidence rather than live instructions, and
+chat questions and requests retain conversational evidence scope. They can
+prove what was asked, without establishing the answer as a personal fact.
+Document authorship is independent of punctuation in the title or body, and
 counterpart turns may provide bounded conversation context without receiving user
 authority. An LLM may analyze normalized messages after import, but it must not
 invent structural identities or decide who the user is.
