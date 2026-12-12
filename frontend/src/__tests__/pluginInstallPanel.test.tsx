@@ -100,6 +100,57 @@ describe('PluginInstallPanel', () => {
     expect(usePluginInstallPanelStore.getState().open).toBe(false);
   });
 
+  it('shows the calendar picker after authorization and never syncs an empty selection', async () => {
+    const packages = await pluginsApi.list();
+    const calendar = packages.plugins[0].manifest;
+    const key = 'sources.calendar.selected_calendar_ids';
+    calendar.activation_flow = {
+      title: 'Calendar', description: '', fields: [], enabled_key: 'sources.calendar.enabled',
+      configured_key: 'sources.calendar.configured', authorize_on_confirm: true,
+      confirm_label: 'Authorize', cancel_label: 'Cancel',
+    };
+    calendar.settings_ui_blocks = [{
+      block_id: 'calendars', type: 'resource_picker', title: 'Calendars', description: '',
+      resource_name: 'calendar_lists', value_key: key, presentation: 'calendar_list',
+      depends_on_key: 'sources.calendar.configured', depends_on_values: ['true'],
+    }];
+    calendar.settings_fields = [key, 'sources.calendar.enabled', 'sources.calendar.configured'].map(name => ({
+      key: name, type: name === key ? 'tags' : 'switch', label: name, default: name === key ? [] : false,
+      description: '', required: false, options: [], section: 'advanced', surface: 'extensions', order: 0,
+    }));
+    vi.mocked(pluginsApi.list).mockResolvedValue(packages);
+    const info: SourceStatusItem = {
+      source_name: 'calendar', plugin_id: 'calendar', connection_id: 'calendar-connection',
+      connection_display_name: 'Local', connection_revision: 1, contribution_id: 'calendar', display_name: 'Local',
+      description: '', fields: [], current_settings: {}, enabled: false, sync_mode: 'interval',
+      sync_interval_minutes: 30, storage_mode: 'events', fetch_page_content: false, edge_whitelist: [],
+      supports_pull_sync: true,
+    };
+    vi.spyOn(sourcesApi, 'getStatus').mockResolvedValue({ sources: [info] });
+    vi.spyOn(sourcesApi, 'requestAuthorization').mockResolvedValue({
+      authorized: true, requested_types: ['calendar'], granted_types: ['calendar'], denied_types: [],
+    });
+    vi.spyOn(pluginsApi, 'getSettingsResource').mockResolvedValue({
+      connection_id: 'calendar-connection', plugin_id: 'calendar', resource_name: 'calendar_lists',
+      resource_type: 'collection', data: { groups: [{
+        group_id: 'local', label: 'Local', items: [{ item_id: 'id1', label: 'Work calendar' }],
+      }] },
+    });
+    const sync = vi.spyOn(sourcesApi, 'requestSync');
+    render(<PluginInstallPanel />);
+    act(() => usePluginInstallPanelStore.getState().openPanel('calendar', { context: 'source_marketplace' }));
+    const checkbox = await screen.findByRole('checkbox', { name: 'Work calendar' });
+    expect(sourcesApi.requestAuthorization).toHaveBeenCalledOnce();
+    const connect = screen.getByRole('button', { name: 'pluginInstallPanel.connect' });
+    expect(connect).toBeDisabled();
+    fireEvent.click(checkbox);
+    expect(connect).toBeEnabled();
+    fireEvent.click(checkbox);
+    expect(connect).toBeDisabled();
+    expect(sync).not.toHaveBeenCalled();
+    act(() => usePluginInstallPanelStore.getState().closePanel());
+  });
+
   it('runs a source-marketplace flow to a source handoff', async () => {
     vi.spyOn(sourcesApi, 'getStatus')
       .mockResolvedValueOnce({

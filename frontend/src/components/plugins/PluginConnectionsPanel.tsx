@@ -1,4 +1,5 @@
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
+import { calendarEnabledKey, calendarPicker, calendarSelectionUpdates, hasCalendarSelection } from '@/utils/calendar-selection';
 import { connectionInput } from '@/utils/plugin-connection-settings';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -114,7 +115,15 @@ export const PluginConnectionsPanel = ({ pluginId, pluginName, fields, canEnable
   const selected = connections.find(connection => connection.connection_id === (selectedConnectionId === undefined ? localSelection : selectedConnectionId)) ?? (connections.length === 1 ? connections[0] : undefined);
   const seed = selected ? connectionSettingsSeed(selected, fields) : null;
   const draft = seed ? settings.read(seed) : null;
-  const visibleFields = fields.filter(field => field.section !== 'advanced' && field.section !== 'activation');
+  const picker = calendarPicker(blocks);
+  const pickerSwitch = calendarEnabledKey(picker);
+  const visibleFields = fields.filter(field => {
+    if (picker && field.key === pickerSwitch) {
+      return hasCalendarSelection(draft?.values[picker.value_key])
+        && (!picker.depends_on_key || draft?.values[picker.depends_on_key] === true);
+    }
+    return field.section !== 'advanced' && field.section !== 'activation';
+  });
   const secretFields = visibleFields.filter(field => field.type === 'secret');
   const blocked = busy || settings.saving;
 
@@ -153,7 +162,7 @@ export const PluginConnectionsPanel = ({ pluginId, pluginName, fields, canEnable
         <Button size="sm" variant="outline" disabled={blocked} onClick={() => { settings.discard(seed); void refresh(); }}>{t('plugins.connections.reloadEditor')}</Button>
       </div> : null}
       <PluginSettingsCustomBlocks connectionId={selected.connection_id} blocks={blocks} values={draft.values}
-        onChange={(key, value) => settings.patch(seed, { [key]: value })} />
+        onChange={(key, value) => settings.patch(seed, calendarSelectionUpdates(picker, key, value))} />
       <PluginSettingsFields fields={visibleFields} values={draft.values} disabled={blocked}
         getValidationIssue={field => validateConnectionField(field, draft.values[field.key], draft.values, draft.enabled)}
         onChange={(key, value) => settings.patch(seed, { [key]: value })}

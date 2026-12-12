@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 
 import type { ExtensionFieldSpec, PluginInstallPlan } from '@/api/modules/plugins';
 import { sourcesApi } from '@/api/modules/sources';
+import { hasCalendarSelection } from '@/utils/calendar-selection';
+import PluginSettingsCustomBlocks from '@/components/settings/PluginSettingsCustomBlocks';
 import PluginSettingsFields from '@/components/settings/PluginSettingsFields';
 import { PluginIcon } from '@/components/plugins/PluginIcon';
 import {
@@ -155,6 +157,7 @@ export function PluginInstallPanel(): JSX.Element | null {
     pluginId,
   ]);
 
+  const picker = flow.calendarSelection;
   const fieldSpecs = useMemo(() => flow.flow?.fields ?? [], [flow.flow?.fields]);
 
   // Seed field defaults once the flow surfaces a field form; reset on close.
@@ -164,17 +167,17 @@ export function PluginInstallPanel(): JSX.Element | null {
       return;
     }
     if (flow.phase === 'awaiting_fields') {
-      setValues(seedFieldValues(fieldSpecs));
+      setValues(picker ? { [picker.value_key]: [] } : seedFieldValues(fieldSpecs));
     }
-  }, [open, flow.phase, fieldSpecs]);
+  }, [open, flow.phase, fieldSpecs, picker]);
 
   const handleFieldChange = useCallback((key: string, nextValue: unknown) => {
     setValues((prev) => ({ ...prev, [key]: nextValue }));
   }, []);
 
   const allRequiredSatisfied = useMemo(
-    () => fieldSpecs.every((field) => !isExtensionFieldVisible(field, values) || validateDynamicConfigValue(field, values[field.key]) === null),
-    [fieldSpecs, values],
+    () => picker ? hasCalendarSelection(values[picker.value_key]) : fieldSpecs.every((field) => !isExtensionFieldVisible(field, values) || validateDynamicConfigValue(field, values[field.key]) === null),
+    [fieldSpecs, values, picker],
   );
 
   const name = pluginName || (
@@ -349,6 +352,14 @@ export function PluginInstallPanel(): JSX.Element | null {
           {flow.phase === 'unsupported' ? (
             <p className="text-sm text-muted-foreground">{t('pluginInstallPanel.unsupported')}</p>
           ) : flow.phase === 'awaiting_fields' ? (
+            picker && flow.connectionId ? (
+              <PluginSettingsCustomBlocks
+                connectionId={flow.connectionId}
+                blocks={[picker]}
+                values={{ ...values, ...(picker.depends_on_key ? { [picker.depends_on_key]: true } : {}) }}
+                onChange={handleFieldChange}
+              />
+            ) :
             isFirstContext && flow.flow ? <FirstContextConnectionFields flow={flow.flow} values={values} onChange={handleFieldChange} /> :
             <PluginSettingsFields
               compact

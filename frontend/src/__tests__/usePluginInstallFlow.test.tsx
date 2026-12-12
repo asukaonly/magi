@@ -149,6 +149,39 @@ describe('usePluginInstallFlow', () => {
     expect(result.current.phase).toBe('done');
   });
 
+  it('waits for explicit calendar selection before enabling first context', async () => {
+    const ids = 'sources.s.selected_calendar_ids';
+    const calendar = installed({ ...FLOW(), authorize_on_confirm: true }, [field(ids, { type: 'tags', default: [] })]);
+    calendar.manifest.settings_ui_blocks = [{
+      block_id: 'selected_calendars', presentation: 'calendar_list', resource_name: 'calendar_lists',
+      type: 'resource_picker', title: 'Calendars', description: '', value_key: ids,
+      depends_on_key: 'sources.s.configured', depends_on_values: ['true'],
+    }];
+    mockPackages(calendar);
+    const { result } = renderHook(() => usePluginInstallFlow('p', false, 'first_context'));
+    await advance();
+    act(() => result.current.submitFields({}));
+    await advance();
+    expect(pluginsApi.createConnection).toHaveBeenCalledWith('p', expect.objectContaining({
+      settings: { sources: { s: { enabled: false, configured: false, selected_calendar_ids: [] } } },
+    }));
+    expect(sourcesApi.requestAuthorization).toHaveBeenCalledOnce();
+    expect(result.current.calendarSelection?.value_key).toBe(ids);
+    act(() => result.current.submitFields({ [ids]: [] }));
+    await advance();
+    expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
+    expect(sourcesApi.requestSync).not.toHaveBeenCalled();
+    act(() => result.current.submitFields({ [ids]: ['my-id'] }));
+    await advance(1500);
+    expect(pluginsApi.updateConnection).toHaveBeenCalledExactlyOnceWith('p', 'connection-p', {
+      expected_revision: 1, settings: { sources: { s: {
+        enabled: true, configured: true, selected_calendar_ids: ['my-id'],
+      } } },
+    });
+    expect(sourcesApi.requestSync).toHaveBeenCalledWith('s', 'connection-p', { firstContext: true });
+    expect(result.current.phase).toBe('done');
+  });
+
   it('first context applies manifest defaults and caps without asking for optional default fields', async () => {
     const fields = [
       field('sources.s.lookback_days', { type: 'number', default: 7 }),

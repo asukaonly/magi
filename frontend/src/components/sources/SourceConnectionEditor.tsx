@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { sourceSettingsSeed } from '@/hooks/useConnectionSettings';
 import { useSourceSync } from '@/hooks/useSourceSync';
 import { getErrorMessage } from '@/utils/error-handler';
+import { calendarPicker, calendarSelectionUpdates, hasCalendarSelection } from '@/utils/calendar-selection';
 import { mergeConnectionSettings } from '@/utils/plugin-connection-settings';
 import { getTimelineSourceDescription, getTimelineSourceDisplayName } from '@/utils/timeline-source-copy';
 
@@ -67,7 +68,9 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
   const seed = sourceSettingsSeed(source);
   const draft = connectionSettings.read(seed);
   const patchFields = (updates: Record<string, unknown>) => connectionSettings.patch(seed, updates);
-  const patchField = (key: string, value: unknown) => patchFields({ [key]: value });
+  const picker = calendarPicker(source.settings_ui_blocks);
+  const patchField = (key: string, value: unknown) =>
+    patchFields(calendarSelectionUpdates(picker, key, value));
   const [savingConnection, setSavingConnection] = useState(false);
   const actionGenerationRef = useRef(0);
   const settingsPendingRef = useRef(false);
@@ -167,13 +170,17 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
         return;
       }
     }
+    const calendar = calendarPicker(source.settings_ui_blocks);
     const saved = await saveSourceSettings(source, {
       ...values,
-      [flow.enabled_key]: true,
+      [flow.enabled_key]: !calendar,
       [flow.configured_key]: true,
+      ...(calendar ? { [calendar.value_key]: [] } : {}),
     });
     if (!saved || !isCurrent()) return;
-    toast.success(t('settings.timeline.activation.enabled', { source: getSourceDisplayName(source) }));
+    toast.success(calendar
+      ? t('settings.timeline.activation.calendarSelectionRequired')
+      : t('settings.timeline.activation.enabled', { source: getSourceDisplayName(source) }));
     setActivationDialog(null);
   };
 
@@ -256,6 +263,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
     }
     patchFields({
       ...buildActivationResetValues(flow),
+      ...(picker ? { [picker.value_key]: [] } : {}),
       [flow.enabled_key]: false,
       [flow.configured_key]: false,
     });
@@ -267,10 +275,12 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
     activationFlow && resolveValue(activationFlow.configured_key, false)
   );
   const activationRequired = Boolean(activationFlow && !activationConfigured);
+  const selectionRequired = Boolean(picker && !activationRequired
+    && !hasCalendarSelection(resolveValue(picker.value_key)));
   const operationallyEnabled = (
     source.enabled
     && sourceEnabled
-    && !activationRequired
+    && !activationRequired && !selectionRequired
     && source.available !== false
   );
   const retrying = source.status === 'retrying'
@@ -384,10 +394,10 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
       <label className="inline-flex items-center gap-3 text-sm text-foreground">
         <span>{t('settings.timeline.fields.enabled')}</span>
         <Switch
-          checked={sourceEnabled && !activationRequired}
+          checked={sourceEnabled && !activationRequired && !selectionRequired}
           onCheckedChange={handleSourceEnabledChange}
           aria-label={t('settings.timeline.fields.enabled')}
-          disabled={source.available === false || savingConnection || connectionSettings.saving || (activationRequired && draft.dirty)}
+          disabled={selectionRequired || source.available === false || savingConnection || connectionSettings.saving || (activationRequired && draft.dirty)}
         />
       </label>
     </div>
@@ -412,10 +422,11 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
 
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-muted-foreground" role="status">
-          <span className="font-medium text-foreground">{getSyncActivityValue(activationRequired)}</span>
+          <span className="font-medium text-foreground">{getSyncActivityValue(activationRequired || selectionRequired)}</span>
           <span>{t('settings.timeline.workspace.lastRun')}: <span>{formatTimestamp(source.last_run_at) || '—'}</span></span>
           <span>{t('settings.timeline.workspace.nextRun')}: <span>{nextRunValue}</span></span>
         </div>
+        {selectionRequired ? <p className="text-sm">{t('settings.timeline.activation.calendarSelectionRequired')}</p> : null}
         {draft.dirty ? <p className="text-xs text-muted-foreground">{t('plugins.connections.saveBeforeAction')}</p> : null}
         {showPullSupportHint || unavailableReason ? <p role="alert" className="text-destructive">
           {unavailableReason || source.last_error || t('settings.timeline.workspace.pushOnly')}
@@ -478,7 +489,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
         />
       ) : null}
       <SourceBackfillDialog
-        open={backfillOpen}
+        open={backfillOpen && operationallyEnabled && !draft.dirty}
         scopes={source.backfill_scopes ?? []}
         sourceLabel={`${getSourceDisplayName(source)} · ${source.connection_display_name}`}
         isSubmitting={sync.submitting === 'backfill'}

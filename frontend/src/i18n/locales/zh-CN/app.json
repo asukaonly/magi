@@ -3047,6 +3047,7 @@
         "resetActivation": "重置首次同步设置"
       },
       "activation": {
+        "calendarSelectionRequired": "请选择日历，再开启同步并保存。",
         "enabled": "{{source}} 已启用",
         "resetSuccess": "{{source}} 的首次同步设置已重置"
       },

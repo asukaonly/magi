@@ -3048,6 +3048,7 @@
         "resetActivation": "Reset first sync setup"
       },
       "activation": {
+        "calendarSelectionRequired": "Select calendars, then enable sync and save your changes.",
         "enabled": "{{source}} enabled",
         "resetSuccess": "{{source}} first-sync setup reset"
       },

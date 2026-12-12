@@ -13,10 +13,12 @@ import {
   pluginsApi,
   type ActivationFlowSpec,
   type PluginConnection,
+  type PluginSettingsUiBlockSpec,
   type PluginInstallJobSnapshot,
 } from '../api/modules/plugins';
 import type { PluginInstallPanelContext } from '../stores/pluginInstallPanel';
-import { connectionInput } from '@/utils/plugin-connection-settings';
+import { calendarPicker, hasCalendarSelection } from '@/utils/calendar-selection';
+import { connectionInput, mergeConnectionSettings } from '@/utils/plugin-connection-settings';
 import { firstContextSyncKeys } from '@/utils/first-context-settings';
 
 export type InstallStepId = 'install' | 'enable' | 'sync' | 'memory';
@@ -131,6 +133,7 @@ export interface UsePluginInstallFlowResult {
   phase: FlowPhase;
   steps: InstallStep[];
   flow: ActivationFlowSpec | null;
+  calendarSelection?: PluginSettingsUiBlockSpec | null;
   sourceName: string | null;
   connectionId: string | null;
   description: string | null;
@@ -183,6 +186,7 @@ export function usePluginInstallFlow(
   const { t } = useTranslation('app');
   const [phase, setPhase] = useState<FlowPhase>('loading');
   const [flow, setFlow] = useState<ActivationFlowSpec | null>(null);
+  const [calendarSelection, setCalendarSelection] = useState<PluginSettingsUiBlockSpec | null>(null);
   const [sourceName, setSourceName] = useState<string | null>(null);
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [description, setDescription] = useState<string | null>(null);
@@ -211,6 +215,7 @@ export function usePluginInstallFlow(
     setSyncFailure(null);
     setPhase('loading');
     setFlow(null);
+    setCalendarSelection(null);
     setSourceName(null);
     setConnectionId(null);
     setDescription(null);
@@ -323,6 +328,7 @@ export function usePluginInstallFlow(
       }
       // The manifest schema owns field types/defaults, including required fields
       // omitted from the onboarding presentation metadata.
+      const picker = calendarPicker(manifest.settings_ui_blocks);
       const fieldKeys = new Set(activationFlow.fields.map((field) => field.key));
       if (panelContext === 'first_context') {
         firstContextSyncKeys(activationFlow).forEach(key => fieldKeys.add(key));
@@ -331,6 +337,7 @@ export function usePluginInstallFlow(
         ...activationFlow,
         fields: manifest.settings_fields.filter((field) =>
           field.key !== activationFlow.enabled_key && field.key !== activationFlow.configured_key
+          && field.key !== picker?.value_key
           && (manualSource || fieldKeys.has(field.key) || field.required)),
       };
       const visibleFlow = visibleFlowForPanelContext(canonicalFlow, panelContext);
@@ -364,8 +371,9 @@ export function usePluginInstallFlow(
       if (!activeConnectionId) {
         const input = connectionInput(manifest.settings_fields, {
           ...values,
-          ...(activationFlow.enabled_key ? { [activationFlow.enabled_key]: true } : {}),
-          ...(activationFlow.configured_key ? { [activationFlow.configured_key]: true } : {}),
+          ...(activationFlow.enabled_key ? { [activationFlow.enabled_key]: !picker } : {}),
+          ...(activationFlow.configured_key ? { [activationFlow.configured_key]: !picker } : {}),
+          ...(picker ? { [picker.value_key]: [] } : {}),
         });
         const connection = await pluginsApi.createConnection(pluginId, {
           display_name: manifest.name, enabled: true, ...input,
@@ -394,7 +402,7 @@ export function usePluginInstallFlow(
         setPhase('done');
         return;
       }
-      const src = await findSource(activeConnectionId);
+      let src = await findSource(activeConnectionId);
       if (!isActive()) return;
       if (!src) throw new Error('Connection source is unavailable');
       setSourceName(src.source_name);
@@ -408,6 +416,37 @@ export function usePluginInstallFlow(
         if (!auth.authorized) throw new Error(auth.message || 'authorization_denied');
       }
       if (!isActive()) return;
+      if (picker) {
+        // The OS grant permits discovery. The user still owns the selection.
+        const connection = await pluginsApi.getConnection(pluginId, activeConnectionId);
+        if (!isActive()) return;
+        checkConnection(connection, activeConnectionId);
+        setCalendarSelection(picker);
+        setPhase('awaiting_fields');
+        const selection = await new Promise<Record<string, unknown>>((resolve) => {
+          fieldsResolveRef.current = resolve;
+        });
+        if (!isActive()) return;
+        setCalendarSelection(null);
+        setPhase('running');
+        const ids = selection[picker.value_key];
+        if (!hasCalendarSelection(ids) || !activationFlow.enabled_key || !activationFlow.configured_key) {
+          throw new Error(t('app:settings.timeline.activation.calendarSelectionRequired'));
+        }
+        const updated = await pluginsApi.updateConnection(pluginId, activeConnectionId, {
+          expected_revision: connection.revision,
+          settings: mergeConnectionSettings(connection.settings, {
+            [picker.value_key]: ids,
+            [activationFlow.enabled_key]: true,
+            [activationFlow.configured_key]: true,
+          }),
+        });
+        if (!isActive()) return;
+        checkConnection(updated, activeConnectionId);
+        src = await findSource(activeConnectionId);
+        if (!isActive()) return;
+        if (!src?.enabled) throw new Error(t('app:plugins.connections.saveFailed'));
+      }
       setStep('enable', 'done');
 
       if ((manualSource || panelContext === 'source_marketplace') && (src.supports_pull_sync === false || src.enabled === false)) {
@@ -558,9 +597,10 @@ export function usePluginInstallFlow(
   const renderedRunToken = runTokenRef.current;
   const submitFields = useCallback((values: Record<string, unknown>) => {
     if (runTokenRef.current !== renderedRunToken) return;
+    if (calendarSelection && !hasCalendarSelection(values[calendarSelection.value_key])) return;
     fieldsResolveRef.current?.(values);
     fieldsResolveRef.current = null;
-  }, [renderedRunToken]);
+  }, [calendarSelection, renderedRunToken]);
 
   const retry = useCallback(() => {
     if (!retryableRef.current || runTokenRef.current !== renderedRunToken) return;
@@ -580,6 +620,7 @@ export function usePluginInstallFlow(
 
   return {
     phase: stateMatchesRequest ? phase : 'loading',
+    calendarSelection: stateMatchesRequest ? calendarSelection : null,
     steps: stateMatchesRequest ? steps : [],
     flow: stateMatchesRequest ? flow : null,
     sourceName: stateMatchesRequest ? sourceName : null,
