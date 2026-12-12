@@ -273,3 +273,26 @@ class TestResultFusionIntegration:
         expected = deepcopy(payload)
         result = ResultFusion(RetrievalConfig(default_max_tokens=10000)).apply(payload)
         assert result == expected
+
+
+@pytest.mark.parametrize("same_time", [True, False])
+def test_latest_matching_observation_survives_budget_without_erasing_conflicts(same_time):
+    config = RetrievalConfig(l1_budget_ratio=1.0)
+    observations = [
+        {"event_id": "wrong-place", "timestamp": 40, "retrieval_score": 0.9,
+         "content": "The power gauge at East Court showed 750 kWh."},
+        {"event_id": "old", "timestamp": 30 if same_time else 20, "retrieval_score": 0.8,
+         "content": "The electricity meter at West Court was 612 kWh."},
+        {"event_id": "new", "timestamp": 30, "retrieval_score": 0.1,
+         "content": "At West Court the power gauge showed 688 kWh."},
+    ]
+    payload = RetrievalPayload(l1_events=observations, trace={"recall_shape": {"operation": "latest_observation"}})
+    budget = max(estimate_tokens([event], config.char_per_token_ratio) for event in observations)
+    result = ResultFusion(config).apply(
+        payload, max_tokens=budget, question="What was the latest electricity meter reading at West Court?",
+    )
+    assert len(result.l1_events) == 1
+    if same_time:
+        assert result.trace["observation_ambiguous"]
+    else:
+        assert result.l1_events[0]["event_id"] == "new"

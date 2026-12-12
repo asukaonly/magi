@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from .intent_time import parse_raw_time_range
@@ -13,6 +14,7 @@ from .models import (
     RetrievalQuery,
     TimeRange,
 )
+from .recorded_value import recorded_value
 from .service_policy import plan_signature
 
 
@@ -67,6 +69,12 @@ class HybridRetrievalPlanAugmentationMixin:
         ):
             payload.trace["l2_temporal_injected"] = True
 
+        if (payload.trace.get("recall_shape") or {}).get("operation") == "latest_observation":
+            value = recorded_value(request.query)
+            if value:
+                plan = _base_l1_plan(replace(request, query=value.query_terms()), time_range=resolved_time_range)
+                if self._plan_signature(plan) not in seen_signatures:
+                    augmented_plans.append(plan)
         return augmented_plans
 
     def _add_joint_l1_evidence_plans(

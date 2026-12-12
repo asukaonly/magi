@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import json
-import math
 from typing import Any
 
 from ...memory.hybrid_retrieval.models import RetrievalPayload
+from ...memory.hybrid_retrieval.recorded_value import observation_timestamp, recorded_value
 from ..source_store import source_object_identity
 
 
@@ -75,22 +75,30 @@ def merge_findings(retained: list[dict[str, Any]], live: list[dict[str, Any]]) -
 
 
 def rank_latest_observations(
-    ranked: list[dict[str, Any]], payload: RetrievalPayload,
+    ranked: list[dict[str, Any]], payload: RetrievalPayload, query: str,
 ) -> bool:
     """Order comparable, visible observations by their occurrence time."""
     grounding = payload.trace.get("grounding_filter") or {}
-    if not grounding.get("applied") or grounding.get("kept_relationships"):
+    value = recorded_value(query)
+    if grounding.get("kept_relationships") or not (grounding.get("applied") or value):
         return False
-    approved_ids = {event["event_id"] for event in payload.l1_events if event.get("event_id")}
+    events = {event["event_id"]: event for event in payload.l1_events if event.get("event_id")}
+    places: set[str] = set()
     dated: list[tuple[float, dict[str, Any]]] = []
     remaining = []
     undated = False
     for item in ranked:
-        if item.get("origin") != "memory" or item.get("kind") != "event" or item.get("memory_ref") not in approved_ids:
+        if item.get("origin") != "memory" or item.get("kind") != "event" or item.get("memory_ref") not in events:
             remaining.append(item)
             continue
-        timestamp = item.get("occurred_at")
-        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool) or not math.isfinite(timestamp):
+        if value:
+            reading = value.reading(str(item.get("statement") or ""))
+            if not reading:
+                remaining.append(item)
+                continue
+            places.add(reading[0])
+        timestamp = observation_timestamp(events[item["memory_ref"]])
+        if timestamp is None:
             remaining.append(item)
             undated = True
         else:
@@ -99,4 +107,7 @@ def rank_latest_observations(
         return False
     dated.sort(key=lambda pair: pair[0], reverse=True)
     ranked[:] = [item for _, item in dated] + remaining
-    return not undated and (len(dated) == 1 or dated[0][0] > dated[1][0])
+    anchor = payload.trace.get("observation_anchor_event_id")
+    if payload.trace.get("observation_ambiguous") or (anchor and anchor != ranked[0].get("memory_ref")):
+        return False
+    return not undated and len(places) <= 1 and (len(dated) == 1 or dated[0][0] > dated[1][0])

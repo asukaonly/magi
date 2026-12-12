@@ -459,3 +459,17 @@ A single candidate for a factual question or a latest observation also gets a
 relevance check when a permitted filter is available. Small keyword searches
 keep their configured batching threshold. A disabled or unavailable model
 does not preclude directly supported local evidence.
+
+### Recorded values and time
+
+For a narrow request about a pickup code or electricity meter reading, retain
+the subject and location, supplement L1 with property aliases under the same
+constraints, and reserve the newest comparable record before token trimming.
+The final page checks the surviving anchor and subject again. Other properties
+still require grounded comparable observations. The latest retained record
+has no authority to certify the live state of a source.
+
+Order by occurrence, never by import. Tied newest observations, competing
+locations, missing dates and dates based only on a file modification remain
+unresolved. Rolled windows accept digits and simple number words from one
+to ten. Quoted and negated latest instructions do not select that operation.

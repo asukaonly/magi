@@ -10,6 +10,7 @@ from magi.llm.window_budget import estimate_context_tokens
 from magi.memory.answering.window import memory_window_budget
 from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
+from .recorded_value import observation_anchor
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,9 @@ class ResultFusion:
         ceiling = self._config.default_max_tokens if max_tokens is None else max(0, max_tokens)
         window = memory_window_budget(self._config.answer_model_context)
         budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
-        primary = next(iter(self._rank_l1_items(payload.l1_events)), None)
+        primary = observation_anchor(question, payload.l1_events, payload.trace)
+        if primary is None:
+            primary = next(iter(self._rank_l1_items(payload.l1_events)), None)
         cpt = self._config.char_per_token_ratio
         def select(available: int) -> None:
             self._apply_budget(

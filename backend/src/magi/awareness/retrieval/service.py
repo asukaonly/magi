@@ -268,7 +268,7 @@ class PersonalRetrievalService:
         latest_observation = shape.operation == "latest_observation" and not request.read_event_id
         latest_resolved = False
         if latest_observation and not current and not live:
-            has_latest_reading = rank_latest_observations(ranked, payload)
+            has_latest_reading = rank_latest_observations(ranked, payload, request.query)
             latest_resolved = has_latest_reading and request.page_offset == 0
         check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
         if live and check_support and not latest_observation:
@@ -342,6 +342,12 @@ class PersonalRetrievalService:
         else:
             recall["summary"] = "Retained original record with bounded context. Follow read.next_offset for the remaining text; preserve historical and correction labels."
 
+        if latest_observation:
+            recall["summary"] = (
+                "The first record is the latest comparable retained observation in these results. It is not live verification."
+                if latest_resolved else "The latest comparable observation could not be confirmed."
+            )
+            recall["answering_hints"]["prefer_direct_findings"] = enough
         if rejection:
             recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
             if rejection == "unconfirmed_fact_attribute":

@@ -32,6 +32,11 @@ def _classifier(response=None, **options):
         ("查过去7天的笔记", "search", "notes", 7),
         ("最近7天我有几个浏览记录？", "count", "browser", 7),
         ("How many photos did I take in the past 2 weeks?", "count", "photo", 14),
+        ("我过去七天一共记下了几笔开销？", "count", "unknown", 7),
+        ("Find my notes from the past seven days.", "search", "notes", 7),
+        ("公益图书馆还书柜最近一次的取件密码是什么？", "latest_observation", "unknown", None),
+        ("取件柜密码现在改成多少了？", "latest_observation", "unknown", None),
+        ("上次记录的工作室电表读数是多少？", "latest_observation", "unknown", None),
         ("我过去2周听过多少次《最新》？", "count", "music", 14),
         ('Find notes titled "most recent"', "search", "notes", None),
         ("检索题为《过去7天》的笔记", "search", "notes", None),
@@ -81,6 +86,8 @@ async def test_requests_needing_semantic_details_still_call_model(query):
 @pytest.mark.parametrize(
     ("query", "phrase", "operation"),
     [
+        ("不需要最新，就查那次电表记录", "最新", "latest_observation"),
+        ("I do not need the latest reading", "latest", "latest_observation"),
         ("不要限制最近7天，查所有记录", "最近7天", "search"),
         ("Find the phrase ‘last 7 days’ without a time restriction", "last 7 days", "search"),
         ("Don't ask how many; give me a summary", "how many", "count"),

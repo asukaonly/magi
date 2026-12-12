@@ -285,6 +285,9 @@ async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
 
     async def decide(**kwargs):
         calls.append(kwargs["event_context"]["request_kind"])
+        if calls[-1] == "memory:grounding_filter":
+            # Deliberately keep the wrong station. A relevance vote cannot replace subject evidence.
+            return json.dumps({"keep": [1]})
         return intent
 
     async def add_published_alias(memory):
@@ -300,7 +303,10 @@ async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
         prepare=add_published_alias if linked_alias else None,
     )
     recall = data["recall"]
-    assert calls == ["memory:hybrid_retrieval_intent"]
+    expected = ["memory:hybrid_retrieval_intent"]
+    if len(observations) == 1:
+        expected.append("memory:grounding_filter")
+    assert calls == expected
     assert recall["findings"]
     assert recall["insufficient_evidence"] is partial
     assert recall["answerability"] == ("partial" if partial else "sufficient")
@@ -321,3 +327,26 @@ async def test_ordinary_document_search_can_return_a_related_original(tmp_path):
     data = await query_memory(tmp_path, question, ["Pottery class notes: finish the glaze tomorrow."], bridge)
     assert data["recall"]["answerability"] == "sufficient"
     assert not data["recall"]["answering_hints"].get("subject_evidence_unconfirmed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "records", "new_value"), [
+    ("枫林社区还书柜的取件密码是什么？",
+     ["枫林社区还书柜的取件密码是 8210。", "枫林社区归还书籍的取件码改为 6142。",
+      "石桥社区还书柜的取件密码是 8020。"], "6142"),
+    ("What was the latest electricity meter reading at North Workshop?",
+     ["The electricity meter reading at North Workshop was 118 units.",
+      "At North Workshop the power gauge showed 128 kWh.",
+      "The electricity meter reading at South Workshop was 130 units."], "128"),
+    ("上次记录的工作室电表读数是多少？",
+     ["工作室电表读数是 412。", "工作室电表显示 500。", "办公室电表读数是 550。"], "500"),
+])
+async def test_named_numeric_observations_without_an_auxiliary_model(tmp_path, question, records, new_value):
+    data = await query_memory(tmp_path, question, records, None)
+    recall = data["recall"]
+    assert recall["answerability"] == "sufficient"
+    assert recall["answering_hints"]["must_not_claim_current_state"]
+    assert recall["answering_hints"]["latest_observation_scope"] == "retrieved_records"
+    assert new_value in recall["findings"][0]["statement"]
+    assert recall["findings"][0]["memory_ref"] == "observation-1"
+    assert recall["findings"][1]["memory_ref"] == "observation-0"

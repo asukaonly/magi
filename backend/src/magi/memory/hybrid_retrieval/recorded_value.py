@@ -1,0 +1,149 @@
+"""Recognize bounded requests for a retained numeric value, never for live state."""
+from __future__ import annotations
+
+import math
+import re
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from ..privacy_filter import parse_event_metadata
+
+_CODE = re.compile(r"取件(?:密码|码)|(?:还书|快递|取件|储物)柜(?:的)?(?:密码|码)|\b(?:pickup|locker|collection) (?:code|pin)\b", re.I)
+_METER = re.compile(r"电表|电力表|\b(?:electric(?:ity)? meter|power gauge)\b", re.I)
+_ASK = re.compile(
+    r"多少|什么|几度|改[为成到]|现在|最新|最近一次|上次|最后一次"
+    r"|\b(?:what|how much|latest|most recent|last recorded)\b", re.I,
+)
+_OTHER = re.compile(
+    r"怎么|哪[里个]|何时|时间|几时|什么时候|有效|是不是|曾经|当时|原来|旧的|最早|更早|不要|不用|不需要|无需|不必|"
+    r"实时|所有|历史|几次|明天|[0-9一二三四五六七八九十]+[年月日号周天]|"
+    r"\b(?:how to|how many|when|where|which|live|valid|previous|before|old|all|first|not|no|earliest|days?)\b", re.I,
+)
+_UNCERTAIN = re.compile(
+    r"[?？]|不确定|可能|未来|未知|不清楚|忘了|已作废|已失效|不是|预计|即将|旧密码|过期"
+    r"|\b(?:maybe|probably|unknown|not|never|expires?|expired|future|will|expected|estimate)\b", re.I,
+)
+_VALUE = re.compile(
+    r"(?:密码|取件码|柜码|电表|电力表|读数|显示|改为|改成|变为|更新为|改到|"
+    r"\b(?:reading|meter|gauge|code|pin|showed|registered|updated to|changed to))"
+    r"(?:现在|已经|目前|最新|为|是|有|变成|的读数|[:：=]|\s|\bis|\bwas){0,12}"
+    r"(?P<value>[0-9]{1,16}(?:\.[0-9]+)?)(?![0-9年月日号])", re.I,
+)
+_ZH_MODIFIER = re.compile(
+    r"请问|记忆里|记录里|还记得|最近一次|最后一次|现在|最新|这次|上次|(?:我)?记录的?|目前|我的?|的|读数|是多少|是什么"
+)
+_ZH_OBJECT = re.compile(r"还书柜|归还书籍|取件柜|快递柜|储物柜")
+_EN_PLACE = re.compile(r"\b(?:at|for|in|of)\s+(?:the\s+)?([\w -]{1,60})[?. ]*$", re.I)
+_EN_LOCATION = re.compile(r"\b(?:at|for|in)\s+([\w -]{1,60}?)(?: the | is | was | showed | registered |[,.]|$)", re.I)
+
+
+@dataclass(frozen=True)
+class RecordedValue:
+    field: str
+    place: str
+    english: bool
+
+    def query_terms(self) -> str:
+        if self.field == "code":
+            variant = "pickup code locker pin" if self.english else "取件码 取件密码"
+        else:
+            variant = "power gauge electricity meter" if self.english else "电表 读数"
+        return f"{self.place} {variant}".strip()
+
+    def reading(self, text: str) -> tuple[str, str] | None:
+        """Require a value and the correct field in the same statement as its place."""
+        field = _CODE if self.field == "code" else _METER
+        matches: set[tuple[str, str]] = set()
+        for sentence in re.split(r"[。；;\n]|(?<=\.)\s+", text[:4096].casefold()):
+            subject = field.search(sentence)
+            if not subject or _UNCERTAIN.search(sentence):
+                continue
+            if self.place and ((self.english and not re.search(r"\b" + re.escape(self.place) + r"\b", sentence))
+                               or (not self.english and self.place not in sentence)):
+                continue
+            details = sentence[subject.start():]
+            if self.english and self.place:
+                details = re.sub(r"\b(?:at|in|for) " + re.escape(self.place) + r"\b", "", details)
+            values = _VALUE.findall(details)
+            if len(values) != 1 or len(field.findall(sentence)) != 1:
+                continue
+            if self.english:
+                place = _EN_LOCATION.search(sentence)
+                label = place[1].strip() if place else ""
+            else:
+                label = _ZH_OBJECT.sub("", _ZH_MODIFIER.sub("", sentence[:subject.start()])).strip()
+            matches.add((self.place or label, values[0]))
+        return next(iter(matches)) if len(matches) == 1 else None
+
+
+def recorded_value(query: str) -> RecordedValue | None:
+    """Keep complex requests, quoted titles and negative instructions on semantic routing."""
+    if re.search(r"[《“\"「『]|\b(?:live|currently valid)\b", query, re.I):
+        return None
+    if len(query) > 256 or not _ASK.search(query) or _OTHER.search(query):
+        return None
+    code, meter = _CODE.search(query), _METER.search(query)
+    if bool(code) == bool(meter):
+        return None
+    subject = code or meter
+    assert subject is not None
+    english = subject[0].isascii()
+    if english:
+        location = _EN_PLACE.search(query)
+        place = location[1].strip().casefold() if location else ""
+        if not place:
+            prefix = re.sub(r"\b(?:what|was|is|the|my|last|latest|recorded|most recent|current)\b", "", query[:subject.start()], flags=re.I)
+            place = prefix.strip().casefold()
+    else:
+        place = _ZH_OBJECT.sub("", _ZH_MODIFIER.sub("", query[:subject.start()])).strip()
+    if len(place) > 60 or (place and not re.fullmatch(r"[\w -]+", place)):
+        return None
+    return RecordedValue("code" if code else "meter", place, english)
+
+
+def observation_timestamp(event: dict[str, Any]) -> float | None:
+    """Use comparable occurrence times only, never modification or ingestion time."""
+    timestamp = event.get("timestamp")
+    if (not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool) or not math.isfinite(timestamp)
+            or timestamp <= 0 or timestamp > time.time()):
+        return None
+    metadata = parse_event_metadata(event.get("metadata") or event.get("metadata_json"))
+    snapshot = metadata.get("activity_snapshot")
+    provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+    basis = provenance.get("capture_time_source") if isinstance(provenance, dict) else None
+    if (str(basis or metadata.get("time_basis")) in {"modified", "file_mtime", "unknown", "imported"}
+            or str(metadata.get("time_confidence")) in {"low", "unknown"}):
+        return None
+    return timestamp
+
+
+def observation_anchor(
+    question: str, events: list[dict[str, Any]], trace: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Protect the most recent comparable event before the answer budget trims candidates."""
+    if (trace.get("recall_shape") or {}).get("operation") != "latest_observation":
+        return None
+    value = recorded_value(question)
+    if not value:
+        return None
+    labels: set[str] = set()
+    candidates: list[tuple[float, dict[str, Any]]] = []
+    for item in events:
+        reading = value.reading(str(item.get("content") or ""))
+        if not reading:
+            continue
+        labels.add(reading[0])
+        timestamp = observation_timestamp(item)
+        if timestamp is None:
+            trace["observation_ambiguous"] = True
+            continue
+        candidates.append((timestamp, item))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda pair: pair[0], reverse=True)
+    if len(labels) > 1 or (len(candidates) > 1 and candidates[0][0] == candidates[1][0]):
+        trace["observation_ambiguous"] = True
+    anchor = candidates[0][1]
+    trace["observation_anchor_event_id"] = anchor.get("event_id")
+    return anchor

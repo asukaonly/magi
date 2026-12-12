@@ -547,3 +547,39 @@ async def test_weak_model_cannot_join_the_subject_and_the_location_across_pages(
         recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
         assert recall["answerability"] == ("sufficient" if offset == 0 else "partial")
         assert ("书房" in recall["findings"][0]["statement"]) == (offset == 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("timestamp", "metadata", "expected"), [
+    (100, {}, "partial"), (None, {}, "partial"), (0, {}, "partial"), (float("inf"), {}, "partial"),
+    (200, {"time_basis": "file_mtime"}, "partial"), (200, {"time_confidence": "unknown"}, "partial"),
+    (200, {"activity_snapshot": {"provenance": {"capture_time_source": "modified"}}}, "partial"),
+    (200, {}, "sufficient"),
+])
+async def test_recorded_update_uses_comparable_event_time_not_import_time(tmp_path, timestamp, metadata, expected):
+    payload = local_payload([
+        {"event_id": "late-import", "content": "取件柜密码是 8245。", "timestamp": 100, "created_at": 999},
+        {"event_id": "new", "content": "取件柜密码改为 6302。", "timestamp": timestamp, "metadata": metadata},
+    ], domain_hint="unknown", operation="latest_observation")
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="取件柜密码现在改成多少了？")))["recall"]
+    assert recall["answerability"] == expected
+    if expected == "sufficient":
+        assert "6302" in recall["findings"][0]["statement"]
+    assert "8245" not in recall["summary"] and "6302" not in recall["summary"]
+    assert recall["answering_hints"]["must_not_claim_current_state"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("texts", [
+    ["工作室电表读数是 35。", "家里的电表读数是 71。"],
+    ["电表型号是 35，功率是 100。"],
+    ["电表读数可能是 72。"],
+])
+async def test_unknown_place_or_other_property_needs_clarification(tmp_path, texts):
+    payload = local_payload([{"event_id": str(i), "content": text, "timestamp": 200 + i}
+                             for i, text in enumerate(texts)], domain_hint="unknown", operation="latest_observation")
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="电表最新读数是多少？")))["recall"]
+    assert recall["answerability"] == "partial"
+    assert recall["answering_hints"]["latest_observation_scope"] == "unresolved"

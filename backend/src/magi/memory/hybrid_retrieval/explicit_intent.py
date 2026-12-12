@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .recorded_value import recorded_value
 from .query_temporal import QueryTemporalJudgment
 from .recall_shape import RecallDomain, RecallOperation, RecallShape, parse_recall_shape
 
@@ -14,17 +15,23 @@ _QUOTES = re.compile(
 _NEGATED = re.compile(
     r"\b(?:not|never|don['’]t|do not|without|excluding|except|ignore)\b[^,;.!?，；。！？]*?"
     r"(?=\b(?:but|instead)\b|[,;.!?，；。！？]|$)"
-    r"|(?:不要|不用|并非|别看|不包括|排除|不是|而非)[^,;.!?，；。！？]*?(?=而是|改为|[,;.!?，；。！？]|$)",
+    r"|(?:不要|不用|不需要|无需|不必|并非|别看|不包括|排除|不是|而非)[^,;.!?，；。！？]*?(?=而是|改为|[,;.!?，；。！？]|$)",
     re.I,
 )
+_NUMBER_WORDS = {
+    word: count
+    for words in ("one two three four five six seven eight nine ten", "一 二 三 四 五 六 七 八 九 十")
+    for count, word in enumerate(words.split(), 1)
+}
+_NUMBER_WORDS["两"] = 2
 _WINDOW = re.compile(
-    r"\b(?:last|past)\s+(?P<en>[0-9]{1,5})\s+(?P<unit>days?|weeks?)\b"
-    r"|(?:最近|过去|近)\s*(?P<zh>[0-9]{1,5})\s*(?P<zh_unit>天|周|个?星期)",
+    r"\b(?:last|past)\s+(?P<en>[0-9]{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?P<unit>days?|weeks?)\b"
+    r"|(?:最近|过去|近)\s*(?P<zh>[0-9]{1,5}|[一二两三四五六七八九十])\s*(?P<zh_unit>天|周|个?星期)",
     re.I,
 )
 _LATEST = re.compile(r"\b(?:latest|most recently|most recent)\b|最近一次|最新", re.I)
 _COUNT = re.compile(
-    r"\b(?:how many|how often|number of)\b|(?:^|[,;]\s*)count\b|多少次|几个|几次|多少(?:首|张|封|条|个)|统计数量",
+    r"\b(?:how many|how often|number of)\b|(?:^|[,;]\s*)count\b|多少次|几个|几次|几笔|多少(?:首|张|封|条|个)|统计数量",
     re.I,
 )
 # A date or operation alone cannot decide these questions' scope, constraints or answer type.
@@ -90,7 +97,8 @@ def explicit_record_intent(query: str) -> ExplicitIntent | None:
     temporal = None
     if windows:
         window = windows[0]
-        count = int(window["en"] or window["zh"])
+        number = window["en"] or window["zh"]
+        count = int(number) if number.isdecimal() else _NUMBER_WORDS[number.casefold()]
         if not 1 <= count <= 10000:
             return None
         temporal = QueryTemporalJudgment(
@@ -101,7 +109,8 @@ def explicit_record_intent(query: str) -> ExplicitIntent | None:
             else "week",
             count=count,
         )
-    latest, count_requested = bool(_LATEST.search(active)), bool(_COUNT.search(active))
+    value = recorded_value(active) if not _QUOTES.search(query) and not _NEGATED.search(query) else None
+    latest, count_requested = bool(_LATEST.search(active) or value), bool(_COUNT.search(active))
     if latest and (
         count_requested or re.search(r"(?:latest|most recent|最新)(?:的|\s)*[0-9]+", active, re.I)
     ):
@@ -110,7 +119,7 @@ def explicit_record_intent(query: str) -> ExplicitIntent | None:
     if not (temporal or latest or count_requested or (literals and _LITERAL_LOOKUP.search(active))):
         return None
     domains = [name for name, pattern in _DOMAINS if pattern.search(active)]
-    if latest and not domains and _NAMED_OBSERVATION.search(active):
+    if latest and not value and not domains and _NAMED_OBSERVATION.search(active):
         return None
     # Live mail and calendar tools also need provider, account, freshness and field semantics.
     if len(domains) > 1 or any(name in {"mail", "calendar"} for name in domains):
