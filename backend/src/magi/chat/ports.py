@@ -71,6 +71,8 @@ class ChatTranscriptRepository(Protocol):
 
     async def list_messages_for_turn(self, *, turn_id: str) -> list[ChatMessageRecord]: ...
 
+    async def forget_recall_citations(self, *, event_ids: list[str]) -> int: ...
+
     async def update_message_label(
         self,
         *,

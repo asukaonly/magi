@@ -1,5 +1,6 @@
 """Real SQLite transactions exercise outbound recovery and clear fencing."""
 import asyncio
+import json
 from dataclasses import replace
 
 import pytest
@@ -206,3 +207,43 @@ async def test_delivery_status_excludes_hidden_and_cleared_content(runtime_paths
         await db.execute("INSERT INTO chat_cleared_session_scopes VALUES ('s1',200)")
         await db.commit()
     assert await store.list_recent_outbound_status() == []
+
+
+@pytest.mark.asyncio
+async def test_delivery_omits_internal_previews_and_forget_retires_stored_copies(runtime_paths_with_schema):
+    store, plan, content = await seed(runtime_paths_with_schema)
+    safe = {"attachments": [{"uid": "retained"}]}
+    payload = {
+        **safe,
+        "recalled_memories": [
+            {"feedback_ref": "relationship:edge", "evidence_event_ids": ["a", "b"], "statement": "private"},
+            {"record_ref": {"kind": "event", "id": "b"}, "statement": "private"},
+            {"record_ref": {"kind": "event", "id": "bb"}, "statement": "unrelated"},
+        ],
+        "recalled_memory_summary": {"count": 3},
+    }
+    content = replace(content, message_payload=payload)
+    async with sqlite_connection_async(store.db_path, profile="mixed") as db:
+        await db.execute("DELETE FROM chat_outbound_deliveries")
+        await insert_outbound_deliveries(db, content=content, plan=plan, now_ms=100)
+        rows = await db.execute_fetchall("SELECT content_json FROM chat_outbound_deliveries")
+        assert json.loads(rows[0][0])["message_payload"] == safe
+        assert "recalled_memories" in payload
+        await db.execute("UPDATE chat_outbound_deliveries SET content_json=?", (json.dumps(content.to_dict()),))
+        await db.execute("UPDATE chat_messages SET payload_json=?", (json.dumps(payload),))
+        await db.commit()
+    item, = await store.list_outbound_deliveries(message_id="m1")
+    assert item.content.message_payload == safe
+    assert await store.forget_recall_citations(event_ids=["b"]) == 2
+    assert await store.forget_recall_citations(event_ids=["b"]) == 0
+    async with sqlite_connection_async(store.db_path, profile="mixed") as db:
+        rows = await db.execute_fetchall("SELECT content_json FROM chat_outbound_deliveries")
+        assert json.loads(rows[0][0])["message_payload"] == {
+            **safe, "recalled_memories": [payload["recalled_memories"][2]],
+        }
+        await insert_outbound_deliveries(db, content=content, plan=plan, now_ms=101)
+    retained = await store.get_message("m1")
+    assert retained.content_text == "hello"
+    assert "private" not in retained.payload_json and "unrelated" in retained.payload_json
+    assert await store.forget_recall_citations(event_ids=["bb"]) == 2
+    assert json.loads((await store.get_message("m1")).payload_json) == safe

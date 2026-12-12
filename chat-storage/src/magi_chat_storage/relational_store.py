@@ -46,6 +46,7 @@ from magi_chat_storage.model_context import ChatModelContextStore
 from magi_chat_storage.outbound_delivery import OutboundDeliveries
 from magi_chat_storage.ownership import ChatArtifactOwnershipStore
 from magi_chat_storage.post_turn_outbox import PostTurnOutbox
+from magi_chat_storage.recall_citations import retire_recall_citations
 from magi_chat_storage.relational import ChatDatabase
 from magi_chat_storage.sessions import ChatSessions
 from magi_chat_storage.task_execution_budgets import TaskExecutionBudgets
@@ -220,6 +221,18 @@ class RelationalChatRepository:
 
     async def list_messages_for_turn(self, *, turn_id: str) -> list[ChatMessageRecord]:
         return await self._messages.list_messages_for_turn(turn_id=turn_id)
+
+    async def forget_recall_citations(self, *, event_ids: list[str]) -> int:
+        """Retire matching derived previews in the selected chat database."""
+        references = {key for key in event_ids if key}
+        if not references:
+            return 0
+        await self.initialize()
+        async with self.database.session() as db:
+            await db.begin_write()
+            changed = await retire_recall_citations(db, references)
+            await db.commit()
+            return changed
 
     async def update_message_label(
         self, *, session_id: str, message_id: str, label: dict[str, object] | ChatMessageLabel | None,

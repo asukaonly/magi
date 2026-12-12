@@ -84,7 +84,7 @@ class ChatRecallFeedbackContextMixin:
             return self._invalid_context(request, "evidence_snapshot_unavailable")
 
         # Neither the aggregate nor the answer carries per-sentence attribution.
-        complete = len(recalled_memories) == len(snapshot)
+        complete = len(recalled_memories) == len(snapshot) and not target_payload.get("_recall_snapshot_pruned")
         raw_summary = target_payload.get("recalled_memory_summary")
         summary = dict(raw_summary) if complete and isinstance(raw_summary, dict) else None
         excerpt = policy.prepare_text(str(target.content_text or "")) if complete else None

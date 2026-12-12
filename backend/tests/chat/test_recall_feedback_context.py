@@ -308,3 +308,46 @@ async def test_derived_citations_require_the_same_revision_and_every_visible_ori
     relationship["evidence_event_ids"].pop()
     relationship["updated_at"] = 4
     assert await read() == []
+
+
+
+@pytest.mark.asyncio
+async def test_source_withdrawal_preserves_unrelated_citations_and_transfer_digest(tmp_path):
+    from _shared.db_schema import apply_chain_schema
+    from _shared.storage_plugins import start, stop
+    from magi.chat.storage.snapshots import RelationalChatStateTransfer
+    from magi.config.storage_models import StructuredStorageSettings
+    from magi.db.logical_transfer import snapshot_digest
+    from magi.utils.runtime import RuntimePaths
+
+    paths = RuntimePaths(base_dir=tmp_path / "original")
+    runtime, module = await start(paths, StructuredStorageSettings())
+    try:
+        store = runtime.chat.store
+        await _seed_memory_answer(store)
+        assert await store.forget_recall_citations(event_ids=["event-1"]) == 1
+        assert await store.forget_recall_citations(event_ids=["event-1"]) == 0
+        snapshot = await runtime.chat.state_transfer.export_state()
+        assert "Visited example.com" not in snapshot.model_dump_json()
+        assert "Visited docs.example.com" in snapshot.model_dump_json()
+        destination = tmp_path / "transfer.db"
+        apply_chain_schema("chat", destination)
+        restored = ChatStore(db_path=str(destination))
+        transfer = RelationalChatStateTransfer(restored.database)
+        await transfer.import_state(snapshot)
+        assert snapshot_digest(await transfer.export_state()) == snapshot_digest(snapshot)
+        assert (await restored.get_message("assistant-1")).content_text == "You browsed two pages."
+        context = await _Resolver(restored)._resolve_recall_feedback_context(
+            SimpleNamespace(
+                user_id="user-1", session_id="session-1",
+                recall_feedback=RecallFeedbackRequest(
+                    kind=RecallFeedbackKind.ANSWER_EVIDENCE_MISMATCH,
+                    target_message_id="assistant-1",
+                ),
+            )
+        )
+        assert context.valid and context.previous_answer_excerpt == ""
+        assert context.recalled_memory_summary is None
+        assert [item["feedback_ref"] for item in context.recalled_memories] == ["event:event-2"]
+    finally:
+        await stop(runtime, module)

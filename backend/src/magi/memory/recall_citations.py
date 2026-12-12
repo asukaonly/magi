@@ -16,11 +16,13 @@ def _reference(item: dict[str, Any]) -> tuple[str, str] | None:
     kind, _, key = str(item.get("feedback_ref") or "").partition(":")
     record = item.get("record_ref")
     if isinstance(record, dict):
-        ref = (record.get("kind"), record.get("id"))
-        if item.get("feedback_ref") and ref != (kind, key):
+        record_kind, record_id = record.get("kind"), record.get("id")
+        if not isinstance(record_kind, str) or not isinstance(record_id, str):
             return None
-        kind, key = ref
-    if not isinstance(kind, str) or not isinstance(key, str) or not key:
+        if item.get("feedback_ref") and (record_kind, record_id) != (kind, key):
+            return None
+        kind, key = record_kind, record_id
+    if not kind or not key:
         return None
     return kind, key
 

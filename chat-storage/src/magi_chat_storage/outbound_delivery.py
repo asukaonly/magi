@@ -20,6 +20,7 @@ from magi_plugin_sdk.storage_models.delivery_policy import (
     MAX_ATTEMPTS,
 )
 
+from magi_chat_storage.recall_citations import channel_content
 from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase, ChatRow
 from magi_chat_storage.statements import mysql_ascii_lower, statement
 
@@ -66,10 +67,10 @@ async def insert_outbound_deliveries(
             continue
         endpoint = _encode(target.to_dict())
         delivery_id = hashlib.sha256(_encode({"message": content.message_id, "endpoint": target.to_dict()}).encode()).hexdigest()
-        payload = _encode(content.to_dict())
+        payload = _encode(channel_content(content.to_dict()))
         rows = await db.execute_fetchall("SELECT endpoint_json,content_json FROM chat_outbound_deliveries WHERE delivery_id=?", (delivery_id,))
         if rows:
-            if tuple(rows[0]) != (endpoint, payload):
+            if rows[0][0] != endpoint or _encode(channel_content(json.loads(rows[0][1]))) != payload:
                 raise ValueError("A delivery identity cannot be reused for different content")
             continue
         inserted = await db.execute("""INSERT INTO chat_outbound_deliveries
@@ -88,7 +89,7 @@ def _decode(row: ChatRow) -> OutboundDelivery:
     return OutboundDelivery(
         delivery_id=row["delivery_id"], message_id=row["message_id"], session_id=row["session_id"],
         user_id=row["user_id"], endpoint=EndpointRef.from_dict(json.loads(row["endpoint_json"])),
-        content=DeliveryContent.from_dict(json.loads(row["content_json"])), state=row["state"],
+        content=DeliveryContent.from_dict(channel_content(json.loads(row["content_json"]))), state=row["state"],
         attempt_count=row["attempt_count"], lease_token=row["lease_token"], expires_at_ms=row["expires_at_ms"],
         receipt=DeliveryReceipt.from_dict(json.loads(row["receipt_json"])) if row["receipt_json"] else None,
     )

@@ -559,6 +559,7 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
     from functools import partial
     from magi.bootstrap.context import RuntimeBootstrapContext
     from magi.bootstrap.persona_reflection import forget_persona_and_task_derivatives
+    from magi.chat.storage.sqlite_store import SqliteChatRepository
     from _shared.db_schema import apply_chain_schema
     from _shared.sqlite_privacy import assert_sqlite_fragment_absent
     from magi.context.assembler import PromptContextAssembler
@@ -594,6 +595,20 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
     )
     context = RuntimeBootstrapContext()
     context.core.runtime_paths = paths
+    apply_chain_schema("chat", paths.chat_db_path)
+    context.chat.store = SqliteChatRepository(db_path=str(paths.chat_db_path))
+    async with aiosqlite.connect(paths.chat_db_path) as db:
+        await db.execute(
+            """INSERT INTO chat_sessions(session_id, user_id, title, created_at_ms, updated_at_ms)
+               VALUES ('session-1', 'user:u1', 'Chat', 1, 1)"""
+        )
+        await db.execute(
+            """INSERT INTO chat_messages(
+                message_id, session_id, user_id, role, message_kind, content_text, created_at_ms, sequence_no, payload_json
+            ) VALUES ('answer', 'session-1', 'user:u1', 'assistant', 'assistant_final', 'Original reply', 2, 1,
+                '{"recalled_memories":[{"feedback_ref":"event:evt-chat-public","statement":"private citation"}]}')"""
+        )
+        await db.commit()
     memory.external_derivation_cleanup = partial(forget_persona_and_task_derivatives, context)
     await memory.initialize()
     try:
@@ -673,6 +688,9 @@ async def test_real_unified_forgetting_governs_distinct_chat_turn_identity(
         assert marker in await working_context()
         assert await memory.forget_source_event("evt-chat-public") is True
         assert marker not in await working_context()
+        retained = await context.chat.store.get_message("answer")
+        assert retained is not None and retained.content_text == "Original reply"
+        assert retained.payload_json == "{}"
         assert_sqlite_fragment_absent(paths.emotional_db_path, marker)
         assert_sqlite_fragment_absent(paths.growth_db_path, marker)
 

@@ -17,6 +17,8 @@ from .lifecycle import LifecycleModule
 
 async def forget_persona_and_task_derivatives(context: RuntimeBootstrapContext, event_ids: list[str]) -> None:
     paths = require_initialized(context.core.runtime_paths, "runtime paths")
+    chat = require_initialized(context.chat.store, "chat store")
+    await chat.forget_recall_citations(event_ids=event_ids)
     await ReflectionStore(str(paths.growth_db_path)).forget_events(event_ids)
     await PersonalTaskStore(str(paths.personal_tasks_db_path)).forget_watch_events(event_ids)
     references = tuple(event_ids)

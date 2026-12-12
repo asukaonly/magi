@@ -10,7 +10,8 @@ def clear_chat_citation_snapshots(connection: sqlite3.Connection) -> None:
     connection.execute(
         """
         UPDATE chat_messages
-        SET payload_json = json_remove(payload_json, '$.recalled_memories', '$.recalled_memory_summary')
+        SET payload_json = json_remove(payload_json,
+            '$.recalled_memories', '$.recalled_memory_summary', '$._recall_snapshot_pruned')
         WHERE json_type(payload_json, '$.recalled_memories') IS NOT NULL
            OR json_type(payload_json, '$.recalled_memory_summary') IS NOT NULL
         """

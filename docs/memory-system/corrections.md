@@ -45,6 +45,11 @@ When the allowed set shrinks the prior answer excerpt and aggregate coverage
 are discarded. With no verifiable citations the recheck is unavailable.
 Feedback runs do not replay the conversation, quoted replies or recent tool
 state, and cannot substitute a new memory search for the original citations.
+Source withdrawal also asks the selected chat storage owner to prune exact
+event references in saved message and delivery payloads. Losing one source
+removes that whole finding and its aggregate coverage. Unrelated citations
+stay in place. Channel deliveries omit both internal preview fields. New
+[vaults](../memory-data-portability.md) exclude cached previews altogether.
 Independent chat message text remains part of the transcript until removed
 through chat deletion.
 

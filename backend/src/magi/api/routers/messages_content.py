@@ -198,9 +198,10 @@ async def _filter_history_citations(page: dict[str, Any], *, memory: Any, user_i
     snapshots: list[tuple[dict[str, Any], list[Any]]] = []
     for message in page["messages"]:
         payload = message.get("payload")
-        if not isinstance(payload, dict) or "recalled_memories" not in payload:
+        if not isinstance(payload, dict):
             continue
-        items = payload.pop("recalled_memories")
+        payload.pop("_recall_snapshot_pruned", None)
+        items = payload.pop("recalled_memories", None)
         if not isinstance(items, list) or not items:
             payload.pop("recalled_memory_summary", None)
             continue
