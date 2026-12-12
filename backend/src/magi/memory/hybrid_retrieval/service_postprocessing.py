@@ -229,6 +229,9 @@ class HybridRetrievalPostProcessingMixin:
         host: _HybridRetrievalPostProcessingHostProtocol,
     ) -> None:
         """Defer corrected fact evidence to the governed L2 interpretation."""
+        # Historical modes already annotated the original and its correction above.
+        if getattr(mode_plan, "mode", None) in _HISTORICAL_L1_EVENT_MODES:
+            return
         retrieval_scopes = set(getattr(mode_plan, "l1_retrieval_scopes", None) or [])
         if "fact_authoritative" not in retrieval_scopes or not payload.l1_events:
             return

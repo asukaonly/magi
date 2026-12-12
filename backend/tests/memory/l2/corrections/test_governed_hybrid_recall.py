@@ -783,6 +783,7 @@ async def test_real_service_hides_corrected_event_from_fact_but_keeps_history(
     assert [item["event_id"] for item in history_result.l1_events] == [event_id]
     assert history_result.l1_events[0]["evidence_semantics"] == "historical_record"
     assert history_result.l1_events[0]["correction_status"] == "later_corrected"
+    assert history_result.trace["l1_retrieval_scopes"] == ["fact_authoritative"]
     assert history_result.trace["l1_historical_corrected_event_count"] == 1
     assert [item["event_id"] for item in episode_result.l1_events] == [event_id]
     assert episode_result.l1_events[0]["evidence_semantics"] == "historical_record"
