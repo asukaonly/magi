@@ -582,7 +582,12 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   to those events. The host uses structured answerability, coverage and existing
   citation references to finalize the reply without a main-model generation
   or speculative streaming. Retrieval's own configured services and privacy
-  checks still apply. Feedback on a previous answer keeps its bounded scope.
+  checks still apply. A factual reply binds the quote and clickable citation
+  to the same verified original, even when that record ranked below another hit.
+  Partial evidence carries a localized qualification. An ambiguity can prompt
+  one clarification, while unsupported answers remain unconfirmed. Explicit
+  original reads and scoped counts keep their own presentation rules.
+  Feedback on a previous answer keeps its bounded scope.
 - for model-selected memory reads, chat intercepts standalone printed lookup
   calls before committing an assistant reply, including fallback finalization.
   A memory-only tool sequence with no supporting result terminates on execution

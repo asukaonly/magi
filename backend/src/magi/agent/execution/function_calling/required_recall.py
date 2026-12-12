@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -13,6 +14,7 @@ from magi.control.run_control import RunControl
 from magi.core.chat_expression import is_memory_call_text
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
+from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
@@ -147,6 +149,47 @@ def _quote(finding: dict[str, Any]) -> str:
     return f"{date}`{line}`"
 
 
+def _present_fact(
+    host: Any, result: ToolCallResult, state: FunctionCallingStepState, guidance: FactDelivery,
+) -> str:
+    """Use only the bound originals for an explicit lookup with no generation turn."""
+    limits = {*guidance.missing, *(fact["limitation"] for fact in guidance.facts)}
+    if guidance.strategy == "abstain":
+        return _message("unconfirmed")
+    if guidance.strategy == "clarify" or "conflicting_records" in limits:
+        return _message("ambiguous" if "conflicting_records" in limits else "clarify_identity")
+
+    recall = _recall(result)
+    records = {
+        item.get("memory_ref"): item for item in recall["findings"]
+        if isinstance(item, dict) and isinstance(item.get("memory_ref"), str)
+    }
+    refs = list(dict.fromkeys(
+        fact["memory_ref"] for fact in guidance.facts
+        if fact["support"] == "direct" and not fact["limitation"]
+    ))
+    if not refs and guidance.strategy == "qualify":
+        refs = list(dict.fromkeys(fact["memory_ref"] for fact in guidance.facts))
+    if not refs:
+        return _message("unconfirmed")
+
+    # The quoted record must also be the one the user can reopen or correct.
+    bound = [records[ref] for ref in refs]
+    cited = replace(result, data={"recall": {
+        "findings": bound,
+        "asset_refs": [item for item in recall.get("asset_refs") or [] if item.get("event_id") in refs],
+    }})
+    state.message_payload = host._extract_assistant_message_payload_from_tool_results([cited])
+    excerpt = _quote(bound[0])
+    answer = _message("found", excerpt=excerpt) if excerpt else _message("inspect")
+    if guidance.strategy == "qualify":
+        constraint = next((key for key in (
+            "identity_uncertain", "outcome_unconfirmed", "historical_only",
+        ) if key in limits), "detail_missing")
+        answer += " " + _message(constraint)
+    return answer
+
+
 def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState) -> str:
     recall = _recall(result)
     if not recall:
@@ -162,13 +205,17 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState)
         return _message("changed")
     if recall.get("status") in {"conflicted", "ambiguous"}:
         return _message("ambiguous")
-    if reason in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
-        return _message("incomplete" if incomplete else "missing")
     if recall.get("status") in {"failed", "error", "invalidated"}:
         return _message("failed")
     findings = recall.get("findings")
     if not isinstance(findings, list):
         return _message("failed")
+    guidance = delivered_fact_guidance(recall, findings)
+    if guidance is not None:
+        answer = _present_fact(host, result, state, guidance)
+        return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
+    if reason in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
+        return _message("incomplete" if incomplete else "missing")
     enough = (
         recall.get("status") == "found"
         and recall.get("answerability") == "sufficient"

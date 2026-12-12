@@ -145,6 +145,60 @@ async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, d
     assert result.message_payload["recalled_memories"][0]["record_ref"] == {"kind": "event", "id": "note-1"}
 
 
+def _guided(strategy="answer", support="direct", limitation=""):
+    return recall(
+        findings=[
+            {"memory_ref": "other", "statement": "其他路线从旧码头出发。", "feedback_ref": "event:other"},
+            {"memory_ref": "note-2", "statement": "冬季改线后从青鹭码头出发。", "feedback_ref": "event:note-2"},
+        ],
+        answerability="sufficient" if strategy == "answer" else "partial",
+        insufficient_evidence=strategy != "answer",
+        answering_hints={"fact_guidance": {
+            "strategy": strategy,
+            "facts": [{"memory_ref": "note-2", "quote": "青鹭码头", "support": support, "limitation": limitation}],
+            "missing": [limitation] if limitation else [],
+        }},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("strategy", "support", "limit", "expected"), [
+    ("answer", "direct", "", "青鹭码头"),
+    ("qualify", "conditional", "identity_uncertain", "就是你问的人或事"),
+    ("qualify", "contextual", "outcome_unconfirmed", "是否真的发生"),
+    ("qualify", "contextual", "historical_only", "当时的情况"),
+    ("qualify", "direct", "other_requested_detail", "还有细节不能确认"),
+    ("clarify", "conditional", "identity_uncertain", "日期或相关的人名"),
+    ("clarify", "conditional", "conflicting_records", "哪位当事人"),
+    ("abstain", "contextual", "no_reliable_evidence", "还没法确认"),
+])
+async def test_explicit_lookup_binds_reply_and_citation_to_verified_record(runtime, strategy, support, limit, expected):
+    runtime[1].return_value = _guided(strategy, support, limit)
+    result = await run(runtime)
+    assert expected in result.content and "旧码头" not in result.content
+    assert all(key not in result.content for key in (strategy, support, "note-2", "memory_ref"))
+    if strategy in {"answer", "qualify"}:
+        assert "青鹭码头" in result.content
+        citation, = result.message_payload["recalled_memories"]
+        assert citation["record_ref"] == {"kind": "event", "id": "note-2"}
+    else:
+        assert "青鹭码头" not in result.content and not result.message_payload.get("recalled_memories")
+        assert result.content.count("？") == int(strategy == "clarify")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [{"memory_ref": "different"}, {"statement": "unrelated"},
+                                    {"correction_status": "later_corrected"}, {"truncated": True}])
+async def test_explicit_lookup_cannot_quote_or_attach_an_unverified_match(runtime, change):
+    data = _guided()
+    data["recall"]["findings"][1].update(change)
+    runtime[1].return_value = data
+    with language_context("en"):
+        result = await run(runtime, "Search my records for the winter ferry")
+    assert "couldn’t confirm" in result.content
+    assert "码头" not in result.content and not result.message_payload.get("recalled_memories")
+
+
 @pytest.mark.asyncio
 async def test_model_without_function_calling_still_checks_the_governed_tool(runtime):
     result = await run(runtime, tools=False, supports_calls=False)
