@@ -240,3 +240,8 @@ The journal clears its evidence, owned resources and staged content. Genuine
 write errors still prevent acknowledgement. This boundary applies to data the
 host receives. Installed plugin code can read input in its own process before
 the host sees it.
+
+Before push scheduling or staging, the host checks durable object and revision
+barriers in one batch. A blocked revision must not trigger enrichment. The
+NetEase metadata callback receives an explicit host approval only for an
+allowed item. Its optional Last.fm service still requires separate opt-in.

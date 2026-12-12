@@ -13,12 +13,17 @@ def change_privacy(change: SourceChange) -> PrivacyDecision:
     return evaluate_source_privacy(metadata=change.payload)
 
 
-def filter_private_changes(batch: SourceChangeBatch) -> tuple[SourceChangeBatch, list[SourceChange]]:
+def filter_private_changes(
+    batch: SourceChangeBatch, blocked: set[tuple[str, str]] | None = None,
+) -> tuple[SourceChangeBatch, list[SourceChange]]:
     """Do not journal dropped inputs, including batches consisting only of exclusions."""
     kept: list[SourceChange] = []
     dropped: list[SourceChange] = []
     for change in batch.changes:
-        (dropped if change_privacy(change).action == "drop" else kept).append(change)
+        if (blocked and (change.object_id, change.version) in blocked) or change_privacy(change).action == "drop":
+            dropped.append(change)
+        else:
+            kept.append(change)
     if not dropped:
         return batch, []
     # Free-form diagnostics may themselves contain excerpts of excluded records.

@@ -236,14 +236,14 @@ class SourceStore:
 
     async def stage_batch(
         self, connection: PluginConnection, checkpoint: SourceCheckpoint, batch: SourceChangeBatch,
-        *, backfill_key: str | None = None,
+        *, backfill_key: str | None = None, blocked: set[tuple[str, str]] | None = None,
     ) -> PendingSourceBatch:
         """Journal a whole batch without advancing its authoritative cursor."""
         if not isinstance(batch, SourceChangeBatch):
             raise TypeError("Sources must return SourceChangeBatch")
         if checkpoint.connection_id != connection.connection_id:
             raise PermissionError("Source checkpoint connection mismatch")
-        batch, dropped = filter_private_changes(batch)
+        batch, dropped = filter_private_changes(batch, blocked)
         serialized = batch.model_dump_json()
         if len(serialized.encode()) > 32 * 1024 * 1024:
             raise ValueError("Source batch exceeds the host size limit")

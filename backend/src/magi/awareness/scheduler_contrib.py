@@ -464,7 +464,9 @@ class SourceSchedulerContrib:
         change = SourceChange.model_validate(payload.get("source_change"))
         target = self._resolve_source_sync_target(source_type, connection_id=connection_id, require_pull=False)
         self._source_sync_settings(connection=target.source.connection, source_type=source_type, spec=target.spec)
-        if change_privacy(change).action == "drop":
+        if change_privacy(change).action == "drop" or await self._source_ingestor.blocked_changes(
+            connection_id, target.source.source_id, [change],
+        ):
             return None
         return await self._scheduler_service.schedule_once(
             schedule_id=f"source-ingress:{connection_id}:{uuid.uuid4().hex}",
@@ -609,7 +611,10 @@ class SourceSchedulerContrib:
                     check_backfill(result, sync_request, source_type)
                 if result.stats.get("error"):
                     raise RuntimeError("Source reported a collection error; progress was preserved")
-                pending = await self.source_store.stage_batch(connection, checkpoint, result, backfill_key=backfill_key)
+                blocked = await self._source_ingestor.blocked_changes(connection_id, target.source.source_id, result.changes)
+                pending = await self.source_store.stage_batch(
+                    connection, checkpoint, result, backfill_key=backfill_key, blocked=blocked,
+                )
             result = pending.batch
             package = self._plugin_manager.get_package(target.plugin_id)
             if package is None:

@@ -11,7 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from magi_plugin_sdk.runtime import PluginConnection, ResourceRef
+from magi_plugin_sdk.runtime import PluginConnection, ResourceRef, SourceChange
 from magi_plugin_sdk.sources import Source, SourceOutputMetadata
 
 from ..memory.privacy_filter import evaluate_source_privacy
@@ -28,6 +28,19 @@ class SourceBatchIngestor:
     def __init__(self, *, store: SourceStore, gateway: SourceIngestionGateway) -> None:
         self.store = store
         self.gateway = gateway
+
+    async def blocked_changes(
+        self, connection_id: str, source_id: str, changes: list[SourceChange],
+    ) -> set[tuple[str, str]]:
+        identities = {
+            (source_object_identity(connection_id, source_id, item.object_id), item.version):
+            (item.object_id, item.version)
+            for item in changes if item.operation == "upsert"
+        }
+        if not identities:
+            return set()
+        blocked = await self.gateway.blocked_source_revisions(list(identities))
+        return {identities[key] for key in blocked}
 
     async def ingest(
         self,
@@ -71,6 +84,8 @@ class SourceBatchIngestor:
                 # Metadata callbacks may perform optional third-party lookups.
                 metadata = SourceOutputMetadata()
             else:
+                if output.source_type == "netease_music":
+                    fetched = {**fetched, "_allow_external_enrichment": True}
                 metadata = await source.extract_metadata(fetched)
             evidence = version.get("evidence_ref")
             if evidence is None:

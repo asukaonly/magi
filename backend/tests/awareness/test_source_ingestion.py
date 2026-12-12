@@ -510,3 +510,26 @@ async def test_privacy_decision_after_build_precedes_external_callbacks(tmp_path
             assert any("exclude_from_llm" in row["metadata_json"] for row in await events(memory))
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_forgotten_replay_never_enters_source_journal_or_enrichment(tmp_path):
+    from magi.awareness.source_store import source_object_identity
+
+    source = NotesSource(owner(), tmp_path)
+    memory, contrib, _ = await setup_runtime(tmp_path, {"account-a": source})
+    try:
+        blocked = {(source_object_identity("account-a", source.source_id, "one"), "v1")}
+        contrib._ingestion_gateway.blocked_source_revisions = AsyncMock(return_value=blocked)
+        source.extract_metadata = AsyncMock(wraps=source.extract_metadata)
+        contrib._scheduler_service.schedule_once = AsyncMock()
+        await contrib.queue_source_change({
+            "source_type": "notes", "connection_id": "account-a", "source_change": source.batch.changes[0].model_dump(),
+        })
+        contrib._scheduler_service.schedule_once.assert_not_awaited()
+        assert (await sync(contrib)).next_cursor == "opaque:1"
+        assert [c.args[0]["id"] for c in source.extract_metadata.await_args_list] == ["two"]
+        async with sqlite_connection_async(contrib.source_store.db_path) as db:
+            assert [r[0] for r in await db.execute_fetchall("SELECT object_id FROM source_versions")] == ["two"]
+    finally:
+        await memory.shutdown()

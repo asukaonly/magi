@@ -32,6 +32,8 @@ logger = get_logger(__name__)
 class SourceMemoryCommitter(Protocol):
     """Memory-owned port that proves the terminal L1 outcome of a source event."""
 
+    async def blocked_source_revisions(self, identities: list[tuple[str, str]]) -> set[tuple[str, str]]: ...
+
     async def capture_ingestion_boundary(self) -> SourceIngestionBoundary: ...
 
     async def commit(
@@ -60,6 +62,10 @@ class SourceIngestionGateway:
     def __init__(self, *, event_bus: MessageBusBackend, memory_committer: SourceMemoryCommitter) -> None:
         self._event_bus = event_bus
         self._memory_committer = memory_committer
+
+    async def blocked_source_revisions(self, identities: list[tuple[str, str]]) -> set[tuple[str, str]]:
+        """Check current erasure barriers before admitting external data."""
+        return await self._memory_committer.blocked_source_revisions(identities)
 
     async def capture_ingestion_boundary(self) -> SourceIngestionBoundary:
         """Capture the clear state that one source batch must retain."""

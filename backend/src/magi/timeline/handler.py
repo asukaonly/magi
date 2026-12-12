@@ -84,11 +84,13 @@ def build_timeline_handler(
         store = SourceStore(get_runtime_paths().runtime_dir / "plugin_sources.db")
         checkpoint = await store.checkpoint(source.connection, source.source_id, source_type)
         boundary = await ingestion_gateway.capture_ingestion_boundary()
+        ingestor = SourceBatchIngestor(store=store, gateway=ingestion_gateway)
         pending = await store.stage_batch(
             source.connection, checkpoint,
             SourceChangeBatch(changes=[change], next_cursor=checkpoint.cursor),
+            blocked=await ingestor.blocked_changes(connection_id, source.source_id, [change]),
         )
-        await SourceBatchIngestor(store=store, gateway=ingestion_gateway).ingest(
+        await ingestor.ingest(
             connection=source.connection, source=source, pending=pending, boundary=boundary,
             rule_revision=package_state.manifest.version, allowed_edge_whitelist=allowed_edge_whitelist,
             provenance={

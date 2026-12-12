@@ -303,6 +303,9 @@ class _FakeIngestionGateway:
         self.allow_pre_clear_events: list[bool] = []
         self.governed_skip_count = 0
 
+    async def blocked_source_revisions(self, identities):
+        return set()
+
     async def capture_ingestion_boundary(self) -> SourceIngestionBoundary:
         self.memory_epoch_capture_count += 1
         return SourceIngestionBoundary(
