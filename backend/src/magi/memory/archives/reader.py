@@ -24,7 +24,10 @@ from ..source_event_governance import (
     plugin_object_identity, plugin_revision_identity,
 )
 from .progress import ArchiveCursors, ArchiveScan, Position, catalogue_signature, fingerprint
-from .models import ArchiveEventFilter, ArchivedL1Evidence, ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult
+from .models import (
+    ArchiveEventFilter, ArchivedL1Evidence, ArchiveIssueCode,
+    ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult,
+)
 from .ports import ArchiveGovernanceUnavailable
 
 _ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.db$")
@@ -92,7 +95,7 @@ class ArchiveReader:
             if source_filters
             else None
         )
-        issues: Counter[str] = Counter()
+        issues: Counter[ArchiveIssueCode] = Counter()
         retained: list[tuple[float, str, str, ArchiveRecord]] = []
         seen: set[bytes] = set()
         total = 0
@@ -203,7 +206,7 @@ class ArchiveReader:
                                     f"FROM {table}{event_filter}{scan_order}",
                                     parameters,
                                 ) as cursor:
-                                    while rows := await cursor.fetchmany(_PAGE_SIZE):
+                                    while rows := list(await cursor.fetchmany(_PAGE_SIZE)):
                                         if remaining_rows is not None:
                                             remaining_rows -= len(rows)
                                         candidates: list[tuple[ArchiveRecord, tuple[str, ...]]] = []
@@ -373,8 +376,8 @@ def _record(
         not isinstance(link, dict) or not link.get("event_id") for link in links
     ):
         raise ValueError("Archive summary evidence links are invalid")
-    references = tuple(dict.fromkeys(event_ids + [str(link["event_id"]) for link in links]))
-    if not references:
+    summary_references = tuple(dict.fromkeys(event_ids + [str(link["event_id"]) for link in links]))
+    if not summary_references:
         raise ValueError("Archive summary has no traceable evidence")
     item = ArchiveRecord(
         record_id=record_id,
@@ -385,11 +388,11 @@ def _record(
         occurred_at=summary["period_start"],
         period_end=summary["period_end"],
         archived_at=row["archived_at"],
-        evidence_event_ids=list(references),
+        evidence_event_ids=list(summary_references),
     )
     if item.period_end is None or item.period_end < item.occurred_at:
         raise ValueError("Archive summary period is invalid")
-    return item, references
+    return item, summary_references
 
 
 _TOKEN_RE = re.compile(r"[a-z0-9_]+|[\u4e00-\u9fff]+", re.IGNORECASE)
@@ -402,7 +405,7 @@ def _query_tokens(normalized_query: str) -> tuple[str, ...]:
     for match in _TOKEN_RE.findall(normalized_query):
         if re.fullmatch(r"[\u4e00-\u9fff]+", match) and len(match) > 2:
             try:
-                import jieba
+                import jieba  # type: ignore[import-untyped]  # The optional tokenizer ships no type stubs.
 
                 tokens.extend(tok.strip() for tok in jieba.cut_for_search(match) if len(tok.strip()) >= 2)
             except Exception:

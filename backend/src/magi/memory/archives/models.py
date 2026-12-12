@@ -30,12 +30,13 @@ class ArchivedL1Evidence(ArchiveRecord):
 
 
 ArchiveEventFilter = Callable[[dict[str, Any]], bool]
+ArchiveIssueCode = Literal["archive_unreadable", "archive_unsafe", "record_invalid"]
 
 
 class ArchiveSearchIssue(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    code: Literal["archive_unreadable", "archive_unsafe", "record_invalid"]
+    code: ArchiveIssueCode
     count: int = Field(ge=1)
 
 
