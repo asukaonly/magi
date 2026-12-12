@@ -42,6 +42,38 @@ class _EpisodeClusterLabel:
     is_themeable: bool
 
 
+@dataclass(frozen=True)
+class _SourceGroup:
+    owner: str
+    connection: str
+    source_id: str
+    source_type: str
+    key: str
+    gap_seconds: int
+
+
+def _source_group(event: dict[str, Any]) -> _SourceGroup | None:
+    """Scope presentation-only hints to an owner and a host-bound source."""
+    metadata = event.get("metadata_json") or event.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    provenance = activity_snapshot_from_metadata(metadata).get("provenance")
+    if not isinstance(provenance, dict) or "timeline_group" not in provenance:
+        return None
+    hint = provenance["timeline_group"]
+    connection, source_id, source_type = metadata.get("source_connection_id"), metadata.get("source_id"), event.get("source")
+    gap = hint.get("gap_seconds") if isinstance(hint, dict) else None
+    key = hint.get("key") if isinstance(hint, dict) else None
+    if (
+        not all(isinstance(value, str) and value.strip() for value in (connection, source_id, source_type, key))
+        or not isinstance(gap, int) or isinstance(gap, bool) or gap <= 0
+    ):
+        # Invalid or disabled hints stay individual even when tags overlap.
+        return _SourceGroup("", "", "", "", "", 0)
+    owner = str(event.get("user_id") or metadata.get("memory_owner_user_id") or "")
+    return _SourceGroup(owner, str(connection), str(source_id), str(source_type), str(key), gap)
+
+
 class TimelineClusterBuilder:
     """Group nearby timeline events into semantic activity blocks.
 
@@ -137,19 +169,29 @@ class TimelineClusterBuilder:
         current_group: list[dict[str, Any]] = []
         max_gap = self._MAX_GAP_BY_SCALE.get(scale, 5.0 * 60.0)
 
+        # A source session can span interleaved activity from other sources.
+        # Keep each original event for evidence, deletion and recall.
+        sessions: dict[_SourceGroup, list[dict[str, Any]]] = {}
         for event in sorted_events:
-            if not current_group:
-                current_group = [event]
+            hint = _source_group(event)
+            if hint is not None:
+                current_group = []
+                session = sessions.get(hint)
+                if session and hint.gap_seconds > 0:
+                    elapsed = float(event.get("timestamp") or 0.0) - float(session[-1].get("timestamp") or 0.0)
+                    if elapsed <= hint.gap_seconds:
+                        session.append(event)
+                        continue
+                sessions[hint] = [event]
+                groups.append(sessions[hint])
                 continue
-            previous = current_group[-1]
-            gap = float(event.get("timestamp") or 0.0) - float(previous.get("timestamp") or 0.0)
-            if gap <= max_gap and self._shares_theme(previous, event):
-                current_group.append(event)
-                continue
-            groups.append(current_group)
+            if current_group:
+                previous = current_group[-1]
+                gap = float(event.get("timestamp") or 0.0) - float(previous.get("timestamp") or 0.0)
+                if gap <= max_gap and self._shares_theme(previous, event):
+                    current_group.append(event)
+                    continue
             current_group = [event]
-
-        if current_group:
             groups.append(current_group)
 
         return [
@@ -345,7 +387,7 @@ class TimelineClusterBuilder:
         for event in events[:2]:
             activity_snapshot = self._activity_snapshot(event)
             summary = display_text(activity_snapshot.get("summary") or event.get("content"), str(event.get("source") or ""))
-            if summary:
+            if summary and summary not in snippets:
                 snippets.append(summary)
         return " ".join(snippets).strip()
 

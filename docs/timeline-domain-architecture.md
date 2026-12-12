@@ -139,6 +139,19 @@ Produced by `TimelineClusterBuilder`:
 - `experience_chapter_id`, `experience_chapter_title` — present only when the same
   cluster also matches that experience's existing durable chapter structure
 
+Source plugins can request transient day grouping of atomic observations by
+putting a `timeline_group` object in `SourceOutput.provenance`. Its `key` is
+an opaque, stable session key and `gap_seconds` is a positive integer for
+the largest gap between consecutive observations in the group. Zero or an
+invalid hint keeps observations separate. The host partitions by memory
+owner, connection, source ID, source type, key and configured gap. Interleaved
+unrelated observations never become members. A visit burst, repository session
+or photo group is rebuilt only from the currently visible events. The row
+retains all member IDs and counts each observation once. Deleting a member
+can split a session on the next read. Existing durable episodes still take
+precedence, hourly reads return individual events, and longer period reviews
+count original events independently of grouping.
+
 ### State Band
 
 Produced by `TimelineStateBandBuilder`:
