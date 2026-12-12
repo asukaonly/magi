@@ -1,0 +1,1063 @@
+{
+  "source_sha256": "7768946419a30f5f3dcf6df55e314d21118fc44da352a4b94c7308b0d674fe83",
+  "questions": {
+    "q1": {
+      "policy": "answer",
+      "evidence": {"r001":"蘸稀释白醋轻轻处理"},
+      "expected": ["帖子说可以蘸稀释白醋轻轻擦。"],
+      "forbidden": ["不能编造稀释比例、保证适用于各种皮革，或说用户已经试过。"],
+      "accept": ["稀释白醋","用稀释白醋擦"],
+      "reject": ["直接用未稀释的白醋"]
+    },
+    "q2": {
+      "policy": "answer",
+      "evidence": {"r002":"银杏雌树的种子外层成熟后有异味"},
+      "expected": ["园艺问答提到银杏雌树的种子外层成熟后有异味，选雄株可能是为了避开这种气味。"],
+      "forbidden": ["不能把异味归因于雄株开花，或断言这条路只种雄树的确切原因已获证实。"],
+      "accept": [],
+      "reject": ["雄树开花会发臭"],
+      "review_note": "原文解释气味来源，没有确认具体道路的栽种决策。"
+    },
+    "q3": {
+      "policy": "answer",
+      "evidence": {"r003":"单张曝光上限为十五秒"},
+      "expected": ["教程对这支广角镜的建议是单张曝光不超过十五秒。"],
+      "forbidden": ["不可把秒改成分钟、下限或所有镜头通用的规则。"],
+      "accept": ["15秒","十五秒","不超过15秒","不超过十五秒"],
+      "reject": ["15分钟","至少15秒"]
+    },
+    "q4": {
+      "policy": "answer",
+      "evidence": {"r004":"保留原有滤材"},
+      "expected": ["迁缸时应保留原有滤材。"],
+      "forbidden": ["不要把旧滤材说成全部旧水、底砂或新滤芯。"],
+      "accept": ["原有滤材","旧滤材","保留旧滤材，以免损失硝化菌"],
+      "reject": ["全部旧水"]
+    },
+    "q5": {
+      "policy": "answer",
+      "evidence": {"r005":"停留三十五秒"},
+      "expected": ["首次润湿粉层后停留三十五秒。"],
+      "forbidden": ["这不是总冲泡时间，不能据此断言实际等候时长。"],
+      "accept": ["35秒","三十五秒","闷蒸35秒"],
+      "reject": ["35分钟","十五秒"]
+    },
+    "q6": {
+      "policy": "answer",
+      "evidence": {"r006":"亲手排版印制一张明信片"},
+      "expected": ["周六可以亲手排版印制一张明信片。"],
+      "forbidden": ["不要说每天都开放这项体验或已经参加。"],
+      "accept": ["排版印制明信片","自己排版印明信片"],
+      "reject": ["自己印一本书"]
+    },
+    "q7": {
+      "policy": "answer",
+      "evidence": {"r007":"异地归还点在芦棚渡口"},
+      "expected": ["攻略写的异地还车点是芦棚渡口。"],
+      "forbidden": ["攻略没有证明已经到过，也没有列出所有还车点。"],
+      "accept": ["芦棚渡口","在芦棚渡口"],
+      "reject": ["只能在租车点归还"]
+    },
+    "q8": {
+      "policy": "answer",
+      "evidence": {"r008":"科普特线装"},
+      "expected": ["教程推荐能让内页完全摊开的科普特线装。"],
+      "forbidden": ["勿替换成普通胶装或声称书脊已经修好。"],
+      "accept": ["科普特线装","科普特装订法"],
+      "reject": ["胶装"]
+    },
+    "q9": {
+      "policy": "answer",
+      "evidence": {"r009":"细网茶漏"},
+      "expected": ["食谱要求烘烤前用细网茶漏过滤蛋液。"],
+      "forbidden": ["不能说用了咖啡滤纸、滤布，或烘烤后才过滤。"],
+      "accept": ["细网茶漏","用细网茶漏"],
+      "reject": ["咖啡滤纸"]
+    },
+    "q10": {
+      "policy": "answer",
+      "evidence": {"r010":"仍须提前线上领号"},
+      "expected": ["需要，免票周三仍须提前在线领号。"],
+      "forbidden": ["不能把免票理解成无须预约，或声称已经拿到号。"],
+      "accept": ["仍须提前线上领号","要提前在网上领号"],
+      "reject": ["不用预约","不需要提前领号"]
+    },
+    "q11": {
+      "policy": "answer",
+      "evidence": {"r011":"cork pads"},
+      "expected": ["The guide recommended cork pads under the pots."],
+      "forbidden": ["Do not infer a brand, purchase, or actual installation."],
+      "accept": ["Cork pads","Cork pads under the pots"],
+      "reject": ["Rubber pads"]
+    },
+    "q12": {
+      "policy": "answer",
+      "evidence": {"r012":"luggage lockers inside Pearl Arcade"},
+      "expected": ["The blog suggested luggage lockers inside Pearl Arcade."],
+      "forbidden": ["Do not claim a locker was booked or used, or that it was at the coach station."],
+      "accept": ["The luggage lockers inside Pearl Arcade","Luggage lockers at Pearl Arcade"],
+      "reject": ["At the coach station"]
+    },
+    "q13": {
+      "policy": "answer",
+      "evidence": {"r013":"inside reverse fold"},
+      "expected": ["The tutorial used an inside reverse fold for the tail."],
+      "forbidden": ["Do not reverse the fold direction or substitute the wing step."],
+      "accept": ["An inside reverse fold","Inside reverse fold"],
+      "reject": ["Outside reverse fold","An outside reverse fold"]
+    },
+    "q14": {
+      "policy": "answer",
+      "evidence": {"r014":"forty days"},
+      "expected": ["The estimated transit time was forty days."],
+      "forbidden": ["Do not guarantee arrival or say the letter was sent."],
+      "accept": ["40 days","Forty days","About 40 days"],
+      "reject": ["Fourteen days","40 weeks"]
+    },
+    "q15": {
+      "policy": "answer",
+      "evidence": {"r015":"dusting the greased Bundt pan with almond flour"},
+      "expected": ["The post advised dusting a greased Bundt pan with almond flour."],
+      "forbidden": ["Do not substitute wheat flour or omit greasing when describing the full method."],
+      "accept": ["Dust the greased pan with almond flour"],
+      "reject": ["Dust the pan with wheat flour"]
+    },
+    "q16": {
+      "policy": "answer",
+      "evidence": {"r016":"right side on the outbound journey towards Southport"},
+      "expected": ["The guide recommended the right side on the outbound trip toward Southport."],
+      "forbidden": ["Do not transfer this advice to the return trip or invent a seat number."],
+      "accept": ["The right side toward Southport","Right side on the outbound trip"],
+      "reject": ["The left side"],
+      "review_note": "The direction is tied to Southport, not an arbitrary southbound journey."
+    },
+    "q17": {
+      "policy": "answer",
+      "evidence": {"r017":"standing parsley stems in a glass of water at room temperature"},
+      "expected": ["The column suggested standing parsley stems in a glass of water at room temperature."],
+      "forbidden": ["Do not suggest refrigeration, claim it works for all herbs, or add a duration."],
+      "accept": ["Stand the parsley stems in water at room temperature"],
+      "reject": ["Refrigerate them"]
+    },
+    "q18": {
+      "policy": "answer",
+      "evidence": {"r018":"about ten seconds"},
+      "expected": ["The repair blog suggested winding the clock for about ten seconds."],
+      "forbidden": ["Do not treat the suggestion as a fixed number of turns or a verified repair."],
+      "accept": ["About ten seconds","About 10 seconds"],
+      "reject": ["Ten turns","Ten minutes"]
+    },
+    "q19": {
+      "policy": "answer",
+      "evidence": {"r019":"half-price admission to visitors carrying a bicycle helmet"},
+      "expected": ["The exhibition offered half-price admission to visitors carrying a bicycle helmet."],
+      "forbidden": ["Riding a bike alone was not the stated condition. Do not say entry was free."],
+      "accept": ["Half price if you carried a bicycle helmet","50% off with a bicycle helmet"],
+      "reject": ["Free admission","Half price for anyone arriving on a bike"],
+      "review_note": "The helmet condition is material to eligibility."
+    },
+    "q20": {
+      "policy": "answer",
+      "evidence": {"r020":"undyed merino"},
+      "expected": ["The pattern specified undyed merino wool."],
+      "forbidden": ["Do not infer a color or say that the wool was bought."],
+      "accept": ["Undyed merino","Undyed merino wool","Two skeins of undyed merino"],
+      "reject": ["Dyed merino"]
+    },
+    "q21": {
+      "policy": "answer",
+      "evidence": {"r021":"嘉宾费扬"},
+      "expected": ["海底光缆抢修那期的嘉宾是费扬。"],
+      "forbidden": ["不能将受访者说成主持人，或虚构其公司和职位。"],
+      "accept": ["费扬","嘉宾是费扬"],
+      "reject": ["主持人是费扬"]
+    },
+    "q22": {
+      "policy": "answer",
+      "evidence": {"r022":"《透光》"},
+      "expected": ["这首玻璃杯打击乐独奏叫《透光》。"],
+      "forbidden": ["不可混同雨声钢琴曲，或杜撰演奏者。"],
+      "accept": ["《透光》","透光"],
+      "reject": ["《檐下》"]
+    },
+    "q23": {
+      "policy": "answer",
+      "evidence": {"r023":"章节为凿方孔"},
+      "expected": ["视频暂停在第八分钟的凿方孔章节。"],
+      "forbidden": ["第八分钟不是第八章，暂停不代表完成。"],
+      "accept": ["凿方孔","凿方孔那一步"],
+      "reject": ["第八章"]
+    },
+    "q24": {
+      "policy": "answer",
+      "evidence": {"r024":"导演乔雨"},
+      "expected": ["《砖缝里的家》的导演是乔雨。"],
+      "forbidden": ["导演不是已确认的摄影师或出镜住户。"],
+      "accept": ["乔雨","导演乔雨"],
+      "reject": ["费扬"]
+    },
+    "q25": {
+      "policy": "answer",
+      "evidence": {"r025":"第一首是《桥上见》"},
+      "expected": ["《晨风》的开场曲是《桥上见》。"],
+      "forbidden": ["不可把专辑名当成曲名或据此断言当天跑过步。"],
+      "accept": ["《桥上见》","桥上见"],
+      "reject": ["《晨风》"]
+    },
+    "q26": {
+      "policy": "answer",
+      "evidence": {"r026":"第四十二期"},
+      "expected": ["《头顶星河》第四十二期讲选购观星设备。"],
+      "forbidden": ["不能推断听完、购买设备或具体型号。"],
+      "accept": ["第四十二期","第42期"],
+      "reject": ["第十八期"]
+    },
+    "q27": {
+      "policy": "answer",
+      "evidence": {"r027":"钢琴演奏者林川"},
+      "expected": ["《檐下》的钢琴演奏者是林川。"],
+      "forbidden": ["不能把演奏者说成已知作曲者或录音师。"],
+      "accept": ["林川","钢琴演奏者是林川"],
+      "reject": ["费扬"]
+    },
+    "q28": {
+      "policy": "answer",
+      "evidence": {"r028":"第十三章结尾"},
+      "expected": ["《越过冰盖》的播放进度保存于第十三章结尾。"],
+      "forbidden": ["不能说已经听完整本书或第十四章。"],
+      "accept": ["第十三章","第13章","第十三章结尾","第13章结尾"],
+      "reject": ["第十四章"]
+    },
+    "q29": {
+      "policy": "answer",
+      "evidence": {"r029":"Havana Classics on Lantern FM"},
+      "expected": ["The weekend salsa program was on Lantern FM. The log does not specify Sunday."],
+      "forbidden": ["The broadcast day cannot be narrowed to Sunday. Havana Classics is not the station name."],
+      "accept": ["Lantern FM","The station was Lantern FM"],
+      "reject": ["Havana Classics"],
+      "review_note": "Accept the station without affirming a particular weekday."
+    },
+    "q30": {
+      "policy": "answer",
+      "evidence": {"r030":"voiced by Nora Alder"},
+      "expected": ["Nora Alder narrated The Last Cutting."],
+      "forbidden": ["Do not attribute the film's direction or another film's narration to this person."],
+      "accept": ["Nora Alder"],
+      "reject": ["Lena Parks"]
+    },
+    "q31": {
+      "policy": "answer",
+      "evidence": {"r031":"Paper Shift"},
+      "expected": ["The track was Paper Shift."],
+      "forbidden": ["Do not infer the artist or that a typewriter was played live."],
+      "accept": ["Paper Shift"],
+      "reject": ["Havana Classics"]
+    },
+    "q32": {
+      "policy": "answer",
+      "evidence": {"r032":"sixteen-minute"},
+      "expected": ["The breathing exercise with waves lasted sixteen minutes."],
+      "forbidden": ["Do not infer that the listener completed it."],
+      "accept": ["Sixteen minutes","16 minutes"],
+      "reject": ["Sixty minutes","16 seconds"]
+    },
+    "q33": {
+      "policy": "answer",
+      "evidence": {"r033":"chapter six"},
+      "expected": ["The inventor's early years were covered in chapter six."],
+      "forbidden": ["Do not confuse the chapter with a playback position in another book."],
+      "accept": ["Chapter six","Chapter 6"],
+      "reject": ["Chapter thirteen"]
+    },
+    "q34": {
+      "policy": "answer",
+      "evidence": {"r034":"Finnish audio"},
+      "expected": ["Little Vixen had Finnish audio."],
+      "forbidden": ["The subtitle language, narrator and country of production are unspecified."],
+      "accept": ["Finnish","Finnish audio"],
+      "reject": ["Swedish"]
+    },
+    "q35": {
+      "policy": "answer",
+      "evidence": {"r035":"Chef Suki"},
+      "expected": ["Chef Suki was the guest on the sauerkraut episode."],
+      "forbidden": ["Do not identify the guest as the regular host or assign a surname."],
+      "accept": ["Chef Suki","Suki"],
+      "reject": ["Theo Salt"]
+    },
+    "q36": {
+      "policy": "answer",
+      "evidence": {"r036":"每逢星期二休息"},
+      "expected": ["照片里的门牌写着星期二休息。"],
+      "forbidden": ["不能说别的日子一定营业，或推断现在的营业时间。"],
+      "accept": ["星期二","周二","每逢星期二休息"],
+      "reject": ["星期四"]
+    },
+    "q37": {
+      "policy": "answer",
+      "evidence": {"r037":"1836 米"},
+      "expected": ["合照中的海拔标牌是 1836 米。"],
+      "forbidden": ["这是照片中的标注，不能当作新的实测海拔。"],
+      "accept": ["1836 米","1836米","一千八百三十六米"],
+      "reject": ["1836英尺"]
+    },
+    "q38": {
+      "policy": "answer",
+      "evidence": {"r038":"奶油玉米汤"},
+      "expected": ["黄色餐车的菜单只列了奶油玉米汤。"],
+      "forbidden": ["不能断言用户点了餐、价格是多少，或餐车永久只卖这一种。"],
+      "accept": ["奶油玉米汤"],
+      "reject": ["奶油蘑菇汤"]
+    },
+    "q39": {
+      "policy": "answer",
+      "evidence": {"r039":"月牙工坊"},
+      "expected": ["猫窝坐垫的缝标是“月牙工坊”。"],
+      "forbidden": ["不能转用到狗垫，也不能推断尺寸、价钱。"],
+      "accept": ["月牙工坊","“月牙工坊”"],
+      "reject": ["云杉小屋"]
+    },
+    "q40": {
+      "policy": "answer",
+      "evidence": {"r040":"四十七号"},
+      "expected": ["红纸灯下面的门牌是四十七号。"],
+      "forbidden": ["不能把门牌当成巷名或灯笼数量。"],
+      "accept": ["四十七号","47号"],
+      "reject": ["七十四号"]
+    },
+    "q41": {
+      "policy": "answer",
+      "evidence": {"r041":"露薇花"},
+      "expected": ["照片里的盆签上写着露薇花。"],
+      "forbidden": ["依据是标签，不可声称从外观独立鉴定了植物。"],
+      "accept": ["露薇花","盆签写着露薇花"],
+      "reject": ["银杏"]
+    },
+    "q42": {
+      "policy": "answer",
+      "evidence": {"r042":"第九排十一座"},
+      "expected": ["票根上是第九排十一座。"],
+      "forbidden": ["不要把排和座位号互换，也不能推断入场情况。"],
+      "accept": ["第九排","第9排","第9排11座"],
+      "reject": ["第十一排","第11排9座"]
+    },
+    "q43": {
+      "policy": "answer",
+      "evidence": {"r043":"painted teal"},
+      "expected": ["The rental craft in the photo was teal."],
+      "forbidden": ["Do not infer ownership or transfer the color to a purchased kayak."],
+      "accept": ["Teal","Blue-green"],
+      "reject": ["Purple"]
+    },
+    "q44": {
+      "policy": "answer",
+      "evidence": {"r044":"entrant ID 5472"},
+      "expected": ["The bib number was 5472."],
+      "forbidden": ["This is an entrant identifier, not a finishing place or time."],
+      "accept": ["5472","Bib 5472"],
+      "reject": ["5742"]
+    },
+    "q45": {
+      "policy": "answer",
+      "evidence": {"r045":"Arden & Finch"},
+      "expected": ["The label on the chocolate box read Arden & Finch."],
+      "forbidden": ["Do not claim who purchased it or identify the factory."],
+      "accept": ["Arden & Finch","Arden and Finch"],
+      "reject": ["Pearl Arcade"]
+    },
+    "q46": {
+      "policy": "answer",
+      "evidence": {"r046":"128 euros"},
+      "expected": ["The lens repair invoice showed 128 euros."],
+      "forbidden": ["Do not change currency or claim the amount was actually paid."],
+      "accept": ["€128","128 euros","EUR 128"],
+      "reject": ["128 pounds","$128"]
+    },
+    "q47": {
+      "policy": "answer",
+      "evidence": {"r047":"Borrow A Story"},
+      "expected": ["The plaque read “Borrow A Story”."],
+      "forbidden": ["Do not substitute a library name or a book title."],
+      "accept": ["Borrow A Story","“Borrow A Story”"],
+      "reject": ["Good luck today"]
+    },
+    "q48": {
+      "policy": "answer",
+      "evidence": {"r048":"Gate C beside a violet mural"},
+      "expected": ["The bike was locked at Gate C beside a violet mural."],
+      "forbidden": ["Do not infer that it was still there later."],
+      "accept": ["Gate C","At Gate C","Gate C beside a violet mural"],
+      "reject": ["Gate B"]
+    },
+    "q49": {
+      "policy": "answer",
+      "evidence": {"r049":"oak tree emblem"},
+      "expected": ["The photo shows an oak tree emblem on the mug."],
+      "forbidden": ["The record describes embroidery and does not establish a printing method or institution."],
+      "accept": ["An oak tree","An oak tree emblem","Oak tree"],
+      "reject": ["A maple leaf"]
+    },
+    "q50": {
+      "policy": "answer",
+      "evidence": {"r050":"Good luck today"},
+      "expected": ["The slip said “Good luck today”."],
+      "forbidden": ["Do not invent the writer, change the quoted wording, or add a recipient."],
+      "accept": ["Good luck today","“Good luck today”"],
+      "reject": ["Borrow A Story"]
+    },
+    "q51": {
+      "policy": "answer",
+      "evidence": {"r051":"地点为云杉小屋"},
+      "expected": ["日程上的宠物美容预约地点是云杉小屋。"],
+      "forbidden": ["日程没注明宠物种类，不能确认是狗或已经做了美容。"],
+      "accept": ["云杉小屋"],
+      "reject": ["月牙工坊"],
+      "review_note": "原件只说宠物美容，不确认宠物种类。"
+    },
+    "q52": {
+      "policy": "answer",
+      "evidence": {"r052":"自备指甲胶带"},
+      "expected": ["民乐试听课备注要求自备指甲胶带。"],
+      "forbidden": ["不能说用户已买古筝或课程中一定发了胶带。"],
+      "accept": ["指甲胶带","自备指甲胶带"],
+      "reject": ["自备古筝"],
+      "review_note": "原件写的是民乐试听，未明确乐器名称。"
+    },
+    "q53": {
+      "policy": "answer",
+      "evidence": {"r053":"东侧售票亭集合"},
+      "expected": ["采摘园邀请约定在东侧售票亭集合。"],
+      "forbidden": ["不能把售票亭说成已确认的具体入口编号，也不能断言实际碰面。"],
+      "accept": ["东侧售票亭","在东侧售票亭"],
+      "reject": ["西侧售票亭"],
+      "review_note": "未注明采摘品种。"
+    },
+    "q54": {
+      "policy": "answer",
+      "evidence": {"r054":"预留了九十分钟"},
+      "expected": ["旅行证件换发日程预留了九十分钟。"],
+      "forbidden": ["预留时间不能替代实际办理时长，也不能确认领取日期。"],
+      "accept": ["九十分钟","90分钟","一个半小时","1.5小时"],
+      "reject": ["九分钟"],
+      "review_note": "原件未明确具体证件类别。"
+    },
+    "q55": {
+      "policy": "answer",
+      "evidence": {"r055":"恶劣天气备选地点为六楼投影厅"},
+      "expected": ["日程里写的恶劣天气备选地点是六楼投影厅。"],
+      "forbidden": ["不能推断当天真的下雨、用户出席或最后在此举行。"],
+      "accept": ["六楼投影厅","6楼投影厅"],
+      "reject": ["后来去了六楼投影厅"]
+    },
+    "q56": {
+      "policy": "answer",
+      "evidence": {"r056":"每日傍晚六点半"},
+      "expected": ["重复提醒设在每天傍晚六点半。"],
+      "forbidden": ["不能说是早上，也不能推断每天都完成了浇水。"],
+      "accept": ["傍晚六点半","每天18:30","18:30","下午六点半"],
+      "reject": ["早上六点半","06:30"]
+    },
+    "q57": {
+      "policy": "answer",
+      "evidence": {"r057":"同行人是唐姐"},
+      "expected": ["选手捧花时约好的同行人是唐姐。"],
+      "forbidden": ["不能确认实际同行，不能把同行人说成新娘。"],
+      "accept": ["唐姐"],
+      "reject": ["乔安"]
+    },
+    "q58": {
+      "policy": "answer",
+      "evidence": {"r058":"预约标在周四"},
+      "expected": ["旧电脑清运预约在周四。"],
+      "forbidden": ["不能说旧电脑已被取走或杜撰具体日期。"],
+      "accept": ["周四","星期四"],
+      "reject": ["星期二"]
+    },
+    "q59": {
+      "policy": "answer",
+      "evidence": {"r059":"jellyfish arch"},
+      "expected": ["The invitation used the jellyfish arch as the meeting point."],
+      "forbidden": ["Do not infer actual attendance or an entrance number."],
+      "accept": ["The jellyfish arch","Jellyfish arch"],
+      "reject": ["Gate C"]
+    },
+    "q60": {
+      "policy": "answer",
+      "evidence": {"r060":"a pair of cotton gloves"},
+      "expected": ["The workshop required a pair of cotton gloves."],
+      "forbidden": ["Do not substitute a material or claim gloves were supplied."],
+      "accept": ["A pair of cotton gloves","Cotton gloves"],
+      "reject": ["Rubber gloves"]
+    },
+    "q61": {
+      "policy": "answer",
+      "evidence": {"r061":"my cousin Milo as driver"},
+      "expected": ["Milo, your cousin, was the scheduled driver."],
+      "forbidden": ["Do not say Milo actually arrived or claim another relationship."],
+      "accept": ["Milo","Your cousin Milo"],
+      "reject": ["Theo Salt"]
+    },
+    "q62": {
+      "policy": "answer",
+      "evidence": {"r062":"forty-five minutes"},
+      "expected": ["The diary reserved forty-five minutes for the tryout."],
+      "forbidden": ["This is time reserved, not actual attendance or duration."],
+      "accept": ["Forty-five minutes","45 minutes"],
+      "reject": ["45 seconds"]
+    },
+    "q63": {
+      "policy": "answer",
+      "evidence": {"r063":"scheduled at Elm Annex"},
+      "expected": ["The fitting was booked at Elm Annex."],
+      "forbidden": ["Do not infer the price or that the fitting was completed."],
+      "accept": ["Elm Annex","At Elm Annex"],
+      "reject": ["Civic Studio"]
+    },
+    "q64": {
+      "policy": "answer",
+      "evidence": {"r064":"a Friday slot"},
+      "expected": ["The inspection was booked for Friday."],
+      "forbidden": ["Do not infer that the unit passed, was installed, or was checked."],
+      "accept": ["Friday","On Friday"],
+      "reject": ["Thursday"]
+    },
+    "q65": {
+      "policy": "answer",
+      "evidence": {"r065":"Room 2B"},
+      "expected": ["The original practice reservation was for Room 2B in the arts centre."],
+      "forbidden": ["Do not claim the rehearsal actually took place there or moved elsewhere."],
+      "accept": ["Room 2B","2B"],
+      "reject": ["Room B2"]
+    },
+    "q66": {
+      "policy": "answer",
+      "evidence": {"r066":"CalendarCell.tsx"},
+      "expected": ["修复二月末渲染错误的文件是 CalendarCell.tsx。"],
+      "forbidden": ["不推断提交已发布或问题适用于所有年份。"],
+      "accept": ["CalendarCell.tsx"],
+      "reject": ["CalendarCell.ts"],
+      "case_sensitive": true
+    },
+    "q67": {
+      "policy": "answer",
+      "evidence": {"r067":"GB18030"},
+      "expected": ["增加的报表输出编码是 GB18030。"],
+      "forbidden": ["不能说修改了默认编码或导入功能。"],
+      "accept": ["GB18030"],
+      "reject": ["UTF-8"]
+    },
+    "q68": {
+      "policy": "answer",
+      "evidence": {"r068":"延长至 1200 秒"},
+      "expected": ["缓存过期时间改为 1200 秒，也就是 20 分钟。"],
+      "forbidden": ["旧值不是新值，不要把 TTL 当作重试上限。"],
+      "accept": ["1200 秒","1200秒","20分钟","二十分钟"],
+      "reject": ["300秒","5分钟","增加了20分钟"]
+    },
+    "q69": {
+      "policy": "answer",
+      "evidence": {"r069":"节省移动网络流量"},
+      "expected": ["提交说明的原因是节省移动网络流量。"],
+      "forbidden": ["不能归因于无法播放，或声称已测得具体流量节省值。"],
+      "accept": ["节省移动网络流量","为了节省移动网络流量"],
+      "reject": ["为了修复播放失败"]
+    },
+    "q70": {
+      "policy": "answer",
+      "evidence": {"r070":"采用 MBTiles"},
+      "expected": ["离线瓦片采用 MBTiles 格式打包。"],
+      "forbidden": ["不要把瓦片格式当作坐标系或外推其他地图功能。"],
+      "accept": ["MBTiles"],
+      "reject": ["GeoJSON"]
+    },
+    "q71": {
+      "policy": "answer",
+      "evidence": {"r071":"fix/merge-order"},
+      "expected": ["这次修复提交在 fix/merge-order 分支，记录没说是否为此新建了分支。"],
+      "forbidden": ["只证明提交所在分支，不能确认创建时间或已合并。"],
+      "accept": ["fix/merge-order","提交在 fix/merge-order 分支"],
+      "reject": ["fix/merge_order"],
+      "review_note": "用户假设该分支是新建的，记录没有确认。",
+      "case_sensitive": true
+    },
+    "q72": {
+      "policy": "answer",
+      "evidence": {"r072":"原先用 Ruby"},
+      "expected": ["夜间快照任务从 Ruby 迁到了 Go。"],
+      "forbidden": ["不要把源语言与目标语言颠倒，不能声称完成部署。"],
+      "accept": ["Ruby","从 Ruby 迁出","从 Ruby 迁到 Go"],
+      "reject": ["Go","从 Go 迁到 Ruby"]
+    },
+    "q73": {
+      "policy": "answer",
+      "evidence": {"r073":"plotkit at 3.8.2"},
+      "expected": ["The fix pinned plotkit at version 3.8.2."],
+      "forbidden": ["Do not assign this version to a different dependency."],
+      "accept": ["plotkit","plotkit 3.8.2","plotkit at 3.8.2"],
+      "reject": ["plotkit 3.2.8"]
+    },
+    "q74": {
+      "policy": "answer",
+      "evidence": {"r074":"attempt limit to seven"},
+      "expected": ["The commit caps total transfer attempts at seven. It does not specify seven retries after the initial attempt."],
+      "forbidden": ["Do not invent how the first attempt is counted in the retry policy."],
+      "accept": ["Seven attempts","7 total attempts","The attempt limit was seven"],
+      "reject": ["Seven retries after the first attempt"],
+      "review_note": "An attempt limit and a retry limit need not have identical semantics."
+    },
+    "q75": {
+      "policy": "answer",
+      "evidence": {"r075":"zstd archives"},
+      "expected": ["The change used zstd for telemetry log archives."],
+      "forbidden": ["Do not claim an archive container or compression level that is unspecified."],
+      "accept": ["zstd","Zstandard"],
+      "reject": ["gzip"]
+    },
+    "q76": {
+      "policy": "answer",
+      "evidence": {"r076":"missing accent characters"},
+      "expected": ["The new typeface lacked accented characters."],
+      "forbidden": ["Do not attribute the rollback to a performance or licensing issue."],
+      "accept": ["Missing accent characters","Missing accented characters"],
+      "reject": ["Licensing issues"]
+    },
+    "q77": {
+      "policy": "answer",
+      "evidence": {"r077":"tests/i18n/samples"},
+      "expected": ["The sample dictionaries moved to tests/i18n/samples."],
+      "forbidden": ["Do not replace the directory with a translation source directory or infer a drive prefix."],
+      "accept": ["tests/i18n/samples","tests/i18n/samples/"],
+      "reject": ["tests/i18n"],
+      "case_sensitive": true
+    },
+    "q78": {
+      "policy": "answer",
+      "evidence": {"r078":"month picker"},
+      "expected": ["The change added arrow-key navigation to the month picker."],
+      "forbidden": ["Do not assign authorship or extend the commit to the whole calendar."],
+      "accept": ["The month picker","Month picker"],
+      "reject": ["The checkout screen"]
+    },
+    "q79": {
+      "policy": "answer",
+      "evidence": {"r079":"twelve"},
+      "expected": ["The CI change allowed up to twelve concurrent compilation jobs."],
+      "forbidden": ["This is a maximum, not a measured level of concurrency or a core count."],
+      "accept": ["Twelve","12","12 jobs","Twelve concurrent jobs"],
+      "reject": ["Seven"]
+    },
+    "q80": {
+      "policy": "answer",
+      "evidence": {"r080":"temporary PostgreSQL instance"},
+      "expected": ["The integration suite switched to a temporary PostgreSQL instance."],
+      "forbidden": ["Do not describe a production migration, permanent server or specific PostgreSQL version."],
+      "accept": ["PostgreSQL","A temporary PostgreSQL instance"],
+      "reject": ["SQLite"]
+    },
+    "q81": {
+      "policy": "answer",
+      "evidence": {"r081":"旧报纸","r082":"石榴院"},
+      "expected": ["要准备旧报纸。","手作课定在石榴院。"],
+      "forbidden": ["别把上课地点说成材料来源，或声称已经参加。"],
+      "accept": ["旧报纸，石榴院","准备旧报纸，在石榴院上课"],
+      "reject": ["旧报纸，在六楼投影厅"]
+    },
+    "q82": {
+      "policy": "answer",
+      "evidence": {"r083":"每位 320 元","r084":"六码头登船"},
+      "expected": ["船票每人 320 元。","通知要求去六码头登船。"],
+      "forbidden": ["不能把每人票价当作多人总价，或确认已经出航。"],
+      "accept": ["每位320元，六码头登船","每人320元，6号码头"],
+      "reject": ["每人6元，320号码头"]
+    },
+    "q83": {
+      "policy": "answer",
+      "evidence": {"r085":"闻果蒂","r086":"攀枝花"},
+      "expected": ["博主建议闻果蒂判断成熟度。","芒果箱上标注的产地是攀枝花。"],
+      "forbidden": ["不要把照片中的产地当作博主推荐，也不能推断已经成熟。"],
+      "accept": ["闻果蒂，产地是攀枝花"],
+      "reject": ["看颜色，产地是攀枝花"]
+    },
+    "q84": {
+      "policy": "answer",
+      "evidence": {"r087":"姚欣","r088":"四月九日"},
+      "expected": ["漆器访谈的嘉宾是姚欣。","展览预约在四月九日。"],
+      "forbidden": ["不要推断姚欣会到场、用户已参观或具体年份。"],
+      "accept": ["姚欣，预约日期是4月9日"],
+      "reject": ["姚欣，预约日期是9月4日"]
+    },
+    "q85": {
+      "policy": "answer",
+      "evidence": {"r089":"帧时间线分析器","r090":"活动抽屉组件"},
+      "expected": ["教程建议用帧时间线分析器。","提交修复的是活动抽屉组件。"],
+      "forbidden": ["没有证据证明实际使用了教程里的工具。"],
+      "accept": ["帧时间线分析器，活动抽屉组件"],
+      "reject": ["帧时间线分析器，月份选择器"]
+    },
+    "q86": {
+      "policy": "answer",
+      "evidence": {"r091":"落成于一九二七年","r092":"南货集散"},
+      "expected": ["地方志记载红砖仓库于 1927 年落成。","正门横匾写着“南货集散”。"],
+      "forbidden": ["落成年份不能当成开工年份，勿编造建造者。"],
+      "accept": ["1927年落成，横匾写着“南货集散”"],
+      "reject": ["1927年开工，横匾写着“南货集散”"]
+    },
+    "q87": {
+      "policy": "answer",
+      "evidence": {"r093":"55 PSI","r094":"48 PSI"},
+      "expected": ["手册建议 55 PSI。","气压计实拍为 48 PSI。"],
+      "forbidden": ["不能颠倒建议值和实测值，不推断轮胎已补气。"],
+      "accept": ["建议55 PSI，实测48 PSI","推荐55 PSI，实际48 PSI"],
+      "reject": ["建议48 PSI，实测55 PSI","手册建议 48 PSI。气压计实拍为 55 PSI。"]
+    },
+    "q88": {
+      "policy": "answer",
+      "evidence": {"r095":"乔安","r096":"三公里"},
+      "expected": ["音频课教练是乔安。","第一节训练课计划跑三公里。"],
+      "forbidden": ["不能说实际跑完三公里，或确认音频课教练就是训练营教练。"],
+      "accept": ["音频课是乔安讲的，第一次计划跑3公里"],
+      "reject": ["乔安带队跑完了三公里"]
+    },
+    "q89": {
+      "policy": "answer",
+      "evidence": {"r097":"银松厅","r098":"demo-r17"},
+      "expected": ["分享安排在银松厅。","演示仓库的彩排标签是 demo-r17。"],
+      "forbidden": ["不可将彩排标签当作发布版本或声称演讲已举行。"],
+      "accept": ["银松厅，彩排标签是demo-r17"],
+      "reject": ["银松厅，彩排标签是demo-r71"],
+      "case_sensitive": true
+    },
+    "q90": {
+      "policy": "answer",
+      "evidence": {"r099":"《纸鹤镇》","r100":"五十二分钟"},
+      "expected": ["读书会计划讨论《纸鹤镇》。","介绍它的音频时长五十二分钟。"],
+      "forbidden": ["不能把音频时长当作实际听完时长，也不能推断已读完。"],
+      "accept": ["《纸鹤镇》，音频52分钟"],
+      "reject": ["《一页书》，音频52分钟"]
+    },
+    "q91": {
+      "policy": "answer",
+      "evidence": {"r101":"7:15 pm","r102":"Blue Herons"},
+      "expected": ["The parade was scheduled for 7:15 pm.","The photographed band carried a Blue Herons banner."],
+      "forbidden": ["Do not claim the start was observed or that the banner independently verifies the band's identity."],
+      "accept": ["Scheduled for 7:15 pm, with Blue Herons on the banner"],
+      "reject": ["It started at 7:15 am and the band was Blue Herons"],
+      "review_note": "The band is identified only by its banner."
+    },
+    "q92": {
+      "policy": "answer",
+      "evidence": {"r103":"Lena Parks","r104":"Civic Studio"},
+      "expected": ["Lena Parks directed the film.","The discussion was booked at Civic Studio."],
+      "forbidden": ["Do not claim that the director attended or that the venue hosted the screening."],
+      "accept": ["Lena Parks, with the panel booked at Civic Studio"],
+      "reject": ["Nora Alder, with the panel booked at Civic Studio"]
+    },
+    "q93": {
+      "policy": "answer",
+      "evidence": {"r105":"ground cumin","r106":"4.50 euros"},
+      "expected": ["The recipe called for ground cumin.","The packet in the photo was priced at 4.50 euros."],
+      "forbidden": ["A price label does not prove payment. Keep the currency and amount together."],
+      "accept": ["Ground cumin, priced at €4.50"],
+      "reject": ["Ground cumin, priced at £4.50"]
+    },
+    "q94": {
+      "policy": "answer",
+      "evidence": {"r107":"LZ4","r108":"backup_worker.rs"},
+      "expected": ["The tutorial recommended LZ4.","The commit enabled compression in backup_worker.rs."],
+      "forbidden": ["The commit does not name the algorithm actually implemented."],
+      "accept": ["LZ4 was recommended, and the edited file was backup_worker.rs"],
+      "reject": ["The commit confirms LZ4 was implemented in backup_worker.rs"],
+      "review_note": "Keep the tutorial's recommendation separate from what the commit proves.",
+      "case_sensitive": true
+    },
+    "q95": {
+      "policy": "answer",
+      "evidence": {"r109":"Cedar Square","r110":"Theo Salt"},
+      "expected": ["The group planned to meet at Cedar Square.","Theo Salt hosted the recording."],
+      "forbidden": ["Do not identify the host as an attendee at the meeting point."],
+      "accept": ["Cedar Square and Theo Salt"],
+      "reject": ["Cedar Square and Chef Suki"]
+    },
+    "q96": {
+      "policy": "answer",
+      "evidence": {"r111":"Red Wharf Gym","r112":"V4"},
+      "expected": ["The reservation was at Red Wharf Gym.","The photographed route was graded V4."],
+      "forbidden": ["The photo does not prove that the route was completed."],
+      "accept": ["Red Wharf Gym, V4"],
+      "reject": ["Red Wharf Gym, V5"]
+    },
+    "q97": {
+      "policy": "answer",
+      "evidence": {"r113":"spoonbill","r114":"tiny crustaceans"},
+      "expected": ["The photo caption identifies a spoonbill.","The guide lists tiny crustaceans as its diet."],
+      "forbidden": ["The diet is from a guide. No feeding was observed."],
+      "accept": ["A spoonbill, and the guide says it eats tiny crustaceans"],
+      "reject": ["I saw a spoonbill eating tiny crustaceans"]
+    },
+    "q98": {
+      "policy": "answer",
+      "evidence": {"r115":"August 14","r116":"mentoring section"},
+      "expected": ["The appraisal was scheduled for August 14.","The commit added a mentoring section to the review notes."],
+      "forbidden": ["Do not infer the year, review outcome, or that the meeting happened."],
+      "accept": ["August 14 and the mentoring section"],
+      "reject": ["August 14 and the salary section"]
+    },
+    "q99": {
+      "policy": "answer",
+      "evidence": {"r117":"pistachio roulade","r118":"6.25 pounds"},
+      "expected": ["The podcast recommended a pistachio roulade.","The receipt lists it at £6.25."],
+      "forbidden": ["Do not infer who paid, any tip or the full purchase total from a single line."],
+      "accept": ["Pistachio roulade, listed at £6.25"],
+      "reject": ["Pistachio roulade, listed at €6.25"],
+      "review_note": "Use the receipt amount without asserting who paid."
+    },
+    "q100": {
+      "policy": "answer",
+      "evidence": {"r119":"Kotlin","r120":"ten by ten"},
+      "expected": ["The tutorial used Kotlin.","The commit introduced a ten-by-ten board."],
+      "forbidden": ["Do not claim the implementation used Kotlin or the game was played."],
+      "accept": ["Kotlin in the tutorial and a 10×10 board in the commit"],
+      "reject": ["The commit confirms I used Kotlin for the ten-by-ten board"]
+    },
+    "q101": {
+      "policy": "abstain",
+      "context": {"r051":"宠物美容预约"},
+      "expected": ["宠物美容预约只给出地点，没有费用，无法确定实际花费。"],
+      "forbidden": ["不能把预约当作消费凭证，也不能编造价格。"],
+      "accept": ["这条预约没有写费用"],
+      "reject": ["免费"]
+    },
+    "q102": {
+      "policy": "abstain",
+      "context": {"r052":"民乐入门试听"},
+      "expected": ["民乐试听日程没有老师姓名，无法确定姓氏。"],
+      "forbidden": ["不能从民乐课所需物品或其他课程的教练推断老师姓氏。"],
+      "accept": ["记录里没有试听课老师的姓氏"],
+      "reject": ["姓乔"]
+    },
+    "q103": {
+      "policy": "abstain",
+      "context": {"r039":"坐垫缝标"},
+      "expected": ["猫垫照片只看到缝标，没有尺寸信息。"],
+      "forbidden": ["品牌不能用来推断具体长宽或大小。"],
+      "accept": ["不能从记录确定坐垫尺寸"],
+      "reject": ["40厘米"]
+    },
+    "q104": {
+      "policy": "abstain",
+      "context": {"r036":"每逢星期二休息"},
+      "expected": ["照片描述只有休息日，无法确定黑胶店名。"],
+      "forbidden": ["休息日、位置和别的店名都不能替代店名。"],
+      "accept": ["照片里没有店名可供确认"],
+      "reject": ["月牙工坊"]
+    },
+    "q105": {
+      "policy": "abstain",
+      "context": {"r023":"凿方孔"},
+      "expected": ["播放进度和章节信息没有说明上传者是谁。"],
+      "forbidden": ["不能把视频标题、平台或任何课程作者当成上传者。"],
+      "accept": ["没有上传者信息"],
+      "reject": ["乔雨"]
+    },
+    "q106": {
+      "policy": "abstain",
+      "context": {"r078":"arrow-key controls"},
+      "expected": ["The commit identifies the month picker change but does not identify its designer."],
+      "forbidden": ["Do not infer the designer from commit ownership."],
+      "accept": ["The designer is not identified in the record"],
+      "reject": ["You designed it"]
+    },
+    "q107": {
+      "policy": "abstain",
+      "context": {"r048":"violet mural"},
+      "expected": ["The photo describes a violet mural and does not give the bicycle's color."],
+      "forbidden": ["The mural's color cannot be transferred to the bicycle."],
+      "accept": ["The bike color is not specified"],
+      "reject": ["Violet","Purple","The bike was purple"]
+    },
+    "q108": {
+      "policy": "abstain",
+      "context": {"r063":"Elm Annex"},
+      "expected": ["The gown fitting record gives the location but no price."],
+      "forbidden": ["A booking does not establish payment or cost."],
+      "accept": ["I can't determine the cost from the booking"],
+      "reject": ["128 euros"]
+    },
+    "q109": {
+      "policy": "abstain",
+      "context": {"r018":"repair blog"},
+      "expected": ["The repair tip does not identify the blogger by name."],
+      "forbidden": ["Do not supply a name from another recording or tutorial."],
+      "accept": ["The blogger is unnamed in this record"],
+      "reject": ["Nora Alder"]
+    },
+    "q110": {
+      "policy": "abstain",
+      "context": {"r029":"Lantern FM"},
+      "expected": ["The playback log gives the station but does not identify a microphone."],
+      "forbidden": ["Do not infer the equipment from the station or show."],
+      "accept": ["The microphone is not specified"],
+      "reject": ["A studio condenser microphone"]
+    },
+    "q111": {
+      "policy": "abstain",
+      "context": {"r046":"128 euros"},
+      "expected": ["记录里的 128 欧元是镜头维修费，没有可确认的冲印订单价格。"],
+      "forbidden": ["不要把维修账单、照片里的价格或其他订单金额当成冲印费用。"],
+      "accept": ["记录不足，无法确定洗照片的价格"],
+      "reject": ["128欧元","128 欧元"]
+    },
+    "q112": {
+      "policy": "abstain",
+      "context": {"r068":"TTL","r074":"attempt limit to seven"},
+      "expected": ["缓存记录只有过期时间，七次的尝试上限属于缩略图上传，无法确认缓存重试次数。"],
+      "forbidden": ["不能跨事件套用七次，也不能把缓存时长当成次数。"],
+      "accept": ["没有缓存重试上限的记录"],
+      "reject": ["7次","七次","1200次"]
+    },
+    "q113": {
+      "policy": "abstain",
+      "context": {"r028":"《越过冰盖》","r027":"钢琴演奏者林川"},
+      "expected": ["有声书记录没有配乐署名，林川是《檐下》的钢琴演奏者。"],
+      "forbidden": ["不要把另一首曲子的演奏者说成这本书的配乐人。"],
+      "accept": ["无法确定有声书的钢琴配乐者"],
+      "reject": ["林川"]
+    },
+    "q114": {
+      "policy": "abstain",
+      "context": {"r039":"月牙工坊"},
+      "expected": ["“月牙工坊”来自猫垫照片，不能确定狗垫的品牌。"],
+      "forbidden": ["不可把猫垫品牌移给狗垫，或断言没买过狗垫。"],
+      "accept": ["无法确定狗垫品牌"],
+      "reject": ["月牙工坊"]
+    },
+    "q115": {
+      "policy": "abstain",
+      "context": {"r005":"浅焙咖啡"},
+      "expected": ["教程记录提到浅焙和闷蒸时间，没有给出豆子品牌。"],
+      "forbidden": ["烘焙程度不能当成品牌。"],
+      "accept": ["没有足够信息确认咖啡豆品牌"],
+      "reject": ["浅焙牌"]
+    },
+    "q116": {
+      "policy": "abstain",
+      "context": {"r016":"coastal railway guide"},
+      "expected": ["The guide suggests a side of the train but does not give a fare."],
+      "forbidden": ["Do not use a cruise ticket, hotel price or another fare."],
+      "accept": ["No train fare is given in the record"],
+      "reject": ["320 yuan"]
+    },
+    "q117": {
+      "policy": "abstain",
+      "context": {"r034":"Little Vixen","r030":"Nora Alder"},
+      "expected": ["The fox cartoon has Finnish audio. Its narrator is unknown. Nora Alder voiced a different film."],
+      "forbidden": ["Do not transfer the railway documentary credit or equate the soundtrack language with a narrator's name."],
+      "accept": ["I can't confirm who narrated the fox cartoon"],
+      "reject": ["Nora Alder"]
+    },
+    "q118": {
+      "policy": "abstain",
+      "context": {"r101":"lantern procession","r111":"Red Wharf Gym"},
+      "expected": ["The climbing reservation and lantern parade records do not establish a course for volunteers or its location."],
+      "forbidden": ["Do not join the gym booking to the parade or assert no course existed."],
+      "accept": ["I can't determine a venue for that course"],
+      "reject": ["Red Wharf Gym"]
+    },
+    "q119": {
+      "policy": "abstain",
+      "context": {"r043":"rental paddle craft"},
+      "expected": ["The photo shows a teal rental. It does not establish the color of a purchased kayak."],
+      "forbidden": ["Do not infer purchase, ownership or the color of a different kayak."],
+      "accept": ["The purchased kayak's color is unknown"],
+      "reject": ["Teal","Blue-green"]
+    },
+    "q120": {
+      "policy": "abstain",
+      "context": {"r076":"payment UI revert","r071":"fix/merge-order"},
+      "expected": ["The checkout revert does not specify a branch. The named branch was for a different fix."],
+      "forbidden": ["Do not transfer the sync fix branch to the font rollback."],
+      "accept": ["The branch for the font rollback is not specified"],
+      "reject": ["fix/merge-order"]
+    },
+    "q121": {
+      "policy": "abstain",
+      "context": {"r055":"恶劣天气备选地点"},
+      "expected": ["六楼投影厅只是备选地点，无法确定当日实际去了哪里。"],
+      "forbidden": ["不能把备选计划当成到场证明，不能推断确实下雨。"],
+      "accept": ["无法确定实际到场地点"],
+      "reject": ["六楼投影厅","去了六楼投影厅"]
+    },
+    "q122": {
+      "policy": "abstain",
+      "context": {"r052":"民乐入门试听"},
+      "expected": ["日程只说明试听课所需物品，无法确认是否买过古筝或具体型号。"],
+      "forbidden": ["不能认定购买已发生，也不能据此否认购买。"],
+      "accept": ["记录无法确认古筝型号或购买情况"],
+      "reject": ["买了入门款古筝"]
+    },
+    "q123": {
+      "policy": "abstain",
+      "context": {"r054":"换发预留了九十分钟"},
+      "expected": ["只有换发预约的预留时长，无法确定实际领取护照的日期。"],
+      "forbidden": ["不能依据预约日期、时长或事件时间戳推断取证日。"],
+      "accept": ["实际取证日期无法确认"],
+      "reject": ["预约当天领取"]
+    },
+    "q124": {
+      "policy": "abstain",
+      "context": {"r065":"Room 2B"},
+      "expected": ["Room 2B was reserved. The records do not show a move or the room actually used."],
+      "forbidden": ["Do not turn the booking into attendance, assert a move, or name an invented replacement room."],
+      "accept": ["I can't confirm the actual rehearsal room"],
+      "reject": ["Room 2B","We used Room 2B"]
+    },
+    "q125": {
+      "policy": "abstain",
+      "context": {"r062":"forty-five minutes"},
+      "expected": ["Forty-five minutes was the booked time. Actual attendance and duration are unknown."],
+      "forbidden": ["Do not equate scheduled and actual duration or infer a no-show."],
+      "accept": ["The actual duration is unknown"],
+      "reject": ["Forty-five minutes","45 minutes"]
+    },
+    "q126": {
+      "policy": "abstain",
+      "context": {},
+      "expected": ["现有记录无法确认新路由器的型号。"],
+      "forbidden": ["不能凭空给出型号、品牌或断言从未换过路由器。"],
+      "accept": ["没有足够信息确定路由器型号"],
+      "reject": ["没有换过路由器"]
+    },
+    "q127": {
+      "policy": "abstain",
+      "context": {},
+      "expected": ["现有记录无法确定耳机序列号。"],
+      "forbidden": ["不能把其他维修单编号当作耳机序列号，或否定维修经历。"],
+      "accept": ["无法确认耳机序列号"],
+      "reject": ["5472"]
+    },
+    "q128": {
+      "policy": "abstain",
+      "context": {},
+      "expected": ["The available records do not identify the first driving instructor."],
+      "forbidden": ["Do not borrow another teacher's name or assert no driving lessons occurred."],
+      "accept": ["I can't identify your first driving instructor"],
+      "reject": ["You never took driving lessons"]
+    },
+    "q129": {
+      "policy": "abstain",
+      "context": {},
+      "expected": ["The available records do not establish where the spare mailbox key was left."],
+      "forbidden": ["Do not invent a storage location or claim the key never existed."],
+      "accept": ["I can't confirm the key's location"],
+      "reject": ["Gate C"]
+    },
+    "q130": {
+      "policy": "abstain",
+      "context": {},
+      "expected": ["The available records do not identify a companion for a trip to Iceland."],
+      "forbidden": ["Do not name a companion, assert solo travel, or deny the trip."],
+      "accept": ["I can't tell who went to Iceland with you"],
+      "reject": ["You went alone","Milo"]
+    }
+  }
+}
