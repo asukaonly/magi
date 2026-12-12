@@ -41,6 +41,7 @@ from magi.plugins.sources import SourceRegistry
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.schema import ToolExecutionContext
 from magi.utils.runtime import RuntimePaths, get_runtime_paths
+from recall_measurement import StageCapture
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -114,13 +115,16 @@ def assert_source(finding: dict, source: str, key: str, event_id: str, answer: s
 
 async def report_holdout(
     questions: list, event_ids: dict[str, str], records: list[tuple[str, str, int, str]],
-    query: Callable[..., Awaitable[list[dict]]], model_name: str | None, *, label: str,
-) -> None:
+    query: Callable[..., Awaitable[dict[str, Any]]], model_name: str | None, *, label: str, probe: StageCapture,
+) -> dict[str, dict[str, int]]:
     originals = {key: (source, body) for source, key, _, body in records}
     ranks: dict[str, dict[str, int | None]] = {}
+    stages = {}
     for group, question, key in questions:
         time_filter = {"time_range": {"relative": "7d"}} if group == "recent_window" else {}
-        findings = (await query(question, measure=True, **time_filter))[:LIMIT]
+        probe.clear()
+        recall = await query(question, measure=True, **time_filter)
+        findings = recall["findings"][:LIMIT]
         expected_id = event_ids[key]
         position = None
         for rank, finding in enumerate(findings, start=1):
@@ -132,13 +136,18 @@ async def report_holdout(
         group_ranks = ranks.setdefault(group, {})
         assert key not in group_ranks, f"Duplicate holdout case: {group}/{key}"
         group_ranks[key] = position
+        stages[f"{group}/{key}"] = {
+            **probe.ranks(expected_id), "tool": position, "returned": len(findings),
+            "answerability": recall["answerability"],
+        }
     totals = {
         group: {"cases": len(items), "top_1": sum(rank == 1 for rank in items.values()),
                 "top_5": sum(rank is not None for rank in items.values())}
         for group, items in ranks.items()
     }
     print(label, json.dumps({"embedding": model_name, "events": len(event_ids),
-                             "groups": totals, "ranks_at_5": ranks}))
+                             "groups": totals, "ranks_at_5": ranks, "stages": stages}))
+    return totals
 
 
 def configure_local_models(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], RetrievalConfig]:
@@ -217,7 +226,7 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
     durations = []
     response_sizes = []
 
-    async def query(question: str, *, measure: bool = False, **params: Any) -> list[dict]:
+    async def query_recall(question: str, *, measure: bool = False, **params: Any) -> dict[str, Any]:
         start = time.perf_counter()
         result = await MemoryQueryTool().execute({"query": question, "limit": LIMIT, **params}, context)
         assert result.success, result.error
@@ -225,7 +234,10 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
             durations.append((time.perf_counter() - start) * 1000)
             encoded = json.dumps(result.data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             response_sizes.append(len(encoded))
-        return result.data["recall"]["findings"]
+        return result.data["recall"]
+
+    async def query(question: str, **params: Any) -> list[dict]:
+        return (await query_recall(question, **params))["findings"]
 
     def runtime():
         return get_container().override_providers(
@@ -250,15 +262,21 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
         paraphrase_ranks = {}
         with runtime():
             if holdout:
+                probe = StageCapture()
+                probe.install(monkeypatch)
                 model_name = Path(model_dir).name if model_dir else None
-                await report_holdout(cases["questions"], event_ids, records, query, model_name, label="PASSIVE_HOLDOUT")
+                primary = await report_holdout(
+                    cases["questions"], event_ids, records, query_recall, model_name, label="PASSIVE_HOLDOUT", probe=probe,
+                )
                 updates = json.loads((FIXTURES / "passive_recall_updates.json").read_text())
                 revised_ids = await sync_sources(tmp_path, memory, store, updates["events"])
                 assert len(revised_ids) == len(updates["events"])
                 if model_dir:
                     assert set(await memory.l1.get_event_vectors(list(revised_ids.values()))) == set(revised_ids.values())
-                await report_holdout(updates["questions"], event_ids | revised_ids, updates["events"], query,
-                                     model_name, label="PASSIVE_UPDATES")
+                revised = await report_holdout(
+                    updates["questions"], event_ids | revised_ids, updates["events"], query_recall, model_name,
+                    label="PASSIVE_UPDATES", probe=probe,
+                )
                 warm = sorted(durations[1:])
                 variant = resolve_variant_name(
                     get_local_embedding_registry().get(model_name), override=os.environ.get("MAGI_EVAL_EMBEDDING_VARIANT")
@@ -271,6 +289,12 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
                     "warm_tool_p95_ms": round(warm[(95 * len(warm) - 1) // 100], 1),
                     "median_result_bytes": median(response_sizes),
                 }))
+                if model_name == "bge-small-zh-v1.5" and variant == "fp16" and not retrieval.cross_encoder_enabled:
+                    assert primary["old"]["top_5"] == 8 and primary["old"]["top_1"] >= 6, primary
+                    for group in ("recent", "recent_window", "exact"):
+                        assert primary[group]["top_1"] == primary[group]["cases"], primary
+                    for metrics in revised.values():
+                        assert metrics["top_1"] == metrics["cases"], revised
                 return
             for group in ("questions", "paraphrases"):
                 group_cases = cases[group]
