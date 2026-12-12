@@ -10,9 +10,10 @@ from magi.agent.task_agents.handlers.contracts import (
     TurnUXPlan,
 )
 from magi.agent.execution.reasoning import ReasoningPreference
+from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import asks_personal_fact, declines_record_lookup, explicit_record_query
+from .record_lookup import asks_personal_fact, explicit_record_query
 
 
 class ChatTurnAdmissionService:

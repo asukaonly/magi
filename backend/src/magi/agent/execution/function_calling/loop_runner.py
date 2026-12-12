@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
+from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
     LLMStreamEvent,
     emit_stream_event,
@@ -95,7 +96,7 @@ class FunctionCallingLoopRunner:
         await self._sync_model_context(state)
         await self._journal.start(state, run_input)
         if run_input.required_memory_query is not None:
-            boundary = await self._poll_control_boundary(state, control)
+            boundary = await self._poll_control_boundary(state, control, run_input)
             if boundary is not None:
                 return await self._record_terminal_outcome(state, boundary)
             step = await execute_required_recall(self._host, state, run_input, control)
@@ -119,7 +120,7 @@ class FunctionCallingLoopRunner:
         if capability_outcome is not None:
             return await self._record_terminal_outcome(state, capability_outcome)
         while state.iteration < run_input.max_iterations:
-            boundary_outcome = await self._poll_control_boundary(state, control)
+            boundary_outcome = await self._poll_control_boundary(state, control, run_input)
             if boundary_outcome is not None:
                 return await self._record_terminal_outcome(state, boundary_outcome)
             changed = await refresh_contextual_tools(
@@ -315,6 +316,7 @@ class FunctionCallingLoopRunner:
         self,
         state: FunctionCallingStepState,
         control: RunControl,
+        run_input: AgentRunRequest,
     ) -> ExecutionOutcome | None:
         if await control.cancel_token.is_cancelled():
             return ExecutionOutcome(
@@ -342,6 +344,26 @@ class FunctionCallingLoopRunner:
                 step_index=state.iteration,
                 payload={"inputs": injected_inputs},
             )
+        if injected_inputs and run_input.execution_preset == "chat":
+            # The original question is no longer the complete owner request.
+            # Do not start a host read with stale scope, or expose a pending
+            # result to another model invocation after a withdrawal.
+            state.verify_personal_fact = False
+            declined = any(
+                declines_record_lookup(str((item.get("model_message") or {}).get("content") or ""))
+                for item in injected_inputs
+            )
+            if run_input.required_memory_query is not None or (
+                declined and any(item.tool_name == "memory_query" for item in state.tool_evidence)
+            ):
+                state.message_payload.clear()
+                return ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
+            if declined:
+                state.suppressed_tool_names.add("memory_query")
+                state.repeated_blocker_tool_names.discard("memory_query")
+                if "memory_query" in state.selected_tool_names:
+                    state.selected_tool_names.remove("memory_query")
+                    state.tools = self._host._build_tools_parameter(state.selected_tool_names)
         if control.detach_signal.is_requested():
             return cast(
                 ExecutionOutcome,

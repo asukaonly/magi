@@ -35,33 +35,14 @@ _OTHER_TASK = re.compile(
     r"[\r\n`]|记忆力|功能怎么|用法|怎么使用|怎么用|是什么意思|不要查|别查|不用查|不许查|别搜|不要搜|别翻|无需查|"
     r"这句|这段话|改写|翻译|起草|写一|帮我写|然后|顺便|并(?:且|帮我|生成|写|发送|删除)|"
     r"删除|撤回|清除|清空|不要翻|不想查|别去查|先别|只看|只用|不要用|不要看|"
-    r"联网|实时|官网|只查|仅查|只搜|仅搜|仅限|限定|账号|账户|"
+    r"联网|实时|官网|只查|仅查|只搜|仅搜|仅限|限定|账号|账户|只从|仅从|只在|仅在|范围内|"
     r"\b(?:don't|do not|never|translate|rewrite|draft (?:a|an|the|me)|compose|then|online|web|live|"
-    r"account|usage|ram|leak|delete|forget|clear|only (?:in|from)|and (?:write|send|create|summarize|generate))\b",
+    r"account|usage|ram|leak|delete|forget|clear|only (?:in|from|my|search|check|use|look)|restricted to|"
+    r"and (?:write|send|create|summarize|generate))\b",
     re.I,
 )
 _COMMAND_EDIT = re.compile(r"改成|\bdraft\b", re.I)
 _TRIM = " \t,:：，。.!！?？"
-# The user may decline after a question and may name a particular source.
-_DECLINE = re.compile(
-    r"""(?<![「『‘“"'])(?:不要|别|不许|禁止|不用|无需|不能)(?:再|去|主动|调用工具|帮我)*"""
-    r"(?:查阅|查看|查询|查找|查|搜索|搜|翻阅|翻|读取|访问|使用|用|调用|检索|参考|看)"
-    r"(?:(?:任何|以前|过去|过往|我|的|个人|保存|历史|本地|浏览){0,6}"
-    r"(?:记忆|记录|历史|回忆|照片|相册|日历|日程|笔记|档案|日记|数据)|(?=\s*[,，。.!！?？]|\s*$))"
-    r"|(?:仅|只)(?:看|根据|凭|使用|用)(?:本|这)(?:条|一条|个|次)?(?:消息|句话|问题|输入|段话)"
-    r"""|(?<![「『‘“"'])\b(?:without|don['’]t|do not|never|no)\s+"""
-    r"(?:search(?:ing)?(?: through)?|check(?:ing)?|look(?:ing)?(?: up| at| in| through)?|us(?:e|ing)|"
-    r"read(?:ing)?|access(?:ing)?|consult(?:ing)?|open(?:ing)?)\s+"
-    r"(?:(?:any|my|our|the|your|old|past|personal|saved|stored|browsing|chat)\s+){0,5}"
-    r"(?:memor(?:y|ies)|records?|history|notes?|calendar|photos?|diary|data|anything up)\b"
-    r"|\b(?:use|consider|rely on) only (?:this|the current) (?:message|sentence|prompt|question)\b",
-    re.I,
-)
-
-
-def declines_record_lookup(text: str) -> bool:
-    """Honor a direct instruction against opening saved records this turn."""
-    return bool(_DECLINE.search(text.strip()))
 
 
 def _standalone_owner(payload: UserMessagePayload) -> bool:
@@ -108,13 +89,13 @@ _PERSONAL = re.compile(
     r"|\b(?:was|were) (?:my|our)\b", re.I,
 )
 _EXCLUDE = re.compile(
-    r"""^[「『“‘"']|[。！？!?].+|\.\s+\w|如果|假设|假如|应该|合适|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
-    r"为什么|什么是|什么(?:作用|用处|区别|影响|含义)|一般|通常|原理|举例|教我|做个|"
+    r"""[「『“‘"]|^'|[。！？!?].+|\.\s+\w|如果|假设|假如|应该|合适|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
+    r"为什么|什么是|什么(?:作用|用处|区别|影响|含义)|一般|通常|原理|举例|教我|做个|注意什么|有何|"
     r"帮我(?:做|订|约|安排)|这句话|语法|词义|解释|推荐(?:几|一|个|些|一下|给我)|"
     r"帮我改|请改|密码|验证码|密钥|口令|救命|紧急|崩溃|自杀|去死|刚才你|你刚才|仅用|(?<!要)不要|别用|"
     r"\b(?:if|imagine|suppose|hypothetical|should|would|usually|generally|advice|recommend|"
     r"why|explain|example|grammar|meaning|password|passcode|secret|crisis|emergency|"
-    r"remind me|you just|please (?:book|schedule|send)|how (?:do|can|could|should) i|only use)\b", re.I,
+    r"remind me|you just|who said|please (?:book|schedule|send)|how (?:do|can|could|should) i|only use)\b", re.I,
 )
 
 

@@ -267,6 +267,19 @@ Both actions require the exact reviewed
 cover only the displayed page. No schema migration is needed: the queue's existing
 unconstrained status column owns this additional terminal state.
 
+### Personal read boundaries
+
+An explicit refusal can precede or follow a question. It disables implicit
+recall and memory tool access on admission. A follow-up received at the
+next run-control boundary invalidates the first-read decision for the old
+question. An explicit lookup interrupted by a new input stops instead of
+searching the stale query. If the follow-up refuses lookup, further memory
+calls are suppressed. A pending result from an earlier read cancels that
+run before the next generation. This does not undo completed reads or
+retract messages already sent to a model. Exercise refusal before the
+first batch and between the read and generation in
+`tests/agent/test_memory_reply_guard.py`.
+
 ### Factual answer support
 
 For retained fact lookups, relevance, subject binding and support for a requested

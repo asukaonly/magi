@@ -168,3 +168,49 @@ async def test_an_unsolicited_native_tool_call_cannot_bypass_a_blocked_turn(chat
     )
     chat._execute_tool_call.assert_not_awaited()
     assert result.succeeded and "不会查找" in result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit", [True, False])
+async def test_follow_up_decline_disables_host_and_model_reads(chat, explicit):
+    from magi.control.run_control import RunInputMessage, null_run_control
+
+    control = null_run_control()
+    await control.input_queue.push(RunInputMessage(content="先别查我的记录。"))
+    chat._call_llm_with_tools.side_effect = [request(), reply("好的，不会查找。")]
+    result = await run_agent(
+        chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],
+        turn=UserTurnInput(text="我上次坐船是在哪？", attachments=[], user_id="owner", session_id="s"),
+        required_memory_query="我上次坐船是在哪？" if explicit else None, verify_personal_fact=not explicit,
+        user_id="owner", session_id="s", turn_id="turn", max_iterations=3,
+    )
+    chat._execute_tool_call.assert_not_awaited()
+    if explicit:
+        chat._call_llm_with_tools.assert_not_awaited()
+        assert result.status == "cancelled"
+    else:
+        assert result.succeeded and "不会查找" in result.content
+        assert not chat._call_llm_with_tools.await_args_list[0].kwargs["tools"]
+
+
+@pytest.mark.asyncio
+async def test_follow_up_withdrawal_stops_pending_read_before_generation(chat):
+    from magi.control.run_control import RunInputMessage, null_run_control
+
+    control = null_run_control()
+
+    async def deliver_and_decline(*, tool_call, **kwargs):
+        await control.input_queue.push(RunInputMessage(content="Don't use my records."))
+        return ToolCallResult(tool_call.id, tool_call.name, True, data={
+            "recall": {"status": "found", "findings": [{"statement": "Private ferry."}]},
+        })
+
+    chat._execute_tool_call.side_effect = deliver_and_decline
+    result = await run_agent(
+        chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],
+        turn=UserTurnInput(text="Where did I board the ferry?", attachments=[], user_id="owner", session_id="s"),
+        verify_personal_fact=True, user_id="owner", session_id="s", turn_id="turn", max_iterations=3,
+    )
+    chat._execute_tool_call.assert_awaited_once()
+    chat._call_llm_with_tools.assert_not_awaited()
+    assert result.status == "cancelled" and not result.message_payload and not result.content

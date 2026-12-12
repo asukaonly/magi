@@ -437,7 +437,7 @@ def test_declining_a_lookup_disables_new_reads_for_this_turn(text):
 
 @pytest.mark.parametrize("text", [
     "他说‘不要查我的记忆’是什么意思？", "Don't search the web. What did I write yesterday?",
-    "别查天气，改查我的行程。", "不要查别人的账号。", "你好",
+    "要不要查我的记录？", "别查天气，改查我的行程。", "不要查别人的账号。", "你好",
 ])
 def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
     assert admit(text)[1].allow_memory_lookup
@@ -462,6 +462,8 @@ def test_natural_question_requires_evidence_without_becoming_an_explicit_command
 @pytest.mark.parametrize("question", [
     "我上次喝了咖啡，咖啡因有什么作用？", "我最近听歌，推荐几首吧。", "我上次去跑步，应该怎么拉伸？",
     "我日历里下次审核是几点？然后帮我叫车", "我上次去了哪？只查工作账号",
+    "我刚看了病，吃饭要注意什么？", "Who said ‘What did I read last night’?",
+    "Where did I park yesterday, check only my notes?", "Where did I park yesterday, only search my journal?",
     "翻译‘我上次去了哪里？’", "“我昨天看过哪本书？”里的谓语是哪个？",
     "How do I change the timezone of my calendar?", "How much flour do I need for scones?",
     "How could I build a radio?", "If I had a boat, what would I name it?",
@@ -474,6 +476,10 @@ def test_no_host_fact_check_for_advice_examples_scope_or_mixed_requests(question
 
 
 @pytest.mark.parametrize("text", [
+    "先不看记录，我上次去了哪？", "不许调取记录", "Where did I park, based only on this message?",
+    "Can you answer without a lookup?", "请勿检索我的记忆，我上次去了哪？", "别调用任何工具，我上次拍的照片是在哪儿？",
+    "我上次去了哪，别检索之前的聊天记录", "Where did I park yesterday, no memory lookup please?",
+    "Where did I park yesterday without looking it up?", "Where did I park yesterday, using only the current message?",
     "我上次拍的照片在哪，但不要查我的记录", "我昨天去了哪？只看这条消息，禁止检索任何历史信息。",
     "不要调用记忆，也别查我的日历。明天的会议几点？", "请别查我的相册。",
     "What did I watch without looking at my history?", "Who did I meet, but don't consult saved memories?",
