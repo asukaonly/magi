@@ -310,3 +310,33 @@ async def test_single_factual_candidate_is_judged_even_under_batch_threshold(que
     chat.assert_awaited_once()
     assert result.trace["grounding_filter"]["all_dropped"]
     assert result.l1_events == result.l2_relationships == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "wrong", "correct"), [
+    ("Last measured height?", "The weight was 60 kg.", "The height was 162 cm."),
+    ("Latest recorded tension?", "The length is 18 inches.", "The tension is 15 newtons."),
+    ("Latest air temperature at Lake station?", "Pine station air temperature was 5.", "Lake station air temperature was 8."),
+    ("东关站最近一次的气温？", "东关站的水温是九度。", "东关测站的气温是十度。"),
+])
+async def test_measurement_mismatch_overrides_a_positive_vote(question, wrong, correct):
+    payload = _payload(2, 0)
+    payload.trace["recall_shape"] = {"operation": "latest_observation"}
+    payload.l1_events[0]["content"] = wrong
+    payload.l1_events[1]["content"] = correct
+    chat = AsyncMock(return_value='{"keep":[1,2]}')
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, _request(question))
+    assert [event["content"] for event in result.l1_events] == [correct]
+
+
+@pytest.mark.asyncio
+async def test_model_dropping_a_more_recent_comparable_measurement_limits_the_claim():
+    payload = _payload(2, 0)
+    payload.trace["recall_shape"] = {"operation": "latest_observation"}
+    payload.l1_events[0]["content"] = "East station air temperature was 11."
+    payload.l1_events[1]["content"] = "Outdoor thermometer at East station showed 15."
+    chat = AsyncMock(return_value='{"keep":[1]}')
+    query = _request("Latest air temperature at East station?")
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, query)
+    assert result.trace["observation_ambiguous"]
+    assert len(result.l1_events) == 1

@@ -74,6 +74,7 @@ from .grounding_filter_trace import (
 )
 from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .models import RetrievalPayload, RetrievalQuery
+from .recorded_value import check_measurements
 
 logger = logging.getLogger(__name__)
 
@@ -528,6 +529,7 @@ class GroundingFilter:
         parsed: _ParsedGroundingResponse,
     ) -> None:
         kept_events = [context.sliced_events[i - 1] for i in parsed.valid_ev_indices]
+        kept_events = check_measurements(context.query, context.events, kept_events, context.payload.trace)
         kept_rels = [
             context.sliced_rels[i - parsed.event_count - 1]
             for i in parsed.valid_rel_indices

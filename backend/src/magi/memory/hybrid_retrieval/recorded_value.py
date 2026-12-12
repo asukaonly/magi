@@ -147,3 +147,53 @@ def observation_anchor(
     anchor = candidates[0][1]
     trace["observation_anchor_event_id"] = anchor.get("event_id")
     return anchor
+
+
+# Veto contradictions in a relevance vote. This does not supply an answer
+# or restore records dropped by the model or by an access check.
+_DIMENSIONS = (
+    re.compile(r"\b(?:length|distance|width|height|centimet(?:er|re)s?|met(?:er|re)s?|inches|feet|cm|mm)\b|长度|高度|距离|厘米|毫米", re.I),
+    re.compile(r"\b(?:tension|force|newtons?)\b|拉力|张力|牛顿", re.I),
+    re.compile(r"\b(?:temperature|thermometer|celsius|fahrenheit)\b|气温|温度|摄氏", re.I),
+    re.compile(r"\b(?:mass|weight|kilograms?|pounds?|kg)\b|重量|体重|公斤|千克", re.I),
+)
+_STATION = re.compile(r"\b(?:at|from|for)\s+(?:the\s+)?([\w -]{1,50}?)\s+(?:station|observatory)\b", re.I)
+_ZH_STATION = re.compile(r"^([\u3400-\u9fff]{1,12}?)(?:测站|站|观测站)(?:最新|最近|最后|上次|的)")
+_MEASURE = re.compile(r"[0-9]|[一二三四五六七八九十百]+(?:度|厘米|毫米|米|公斤)")
+
+
+def check_measurements(
+    query: str, events: list[dict[str, Any]], selected: list[dict[str, Any]], trace: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Reject other stations or incompatible units and retain uncertainty about omitted updates."""
+    if (trace.get("recall_shape") or {}).get("operation") != "latest_observation" or not selected or _METER.search(query):
+        return selected
+    dimensions = [pattern for pattern in _DIMENSIONS if pattern.search(query)]
+    if len(dimensions) != 1:
+        return selected
+    dimension = dimensions[0]
+    station = _STATION.search(query) or _ZH_STATION.search(query)
+    label = station[1].casefold() if station else ""
+    comparable: list[dict[str, Any]] = []
+    excluded: set[int] = set()
+    for event in events:
+        text = str(event.get("content") or "")[:4096].casefold()
+        different_station = label and label not in text and re.search(r"\b(?:station|observatory)\b|站", text)
+        incompatible = not dimension.search(text) and any(other.search(text) for other in _DIMENSIONS)
+        different_medium = (
+            bool(re.search(r"air temperature|气温|空气温度", query, re.I))
+            and bool(re.search(r"water temperature|水温", text))
+            and not re.search(r"air temperature|气温|空气温度", text)
+        )
+        if different_station or incompatible or different_medium:
+            excluded.add(id(event))
+        elif label and label in text and dimension.search(text) and _MEASURE.search(text):
+            comparable.append(event)
+    retained = [item for item in selected if id(item) not in excluded]
+    if excluded:
+        trace["incompatible_observations"] = len(excluded)
+    if retained and comparable:
+        newest = max(observation_timestamp(event) or 0 for event in retained)
+        if any((observation_timestamp(item) or 0) >= newest for item in comparable if item not in retained):
+            trace["observation_ambiguous"] = True
+    return retained

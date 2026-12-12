@@ -468,7 +468,9 @@ For a narrow request about a pickup code or electricity meter reading, retain
 the subject and location, supplement L1 with property aliases under the same
 constraints, and reserve the newest comparable record before token trimming.
 The final page checks the surviving anchor and subject again. Other properties
-still require grounded comparable observations. The latest retained record
+still require grounded comparable observations. Explicit station or physical
+dimension contradictions can veto a model vote. Dropping a newer comparable
+station reading prevents a latest-value claim. The latest retained record
 has no authority to certify the live state of a source.
 
 Order by occurrence, never by import. Tied newest observations, competing
