@@ -22,7 +22,12 @@ and uploaded avatars. The manifest records each payload's purpose, size and
 SHA-256 digest. Password protection uses Argon2id and AES-256-GCM. Device
 credentials, configuration, plugins, downloaded models, in-flight execution
 and original external source files stay on their respective devices. A restored
-record can refer to an unavailable source.
+record can refer to an unavailable source. The device-local plugin ingestion
+journal and its resource cache are outside the vault. A completed plugin source
+withdrawal purges the selected L1 copies and invalidated L3 text before a new
+vault is created. Earlier vaults, independently authored conversations and the
+external original are unaffected. Restoring an earlier vault can restore its
+older state. This is logical removal, without a forensic disk-erasure guarantee.
 
 The version 1 readable ZIP contains documented JSONL records and their
 referenced managed assets. The user must explicitly select L0 to include

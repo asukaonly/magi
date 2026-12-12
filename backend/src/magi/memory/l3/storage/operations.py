@@ -247,6 +247,10 @@ class L3SummaryPersistenceMixin(L3SummaryRetentionMixin):
                                 """
                                 UPDATE summaries
                                 SET source_event_ids = ?, source_event_count = ?,
+                                    content = '', key_topics = NULL, key_entities = NULL,
+                                    sentiment_summary = NULL, change_and_pattern = NULL,
+                                    generation_prompt = NULL, generation_reason = NULL,
+                                    insight_metadata = NULL, essence_prose = NULL,
                                     derivation_state = ?, updated_at = ?
                                 WHERE summary_id = ?
                                 """,

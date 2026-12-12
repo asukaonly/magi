@@ -13,6 +13,7 @@ from ...core.sqlite import sqlite_connection_async
 from ..l3.daily_mood.store import DailyMoodAggregateStore
 from ..source_event_governance import (
     normalize_source_event_ids,
+    plugin_object_identity,
 )
 
 _ARCHIVE_REFERENCE_PAGE_SIZE = 500
@@ -83,6 +84,24 @@ class ForgetLayerCleanup:
                 reason=reason,
                 persist_barrier=False,
             )
+
+    async def discard_source_copies(self, selector_kind: str, event_ids: list[str]) -> None:
+        """Purge source originals after governance and before checkpointing this page."""
+        cleanup = getattr(self._host, "external_source_cleanup", None)
+        if cleanup is not None:
+            await cleanup(event_ids)
+        l1 = self._host.l1
+        if l1 is None:
+            return
+        identities = await l1.get_raw_event_source_identities(event_ids)
+        # History imports and chat have their own retirement protocols. Plugin
+        # originals can be purged because their barriers outlive the L1 row.
+        selected = [
+            event_id for event_id, identity in identities.items()
+            if selector_kind == "source_records" or plugin_object_identity(identity.get("source_item_id"))
+        ]
+        if selected and await l1.purge_deleted_events(selected) != len(selected):
+            raise RuntimeError("Source cleanup could not retire all selected originals")
 
     async def cleanup_operation_archives(self, operation_id: str) -> dict[str, int]:
         """Remove every archived row governed by one durable forget operation."""

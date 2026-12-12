@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from magi_plugin_sdk.runtime import PluginConnection, SourceChange, SourceChangeBatch
+from magi_plugin_sdk.sources import ActivityFacet, SourceActivity, SourceNarration, SourceOutput
 
 from magi.awareness.source_ingestion import SourceBatchIngestor
 from magi.awareness.source_store import SourceStore
@@ -30,8 +31,13 @@ async def test_source_revision_key_survives_connection_cache_clear(tmp_path):
         source = SimpleNamespace(
             source_id=source_id, connection=owner, context=SimpleNamespace(resources_dir=tmp_path),
             fetch_item=AsyncMock(return_value=change.payload),
-            build_output=AsyncMock(return_value=SimpleNamespace(
-                source_type="notes", raw_payload_ref=None, domain_payload={}, provenance={}, to_dict=lambda: {},
+            build_output=AsyncMock(return_value=SourceOutput(
+                source_type="notes", source_item_id="note", captured_at=1, occurred_at=1,
+                narration=SourceNarration(body="private-name"),
+                activity=SourceActivity(
+                    source=ActivityFacet(code="notes", fallback="Notes", i18n_key="notes"),
+                    action=ActivityFacet(code="write", fallback="Write", i18n_key="write"),
+                ),
             )),
             extract_metadata=AsyncMock(return_value=SimpleNamespace(task_proposals=[])),
         )

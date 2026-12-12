@@ -72,7 +72,8 @@ async def test_forget_source_events_hides_direct_l3_derivations(
     assert by_id[mixed["summary_id"]][2:4] == (1, "stale")
     assert json.loads(by_id[sole["summary_id"]][1]) == []
     assert by_id[sole["summary_id"]][2:4] == (0, "retired")
-    assert "Generated private content" in str(by_id[mixed["summary_id"]][4])
+    assert by_id[mixed["summary_id"]][4] == ""
+    assert by_id[sole["summary_id"]][4] == ""
     assert fts_count == (0,)
 
 

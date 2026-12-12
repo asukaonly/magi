@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from functools import partial
+import sqlite3
+import zipfile
+
 import pytest
+from magi_plugin_sdk.runtime import PluginConnection, SourceChange, SourceChangeBatch
 
 from _shared.memory_stores import build_memory_store
-from magi.awareness.source_store import source_object_identity
+from magi.awareness.source_forgetting import forget_source_evidence
+from magi.awareness.source_store import SourceStore, source_object_identity
+from magi.memory.l3.models import L3Candidate
+from magi.memory.portability.backup import build_memory_backup
+from magi.memory.portability.crypto import decrypt_backup_payload
+from magi.memory.portability.storage import create_memory_snapshot, discard_snapshot
+from magi.utils.runtime import RuntimePaths
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
 from magi.memory.source_event_governance import source_revision_identity
 from magi.memory.source_ingestion import SourceEventCommitter
@@ -13,10 +24,11 @@ from magi.memory.unified_store import MemoryStoreTuning
 
 
 def _store(tmp_path):
+    paths = RuntimePaths(tmp_path / "runtime")
     return build_memory_store(
-        persist_dir=str(tmp_path / "memory"),
-        l1_db_path=str(tmp_path / "l1.db"),
-        memory_db_path=str(tmp_path / "memory.db"),
+        persist_dir=str(paths.memory_dir),
+        l1_db_path=str(paths.l1_memory_db_path),
+        memory_db_path=str(paths.memory_db_path),
         enable_l2=False, enable_l4=False, enable_l0=False,
         tuning=MemoryStoreTuning(
             enable_l1_vectors=False, enable_l3_vectors=False,
@@ -68,3 +80,98 @@ async def test_barriers_before_and_after_collection_survive_restart(tmp_path, si
         assert (await reopened.ingest_event(_event("other", connection="other")))["l1_written"]
     finally:
         await reopened.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_source_cleanup_resumes_and_scrubs_online_and_future_vault_copies(tmp_path):
+    paths = RuntimePaths(tmp_path / "runtime")
+    sources = SourceStore(paths.runtime_dir / "plugin_sources.db")
+    store = _store(tmp_path)
+    await store.initialize(start_workers=False)
+    for connection in ("first", "other"):
+        owner = PluginConnection(connection_id=connection, plugin_id="notes", display_name="Notes", enabled=True)
+        checkpoint = await sources.checkpoint(owner, "notes", "notes")
+        item = SourceChange(object_id="object-name", version="v1", payload={"title": f"private-note-{connection}"})
+        pending = await sources.stage_batch(owner, checkpoint, SourceChangeBatch(changes=[item]))
+        await store.l1.store(_event(connection, connection=connection))
+        await sources.record_receipt(pending, item, event_id=connection, outcome="persisted")
+        await sources.accept_batch(owner, pending)
+    for category, ids in (("day", ["first"]), ("week", ["first", "other"])):
+        await store.l3.upsert_candidate(
+            candidate=L3Candidate(content="private-note-first", source_event_ids=ids, summary_category=category),
+            summary_overrides={
+                "period_start": 1_760_000_000.0, "period_end": 1_760_086_400.0,
+                "key_topics": ["private-note-first"], "essence_prose": "private-note-first",
+            },
+        )
+
+    async def unavailable(event_ids):
+        raise RuntimeError("source journal busy")
+
+    store.external_source_cleanup = unavailable
+    try:
+        with pytest.raises(RuntimeError, match="source journal busy"):
+            await store.forget_source_memory(source_name="notes", connection_id="first")
+        assert await store.l1.get_active_event("first") is None
+    finally:
+        await store.shutdown()
+
+    reopened = _store(tmp_path)
+    reopened.external_source_cleanup = partial(forget_source_evidence, sources)
+    await reopened.initialize(start_workers=False)
+    try:
+        assert await reopened.l1.get_event("first") is None
+        assert (await reopened.l1.get_active_event("other"))["content"] == "private-note-other"
+        with sqlite3.connect(sources.db_path) as journal:
+            assert journal.execute("SELECT connection_id FROM source_resources").fetchall() == [("other",)]
+            assert journal.execute("SELECT connection_id FROM source_versions").fetchall() == [("other",)]
+        with sqlite3.connect(paths.memory_db_path) as memory:
+            assert sorted(memory.execute("SELECT derivation_state, content, key_topics, essence_prose FROM summaries")) == [
+                ("retired", "", None, None), ("stale", "", None, None),
+            ]
+        snapshot = await create_memory_snapshot(
+            runtime_paths=paths, archive_dir=paths.memory_dir / "archive", unified_memory=reopened, include_l0=False,
+        )
+        try:
+            output, _ = build_memory_backup(
+                snapshot=snapshot, output_directory=tmp_path, encryption="password", password="synthetic-password",
+            )
+            payload_path = tmp_path / "vault.zip"
+            decrypt_backup_payload(output, payload_path, "synthetic-password")
+            with zipfile.ZipFile(payload_path) as archive:
+                assert not any("plugin_sources.db" in name for name in archive.namelist())
+                for name in ("l1_events.db", "memory.db"):
+                    packaged = tmp_path / name
+                    packaged.write_bytes(archive.read(f"databases/{name}"))
+                    with sqlite3.connect(packaged) as db:
+                        contents = "\n".join(db.iterdump())
+                        assert "private-note-first" not in contents
+                        if name == "l1_events.db":
+                            assert "private-note-other" in contents
+        finally:
+            discard_snapshot(snapshot)
+    finally:
+        await reopened.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_pending_withdrawal_preserves_siblings_progress_and_shared_assets(tmp_path):
+    store = SourceStore(tmp_path / "sources.db")
+    owner = PluginConnection(connection_id="first", plugin_id="notes", display_name="Notes", enabled=True)
+    checkpoint = await store.checkpoint(owner, "notes", "notes")
+    shared = await store.register_resource(owner, b"shared", media_type="text/plain")
+    private = await store.register_resource(owner, b"private", media_type="text/plain")
+    a = SourceChange(object_id="a", version="v1", payload={"title": "private"}, resources=[shared, private])
+    b = SourceChange(object_id="b", version="v1", payload={"title": "visible"}, resources=[shared])
+    batch = SourceChangeBatch(changes=[a, b], next_cursor="p1")
+    pending = await store.stage_batch(owner, checkpoint, batch)
+    await store.record_receipt(pending, a, event_id="gone", outcome="persisted")
+    await forget_source_evidence(store, ["gone"])
+    await forget_source_evidence(store, ["gone"])
+    reloaded = await store.pending(checkpoint)
+    assert reloaded.batch.changes == [b]
+    assert await store.read_resource(owner, shared) == b"shared"
+    with pytest.raises(PermissionError):
+        await store.read_resource(owner, private)
+    await store.record_receipt(reloaded, b, event_id="kept", outcome="persisted")
+    assert (await store.accept_batch(owner, reloaded)).cursor == "p1"

@@ -771,6 +771,7 @@ class DurableForgetRunner:
                 references,
                 item_event_id=event_ids[0],
             )
+            await self._cleanup.discard_source_copies(operation.selector.kind, event_ids)
             await self._repository.mark_events_cleaned(
                 operation.operation_id,
                 event_ids,

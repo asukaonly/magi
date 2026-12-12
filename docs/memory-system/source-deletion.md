@@ -109,7 +109,8 @@ Each layer owns removal of its own derivatives:
   discarded during schema upgrade.
 - L3 removes the source link and search/vector material. A summary with remaining
   evidence becomes stale for regeneration; one with no trustworthy evidence is
-  retired.
+  retired. Both paths erase the invalidated text, generated prose, prompts
+  and descriptive fields. Only surviving evidence can support regeneration.
 - L0 removes or recomputes attention items linked by a deleted turn, event, or
   governed time range, then rechecks the same governance on new writes, prompt
   reads, and restart restore.
@@ -129,6 +130,12 @@ Each layer owns removal of its own derivatives:
 - L1 hides the complete selected source set as soon as the durable replay
   barriers are committed, before slower downstream cleanup begins. This keeps
   a partially completed deletion out of recall while recovery is still running.
+  Once derivative cleanup succeeds, the host withdraws matching source journal
+  receipts, resources and pending payloads by exact event ID. Assets still
+  owned by a surviving revision remain available. The selected storage provider
+  physically purges soft-deleted plugin L1 records and their satellite tables.
+  These steps run before each durable page is acknowledged. A failure keeps
+  the operation recoverable, and restarting retries with the same barriers.
 
 When a time-range action retains L1, the raw occurrence remains available for
 timeline and audit use, but every event selected for the range is still passed
