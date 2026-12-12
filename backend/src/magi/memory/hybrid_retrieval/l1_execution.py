@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from .candidate_pool import protected_head, review_candidates
 from .handler_base import rrf_fuse
 from .debug_detail import DETAIL_LIMIT, event_record, event_records, log_detail
 from .models import L1Conditions, TimeRange
@@ -92,7 +93,9 @@ class L1ExecutionMixin:
             return []
 
         fused = rrf_fuse(ranked_lists, weights, k=cfg.rrf_k)
-        top_ids = [doc_id for doc_id, _ in fused[:fetch_k]]
+        top_ids = protected_head(
+            [doc_id for doc_id, _ in fused], base_paths.paths, dict(zip(path_names, weights, strict=True)), fetch_k,
+        )[:fetch_k]
         if not top_ids:
             return []
 
@@ -528,6 +531,8 @@ class L1ExecutionMixin:
             },
         )
 
+        if path_debug and self.layer_name in self._config.reranker_layers:
+            results = review_candidates(results, path_debug, max(1, self._config.reranker_top_k))
         reranked = await self._reranker.rerank(
             layer=self.layer_name,
             results=results,

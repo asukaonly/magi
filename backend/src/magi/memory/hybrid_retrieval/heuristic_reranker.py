@@ -14,6 +14,7 @@ from .answerability import (
     extract_quoted_spans,
 )
 from ..evidence.recall import is_conversation_only, requests_conversation
+from magi.memory.answering.window import newest_timeline_first
 from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .reranker_base import BaseRetrievalReranker, NoopRetrievalReranker
 from .reranker_utils import (
@@ -84,12 +85,14 @@ def _l1_vector_relevance(
             usable[event_id] = distance
     if not usable:
         return {}
-    worst = max(usable.values())
+    # A farther tail should not inflate similarity for the same nearest neighbors.
+    ordered = sorted(usable.values())
+    worst = ordered[min(len(ordered), 20) - 1]
     if math.isclose(min(usable.values()), worst, rel_tol=1e-6):
         return {}
     # Distances from a single hit or an equidistant set provide no separation.
     # Near-ties stay near-ties regardless of the vector backend's distance units.
-    return {event_id: (worst - distance) / worst for event_id, distance in usable.items()}
+    return {event_id: max(0.0, (worst - distance) / worst) for event_id, distance in usable.items()}
 
 
 class HeuristicRetrievalReranker(BaseRetrievalReranker):
@@ -201,11 +204,27 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         verbosity_penalty = 0.0
         if author_type == "assistant" and len(content) > 240:
             verbosity_penalty = min((len(content) - 240) / 600.0, 0.25)
-        relevance = base_rrf_score + max(token_overlap, vector_relevance or 0.0) + phrase_score + quoted_phrase_score
+        path_ranks = item.get("_path_ranks") or {}
+        vector_rank = path_ranks.get("vector")
+        lexical = token_overlap
+        semantic = 0.0
+        if vector_relevance is not None:
+            # Discount isolated generic words. Saturate distance separation so
+            # one distant outlier cannot make every neighbor a strong match.
+            lexical = token_overlap ** 1.5
+            # For an explicit latest question tiny distance differences between
+            # comparable observations should not overrule the date.
+            decay = math.sqrt(2 / (1 + vector_rank)) if vector_rank and not newest_timeline_first(query) else 1.0
+            semantic = 0.65 * decay * vector_relevance / (vector_relevance + 0.06)
+        relevance = base_rrf_score + max(lexical, semantic) + phrase_score + quoted_phrase_score
         age_factor = _recency_bonus(item.get("timestamp"), now=getattr(self, "_rerank_now", None))
         # A vector lookup returns neighbors even when they barely match the query.
         # Let freshness amplify their relevance without making it a match by itself.
-        recency_bonus = relevance * age_factor if vector_relevance is not None else age_factor
+        if vector_relevance is not None:
+            age_factor *= 1.0 if newest_timeline_first(query) else 0.15
+            recency_bonus = relevance * age_factor
+        else:
+            recency_bonus = age_factor
         unweighted_score = relevance + recency_bonus + role_bias - verbosity_penalty
         # Evidence-class prior: down-weight KNOWN low-authority L1 events.
         # Applied to the positive score only — a negative score is already
@@ -230,7 +249,10 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         }
         if vector_relevance is not None:
             trace["vector_relevance"] = round(vector_relevance, 6)
+            trace["semantic_score"] = round(semantic, 6)
+        trace.update({f"{name}_rank": rank for name, rank in path_ranks.items()})
         enriched = dict(item)
+        enriched.pop("_path_ranks", None)
         enriched["retrieval_score"] = final_score
         enriched["retrieval_trace"] = trace
         enriched["reranker_backend"] = "heuristic"

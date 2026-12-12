@@ -1,0 +1,52 @@
+"""Bounded multi-path candidate admission for L1 retrieval."""
+
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+
+def protected_head(
+    ordered: list[str], paths: dict[str, Sequence[str]], weights: dict[str, float], size: int,
+) -> list[str]:
+    """Reserve a quarter of a full window per primary channel, filling the rest by RRF."""
+    if len(ordered) <= size or size < 2:
+        return ordered
+    allowed = set(ordered)
+    protected: set[str] = set()
+    for name in ("vector", "bm25"):
+        if weights.get(name, 0) <= 0:
+            continue
+        count = 0
+        for candidate in paths.get(name, ()):
+            if candidate in allowed:
+                protected.add(candidate)
+                count += 1
+                if count >= max(1, size // 4):
+                    break
+    head = set(protected)
+    for candidate in ordered:
+        if len(head) >= size:
+            break
+        head.add(candidate)
+    # RRF order remains the tie-breaker inside both partitions.
+    return [key for key in ordered if key in head] + [key for key in ordered if key not in head]
+
+
+def review_candidates(
+    events: list[dict[str, Any]], path_debug: dict[str, Any], size: int,
+) -> list[dict[str, Any]]:
+    """Keep path positions relative to eligible results, even after source/time filtering."""
+    paths, weights = path_debug["paths"], path_debug["weights"]
+    by_id = {str(item["event_id"]): item for item in events}
+    positions: dict[str, dict[str, int]] = {}
+    for name, path in paths.items():
+        if weights.get(name, 0) > 0:
+            positions[name] = {
+                key: rank for rank, key in enumerate((key for key in path if key in by_id), 1)
+            }
+    order = protected_head(list(by_id), paths, weights, size)
+    return [
+        {**by_id[key], "_path_ranks": {name: ranks[key] for name, ranks in positions.items() if key in ranks}}
+        if index < size else by_id[key]
+        for index, key in enumerate(order)
+    ]

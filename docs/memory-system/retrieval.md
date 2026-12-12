@@ -515,3 +515,18 @@ text, connection, source and version share a leading slot. Whitespace and
 copy labels may vary. Keep all event IDs in the ordered remainder and preserve
 that order through finding projection. Do not apply grouping to chat, counts,
 enumeration, comparisons, time-ordered searches or latest observations.
+
+When the RRF window fills, reserve up to a quarter of the slots per enabled
+primary channel (vector and BM25) before filling by RRF. Repeat admission
+after filtering. Keep per-path ranks relative to eligible rows. For L1
+heuristic review, bound the reference distance by the twentieth nearest
+reviewed hit, saturate the distance signal, and discount lower vector ranks
+and isolated lexical overlaps. Weak or indistinguishable vector evidence
+falls back to lexical ranking. Freshness has reduced influence for ordinary
+historical questions with usable semantic separation. Scores are ranking
+features, never probabilities or an authorization to answer.
+
+The optional cross-encoder scores event text without numeric epoch timestamps.
+Keep the L1 evidence authority prior on positive scores. Only explicit newest
+requests may break a near tie using trusted occurrence times among comparable
+same-source observations sharing query terms and authority.
