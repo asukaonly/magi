@@ -10,6 +10,7 @@ from typing import Any, Dict, cast
 
 from ...asset_refs import normalize_asset_ref_list, normalize_asset_ref_payload
 from ....memory.tool_context_formatter import compact_memory_tool_data
+from ....memory.tool_context_historical import pack_historical_recall
 from ..tool_context_formatters import (
     ToolContextFormatterRegistry,
 )
@@ -17,6 +18,13 @@ from ..web_tool_rendering import render_web_result
 from ..local_tool_rendering import render_local_result
 from ..tool_output_text import clip_text
 from magi.utils.tool_result_metadata import TOOL_RESULT_METADATA_KEY, ToolResultMetadata
+
+
+def has_reviewed_recall(tool_name: str, data: Any) -> bool:
+    """Require the governed formatter for all reviewed memory observations."""
+    recall = data.get("recall") if tool_name == "memory_query" and isinstance(data, dict) else None
+    hints = recall.get("answering_hints") if isinstance(recall, dict) else None
+    return isinstance(hints, dict) and "fact_guidance" in hints
 
 
 class FunctionCallingPostprocessor:
@@ -44,7 +52,7 @@ class FunctionCallingPostprocessor:
         data = getattr(result, "data", None)
         content = None
         model_text = getattr(result, "model_text", None)
-        if success and isinstance(model_text, str) and model_text.strip():
+        if success and isinstance(model_text, str) and model_text.strip() and not has_reviewed_recall(tool_name, data):
             content = clip_text(model_text, self.max_payload_chars)
         if content is None and isinstance(data, dict):
             content = render_local_result(
@@ -93,12 +101,21 @@ class FunctionCallingPostprocessor:
 
     def build_tool_message_payload(self, tool_name: str, result: Any) -> Dict[str, Any]:
         """Build compact tool result payload for the next LLM turn."""
+        payload, _ = self._prepare_payload(tool_name, result)
+        return payload
+
+    def reviewed_memory_citations(self, result: Any) -> dict[str, Any]:
+        """Use the same packing limits for chat citations as for the model observation."""
+        if not result.success:
+            return {}
+        _, selected = self._prepare_payload("memory_query", result)
+        return selected
+
+    def _prepare_payload(self, tool_name: str, result: Any) -> tuple[Dict[str, Any], dict[str, list[Any]]]:
         error_code = getattr(result, "error_code", None)
-        payload = {
+        payload: dict[str, Any] = {
             "success": bool(getattr(result, "success", False)),
-            "data": self._compact_tool_data_for_context(
-                tool_name=tool_name, data=getattr(result, "data", None)
-            ),
+            "data": None,
             "error": self._bound_context_text(getattr(result, "error", None)),
             "error_code": error_code,
         }
@@ -110,13 +127,17 @@ class FunctionCallingPostprocessor:
                 "Ask the user for an explicit path or use web-search before attempting another external local scan."
             )
         data = getattr(result, "data", None)
+        selected: dict[str, list[Any]] = {}
         if tool_name == "memory_query" and isinstance(data, dict) and isinstance(data.get("recall"), dict):
             envelope = {**payload, "data": {"recall": ""}}
-            payload["data"] = compact_memory_tool_data(
-                data, max_items=self.max_items, max_text_chars=self.max_text_chars,
+            rendered, selected = pack_historical_recall(
+                data["recall"], max_items=self.max_items, max_text_chars=self.max_text_chars,
                 max_encoded_chars=max(0, self.max_payload_chars - self._serialized_length(envelope)),
             )
-        return self._enforce_total_payload_limit(payload)
+            payload["data"] = {"recall": rendered}
+        else:
+            payload["data"] = self._compact_tool_data_for_context(tool_name=tool_name, data=data)
+        return self._enforce_total_payload_limit(payload), selected
 
     def _compact_tool_data_for_context(self, tool_name: str, data: Any) -> Any:
         """Trim large tool payloads before injecting back into model context."""

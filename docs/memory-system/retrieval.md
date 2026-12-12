@@ -529,6 +529,17 @@ compaction and clipping. For reviewed historical facts, the model receives
 - `clarify` asks the user to distinguish conflicting or ambiguous matches.
 - `abstain` withholds an unsupported answer without claiming that nothing happened.
 
+For these reviewed questions the tool retains the full governed search page.
+The answer model and chat citations receive only the originals bound to the
+guidance, with the assets that fit alongside those originals. Complete statements,
+qualifications and source identity stay together. An unselected match, neighboring
+turn or timeline excerpt cannot supply another detail. A reference lost to
+aggregation, duplicated on the page, corrected or clipped loses its authority.
+If one original exceeds the message budget, independent surviving details can
+still be used with a qualification. An abstention exposes no candidate text.
+The original page remains available to the search workflow. The scope of this
+projection does not extend to unreviewed recall, original reads or counts.
+
 These instructions do not guarantee model compliance. Evaluate whether the
 model queried memory, whether every necessary original reached the model, and
 whether its final answer was faithful as separate outcomes.

@@ -6,6 +6,7 @@ from typing import Any
 
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
+from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
 from .types import ToolCallResult
 
 class FunctionCallingResponseMixin:
@@ -17,6 +18,7 @@ class FunctionCallingResponseMixin:
     _PARENT_CONTEXT_MAX_MESSAGES: int
     _PARENT_CONTEXT_MAX_CHARS: int
     _current_messages: list[dict[str, Any]]
+    postprocessor: FunctionCallingPostprocessor
 
     def _build_tool_recovery_guidance(self) -> str:
         """Build concise tool-recovery rules injected on demand after a tool failure."""
@@ -167,7 +169,11 @@ class FunctionCallingResponseMixin:
             if not isinstance(result.data, dict):
                 continue
 
-            nested_payload = result.data.get("assistant_payload")
+            data = result.data
+            if has_reviewed_recall(getattr(result, "tool_name", ""), data):
+                # Alternate payloads must not put hidden candidates back in the citation row.
+                data = {"recall": self.postprocessor.reviewed_memory_citations(result)}
+            nested_payload = data.get("assistant_payload")
             if isinstance(nested_payload, dict):
                 payload = self._merge_assistant_message_payload(
                     payload,
@@ -177,14 +183,14 @@ class FunctionCallingResponseMixin:
             if not result.success:
                 continue
 
-            normalized_result = normalize_asset_ref_payload(result.data)
+            normalized_result = normalize_asset_ref_payload(data)
             direct_payload: dict[str, Any] = {}
             asset_refs = normalized_result.get("asset_refs")
             if isinstance(asset_refs, list):
                 direct_payload["asset_refs"] = [
                     dict(item) for item in asset_refs if isinstance(item, dict)
                 ]
-            historical_recall = result.data.get("recall")
+            historical_recall = data.get("recall")
             if isinstance(historical_recall, dict):
                 recall_asset_refs = historical_recall.get("asset_refs")
                 if isinstance(recall_asset_refs, list):

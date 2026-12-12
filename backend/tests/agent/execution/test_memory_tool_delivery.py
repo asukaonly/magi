@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
+from magi.agent.execution.function_calling.responses import FunctionCallingResponseMixin
 from magi.agent.execution.function_calling.types import ToolCallResult
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.recall_events import govern_recall_events
@@ -67,7 +68,9 @@ def test_factual_answer_strategy_reaches_model(strategy, support, limit, action,
     assert recall == original
 
 
-@pytest.mark.parametrize("cause", ["omitted", "clipped", "mismatched", "corrected", "merged", "chunk"])
+@pytest.mark.parametrize("cause", [
+    "omitted", "clipped", "mismatched", "corrected", "merged", "duplicate", "chunk", "feedback", "source",
+])
 def test_undelivered_or_invalid_original_never_authorizes_a_direct_answer(cause):
     recall = _fact_recall()
     finding = recall["findings"][0]
@@ -82,6 +85,12 @@ def test_undelivered_or_invalid_original_never_authorizes_a_direct_answer(cause)
         finding["correction_status"] = "later_corrected"
     elif cause == "merged":
         recall["findings"].insert(0, {**finding, "memory_ref": "other"})
+    elif cause == "duplicate":
+        recall["findings"].append(dict(finding))
+    elif cause == "feedback":
+        finding["feedback_ref"] = "event:someone-else"
+    elif cause == "source":
+        finding["source_ref"] = {"event_id": "someone-else"}
     else:
         finding["read"] = {"offset": 500, "next_offset": None}
     rendered = deliver(recall, budget=2300 if cause == "omitted" else 24_000)
@@ -90,10 +99,71 @@ def test_undelivered_or_invalid_original_never_authorizes_a_direct_answer(cause)
     assert hints["fact_guidance"]["facts"] == []
     assert hints["prefer_direct_findings"] is False
     assert 'answerability: "sufficient"' not in rendered
-    if cause in {"omitted", "clipped", "mismatched"}:
-        assert "雨天会改去北码头" not in rendered
+    assert "雨天会改去北码头" not in rendered
     if cause == "omitted":
-        assert "Another shorter record" in rendered
+        # An unrelated candidate cannot substitute for the omitted answer.
+        assert "Another shorter record" not in rendered
+
+
+def _deliver_with_citations(recall, *, budget=24_000):
+    mixin = FunctionCallingResponseMixin()
+    mixin.postprocessor = FunctionCallingPostprocessor(max_payload_chars=budget)
+    result = ToolCallResult("one", "memory_query", True, data={
+        "recall": recall,
+        "assistant_payload": {"recalled_memories": [{"statement": "unbound content"}]},
+        "asset_refs": [{"asset_ref_id": "unbound"}],
+    }, model_text="unbound preview")
+    message = mixin.postprocessor.build_tool_message("memory_query", result, evidence_ref="example")
+    return (
+        json.loads(message["content"])["data"]["recall"],
+        mixin._extract_assistant_message_payload_from_tool_results([result]),
+    )
+
+
+@pytest.mark.parametrize("strategy", ["answer", "qualify", "clarify", "abstain"])
+def test_reviewed_questions_only_deliver_bound_originals_and_assets(strategy):
+    recall = _fact_recall(strategy)
+    recall["findings"][0].update(
+        feedback_ref="event:dock",
+        timeline=[{"summary": "unbound timeline"}],
+        conversation_context=[{"statement": "unbound neighbor"}],
+    )
+    recall["findings"].insert(0, {"memory_ref": "other", "statement": "unbound candidate"})
+    recall["asset_refs"] = [
+        {"event_id": "dock", "display_name": "right image", "asset_ref_id": "right"},
+        {"event_id": "other", "display_name": "unbound image", "asset_ref_id": "other"},
+    ]
+    original = deepcopy(recall)
+    text, payload = _deliver_with_citations(recall)
+    assert recall == original
+    assert "unbound" not in text and "unbound" not in str(payload)
+    assert _hints(text)["fact_guidance"]["strategy"] == strategy
+    if strategy == "abstain":
+        assert "北码头" not in text and "right image" not in text
+        assert not payload.get("recalled_memories") and not payload.get("asset_refs")
+    else:
+        assert "当时的安排是雨天会改去北码头。" in text and "right image" in text
+        assert [item["feedback_ref"] for item in payload["recalled_memories"]] == ["event:dock"]
+        assert [item["event_id"] for item in payload["asset_refs"]] == ["dock"]
+
+
+def test_budget_omission_removes_citation_and_asset_but_keeps_independent_answer():
+    recall = _fact_recall()
+    recall["findings"][:0] = [
+        {"memory_ref": "other", "statement": "unrelated"},
+        {"memory_ref": "large", "statement": "large original", "source_ref": {"identity": "x" * 6000}},
+    ]
+    recall["pagination"] = {"offset": 4, "returned": 3, "next_offset": 7}
+    recall["asset_refs"] = [{"event_id": "large", "asset_ref_id": "hidden", "display_name": "unseen"}]
+    recall["answering_hints"]["fact_guidance"]["facts"].append(
+        {"memory_ref": "large", "quote": "large original", "support": "direct", "limitation": ""},
+    )
+    text, payload = _deliver_with_citations(recall, budget=3500)
+    assert "unseen" not in text and "large original" not in text
+    assert "北码头" in text and '"next_offset": 5' in text
+    assert _hints(text)["fact_guidance"]["strategy"] == "qualify"
+    assert not payload.get("asset_refs")
+    assert [item["statement"] for item in payload["recalled_memories"]] == ["当时的安排是雨天会改去北码头。"]
 
 
 def test_missing_second_reference_limits_reply_to_delivered_part():

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .fact_delivery import delivered_fact_guidance
+from .fact_delivery import delivered_fact_guidance, reviewed_fact_page
 from .recall_rendering import (
     aggregate_by_statement,
     build_asset_manifest,
@@ -29,10 +29,19 @@ def compact_historical_recall(
 ) -> str:
     """Render historical recall as structured text for LLM consumption."""
     if max_encoded_chars is not None:
-        return _pack_historical_recall(
+        return pack_historical_recall(
             historical_recall, max_items=max_items, max_text_chars=max_text_chars,
             max_encoded_chars=max_encoded_chars,
-        )
+        )[0]
+    return _render_historical_recall(
+        reviewed_fact_page(historical_recall, max_items=max_items, max_text_chars=max_text_chars),
+        max_items=max_items, max_text_chars=max_text_chars,
+    )
+
+
+def _render_historical_recall(
+    historical_recall: dict[str, Any], *, max_items: int, max_text_chars: int,
+) -> str:
     findings = historical_recall.get("findings") or []
     # A focused read can carry the bounded original instead of a search snippet.
     focused = len(findings) == 1 and (findings[0].get("kind") == "source_record" or findings[0].get("read"))
@@ -114,8 +123,13 @@ def compact_historical_recall(
         )
     if guidance is not None:
         sections.append(
-            "Follow fact_guidance for the user's question. Only direct evidence can establish a fact. "
-            "Conditional matches are possibilities. Context alone cannot fill a gap. "
+            "Follow fact_guidance. Answer briefly in the language of the user's question. "
+            "Check each quote against the requested subject even if marked direct. "
+            "A conditional match is only a possibility. Context cannot fill an evidence gap. "
+            "Answer each supported part separately. Keep names, values and units with their own source. "
+            "Describe plans as plans, observations as observations. Neither proves a personal action or outcome. "
+            "If a detail is missing or the subject differs, say what remains unknown. "
+            "Do not add guesses, advice, personal anecdotes or extra details. "
             "Never show internal labels or references in the reply."
         )
     elif insufficient and findings:
@@ -139,10 +153,13 @@ def compact_historical_recall(
     return "\n\n".join(sections)
 
 
-def _pack_historical_recall(
+def pack_historical_recall(
     recall: dict[str, Any], *, max_items: int, max_text_chars: int, max_encoded_chars: int,
-) -> str:
-    """Fit complete evidence units into the JSON envelope, including escaping."""
+) -> tuple[str, dict[str, list[Any]]]:
+    """Return the rendered evidence and exactly the units that fit, including escaping."""
+    original = recall
+    recall = reviewed_fact_page(recall, max_items=max_items, max_text_chars=max_text_chars)
+    focused = recall is not original
     fields = ("findings", "structured_results", "asset_refs")
     available = {field: list(recall.get(field) or []) for field in fields}
     selected: dict[str, list[Any]] = {field: [] for field in fields}
@@ -154,9 +171,15 @@ def _pack_historical_recall(
         pagination = dict(recall.get("pagination") or {})
         retained = {id(item) for item in selected["findings"]}
         missing = [index for index, item in enumerate(available["findings"]) if id(item) not in retained]
-        if pagination and missing:
-            pagination["next_offset"] = int(pagination.get("offset") or 0) + missing[0]
+        if pagination and (focused or missing):
             pagination["returned"] = len(selected["findings"])
+        if pagination and missing:
+            first = available["findings"][missing[0]]
+            index = next(
+                i for i, item in enumerate(original["findings"])
+                if isinstance(item, dict) and item.get("memory_ref") == first["memory_ref"]
+            ) if focused else missing[0]
+            pagination["next_offset"] = int(pagination.get("offset") or 0) + index
         if any(omitted.values()):
             coverage["can_claim_total"] = False
             hints["can_claim_total"] = False
@@ -164,7 +187,7 @@ def _pack_historical_recall(
         summary = str(recall.get("summary") or "")
         if omitted["findings"] or len(summary) > max_text_chars:
             summary = "Use the delivered records. The full summary is omitted because its supporting evidence does not fit the context budget."
-        return compact_historical_recall(
+        return _render_historical_recall(
             {
                 **recall, **selected, "coverage": coverage, "answering_hints": hints,
                 **({"pagination": pagination} if pagination else {}),
@@ -187,16 +210,20 @@ def _pack_historical_recall(
     if not fits(rendered):
         # Do not strip governance warnings to make room for evidence.
         notice = "[Memory Recall] delivery=unavailable; evidence omitted by context budget. Narrow the query or increase the budget. Do not infer absence or completeness."
-        return notice if fits(notice) else ""
+        return (notice if fits(notice) else ""), selected
     for field in fields:
         for item in available[field][:max_items]:
+            if focused and field == "asset_refs" and not any(
+                record["memory_ref"] == item["event_id"] for record in selected["findings"]
+            ):
+                continue
             selected[field].append(item)
             candidate = render()
             if fits(candidate):
                 rendered = candidate
             else:
                 selected[field].pop()
-    return rendered
+    return rendered, selected
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +389,8 @@ def _render_structured_results(
     parts: list[str] = []
     for result in structured_results:
         domain = str(result.get("domain") or "memory")
-        summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}
+        raw_summary = result.get("summary")
+        summary = raw_summary if isinstance(raw_summary, dict) else {}
         lines = [f"## Structured {domain.title()} Result"]
         if domain == "photo":
             if summary:
@@ -387,7 +415,8 @@ def _render_structured_results(
             if isinstance(by_year, dict) and by_year:
                 years = ", ".join(f"{year}:{count}" for year, count in by_year.items())
                 lines.append(f"- By year: {years}")
-        items = result.get("items") if isinstance(result.get("items"), list) else []
+        raw_items = result.get("items")
+        items = raw_items if isinstance(raw_items, list) else []
         if len(items) > max_items:
             lines.append(f"- Listed {max_items} of {len(items)} returned items; this item list is incomplete even when scoped aggregate totals are available.")
         for item in items[:max_items]:
@@ -419,4 +448,4 @@ def _format_structured_number(value: Any) -> str:
     return str(int(numeric)) if numeric.is_integer() else f"{numeric:.2f}".rstrip("0").rstrip(".")
 
 
-__all__ = ["compact_historical_recall"]
+__all__ = ["compact_historical_recall", "pack_historical_recall"]

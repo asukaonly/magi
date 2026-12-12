@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
+
+from .recall_rendering import aggregate_by_statement
 
 
 _LIMITS = {
@@ -61,12 +64,12 @@ def delivered_fact_guidance(
         return unavailable
 
     records: dict[str, dict[str, Any] | None] = {}
-    for record in findings:
-        if not isinstance(record, dict):
+    for finding in findings:
+        if not isinstance(finding, dict):
             continue
-        ref = record.get("memory_ref")
+        ref = finding.get("memory_ref")
         if isinstance(ref, str) and ref.strip():
-            records[ref] = record if ref not in records else None
+            records[ref] = finding if ref not in records else None
 
     facts = []
     for fact in candidates:
@@ -78,8 +81,13 @@ def delivered_fact_guidance(
             continue
         statement = str(record.get("statement") or "").strip()
         read = record.get("read") or {}
+        source = record.get("source_ref") or {}
         if (
-            quote not in statement or record.get("correction_status") == "later_corrected"
+            quote not in statement or record.get("kind", "event") != "event"
+            or record.get("correction_status") == "later_corrected"
+            or record.get("status") in {"conflicted", "contradicted"}
+            or (record.get("feedback_ref") and record["feedback_ref"] != f"event:{ref}")
+            or not isinstance(source, dict) or (source.get("event_id") and source["event_id"] != ref)
             or record.get("truncated") or not isinstance(read, dict)
             or (max_text_chars is not None and len(statement) > max_text_chars)
             or read.get("offset") or read.get("next_offset") is not None
@@ -108,3 +116,37 @@ def delivered_fact_guidance(
     if strategy == "abstain":
         facts = []
     return FactDelivery(strategy, facts, missing)
+
+
+def reviewed_fact_page(
+    recall: dict[str, Any], *, max_items: int, max_text_chars: int,
+) -> dict[str, Any]:
+    """Limit answer context to bound originals without changing the search page."""
+    hints = recall.get("answering_hints")
+    if not isinstance(hints, dict) or "fact_guidance" not in hints:
+        return recall
+
+    # A duplicate ID cannot become unambiguous through clipping or aggregation.
+    page = [item for item in recall.get("findings") or [] if isinstance(item, dict)]
+    counts = Counter(item["memory_ref"] for item in page if isinstance(item.get("memory_ref"), str))
+    visible = [
+        item for item in aggregate_by_statement(page[:max_items])
+        if isinstance(item.get("memory_ref"), str) and counts[item["memory_ref"]] == 1
+    ]
+    guidance = delivered_fact_guidance(recall, visible, max_text_chars=max_text_chars)
+    assert guidance is not None
+    refs = {fact["memory_ref"] for fact in guidance.facts}
+    # Keep full statements and their provenance. A related turn, timeline excerpt
+    # or attachment from another event is not evidence for this particular fact.
+    findings = [
+        {key: value for key, value in item.items() if key not in {"conversation_context", "timeline"}}
+        for item in page if isinstance(item.get("memory_ref"), str) and item["memory_ref"] in refs
+    ]
+    assets = [
+        item for item in recall.get("asset_refs") or []
+        if isinstance(item, dict) and isinstance(item.get("event_id"), str) and item["event_id"] in refs
+    ]
+    return {
+        **recall, "findings": findings, "asset_refs": assets, "structured_results": [],
+        "answering_hints": {**hints, "fact_guidance": guidance.model_hints()},
+    }
