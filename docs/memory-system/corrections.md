@@ -59,6 +59,15 @@ Users can interact with L2 artifacts directly:
 - **Assertion confirmation**: `apply_user_feedback(assertion_id, "confirmed")` strengthens the current evidence-backed interpretation without creating a correction.
 - **Assertion or relationship correction**: the unified correction service records `record_error`, `situation_changed`, or `scope_refinement` and applies the same governance rules regardless of whether the caller is About You, Manage Memory, or a future chat flow.
 - **Correction history and revert**: the correction action and safe immutable versions remain queryable; forgotten content is redacted rather than exposed through history. Revert eligibility is computed by the backend, and only the latest applicable correction can be reverted. If a future-dated correction is made irrelevant by an explicit forget action, it remains visible as cancelled history and is never activated or offered for revert.
+- **Assertion objects after correction**: catalog targets use canonical names.
+  A text target requires a live routed Claim or the exact captured target of an
+  active correction with the same subject, predecessor, slot, trait, value and
+  target scope. Lists, counts, history, portrait and retrieval use this authority.
+  A replacement never borrows its predecessor's natural-language summary.
+  A new independent manual correction made after a source event was forgotten
+  may establish the same value again. Only the new version is displayable under
+  that authority. The old event, forgotten version and its notes remain hidden.
+  Missing names stay unresolved and cannot supply a portrait prompt fact.
 - **Episode annotation**: `update_episode()` supports `user_label`, `user_note`, `user_pinned` fields
 - **Episode review curation**: active episodes can regenerate their L3 recap,
   add or remove suggested member events, merge with a suggested active episode,

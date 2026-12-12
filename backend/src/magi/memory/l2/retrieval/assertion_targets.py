@@ -7,6 +7,7 @@ from typing import Any
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ...sql_search import build_like_search_clause
 from ..claim_text import load_claim_texts
 from ..claims.route_selection import CURRENT_ENTITY_REF_VERSIONS_CTE, LATEST_ROUTE_ORDER_SQL
 from ..projection.governance import active_projection_event_predicate
@@ -52,6 +53,12 @@ async def hydrate_assertion_targets(
             if unresolved_ids:
                 await _hydrate_literals(db, selected, unresolved_ids, effective_at, effective_range)
         await db.commit()
+    # History may include one version as both a replacement and the next
+    # correction's previous value. Never share a target across identities.
+    for assertion in assertions:
+        source = selected[str(assertion["assertion_id"])]
+        if source is not assertion and source.get("target") and _literal_identity(source) == _literal_identity(assertion):
+            assertion["target"] = source["target"]
 
 
 async def capture_assertion_target_on_connection(
@@ -76,53 +83,72 @@ async def capture_assertion_target_on_connection(
         )
 
 
+_IDENTITY_FIELDS = (
+    "assertion_id", "authority_ref", "previous_version_id", "slot_key", "trait_value",
+    "entity_id", "entity_type", "trait_family", "trait_name", "target_entity_id",
+    "target_entity_type", "target_scope",
+)
+
+
+def _literal_identity(assertion: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(
+        (assertion.get(key) or "global") if key == "target_scope" else
+        (assertion.get(key) or "") if key in {"target_entity_id", "target_entity_type"} else
+        assertion.get(key) for key in _IDENTITY_FIELDS
+    )
+
+
+# Search and read must authorize exactly the same surviving target. A scoped
+# correction may change the context, but it cannot change the target identity.
+_CORRECTION_TARGET_SQL = """
+    FROM tom_trait_assertions a
+    JOIN memory_corrections c ON c.replacement_target_id = a.assertion_id
+    WHERE c.target_kind = 'assertion' AND c.state = 'active'
+      AND c.transition_cancelled_at IS NULL
+      AND a.authority_ref = 'correction:' || c.correction_id
+      AND a.previous_version_id = c.target_id AND a.slot_key = c.slot_key
+      AND COALESCE(a.target_entity_id, '') = ''
+      AND CASE WHEN json_valid(c.before_json) AND json_valid(c.replacement_json) THEN
+          json_type(c.before_json, '$.target') = 'text'
+          AND trim(json_extract(c.before_json, '$.target')) <> ''
+          AND json_extract(c.before_json, '$.assertion_id') = c.target_id
+          AND json_extract(c.replacement_json, '$.value') = a.trait_value
+          AND json_extract(c.before_json, '$.entity_id') = a.entity_id
+          AND json_extract(c.before_json, '$.entity_type') = a.entity_type
+          AND json_extract(c.before_json, '$.trait_family') = a.trait_family
+          AND json_extract(c.before_json, '$.trait_name') = a.trait_name
+          AND json_extract(c.before_json, '$.slot_key') = a.slot_key
+          AND COALESCE(json_extract(c.before_json, '$.target_entity_id'), '') = ''
+          AND COALESCE(json_extract(c.before_json, '$.target_entity_type'), '') = COALESCE(a.target_entity_type, '')
+          AND COALESCE(NULLIF(json_extract(c.before_json, '$.target_scope'), ''), 'global')
+            = COALESCE(NULLIF(a.target_scope, ''), 'global')
+      ELSE 0 END
+"""
+
+
+def correction_target_search_clause(query: str) -> tuple[str, list[Any]]:
+    """Find eligible replacements by literal without exposing internal notes or old summaries."""
+    match, args = build_like_search_clause(["json_extract(c.before_json, '$.target')"], query)
+    return " OR assertion_id IN (SELECT a.assertion_id " + _CORRECTION_TARGET_SQL + match + ")", args
+
+
 async def _hydrate_correction_literals(
     db: aiosqlite.Connection,
     selected: dict[str, dict[str, Any]],
     literal_ids: list[str],
 ) -> None:
+    fields = ", ".join(f"a.{field}" for field in _IDENTITY_FIELDS)
     async with db.execute(
-        """
-        SELECT correction_id, target_id, replacement_target_id, slot_key,
-               before_json, replacement_json
-        FROM memory_corrections
-        WHERE replacement_target_id IN (SELECT value FROM json_each(?))
-          AND target_kind = 'assertion' AND state = 'active'
-          AND transition_cancelled_at IS NULL
-        """,
+        f"SELECT {fields}, json_extract(c.before_json, '$.target') AS literal_target "
+        + _CORRECTION_TARGET_SQL
+        + " AND a.assertion_id IN (SELECT value FROM json_each(?))",
         (json.dumps(literal_ids),),
     ) as cursor:
         rows = [dict(row) for row in await cursor.fetchall()]
     for row in rows:
-        assertion = selected[str(row["replacement_target_id"])]
-        before = _json_object(row["before_json"])
-        replacement = _json_object(row["replacement_json"])
-        target = before.get("target")
-        if not isinstance(target, str) or not target.strip():
-            continue
-        if assertion.get("authority_ref") != f"correction:{row['correction_id']}":
-            continue
-        if (before.get("assertion_id") != row["target_id"]
-                or assertion.get("previous_version_id") != row["target_id"]
-                or assertion.get("slot_key") != row["slot_key"]
-                or replacement.get("value") != assertion.get("trait_value")):
-            continue
-        # Scope refinement changes context, not the structured assertion target.
-        identity_fields = (
-            "entity_id", "entity_type", "trait_family", "trait_name", "slot_key",
-            "target_entity_id", "target_entity_type", "target_scope",
-        )
-        if any(before.get(field) != assertion.get(field) for field in identity_fields):
-            continue
-        assertion["target"] = target
-
-
-def _json_object(value: Any) -> dict[str, Any]:
-    try:
-        decoded = json.loads(value) if isinstance(value, str) else value
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    return decoded if isinstance(decoded, dict) else {}
+        assertion = selected[str(row["assertion_id"])]
+        if _literal_identity(row) == _literal_identity(assertion):
+            assertion["target"] = row["literal_target"]
 
 
 async def _hydrate_literals(

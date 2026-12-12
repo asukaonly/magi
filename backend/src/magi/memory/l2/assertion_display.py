@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from enum import Enum
 import hashlib
 import json
+import time
 from typing import Any
 
 from ...i18n import effective_app_language_code
 from .assertion_family_policy import get_assertion_family_policy
 from .assertion_values import decode_assertion_literal
+from .retrieval.assertion_targets import hydrate_assertion_targets
 from .semantic_routing import ObjectRole, assertion_predicate_descriptors
 from .entities.catalog.lookup import get_canonical_names
 from .factual_rendering import grounded_predicate_wording, render_behavior_observation
@@ -195,6 +197,12 @@ def render_assertion_fact(
     )
     if wording:
         target = _entity_name(assertion, "target_entity") if choices else value
+        if choices and not target and not assertion.get("target_entity_id"):
+            # Only the governed target reader supplies this literal. Never parse
+            # slot keys, infer catalog names or recover free-text summaries.
+            literal = assertion.get("target")
+            if isinstance(literal, str):
+                target = literal.strip()
         target_resolved = bool(target)
         if not target:
             if not choices:
@@ -251,8 +259,24 @@ async def decorate_assertion_display(
             "target_entity_name": names.get(str(assertion.get("target_entity_id") or "")),
             "value_options": assertion_value_options(assertion),
         }
+        result.append(item)
+
+    if db_path:
+        candidates = []
+        for item in result:
+            if item.get("target_entity_id") or not item.get("value_options"):
+                continue
+            # A cached target is not continuing authorization.
+            item.pop("target", None)
+            if item.get("assertion_id") and (
+                summary_policy == SummaryPolicy.STRUCTURED_ONLY or not item.get("natural_summary")
+            ):
+                candidates.append(item)
+        await hydrate_assertion_targets(
+            db_path, candidates, effective_at=time.time(), effective_range=None,
+        )
+    for item in result:
         fact = render_assertion_fact(item, summary_policy=summary_policy)
         item["display_text"] = _display_text(fact)
         item["display_status"] = fact.completeness.value
-        result.append(item)
     return result

@@ -16,7 +16,7 @@ from ..assertions.state_machine import RETRIEVAL_EXCLUDED_STATUSES
 from ..corrections.fingerprints import scope_matches, scope_specificity
 from ..storage.database import CognitionDatabase
 from ..storage.rows import assertion_row_to_dict
-from .assertion_targets import hydrate_assertion_targets
+from .assertion_targets import correction_target_search_clause, hydrate_assertion_targets
 from .common import (
     bounded_committed_candidates_sql,
     bounded_normal_candidates_sql,
@@ -59,9 +59,7 @@ def _assertion_list_search_clause(search_query: str | None) -> tuple[str, list[A
             "source_domain",
             "inference_depth",
             "validation_state",
-            "target_entity_id",
-            "target_entity_type",
-            "target_scope",
+            "target_entity_id", "target_entity_type", "target_scope",
             "temporal_scope",
             "context_ref_id",
             "status",
@@ -73,13 +71,14 @@ def _assertion_list_search_clause(search_query: str | None) -> tuple[str, list[A
     )
     if not raw_clause:
         return "", []
+    literal_clause, literal_args = correction_target_search_clause(search_query or "")
     name_clause, name_args = build_like_search_clause(["catalog.canonical_name"], search_query)
     return (
         " AND (" + raw_clause.removeprefix(" AND ")
         + " OR EXISTS (SELECT 1 FROM entity_catalog AS catalog"
         + " WHERE catalog.entity_id IN (tom_trait_assertions.entity_id, tom_trait_assertions.target_entity_id)"
-        + name_clause + "))",
-        [*raw_args, *name_args],
+        + name_clause + ")" + literal_clause + ")",
+        [*raw_args, *name_args, *literal_args],
     )
 
 

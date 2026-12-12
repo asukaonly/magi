@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import time
 
+import aiosqlite
 import pytest
 
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
 from magi.memory.hybrid_retrieval.models import L2Conditions
-from magi.memory.l2.corrections.models import CorrectionKind
+from magi.memory.l2.assertion_display import FactCompleteness, render_assertion_fact
+from magi.memory.l2.corrections.models import CorrectionKind, CorrectionTargetKind
+from magi.user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
 from magi.memory.l2.retrieval.assertion_targets import hydrate_assertion_targets
 from memory.l2.test_preference_exclusions import _open, _read
 from memory.l2.test_preference_lifecycle import _claim_response, _ingest_response
 
-_TARGET = "安静的地方"
+_TARGET = "陶笛"
 _SOURCE = "text-preference-source"
 _SCOPE = {"all_of": [{"dimension": "project", "context_id": "ctx_project_" + "a" * 64}]}
 
@@ -161,3 +164,123 @@ async def test_target_snapshot_does_not_cross_changed_assertion_identity(text_pr
         store.l2.db_path, [assertion], effective_at=time.time(), effective_range=None,
     )
     assert "target" not in assertion
+
+async def _displayed_preference(store, assertion_id, value, *, expected_target=_TARGET):
+    rows = await store.l2.list_current_assertions(entity_id="user:u1")
+    row, = await store.l2.presentation.decorate_assertions(rows)
+    assert row["assertion_id"] == assertion_id
+    assert row["trait_value"] == value
+    assert row["display_status"] == "complete"
+    assert expected_target in row["display_text"]
+    portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
+    item, = [item for group in portrait.world["groups"] for item in group["items"]
+             if item["id"] == assertion_id]
+    assert item["text"] == row["display_text"]
+    assert item["source_key"] == "user_correction"
+    assert item["evidence_basis"] == "user_confirmed" and item["basis_count"] == 0
+    assert any(row["display_text"] in line for line in portrait.prompt_summary)
+    assert "INTERNAL-NOTE" not in str(portrait)
+    return row
+
+
+@pytest.mark.asyncio
+async def test_literal_change_reaches_portrait_query_and_history_with_no_old_source(text_preference):
+    store = text_preference
+    at = time.time()
+    corrected = await _correct(
+        store, correction_kind=CorrectionKind.SITUATION_CHANGED, effective_at=at, reason="INTERNAL-NOTE"
+    )
+    current = corrected["current_assertion"]
+    assert corrected["correction"]["before"]["target"] == _TARGET
+    row = (await _recall(store))[0]
+    assert render_assertion_fact(row).completeness == FactCompleteness.COMPLETE
+    for when, value in ((at - 0.001, "like"), (at, "dislike")):
+        observed, = await store.l2.list_current_assertions(entity_id="user:u1", effective_at=when)
+        assert observed["trait_value"] == value
+    for withdrawn in (False, True):
+        if withdrawn:
+            await store.forget_source_events([_SOURCE])
+            assert not await store.l2.list_grounded_claims()
+        presented = await _displayed_preference(store, current["assertion_id"], "dislike")
+        history = await store.l2.get_assertion_correction_history(slot_key=current["slot_key"])
+        versions, corrections = await store.l2.presentation.prepare_correction_history(
+            target_kind=CorrectionTargetKind.ASSERTION,
+            versions=history["assertions"], corrections=history["corrections"],
+        )
+        assert versions[-1]["display_text"] == presented["display_text"]
+        assert corrections[0]["replacement"]["display_text"] == presented["display_text"]
+        if withdrawn:
+            assert corrections[0]["before"] is None
+            assert corrections[0]["reason"] is None
+        else:
+            assert _TARGET in corrections[0]["before"]["display_text"]
+    second = await _correct(store, request_id="second-correction", value="like")
+    await _displayed_preference(store, second["current_assertion"]["assertion_id"], "like")
+    history = await store.l2.get_assertion_correction_history(slot_key=current["slot_key"])
+    _, corrections = await store.l2.presentation.prepare_correction_history(
+        target_kind=CorrectionTargetKind.ASSERTION,
+        versions=history["assertions"], corrections=history["corrections"],
+    )
+    records = {correction["correction_id"]: correction for correction in corrections}
+    assert len(records) == 2
+    assert all(_TARGET in correction["replacement"]["display_text"] for correction in corrections)
+    previous = records[corrected["correction"]["correction_id"]]
+    assert previous["before"] is None and not previous["can_revert"]
+    assert records[second["correction"]["correction_id"]]["can_revert"]
+    await store.l2.revert_assertion_correction(
+        correction_id=second["correction"]["correction_id"], request_id="undo", actor_id="user:u1",
+    )
+    await _displayed_preference(store, current["assertion_id"], "dislike")
+
+
+@pytest.mark.asyncio
+async def test_catalog_target_and_unresolved_object_remain_distinct(tmp_path):
+    from memory.l2.test_preference_exclusions import _say
+
+    store, adapter = await _open(tmp_path)
+    try:
+        await _say(store, adapter, "apple")
+        result = await _correct(store)
+        current = result["current_assertion"]
+        await _displayed_preference(store, current["assertion_id"], "dislike", expected_target="苹果")
+        await store.forget_source_events(["apple"])
+        await _displayed_preference(store, current["assertion_id"], "dislike", expected_target="苹果")
+        async with aiosqlite.connect(store.l2.db_path) as db:
+            await db.execute("DELETE FROM entity_catalog WHERE entity_id=?", (current["target_entity_id"],))
+            await db.commit()
+        row, = await store.l2.presentation.decorate_assertions([{**current, "target": "untrusted"}])
+        assert row["display_status"] == "partial"
+        assert "untrusted" not in row["display_text"]
+        portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
+        assert not portrait.prompt_summary
+    finally:
+        await store.shutdown()
+
+@pytest.mark.asyncio
+async def test_correction_target_search_honors_identity_and_nullable_originals(text_preference):
+    store = text_preference
+    result = await _correct(store)
+    expected = result["current_assertion"]["assertion_id"]
+    await store.forget_source_events([_SOURCE])
+    async with aiosqlite.connect(store.l2.db_path) as db:
+        await db.execute("""
+            UPDATE memory_corrections SET before_json = json_set(
+                before_json, '$.target_entity_id', NULL, '$.target_entity_type', NULL
+            )
+        """)
+        await db.commit()
+    await _displayed_preference(store, expected, "dislike")
+    assert await store.l2.count_tom_assertions(query=_TARGET) == 1
+    items = await store.l2.list_tom_assertions(query=_TARGET)
+    assert [item["assertion_id"] for item in items] == [expected]
+
+    async with aiosqlite.connect(store.l2.db_path) as db:
+        await db.execute("""
+            UPDATE memory_corrections SET before_json = json_set(before_json, '$.entity_id', 'user:other')
+        """)
+        await db.commit()
+    assert await store.l2.count_tom_assertions(query=_TARGET) == 0
+    assert not await store.l2.list_tom_assertions(query=_TARGET)
+    row, = await store.l2.presentation.decorate_assertions(items)
+    assert row["display_status"] == "partial"
+    assert _TARGET not in row["display_text"]

@@ -194,6 +194,36 @@ def _memory_correction_from_public_mapping(value: Mapping[str, Any]) -> MemoryCo
     )
 
 
+async def _replacement_display_inputs(
+    db_path: str, corrections: Sequence[MemoryCorrection], forgotten_ids: set[str],
+) -> dict[str, dict[str, Any]]:
+    """Read each eligible replacement's own identity, without borrowing its old summary."""
+    ids = [
+        item.replacement_target_id for item in corrections
+        if item.target_kind == CorrectionTargetKind.ASSERTION
+        and item.replacement_target_id and item.replacement_target_id not in forgotten_ids
+    ]
+    if not ids:
+        return {}
+    async with sqlite_connection_async(db_path) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            """
+            SELECT a.assertion_id, a.entity_id, a.entity_type, a.trait_family, a.trait_name,
+                   a.trait_value, a.target_entity_id, a.target_entity_type, a.target_scope,
+                   a.scope_key, a.slot_key, a.temporal_scope, a.previous_version_id, a.authority_ref,
+                   c.correction_id
+            FROM tom_trait_assertions a JOIN memory_corrections c
+              ON c.replacement_target_id = a.assertion_id AND c.target_kind = 'assertion'
+             AND a.previous_version_id = c.target_id AND a.slot_key = c.slot_key
+             AND a.authority_ref = 'correction:' || c.correction_id
+            WHERE a.assertion_id IN (SELECT value FROM json_each(?))
+              AND c.state = 'active' AND c.transition_cancelled_at IS NULL
+            """, (json.dumps(ids),),
+        ) as cursor:
+            return {str(row["correction_id"]): dict(row) for row in await cursor.fetchall()}
+
+
 async def _decorate_normalized_corrections(
     db_path: str,
     corrections: Sequence[MemoryCorrection],
@@ -206,6 +236,9 @@ async def _decorate_normalized_corrections(
     revert_block_reasons = await MemoryCorrectionRepository(
         db_path
     ).correction_revert_block_reasons(correction.correction_id for correction in corrections)
+    replacements = await _replacement_display_inputs(
+        db_path, corrections, forgotten_ids_by_kind.get(CorrectionTargetKind.ASSERTION, set())
+    )
     display_inputs: list[Mapping[str, Any]] = []
     display_keys: list[tuple[str, str]] = []
     for correction in corrections:
@@ -218,6 +251,9 @@ async def _decorate_normalized_corrections(
         ):
             if value is not None and record_id not in forgotten_ids:
                 display_keys.append((correction.correction_id, field))
+                replacement = replacements.get(correction.correction_id)
+                if field == "replacement" and replacement and replacement["trait_value"] == value.get("value"):
+                    value = {**replacement, **value}
                 display_inputs.append(value)
     display_values = dict(zip(
         display_keys, await decorate_assertion_display(
@@ -258,6 +294,8 @@ async def _decorate_normalized_corrections(
                 display_values.get((correction.correction_id, "replacement"), correction.replacement),
             )
         )
+        if replacement and correction.target_kind == CorrectionTargetKind.ASSERTION:
+            replacement.pop("trait_value", None)
         record = {
             "correction_id": correction.correction_id,
             "correction_kind": correction.correction_kind.value,
@@ -355,10 +393,25 @@ async def _fully_forgotten_record_ids(
         db.row_factory = aiosqlite.Row
         if target_kind == CorrectionTargetKind.ASSERTION:
             query = """
-                SELECT assertion_id AS record_id, status, authority_ref,
-                       NULL AS status_reason, claim_fingerprint
-                FROM tom_trait_assertions
-                WHERE assertion_id IN (SELECT CAST(value AS TEXT) FROM json_each(?))
+                SELECT a.assertion_id AS record_id, a.status, a.authority_ref,
+                       NULL AS status_reason, a.claim_fingerprint,
+                       EXISTS (
+                           SELECT 1 FROM memory_corrections c
+                           WHERE a.authority_ref = 'correction:' || c.correction_id
+                             AND c.target_kind = 'assertion' AND c.state = 'active'
+                             AND c.replacement_target_id = a.assertion_id
+                             AND c.target_id = a.previous_version_id AND c.slot_key = a.slot_key
+                             AND c.source_event_id IS NULL AND c.transition_cancelled_at IS NULL
+                             AND json_extract(c.replacement_json, '$.value') = a.trait_value
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM memory_forget_claim_rules r
+                                 WHERE r.target_kind = 'assertion'
+                                   AND r.claim_fingerprint = a.claim_fingerprint
+                                   AND (r.forget_kind <> 'event' OR r.created_at >= c.created_at)
+                             )
+                       ) AS new_manual_authority
+                FROM tom_trait_assertions a
+                WHERE a.assertion_id IN (SELECT CAST(value AS TEXT) FROM json_each(?))
             """
         else:
             query = """
@@ -388,7 +441,12 @@ async def _fully_forgotten_record_ids(
         record_id
         for record_id, row in rows_by_id.items()
         if _row_is_fully_forgotten(target_kind, row)
-        or bool(fingerprints_by_record.get(record_id, set()) & fully_forgotten_fingerprints)
+        or (
+            bool(fingerprints_by_record.get(record_id, set()) & fully_forgotten_fingerprints)
+            # A later, independent manual correction can establish the same value
+            # again. Only its new row qualifies, never the original event.
+            and not (row.get("new_manual_authority") and record_id not in barrier_record_ids)
+        )
     }
     # A maintenance pass may physically remove a forgotten row. The immutable
     # correction barrier is then the final privacy signal, so absence fails closed.
