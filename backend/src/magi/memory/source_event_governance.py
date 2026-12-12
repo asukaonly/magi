@@ -90,6 +90,12 @@ def normalize_source_event_ids(event_ids: Iterable[str]) -> tuple[str, ...]:
     )
 
 
+def source_revision_identity(object_identity: str, version: str) -> str:
+    """Bind replay identity to the scoped source object, independent of evidence caches."""
+    payload = json.dumps([object_identity, version], separators=(",", ":"), ensure_ascii=False)
+    return "source-revision:" + hashlib.sha256(payload.encode()).hexdigest()
+
+
 def business_source_references(
     *,
     source: str,

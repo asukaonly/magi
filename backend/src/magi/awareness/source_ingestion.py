@@ -14,6 +14,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import PluginConnection, ResourceRef
 from magi_plugin_sdk.sources import Source
 
+from ..memory.source_event_governance import source_revision_identity
 from ..memory.source_ingestion import SourceIngestionBoundary
 from .ingestion_gateway import SourceIngestionGateway
 from .source_store import PendingSourceBatch, SourceCheckpoint, SourceCheckpointConflict, SourceStore, source_object_identity
@@ -93,7 +94,7 @@ class SourceBatchIngestor:
                 allowed_edge_whitelist=allowed_edge_whitelist,
                 boundary=boundary,
                 allow_pre_clear_events=allow_pre_clear_events,
-                host_idempotency_key=evidence.resource_id,
+                host_idempotency_key=source_revision_identity(object_identity, change.version),
             )
             if result.stats.get("skip_reason") == "memory_clear_epoch_changed":
                 raise SourceCheckpointConflict("Memory was cleared during source ingestion")

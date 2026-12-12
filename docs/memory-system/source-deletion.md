@@ -33,6 +33,12 @@ before it starts removing individual rows. This prevents a concurrent
 projection, source replay, or later resynchronization from recreating memory
 while cleanup is in progress without poisoning an unrelated replacement.
 
+For plugin source batches the host hashes the connection-scoped source object
+identity and the immutable source version into the business key. Clearing the
+connection cache changes evidence handles, never the replay identity. Clearing
+a source blocks the selected revisions while allowing a new version. Forgetting
+an individual source item also blocks future versions of that object.
+
 Chat deletion enters this workflow through the Python runtime even in the
 desktop build. A session delete first proves that the active session belongs to
 the requesting user; an unknown session or wrong owner creates no barrier. A
