@@ -469,7 +469,7 @@ async def test_typed_runtime_commands_survive_restart_claim_and_ack(tmp_path, ki
     commands = {
         "refresh_llm_config": RefreshLLMConfigCommand(**common, reason="settings_saved"),
         "source_sync": SourceSyncCommand(
-            **common, connection_id="account-main", source_name="calendar"
+            **common, connection_id="account-main", source_name="calendar", connection_revision=4
         ),
         "source_state_flush": SourceStateFlushCommand(
             **common, connection_id="account-main", source_name="screen_time"
@@ -484,6 +484,7 @@ async def test_typed_runtime_commands_survive_restart_claim_and_ack(tmp_path, ki
         expected.update(
             connection_id="account-main",
             source_name="calendar",
+            connection_revision=4,
             first_context=False,
             sync_mode="latest",
             backfill_scope=None,
