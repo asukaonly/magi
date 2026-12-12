@@ -439,3 +439,23 @@ async def test_live_read_checks_complete_source_before_returning_evidence(tmp_pa
     make_source(registry, connections, query=read)
     result = await service.retrieve(RetrievalQuery(query="Find my travel plan", is_local_llm=local))
     assert ("Bank marker" in str(result["recall"])) is allowed
+
+
+@pytest.mark.asyncio
+async def test_retained_evidence_discloses_historical_gap_after_later_success(tmp_path):
+    from magi_plugin_sdk import SourceChangeBatch
+
+    service, registry, connections = setup_service(tmp_path, local_payload([local_event()]))
+    make_source(registry, connections)
+    owner = connections["work"]
+    for start, end, quality in [(50, 120, "partial"), (120, 200, "complete")]:
+        point = await service.store.checkpoint(owner, "mail", "mail")
+        batch = await service.store.stage_batch(owner, point, SourceChangeBatch(
+            coverage=SourceCoverage(checked_at=200, scope=SourceCoverageScope(start=start, end=end), completeness=quality),
+        ))
+        await service.store.accept_batch(owner, batch)
+    data = await service.retrieve(RetrievalQuery(query="travel"), retrieval_policy="memory_only")
+    coverage = data["recall"]["coverage"]
+    assert coverage["retained_sources"][0]["first_gap"] == {"start": 50, "end": 120}
+    assert not coverage["can_claim_total"]
+    assert data["recall"]["answering_hints"]["must_not_claim_absence"]

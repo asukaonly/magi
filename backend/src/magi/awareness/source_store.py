@@ -19,6 +19,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import InvocationIdentity, PluginConnection, ResourceRef, SourceChange, SourceChangeBatch
 
 from ..core.sqlite import sqlite_connection_async
+from .coverage_windows import update_windows
 from .source_privacy import filter_private_changes
 from ..db.runner import run_upgrade_database
 from magi_plugin_sdk.runtime import SourceCoverage
@@ -51,6 +52,8 @@ class SourceCheckpoint:
     source_type: str
     cursor: str | None
     revision: int
+    imported: int = 0
+    excluded: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +100,7 @@ class SourceStore:
             )
             for row in stale:
                 await self._discard_pending(db, connection.connection_id, row[0])
+            await db.execute("DELETE FROM source_coverage_gaps WHERE connection_id=?", (connection.connection_id,))
             await db.execute("DELETE FROM source_coverage WHERE connection_id=?", (connection.connection_id,))
         await db.execute(
             "INSERT INTO source_connections(connection_id, plugin_id, revision) VALUES (?, ?, ?) "
@@ -424,7 +428,8 @@ class SourceStore:
                 raise SourceCheckpointConflict("Source grant or sync operation changed before acceptance")
             batch = SourceChangeBatch.model_validate_json(rows[0][0])
             progress = checkpoint.cursor if pending.backfill_key is not None else batch.next_cursor
-            governed_omissions = bool(batch.stats.get("privacy_dropped"))
+            excluded = int(batch.stats.get("privacy_dropped") or 0)
+            imported = 0
             for change in batch.changes:
                 key = (checkpoint.connection_id, checkpoint.source_id, change.object_id, change.version)
                 versions = await db.execute_fetchall(
@@ -433,7 +438,9 @@ class SourceStore:
                 if not versions or (change.operation == "upsert" and not versions[0][0]):
                     raise RuntimeError("Source batch has an unconfirmed memory revision")
                 if versions[0][0] and json.loads(versions[0][0]).get("outcome") in {"governed_skip", "privacy_dropped"}:
-                    governed_omissions = True
+                    excluded += 1
+                elif not versions[0][1] and change.operation == "upsert":
+                    imported += 1
                 if versions[0][1]:
                     continue
                 if versions[0][0] and json.loads(versions[0][0]).get("outcome") == "privacy_dropped":
@@ -458,10 +465,11 @@ class SourceStore:
             )
             if batch.coverage is not None:
                 coverage = batch.coverage
-                if governed_omissions and "governed_omissions" not in coverage.gaps:
+                if excluded and "governed_omissions" not in coverage.gaps:
                     coverage = coverage.model_copy(update={
                         "completeness": "partial", "gaps": [*coverage.gaps, "governed_omissions"],
                     })
+                await update_windows(db, checkpoint.connection_id, checkpoint.source_id, coverage)
                 await db.execute(
                     "INSERT INTO source_coverage VALUES (?, ?, ?, ?, ?)",
                     (checkpoint.connection_id, checkpoint.source_id, checkpoint.revision + 1,
@@ -469,7 +477,7 @@ class SourceStore:
                 )
             await db.execute("DELETE FROM source_batches WHERE batch_id = ?", (pending.batch_id,))
             await db.commit()
-        return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, progress, checkpoint.revision + 1)
+        return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, progress, checkpoint.revision + 1, imported, excluded)
 
     async def coverage(self, connection: PluginConnection, source_id: str) -> SourceCoverage | None:
         """Read only accepted coverage under current connection authority."""
@@ -559,7 +567,7 @@ class SourceStore:
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute_fetchall("PRAGMA secure_delete = ON")
             await db.execute("BEGIN IMMEDIATE")
-            for table in ("source_coverage", "source_batches", "source_objects", "source_resource_owners", "source_versions", "source_resources"):
+            for table in ("source_coverage_gaps", "source_coverage", "source_batches", "source_objects", "source_resource_owners", "source_versions", "source_resources"):
                 await db.execute(f"DELETE FROM {table}{where}", args)
             await db.execute(f"UPDATE source_checkpoints SET revision = revision + 1{where}", args)
             await db.commit()

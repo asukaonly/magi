@@ -19,6 +19,8 @@ import {
 export interface SourceLedgerRow extends SourceCoverageRow {
   description: string | null;
   available: boolean | null;
+  coverage?: SourceStatusItem['coverage'];
+  excludedCount?: number;
   activationRequired: boolean;
   supportsPullSync: boolean;
   supportsBackfill: boolean;
@@ -90,6 +92,8 @@ export const rowFromSource = (
     eventCount: countsKnown ? count?.event_count ?? 0 : null,
     runtimeKnown: Boolean(source),
     builtinRealtime,
+    coverage: source?.coverage,
+    excludedCount: source?.last_excluded_count,
     lastResultCount: source?.last_result_count ?? source?.last_raw_result_count ?? null,
     enabled: source ? Boolean(source.enabled) : null,
     running: source?.running == null ? null : Boolean(source.running),
@@ -146,6 +150,8 @@ export const buildSourceLedgerRows = (
       row.pluginId = null;
       row.enabled = matches.some((source) => source.enabled);
       row.running = matches.some((source) => source.running);
+      const gapCount = matches.reduce((sum, item) => sum + (item.coverage?.gap_count ?? 0), 0);
+      if (gapCount) row.coverage = { latest: 'partial', gap_count: gapCount };
       row.lastResultCount = null;
       row.lastSyncAt = null;
       row.syncMode = null;
@@ -238,4 +244,24 @@ export const getTodayCountMap = (todaySummary: SourceTodaySummaryResponse | null
     counts.set(key, (counts.get(key) ?? 0) + Math.max(0, Number(source.count || 0)));
   });
   return counts;
+};
+
+export const coverageLabel = (row: SourceLedgerRow, t: OverviewTranslateFn, locale: string): string => {
+  const report = row.coverage;
+  if (!report) return '';
+  const parts: string[] = [];
+  if (row.excludedCount) parts.push(t('memory.sourcesPage.excluded', { count: row.excludedCount }));
+  if (report.gap_count) {
+    parts.push(t('memory.sourcesPage.gaps', { count: report.gap_count }));
+    if (report.first_gap) {
+      const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+      const { start, end } = report.first_gap;
+      if ([start, end].every((value) => Number.isFinite(value) && Math.abs(value) <= 8.64e12)) {
+        parts.push(t('memory.sourcesPage.gapRange', { start: format.format(start * 1000), end: format.format(end * 1000) }));
+      }
+    }
+  } else {
+    parts.push(t(`memory.sourcesPage.coverageStatus.${report.latest}`));
+  }
+  return parts.join(' · ');
 };

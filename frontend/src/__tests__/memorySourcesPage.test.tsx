@@ -38,6 +38,8 @@ vi.mock('react-i18next', () => ({
         'memory.overview.sourceLastActive': '最近记录 {{time}}',
         'plugins.connections.title': '连接',
         'plugins.connections.choose': '选择连接',
+        'memory.sourcesPage.gaps': '有 {{count}} 段尚未核实',
+        'memory.sourcesPage.excluded': '本批按规则排除 {{count}} 条',
         'memory.sourcesPage.chooseConnection': '请选择连接，再同步或调整这个来源。',
         'memory.sourcesPage.connectionScope': '记录与数量包含此来源的所有连接；操作仅作用于所选连接。',
         'memory.sourcesPage.title': '来源',
@@ -263,6 +265,8 @@ const sourcePayload = {
       running: false,
       last_sync_at: 1783049433,
       last_result_count: 7,
+      last_excluded_count: 1,
+      coverage: { latest: 'complete', gap_count: 2 },
       last_raw_result_count: 18,
       supports_pull_sync: true,
       backfill_scopes: ['last_7_days', 'last_30_days', 'custom', 'full'],
@@ -1102,7 +1106,7 @@ describe('MemorySourcesPage', () => {
     expect(screen.getByText('定时同步')).toBeInTheDocument();
     expect(screen.queryByText('interval')).not.toBeInTheDocument();
     expect(screen.getByText('已显示 2 / 共 2 条')).toBeInTheDocument();
-    expect(screen.getByTestId('source-detail-facts')).toBeInTheDocument();
+    expect(within(screen.getByTestId('source-detail-facts')).getByText('本批按规则排除 1 条 · 有 2 段尚未核实')).toBeInTheDocument();
     expect(screen.getByText('docs.example.com')).toBeInTheDocument();
     expect(screen.getByText('访问 3 次')).toBeInTheDocument();
     expect(screen.queryByText('Chrome 浏览 Opened docs about Magi memory sources')).not.toBeInTheDocument();

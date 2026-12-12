@@ -12,6 +12,7 @@ from typing import Any
 from ... import i18n as core_i18n
 from ...plugins.icon_assets import resolve_plugin_icon
 from ...plugins.operation_execution import run_plugin_lifecycle_operation
+from ...awareness.coverage_windows import coverage_reports
 from ...scheduler.repository import ScheduleRepository, SourceStatusBundle
 from ..services.plugin_secrets import mask_plugin_setting_values
 from .plugins_common import (
@@ -166,6 +167,13 @@ async def build_source_status_payload(
         )
         for item, target in zip(items, targets, strict=True)
     ]
+    owners = [(row["connection_id"], row.pop("_local_source_id")) for row in sources]
+    directory = Path(getattr(runtime_paths, "runtime_dir", Path(runtime_paths.base_dir) / "runtime"))
+    reports = await coverage_reports(directory / "plugin_sources.db", {
+        key: row["connection_revision"] for key, row in zip(owners, sources, strict=True)
+    })
+    for key, row in zip(owners, sources, strict=True):
+        row["coverage"] = reports.get(key, {"latest": "unknown", "gap_count": 0})
     return {"sources": sources}
 
 
@@ -228,6 +236,7 @@ def _build_source_status(
         "connection_id": connection_id,
         "connection_display_name": source.connection.display_name,
         "connection_revision": source.connection.revision,
+        "_local_source_id": getattr(source, "source_id", source_name),
         **_source_schedule_payload(
             recurring_binding=recurring_binding,
             schedule=schedule,
@@ -338,6 +347,7 @@ def _source_run_payload(
     return {
         "running": capabilities["running"],
         "last_run_at": state.last_run_at if state is not None else None,
+        "last_excluded_count": int((state.stats or {}).get("privacy_dropped") or 0) if state is not None else 0,
         "last_result_count": int((state.stats or {}).get("count", 0)) if state is not None else 0,
         "last_raw_result_count": int((state.stats or {}).get("raw_count", 0)) if state is not None else 0,
         "last_error": capabilities["last_error"],

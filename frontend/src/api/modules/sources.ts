@@ -110,6 +110,14 @@ export interface SourceStatusItem {
   running?: boolean;
   last_run_at?: number | string | null;
   last_result_count?: number;
+  last_excluded_count?: number;
+  coverage?: {
+    latest: 'unknown' | 'complete' | 'partial';
+    start?: number | null;
+    end?: number | null;
+    gap_count: number;
+    first_gap?: { start: number; end: number };
+  };
   last_raw_result_count?: number;
   last_error?: string | null;
   last_success?: string | null;

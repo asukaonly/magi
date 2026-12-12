@@ -3731,6 +3731,15 @@
       "pulseEmpty": "No source activity yet today. New memory intake will appear here.",
       "localOnly": "Stored by the connected Magi service",
       "neverSynced": "Never synced",
+      "coverageTitle": "Collection coverage",
+      "excluded": "{{count}} excluded by policy",
+      "gaps": "{{count}} unverified intervals",
+      "gapRange": "Earliest from {{start}} until {{end}} (exclusive)",
+      "coverageStatus": {
+        "unknown": "Coverage unknown",
+        "partial": "Partial coverage for this check",
+        "complete": "Covered for this check"
+      },
       "noRecentBatch": "No recent batch",
       "lastBatch": "{{count}} stored last run",
       "descriptionFallback": "This source turns local activity into memory signals you can review later.",

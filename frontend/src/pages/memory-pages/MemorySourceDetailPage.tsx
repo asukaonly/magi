@@ -62,6 +62,7 @@ import {
 } from './overview/overviewModel';
 import {
   type SourceLedgerRow,
+  coverageLabel,
   normalizeSourceKey,
   matchesSourceType,
   findSourceConnection,
@@ -509,6 +510,7 @@ function SourceDetailStats({ row, todayCount, includeRuntime = true }: { row: So
   const stats = [
     { label: t('memory.sourcesPage.columns.stored'), value: row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount) },
     { label: t('memory.sourcesPage.columns.today'), value: formatInteger(todayCount) },
+    ...(row.coverage ? [{ label: t('memory.sourcesPage.coverageTitle'), value: coverageLabel(row, t, i18n.language) }] : []),
     ...(includeRuntime ? [
       { label: t('memory.sourcesPage.detail.nextRun'), value: formatOverviewTimestamp(row.nextRunAt, i18n.language) || t('memory.sourcesPage.notScheduled') },
       { label: t('memory.sourcesPage.detail.syncMode'), value: sourceSyncModeLabel(row.syncMode, t) },
@@ -525,7 +527,7 @@ function SourceDetailStats({ row, todayCount, includeRuntime = true }: { row: So
           className="flex min-w-0 items-baseline gap-2 after:ml-3 after:h-1 after:w-1 after:shrink-0 after:rounded-full after:bg-[hsl(var(--memory-divider))] after:content-[''] last:after:hidden"
         >
           <dt className="text-xs text-[hsl(var(--memory-muted))]">{stat.label}</dt>
-          <dd className="truncate text-sm font-semibold text-[hsl(var(--memory-title))]">{stat.value}</dd>
+          <dd className="break-words text-sm font-semibold text-[hsl(var(--memory-title))]">{stat.value}</dd>
         </div>
       ))}
     </dl>

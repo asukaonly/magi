@@ -3730,6 +3730,15 @@
       "pulseEmpty": "今天还没有来源活动；有新内容进入记忆后会显示在这里。",
       "localOnly": "由当前 Magi 服务保存",
       "neverSynced": "还没有同步",
+      "coverageTitle": "采集覆盖",
+      "excluded": "本批按规则排除 {{count}} 条",
+      "gaps": "有 {{count}} 段尚未核实",
+      "gapRange": "最早一段从 {{start}} 到 {{end}} 前",
+      "coverageStatus": {
+        "unknown": "覆盖范围未知",
+        "partial": "本次只覆盖部分记录",
+        "complete": "本次范围已覆盖"
+      },
       "noRecentBatch": "暂无最近批次",
       "lastBatch": "上次入库 {{count}} 条",
       "descriptionFallback": "这个来源会把本机活动整理成可回看的记忆线索。",

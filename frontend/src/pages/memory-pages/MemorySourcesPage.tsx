@@ -37,6 +37,7 @@ import {
 } from './overview/overviewModel';
 import {
   type SourceLedgerRow,
+  coverageLabel,
   normalizeSourceKey,
   sourceLabel,
   findSourceConnection,
@@ -524,6 +525,7 @@ function SourceLedgerSection({
               <div className="text-xs leading-5 text-[hsl(var(--memory-muted))]">
                 <div>{syncLabel}</div>
                 {resultLabel ? <div>{resultLabel}</div> : null}
+                {row.coverage && <div className="whitespace-normal">{coverageLabel(row, t, i18n.language)}</div>}
               </div>
               <div>
                 <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">

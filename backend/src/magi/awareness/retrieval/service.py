@@ -20,6 +20,7 @@ from .evidence import (
     annotate_local_findings, event_metadata, event_source_ref, merge_findings,
     rank_latest_observations, restrict_payload,
 )
+from ..coverage_windows import coverage_reports
 from .executor import SourceQueryExecutor, check_cancellation
 from .policy import assess_coverage
 
@@ -139,6 +140,22 @@ class PersonalRetrievalService:
             })
         reports: list[dict[str, Any]] = []
         local_exhaustive = recall["coverage"].get("kind") == "exhaustive" and bool(recall["coverage"].get("can_claim_total"))
+        owners_for_coverage = {(c.connection_id, c.source.source_id) for c in selected}
+        owners_for_coverage.update(
+            (ref["connection_id"], ref["source_id"]) for event in payload.l1_events
+            if (ref := event_source_ref(event))
+        )
+        accepted_windows = await coverage_reports(self.store.db_path, {
+            owner: conn.revision for owner in owners_for_coverage
+            if (conn := self.get_connection(owner[0])) is not None and conn.enabled
+        }, start=source_request.scope.start, end=source_request.scope.end)
+        if accepted_windows:
+            local_exhaustive = local_exhaustive and all(
+                not window["gap_count"] and window["latest"] == "complete"
+                and (window["start"] is None or (source_request.scope.start is not None and window["start"] <= source_request.scope.start))
+                and (window["end"] is None or (source_request.scope.end is not None and window["end"] >= source_request.scope.end))
+                for window in accepted_windows.values()
+            )
         local_answer = bool(recall["findings"] or recall.get("structured_results")) and not recall["insufficient_evidence"]
         # Historical source content must expose the requested fields, not only a summary.
         if scope.domain and scope.domain in {"mail", "notes", "calendar"} and local_answer:
@@ -157,7 +174,7 @@ class PersonalRetrievalService:
                         accepted = await self.store.coverage(connection, candidate.source.source_id)
                         cached = assess_coverage(accepted, source_request.scope, fields, now=time.time(), current=current)
                         # Cached source completeness alone cannot make a Top-K memory result exhaustive.
-                        if (retrieval_policy != "verify_source" and local_answer and cached["satisfied"]
+                        if (retrieval_policy != "verify_source" and local_answer and local_exhaustive and cached["satisfied"]
                                 and recall["coverage"].get("kind") == "exhaustive"):
                             return [], {**cached, "origin": "accepted_sync", "connection_id": candidate.connection_id}
                         targeted = self._targeted_request(candidate, source_request, payload, current=current and not exhaustive)
@@ -286,6 +303,13 @@ class PersonalRetrievalService:
                 "scope": scope.model_dump(mode="json"), "source_checks": reports}
             recall["summary"] = ("Source checks completed; use the findings and their scope."
                 if enough else "Evidence is incomplete; do not infer absence or current state from retained records.")
+        if accepted_windows:
+            recall["coverage"]["retained_sources"] = [
+                {"connection_id": key[0], "source_id": key[1], **report}
+                for key, report in sorted(accepted_windows.items())
+            ]
+            if not total_allowed:
+                recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None)
         recall["answering_hints"].update(
             must_not_claim_absence=not total_allowed,
             can_claim_total=total_allowed,
