@@ -92,6 +92,40 @@ return only L1 originals, and display as read-only historical records with their
 source, occurrence time and archive time. A failed active read does not trigger
 this fallback; incomplete archive reads remain explicitly retryable.
 
+## Recovering local source search terms
+
+Stop the service and use the repository's Python environment. The command takes
+the worker lease and runs the normal private-directory checks. It previews one
+page by default. Use the actual L1 owner and the connection that collected the
+records.
+
+```sh
+python scripts/reindex-source-clues.py --root "$MAGI_HOME" --user-id "$USER_ID" --connection-id "$CONNECTION_ID" --limit 100
+```
+
+Repeat the same page with `--apply` to commit its local full-text updates.
+For each subsequent page add `--after-id N`, using the previous applied page's
+`next_after_id`. A null position ends this scan. The page limit is 1–250.
+If interrupted, retry the last unconfirmed page. Each page rechecks the
+active SQLite binding, current connection, package trust and consent.
+A page commits its projection metadata and FTS rows together. Repetition
+skips records already carrying details. The report contains counts and
+omission reasons. A skipped run exits nonzero.
+
+This operation only examines identifiable hot records owned by the requested
+user and connection. It compares Git repository names and short messages or
+calendar titles and locations in the activity snapshot with the exact retained
+journal payload. Eligibility requires the same projection package version,
+a current accepted receipt, a matching payload digest, a selected local
+repository or calendar, and current privacy, deletion and correction checks.
+Old records without an attributable connection cannot enter this scan.
+Missing, superseded, revoked or unverifiable evidence cannot supply new terms.
+The journal has no per-observation permission history. Paired collectors and
+other source types are outside this operation. No plugin code runs, no source
+is reread, and no provider receives a request. Original event text, archives,
+source assets, existing vectors and embedding jobs stay unchanged. Vector
+results can therefore differ from full-text matches.
+
 ## Bounded retention progress
 
 Scheduled L1 and L3 retention scan at most 10,000 candidates per pass. Each layer
