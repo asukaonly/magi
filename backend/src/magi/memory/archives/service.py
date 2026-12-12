@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Literal
 
+from .progress import ArchiveScan
 from .models import ArchiveEventFilter, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable, ArchiveSearchRepository
 
@@ -35,8 +36,11 @@ class MemoryArchiveSearch:
         source_filters: tuple[str, ...] | None = None,
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
+        scan: ArchiveScan | None = None,
     ) -> ArchiveSearchResult:
         epoch = self._operation_epoch()
+        if scan is not None:
+            scan.epoch = epoch
         self._check_epoch(epoch)
         async with self._operation_guard():
             self._check_epoch(epoch)
@@ -51,6 +55,7 @@ class MemoryArchiveSearch:
                 source_filters=source_filters,
                 accept_l1=accept_l1,
                 match_l1_text=match_l1_text,
+                scan=scan,
             )
             self._check_epoch(epoch)
             return result

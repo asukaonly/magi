@@ -9,6 +9,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 import heapq
 import json
+import math
 from pathlib import Path
 import re
 from typing import Any, AsyncIterator, Literal
@@ -17,6 +18,7 @@ import aiosqlite
 
 from ..evidence import L1RetrievalScope
 from ..source_event_governance import business_source_references, chat_session_source_reference
+from .progress import ArchiveCursors, ArchiveScan, Position, catalogue_signature, fingerprint
 from .models import ArchiveEventFilter, ArchivedL1Evidence, ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable
 
@@ -41,6 +43,7 @@ class ArchiveReader:
 
     def __init__(self, *, archive_dir: Path, memory_db_path: str | Path) -> None:
         self._archive_dir = Path(archive_dir)
+        self._cursors = ArchiveCursors()
         self._memory_db_path = Path(memory_db_path)
 
     async def search(
@@ -56,6 +59,7 @@ class ArchiveReader:
         source_filters: tuple[str, ...] | None = None,
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
+        scan: ArchiveScan | None = None,
     ) -> ArchiveSearchResult:
         if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
             raise ValueError("Archive pagination is out of bounds")
@@ -79,9 +83,13 @@ class ArchiveReader:
         )
         issues: Counter[str] = Counter()
         retained: list[tuple[float, str, str, ArchiveRecord]] = []
-        seen: set[tuple[str, str]] = set()
+        seen: set[bytes] = set()
         total = 0
-        remaining_rows = _RECALL_MAX_L1_ROWS if match_l1_text is not None else None
+        bounded = scan.bounded if scan is not None else match_l1_text is not None
+        remaining_rows = _RECALL_MAX_L1_ROWS if bounded else None
+        resume = Position()
+        stop: Position | None = None
+        signature = b""
         try:
             async with _readonly(self._memory_db_path) as governance:
                 await governance.execute("BEGIN")
@@ -89,23 +97,29 @@ class ArchiveReader:
                 await _blocked_references(governance, ())
                 ranges = await _forget_ranges(governance)
                 try:
-                    files = (path for path in self._archive_dir.iterdir() if path.suffix == ".db")
-                    if remaining_rows is None:
-                        paths = sorted(files, reverse=True)
-                    else:
-                        paths = heapq.nlargest(
-                            _RECALL_MAX_FILES,
-                            (path for path in files if _ARCHIVE_NAME.fullmatch(path.name)),
-                        )
+                    paths = await asyncio.to_thread(
+                        lambda: sorted((p for p in self._archive_dir.iterdir() if p.suffix == ".db"), reverse=True)
+                    )
                 except FileNotFoundError:
                     paths = []
                 except OSError:
                     paths = []
                     issues["archive_unreadable"] += 1
+                if scan is not None:
+                    scan.total_candidate_files = len(paths)
+                    if bounded:
+                        signature = await asyncio.to_thread(catalogue_signature, paths)
+                    resume, seen = self._cursors.resume(scan, signature)
                 root = self._archive_dir.resolve()
-                for path in paths:
-                    if remaining_rows == 0:
+                for index in range(resume.file_index, len(paths)):
+                    if stop is not None:
                         break
+                    if remaining_rows == 0 or (bounded and index - resume.file_index >= _RECALL_MAX_FILES):
+                        stop = Position(index)
+                        break
+                    path = paths[index]
+                    if scan is not None:
+                        scan.scanned_files += 1
                     if (
                         not _ARCHIVE_NAME.fullmatch(path.name)
                         or path.is_symlink()
@@ -113,6 +127,8 @@ class ArchiveReader:
                         or path.resolve().parent != root
                     ):
                         issues["archive_unsafe"] += 1
+                        if bounded:
+                            break
                         continue
                     try:
                         async with _readonly(path) as archive:
@@ -126,11 +142,15 @@ class ArchiveReader:
                                 {"archived_l1_events", "archived_l3_summaries"}
                             ):
                                 issues["archive_unreadable"] += 1
+                                if bounded:
+                                    break
                                 continue
                             for candidate_layer, table, key in (
                                 ("l1", "archived_l1_events", "event_id"),
                                 ("l3", "archived_l3_summaries", "summary_id"),
                             ):
+                                if index == resume.file_index and candidate_layer < resume.layer:
+                                    continue
                                 if layer is not None and candidate_layer != layer:
                                     continue
                                 if table not in tables:
@@ -139,6 +159,9 @@ class ArchiveReader:
                                     normalized_event_ids is not None or match_l1_text is not None
                                 ):
                                     continue
+                                if remaining_rows == 0:
+                                    stop = Position(index, candidate_layer)
+                                    break
                                 event_filter = (
                                     f" WHERE {key} IN (SELECT value FROM json_each(?))"
                                     if normalized_event_ids is not None else ""
@@ -148,16 +171,22 @@ class ArchiveReader:
                                     parameters.append(json.dumps(normalized_event_ids))
                                 projection = "CASE WHEN length(payload_json) <= ? THEN payload_json END"
                                 scan_order = ""
-                                if remaining_rows is not None:
+                                if match_l1_text is not None:
                                     # Keep each ID so a newer, nonmatching revision still masks an older copy.
                                     projection = """CASE WHEN length(payload_json) > ? THEN NULL
                                         WHEN NOT json_valid(payload_json) THEN payload_json
                                         WHEN matches_recall_text(json_extract(payload_json, '$.content')) THEN payload_json
                                         ELSE 0 END"""
+                                if remaining_rows is not None:
+                                    if (index == resume.file_index and candidate_layer == resume.layer
+                                            and resume.before_row is not None):
+                                        event_filter += (" AND" if event_filter else " WHERE") + " rowid < ?"
+                                        parameters.append(resume.before_row)
                                     scan_order = " ORDER BY rowid DESC LIMIT ?"
                                     parameters.append(remaining_rows)
+                                last_row: int | None = None
                                 async with archive.execute(
-                                    f"SELECT {key}, archived_at, {projection} AS payload_json "
+                                    f"SELECT rowid AS scan_row, {key}, archived_at, {projection} AS payload_json "
                                     f"FROM {table}{event_filter}{scan_order}",
                                     parameters,
                                 ) as cursor:
@@ -166,7 +195,14 @@ class ArchiveReader:
                                             remaining_rows -= len(rows)
                                         candidates: list[tuple[ArchiveRecord, tuple[str, ...]]] = []
                                         for row in rows:
-                                            identity = (candidate_layer, str(row[key]))
+                                            last_row = int(row["scan_row"])
+                                            if scan is not None:
+                                                scan.scanned_rows += 1
+                                                archived_at = row["archived_at"]
+                                                if isinstance(archived_at, (int, float)) and math.isfinite(archived_at):
+                                                    if scan.oldest_scanned_ts is None or archived_at < scan.oldest_scanned_ts:
+                                                        scan.oldest_scanned_ts = float(archived_at)
+                                            identity = fingerprint(candidate_layer, str(row[key]))
                                             if identity in seen:
                                                 continue
                                             seen.add(identity)
@@ -227,6 +263,13 @@ class ArchiveReader:
                                                 heapq.heappush(retained, entry)
                                             elif entry[:3] > retained[0][:3]:
                                                 heapq.heapreplace(retained, entry)
+                                if remaining_rows == 0 and last_row is not None:
+                                    async with archive.execute(
+                                        f"SELECT 1 FROM {table} WHERE rowid < ? LIMIT 1", (last_row,),
+                                    ) as more:
+                                        if await more.fetchone():
+                                            stop = Position(index, candidate_layer, last_row)
+                                            break
                     except (aiosqlite.Error, OSError):
                         issues["archive_unreadable"] += 1
                         if remaining_rows is not None:
@@ -237,13 +280,17 @@ class ArchiveReader:
             raise
         except (aiosqlite.Error, OSError) as exc:
             raise ArchiveGovernanceUnavailable("Archive governance is unavailable") from exc
+        if scan is not None:
+            scan.errors += sum(issues.values())
+            if stop is not None:
+                self._cursors.suspend(scan, signature, stop, seen)
         ordered = sorted(retained, key=lambda row: row[:3], reverse=True)
         return ArchiveSearchResult(
             items=[row[3] for row in ordered[offset : offset + limit]],
             total=total,
             limit=limit,
             offset=offset,
-            partial=bool(issues),
+            partial=bool(issues or stop),
             issues=[
                 ArchiveSearchIssue(code=code, count=count) for code, count in sorted(issues.items())
             ],

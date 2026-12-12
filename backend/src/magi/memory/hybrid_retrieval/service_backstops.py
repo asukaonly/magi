@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any, Optional, cast
 
 from ..archives.models import ArchivedL1Evidence
+from ..archives.progress import ArchiveCursorExpired, ArchiveScan, fingerprint
+from ..evidence.recall import is_conversation_only, requests_conversation, select_evidence
+from ..privacy_filter import is_active_chat_llm_local, resolve_privacy_filter_settings
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
 from .answerability import extract_query_tokens
@@ -164,6 +167,8 @@ class HybridRetrievalBackstopMixin:
         memory = getattr(host, "_memory", None)
         archives = getattr(memory, "archives", None) if memory is not None else None
         if archives is None:
+            if request.archive_cursor:
+                payload.trace["archive_coverage"] = ArchiveScan(b"", False).report("stale", "restart_search")
             return
 
         time_range = getattr(decision, "time_range", None)
@@ -175,28 +180,57 @@ class HybridRetrievalBackstopMixin:
             end_time = request.time_range.get("end")
 
         has_historical_range = start_time is not None or end_time is not None
-        accept_l1 = recall_event_filter(
-            request, payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
+        scopes = payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES
+        conversations = request.include_conversation or requests_conversation(request.query)
+        if conversations:
+            scopes = USER_VISIBLE_L1_RETRIEVAL_SCOPES
+        allowed = recall_event_filter(request, scopes)
+
+        def accept_l1(event: dict[str, Any]) -> bool:
+            return allowed(event) and (conversations or not is_conversation_only(event))
+
+        visible_hits = select_evidence(
+            [event for event in payload.l1_events if accept_l1(event)], request.query,
+            include_conversation=conversations,
         )
-        visible_hits = [event for event in payload.l1_events if accept_l1(event)]
         hot_sparse = len(visible_hits) < max(1, int(host._config.fallback_trigger_threshold))
         check_originals = not has_historical_range and not hot_sparse
         terms: set[str] = set()
         if check_originals:
             shape = payload.trace.get("recall_shape", {})
+            reason = ""
             if shape.get("operation", "search") != "search" or shape.get("freshness") == "current":
-                return
-            if l1 is None or not any(plan.layer == "L1" for plan in decision.plans):
-                return
-            terms = set(extract_query_tokens(request.query)) - CHINESE_GRAMMATICAL_PARTICLES
-            if len(terms) < 2:
-                return
-            if any(_covers_terms(hit.get("content") or "", terms) for hit in visible_hits):
+                reason = "current_or_structured"
+            elif l1 is None or not any(plan.layer == "L1" for plan in decision.plans):
+                reason = "no_l1_plan"
+            else:
+                terms = set(extract_query_tokens(request.query)) - CHINESE_GRAMMATICAL_PARTICLES
+                if not terms:
+                    reason = "no_search_terms"
+                elif any(
+                    not is_conversation_only(hit) and _covers_terms(hit.get("content") or "", terms)
+                    for hit in visible_hits
+                ):
+                    reason = "active_term_match"
+            if reason:
+                payload.trace["archive_coverage"] = (
+                    ArchiveScan(b"", False).report("stale", "restart_search") if request.archive_cursor
+                    else ArchiveScan(b"", False).report("skipped", reason)
+                )
                 return
 
         limit = max(1, min(int(request.limit or 10), _ARCHIVE_CANDIDATE_WINDOW))
         source_filters = tuple(request.source_filters) if request.source_filters else None
-
+        local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
+        scan = ArchiveScan(
+            scope=fingerprint(
+                request.query, request.user_id, request.session_id, request.query_mode, request.time_range,
+                request.domain_filters, source_filters, request.context_scope, sorted(scopes),
+                request.include_conversation, local, resolve_privacy_filter_settings().model_dump(mode="json"),
+                start_time, end_time, check_originals, limit,
+            ),
+            bounded=not has_historical_range, cursor=request.archive_cursor,
+        )
         try:
             result = await archives.search(
                 query="" if check_originals else request.query or "",
@@ -207,10 +241,11 @@ class HybridRetrievalBackstopMixin:
                 accept_l1=accept_l1,
                 match_l1_text=(lambda content: _covers_terms(content, terms)) if check_originals else None,
                 limit=_ARCHIVE_CANDIDATE_WINDOW if check_originals else limit,
+                scan=scan,
             )
-            # If a time-bounded query found no lexical matches in archive, retry time-only
-            # so historical questions ("what did I do on Oct 3?") still recover archived details.
-            if not result.items and start_time is not None and (request.query or "").strip():
+            # A dated question can ask for the day's events without naming their content.
+            if not result.items and not result.partial and start_time is not None and (request.query or "").strip():
+                scan = ArchiveScan(scope=scan.scope, bounded=False)
                 result = await archives.search(
                     query="",
                     start_time=float(start_time),
@@ -218,10 +253,26 @@ class HybridRetrievalBackstopMixin:
                     source_filters=source_filters,
                     accept_l1=accept_l1,
                     limit=limit,
+                    scan=scan,
                 )
+        except ArchiveCursorExpired:
+            payload.trace["archive_coverage"] = scan.report("stale", "restart_search")
+            return
         except Exception:
+            # Avoid leaking the owner's filenames or raw SQL exceptions into the prompt.
+            scan.errors += 1
+            payload.trace["archive_coverage"] = scan.report("failed", "archive_read_failed")
             return
 
+        if result.partial and not scan.budget_exhausted and not scan.errors:
+            scan.errors = max(1, sum(issue.count for issue in result.issues))
+        if scan.errors:
+            status = "partial" if result.items or scan.budget_exhausted else "failed"
+            payload.trace["archive_coverage"] = scan.report(status, "archive_read_failed")
+        else:
+            payload.trace["archive_coverage"] = scan.report(
+                reason="scan_budget" if scan.budget_exhausted else "range" if has_historical_range else "undated",
+            )
         if not result.items:
             return
 

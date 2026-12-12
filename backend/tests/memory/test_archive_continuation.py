@@ -1,0 +1,162 @@
+"""Exercise bounded historical search and safe continuation through real archives."""
+
+from dataclasses import replace
+import time
+
+import pytest
+
+from magi.memory.archives.progress import ArchiveCursorExpired, ArchiveScan
+from magi.memory.archives.reader import ArchiveReader
+from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
+from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+
+from .test_durable_forgetting import _build_memory, _event
+
+
+@pytest.fixture
+async def world(tmp_path):
+    store = _build_memory(tmp_path)
+    await store.initialize()
+    try:
+        now = time.time()
+        await store.l1.store(_event("template", content="An unrelated trip", timestamp=now))
+        template = await store.l1.get_event("template")
+        retrieval = HybridRetrievalService(
+            store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
+        yield store, {**template, "timestamp": now - 105 * 86400}, retrieval
+    finally:
+        await store.shutdown()
+
+
+def _query(**options):
+    request = RetrievalQuery(query="ferry boarding", query_mode="exact_fact", user_id="u1", is_local_llm=True)
+    return replace(request, **options)
+
+
+async def _batches(store, template, count):
+    for index in range(count):
+        await store._archive_l1_event({
+            **template, "event_id": f"archive-{index}",
+            "content": "Night ferry boarding at Juniper Pier." if index == count - 1 else "A park walk.",
+        }, archived_at=time.time() - index * 86400)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("files", [1, 8, 9, 30])
+async def test_multiple_windows_surface_the_105_day_original_without_claiming_an_early_miss(world, files):
+    store, template, retrieval = world
+    await _batches(store, template, files)
+    cursor = None
+    for page in range((files + 7) // 8):
+        result = await retrieval.query(_query(archive_cursor=cursor))
+        report = result.trace["archive_coverage"]
+        assert report["total_candidate_files"] == files
+        assert report["scanned_files"] == report["scanned_rows"] == min(8, files - 8 * page)
+        assert report["oldest_scanned_ts"] > template["timestamp"]
+        cursor = report["next_cursor"]
+        if (page + 1) * 8 < files:
+            assert cursor and report["budget_exhausted"] and report["status"] == "partial"
+            assert not any(item.get("archived") for item in result.l1_events)
+        else:
+            assert cursor is None and not report["budget_exhausted"] and report["status"] == "complete"
+            assert [item["event_id"] for item in result.l1_events if item.get("archived")] == [f"archive-{files - 1}"]
+    when = template["timestamp"]
+    dated = await retrieval.query(_query(time_range={"start": when - 60, "end": when + 60}))
+    assert any(item["event_id"] == f"archive-{files - 1}" for item in dated.l1_events)
+    original = await retrieval.query(_query(read_event_id=f"archive-{files - 1}"))
+    assert "Juniper Pier" in original.l1_events[0]["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rows", [1024, 1025])
+async def test_row_limit_resumes_inside_one_file_without_repeating_a_row(world, rows):
+    store, template, retrieval = world
+    await store._archive_l1_events([
+        {**template, "event_id": f"row-{i}", "content": "ferry boarding" if i == 0 else "walk"}
+        for i in range(rows)
+    ], archived_at=time.time())
+    first = await retrieval.query(_query())
+    progress = first.trace["archive_coverage"]
+    assert progress["scanned_rows"] == 1024
+    if rows == 1024:
+        assert not progress["budget_exhausted"] and not progress["next_cursor"]
+        assert first.l1_events[0]["event_id"] == "row-0"
+    else:
+        assert progress["next_cursor"]
+        second = await retrieval.query(_query(archive_cursor=progress["next_cursor"]))
+        assert second.trace["archive_coverage"]["scanned_rows"] == 1
+        assert second.trace["archive_coverage"]["status"] == "complete"
+        assert second.l1_events[0]["event_id"] == "row-0"
+
+
+@pytest.mark.asyncio
+async def test_cursor_rechecks_query_principal_model_files_and_process(world):
+    store, template, retrieval = world
+    await _batches(store, template, 9)
+    first = await retrieval.query(_query())
+    cursor = first.trace["archive_coverage"]["next_cursor"]
+    assert cursor
+    for options in (
+        {"query": "other"}, {"user_id": "other"}, {"session_id": "private"},
+        {"include_conversation": True}, {"is_local_llm": False}, {"source_filters": ["other"]},
+    ):
+        stale = await retrieval.query(_query(archive_cursor=cursor, **options))
+        assert stale.trace["archive_coverage"]["status"] == "stale"
+        assert not any(item.get("archived") for item in stale.l1_events)
+
+    restarted = ArchiveReader(archive_dir=store._archive_dir, memory_db_path=store.memory_db_path)
+    with pytest.raises(ArchiveCursorExpired):
+        await restarted.search(scan=ArchiveScan(b"", True, cursor))
+    await store.forget_source_events(["archive-8"])
+    revoked = await retrieval.query(_query(archive_cursor=cursor))
+    assert revoked.trace["archive_coverage"]["status"] == "stale"
+    assert not any(item.get("archived") for item in revoked.l1_events)
+
+
+@pytest.mark.asyncio
+async def test_newer_nonmatching_revision_masks_older_copy_across_pages(world, monkeypatch):
+    from magi.memory.archives import reader
+
+    store, template, retrieval = world
+    monkeypatch.setattr(reader, "_RECALL_MAX_FILES", 1)
+    await _batches(store, template, 2)
+    await store._archive_l1_event({**template, "event_id": "archive-1", "content": "replacement"}, archived_at=time.time())
+    first = await retrieval.query(_query())
+    cursor = first.trace["archive_coverage"]["next_cursor"]
+    assert cursor
+    second = await retrieval.query(_query(archive_cursor=cursor))
+    assert second.trace["archive_coverage"]["status"] == "complete"
+    assert not any(item.get("archived") for item in second.l1_events)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_or_failed_archive_is_visible_without_disclosing_paths(world, monkeypatch):
+    store, template, retrieval = world
+    await _batches(store, template, 1)
+    path = next(store._archive_dir.glob("*.db"))
+    path.write_bytes(b"not a database")
+    broken = await retrieval.query(_query())
+    report = broken.trace["archive_coverage"]
+    assert report["status"] == "failed" and report["reason"] == "archive_read_failed"
+    assert report["errors"] == 1 and report["next_cursor"] is None
+    assert str(path) not in str(report)
+
+    async def failed(**kwargs):
+        raise OSError(f"cannot open private path {path}")
+
+    monkeypatch.setattr(store.archives, "search", failed)
+    failed_read = await retrieval.query(_query())
+    assert failed_read.trace["archive_coverage"]["status"] == "failed"
+    assert str(path) not in str(failed_read.trace)
+
+
+@pytest.mark.asyncio
+async def test_active_lookup_request_cannot_prevent_cold_lookup(world):
+    store, template, retrieval = world
+    await _batches(store, template, 1)
+    await store.l1.store(_event("question", timestamp=time.time(), content="请查一下我记录里的 ferry boarding"))
+    for query in ("ferry boarding", "ferry"):
+        result = await retrieval.query(_query(query=query))
+        assert result.trace["archive_coverage"]["status"] == "complete"
+        assert [item["event_id"] for item in result.l1_events] == ["archive-0"]

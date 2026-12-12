@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Literal, Protocol
 
+from .progress import ArchiveScan
 from .models import ArchiveEventFilter, ArchiveSearchResult
 
 
@@ -24,4 +25,5 @@ class ArchiveSearchRepository(Protocol):
         source_filters: tuple[str, ...] | None = None,
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
+        scan: ArchiveScan | None = None,
     ) -> ArchiveSearchResult: ...
