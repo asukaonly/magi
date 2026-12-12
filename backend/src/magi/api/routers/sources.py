@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from magi_plugin_sdk.sources import declared_backfill_scopes
+from ...utils.calendar_timezone import local_calendar_timezone_id
 
 import asyncio
 import inspect
@@ -223,6 +224,8 @@ async def trigger_source_sync(
             ),
         ) from exc
     sync_request = _normalize_source_sync_request(request)
+    if sync_request.mode == "backfill" and sync_request.backfill_scope != "full" and local_calendar_timezone_id() is None:
+        raise HTTPException(status_code=422, detail="Select a known service time zone before reading dated history")
     if sync_request.mode == "backfill" and sync_request.backfill_scope not in declared_backfill_scopes(spec.metadata):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

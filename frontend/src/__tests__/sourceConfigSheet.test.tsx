@@ -1,3 +1,4 @@
+import { sourceRangeStart } from '@/components/sources/SourceBackfillDialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -86,6 +87,7 @@ const chromePersonal: SourceStatusItem = {
   fetch_page_content: false,
   edge_whitelist: [],
   supports_pull_sync: true,
+  backfill_timezone: 'Asia/Shanghai',
   backfill_scopes: ['last_7_days', 'last_30_days', 'custom', 'full'],
   status: 'healthy',
 };
@@ -378,6 +380,7 @@ describe('In-place source management sheets', () => {
     await user.click(flushButton);
     expect(flush).toHaveBeenCalledExactlyOnceWith('chrome_history', 'chrome-work');
     await user.click(backfillButton);
+    expect(screen.getByText(/Asia\/Shanghai/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'sourceBackfill.submit' }));
     expect(sync).toHaveBeenCalledExactlyOnceWith('chrome_history', 'chrome-work',
       expect.objectContaining({ mode: 'backfill', backfillScope: 'last_30_days' }));
@@ -444,4 +447,10 @@ describe('In-place source management sheets', () => {
     await user.click(reloadButton);
     await waitFor(() => expect(onRefreshSources).toHaveBeenCalled());
   });
+});
+
+it('anchors history to the service date including a DST change', () => {
+  const at = new Date('2026-03-10T02:00:00Z');
+  expect(sourceRangeStart(at, 'America/New_York', 7)).toBe('2026-03-03');
+  expect(sourceRangeStart(at, 'Asia/Shanghai', 7)).toBe('2026-03-04');
 });

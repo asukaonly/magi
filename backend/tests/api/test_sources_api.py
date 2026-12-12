@@ -245,6 +245,7 @@ def _build_client(
 
 
 def test_get_source_status(monkeypatch):
+    monkeypatch.setattr("magi.api.routers.source_status_projection.local_calendar_timezone_id", lambda: "Asia/Shanghai")
     client, _, _ = _build_client(monkeypatch)
 
     response = client.get("/api/sources/status")
@@ -252,6 +253,7 @@ def test_get_source_status(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["sources"][0]["source_name"] == "screen_time"
+    assert body["sources"][0]["backfill_timezone"] == "Asia/Shanghai"
     assert body["sources"][0]["icon"] == "lucide:monitor"
     assert body["sources"][0]["status"] == "ready"
     assert body["sources"][0]["scheduler_job_id"] == "source-sync:screen-account:screen_time"

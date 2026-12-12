@@ -490,6 +490,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
       ) : null}
       <SourceBackfillDialog
         open={backfillOpen && operationallyEnabled && !draft.dirty}
+        timeZone={source.backfill_timezone}
         scopes={source.backfill_scopes ?? []}
         sourceLabel={`${getSourceDisplayName(source)} · ${source.connection_display_name}`}
         isSubmitting={sync.submitting === 'backfill'}

@@ -13,6 +13,7 @@ from ... import i18n as core_i18n
 from ...plugins.icon_assets import resolve_plugin_icon
 from ...plugins.operation_execution import run_plugin_lifecycle_operation
 from ...awareness.coverage_windows import coverage_reports
+from ...utils.calendar_timezone import local_calendar_timezone_id
 from ...scheduler.repository import ScheduleRepository, SourceStatusBundle
 from ..services.plugin_secrets import mask_plugin_setting_values
 from .plugins_common import (
@@ -172,7 +173,11 @@ async def build_source_status_payload(
     reports = await coverage_reports(directory / "plugin_sources.db", {
         key: row["connection_revision"] for key, row in zip(owners, sources, strict=True)
     })
+    zone = local_calendar_timezone_id()
     for key, row in zip(owners, sources, strict=True):
+        row["backfill_timezone"] = zone
+        if zone is None:
+            row["backfill_scopes"] = [scope for scope in row["backfill_scopes"] if scope == "full"]
         row["coverage"] = reports.get(key, {"latest": "unknown", "gap_count": 0})
     return {"sources": sources}
 

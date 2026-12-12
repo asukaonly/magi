@@ -100,6 +100,7 @@ export interface SourceStatusItem {
   edge_whitelist: string[];
   supports_pull_sync: boolean;
   backfill_scopes?: SourceBackfillScope[];
+  backfill_timezone?: string | null;
   supports_state_flush?: boolean;
   activation_flow?: ActivationFlowSpec | null;
   settings_layout?: PluginSettingsLayoutSpec | null;

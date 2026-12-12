@@ -972,6 +972,7 @@ export const MemorySourceDetailPage = () => {
           /> : null}
           <SourceBackfillDialog
             open={backfillDialogOpen}
+            timeZone={selectedSource?.backfill_timezone}
             scopes={selectedSource?.backfill_scopes ?? []}
             sourceLabel={selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label}
             isSubmitting={backfilling}

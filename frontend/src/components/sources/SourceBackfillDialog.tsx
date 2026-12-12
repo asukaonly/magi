@@ -26,6 +26,7 @@ interface SourceBackfillDialogProps {
   open: boolean;
   sourceLabel: string;
   scopes: SourceBackfillScope[];
+  timeZone?: string | null;
   isSubmitting?: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: (selection: SourceBackfillSelection) => Promise<void> | void;
@@ -47,10 +48,18 @@ const rangeKeyForScope = (scope: SourceBackfillScope) => {
   }
 };
 
+export const sourceRangeStart = (at: Date, timeZone: string, days: 7 | 30): string => {
+  const parts = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(at);
+  const value = (key: string) => Number(parts.find((part) => part.type === key)?.value);
+  return new Date(Date.UTC(value('year'), value('month') - 1, value('day') - days + 1)).toISOString().slice(0, 10);
+};
+
 export const SourceBackfillDialog = ({
   open,
   sourceLabel,
   scopes,
+  timeZone,
   isSubmitting = false,
   onOpenChange,
   onConfirm,
@@ -84,6 +93,25 @@ export const SourceBackfillDialog = ({
     setStartDate('');
     setEndDate('');
   }, [open, defaultScope]);
+
+  const [firstDay, setFirstDay] = useState('');
+  useEffect(() => {
+    if (!open || !timeZone || (scope !== 'last_7_days' && scope !== 'last_30_days')) {
+      setFirstDay('');
+      return;
+    }
+    const updateDay = () => {
+      try {
+        setFirstDay(sourceRangeStart(new Date(), timeZone, scope === 'last_7_days' ? 7 : 30));
+      } catch {
+        // Older webviews may have an outdated list of IANA zone names.
+        setFirstDay('');
+      }
+    };
+    updateDay();
+    const timer = window.setInterval(updateDay, 15_000);
+    return () => window.clearInterval(timer);
+  }, [open, scope, timeZone]);
 
   const handleConfirm = () => {
     if (submitDisabled) {
@@ -185,6 +213,11 @@ export const SourceBackfillDialog = ({
             </div>
           ) : null}
           <p className="text-xs leading-5 text-muted-foreground">
+            {timeZone && scope !== 'full' && (
+              <span className="block font-medium text-foreground">
+                {timeZone}{firstDay ? ` · ${t('sourceBackfill.untilConfirmation', { day: firstDay })}` : ''}
+              </span>
+            )}
             {t('sourceBackfill.idempotencyNote')}
           </p>
         </div>
