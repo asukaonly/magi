@@ -140,15 +140,19 @@ class PersonalRetrievalService:
             })
         reports: list[dict[str, Any]] = []
         local_exhaustive = recall["coverage"].get("kind") == "exhaustive" and bool(recall["coverage"].get("can_claim_total"))
-        owners_for_coverage = {(c.connection_id, c.source.source_id) for c in selected}
-        owners_for_coverage.update(
+        retained_owners = {
             (ref["connection_id"], ref["source_id"]) for event in payload.l1_events
             if (ref := event_source_ref(event))
-        )
-        accepted_windows = await coverage_reports(self.store.db_path, {
-            owner: conn.revision for owner in owners_for_coverage
-            if (conn := self.get_connection(owner[0])) is not None and conn.enabled
-        }, start=source_request.scope.start, end=source_request.scope.end)
+        }
+        owners_for_coverage = retained_owners | {(c.connection_id, c.source.source_id) for c in selected}
+        accepted_windows: dict[tuple[str, str], dict[str, Any]] = {}
+        if self.store is not None:
+            accepted_windows = await coverage_reports(self.store.db_path, {
+                owner: conn.revision for owner in owners_for_coverage
+                if (conn := self.get_connection(owner[0])) is not None and conn.enabled
+            }, start=source_request.scope.start, end=source_request.scope.end)
+        for owner in retained_owners:
+            accepted_windows.setdefault(owner, {"latest": "unknown", "gap_count": 0})
         if accepted_windows:
             local_exhaustive = local_exhaustive and all(
                 not window["gap_count"] and window["latest"] == "complete"

@@ -459,3 +459,21 @@ async def test_retained_evidence_discloses_historical_gap_after_later_success(tm
     assert coverage["retained_sources"][0]["first_gap"] == {"start": 50, "end": 120}
     assert not coverage["can_claim_total"]
     assert data["recall"]["answering_hints"]["must_not_claim_absence"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_store", [True, False])
+async def test_memory_recall_without_coverage_keeps_evidence_but_cannot_assert_total(tmp_path, has_store):
+    service, registry, connections = setup_service(tmp_path, local_payload([local_event()]))
+    make_source(registry, connections)
+    if not has_store:
+        service.store = None
+
+    data = await service.retrieve(RetrievalQuery(query="travel"), retrieval_policy="memory_only")
+    recall = data["recall"]
+    assert recall["findings"]
+    assert recall["coverage"]["retained_sources"] == [
+        {"connection_id": "work", "source_id": "mail", "latest": "unknown", "gap_count": 0},
+    ]
+    assert not recall["coverage"]["can_claim_total"]
+    assert recall["answering_hints"]["must_not_claim_absence"]
