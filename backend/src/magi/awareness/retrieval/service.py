@@ -14,6 +14,7 @@ from ...core.operation_timing import timing_scope
 from ...memory.answer_support import unsupported_fact
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
+from ...memory.hybrid_retrieval.finding_window import fit_finding_page
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import named_subject_unconfirmed, project_historical_recall
@@ -81,7 +82,7 @@ class PersonalRetrievalService:
         await check_cancellation(cancellation)
         selected = self.candidates(explicit)
         # A fixed bounded candidate set keeps page boundaries independent of page size.
-        local_request = replace(request, limit=100 if not request.read_event_id else 1)
+        local_request = replace(request, limit=100 if not request.read_event_id else 1, for_finding_projection=True)
         if selected:
             local_request.source_filters = sorted({c.source.source_type for c in selected})
         with timing_scope() as durations:
@@ -291,6 +292,12 @@ class PersonalRetrievalService:
             unsupported_fact(request.query, payload.trace, ranked, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
+        if not request.read_event_id:
+            page = fit_finding_page(page, payload, request.query)
+            if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
+                overflow = project_historical_recall(payload=payload, request=local_request)
+                return {"recall": asdict(overflow), "debug": {"retrieval_trace": payload.trace}}
+            end = start + len(page)
         if latest_resolved:
             # The most recent reading must have its own subject evidence.
             unconfirmed_subject = named_subject_unconfirmed(payload, page[:1], [])

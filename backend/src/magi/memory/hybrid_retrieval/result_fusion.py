@@ -78,6 +78,7 @@ class ResultFusion:
         max_tokens: int | None = None,
         *,
         question: str = "",
+        finding_limit: int | None = None,
     ) -> RetrievalPayload:
         """Deduplicate and truncate payload within token budget."""
         # 1. Dedup
@@ -87,6 +88,17 @@ class ResultFusion:
         ceiling = self._config.default_max_tokens if max_tokens is None else max(0, max_tokens)
         window = memory_window_budget(self._config.answer_model_context)
         budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
+        if finding_limit is not None:
+            # The host still needs full provenance for visibility checks, field eligibility,
+            # conflict resolution, and plugin artifacts. Charge only projected findings.
+            ranked = self._rank_l1_items(payload.l1_events)
+            anchor = observation_anchor(question, ranked, payload.trace)
+            if anchor is not None:
+                ranked = [anchor, *(row for row in ranked if row is not anchor)]
+            payload.l1_events = ranked[:max(0, min(100, finding_limit))]
+            payload.trace["finding_input_capacity"] = min(ceiling, window.input_capacity)
+            self.fit_window(payload, question)
+            return payload
         primary = observation_anchor(question, payload.l1_events, payload.trace)
         if primary is None:
             primary = next(iter(self._rank_l1_items(payload.l1_events)), None)

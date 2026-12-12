@@ -298,7 +298,10 @@ class HybridRetrievalPostProcessingMixin:
     ) -> tuple[RetrievalPayload, FusionAudit]:
         pre_counts = self._layer_result_counts(payload)
         pre_l1_events = list(payload.l1_events)
-        payload = host._result_fusion.apply(payload, max_tokens=host._config.default_max_tokens, question=request.query)
+        payload = host._result_fusion.apply(
+            payload, max_tokens=host._config.default_max_tokens, question=request.query,
+            finding_limit=request.limit if request.for_finding_projection else None,
+        )
         fusion_audit = FusionAudit(
             pre_counts=pre_counts,
             post_counts=self._layer_result_counts(payload),

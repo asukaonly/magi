@@ -496,3 +496,16 @@ and must not be added to derive total latency. SQLite open and explicit journal
 busy retry sleep are separate. These do not measure all waits inside SQLite.
 Cancelled local searches preserve counters that have unwound. Labels are
 static and contain no source data, query text, credentials or filenames.
+
+### Paging retained evidence
+
+The personal retrieval host requests up to 100 governed L1 candidates for
+finding projection. Keep the original rows through source verification,
+grounding, and ranking. Their provider metadata and diagnostic fields do not
+consume the answering model's finding budget. After source revision merging
+and visibility checks, charge the question and a contiguous page of projected
+findings to the selected model's input capacity. Continue from the first
+unreturned candidate. An oversized leading finding reports partial coverage
+without silently substituting another fact. Explicit original reads retain
+their own offset contract. Raw answer/eval consumers still pack the enriched
+evidence envelope, and answer synthesis checks the complete provider prompt.

@@ -59,6 +59,8 @@ class RetrievalQuery:
     is_local_llm: Optional[bool] = None
     include_conversation: bool = False
     archive_cursor: str | None = None
+    # Host-only. Personal retrieval projects, verifies and packs its own result page.
+    for_finding_projection: bool = False
 
 
 @dataclass

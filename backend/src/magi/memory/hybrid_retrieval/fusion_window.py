@@ -84,6 +84,7 @@ def fit_fusion_window(
         field.name: getattr(payload, field.name)
         for field in fields(payload)
         if field.name != "trace"
+        and not (field.name == "l1_events" and "finding_input_capacity" in payload.trace)
     }
     envelope: dict[str, Any] = {"question": question, "evidence": sections}
     before = estimate_context_tokens(envelope)
@@ -93,6 +94,8 @@ def fit_fusion_window(
     envelope["evidence"] = kept
     used = estimate_context_tokens(envelope)
     for name in _PRIORITY:
+        if name not in sections:
+            continue
         latest_first = name == "l1_timeline_summary" and newest_timeline_first(question)
         ordered = reversed(sections[name]) if latest_first else sections[name]
         for index, item in enumerate(ordered):
