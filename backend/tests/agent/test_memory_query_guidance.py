@@ -136,6 +136,8 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
     if expected_count:
         assert "source of truth" in request.system_prompt
         assert "not proof" in request.system_prompt
+        assert "fact_guidance" in request.system_prompt
+        assert "leave unsupported details open" in request.system_prompt
 
 
 @pytest.mark.asyncio

@@ -385,6 +385,7 @@ async def test_max_iterations_fallback_does_not_execute_tool_markup(with_memory)
             "memory_query results as the source of truth",
             "Do not replace missing recall results with implicit memory",
             "Keep historical claims within the returned findings and coverage",
+            "Respect fact_guidance even on the final retry",
             "Persona or tone may change phrasing",
         ]:
             assert (rule in guidance) is with_memory

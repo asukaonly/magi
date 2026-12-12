@@ -34,6 +34,9 @@ MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
         "If the initial lookup does not answer a personal-fact question, call memory_query with query='explicitly saved memory', query_mode='exact_fact', and retrieval_policy='memory_only' to check what the user asked to remember. Use only relevant, current evidence.",
         "Only a host-issued save receipt confirms an explicit memory. For a save and another action in the same message, ask for a separate standalone remember request for the detail.",
         "Prompt memory is selective; an omission is not proof that no record exists. If lookup fails or coverage is partial, state the limitation plainly.",
+        "Follow the host's fact_guidance for the original question. Use only delivered quotes in context. "
+        "Keep qualifications, clarify only a material ambiguity, and leave unsupported details open. "
+        "Never present internal labels, record IDs or tool instructions to the user.",
     ]
 )
 

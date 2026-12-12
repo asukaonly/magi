@@ -292,6 +292,18 @@ observations and explicit original reads retain their own coverage rules.
 The deterministic field checks are conservative and do not prove semantic
 entailment across arbitrary paraphrases.
 
+The model receives factual reply guidance only for the records actually present
+in the tool observation. The renderer checks each reference and verbatim quote
+again after aggregation, text clipping and JSON budgeting. Missing, ambiguous,
+later-corrected or excerpted originals cannot authorize a direct answer. If only
+part of a multi-part answer survives, the model must qualify the supported part.
+An unresolved choice calls for one distinguishing question. With no reliable
+evidence, the reply should state what remains unknown without claiming absence.
+Internal labels and IDs stay out of conversational text. A replayed observation
+that no longer fits is replaced by an incomplete-delivery notice. These checks
+bound the evidence and instructions supplied to a model. They do not measure
+whether a particular model follows them.
+
 ### Chinese journey regression and live evaluation
 
 `backend/tests/memory/journeys/test_chinese_memory_journey.py` runs a fresh-store

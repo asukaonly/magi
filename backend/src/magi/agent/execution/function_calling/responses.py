@@ -62,6 +62,8 @@ class FunctionCallingResponseMixin:
                     "- Treat memory_query results as the source of truth for historical recall in this turn.",
                     "- Do not replace missing recall results with implicit memory, prior assumptions, or guesses.",
                     "- Keep historical claims within the returned findings and coverage.",
+                    "- Respect fact_guidance even on the final retry. Preserve uncertainty, ask one necessary "
+                    "clarification or say what could not be confirmed. Never expose internal labels or IDs.",
                     "- Persona or tone may change phrasing, but must not broaden or distort memory evidence.",
                 ]
             )

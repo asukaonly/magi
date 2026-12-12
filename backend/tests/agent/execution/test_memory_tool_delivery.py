@@ -30,6 +30,95 @@ def deliver(recall, *, budget=24_000):
     return json.loads(message["content"])["data"]["recall"]
 
 
+def _fact_recall(strategy="answer", support="direct", limitation=""):
+    quote = "雨天会改去北码头"
+    return {
+        "status": "found", "summary": quote,
+        "answerability": "sufficient" if strategy == "answer" else "partial",
+        "insufficient_evidence": strategy != "answer",
+        "findings": [{"memory_ref": "dock", "statement": f"当时的安排是{quote}。"}],
+        "answering_hints": {"prefer_direct_findings": True, "fact_guidance": {
+            "strategy": strategy, "missing": [limitation] if limitation else [],
+            "facts": [{"memory_ref": "dock", "quote": quote, "support": support, "limitation": limitation}],
+        }},
+    }
+
+
+def _hints(text):
+    line = next(line for line in text.splitlines() if line.startswith("answering_hints: "))
+    return json.loads(line.removeprefix("answering_hints: "))
+
+
+@pytest.mark.parametrize(("strategy", "support", "limit", "action", "constraint"), [
+    ("answer", "direct", "", "Answer only", ""),
+    ("qualify", "conditional", "identity_uncertain", "conditions explicit", "may be different"),
+    ("qualify", "contextual", "outcome_unconfirmed", "conditions explicit", "does not prove"),
+    ("clarify", "conditional", "conflicting_records", "ask one question", "Do not choose"),
+    ("abstain", "contextual", "no_reliable_evidence", "Do not guess", "No reliable evidence"),
+])
+def test_factual_answer_strategy_reaches_model(strategy, support, limit, action, constraint):
+    recall = _fact_recall(strategy, support, limit)
+    original = deepcopy(recall)
+    rendered = deliver(recall)
+    guidance = _hints(rendered)["fact_guidance"]
+    assert guidance["strategy"] == strategy and action in guidance["instruction"]
+    assert constraint in guidance["limits"].get(limit, "")
+    assert "Never show internal labels" in rendered
+    assert recall == original
+
+
+@pytest.mark.parametrize("cause", ["omitted", "clipped", "mismatched", "corrected", "merged", "chunk"])
+def test_undelivered_or_invalid_original_never_authorizes_a_direct_answer(cause):
+    recall = _fact_recall()
+    finding = recall["findings"][0]
+    if cause == "omitted":
+        finding["source_ref"] = {"identity": "x" * 4000}
+        recall["findings"].append({"memory_ref": "other", "statement": "Another shorter record"})
+    elif cause == "clipped":
+        finding["statement"] = "x" * 2200 + finding["statement"]
+    elif cause == "mismatched":
+        finding["statement"] = "A different statement"
+    elif cause == "corrected":
+        finding["correction_status"] = "later_corrected"
+    elif cause == "merged":
+        recall["findings"].insert(0, {**finding, "memory_ref": "other"})
+    else:
+        finding["read"] = {"offset": 500, "next_offset": None}
+    rendered = deliver(recall, budget=2300 if cause == "omitted" else 24_000)
+    hints = _hints(rendered)
+    assert hints["fact_guidance"]["strategy"] == "abstain"
+    assert hints["fact_guidance"]["facts"] == []
+    assert hints["prefer_direct_findings"] is False
+    assert 'answerability: "sufficient"' not in rendered
+    if cause in {"omitted", "clipped", "mismatched"}:
+        assert "雨天会改去北码头" not in rendered
+    if cause == "omitted":
+        assert "Another shorter record" in rendered
+
+
+def test_missing_second_reference_limits_reply_to_delivered_part():
+    recall = _fact_recall()
+    recall["answering_hints"]["fact_guidance"]["facts"].append(
+        {"memory_ref": "absent", "quote": "hidden detail", "support": "direct", "limitation": ""},
+    )
+    rendered = deliver(recall)
+    guidance = _hints(rendered)["fact_guidance"]
+    assert guidance["strategy"] == "qualify" and "hidden detail" not in rendered
+    assert [fact["memory_ref"] for fact in guidance["facts"]] == ["dock"]
+    assert guidance["missing"] == ["undelivered_evidence"]
+
+
+def test_replay_with_a_smaller_window_cannot_keep_a_dangling_verdict():
+    result = ToolCallResult("recall", "memory_query", True, data={"recall": _fact_recall()})
+    original = FunctionCallingPostprocessor().build_tool_message("memory_query", result, evidence_ref="test")
+    content, changed = FunctionCallingPostprocessor(max_payload_chars=512).compact_tool_message_content(
+        original["content"],
+    )
+    assert changed and len(content) <= 512
+    assert "delivery=unavailable" in content and "雨天会改去北码头" not in content
+    assert "fact_guidance" not in content
+
+
 @pytest.mark.parametrize("body", ["中" * 1400, '\\"\n' * 350])
 def test_long_recall_keeps_whole_records_and_reports_delivery(body):
     recall = {

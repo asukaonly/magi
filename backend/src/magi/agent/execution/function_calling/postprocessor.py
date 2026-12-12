@@ -197,6 +197,20 @@ class FunctionCallingPostprocessor:
             return payload
 
         source_data = payload.get("data")
+        if (
+            payload.get("context_role") == "personal_recall_result"
+            and isinstance(source_data, dict) and "recall" in source_data
+        ):
+            # A replayed observation has already lost its structured findings.
+            # Clipping the rendered text could leave a verdict without evidence.
+            return {
+                "success": payload.get("success") is True,
+                "context_role": "personal_recall_result",
+                "data": {"recall": (
+                    "[Memory Recall] delivery=unavailable. Evidence exceeded the current context budget. "
+                    "Do not infer facts or absence. Repeat a narrower lookup if possible."
+                )},
+            }
         stages = (
             (20, 1_000, 7),
             (10, 500, 6),
