@@ -98,7 +98,14 @@ def delivered_fact_guidance(
             continue
         if limit and limit not in _LIMITS:
             continue
-        facts.append({"memory_ref": ref, "quote": quote, "support": support, "limitation": limit})
+        bound = {"memory_ref": ref, "quote": quote, "support": support, "limitation": limit}
+        value = fact.get("value")
+        if (
+            support == "direct" and not limit and raw["strategy"] in {"answer", "qualify"}
+            and isinstance(value, str) and value.strip() and len(value) <= 240 and value in quote
+        ):
+            bound["value"] = value
+        facts.append(bound)
 
     strategy = raw["strategy"]
     if len(facts) < len(candidates):

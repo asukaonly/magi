@@ -339,3 +339,25 @@ async def test_original_read_rejects_unrecognized_time_constraints(time_range):
             query="Read the original", user_id="owner", read_event_id="reference", time_range=time_range,
         ))
     memory.l1.query_events.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("value", "visible"), [
+    ("北码头", True), ("南码头", False), ("当时", False), ("", False), (42, False),
+])
+def test_only_a_literal_from_the_bound_quote_reaches_the_model(value, visible):
+    recall = _fact_recall()
+    recall["answering_hints"]["fact_guidance"]["facts"][0]["value"] = value
+    fact = _hints(deliver(recall))["fact_guidance"]["facts"][0]
+    assert ("value" in fact) == visible
+    if visible:
+        assert fact["value"] == value and value in fact["quote"]
+
+
+@pytest.mark.parametrize(("support", "limit"), [
+    ("contextual", "detail_missing"), ("direct", "identity_uncertain"), ("conditional", "outcome_unconfirmed"),
+])
+def test_unconfirmed_detail_has_no_direct_literal(support, limit):
+    recall = _fact_recall("qualify", support, limit)
+    recall["answering_hints"]["fact_guidance"]["facts"][0]["value"] = "北码头"
+    fact = _hints(deliver(recall))["fact_guidance"]["facts"][0]
+    assert "value" not in fact and "北码头" in fact["quote"]

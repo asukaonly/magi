@@ -133,3 +133,19 @@ def test_two_values_from_one_sentence_do_not_complete_two_independent_questions(
     guidance = page_guidance("What material did we need and which room was booked?", trace, _page(events), events=events)
     assert guidance["strategy"] == "qualify"
     assert guidance["missing"] == ["other_requested_detail"]
+
+
+def test_direct_literal_preserves_source_units_and_original_sentence():
+    events = _events("The note raised the cap from 24 to 72 hours.")
+    trace = _review(events, _claim("72 hours"))
+    fact = page_guidance("How long was the new cap?", trace, _page(events), events=events)["facts"][0]
+    assert fact["value"] == "72 hours"
+    assert fact["quote"] == events[0]["content"]
+    assert "72 hours" not in json.dumps(trace)
+
+
+def test_multiple_literals_in_one_sentence_do_not_privilege_one_value():
+    events = _events("The swatches were green and gold.")
+    trace = _review(events, _claim("green"), _claim("gold"))
+    guidance = page_guidance("What colors were the swatches?", trace, _page(events), events=events)
+    assert len(guidance["facts"]) == 1 and "value" not in guidance["facts"][0]

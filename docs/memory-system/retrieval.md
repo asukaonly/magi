@@ -523,6 +523,11 @@ establish attendance. Live replacements cannot inherit a retained verdict.
 The service and final tool renderer check evidence again after page selection,
 compaction and clipping. For reviewed historical facts, the model receives
 `answering_hints.fact_guidance` with exact visible quotes and one strategy.
+A direct detail may carry the original `value` span alongside its full
+sentence so the model can reproduce names, units and quantities without
+conversion. It is derived from checked offsets, must still be present in
+the final quotation, and adds no evidence or coverage. A conflicting,
+conditional or multiply selected sentence cannot supply this shortcut.
 
 - `answer` uses complete direct evidence within its scope.
 - `qualify` states supported details and identifies the missing fact or condition.

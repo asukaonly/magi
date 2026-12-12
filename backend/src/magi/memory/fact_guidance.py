@@ -95,7 +95,8 @@ def _visible_fact(
 ) -> dict[str, str] | None:
     ref = item.get("memory_ref")
     if (
-        item.get("kind") != "event" or item.get("status") in {"conflicted", "contradicted"}
+        not isinstance(ref, str) or not ref
+        or item.get("kind") != "event" or item.get("status") in {"conflicted", "contradicted"}
         or event.get("correction_status") == "later_corrected" or item.get("correction_status") == "later_corrected"
         or item.get("truncated") or (requirement and requirement.named_ids is not None and ref not in requirement.named_ids)
     ):
@@ -132,6 +133,7 @@ def page_guidance(
     by_id = {event["event_id"]: event for event in events if event.get("event_id")}
     visible = {item["memory_ref"]: item for item in findings if item.get("memory_ref")}
     facts = []
+    selected: dict[tuple[str, str], set[str]] = {}
     for detail in review["details"]:
         ref = detail["ref"]
         if ref in visible and ref in by_id:
@@ -139,6 +141,9 @@ def page_guidance(
             fact = _visible_fact(detail, visible[ref], by_id[ref], query, requirement)
             if fact:
                 facts.append(fact)
+                start, end = detail["value"]
+                literal = str(by_id[ref]["content"])[start:end]
+                selected.setdefault((ref, fact["quote"]), set()).add(literal)
     # A single requested property cannot take two incompatible direct values.
     # Preserve both originals for clarification without privileging rank.
     if not multiple and requirements[0] and (requirements[0].field or requirements[0].attribute):
@@ -147,6 +152,12 @@ def page_guidance(
             for fact in direct:
                 fact.update(support="contextual", limitation="conflicting_records")
     facts = [fact for i, fact in enumerate(facts) if fact not in facts[:i]]
+    # The literal is a reading aid. It must never turn two words from a
+    # single sentence into two independent pieces of supporting evidence.
+    for fact in facts:
+        values = selected[(fact["memory_ref"], fact["quote"])]
+        if fact["support"] == "direct" and not fact["limitation"] and len(values) == 1:
+            fact["value"] = next(iter(values))
     supported = len(facts)
     refs = [fact["memory_ref"] for fact in facts]
     if order and refs:
