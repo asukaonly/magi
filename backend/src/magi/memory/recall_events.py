@@ -8,6 +8,7 @@ from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+from .hybrid_retrieval.retained_scope import RetainedSourceScope, current_retained_scope
 from .privacy_filter import (
     is_active_chat_llm_local,
     redact_structured_for_cloud,
@@ -19,7 +20,9 @@ from .privacy_filter import (
 logger = logging.getLogger(__name__)
 
 
-def _matches_recall_scope(event: dict[str, Any], request: RetrievalQuery, scopes: Collection[str]) -> bool:
+def _matches_recall_scope(
+    event: dict[str, Any], request: RetrievalQuery, scopes: Collection[str], retained: RetainedSourceScope | None,
+) -> bool:
     return bool(
         event.get("event_id") and event.get("deleted_at") is None
         and event.get("l1_retrieval_scope") in scopes
@@ -27,15 +30,17 @@ def _matches_recall_scope(event: dict[str, Any], request: RetrievalQuery, scopes
         and (not request.session_id or event.get("session_id") == request.session_id)
         and (not request.source_filters or event.get("source") in request.source_filters)
         and (not request.domain_filters or event.get("memory_domain") in request.domain_filters)
+        and (retained is None or retained.allows(event))
     )
 
 
 def recall_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> ArchiveEventFilter:
     """Apply the caller’s principal, evidence scope and model egress policy."""
     local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
+    retained = current_retained_scope()
 
     def accept(event: dict[str, Any]) -> bool:
-        return _matches_recall_scope(event, request, scopes) and not should_exclude_event_from_llm(
+        return _matches_recall_scope(event, request, scopes, retained) and not should_exclude_event_from_llm(
             event, is_local_provider=local
         )
 
@@ -87,8 +92,9 @@ async def govern_recall_events(
 ) -> list[dict[str, Any]]:
     """Expand only visible, same-principal records; never promote corrected facts."""
     scopes = set(USER_VISIBLE_L1_RETRIEVAL_SCOPES) if historical else {"fact_authoritative"}
+    retained = current_retained_scope()
     selected = [event for event in events
-        if _matches_recall_scope(event, request, scopes)
+        if _matches_recall_scope(event, request, scopes, retained)
         and (time_range.get("start") is None or float(event.get("timestamp") or 0) >= time_range["start"])
         and (time_range.get("end") is None or float(event.get("timestamp") or 0) <= time_range["end"])]
     if not selected:

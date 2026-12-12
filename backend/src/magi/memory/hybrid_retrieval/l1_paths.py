@@ -197,6 +197,8 @@ class L1SearchPathMixin:
                 limit=limit,
             )
             quoted_phrases = extract_quoted_spans(conditions.content_query)
+            if self._retained_scope is not None:
+                events = [event for event in events if self._retained_scope.allows(event)]
             if quoted_phrases:
                 matched_scored: list[tuple[int, str]] = []
                 for event in events:
@@ -302,7 +304,7 @@ class L1SearchPathMixin:
         user_id: Optional[str],
         l1_retrieval_scopes: Optional[List[str]],
     ) -> List[Dict[str, Any]]:
-        return await self._store.fetch_events(
+        rows = await self._store.fetch_events(
             event_ids,
             session_id=session_id,
             user_id=user_id,
@@ -314,6 +316,9 @@ class L1SearchPathMixin:
             time_end=time_range.end if time_range else None,
             l1_retrieval_scopes=l1_retrieval_scopes,
         )
+        if self._retained_scope is not None:
+            return [row for row in rows if self._retained_scope.allows(row)]
+        return rows
 
     async def _hydrate_dropped_l1_rows(
         self,

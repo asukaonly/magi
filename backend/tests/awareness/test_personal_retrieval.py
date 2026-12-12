@@ -638,3 +638,146 @@ async def test_followup_domain_guess_does_not_determine_the_originals_authority(
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="What was the last recorded list length?")))["recall"]
     assert recall["answerability"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", [
+    {"account": "work"}, {"provider": "gmail"}, {"domain": "mail"},
+    {"account": "work", "object_id": "m1"}, {"account": "work", "thread_id": "t1"},
+])
+async def test_exact_scope_precedes_grounding_and_does_not_enter_request_data(tmp_path, scope):
+    import json
+    from dataclasses import asdict
+
+    from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
+    from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
+
+    inside = local_event("work", "The laptop was black.")
+    outside = local_event("private", "Hidden red laptop.")
+    if "object_id" in scope or "thread_id" in scope:
+        outside["metadata"].update(source_connection_id="work", source_object_id="m2", thread_id="t2")
+    if "domain" in scope:
+        outside["metadata"].update(source_domain="calendar")
+    payload = local_payload([outside, inside])
+    payload.l2_relationships.append({"source_event_ids": ["event-private"], "natural_summary": "Hidden detail."})
+    service, registry, connections = setup_service(tmp_path, payload)
+    make_source(registry, connections)
+    make_source(registry, connections, name="private", provider="qq")
+    bridge = SimpleNamespace(
+        llm=SimpleNamespace(base_url="https://provider.invalid/v1"),
+        chat=AsyncMock(return_value='{"complete":true,"support":[{"idx":1,"value":"black","relation":"direct"}]}'),
+    )
+
+    async def query(request):
+        assert "work" not in json.dumps(asdict(request))
+        assert current_retained_scope() is not None
+        return await GroundingFilter(llm_bridge=bridge, min_candidates=16).apply(payload, request)
+
+    service.memory.query = query
+    result = await service.retrieve(
+        RetrievalQuery(query="What color was my laptop?"), source_scope=scope, retrieval_policy="memory_only",
+    )
+    assert current_retained_scope() is None
+    prompt = json.loads(bridge.chat.await_args.kwargs["messages"][0]["content"])
+    assert [item["content"] for item in prompt["candidates"]] == [inside["content"]]
+    assert "event-private" not in str(result) and "Hidden" not in str(result)
+    assert [row["memory_ref"] for row in result["recall"]["findings"]] == ["event-work"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_account_filters_do_not_leak_or_change_unrestricted_queries(tmp_path):
+    import asyncio
+
+    from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
+    from magi.memory.recall_events import recall_event_filter
+
+    accounts = ("work", "private")
+    rows = [dict(local_event(account), l1_retrieval_scope="fact_authoritative") for account in accounts]
+    service, registry, connections = setup_service(tmp_path, local_payload(rows))
+    for account in accounts:
+        make_source(registry, connections, name=account)
+
+    async def query(request):
+        await asyncio.sleep(0)
+        scope = current_retained_scope()
+        if request.query == "unrestricted":
+            assert scope is None
+        else:
+            assert scope is not None
+            check = recall_event_filter(request, ["fact_authoritative"])
+            assert [row["event_id"] for row in rows if check(row)] == [f"event-{request.query}"]
+        return local_payload(rows)
+
+    service.memory.query = query
+    results = await asyncio.gather(*(
+        service.retrieve(RetrievalQuery(query=name), source_scope=scope, retrieval_policy="memory_only")
+        for name, scope in [("work", {"account": "work"}), ("private", {"account": "private"}), ("unrestricted", {})]
+    ))
+    refs = [{item["memory_ref"] for item in result["recall"]["findings"]} for result in results]
+    assert refs == [{"event-work"}, {"event-private"}, {"event-work", "event-private"}]
+    assert current_retained_scope() is None
+
+
+@pytest.mark.asyncio
+async def test_unresolved_scope_never_falls_back_to_unrestricted_model_review(tmp_path):
+    from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
+
+    payload = local_payload([local_event("private", "Restricted detail")])
+    service, registry, connections = setup_service(tmp_path, payload)
+    make_source(registry, connections, name="private")
+    bridge = SimpleNamespace(chat=AsyncMock())
+
+    async def query(request):
+        return await GroundingFilter(llm_bridge=bridge).apply(payload, request)
+
+    service.memory.query = query
+    result = await service.retrieve(
+        RetrievalQuery(query="What did I order?"), source_scope={"account": "unknown"}, retrieval_policy="memory_only",
+    )
+    bridge.chat.assert_not_awaited()
+    assert not result["recall"]["findings"]
+    assert "Restricted detail" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_scoped_service_ranks_only_the_authorized_original(tmp_path, monkeypatch):
+    from _shared.memory_schema import apply_memory_shared_schema
+    from magi.memory.hybrid_retrieval.cross_encoder import CrossEncoderReranker
+    from magi.memory.hybrid_retrieval.models import RetrievalConfig
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+    from magi.memory.l2.store import L2CognitionStore
+
+    rows = {row["event_id"]: row for row in [local_event("private"), local_event("work")]}
+    service, registry, connections = setup_service(tmp_path, local_payload())
+    make_source(registry, connections)
+    make_source(registry, connections, name="private")
+    path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(path)
+    l2 = L2CognitionStore(db_path=path)
+    await l2.initialize()
+    ranked = []
+
+    async def fetch(ids, **kwargs):
+        return [dict(rows[key]) for key in ids]
+
+    async def rank(self, **kwargs):
+        ranked.append([row["event_id"] for row in kwargs["results"]])
+        return kwargs["results"]
+
+    monkeypatch.setattr(CrossEncoderReranker, "rerank", rank)
+    store = SimpleNamespace(
+        fetch_events=fetch,
+        bm25_search=AsyncMock(return_value=[("event-private", 5.0), ("event-work", 1.0)]),
+        vector_search=AsyncMock(return_value=[]), query_events=AsyncMock(return_value=list(rows.values())),
+    )
+    memory = SimpleNamespace(l0=None, l1=store, l2=l2, l2_entity_catalog=None, l3=None, l4=None)
+    config = RetrievalConfig(
+        intent_decider_llm_enabled=False, query_expansion_enabled=False, cross_encoder_enabled=True,
+        cross_encoder_model_id="test",
+    )
+    service.memory = HybridRetrievalService(memory, config=config)
+    result = await service.retrieve(
+        RetrievalQuery(query="travel"), source_scope={"account": "work"}, retrieval_policy="memory_only",
+    )
+    assert ranked and all(ids == ["event-work"] for ids in ranked)
+    assert [item["memory_ref"] for item in result["recall"]["findings"]] == ["event-work"]

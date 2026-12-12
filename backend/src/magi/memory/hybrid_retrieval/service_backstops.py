@@ -13,6 +13,7 @@ from ..recall_events import recall_event_filter
 from .answerability import extract_query_tokens
 from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .handlers import L1Handler
+from .retained_scope import current_retained_scope
 from .models import (
     IntentDeciderInput,
     L1Conditions,
@@ -222,12 +223,14 @@ class HybridRetrievalBackstopMixin:
         limit = max(1, min(int(request.limit or 10), _ARCHIVE_CANDIDATE_WINDOW))
         source_filters = tuple(request.source_filters) if request.source_filters else None
         local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
+        retained = current_retained_scope()
         scan = ArchiveScan(
             scope=fingerprint(
                 request.query, request.user_id, request.session_id, request.query_mode, request.time_range,
                 request.domain_filters, source_filters, request.context_scope, sorted(scopes),
                 request.include_conversation, local, resolve_privacy_filter_settings().model_dump(mode="json"),
                 start_time, end_time, check_originals, limit,
+                *([retained.key] if retained else []),
             ),
             bounded=not has_historical_range, cursor=request.archive_cursor,
         )

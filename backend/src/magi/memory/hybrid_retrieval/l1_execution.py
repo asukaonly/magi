@@ -55,6 +55,19 @@ class _L1BasePathResults:
             )
         )
 
+    def restricted(self, allowed: set[str]) -> _L1BasePathResults:
+        """Remove out-of-scope index hits before fusion or candidate text scoring."""
+        paths = {name: [key for key in ids if key in allowed] for name, ids in self.paths.items()}
+        details = {
+            name: {key: {**rows[key], "rank": rank}
+                   for rank, key in enumerate(paths[name], 1) if key in rows}
+            for name, rows in self.details.items()
+        }
+        return _L1BasePathResults(
+            paths["bm25"], paths["vector"], paths["keyword"], paths["temporal_bm25"],
+            details["bm25"], details["vector"], details["temporal_bm25"],
+        )
+
 
 @dataclass(frozen=True)
 class _L1ExpansionPathResults:
@@ -145,6 +158,17 @@ class L1ExecutionMixin:
             user_id=user_id,
             l1_retrieval_scopes=l1_retrieval_scopes,
         )
+        if self._retained_scope is not None:
+            ids = list(dict.fromkeys(event_id for path in base_paths.paths.values() for event_id in path))
+            if ids:
+                rows = await self._fetch_l1_filtered_events(
+                    event_ids=ids, conditions=conditions, time_range=time_range, session_id=session_id,
+                    user_id=user_id, l1_retrieval_scopes=l1_retrieval_scopes,
+                )
+                base_paths = base_paths.restricted({row["event_id"] for row in rows})
+            # Cross-source graph neighbors have no guaranteed connection lineage.
+            return base_paths, _L1ExpansionPathResults([], [])
+
         await self._log_base_l1_path_results(
             conditions=conditions,
             time_range=time_range,

@@ -10,6 +10,7 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..answer_support import requested_fact
 from .evidence_selection import is_single_fact
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
+from .retained_scope import current_retained_scope
 from .models import IntentDeciderInput, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
@@ -100,13 +101,10 @@ class HybridRetrievalExecutionMixin(
             payload=payload,
             l1=l1,
         ))
-        await self._maybe_supplement_activity_summary(
-            host,
-            decision,
-            mode_plan,
-            request,
-            payload,
-        )
+        if scope := current_retained_scope():
+            payload = scope.restrict(payload)
+        else:
+            await self._maybe_supplement_activity_summary(host, decision, mode_plan, request, payload)
         await host._govern_l1_candidates(payload, request=request, mode_plan=mode_plan)
         if requirement is not None and l1 is not None:
             await measure("expansion", self._expand_missing_evidence(

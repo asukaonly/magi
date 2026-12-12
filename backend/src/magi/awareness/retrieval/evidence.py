@@ -31,26 +31,6 @@ def event_source_ref(event: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def restrict_payload(payload: RetrievalPayload, owners: set[tuple[str, str]], *, object_id: str = "", thread_id: str = "") -> RetrievalPayload:
-    """A source restriction must never leak unproven derived or cross-account evidence."""
-    events = [event for event in payload.l1_events if (ref := event_source_ref(event))
-              and (ref["connection_id"], ref["source_id"]) in owners
-              and (not object_id or ref["object_id"] == object_id)
-              and (not thread_id or ref.get("thread_id") == thread_id)]
-    allowed_events = {str(event.get("event_id")) for event in events if event.get("event_id")}
-    result = RetrievalPayload(l1_events=events, trace=dict(payload.trace))
-    # Only explicit, fully covered lineage can qualify a derived finding.
-    for name in ("l2_assertions", "l2_relationships", "l2_episodes", "l2_experiences", "l3_reflections", "l4_procedures"):
-        accepted = []
-        for item in getattr(payload, name):
-            lineage = item.get("source_event_ids") or []
-            if lineage and set(lineage) <= allowed_events:
-                accepted.append(item)
-        setattr(result, name, accepted)
-    result.trace["source_scope_applied"] = True
-    return result
-
-
 def annotate_local_findings(recall: dict[str, Any], payload: RetrievalPayload) -> None:
     refs = {str(event.get("event_id")): event_source_ref(event) for event in payload.l1_events}
     for finding in recall["findings"]:

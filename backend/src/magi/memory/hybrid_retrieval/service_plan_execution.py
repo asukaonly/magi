@@ -10,6 +10,7 @@ from typing import Any, Optional, cast
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .handlers import L1Handler, execute_plan
 from .debug_detail import log_detail
+from .retained_scope import current_retained_scope
 from .models import L2Conditions, LayerQueryPlan, RetrievalPayload, RetrievalQuery
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,9 @@ class HybridRetrievalPlanExecutionMixin:
         label: str = "Plan",
     ) -> None:
         """Execute layer query plans in parallel and merge results into *payload*."""
+        if current_retained_scope() is not None:
+            # Derived-layer rankers cannot establish exact ownership before scoring.
+            plans = [plan for plan in plans if plan.layer == "L1"]
         if not plans:
             return
         host = cast(Any, self)

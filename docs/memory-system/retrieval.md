@@ -381,6 +381,21 @@ the bounded body and provider URL; previews explicitly mark truncated text.
 `retrieval_policy` is `auto`, `memory_only`,
 or `verify_source`. Provider-specific search tools are not exposed to the agent.
 
+For an explicit source scope, the coordinator binds a request-local ownership
+check for the duration of local recall. The connection predicate stays out of
+serialized queries and model inputs. Local indexes may return IDs across
+accounts of the same source type. The host checks their original metadata before
+rank fusion, reranking and model review, and rechecks ownership before releasing
+the page. Account, domain, provider, object and thread restrictions all apply
+together. Unknown ownership fails closed. Known unloaded connections can still
+match retained metadata. Archive reads apply the same check, with continuation
+bound to the requested scope.
+
+Scoped plans use original events and skip cross-source graph expansion and
+derived-layer ranking, which cannot prove ownership before scoring. A retained
+derivative must have all its originals in scope. Queries without an explicit
+source selector keep the ordinary multi-layer retrieval plan.
+
 The existing semantic recall planner supplies domain, required fields and
 retained/current intent. These are requests, never completeness proof. The
 awareness-owned `PersonalRetrievalService` runs local recall first, then queries

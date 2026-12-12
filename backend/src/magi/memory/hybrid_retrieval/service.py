@@ -29,6 +29,7 @@ from ..privacy_filter import (
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
+from .retained_scope import current_retained_scope
 from .models import (
     IntentDeciderInput,
     RetrievalConfig,
@@ -215,7 +216,8 @@ class HybridRetrievalService(
         request = mode_context.request
         payload = self._build_initial_payload(request, mode_context)
 
-        await self._load_l0_workbench_if_available(request, payload)
+        if current_retained_scope() is None:
+            await self._load_l0_workbench_if_available(request, payload)
 
         intent_input = self._build_intent_input(request, mode_context)
         decision = await measure("intent", self._intent_decider.decide(intent_input))
@@ -235,6 +237,8 @@ class HybridRetrievalService(
             mode_plan=mode_plan,
             payload=payload,
         )
+        if effective_l1 is not None and (scope := current_retained_scope()):
+            effective_l1 = effective_l1.with_retained_scope(scope)
 
         result = await self._execute_query(
             request,

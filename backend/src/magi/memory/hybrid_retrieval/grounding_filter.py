@@ -81,6 +81,7 @@ from .grounding_filter_trace import (
     degraded_trace as _degraded_trace,
 )
 from .model_egress import prepare_model_prompt, should_mask_model_previews
+from .retained_scope import current_retained_scope
 from .models import RetrievalPayload, RetrievalQuery
 from .recorded_value import check_measurements
 
@@ -179,6 +180,8 @@ class GroundingFilter:
         if not self._enabled:
             return payload
 
+        if scope := current_retained_scope():
+            payload = scope.restrict(payload)
         window = self._candidate_window(payload, request)
         skip_reason = self._skip_reason(window)
         if skip_reason is not None:
