@@ -267,6 +267,31 @@ Both actions require the exact reviewed
 cover only the displayed page. No schema migration is needed: the queue's existing
 unconstrained status column owns this additional terminal state.
 
+### Factual answer support
+
+For retained fact lookups, relevance, subject binding and support for a requested
+detail are distinct. The assessor examines each visible statement independently.
+An explicit subject and the requested field must agree on the same record. A
+related topic or an unconfirmed plan cannot establish an occurrence. A named
+subject anchored on one original cannot supply the missing subject of a different
+original on the same page.
+
+Direct evidence may support an answer. Contextual evidence lacks the requested
+detail. A semantic candidate that supplies a plausible detail without establishing
+the subject is conditional. It remains visible with partial answerability and
+the coverage reason `conditional_fact_support`. Missing and conflicting evidence
+cannot justify certainty. A retained semantic hit that survives grounding may
+support a corresponding event or spatial relation when its released text also
+establishes that relation. Rank alone never establishes a fact.
+
+Projection may promote direct field matches but cannot reshuffle semantic leads
+on weak term overlap alone. The final source-aware page repeats the support
+check after visibility, merging and packing. Internal rank signals are looked up
+by original identity and stay outside the findings. Structured counts, latest
+observations and explicit original reads retain their own coverage rules.
+The deterministic field checks are conservative and do not prove semantic
+entailment across arbitrary paraphrases.
+
 ### Chinese journey regression and live evaluation
 
 `backend/tests/memory/journeys/test_chinese_memory_journey.py` runs a fresh-store

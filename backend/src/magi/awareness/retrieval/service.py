@@ -289,7 +289,7 @@ class PersonalRetrievalService:
             latest_resolved = has_latest_reading and request.page_offset == 0
         check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
         if live and check_support and not latest_observation:
-            unsupported_fact(request.query, payload.trace, ranked, order=True)
+            unsupported_fact(request.query, payload.trace, ranked, events=payload.l1_events, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if not request.read_event_id:
@@ -307,7 +307,10 @@ class PersonalRetrievalService:
             )
         rejection = "unconfirmed_fact_subject" if unconfirmed_subject else None
         if not rejection and check_support:
-            rejection = unsupported_fact(request.query, payload.trace, page[:1] if latest_resolved else page)
+            rejection = unsupported_fact(
+                request.query, payload.trace, page[:1] if latest_resolved else page,
+                events=payload.l1_events,
+            )
         if latest_observation:
             latest_resolved = latest_resolved and not rejection
             recall["answering_hints"]["latest_observation_scope"] = "retrieved_records" if latest_resolved else "unresolved"
@@ -375,7 +378,9 @@ class PersonalRetrievalService:
             recall["answering_hints"]["prefer_direct_findings"] = enough
         if rejection:
             recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
-            if rejection == "unconfirmed_fact_attribute":
+            if rejection == "conditional_fact_support":
+                recall["summary"] = "A record may contain the detail. Confirm the subject or event before using it as fact."
+            elif rejection == "unconfirmed_fact_attribute":
                 recall["summary"] = "The records do not establish the requested detail."
             recall["coverage"].update(kind="partial", reason=rejection)
             recall["answering_hints"].update(prefer_direct_findings=False, subject_evidence_unconfirmed=True)

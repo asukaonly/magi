@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from .evidence.recall import requests_conversation
+from .fact_fields import RequestedField, requested_event, requested_field
 
-_QUESTION = re.compile(r"[?？]|哪里|在哪|放哪|多少|是谁|哪位|什么|几号|几时|谁唱|哪家|\b(?:who|what|which|where|when|how many)\b", re.I)
+_QUESTION = re.compile(r"[?？]|哪里|在哪|放哪|多少|是谁|哪位|什么|如何|怎么|怎样|几号|几时|谁唱|哪家|\b(?:who|what|which|where|when|how)\b", re.I)
 _LOCATION = re.compile(
     r"(?:^|[，,。？！\s])(?:请问|还记得|你记得|记得)?(?:我(?:的|把)?|那(?:个|台|份|本|把))?"
     r"(?P<zh>[\w-]{1,24}?)(?:上次|最后|之前|现在|到底)?(?:被我)?(?:放|搁|收|藏|存|丢|留|落|是)?(?:在|到|的)?哪(?:儿|里|个地方)?[了呢吗啊?？\s]*$"
@@ -75,77 +76,165 @@ def _credit_for_title(text: str, titles: tuple[str, ...]) -> bool:
     return False
 
 
+SupportLevel = Literal["direct", "conditional", "contextual", "insufficient"]
+
+
+def _terms(text: str) -> frozenset[str]:
+    from .hybrid_retrieval.answerability import extract_query_tokens
+
+    return frozenset(
+        token for token in extract_query_tokens(text)
+        if len(token) >= (3 if token.isascii() else 2) and token not in _STOP
+    )
+
+
+def _semantic_candidate(event: dict[str, Any]) -> bool:
+    """A reviewed semantic hit can suggest a lead, never prove the missing subject."""
+    trace = event.get("retrieval_trace") or {}
+    rank = trace.get("vector_rank")
+    return isinstance(rank, int) and 1 <= rank <= 20 and bool(trace.get("vector_relevance"))
+
+
 @dataclass(frozen=True)
 class FactSupport:
+    """Evaluate a requested subject and field together on an individual record."""
+
     subject: tuple[str, ...]
     attribute: re.Pattern[str] | None = None
+    field: RequestedField | None = None
+    event: re.Pattern[str] | None = None
+    exact: bool = False
+    named_ids: frozenset[str] | None = None
+    grounded: bool = False
 
-    def rejection(self, item: dict[str, Any]) -> str | None:
-        text = str(item.get("statement") or "").casefold()
+    def assess(
+        self, item: dict[str, Any], *, event: dict[str, Any] | None = None,
+    ) -> SupportLevel:
+        """Check only released text. A retained original may supply ranking signals."""
+        projected = "statement" in item
+        text = str(item.get("statement" if projected else "content") or "").casefold()
+        if not text or item.get("status") in {"conflicted", "contradicted"}:
+            return "insufficient"
+        event_id = item.get("memory_ref" if projected else "event_id")
+        named = self.named_ids is not None and event_id in self.named_ids
+        if self.named_ids is not None and not named and item.get("kind", "event") == "event":
+            return "insufficient"
+        if self.attribute is not None:
+            return self._specific_support(text)
+        semantic = _semantic_candidate((event or {}) if projected else item)
+        # A live source may be merged after the local grounding pass. Its
+        # statement has no implicit endorsement from the local model.
+        grounded = self.grounded and event is not None and item.get("kind") == "event"
+
+        level: SupportLevel = "insufficient"
+        # Route descriptions often put the service, change and explicit point
+        # of departure in adjacent parts of one sentence.
+        route = self.field and self.field.name == "origin" and not self.exact
+        boundary = r"[。！；;\n]|(?<=\.)\s+" if route else r"[。！；;，,\n]|(?<=\.)\s+"
+        for clause in re.split(boundary, text):
+            if not clause.strip():
+                continue
+            if self.exact:
+                matches = int(bool(self.subject and self.subject[0] in clause))
+            else:
+                matches = len(_terms(clause).intersection(self.subject))
+            # A single generic overlap in a multi-term query cannot identify an event.
+            subject = named or (matches >= max(1, len(self.subject) // 2 + 1))
+            if not (matches or named or (semantic and not self.exact)):
+                continue
+            if level == "insufficient":
+                level = "contextual"
+            if _UNKNOWN.search(clause):
+                continue
+            if self.event and not self.event.search(clause):
+                continue
+            if self.field and not self.field.value.search(clause):
+                continue
+            if subject:
+                return "direct"
+            if self.field and semantic:
+                # Event and directional constraints are corroborated by the
+                # record itself. An instructional cue alone cannot identify
+                # the object the user saw.
+                if grounded and (self.event or self.field.name in {"above", "below", "origin"}):
+                    return "direct"
+                level = "conditional"
+        return level
+
+    def _specific_support(self, text: str) -> SupportLevel:
+        assert self.attribute is not None
         fragments = re.split(r"[。！；;\n]|(?<=\.)\s+", text)
         candidates = [part for part in fragments if not self.subject or any(key in part for key in self.subject)]
         if not candidates:
-            return "unconfirmed_fact_subject"
+            return "insufficient"
         for part in candidates:
             if self.attribute is _AVOIDS:
                 if self.attribute.search(part) and not re.search(r"[?？]|不确定|可能|maybe|perhaps|used to", part):
-                    return None
+                    return "direct"
                 continue
             if _UNKNOWN.search(part):
                 continue
-            if self.attribute is None:
-                return None
             if self.attribute is _LOCATED:
                 # A place for another object in the same record is not evidence.
                 subject = self.subject[0]
                 for clause in re.split("[,，]", part):
                     prefix, found, suffix = clause.partition(subject)
                     if found and self.attribute.match(suffix) and not re.search(r"\b(?:his|her|their|another)\s+$|别人的$", prefix):
-                        return None
+                        return "direct"
             elif self.attribute is _CREDIT:
                 if _credit_for_title(part, self.subject):
-                    return None
+                    return "direct"
             elif self.attribute.search(part):
-                return None
-        return "unconfirmed_fact_attribute"
+                return "direct"
+        return "contextual"
 
 
 def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
-    """Use specific field tests before falling back to a weak lexical noise check."""
+    """Resolve an evidence requirement without changing source or time restrictions."""
     query = query.strip()[:512]
     if not is_fact_question(query) or requests_conversation(query):
         return None
+    named = trace.get("named_fact_subject_event_ids")
+    named_ids = frozenset(named) if isinstance(named, list) else None
     if re.search(r"\bwhere (?:was I living|did I live|do I live)\b", query, re.I):
-        return FactSupport((), re.compile(r"\b(?:live|lived|living) (?:in|at) \w+", re.I))
+        return FactSupport((), re.compile(r"\b(?:live|lived|living) (?:in|at) \w+", re.I), named_ids=named_ids)
     if _DIET.search(query):
-        return FactSupport((), _AVOIDS)
+        return FactSupport((), _AVOIDS, named_ids=named_ids)
     if _LODGING.search(query):
-        return FactSupport((), _STAYED)
+        return FactSupport((), _STAYED, named_ids=named_ids)
+    event = requested_event(query)
     location = _LOCATION.search(query)
-    if location and re.search(r"(?:放|在|搁|藏|存|留|落|丢|收|where )", query, re.I):
-        return FactSupport(((location["zh"] or location["en"]).strip().casefold(),), _LOCATED)
+    if not event and location and re.search(r"(?:放|在|搁|藏|存|留|落|丢|收|where )", query, re.I):
+        return FactSupport(((location["zh"] or location["en"]).strip().casefold(),), _LOCATED, named_ids=named_ids)
     if _SINGER.search(query):
         title = re.search(r'[《“"]([^》”"]+)[》”"]', query)
-        return FactSupport((title[1].casefold(),) if title else (), _CREDIT)
-    if (trace.get("grounding_filter") or {}).get("applied") or "named_fact_subject_event_ids" in trace:
-        return None
+        return FactSupport((title[1].casefold(),) if title else (), _CREDIT, named_ids=named_ids)
     shape = trace.get("recall_shape") or {}
     if shape.get("operation") in {"count", "latest_observation"} or shape.get("freshness") == "current":
         return None
-    from .hybrid_retrieval.fts_utils import tokenize_for_fts
 
-    owned = re.match(r"我的([\w-]{2,20}?)(?:是|在|什么时候|何时|有多|多少|几号)", query)
-    if owned:
-        return FactSupport((owned[1].casefold(),))
-    terms = tuple(term for term in tokenize_for_fts(query.casefold()).split()
-                  if len(term) >= (3 if term.isascii() else 2) and term.isalnum() and term not in _STOP)
-    return FactSupport(terms) if terms else None
+    field = requested_field(query)
+    explicit = re.search(r'[《“"]([^》”"]+)[》”"]', query) or re.match(
+        r"我的([\w-]{2,20}?)(?:是|在|什么时候|何时|有多|多少|几号)", query,
+    )
+    description = event.sub(" ", query) if event else query
+    if field:
+        description = field.question.sub(" ", description)
+    terms = (explicit[1].casefold(),) if explicit else tuple(sorted(_terms(description)))
+    if not terms and not field:
+        return None
+    grounding = trace.get("grounding_filter") or {}
+    return FactSupport(
+        terms, field=field, event=event, exact=bool(explicit), named_ids=named_ids,
+        grounded=grounding.get("applied") is True and bool(grounding.get("kept_events")),
+    )
 
 
 def unsupported_fact(
-    query: str, trace: dict[str, Any], findings: list[dict[str, Any]], *, order: bool = False,
+    query: str, trace: dict[str, Any], findings: list[dict[str, Any]], *,
+    events: list[dict[str, Any]], order: bool = False,
 ) -> str | None:
-    """Evaluate the current release only. Never combine subject and field across records."""
+    """Only direct evidence on the current page can support an unqualified answer."""
     if not findings:
         return None
     requirement = requested_fact(query, trace)
@@ -153,12 +242,22 @@ def unsupported_fact(
         return None
     if requirement.attribute is None and any(item.get("kind") not in {"event", "source_record"} for item in findings):
         return None
-    reasons = [requirement.rejection(item) for item in findings]
-    if None in reasons:
-        if order:
-            findings[:] = [item for _, item in sorted(zip(reasons, findings), key=lambda pair: pair[0] is not None)]
+    by_id = {event["event_id"]: event for event in events if event.get("event_id")}
+    levels = [
+        requirement.assess(item, event=by_id.get(item.get("memory_ref")))
+        for item in findings
+    ]
+    if "direct" in levels:
+        # An explicit field can promote a direct answer. Weak token matches must
+        # never undo semantic ranking, especially across query paraphrases.
+        if order and (requirement.attribute or requirement.field):
+            findings[:] = [item for _, item in sorted(
+                zip(levels, findings, strict=True), key=lambda pair: pair[0] != "direct",
+            )]
             for index, item in enumerate(findings):
                 if "_rank" in item:
                     item["_rank"] = index
         return None
-    return "unconfirmed_fact_attribute" if "unconfirmed_fact_attribute" in reasons else "unconfirmed_fact_subject"
+    if "conditional" in levels:
+        return "conditional_fact_support"
+    return "unconfirmed_fact_attribute" if "contextual" in levels else "unconfirmed_fact_subject"

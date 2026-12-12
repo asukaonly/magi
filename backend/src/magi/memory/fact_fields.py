@@ -1,0 +1,84 @@
+"""Recognize the detail sought by a factual question and its local evidence."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RequestedField:
+    name: str
+    question: re.Pattern[str]
+    value: re.Pattern[str]
+
+
+# Preserve the direction of spatial questions. Seeing a place alone is ambiguous.
+_BELOW = RequestedField(
+    "below",
+    re.compile(r"\b(?:under|below|beneath) (?:which|what)\b|哪.{0,10}(?:下方|下面|底下)", re.I),
+    re.compile(r"\b(?:below|under|beneath)\s+[\w-]+|[\w-]+(?:下方|下面|底下)", re.I),
+)
+_ABOVE = RequestedField(
+    "above",
+    re.compile(r"\b(?:above|over) (?:which|what)\b|哪.{0,10}(?:上方|上面)", re.I),
+    re.compile(r"\b(?:above|over)\s+[\w-]+|[\w-]+(?:上方|上面)", re.I),
+)
+_ORIGIN = RequestedField(
+    "origin",
+    re.compile(r"从哪|\bwhere\b.{0,100}\bfrom\b", re.I),
+    re.compile(r"从[^，。？\s]{1,32}(?:起飞|乘|出发|启程|发车|始发|上车|登车|登船|开出)|\bfrom\s+\w+", re.I),
+)
+_LOCATION = RequestedField(
+    "place",
+    re.compile(r"\bwhere\b|哪个(?:地方|地点|场地|场馆)|在哪|哪里|哪儿|地点|哪家", re.I),
+    re.compile(
+        r"\b(?:at|in|inside|outside|near|beside|behind)\s+"
+        r"(?!(?:[0-9]+(?:[:.][0-9]+)?|noon|midnight|be|do)\b)[^\W\d_][\w-]*"
+        r"|(?:地点|场地|地址|会场)\s*(?:[:：]|为|是)\s*\w+"
+        r"|(?:在|位于|约在|到)(?!了|哪|[\d年月日])[^，。\s]{2,32}", re.I,
+    ),
+)
+_DATE = RequestedField(
+    "time",
+    re.compile(r"\b(?:when|what (?:time|day|date)|which (?:day|date))\b|何时|哪天|几号|几点|几时|什么时候", re.I),
+    re.compile(
+        r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+        r"january|february|march|april|may|june|july|august|september|october|november|december)\b"
+        r"|\b(?:[12]\d{3}|\d{1,2}[:/-]\d{1,2}|\d{1,2}\s*(?:am|pm))\b"
+        r"|[\d一二三四五六七八九十两]+(?:年|月|日|号|点|时)|(?:星期|周)[一二三四五六日天]", re.I,
+    ),
+)
+_METHOD = RequestedField(
+    "method",
+    re.compile(r"怎么(?:样)?|怎样|如何|\bhow (?:to|do|did|can|should|could)\b", re.I),
+    re.compile(
+        r"(?:需要|通过|应该|方法是|可以|要看|要用|首先|步骤|依据|取决于|利用)\w+"
+        r"|\b(?:by|using|use|check|look for|need to|should|must|steps? to)\s+\w+", re.I,
+    ),
+)
+_FIELDS = (_BELOW, _ABOVE, _ORIGIN, _LOCATION, _DATE, _METHOD)
+
+
+def requested_field(query: str) -> RequestedField | None:
+    """Recognize a supported field without inferring source scope or dates."""
+    return next((field for field in _FIELDS if field.question.search(query)), None)
+
+
+# Plan and occurrence are separate claims. Bind the relevant action to its value.
+_SCHEDULE = re.compile(
+    r"\b(?:supposed to|scheduled?|arranged?|appointment|booking|reservation|planned)\b"
+    r"|预约|预定|预订|安排|约好|计划", re.I,
+)
+_ATTENDED = re.compile(
+    r"\b(?:attend(?:ed)?|visit(?:ed)?|went to|checked into|participated in)\b|参加了|去过|出席|到访", re.I,
+)
+
+
+def requested_event(query: str) -> re.Pattern[str] | None:
+    """Constrain an explicit event, even when a background record has the same subject."""
+    if _ATTENDED.search(query):
+        return _ATTENDED
+    if _SCHEDULE.search(query):
+        return _SCHEDULE
+    return None

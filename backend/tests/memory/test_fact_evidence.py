@@ -1,0 +1,104 @@
+"""Exercise evidence assessment both before retrieval packing and on the final release."""
+
+from __future__ import annotations
+
+import pytest
+
+from magi.memory.answer_support import requested_fact, unsupported_fact
+from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+from magi.memory.retrieval_projection import project_historical_recall
+
+
+def original(text: str, *, key: str = "id", rank: int = 1) -> dict:
+    return {
+        "event_id": key, "content": text, "timestamp": 100,
+        "retrieval_trace": {"vector_rank": rank, "vector_relevance": 0.11},
+    }
+
+
+@pytest.mark.parametrize(("question", "statement", "expected"), [
+    ("Where was the piano appointment?", "Piano appointment at Beach Court.", "direct"),
+    ("Where was the piano appointment?", "Piano appointment at noon.", "contextual"),
+    ("Where was the piano appointment?", "I photographed a piano at the store.", "contextual"),
+    ("Where was the piano appointment?", "Piano appointment. The race was at Beach Court.", "contextual"),
+    ("Where was the piano appointment?", "The dentist appointment was at Beach Court.", "conditional"),
+    ("Where was the piano appointment?", "Piano appointment cancelled at Beach Court.", "contextual"),
+    ("Where did I attend the robotics course?", "Robotics course scheduled at Park Hall.", "contextual"),
+    ("Where did I attend the robotics course?", "I attended the robotics course at Park Hall.", "direct"),
+    ("我的签证什么时候到期？", "签证已办好，护照明年三月到期。", "contextual"),
+    ("我的签证什么时候到期？", "签证明年三月到期。", "direct"),
+    ("怎么识别这批石头？", "夜间拍到一批石头。", "contextual"),
+    ("怎么识别这批石头？", "鉴别矿物可以观察光泽。", "conditional"),
+    ("Under which road is the subway?", "The subway is above Old Street.", "contextual"),
+    ("Under which road is the subway?", "The train runs beneath Old Street.", "conditional"),
+    ("Where is my bicycle?", "My scooter is in the garage.", "insufficient"),
+    ("What is my parking permit number?", "A permit display.", "contextual"),
+])
+def test_support_reuses_only_same_asserted_event(question: str, statement: str, expected: str) -> None:
+    requirement = requested_fact(question, {"grounding_filter": {"applied": True}})
+    assert requirement is not None
+    assert requirement.assess(original(statement)) == expected
+
+
+def test_visible_statement_takes_precedence_over_original_and_does_not_emit_private_features() -> None:
+    rows = [original("Piano appointment at Beach Court.")]
+    findings = [{"kind": "event", "memory_ref": "id", "statement": "Piano appointment."}]
+    result = unsupported_fact("Where was the piano appointment?", {}, findings, events=rows)
+    assert result == "unconfirmed_fact_attribute"
+    assert set(findings[0]) == {"kind", "memory_ref", "statement"}
+
+
+def test_semantic_only_support_is_returned_with_qualified_answer_and_no_rank_leakage() -> None:
+    event = original("Inspect the mineral by holding it under sunlight.")
+    answer = project_historical_recall(
+        payload=RetrievalPayload(l1_events=[event]),
+        request=RetrievalQuery(query="How can I identify these rocks?"),
+    )
+    assert answer.insufficient_evidence
+    assert answer.coverage["reason"] == "conditional_fact_support"
+    assert answer.answering_hints["prefer_direct_findings"] is False
+    assert answer.findings[0]["statement"] == event["content"]
+    assert "vector_relevance" not in str(answer)
+
+
+def test_no_weak_word_reranking_or_borrowing_a_typed_answer_from_another_page() -> None:
+    first = {"kind": "event", "statement": "The nursery is in Green Park.", "memory_ref": "a", "_rank": 0}
+    second = {"kind": "event", "statement": "New plant seeds.", "memory_ref": "b", "_rank": 1}
+    findings = [first, second]
+    assert unsupported_fact("What plant seeds?", {}, findings, events=[], order=True) is None
+    assert findings == [first, second]
+    direct = {"kind": "event", "statement": "Piano appointment at Beach Court.", "memory_ref": "c", "_rank": 2}
+    findings.append(direct)
+    query = "Where was the piano appointment?"
+    assert unsupported_fact(query, {}, findings, events=[], order=True) is None
+    assert findings == [direct, first, second]
+    assert unsupported_fact(query, {}, findings[1:], events=[]) is not None
+
+
+@pytest.mark.parametrize("operation", ["count", "latest_observation"])
+def test_specialized_operations_are_not_reinterpreted_as_general_fact_questions(operation: str) -> None:
+    assert requested_fact("What was the bus number?", {"recall_shape": {"operation": operation}}) is None
+
+
+def test_grounded_candidate_and_required_relation_must_agree() -> None:
+    event = original("A cable car passes beneath Alder Hill.")
+    query = "Under which landmark did the gondola pass?"
+    trace = {"grounding_filter": {"applied": True, "input_events": 7, "kept_events": 1}}
+    finding = {"kind": "event", "statement": event["content"], "memory_ref": "id"}
+    assert unsupported_fact(query, trace, [finding], events=[event]) is None
+    other = {**finding, "statement": "A cable car stops at Alder Hill."}
+    assert unsupported_fact(query, trace, [other], events=[event]) is not None
+    # A record merged later from a live source was never checked by this grounding pass.
+    live = {**finding, "kind": "source_record", "memory_ref": "source:other"}
+    assert unsupported_fact(query, trace, [live], events=[event]) is not None
+
+
+def test_subject_proof_cannot_be_borrowed_by_another_finding_on_same_page() -> None:
+    rows = [
+        {"kind": "event", "statement": "Nora saw the wallet.", "memory_ref": "n"},
+        {"kind": "event", "statement": "The wallet was on the desk.", "memory_ref": "m"},
+    ]
+    result = unsupported_fact(
+        "Where was my wallet?", {"named_fact_subject_event_ids": ["n"]}, rows, events=[],
+    )
+    assert result == "unconfirmed_fact_attribute"

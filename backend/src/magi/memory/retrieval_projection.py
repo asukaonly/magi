@@ -65,7 +65,10 @@ def project_historical_recall(
 
     rejection = None
     if not (normalized_request.read_event_id or parts.structured_results or normalized_request.include_conversation):
-        rejection = unsupported_fact(normalized_request.query, normalized_payload.trace, parts.findings, order=True)
+        rejection = unsupported_fact(
+            normalized_request.query, normalized_payload.trace, parts.findings,
+            events=normalized_payload.l1_events, order=True,
+        )
     status = _projection_status(parts.structured_results, parts.findings)
     incomplete = normalized_payload.trace.get("assertion_semantic_incomplete") is True
     if incomplete and status == "not_found":
@@ -108,7 +111,9 @@ def project_historical_recall(
     if rejection and not incomplete:
         incomplete = True
         summary = "检索到相关原始记录，但无法确认这些记录指向问题中提到的对象。"
-        if rejection == "unconfirmed_fact_attribute":
+        if rejection == "conditional_fact_support":
+            summary = "A record may contain the detail. Confirm the subject or event before using it as fact."
+        elif rejection == "unconfirmed_fact_attribute":
             summary = "The records do not establish the requested detail."
         coverage.update(kind="partial", can_claim_total=False, reason=rejection)
         hints.update(
