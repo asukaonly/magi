@@ -501,6 +501,8 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     from unittest.mock import AsyncMock, Mock
     from magi.bootstrap.context import RuntimeBootstrapContext
     from magi.bootstrap.runtime_worker_builder import build_runtime_worker_modules
+    from magi.awareness.source_store import SourceStore
+    from magi.chat.storage.sqlite_store import SqliteChatRepository
     from magi.config.models import AppConfig
     from magi.events.events import Event, EventTypes
     from magi.memory.event_contracts import normalize_runtime_event
@@ -512,6 +514,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
     ensure_db_schema("memory_shared", paths.memory_db_path)
     ensure_db_schema("l1", paths.l1_memory_db_path)
     ensure_db_schema("personal_tasks", paths.personal_tasks_db_path)
+    ensure_db_schema("chat", paths.chat_db_path)
     monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
 
     memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
@@ -569,6 +572,8 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
 
     context = RuntimeBootstrapContext()
     context.core.runtime_paths = paths
+    context.chat.store = SqliteChatRepository(db_path=str(paths.chat_db_path))
+    context.plugins.source_store = SourceStore(paths.runtime_dir / "plugin_sources.db")
     context.core.config = AppConfig()
     context.llm.scenario_llm_pool = Mock()
     context.message_bus.message_bus = Mock(subscribe=AsyncMock(), unsubscribe=AsyncMock())
