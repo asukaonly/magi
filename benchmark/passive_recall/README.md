@@ -45,3 +45,57 @@ npm install --prefix "$scratch" --cache "$scratch/npm-cache" --ignore-scripts --
 PYTHONPATH=.:backend/src:backend/tests python -m benchmark.passive_recall.openclaw \
   --openclaw-source "$scratch/openclaw" --model "$MAGI_EVAL_LOCAL_EMBEDDING_DIR"
 ```
+
+## Independent Magi retrieval challenge
+
+The [frozen challenge](../../backend/tests/memory/journeys/fixtures/recall_challenge.json)
+contains 100 answerable questions (50 Chinese, 50 English) and 30 controls with
+missing attributes, incorrect subjects, unobserved actions or no record. Of the
+100 questions, 20 concern browser history and 15 each concern media playback,
+photos, calendars and Git. A further 20 each need two original records from
+different sources. The test imports these 120 synthetic historical records and
+60 more recent distractors from 20 repeating templates. Photos and media are
+text descriptions. The 50–1034 day historical ages are assigned at ingestion. No data
+source, long-term retention period or chat generation is simulated beyond
+these replay inputs.
+
+Run from the repository root with a managed local model already installed.
+Leave out both embedding variables to measure lexical retrieval. Optionally
+supply `MAGI_EVAL_LOCAL_RERANKER_DIR` and `MAGI_EVAL_RERANKER_VARIANT` for an
+installed cross-encoder. No chat model or remote service is used.
+
+```sh
+MAGI_EVAL_LOCAL_EMBEDDING_DIR="$HOME/.magi/cache/models/embed/bge-small-zh-v1.5" \
+MAGI_EVAL_EMBEDDING_VARIANT=fp16 \
+MAGI_EVAL_RECALL_REPORT=/tmp/magi-challenge.json \
+python -m pytest -qs backend/tests/memory/journeys/test_recall_challenge.py
+```
+
+The [runner](../../backend/tests/memory/journeys/test_recall_challenge.py) uses
+the source ingestion and `memory_query(limit=5)` path. It validates all returned
+originals against the event, body, connection, source, object and version.
+Each report includes the fixture digest, model configuration, ingestion and
+query durations, question IDs, source object IDs, per-stage ranks and counts.
+Cold timing is the first tool call after ingestion. Warm percentiles cover the
+remaining 129 calls, with test instrumentation included. Compare timings under
+similar system load.
+
+* `top5` requires **all** specified records in the actual tool response.
+  `single_top1` uses only the 80 single-record questions.
+* Stage ranks are one-based. Missing ranks are null. The stages track vector
+  and BM25 branches, raw RRF, the selected hydration pool, heuristic ranking,
+  L1 output after optional reranking, ResultFusion output, then projected
+  findings before final paging. Parallel plans use the best observed rank per
+  original per stage. Internal ranks are diagnostic and do not imply delivery.
+* `controls_not_sufficient` measures whether the tool withheld the
+  `sufficient` flag. Also compare `retrieved_and_sufficient` and
+  `missed_but_sufficient` to detect overconfidence or blanket abstention.
+  These signals do not measure correctness of a generated answer.
+* Set `MAGI_EVAL_REQUIRE_TARGETS=1` alongside the report path to enforce at
+  least 95/100 at L1 rerank top 20, 90/100 at tool top five, 60/80 first hits
+  and 29/30 controls withheld. The JSON is written before checking targets.
+  Without a report path, CI only checks fixture integrity and scoring rules.
+
+For a paired comparison, run the same tests, fixture and model assets in both
+source revisions. Keep the question IDs and digest fixed. Use a separately
+authored set for future blind evaluation after inspecting individual misses.
