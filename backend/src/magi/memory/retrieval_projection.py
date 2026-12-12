@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
+from .answer_support import unsupported_fact
+
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
 from .context_scope.models import normalize_context_resolution_signals
 from .hybrid_retrieval.models import HistoricalRecallPayload, RetrievalPayload, RetrievalQuery
@@ -61,6 +63,9 @@ def project_historical_recall(
         canonical_names=canonical_names,
     )
 
+    rejection = None
+    if not (normalized_request.read_event_id or parts.structured_results or normalized_request.include_conversation):
+        rejection = unsupported_fact(normalized_request.query, normalized_payload.trace, parts.findings, order=True)
     status = _projection_status(parts.structured_results, parts.findings)
     incomplete = normalized_payload.trace.get("assertion_semantic_incomplete") is True
     if incomplete and status == "not_found":
@@ -99,9 +104,13 @@ def project_historical_recall(
         summary = "Local memory search timed out. Retry the search before inferring absence."
     hints = _answering_hints(coverage)
     if named_subject_unconfirmed(normalized_payload, parts.findings, parts.structured_results):
+        rejection = "unconfirmed_fact_subject"
+    if rejection and not incomplete:
         incomplete = True
         summary = "检索到相关原始记录，但无法确认这些记录指向问题中提到的对象。"
-        coverage.update(kind="partial", can_claim_total=False, reason="unconfirmed_fact_subject")
+        if rejection == "unconfirmed_fact_attribute":
+            summary = "The records do not establish the requested detail."
+        coverage.update(kind="partial", can_claim_total=False, reason=rejection)
         hints.update(
             prefer_direct_findings=False, can_claim_total=False,
             must_not_claim_absence=True, subject_evidence_unconfirmed=True,

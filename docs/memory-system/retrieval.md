@@ -444,3 +444,18 @@ establish absence. The recall UI owns the continuation supplied in the search
 trace. Model-facing coverage omits that continuation and reports only the
 search boundary. A match during a partial scan can support a specific fact
 without establishing a complete count.
+
+### Evidence sufficient for a direct answer
+
+A candidate may be useful context while its subject or requested attribute is
+unconfirmed. For supported questions (including object location and music
+credits), check the subject and detail together in the released evidence.
+A missing field stays partial even when a relevance model kept the record.
+Unambiguous direct support comes first. Recheck after merging live versions
+and paging, and withhold direct-answer hints and totals on an unsupported
+page. These checks are conservative heuristics, not general entailment.
+
+A single candidate for a factual question or a latest observation also gets a
+relevance check when a permitted filter is available. Small keyword searches
+keep their configured batching threshold. A disabled or unavailable model
+does not preclude directly supported local evidence.

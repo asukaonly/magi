@@ -16,10 +16,9 @@ trace (so the UI chip reflects relevant count, not raw count).
 Design contract:
 
   - This is an **optimization** layer. Any failure (timeout, malformed
-    JSON, no bridge wired up, candidates too trivial to compare (combined
-    total of 0 or 1 items across l1_events + l2_relationships)) degrades
-    silently to "no filtering" — the raw payload flows through unchanged.
-    A latest-observation request also checks a single candidate for comparability.
+    JSON, no bridge wired up) leaves candidates for the evidence checks.
+    A single factual candidate can be entirely irrelevant. Questions and
+    latest observations still get judged even under a high batch threshold.
 
   - ONE unified pass: ``l1_events`` and ``l2_relationships`` are judged
     together in a single LLM call with a single keep-set and a single
@@ -57,6 +56,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from ..answer_support import is_fact_question
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .debug_detail import event_records, log_detail, relationship_records
@@ -83,12 +83,8 @@ def _diagnostic_text(value: Any) -> Any:
         return value
     return "[content omitted by diagnostics setting]"
 
-# Minimum COMBINED candidate count worth an LLM round-trip. A single
-# candidate has nothing to filter against; 2+ can carry noise. NOTE:
-# low-recall sets are the MOST important to filter (few hits, often all
-# noise), so unlike the previous design we do NOT skip moderate counts —
-# only the trivial 0/1 case.
-MIN_CANDIDATES_TO_FILTER = 2
+# A single hit may be unrelated to the requested fact.
+MIN_CANDIDATES_TO_FILTER = 1
 
 # Hard cap on what we'll show the grounding LLM. If retrieval somehow
 # delivers 500 candidates, we trim to top SKIP_THRESHOLD_MAX by
@@ -233,7 +229,8 @@ class GroundingFilter:
         )
 
     def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
-        minimum = 1 if window.latest_observation else self._min_candidates
+        single_question = window.total == 1 and is_fact_question(window.query)
+        minimum = 1 if window.latest_observation or single_question else self._min_candidates
         if window.total < minimum:
             return "trivial_count" if window.total < MIN_CANDIDATES_TO_FILTER else "below_candidate_threshold"
         if not window.query:

@@ -9,6 +9,7 @@ from typing import Any
 
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
+from ...memory.answer_support import unsupported_fact
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.models import RetrievalPayload
@@ -269,6 +270,9 @@ class PersonalRetrievalService:
         if latest_observation and not current and not live:
             has_latest_reading = rank_latest_observations(ranked, payload)
             latest_resolved = has_latest_reading and request.page_offset == 0
+        check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
+        if live and check_support and not latest_observation:
+            unsupported_fact(request.query, payload.trace, ranked, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if latest_resolved:
@@ -278,8 +282,11 @@ class PersonalRetrievalService:
             unconfirmed_subject = not request.read_event_id and named_subject_unconfirmed(
                 payload, page, recall.get("structured_results", []),
             )
+        rejection = "unconfirmed_fact_subject" if unconfirmed_subject else None
+        if not rejection and check_support:
+            rejection = unsupported_fact(request.query, payload.trace, page[:1] if latest_resolved else page)
         if latest_observation:
-            latest_resolved = latest_resolved and not unconfirmed_subject
+            latest_resolved = latest_resolved and not rejection
             recall["answering_hints"]["latest_observation_scope"] = "retrieved_records" if latest_resolved else "unresolved"
         verified = bool(reports) and all(report.get("satisfied") for report in reports)
         total_allowed = (verified and all(report.get("consistency") == "snapshot" and "discovery_scope" not in report for report in reports)) if needs_source else local_exhaustive
@@ -291,8 +298,10 @@ class PersonalRetrievalService:
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
         if unresolved or (latest_observation and not latest_resolved):
             enough = False
-        if unconfirmed_subject:
+        if rejection:
             enough = total_allowed = False
+        if not page and not (exhaustive or recall.get("structured_results") or total_allowed):
+            enough = False
         live_count = len({item["source_ref"]["identity"] for item in live})
         recall.update(
             findings=merged[:100], status=recall["status"] if unresolved or not needs_source else ("found" if merged else "not_found"),
@@ -333,9 +342,11 @@ class PersonalRetrievalService:
         else:
             recall["summary"] = "Retained original record with bounded context. Follow read.next_offset for the remaining text; preserve historical and correction labels."
 
-        if unconfirmed_subject:
+        if rejection:
             recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
-            recall["coverage"].update(kind="partial", reason="unconfirmed_fact_subject")
+            if rejection == "unconfirmed_fact_attribute":
+                recall["summary"] = "The records do not establish the requested detail."
+            recall["coverage"].update(kind="partial", reason=rejection)
             recall["answering_hints"].update(prefer_direct_findings=False, subject_evidence_unconfirmed=True)
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True

@@ -503,3 +503,47 @@ async def test_timeout_is_not_a_completed_empty_search(tmp_path):
     assert recall["coverage"]["reason"] == "local_retrieval_timeout"
     assert recall["status"] == "ambiguous" and recall["insufficient_evidence"]
     assert recall["answering_hints"]["must_not_claim_absence"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "noise", "direct"), [
+    ("我的相机放在哪里？", "我的租房合同放在第二个抽屉。", "我的相机放在书房第二个抽屉。"),
+    ("我的相机放在哪里？", "我的相机是黑色的。合同放在床边。", "相机收在书架上。"),
+    ("我的相机放在哪里？", "我的相机是银色的，合同放在床头。", "相机放在床头。"),
+    ("我把钥匙放哪了", "我忘了钥匙放在哪里。", "我把钥匙放在门口。"),
+    ("Where did I put my camera?", "I put the contract in the drawer.", "I put my camera in the cupboard."),
+    ("Where is my wallet?", "My wallet is missing.", "The wallet is on the desk."),
+    ("《芦苇与白雁》的歌手是谁？", "听到《芦苇与白雁》。", "循环播放橘洲的《芦苇与白雁》。"),
+    ("那首歌的歌名和歌手是什么？", "耳机里放的是《青山》。", "耳机里放的是橘洲的《青山》。"),
+    ("Who sang “First Light”?", "I heard First Light.", "First Light by River."),
+    ("我住在哪家酒店？", "码头旁有好多酒店。", "当晚我入住了清水酒店。"),
+    ("Where did I stay?", "I visited the harbour.", "I stayed at Harbour Inn."),
+    ("我的护照是什么时候到期？", "租房合同六月到期。", "我的护照明年六月到期。"),
+])
+async def test_answer_support_rejects_noise_and_preserves_positive_control(tmp_path, query, noise, direct):
+    for statement, expected in [(noise, "partial"), (direct, "sufficient")]:
+        payload = local_payload([{"event_id": "e", "content": statement, "timestamp": 100}], domain_hint="unknown")
+        service, _, _ = setup_service(tmp_path, payload)
+        result = await service.retrieve(RetrievalQuery(query=query), retrieval_policy="memory_only")
+        recall = result["recall"]
+        assert recall["answerability"] == expected, (statement, recall)
+        if expected == "partial":
+            assert recall["coverage"]["reason"] in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
+            assert recall["insufficient_evidence"]
+            assert not recall["answering_hints"]["prefer_direct_findings"]
+            assert statement not in recall["summary"]
+
+
+@pytest.mark.asyncio
+async def test_weak_model_cannot_join_the_subject_and_the_location_across_pages(tmp_path):
+    payload = local_payload([
+        {"event_id": "a", "content": "我的合同放在抽屉。", "timestamp": 300},
+        {"event_id": "b", "content": "相机放在书房。", "timestamp": 200},
+    ], domain_hint="unknown")
+    payload.trace["grounding_filter"] = {"applied": True, "kept_events": 2}
+    service, _, _ = setup_service(tmp_path, payload)
+    for offset in [0, 1]:
+        request = RetrievalQuery(query="我的相机放在哪里？", limit=1, page_offset=offset)
+        recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
+        assert recall["answerability"] == ("sufficient" if offset == 0 else "partial")
+        assert ("书房" in recall["findings"][0]["statement"]) == (offset == 0)

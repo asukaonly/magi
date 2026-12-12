@@ -187,8 +187,6 @@ async def test_disabled_filter_preserves_payload_without_model_call(events, rels
     "events,rels,query,reason",
     [
         (0, 0, "query", "trivial_count"),
-        (1, 0, "query", "trivial_count"),
-        (0, 1, "query", "trivial_count"),
         (2, 2, "  ", "empty_query"),
     ],
 )
@@ -296,3 +294,19 @@ def test_dialogue_prompt_identifies_speaker_without_inventing_query_people():
     body = json.loads(build_prompt_payload("What are Caroline's new shoes used for?", [event]))
     assert "query_named_people" not in body
     assert body["candidates"][0]["speaker"] == "Melanie"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["我的相机放在哪里？", "Where did I put my camera", "我的相机放在哪"])
+@pytest.mark.parametrize("events,rels", [(1, 0), (0, 1)])
+async def test_single_factual_candidate_is_judged_even_under_batch_threshold(query, events, rels):
+    payload = _payload(events, rels)
+    if events:
+        payload.l1_events[0]["content"] = "我的租房合同放在第二个抽屉。"
+    chat = AsyncMock(return_value='{"keep":[]}')
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat), min_candidates=16).apply(
+        payload, _request(query)
+    )
+    chat.assert_awaited_once()
+    assert result.trace["grounding_filter"]["all_dropped"]
+    assert result.l1_events == result.l2_relationships == []
