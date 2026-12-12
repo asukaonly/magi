@@ -228,6 +228,27 @@ async def test_barriers_hide_archive_even_before_physical_cleanup(archive_memory
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("barrier", ["source_item_id", "idempotency_key"])
+async def test_plugin_object_and_revision_barriers_apply_before_archive_cleanup(archive_memory, barrier):
+    store = archive_memory
+    event = replace(
+        _event("source-event", timestamp=time.time() - 86400),
+        source_item_id="source:" + "a" * 64,
+        idempotency_key="source-revision:" + "b" * 64,
+    )
+    await store.l1.store(event)
+    raw = await store.l1.get_event(event.event_id)
+    await store._archive_l1_event(raw, archived_at=time.time())
+    assert (await _reader(store).search()).total == 1
+    async with aiosqlite.connect(store.memory_db_path) as db:
+        await tombstone_source_event_ids(
+            db, event_ids=[getattr(event, barrier)], reason="user_deleted", created_at=time.time()
+        )
+        await db.commit()
+    assert (await _reader(store).search()).total == 0
+
+
+@pytest.mark.asyncio
 async def test_real_source_forget_and_stale_archive_copy_cannot_reappear(archive_memory):
     store = archive_memory
     raw = await _archive_event(store, "deleted-source")

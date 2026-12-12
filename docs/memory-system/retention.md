@@ -29,7 +29,9 @@ The chat memory tool can open an archived L1 hit using the same event reference
 and chunk offsets as an active record. Archived candidates retain the event
 owner, session, evidence scope, source identity and egress policy. Recall filters
 these before selecting the archive page. The archive browsing response exposes
-only its historical display fields.
+only its historical display fields. Both paths check the scoped plugin object
+and revision identities against current barriers even when a stale retained
+copy still exists under another event ID.
 
 Undated hybrid recall checks at most eight archived batches and 1,024 rows
 per archive pass, including the fallback for sparse active results. An active
