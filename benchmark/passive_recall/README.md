@@ -92,6 +92,21 @@ similar system load.
   `sufficient` flag. Also compare `retrieved_and_sufficient` and
   `missed_but_sufficient` to detect overconfidence or blanket abstention.
   These signals do not measure correctness of a generated answer.
+* `evidence.target_levels` counts the 120 required originals, including
+  both originals in each two-source question. A missing original is
+  `missing`. A visible one is `unassessed` if the tested code did not
+  grade that record during the final page check. The observer records
+  `direct`, `conditional`, `contextual` and `insufficient` only when
+  issued by that check. Earlier reranking and projection calls do not count.
+  `non_target_levels` covers all other visible records, including controls.
+* `evidence.rejection_reasons` counts the coverage reason for each question
+  without a sufficient result, using `unspecified` when no reason was given.
+  For answerable questions marked sufficient, `sufficient_no_target_visible`
+  means none of the requested originals was returned. The overlapping
+  `sufficient_only_non_target_direct` counts questions where only distractors
+  received a direct grade. `sufficient_all_targets_direct` requires every
+  requested original to be direct. `controls_sufficient` counts false claims
+  on the separate 30 controls. See `evidence_breakdown` for groups and languages.
 * Set `MAGI_EVAL_REQUIRE_TARGETS=1` alongside the report path to enforce at
   least 95/100 at L1 rerank top 20, 90/100 at tool top five, 60/80 first hits
   and 29/30 controls withheld. The JSON is written before checking targets.

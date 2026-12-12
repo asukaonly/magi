@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from functools import wraps
 from inspect import signature
@@ -11,21 +11,28 @@ from typing import Any
 import pytest
 
 from magi.awareness.retrieval import service as retrieval
+from magi.memory.answer_support import FactSupport
 from magi.memory.hybrid_retrieval.heuristic_reranker import HeuristicRetrievalReranker
 from magi.memory.hybrid_retrieval.l1_execution import L1ExecutionMixin
 from magi.memory.hybrid_retrieval.result_fusion import ResultFusion
 
 
 class StageCapture:
-    """Collect event IDs only, preserving each candidate path's actual order."""
+    """Keep ordered IDs and final-page evidence decisions, never the text."""
 
     stages = ("vector", "bm25", "rrf", "pool", "heuristic", "rerank", "budget", "projection")
 
     def __init__(self) -> None:
         self._orders: dict[str, list[list[str]]] = defaultdict(list)
+        self._levels: dict[str, str] = {}
 
     def clear(self) -> None:
         self._orders.clear()
+        self._levels.clear()
+
+    def support(self, event_id: str) -> str:
+        """Distinguish a skipped check from a negative evidence judgment."""
+        return self._levels.get(event_id, "unassessed")
 
     def ranks(self, event_id: str) -> dict[str, int | None]:
         """Report the best rank across parallel plans, never a concatenated rank."""
@@ -83,3 +90,66 @@ class StageCapture:
         monkeypatch.setattr(HeuristicRetrievalReranker, "rerank", observe_heuristic)
         monkeypatch.setattr(ResultFusion, "apply", observe_budget)
         monkeypatch.setattr(retrieval, "project_historical_recall", observe_projection)
+        self._observe_page_support(monkeypatch)
+
+    def _observe_page_support(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # An instrumented revision without a graded assessment cannot report levels.
+        assessment = getattr(FactSupport, "assess", None)
+        if assessment is None:
+            return
+        check = retrieval.unsupported_fact
+        checking_page = False
+
+        @wraps(check)
+        def observe_check(*args: Any, **kwargs: Any) -> Any:
+            nonlocal checking_page
+            checking_page = not kwargs.get("order", False)
+            if checking_page:
+                self._levels.clear()
+            try:
+                return check(*args, **kwargs)
+            finally:
+                checking_page = False
+
+        @wraps(assessment)
+        def observe_level(requirement: FactSupport, item: dict[str, Any], *args: Any, **kwargs: Any) -> str:
+            level = assessment(requirement, item, *args, **kwargs)
+            if checking_page and item.get("memory_ref"):
+                self._levels[item["memory_ref"]] = level
+            return level
+
+        monkeypatch.setattr(retrieval, "unsupported_fact", observe_check)
+        monkeypatch.setattr(FactSupport, "assess", observe_level)
+
+
+def evidence_counts(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Separate page-level sufficiency from per-original support and omissions."""
+    targets = Counter[str](dict.fromkeys(
+        ("direct", "conditional", "contextual", "insufficient", "unassessed", "missing"), 0,
+    ))
+    others: Counter[str] = Counter()
+    rejected: Counter[str] = Counter()
+    no_target = other_only = complete_direct = controls = 0
+    for row in rows:
+        gold = set(row["ranks"])
+        visible = row["support"]
+        targets.update(visible.get(key, "missing") for key in gold)
+        others.update(level for key, level in visible.items() if key not in gold)
+        if not row["sufficient"]:
+            rejected[row["reason"] or "unspecified"] += 1
+        elif not gold:
+            controls += 1
+        else:
+            direct = {key for key, level in visible.items() if level == "direct"}
+            no_target += gold.isdisjoint(visible)
+            other_only += bool(direct) and gold.isdisjoint(direct)
+            complete_direct += gold.issubset(direct)
+    return {
+        "target_levels": dict(targets),
+        "non_target_levels": dict(others),
+        "rejection_reasons": dict(rejected),
+        "sufficient_no_target_visible": no_target,
+        "sufficient_only_non_target_direct": other_only,
+        "sufficient_all_targets_direct": complete_direct,
+        "controls_sufficient": controls,
+    }

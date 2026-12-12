@@ -28,7 +28,7 @@ from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.schema import ToolExecutionContext
-from recall_measurement import StageCapture
+from recall_measurement import StageCapture, evidence_counts
 from test_passive_recall import FIXTURES, assert_source, configure_local_models, observations, sync_sources
 
 _FIXTURE = FIXTURES / "recall_challenge.json"
@@ -106,6 +106,26 @@ def test_scores_require_every_original_and_separate_nonanswers() -> None:
     assert score["controls"] == 2 and score["controls_not_sufficient"] == 1
 
 
+def test_support_is_attributed_to_the_original_that_passed() -> None:
+    counts = evidence_counts([
+        {"ranks": {"a": {}}, "support": {"a": "conditional", "b": "direct"}, "sufficient": True},
+        {"ranks": {"c": {}, "d": {}}, "support": {"c": "direct"}, "sufficient": True},
+        {"ranks": {"e": {}}, "support": {"f": "unassessed"}, "sufficient": True},
+        {"ranks": {"g": {}}, "support": {"g": "direct"}, "sufficient": True},
+        {"ranks": {"h": {}}, "support": {"h": "contextual"}, "sufficient": False, "reason": "missing_field"},
+        {"ranks": {}, "support": {"i": "direct"}, "sufficient": True},
+        {"ranks": {}, "support": {}, "sufficient": False, "reason": None},
+    ])
+    assert counts == {
+        "target_levels": {"direct": 2, "conditional": 1, "contextual": 1, "insufficient": 0,
+                          "unassessed": 0, "missing": 2},
+        "non_target_levels": {"direct": 2, "unassessed": 1},
+        "rejection_reasons": {"missing_field": 1, "unspecified": 1},
+        "sufficient_no_target_visible": 1, "sufficient_only_non_target_direct": 1,
+        "sufficient_all_targets_direct": 1, "controls_sufficient": 1,
+    }
+
+
 @pytest.mark.asyncio
 @pytest.mark.skipif(not os.getenv(_REPORT), reason="Set MAGI_EVAL_RECALL_REPORT to run the full local challenge")
 async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -166,6 +186,8 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
                 rows.append({
                     "id": qid, "group": group, "language": "en" if question[0].isascii() else "zh",
                     "ranks": ranks, "counts": probe.counts(), "found": found,
+                    "support": {key: probe.support(ids[key]) for key in found},
+                    "reason": recall.get("coverage", {}).get("reason"),
                     "sufficient": recall["answerability"] == "sufficient", "elapsed_ms": round(elapsed, 2),
                 })
     finally:
@@ -173,6 +195,10 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
     warm = sorted(row["elapsed_ms"] for row in rows[1:])
     summary = _counts(rows)
+    groups = {
+        value: [row for row in rows if row[field] == value]
+        for field in ("group", "language") for value in sorted({row[field] for row in rows})
+    }
     model = Path(embedding_dir).name if embedding_dir else None
     report = {
         "fixture_sha256": _DIGEST, "records": len(records),
@@ -184,14 +210,14 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         "ingest_seconds": round(ingest_seconds, 2), "first_ms": rows[0]["elapsed_ms"],
         "warm_p50_ms": median(warm), "warm_p95_ms": warm[math.ceil(0.95 * len(warm)) - 1],
         "summary": summary,
-        "breakdown": {
-            value: _counts([row for row in rows if row[field] == value])
-            for field in ("group", "language") for value in sorted({row[field] for row in rows})
-        },
+        "breakdown": {name: _counts(group) for name, group in groups.items()},
+        "evidence": evidence_counts(rows),
+        "evidence_breakdown": {name: evidence_counts(group) for name, group in groups.items()},
         "rows": rows,
     }
     await asyncio.to_thread(Path(os.environ[_REPORT]).write_text, json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("RECALL_CHALLENGE", json.dumps(summary))
+    print("RECALL_EVIDENCE", json.dumps(report["evidence"]))
     if embedding_dir:
         assert all(row["counts"]["vector"] for row in rows)
     assert summary["stages"]["rerank"]["top20"] > 0
