@@ -6,5 +6,5 @@ export const PORTRAIT_STARTERS = [
 
 export interface PortraitPrefillRequest {
   id: number;
-  text: string;
+  text?: string;
 }

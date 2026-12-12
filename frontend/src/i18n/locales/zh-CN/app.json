@@ -3558,6 +3558,10 @@
       }
     },
     "provenance": {
+      "manualCorrection": "来自你的手动修正",
+      "manualCorrectionUpdated": "来自你的手动修正 · 更新于 {{date}}",
+      "needsTarget": "这条记录缺少明确对象，暂不用于对话。",
+      "addIndependentFact": "另写一条完整记录",
       "user_confirmed": "你已确认",
       "direct_report": "你直接说过",
       "inferred": "根据行为推测",

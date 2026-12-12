@@ -82,6 +82,11 @@ falling back to a raw summary or value. `entity_name`, `target_entity_name`, and
 across lists, details, pending lanes and correction surfaces; it does not rebuild
 sentences from enum values. Portrait items retain `correction_value`,
 `correction_trait_name` and `correction_value_options` separately from their text.
+About You identifies confirmed manual corrections with no event links by
+their correction provenance and last update date. It never shows private
+correction notes as portrait facts. A missing target remains incomplete.
+The page offers to focus a separate user-authored record without replacing
+the existing draft or silently binding the new record to an ambiguous target.
 Distinct assertions keep their own identity even when their semantic value or
 unresolved description is identical. Correction history renders each immutable
 version from its permitted structured fields and the existing forgetting filters;

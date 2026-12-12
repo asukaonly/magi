@@ -3559,6 +3559,10 @@
       }
     },
     "provenance": {
+      "manualCorrection": "From your manual correction",
+      "manualCorrectionUpdated": "From your manual correction · Updated {{date}}",
+      "needsTarget": "This record has no verified subject and is excluded from conversation.",
+      "addIndependentFact": "Add a separate complete record",
       "user_confirmed": "Confirmed by you",
       "direct_report": "Stated by you",
       "inferred": "Inferred from activity",

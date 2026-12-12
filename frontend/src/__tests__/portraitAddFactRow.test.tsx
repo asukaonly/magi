@@ -49,3 +49,12 @@ it('fills and focuses the draft when a starter prompt is selected', () => {
   expect(screen.queryByRole('button', { name: prompt })).not.toBeInTheDocument();
   expect(manualEntriesApi.create).not.toHaveBeenCalled();
 });
+
+it('keeps an unfinished note when focusing to supplement an incomplete target', () => {
+  const view = render(<PortraitAddFactRow />);
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: 'Existing draft' } });
+  view.rerender(<PortraitAddFactRow prefillRequest={{ id: 1 }} />);
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('Existing draft');
+});

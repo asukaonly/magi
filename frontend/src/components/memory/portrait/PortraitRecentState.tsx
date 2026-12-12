@@ -5,9 +5,10 @@ import type { PortraitDisplayItem } from './portraitGrouping';
 interface PortraitRecentStateProps {
   items: PortraitDisplayItem[];
   onChanged?: () => void;
+  onSupplement?: () => void;
 }
 
-export const PortraitRecentState = ({ items, onChanged }: PortraitRecentStateProps) => {
+export const PortraitRecentState = ({ items, onChanged, onSupplement }: PortraitRecentStateProps) => {
   const { t } = useTranslation('app');
 
   if (items.length === 0) {
@@ -34,7 +35,7 @@ export const PortraitRecentState = ({ items, onChanged }: PortraitRecentStatePro
                   })
                 : item.text}
             </p>
-            <PortraitEvidenceLabel item={item} onChanged={onChanged} />
+            <PortraitEvidenceLabel item={item} onChanged={onChanged} onSupplement={onSupplement} />
           </article>
         ))}
       </div>

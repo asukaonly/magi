@@ -23,7 +23,7 @@ import PortraitRecentState from '@/components/memory/portrait/PortraitRecentStat
 import PortraitIdentitySection from '@/components/memory/portrait/PortraitIdentitySection';
 import type { PortraitPrefillRequest } from '@/components/memory/portrait/portraitStarterPrompts';
 import PortraitAddFactRow from '@/components/memory/portrait/PortraitAddFactRow';
-import { buildPortraitViewModel, type PortraitDisplayItem } from '@/components/memory/portrait/portraitGrouping';
+import { buildPortraitViewModel, needsPortraitTarget, type PortraitDisplayItem } from '@/components/memory/portrait/portraitGrouping';
 import MemoryPageFrame from './MemoryPageFrame';
 import { DEFAULT_USER_ID } from '@/constants';
 
@@ -137,7 +137,7 @@ export const MemoryPortraitPage = () => {
     if (viewModel.totalUnderstandingCount > 0) {
       parts.push(t('memory.portrait.hero.understandings', { count: viewModel.totalUnderstandingCount }));
     }
-    const interest = viewModel.recentItems.find((item) => item.claimKind === 'preference_interest');
+    const interest = viewModel.recentItems.find((item) => item.claimKind === 'preference_interest' && !needsPortraitTarget(item));
     if (interest) {
       parts.push(t('memory.portrait.recent.kinds.preference_interest', {
         value: interest.text,
@@ -146,6 +146,8 @@ export const MemoryPortraitPage = () => {
     }
     return parts.length > 0 ? parts.join(' · ') : t('memory.portrait.hero.coldStart');
   }, [t, viewModel]);
+
+  const focusNewFact = () => setPrefillRequest((last) => ({ id: (last?.id ?? 0) + 1 }));
 
   const toCorrectionTarget = (item: PortraitDisplayItem): MemoryCorrectionUiTarget | null => {
     if (!item.assertionId || item.correctionValue == null) return null;
@@ -226,12 +228,17 @@ export const MemoryPortraitPage = () => {
               groups={viewModel.worldGroups}
               totalCount={viewModel.totalUnderstandingCount}
               onSelectStarterPrompt={(text) => setPrefillRequest((last) => ({ id: (last?.id ?? 0) + 1, text }))}
-              onCorrect={openCorrection}
+              onSupplement={focusNewFact}
+              onCorrect={(item) => openCorrection(item, needsPortraitTarget(item) ? 'remove' : 'replace')}
               onViewHistory={openHistory}
               onChanged={() => { void loadPortrait(true); }}
             />
             <PortraitIdentitySection prefillRequest={prefillRequest} onFactSubmitted={() => void loadPortrait()} />
-            <PortraitRecentState items={viewModel.recentItems} onChanged={() => { void loadPortrait(true); }} />
+            <PortraitRecentState
+              items={viewModel.recentItems}
+              onChanged={() => { void loadPortrait(true); }}
+              onSupplement={focusNewFact}
+            />
           </>
         ) : null}
       </div>

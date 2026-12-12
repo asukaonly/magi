@@ -23,8 +23,8 @@ export const PortraitAddFactRow = ({ onSubmitted, showStarterPrompts = false, pr
   const composing = useRef(false);
   const draftIdentity = useRef<{ body: string; id: string } | null>(null);
 
-  const fillPrompt = (text: string) => {
-    setValue(text);
+  const fillPrompt = (text?: string) => {
+    if (text !== undefined) setValue(text);
     inputRef.current?.focus();
   };
 

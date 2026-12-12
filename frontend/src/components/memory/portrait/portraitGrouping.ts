@@ -9,6 +9,7 @@ export type PortraitWorldGroupId = PortraitSelfViewWorldGroupId;
 export interface PortraitDisplayItem {
   id: string;
   text: string;
+  displayStatus?: PortraitSelfViewItem['display_status'];
   correctionValue?: string | null;
   correctionTraitName?: string | null;
   correctionValueOptions?: string[] | null;
@@ -58,11 +59,18 @@ const normalizeUserFacingSource = (
   return { label: source, key: key ?? null };
 };
 
+export const needsPortraitTarget = (item: PortraitDisplayItem): boolean =>
+  item.displayStatus === 'partial' && Boolean(item.assertionId && item.correctionValueOptions?.length);
+
+export const isManualCorrection = (item: PortraitDisplayItem): boolean =>
+  item.sourceKey === 'user_correction' && item.evidenceBasis === 'user_confirmed' && item.basisCount === 0;
+
 const displayItem = (item: PortraitSelfViewItem): PortraitDisplayItem => {
   const source = normalizeUserFacingSource(item.source, item.source_key);
   return {
     id: item.id,
     text: item.text,
+    displayStatus: item.display_status,
     correctionValue: item.correction_value ?? null,
     correctionTraitName: item.correction_trait_name,
     correctionValueOptions: item.correction_value_options,
@@ -91,7 +99,8 @@ export const buildPortraitViewModel = (selfView: PortraitSelfView): PortraitView
         .map(displayItem);
       // A group whose items were all profile projections loses its summary too
       // (summaries are stitched from those same items server-side).
-      const summary = (rawItems.length > 0 && items.length === 0) || items.some((item) => item.expression) ? '' : group?.summary ?? '';
+      const needsItemLabels = items.some((item) => item.expression || isManualCorrection(item) || needsPortraitTarget(item));
+      const summary = (rawItems.length > 0 && items.length === 0) || needsItemLabels ? '' : group?.summary ?? '';
       return { id, summary, items };
     }),
     recentItems: selfView.recent.items.map(displayItem),
