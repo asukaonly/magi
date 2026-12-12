@@ -135,23 +135,36 @@ class PromptContextRenderer:
         working_lines.extend(
             self._render_active_attachments(context.runtime_system.active_attachments)
         )
-        if include_tool_catalog and [
-            tool for tool in context.tool_catalog.selected_tools or [] if str(tool).strip()
-        ]:
+        selected = context.tool_catalog.selected_tools or [] if include_tool_catalog else []
+        register = getattr(plan, "register", None)
+        if register in {"emotional", "crisis"} and any(str(tool).strip() for tool in selected):
             # Keep # Tool Use Guidance byte-stable in the cached system head;
             # emotional / crisis registers suppress task imperatives with a compact
             # per-turn steer note below the cache boundary.
-            register = getattr(plan, "register", None) if plan else None
-            if register in {"emotional", "crisis"}:
-                working_lines.extend(
-                    [
-                        "## Turn Tool Guidance Override",
-                        "* This turn is in an emotional or crisis register: prioritize direct presence and safety over tool imperatives unless a tool is strictly necessary.",
-                        "",
-                    ]
-                )
-        # Keep per-turn persona steer last so it sits closest to the user's message.
+            working_lines.extend(
+                [
+                    "## Turn Tool Guidance Override",
+                    "* This turn is in an emotional or crisis register: prioritize direct presence and safety over tool imperatives unless a tool is strictly necessary.",
+                    "",
+                ]
+            )
+        # Style describes the reply after verification, including casual recall.
         working_lines.extend(self._render_persona_turn_steer(plan, cjk=cjk))
+        if plan and register not in {"emotional", "crisis"} and "memory_query" in selected:
+            working_lines.extend([
+                "",
+                (
+                    "# 本轮先决定是否查记录\n"
+                    "若用户在追问自己过去的经历、接触的内容或说过的话，即使是在闲聊或要找某个模糊细节，"
+                    "第一步也先调用 memory_query，用 query 传完整原话。除用户指定的范围外不要添加筛选条件。"
+                    "背景摘要和角色示例不是查证结果。等记录返回后再按角色口吻回应。一般知识、普通闲聊、用户拒绝时不查。"
+                ) if cjk else (
+                    "# Recall this turn\n"
+                    "For personal history, even a casual question, check memory_query before replying in character. "
+                    "Use the original question and only explicit restrictions. Background and style examples cannot "
+                    "verify personal details. Skip general chat, general knowledge and opted-out requests."
+                ),
+            ])
 
         return RenderedPromptLayers(
             system_prompt="\n".join(system_lines).strip(),

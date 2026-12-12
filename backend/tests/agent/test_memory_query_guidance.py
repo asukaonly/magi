@@ -138,6 +138,10 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
         assert "not proof" in request.system_prompt
         assert "fact_guidance" in request.system_prompt
         assert "leave unsupported details open" in request.system_prompt
+        assert "call `memory_query` before answering" in request.system_prompt
+        assert "complete original question verbatim" in request.system_prompt
+        assert "Do not guess a date, account, source, session or other filter" in request.system_prompt
+        assert "Skip memory lookup for general questions" in request.system_prompt
 
 
 @pytest.mark.asyncio

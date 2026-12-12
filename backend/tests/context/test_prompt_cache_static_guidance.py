@@ -16,7 +16,6 @@ from magi.agent.task_agents.handlers import (
     TurnAdmissionDecision,
 )
 
-pytestmark = pytest.mark.usefixtures("bound_chat_reader")
 from magi.agent.task_agents.handlers.handler_helpers import (
     MEMORY_QUERY_GUIDANCE_BLOCK,
     PERSONAL_COMMITMENTS_GUIDANCE_BLOCK,
@@ -34,6 +33,8 @@ from magi.context.schema import (
 )
 from magi.llm import LLMAdapter
 from magi.personality.turn_planner import PersonaTurnPlan
+
+pytestmark = pytest.mark.usefixtures("bound_chat_reader")
 
 
 class _StubAdapter(LLMAdapter):
@@ -140,7 +141,7 @@ async def test_consecutive_turns_have_identical_cached_head_and_reduced_working_
 
 
 def test_emotional_register_suppresses_tool_imperatives_without_mutating_cached_head() -> None:
-    def _ctx(register: str) -> PromptAssemblyContext:
+    def _ctx(register: str, *, name: str = "Seven") -> PromptAssemblyContext:
         return PromptAssemblyContext(
             identity_constraints=IdentityConstraintContext(
                 system_definition="System",
@@ -148,7 +149,7 @@ def test_emotional_register_suppresses_tool_imperatives_without_mutating_cached_
             ),
             self_memory=SelfMemoryContext(
                 persona_turn_plan=PersonaTurnPlan(
-                    persona_name="Seven",
+                    persona_name=name,
                     identity_core={"identity_statement": "Direct"},
                     idiolect={"sentence_style": "concise"},
                     register=register,
@@ -174,6 +175,15 @@ def test_emotional_register_suppresses_tool_imperatives_without_mutating_cached_
     assert casual_layers.system_prompt == emotional_layers.system_prompt
     assert "## Turn Tool Guidance Override" not in casual_layers.working_context
     assert "## Turn Tool Guidance Override" in emotional_layers.working_context
+    assert "check memory_query before replying in character" in casual_layers.working_context
+    assert "check memory_query" not in emotional_layers.working_context
+    chinese = _ctx("chat", name="七号")
+    text = renderer.render_prompt_layers(chinese).working_context
+    assert text.index("# 本轮指引") < text.index("# 本轮先决定是否查记录")
+    assert "不要添加筛选条件" in text and "用户拒绝时不查" in text
+    assert "memory_query" not in renderer.render_prompt_layers(chinese, include_tool_catalog=False).working_context
+    chinese.tool_catalog.selected_tools.clear()
+    assert "memory_query" not in renderer.render_prompt_layers(chinese).working_context
 
 
 def test_final_response_guidance_detects_memory_query_guidance_in_system_prompt() -> None:

@@ -588,7 +588,13 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   one clarification, while unsupported answers remain unconfirmed. Explicit
   original reads and scoped counts keep their own presentation rules.
   Feedback on a previous answer keeps its bounded scope.
-- for model-selected memory reads, chat intercepts standalone printed lookup
+- for model-selected memory reads, the system prompt asks for the original
+  personal question before answering, preserving explicit scope without
+  guessing extra filters. The turn-level persona guidance distinguishes casual
+  questions about real past activities from ordinary conversation. General
+  questions need no personal lookup. Emotional and crisis turns keep their
+  priority override. This is model guidance, not a forced tool call.
+  Chat intercepts standalone printed lookup
   calls before committing an assistant reply, including fallback finalization.
   A memory-only tool sequence with no supporting result terminates on execution
   failure, timeout, loss of authority or unavailable capability. Argument
