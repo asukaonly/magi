@@ -338,13 +338,28 @@ class PersonaJournalService:
                 if not await self.store.reserve(user_id, persona_id, run_key, daily_limit=settings.reflection_daily_limit):
                     return "unchanged_or_budget"
                 previous = await self._valid_rows(user_id, persona_id)
+
+            async def still_current() -> bool:
+                """Recheck under the memory guard before review and publication."""
+                current_settings = get_config().agent.personality
+                current_persona = await self.personas.get(persona_id)
+                current = {event["event_id"]: evidence_digest(event)
+                           for event in await self.evidence.current(user_id, list(snapshot))}
+                return bool(
+                    epoch == memory.memory_operation_epoch() and current == snapshot
+                    and revision == await self.evidence.governance_revision()
+                    and current_persona.updated_at == persona_revision
+                    and current_settings.enable_background_reflection
+                    and current_settings.enable_state_memory
+                )
+
             try:
                 prompt = json.dumps({
                     "persona": {"name": persona.name, "description": persona.config.description,
                                 "identity": persona.config.identity_core.identity_statement},
                     "previous_thoughts": [{"topic": row["topic"], "status": row["status"],
-                                           "content": json.loads(row["content_json"])["content"] if row["status"] == "active" else ""}
-                                          for row in previous[:10] if row["status"] != "stale"],
+                                           "content": json.loads(row["content_json"])["content"]}
+                                          for row in previous[:10] if row["status"] == "active"],
                     "events": [{"event_id": event["event_id"], "author": event["author_type"],
                                 "content": event["content"][:1800]} for event in events],
                 }, ensure_ascii=False)
@@ -359,20 +374,17 @@ class PersonaJournalService:
                     if draft.kind == "self_review" and not any(by_id[c.event_id]["author_type"] == "assistant" for c in draft.citations):
                         raise ValueError("Self-review requires the persona's own response")
                 if batch.thoughts:
+                    async with memory.memory_operation_guard():
+                        if not await still_current():
+                            await self.store.finish(run_key, "stale")
+                            return "stale"
                     review_input = json.dumps({"thoughts": batch.model_dump()["thoughts"], "evidence": json.loads(prompt)["events"]}, ensure_ascii=False)
                     review = ReflectionReview.model_validate_json(await asyncio.wait_for(self._verify(review_input), timeout=60))
                     if len(review.supported) != len(batch.thoughts):
                         raise ValueError("Reflection review did not cover every thought")
                     batch.thoughts = [thought for thought, supported in zip(batch.thoughts, review.supported, strict=True) if supported]
                 async with memory.memory_operation_guard():
-                    current_settings = get_config().agent.personality
-                    current_persona = await self.personas.get(persona_id)
-                    current = {event["event_id"]: evidence_digest(event) for event in await self.evidence.current(user_id, list(snapshot))}
-                    if (epoch != memory.memory_operation_epoch() or current != snapshot
-                            or revision != await self.evidence.governance_revision()
-                            or current_persona.updated_at != persona_revision
-                            or not current_settings.enable_background_reflection
-                            or not current_settings.enable_state_memory):
+                    if not await still_current():
                         await self.store.finish(run_key, "stale")
                         return "stale"
                     for draft in batch.thoughts:

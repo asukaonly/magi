@@ -153,6 +153,35 @@ class AttentionWatchService:
             if not await self.tasks.store.reserve_watch_check(row):
                 return
             snapshot = {event["event_id"]: self.evidence.digest(event) for event in events}
+
+        async def still_current() -> bool:
+            """The caller holds both task and memory guards."""
+            if epoch != memory.memory_operation_epoch() or self.tasks._clearing:
+                return False
+            await self.tasks.store.expire_watches(row["user_id"])
+            current = await self.tasks.store.watch_row(row["user_id"], row["id"])
+            if current["version"] != row["version"] or current["status"] != "active":
+                return False
+            current_evidence = {
+                event["event_id"]: self.evidence.digest(event)
+                for event in await self.evidence.current(row["user_id"], list(snapshot))
+            }
+            if (
+                current_evidence != snapshot
+                or revision != await self.evidence.governance_revision()
+            ):
+                await self.tasks.store.finish_watch_check(
+                    row,
+                    cursor_time=row["cursor_time"],
+                    cursor_id=row["cursor_id"],
+                    result=None,
+                    evidence={},
+                    governance=revision,
+                    check_status="invalidated",
+                )
+                return False
+            return True
+
         prompt = json.dumps(
             {
                 "condition": watch.condition,
@@ -178,6 +207,9 @@ class AttentionWatchService:
             ):
                 raise ValueError("Watch result contains unsupported citations")
             if decision.matched:
+                async with self.tasks.lock, memory.memory_operation_guard():
+                    if not await still_current():
+                        return
                 review = WatchVerification.model_validate_json(
                     await asyncio.wait_for(
                         self.generate(
@@ -196,29 +228,7 @@ class AttentionWatchService:
                 if not review.supported:
                     raise ValueError("Watch result did not pass evidence review")
             async with self.tasks.lock, memory.memory_operation_guard():
-                if epoch != memory.memory_operation_epoch() or self.tasks._clearing:
-                    return
-                await self.tasks.store.expire_watches(row["user_id"])
-                current = await self.tasks.store.watch_row(row["user_id"], row["id"])
-                if current["version"] != row["version"] or current["status"] != "active":
-                    return
-                current_evidence = {
-                    event["event_id"]: self.evidence.digest(event)
-                    for event in await self.evidence.current(row["user_id"], list(snapshot))
-                }
-                if (
-                    current_evidence != snapshot
-                    or revision != await self.evidence.governance_revision()
-                ):
-                    await self.tasks.store.finish_watch_check(
-                        row,
-                        cursor_time=row["cursor_time"],
-                        cursor_id=row["cursor_id"],
-                        result=None,
-                        evidence={},
-                        governance=revision,
-                        check_status="invalidated",
-                    )
+                if not await still_current():
                     return
                 await self.tasks.store.finish_watch_check(
                     row,

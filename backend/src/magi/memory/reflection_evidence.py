@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
+from .model_egress import MemoryModelEgress
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
 from .l1.storage.connection import event_connection
@@ -77,7 +78,10 @@ class ReflectionEvidenceReader:
         blocked.update(await MemoryCorrectionRepository(self.memory.memory_db_path).active_correction_evidence_event_ids(
             row["event_id"] for row in rows
         ))
+        # These background inputs may reach separate generation, review, sharing
+        # and embedding recipients. They are not bound to one local endpoint.
+        policy = MemoryModelEgress.for_adapter(None)
         return [row for row in rows if row.get("user_id") == user_id
                 and row.get("cognition_eligible") and row["event_id"] not in blocked
                 and row.get("memory_domain") not in {"runtime_telemetry", "system_control"}
-                and row.get("content") and not row.get("deleted_at")]
+                and row.get("content") and not row.get("deleted_at") and policy.allows(row)]

@@ -88,6 +88,7 @@ async def test_dismissed_topic_cannot_be_recreated_by_new_run(harness):
     await h.service.dismiss("u1", "p1", thought.id)
     h.events[0]["content"] += " More context."
     assert await h.service.reflect("u1", "p1") == "completed"
+    assert json.loads(h.generate.await_args.args[0])["previous_thoughts"] == []
     assert (await h.service.page("u1", "p1")).items == []
 
 
@@ -106,6 +107,7 @@ async def test_generation_rechecks_admission_before_write(harness, change):
         return json.dumps({"thoughts": [h.draft]})
     h.service._generate = generate
     assert await h.service.reflect("u1", "p1") == "stale"
+    h.service._verify.assert_not_awaited()
     assert (await h.service.page("u1", "p1")).items == []
 
 

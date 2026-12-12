@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from magi.config.memory_models import PrivacyFilterSettings
 from magi.core.sqlite import sqlite_connection_async
 from magi.memory.reflection_evidence import ReflectionEvidenceReader
 
@@ -39,11 +40,34 @@ async def test_watch_scan_uses_capture_cursor_and_governed_reads(tmp_path, ensur
         await db.commit()
     events = {f"e{index:02}": dict(event_id=f"e{index:02}", user_id="u1", source="notes", author_type="user", content="Late imported material", timestamp=0,
                                   cognition_eligible=index != 0, memory_domain="user_authored", deleted_at=None) for index in range(26)}
+    events["e17"]["metadata_json"] = {"exclude_from_llm": True}
     l1 = SimpleNamespace(get_user_visible_event=AsyncMock(side_effect=lambda key: events.get(key)))
     reader = ReflectionEvidenceReader(SimpleNamespace(l1=l1, l1_db_path=str(l1_path), memory_db_path=str(memory_path)))
     assert await reader.watch_sources("u1") == ["notes"]
     first, cursor, last = await reader.watch_changes("u1", ["notes"], 1, "")
-    assert len(first) == 23 and last == "e23"
+    assert len(first) == 22 and last == "e23"
+    assert "e17" not in {item["event_id"] for item in first}
     second, cursor, last = await reader.watch_changes("u1", ["notes"], cursor, last)
     assert [row["event_id"] for row in second] == ["e24", "e25"]
     assert await reader.watch_changes("u1", ["notes"], cursor, last) == ([], cursor, last)
+
+
+async def test_background_generation_and_reuse_check_current_egress_rules(tmp_path, ensure_db_schema, monkeypatch):
+    path = tmp_path / "memory.db"
+    ensure_db_schema("memory_shared", path)
+    base = dict(user_id="u1", cognition_eligible=True, content="An ordinary title", deleted_at=None,
+                memory_domain="external_activity", source="browser", timestamp=1, author_type="user")
+    events = {
+        "public": dict(base, event_id="public"),
+        "restricted": dict(base, event_id="restricted", metadata_json={"exclude_from_llm": True}),
+        "rule": dict(base, event_id="rule", metadata_json={"url": "https://private.example.org/doc"}),
+    }
+    l1 = SimpleNamespace(query_events=AsyncMock(return_value=list(events.values())),
+                         get_user_visible_event=AsyncMock(side_effect=lambda key: events.get(key)))
+    policy = PrivacyFilterSettings(enabled=False, blocked_domain_patterns=["private.example.org"])
+    monkeypatch.setattr("magi.memory.model_egress.resolve_privacy_filter_settings", lambda: policy)
+    reader = ReflectionEvidenceReader(SimpleNamespace(l1=l1, memory_db_path=str(path)))
+    assert [event["event_id"] for event in await reader.recent("u1")] == ["public", "rule"]
+    policy.enabled = True
+    assert [event["event_id"] for event in await reader.current("u1", list(events))] == ["public"]
+    assert [event["event_id"] for event in await reader.recent("u1")] == ["public"]

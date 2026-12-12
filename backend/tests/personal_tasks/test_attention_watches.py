@@ -168,8 +168,9 @@ async def test_inflight_check_cannot_publish_after_its_scope_changes(watches, ac
             h.evidence.governance_revision.return_value = "r2"
         return json.dumps(h.matched)
 
-    h.service.generate = generate
+    h.service.generate = AsyncMock(side_effect=generate)
     await h.service.tick("local_user")
+    h.service.generate.assert_awaited_once()
     assert all(item.result is None for item in (await h.service.page("local_user")).items)
 
 

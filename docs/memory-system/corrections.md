@@ -30,6 +30,13 @@ The optional final text mask covers recognizable sensitive values in the remaini
 model input. These checks run locally without sending text to a classifier. An
 unmarked personal detail with no matching rule can reach a cloud model.
 
+Background persona reflection and attention watches can feed multiple recipients.
+Their shared evidence reader requires cloud-eligible originals, even during local
+chat. It checks the current policy again when reading previously used evidence.
+Both workflows recheck authorization before the second model review and before
+publication. Dismissed reflection topics stay out of future prompts. These
+restrictions do not remove the original local records or disable local search.
+
 Chat citation snapshots are display data, not continuing authorization. History
 reads verify cited originals under the current user. Feedback reads also use
 the current core model endpoint and check the full lineage in active storage
