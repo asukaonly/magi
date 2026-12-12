@@ -13,7 +13,7 @@ CONDITIONAL_GUIDANCE = (
     "Say what remains uncertain and ask whether this is the intended event. Do not assert the match."
 )
 
-_QUESTION = re.compile(r"[?？]|哪里|在哪|放哪|多少|是谁|哪位|什么|如何|怎么|怎样|几号|几时|谁唱|哪家|\b(?:who|what|which|where|when|how)\b", re.I)
+_QUESTION = re.compile(r"[?？]|哪里|在哪|放哪|多少|是谁|哪位|什么|如何|怎么|怎样|几号|几时|谁唱|哪家|哪年|哪天|哪个|哪本|几点|多长|多久|多远|\b(?:who|what|which|where|when|how)\b", re.I)
 _LOCATION = re.compile(
     r"(?:^|[，,。？！\s])(?:请问|还记得|你记得|记得)?(?:我(?:的|把)?|那(?:个|台|份|本|把))?"
     r"(?P<zh>[\w-]{1,24}?)(?:上次|最后|之前|现在|到底)?(?:被我)?(?:放|搁|收|藏|存|丢|留|落|是)?(?:在|到|的)?哪(?:儿|里|个地方)?[了呢吗啊?？\s]*$"
@@ -184,6 +184,26 @@ class FactSupport:
                 level = "conditional"
         return level
 
+    def check_detail(self, quote: str, value: str) -> str | None:
+        """Retain hard subject, attribution and typed value requirements for semantic matches."""
+        text = quote.casefold()
+        if self.exact and self.subject[0] not in text:
+            return "possible"
+        if self.attribute is not None:
+            return None if self._specific_support(text) == "direct" else "context"
+        if _UNKNOWN.search(text):
+            return "context"
+        if self.event and not self.event.search(text):
+            return "context"
+        if self.field and self.field.name in {"above", "below", "origin", "color", "identifier", "temperature"}:
+            if (self.field.name in {"color", "identifier"} and self.subject and self.named_ids is None
+                    and not _terms(text).intersection(self.subject)):
+                return "possible"
+            match = self.field.value.search(text)
+            if not match or (value.casefold() not in match[0] and match[0] not in value.casefold()):
+                return "context"
+        return None
+
     def _verified_sentence(self, event: dict[str, Any], text: str) -> bool:
         """Only a supporting sentence still visible on this page can establish a paraphrase."""
         if not self.support_spans or event.get("correction_status"):
@@ -278,6 +298,15 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
     )
 
 
+def fact_parts(query: str) -> list[str]:
+    """Separate independently phrased questions before checking completeness."""
+    return re.split(
+        r"(?:[?？;；]\s*|(?:,?\s+and\s+|，(?:以及|还有)?))(?=(?:where|who|when|how|which|what)\b|"
+        r"[^，。！？；]{0,24}(?:在哪|哪里|哪家|谁|多少|几时|什么|几号|几点|哪年|哪天|哪个|哪本|多长|多久|多远))",
+        query[:1024], flags=re.I,
+    )
+
+
 def unsupported_fact(
     query: str, trace: dict[str, Any], findings: list[dict[str, Any]], *,
     events: list[dict[str, Any]], order: bool = False,
@@ -285,13 +314,14 @@ def unsupported_fact(
     """Only direct evidence on the current page can support an unqualified answer."""
     if not findings:
         return None
-    # Do not let a single answer to one independently phrased question
-    # authorize an answer to the other. Check the page again after slicing.
-    parts = re.split(
-        r"(?:[?？;；]\s*|(?:,?\s+and\s+|，(?:以及|还有)?))(?=(?:where|who|when|how|which|what)\b|"
-        r"[^，。！？；]{0,24}(?:在哪|哪里|哪家|谁|多少|几时|什么|几号|几点))",
-        query[:1024], flags=re.I,
-    )
+    from .fact_guidance import page_guidance
+
+    guidance = page_guidance(query, trace, findings, events=events, order=order)
+    if guidance:
+        if guidance["strategy"] == "answer":
+            return None
+        return "conditional_fact_support" if guidance["facts"] else "unconfirmed_fact_attribute"
+    parts = fact_parts(query)
     if len(parts) > 1 and all(is_fact_question(part) for part in parts):
         if len(parts) > 4 or any(requested_fact(part, trace) is None for part in parts):
             return "unconfirmed_fact_attribute"

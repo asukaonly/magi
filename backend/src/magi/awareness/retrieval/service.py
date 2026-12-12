@@ -11,6 +11,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
+from ...memory.fact_guidance import page_guidance, review_question
 from ...memory.answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -272,9 +273,10 @@ class PersonalRetrievalService:
         if latest_observation and not current and not live:
             has_latest_reading = rank_latest_observations(ranked, payload, request.query)
             latest_resolved = has_latest_reading and request.page_offset == 0
+        question = review_question(local_request, payload.trace) or request.query
         check_support = not (request.read_event_id or request.include_conversation or recall.get("structured_results"))
         if live and check_support and not latest_observation:
-            unsupported_fact(request.query, payload.trace, ranked, events=payload.l1_events, order=True)
+            unsupported_fact(question, payload.trace, ranked, events=payload.l1_events, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if not request.read_event_id:
@@ -293,7 +295,7 @@ class PersonalRetrievalService:
         rejection = "unconfirmed_fact_subject" if unconfirmed_subject else None
         if not rejection and check_support:
             rejection = unsupported_fact(
-                request.query, payload.trace, page[:1] if latest_resolved else page,
+                question, payload.trace, page[:1] if latest_resolved else page,
                 events=payload.l1_events,
             )
         if latest_observation:
@@ -371,6 +373,20 @@ class PersonalRetrievalService:
             recall["answering_hints"].update(prefer_direct_findings=False, subject_evidence_unconfirmed=True)
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True
+
+        if check_support and not (current or exhaustive or live or latest_observation):
+            guidance = page_guidance(question, payload.trace, page, events=payload.l1_events)
+            if guidance:
+                if unconfirmed_subject or unresolved:
+                    guidance = {"strategy": "clarify", "facts": [], "missing": [
+                        "conflicting_records" if unresolved else "identity_uncertain",
+                    ]}
+                elif not enough and guidance["strategy"] == "answer":
+                    guidance.update(strategy="qualify", missing=["historical_only"])
+                recall["answering_hints"]["fact_guidance"] = guidance
+                if guidance["strategy"] != "answer":
+                    recall["summary"] = "Follow the supported details and limits in fact_guidance."
+                    recall["answering_hints"]["prefer_direct_findings"] = False
 
         # A live probe may have replaced the local coverage envelope.
         archive = payload.trace.get("archive_coverage")

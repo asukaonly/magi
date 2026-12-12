@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
+from .fact_guidance import review_question
 from .answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
 
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -66,7 +67,8 @@ def project_historical_recall(
     rejection = None
     if not (normalized_request.read_event_id or parts.structured_results or normalized_request.include_conversation):
         rejection = unsupported_fact(
-            normalized_request.query, normalized_payload.trace, parts.findings,
+            review_question(normalized_request, normalized_payload.trace) or normalized_request.query,
+            normalized_payload.trace, parts.findings,
             events=normalized_payload.l1_events, order=True,
         )
     status = _projection_status(parts.structured_results, parts.findings)

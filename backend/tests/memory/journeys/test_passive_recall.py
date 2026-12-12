@@ -406,7 +406,7 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
     )
     question = "Where was I supposed to take my string instrument for repairs?"
     evidence = "A luthier appointment at Ember Arcade."
-    verdicts = iter(["related", "invented", "verified"])
+    verdicts = iter(["related", "invented", "verified", "detail", "missing"])
     calls = []
 
     async def chat(**kwargs):
@@ -420,6 +420,9 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
         candidate = next(row for row in json.loads(content)["candidates"] if evidence in row["content"])
         index = candidate["idx"]
         verdict = next(verdicts)
+        if verdict in {"detail", "missing"}:
+            value = "Ember Arcade" if verdict == "detail" else "Invented address"
+            return json.dumps({"complete": True, "support": [{"idx": index, "value": value, "relation": "direct"}]})
         quote = candidate["content"] if verdict == "verified" else "The appointment was at another venue."
         return json.dumps({"keep": [index], "support": [] if verdict == "related" else [{"idx": index, "quote": quote}]})
 
@@ -434,7 +437,10 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
             source_registry=SourceRegistry(), plugin_manager=SimpleNamespace(connection_store={}),
             plugin_projection_service=PluginProjectionService(iter_loaded_plugins=tuple),
         ):
-            for expected in ("partial", "partial", "sufficient"):
+            for expected, strategy in [
+                ("partial", None), ("partial", None), ("sufficient", None),
+                ("sufficient", "answer"), ("partial", "abstain"),
+            ]:
                 result = await MemoryQueryTool().execute({"query": question, "limit": 1}, context)
                 assert result.success, result.error
                 recall = result.data["recall"]
@@ -443,5 +449,13 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
                 assert_source(recall["findings"][0], "calendar", "repair", ids["repair"], evidence)
                 assert recall["answerability"] == expected, recall
                 assert "support_spans" not in str(recall)
+                if strategy:
+                    guidance = recall["answering_hints"]["fact_guidance"]
+                    assert guidance["strategy"] == strategy
+                    if strategy == "answer":
+                        assert guidance["facts"][0]["memory_ref"] == ids["repair"]
+                        assert evidence in guidance["facts"][0]["quote"]
+                    else:
+                        assert not guidance["facts"] and "Invented address" not in str(recall)
     finally:
         await memory.shutdown()

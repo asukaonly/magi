@@ -1,0 +1,135 @@
+"""Product fact verification, page scope and answer strategy."""
+
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from magi.memory.answer_support import unsupported_fact
+from magi.memory.fact_guidance import bind_details, page_guidance, review_question
+from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
+from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
+
+
+def _events(*texts):
+    return [{"event_id": f"record-{i}", "source": "notes", "content": text} for i, text in enumerate(texts)]
+
+
+def _page(events):
+    return [{"kind": "event", "statement": e["content"], "memory_ref": e["event_id"]} for e in events]
+
+
+def _claim(value, index=1, relation="direct"):
+    return {"idx": index, "value": value, "relation": relation}
+
+
+def _review(events, *claims, complete=True):
+    data = bind_details({"support": list(claims), "complete": complete}, events, content_cap=4000)
+    return {"fact_verification": data}
+
+
+@pytest.mark.asyncio
+async def test_verification_uses_original_question_and_keeps_untouched_candidates():
+    events = _events("A cycling itinerary.", "The potter recommended grog for crack prevention.")
+    query = "What did the ceramics teacher suggest adding to the clay so my bowls wouldn't split?"
+    request = RetrievalQuery(query="potter", exclude_user_text=query, for_finding_projection=True)
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps({
+        "complete": True, "support": [_claim("grog", 2)],
+    })))
+    result = await GroundingFilter(llm_bridge=bridge, min_candidates=16).apply(
+        RetrievalPayload(l1_events=events), request,
+    )
+    prompt = json.loads(bridge.chat.await_args.kwargs["messages"][0]["content"])
+    assert prompt["query"] == query and request.query == "potter"
+    assert "grog" not in str(result.trace)
+    findings = _page(events)
+    assert unsupported_fact(query, result.trace, findings, events=events, order=True) is None
+    assert findings[0]["memory_ref"] == "record-1"
+    assert result.l1_events[0]["event_id"] == "record-0"
+    assert page_guidance(query, result.trace, findings[:1], events=events)["strategy"] == "answer"
+    assert page_guidance(query, result.trace, findings[1:], events=events)["strategy"] == "abstain"
+
+
+@pytest.mark.parametrize("operation", ["count", "enumerate", "aggregate", "latest_observation", "existence"])
+def test_non_search_operations_are_outside_semantic_review(operation):
+    request = RetrievalQuery(query="What was listed?", for_finding_projection=True)
+    assert review_question(request, {"recall_shape": {"operation": operation}}) is None
+    assert review_question(request, {"recall_shape": {"freshness": "current"}}) is None
+    assert review_question(request, {"recall_shape": {"desired_coverage": "exhaustive"}}) is None
+    request.include_conversation = True
+    assert review_question(request, {}) is None
+
+
+def test_each_detail_must_still_be_visible_after_paging():
+    events = _events("Bring linen to the lesson.", "Workshop room: 3B.")
+    question = "What material did we need and which room was booked?"
+    trace = _review(events, _claim("linen"), _claim("3B", 2))
+    page = _page(events)
+    assert page_guidance(question, trace, page, events=events)["strategy"] == "answer"
+    assert unsupported_fact(question, trace, page, events=events) is None
+    for subset in (page[:1], page[1:], [page[0], dict(page[1], statement="Workshop room")]):
+        guidance = page_guidance(question, trace, subset, events=events)
+        assert guidance["strategy"] == "qualify"
+        assert len(guidance["facts"]) == 1 and guidance["missing"] == ["other_requested_detail"]
+        assert unsupported_fact(question, trace, subset, events=events)
+    for invalid in (_claim("linen"), _claim("no such room", 2), _claim("3B", True)):
+        trace = _review(events, _claim("linen"), invalid)
+        assert page_guidance(question, trace, page, events=events)["strategy"] == "qualify"
+
+
+@pytest.mark.parametrize(("question", "text", "value", "limit"), [
+    ("What did I actually buy?", "I planned to get a scanner.", "scanner", "outcome_unconfirmed"),
+    ("我实际去了哪里？", "预约地点是南门。", "南门", "outcome_unconfirmed"),
+    ("What was my suitcase color?", "A green ticket is inside.", "green", "identity_uncertain"),
+    ("What was my suitcase color?", "My suitcase is green.", "suitcase", "detail_missing"),
+    ("Which hotel did I stay at?", "I never stayed at the Pine.", "Pine", "detail_missing"),
+    ("What was under the table?", "The cork was not under it.", "cork", "detail_missing"),
+    ("Who wrote 《Spring》?", "Mara wrote Summer.", "Mara", "identity_uncertain"),
+    ("Where is my diary?", "His diary is inside the safe.", "safe", "detail_missing"),
+])
+def test_model_cannot_promote_a_known_mismatch(question, text, value, limit):
+    events = _events(text)
+    trace = _review(events, _claim(value))
+    result = page_guidance(question, trace, _page(events), events=events)
+    assert result["strategy"] == "qualify" and result["missing"] == [limit]
+    assert result["facts"][0]["quote"] == text
+
+
+def test_no_evidence_from_changed_or_unidentifiable_original():
+    question = "What was the name of the lake?"
+    events = _events("The trail leads to Fern Lake.")
+    trace = _review(events, _claim("Fern Lake"))
+    page = _page(events)
+    for extra in ({"status": "conflicted"}, {"truncated": True}, {"correction_status": "later_corrected"}):
+        assert page_guidance(question, trace, [dict(page[0], **extra)], events=events)["strategy"] == "abstain"
+    trace["named_fact_subject_event_ids"] = []
+    assert page_guidance(question, trace, page, events=events)["strategy"] == "abstain"
+    for value, text in [("Lake", "Lake one. Lake two."), ("Hill", "Fern Lake."), ("Lake", "x"*4100+"Lake")]:
+        events = _events(text)
+        trace = _review(events, _claim(value))
+        assert trace["fact_verification"] == {"details": [], "complete": False}
+
+
+def test_conflicting_specific_values_require_clarification():
+    events = _events("My jacket was red.", "My jacket was blue.")
+    trace = _review(events, _claim("red"), _claim("blue", 2))
+    result = page_guidance("What color was my jacket?", trace, _page(events), events=events)
+    assert result["strategy"] == "clarify"
+    assert result["missing"] == ["conflicting_records"]
+    assert all(f["support"] != "direct" for f in result["facts"])
+
+
+@pytest.mark.parametrize("claim", [None, {}, _claim(3), _claim("yes", relation=[]), _claim("yes", 0)])
+def test_malformed_review_cannot_unlock_a_direct_answer(claim):
+    events = _events("yes")
+    trace = _review(events, claim)
+    result = page_guidance("What did I say?", trace, _page(events), events=events)
+    assert result["strategy"] == "abstain" and result["facts"] == []
+
+def test_two_values_from_one_sentence_do_not_complete_two_independent_questions():
+    events = _events("Bring linen and silk to the lesson.")
+    trace = _review(events, _claim("linen"), _claim("silk"))
+    guidance = page_guidance("What material did we need and which room was booked?", trace, _page(events), events=events)
+    assert guidance["strategy"] == "qualify"
+    assert guidance["missing"] == ["other_requested_detail"]

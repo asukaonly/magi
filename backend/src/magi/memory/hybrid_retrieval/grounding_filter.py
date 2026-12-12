@@ -64,7 +64,7 @@ from ..answer_support import is_fact_question
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .debug_detail import event_records, log_detail, relationship_records
-from .evidence_selection import is_single_fact
+from ..fact_guidance import review_question
 from .grounding_filter_prompt import (
     CONTENT_CAP_CHARS,  # noqa: F401 - compatibility export
     FACT_VERIFICATION_PROMPT,
@@ -73,6 +73,7 @@ from .grounding_filter_prompt import (
     build_prompt_payload as _build_prompt_payload,  # noqa: F401
     build_unified_prompt_payload as _build_unified_prompt_payload,
     parse_keep_response as _parse_keep_response,
+    verified_details,
     verified_event_spans,
 )
 from .grounding_filter_trace import (
@@ -209,8 +210,10 @@ class GroundingFilter:
 
         if window.verify_only:
             spans = verified_event_spans(raw, window.sliced_events, list(range(1, window.total + 1)))
+            review = verified_details(raw, window.sliced_events)
             payload.trace["fact_verification"] = {
-                "input_count": window.total, "verified_count": len(spans),
+                **review,
+                "input_count": window.total, "verified_count": len(review.get("details", spans)),
                 "support_spans": spans, "elapsed_ms": round(elapsed_ms, 1),
             }
             return payload
@@ -237,10 +240,10 @@ class GroundingFilter:
         query = str(request.query or "").strip()
         events = payload.l1_events or []
         rels = payload.l2_relationships or []
-        verify_only = bool(
-            request.for_finding_projection and not request.include_conversation
-            and not rels and events and is_fact_question(query) and is_single_fact(query, payload.trace)
-        )
+        question = review_question(request, payload.trace)
+        verify_only = bool(question and events and not rels)
+        if verify_only and question:
+            query = question
         sliced_events = events[:FACT_VERIFICATION_LIMIT if verify_only else SKIP_THRESHOLD_MAX]
         sliced_rels = rels[:SKIP_THRESHOLD_MAX]
         return _GroundingCandidateWindow(
@@ -256,7 +259,7 @@ class GroundingFilter:
 
     def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
         single_question = window.total == 1 and is_fact_question(window.query)
-        minimum = 1 if window.latest_observation or single_question else self._min_candidates
+        minimum = 1 if window.verify_only or window.latest_observation or single_question else self._min_candidates
         available = len(window.events) if window.verify_only else window.total
         if available < minimum:
             return "trivial_count" if window.total < MIN_CANDIDATES_TO_FILTER else "below_candidate_threshold"
@@ -344,7 +347,7 @@ class GroundingFilter:
                     system_prompt=FACT_VERIFICATION_PROMPT if verify_only else _SYSTEM_PROMPT,
                     messages=[{"role": "user", "content": prompt_payload}],
                     max_tokens=512,
-                    temperature=0.2,
+                    temperature=0.0 if verify_only else 0.2,
                     disable_thinking=True,
                     json_mode=True,
                     timeout_seconds=self._timeout,

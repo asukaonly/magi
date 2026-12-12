@@ -483,27 +483,40 @@ relevance check when a permitted filter is available. Small keyword searches
 keep their configured batching threshold. A disabled or unavailable model
 does not preclude directly supported local evidence.
 
-On a single factual tool search with only event candidates in the grounding
-window, use the existing call to verify at most the first 16 originals.
-Keep the governed candidates available for paging regardless of the model's
-verdict. This avoids sending the entire candidate pool or letting a
-relevance decision discard the only original. This path records
-`fact_verification`, not a claim that a relevance filter ran. Mixed-layer
-queries, lists and latest observations retain their selection contracts.
+For a bounded, event-only factual tool search, the grounding call reviews up
+to 16 leading originals even below the relevance batch threshold. It uses the
+current user question when the model has rewritten the search into keywords.
+The search itself retains its source, identity and time restrictions. Reads
+by ID, current checks, exhaustive requests, conversational searches and latest
+observations keep their own contracts. Mixed candidate types continue to use
+the listwise relevance filter. A relevance verdict alone cannot prove a fact.
 
-The same grounding response can include up to three support quotes from
-retained events. A relevance verdict alone carries no proof of a paraphrase.
-Accept only a complete verbatim sentence from the indexed event and retain
-only its character offsets. Recheck the sentence against the released
-statement, required relation and explicit subject. Live results cannot
-inherit that verdict. If the match remains conditional, the answering model
-can quote the relevant detail as a possibility and ask for confirmation.
-A valid quote establishes provenance. Its relevance still depends on the
-model's interpretation. Require independent evidence of the requested
-action and value or a matching directional relation before using a purely
-semantic paraphrase as direct support. If no field is recognized, check
-the remaining content terms on that clause even for an exact title.
-Otherwise retain a conditional lead.
+The verifier selects a literal value and a relation for each requested
+detail, in order, and reports whether the question is completely covered.
+The host binds each value to a unique sentence in the selected original,
+including any negation. It keeps only references, offsets, classifications
+and counts in the verification trace. No generated answer enters storage.
+A missing, invented, ambiguously located or clipped quotation cannot support
+an answer. An unavailable verifier leaves ordinary local evidence checks in
+place. Review cannot discard other candidates or grant access to records.
+
+Semantic matching can establish paraphrases without a majority of common
+words. It remains fallible. The host checks explicit subjects, corrections,
+source restrictions, typed values, event status and the actual released
+page. An appointment can establish a scheduled location but cannot by itself
+establish attendance. Live replacements cannot inherit a retained verdict.
+The service and final tool renderer check evidence again after page selection,
+compaction and clipping. For reviewed historical facts, the model receives
+`answering_hints.fact_guidance` with exact visible quotes and one strategy.
+
+- `answer` uses complete direct evidence within its scope.
+- `qualify` states supported details and identifies the missing fact or condition.
+- `clarify` asks the user to distinguish conflicting or ambiguous matches.
+- `abstain` withholds an unsupported answer without claiming that nothing happened.
+
+These instructions do not guarantee model compliance. Evaluate whether the
+model queried memory, whether every necessary original reached the model, and
+whether its final answer was faithful as separate outcomes.
 
 ### Recorded values and time
 
