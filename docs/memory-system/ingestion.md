@@ -245,3 +245,16 @@ Before push scheduling or staging, the host checks durable object and revision
 barriers in one batch. A blocked revision must not trigger enrichment. The
 NetEase metadata callback receives an explicit host approval only for an
 allowed item. Its optional Last.fm service still requires separate opt-in.
+
+### Searchable source details
+
+A compact timeline summary and a retrievable fact serve different readers.
+The host separately projects short authorized source details into L1 evidence
+and the existing lexical and embedding text. These can include the Git subject
+from representative messages, repository label, media artist and album,
+calendar location, camera model or browser domain. Producers can also mark a
+short content block as `retrieval_term`. Ordinary text and opaque metadata
+are not promoted as additional clues. Each group of details or tags has a
+limit of eight unique values, 160 characters per value and 512 characters
+in total. Paths, URLs, credential-like text and multiline tails are excluded.
+The normal admission, privacy, correction and deletion controls still apply.

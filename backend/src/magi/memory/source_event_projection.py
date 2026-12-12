@@ -91,7 +91,10 @@ def _resolve_memory_content(
     activity_snapshot: Mapping[str, Any],
 ) -> str:
     summary = projection.get("summary") or activity_snapshot.get("summary") or ""
-    return cast(str, projection.get("content") or summary)
+    content = cast(str, projection.get("content") or summary)
+    metadata = projection.get("metadata") or {}
+    details = (metadata.get("projection") or {}).get("source_details") or []
+    return "\n".join([content, *details])
 
 
 def _build_memory_metadata(

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .source_base import Source
+from .source_clues import bounded_terms, source_clues
 from .source_output import (
     ActivityFacet,
     SourceOutput,
@@ -202,15 +203,16 @@ def _build_projection_metadata(
         projection_metadata["projection"]["timeline_presentation"] = {
             "mode": presentation.mode,
         }
-    # Retrieval terms feed the L1 FTS index, so anything we want BM25 /
-    # keyword paths to match must land here. Both producer-side tags
-    # (``output.tags``, e.g. ``app_category:gaming`` from screen-time)
-    # and host-attached metadata tags qualify.
-    host_metadata_tags = list(metadata.tags) if metadata else []
-    source_output_tags = list(output.tags or [])
-    retrieval_terms = _normalize_retrieval_terms(source_output_tags + host_metadata_tags)
-    if retrieval_terms:
-        projection_metadata["projection"]["retrieval_terms"] = retrieval_terms
+    details = source_clues(
+        output.source_type, output.provenance, title=output.narration.title or "", body=output.narration.body or "",
+        blocks=((block.kind, block.value) for block in output.content_blocks),
+    )
+    if details:
+        projection_metadata["projection"]["source_details"] = details
+    tags = [*output.tags, *(metadata.tags if metadata else [])]
+    terms = [*details, *bounded_terms(tags, body=" ".join(details))]
+    if terms:
+        projection_metadata["projection"]["retrieval_terms"] = terms
 
     return projection_metadata
 
@@ -294,23 +296,6 @@ def _join_embedding_head(*parts: str) -> str:
     if any(_ASCII_RE.search(part) for part in normalized):
         return " ".join(normalized)
     return "".join(normalized)
-
-
-def _normalize_retrieval_terms(values: list[str] | None) -> list[str]:
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for value in values or []:
-        term = str(value or "").strip()
-        if not term:
-            continue
-        key = term.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        normalized.append(term)
-        if len(normalized) >= 8:
-            break
-    return normalized
 
 
 __all__ = [

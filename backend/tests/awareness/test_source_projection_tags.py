@@ -143,3 +143,63 @@ def test_timeline_presentation_keeps_evidence_text_out_of_summary() -> None:
     assert full_ocr_text not in projection.summary
     assert full_ocr_text in projection.content
     assert projection.metadata["projection"]["timeline_presentation"]["mode"] == "evidence_only"
+
+
+@pytest.mark.parametrize("source,provenance,needle", [
+    ("git_activity", {"repo_name": "paper", "representative_messages": ["adjust yellow chart\ndiff --git secret"]}, "adjust yellow chart"),
+    ("system_media", {"artist": "Qing", "album": "blue hill"}, "blue hill"),
+    ("netease_music", {"track_alias": ["Tidal Arrow"]}, "Tidal Arrow"),
+    ("calendar", {"location": "Ferry Terminal"}, "Ferry Terminal"),
+])
+async def test_short_source_narration_preserves_authorized_facts_on_disk(tmp_path, source, provenance, needle):
+    from _shared.memory_stores import build_l1_store
+    from magi.events.domain_payloads import SourceEventEmitted, TaskContext
+    from magi.memory.source_event_projection import build_source_memory_event
+    from magi.memory.embedding.embedding_text_builders import build_l1_embedding_text
+
+    output = _build_output(tags=["news"] * 100)
+    output.source_type = source
+    output.provenance = {**provenance, "private_path": "/home/ignoredneedle"}
+    output.content_blocks = [ContentBlock(kind="text", value="privateblockneedle")]
+    projection = build_source_projection(_FakeSource(), output)
+    assert needle in _retrieval_terms(projection.metadata)
+    assert needle not in projection.summary
+    event = build_source_memory_event(SourceEventEmitted(
+        source_name=source, source_id=source, output_dict=output.to_dict(), payload={},
+        context=TaskContext(session_id=None, turn_id=None, task_id=None, user_id="user:u1"),
+        policy_dict={"memory_domain": "external_activity", "ingest_target": "l1_only"},
+        projection_dict=projection.to_dict(), owner_user_id="user:u1", idempotency_key="stable",
+        memory_event_type="SOURCE_EVENT",
+    ), event_id="source-evidence")
+    index_text = build_l1_embedding_text(event)
+    assert needle in index_text
+    assert "ignoredneedle" not in index_text and "privateblockneedle" not in index_text
+    assert "diff --git" not in index_text
+    db = str(tmp_path / "records.db")
+    store = build_l1_store(db_path=db, vector_enabled=False)
+    try:
+        await store.store(event)
+    finally:
+        await store.shutdown()
+    store = build_l1_store(db_path=db, vector_enabled=False)
+    try:
+        assert [row[0] for row in await store.bm25_search(needle)] == ["source-evidence"]
+        assert not await store.bm25_search("privateblockneedle")
+        assert not await store.bm25_search("ignoredneedle")
+    finally:
+        await store.shutdown()
+
+
+def test_clues_bound_noisy_labels_and_never_expand_arbitrary_blocks():
+    output = _build_output(tags=["https://example.org/?q=secretmarker", "/home/u/private", "news"])
+    output.source_type = "git_activity"
+    output.provenance = {"representative_messages": ["fix", "update", "x" * 1000, "x" * 1000, "build graph"] * 100}
+    output.content_blocks = [
+        ContentBlock(kind="retrieval_term", value="specific detail"),
+        ContentBlock(kind="retrieval_term", value="token=secretmarker"),
+        ContentBlock(kind="text", value="a full diff with secretmarker"),
+    ]
+    terms = _retrieval_terms(build_source_projection(_FakeSource(), output).metadata)
+    assert terms == ["x" * 160, "build graph", "specific detail", "news"]
+    output.provenance["sensitive_redacted"] = True
+    assert "build graph" not in _retrieval_terms(build_source_projection(_FakeSource(), output).metadata)
