@@ -86,6 +86,37 @@ async def test_cross_encoder_scores_and_author_metadata_both_affect_order(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    "model,query,expected",
+    [
+        ("ms-marco-MiniLM-L-6-v2", "陶艺取件在哪里？", "heuristic"),
+        ("ms-marco-MiniLM-L-6-v2", "Where was the café?", "cross_encoder"),
+        ("ms-marco-MiniLM-L-6-v2", "Show my notes about 陶艺.", "heuristic"),
+        ("gte-reranker-modernbert-base", "陶艺取件在哪里？", "cross_encoder"),
+    ],
+)
+async def test_english_only_encoder_skips_non_latin_queries(tmp_path, model, query, expected):
+    from magi.memory.hybrid_retrieval import cross_encoder as ce
+
+    config = RetrievalConfig(cross_encoder_enabled=True, cross_encoder_model_id=model)
+    scorer = AsyncMock()
+    scorer.score_pairs.return_value = [0.9]
+    with (
+        patch.object(ce, "_resolve_cross_encoder_paths", return_value=(tmp_path, tmp_path / "model.onnx")),
+        patch.object(ce, "_get_or_create_scorer", new_callable=AsyncMock, return_value=scorer) as load,
+    ):
+        rows = await CrossEncoderReranker(config).rerank(
+            layer="L1", results=[{"event_id": "a", "content": "陶艺取件"}], query=query, fused_scores={},
+        )
+    assert rows[0]["reranker_backend"] == expected
+    if expected == "heuristic":
+        load.assert_not_awaited()
+        assert rows[0]["retrieval_trace"]["cross_encoder_skipped"] == "unsupported_query_script"
+    else:
+        scorer.score_pairs.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "query,new_content,new_fields,new_score,expected",
     [
         ("What was the latest cedar parcel collection?", "Cedar parcel collection at North", {}, 0.88, "new"),

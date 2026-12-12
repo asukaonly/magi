@@ -195,7 +195,9 @@ def configure_local_models(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, A
         async def checked_rerank(self: CrossEncoderReranker, **kwargs: Any) -> list[dict[str, Any]]:
             results = await rerank(self, **kwargs)
             if kwargs["layer"] == "L1" and results and results[0].get("reranker_backend") != "cross_encoder":
-                pytest.fail("Requested cross-encoder fell back to heuristic scoring")
+                reason = results[0].get("retrieval_trace", {}).get("cross_encoder_skipped")
+                if reason != "unsupported_query_script" or encoder.languages != ["en"] or kwargs["query"].isascii():
+                    pytest.fail("Requested cross-encoder fell back to heuristic scoring")
             return results
 
         monkeypatch.setattr(CrossEncoderReranker, "rerank", checked_rerank)

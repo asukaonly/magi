@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -48,6 +49,16 @@ _HEURISTIC_PENALTY_KEYS = frozenset(
 
 _scorer_cache: dict[tuple[str, str], CrossEncoderScorer] = {}
 _scorer_lock = asyncio.Lock()
+
+
+def _unsupported_query_script(config: RetrievalConfig, query: str) -> bool:
+    """Avoid unknown-token ranking when an English-only encoder sees another script."""
+    if query.isascii() or not config.cross_encoder_model_id:
+        return False
+    meta = get_cross_encoder_registry().get(config.cross_encoder_model_id.strip())
+    if not meta or meta.languages != ["en"]:
+        return False
+    return any(ch.isalpha() and not unicodedata.name(ch, "").startswith("LATIN ") for ch in query)
 
 
 def _comparison_key(item: dict[str, Any]) -> tuple[Any, ...] | None:
@@ -165,6 +176,12 @@ class CrossEncoderReranker(BaseRetrievalReranker):
             l1_vector_distances=l1_vector_distances,
         )
         if not heuristic_results or not self._enabled_for_layer(layer):
+            return heuristic_results
+
+        if _unsupported_query_script(self._config, query):
+            for item in heuristic_results:
+                if item.get("reranker_backend") == "heuristic":
+                    item["retrieval_trace"]["cross_encoder_skipped"] = "unsupported_query_script"
             return heuristic_results
 
         paths = _resolve_cross_encoder_paths(self._config)
