@@ -759,3 +759,31 @@ async def test_handler_admission_and_settlement_commit_atomically(tmp_path):
             )
         assert (await repository.get_target_state(schedule.target_type, schedule.target_key)).running
         assert conn.execute("SELECT status FROM schedule_executions").fetchone()[0] == "running"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["success", "failed", "cancelled", "retry"])
+async def test_push_body_only_retained_for_unfinished_jobs(tmp_path, outcome):
+    repository = ScheduleRepository(tmp_path / "scheduler.db")
+    await repository.initialize()
+    schedule = _build_source_schedule()
+    schedule.target_payload.update({"source_change": {"text": "fixture-private"}, "backfill_page": "fixture-private"})
+    admitted = await _enqueue_source_sync(repository, schedule)
+    if outcome == "cancelled":
+        await repository.cancel_queued_source_sync_job(admitted.job_id, reason="cancelled")
+    else:
+        claimed = await repository.claim_next_source_sync_job(claimed_by="runner")
+        assert claimed["payload"]["source_change"]["text"] == "fixture-private"
+        if outcome == "success":
+            await repository.settle_source_sync_job_success(
+                admitted.job_id, result=ScheduledExecutionResult(success=True), finished_at=time.time(),
+                scheduler_job_id=None, continue_sync=False,
+            )
+        else:
+            await repository.settle_source_sync_job_failure(
+                admitted.job_id, error="test", failed_at=time.time(), retry_delay_seconds=1,
+                max_attempts=2 if outcome == "retry" else 1, scheduler_job_id=None,
+            )
+    job = await repository.get_source_sync_job(admitted.job_id)
+    assert ("fixture-private" in str(job["payload"])) is (outcome == "retry")
+    assert job["payload"]["connection_id"] == "test-account"

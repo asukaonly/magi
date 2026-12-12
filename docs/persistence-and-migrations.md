@@ -1061,10 +1061,12 @@ projected again.
 The `v67_source_redactions` revision queues exact event IDs with existing
 durable source replay barriers. Startup resolves their object and revision
 hashes through the configured L1 provider or the local source journal before
-retiring the old copies. A retry can finish an interrupted page without
+retiring linked chat citations, derivatives and old source copies. A retry can finish an interrupted page without
 reconstructing erased content. Full memory clear also clears the queue.
-Previously retired summaries with no remaining sources lose their prose and
-descriptive fields during the upgrade. A downgrade cannot restore erased data.
+Previously retired summaries with no remaining sources and stale temporal
+summaries lose their prose and descriptive fields during the upgrade. Stale
+insight metadata remains available to the correction worker. A downgrade
+cannot restore erased data.
 
 ## How migrations run
 
@@ -1707,7 +1709,11 @@ journal without rewriting data. Revision v2 adds `source_coverage`, keyed by
 connection and local source identity, with the accepted checkpoint revision,
 coverage document and host acceptance timestamp. SourceStore initializes through
 the same migration runner; it does not own runtime DDL. Revision v4 binds pending batches to the connection revision and backfill request, and indexes source receipts for erasure. A backfill continuation receives its own opaque page token in the durable scheduler job. It never replaces normal incremental progress. Staging and fetches cannot
-advance accepted coverage. Revision v5 additionally keeps unresolved bounded intervals in
+advance accepted coverage. Scheduler v6 discards source push bodies and page tokens from terminal jobs.
+Success, cancellation and permanent failure perform the same cleanup as part
+of settlement. Only pending retries keep those fields.
+
+Plugin sources revision v5 additionally keeps unresolved bounded intervals in
 `source_coverage_gaps`. Each accepted batch updates the latest observation
 and merges uncertain windows transactionally. A newer complete observation
 can remove only the intersection for the same account, source and hashed

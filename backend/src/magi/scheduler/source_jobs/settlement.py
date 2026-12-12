@@ -55,7 +55,8 @@ class _SourceSyncJobSettlementMixin:
         async with host._connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                """UPDATE source_sync_jobs SET status='cancelled', finished_at=?, result_message=?
+                """UPDATE source_sync_jobs SET status='cancelled', finished_at=?, result_message=?,
+                          payload_json=json_remove(payload_json, '$.source_change', '$.backfill_page')
                    WHERE job_id=? AND status='queued' RETURNING execution_id, target_type, target_key""",
                 (now, reason, job_id),
             )
@@ -155,6 +156,7 @@ class _SourceSyncJobSettlementMixin:
                     """
                     UPDATE source_sync_jobs
                     SET status = 'failed',
+                        payload_json = json_remove(payload_json, '$.source_change', '$.backfill_page'),
                         finished_at = ?,
                         next_attempt_at = ?,
                         error = ?,
@@ -298,6 +300,7 @@ class _SourceSyncJobSettlementMixin:
                     """
                     UPDATE source_sync_jobs
                     SET status = 'success',
+                        payload_json = json_remove(payload_json, '$.source_change', '$.backfill_page'),
                         finished_at = ?,
                         next_attempt_at = ?,
                         error = NULL,
