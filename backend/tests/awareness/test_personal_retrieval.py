@@ -583,3 +583,39 @@ async def test_unknown_place_or_other_property_needs_clarification(tmp_path, tex
     recall = (await service.retrieve(RetrievalQuery(query="电表最新读数是多少？")))["recall"]
     assert recall["answerability"] == "partial"
     assert recall["answering_hints"]["latest_observation_scope"] == "unresolved"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "candidate"), [
+    ("我的相机放在哪里？", "我的相机现在已经损坏。"),
+    ("我的相机放在哪里？", "我的相机拍到了放在柜子上的合同。"),
+    ("我的相机放在哪里？", "我的相机不在抽屉里。"),
+    ("我的相机放在哪里？", "我的相机没有放在抽屉。"),
+    ("《芦苇与白雁》是谁唱的？", "我昨天在路上听的《芦苇与白雁》很动人。"),
+    ("《芦苇与白雁》是谁唱的？", "我听《芦苇与白雁》的时候，店里还在放橘洲的《晚风》。"),
+    ('Who sang "Northern Lights"?', 'I drove by the river while listening to "Northern Lights".'),
+    ("我那次住在哪家酒店？", "我取消了西城酒店的预订。"),
+])
+async def test_related_words_do_not_establish_requested_relation(tmp_path, query, candidate):
+    payload = local_payload([{"event_id": "noise", "content": candidate, "timestamp": 100}], domain_hint="unknown")
+    payload.trace["grounding_filter"] = {"applied": True, "kept_events": 1}
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query=query), retrieval_policy="memory_only"))["recall"]
+    assert recall["insufficient_evidence"] and recall["answerability"] == "partial"
+    assert not recall["answering_hints"]["prefer_direct_findings"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("noise", [
+    "A栋电表照片模糊，燃气表读数是 789。", "A栋电表已停用，取件码是 7284。", "A栋电表读数是 520，但这个数字有误。",
+])
+async def test_numeric_reading_must_belong_to_the_property_in_its_clause(tmp_path, noise):
+    payload = local_payload([
+        {"event_id": "a", "content": "A栋电表读数是 412。", "timestamp": 100},
+        {"event_id": "b", "content": noise, "timestamp": 200},
+    ], domain_hint="unknown", operation="latest_observation")
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="上次记录的A栋电表读数是多少？")))["recall"]
+    assert recall["findings"][0]["memory_ref"] == "a"
+    assert recall["answerability"] == "sufficient"
+    assert recall["answering_hints"]["must_not_claim_current_state"]

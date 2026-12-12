@@ -21,12 +21,12 @@ _OTHER = re.compile(
     r"\b(?:how to|how many|when|where|which|live|valid|previous|before|old|all|first|not|no|earliest|days?)\b", re.I,
 )
 _UNCERTAIN = re.compile(
-    r"[?？]|不确定|可能|未来|未知|不清楚|忘了|已作废|已失效|不是|预计|即将|旧密码|过期"
-    r"|\b(?:maybe|probably|unknown|not|never|expires?|expired|future|will|expected|estimate)\b", re.I,
+    r"[?？]|不确定|可能|未来|未知|不清楚|忘了|已作废|已失效|有误|错误|停用|作废|无效|不是|预计|即将|旧密码|过期"
+    r"|\b(?:maybe|probably|unknown|not|never|incorrect|invalid|wrong|expires?|expired|future|will|expected|estimate)\b", re.I,
 )
 _VALUE = re.compile(
-    r"(?:密码|取件码|柜码|电表|电力表|读数|显示|改为|改成|变为|更新为|改到|"
-    r"\b(?:reading|meter|gauge|code|pin|showed|registered|updated to|changed to))"
+    r"^(?:(?:的)?(?:读数)?(?:现在|已经|目前|最新)?(?:改为|改成|变为|更新为|改到|显示)|"
+    r"读数|(?:reading\s+)?(?:showed|registered|updated to|changed to)\s+|reading)?"
     r"(?:现在|已经|目前|最新|为|是|有|变成|的读数|[:：=]|\s|\bis|\bwas){0,12}"
     r"(?P<value>[0-9]{1,16}(?:\.[0-9]+)?)(?![0-9年月日号])", re.I,
 )
@@ -62,10 +62,10 @@ class RecordedValue:
             if self.place and ((self.english and not re.search(r"\b" + re.escape(self.place) + r"\b", sentence))
                                or (not self.english and self.place not in sentence)):
                 continue
-            details = sentence[subject.start():]
+            details = sentence[subject.end():].strip()
             if self.english and self.place:
                 details = re.sub(r"\b(?:at|in|for) " + re.escape(self.place) + r"\b", "", details)
-            values = _VALUE.findall(details)
+            values = _VALUE.findall(details.strip())
             if len(values) != 1 or len(field.findall(sentence)) != 1:
                 continue
             if self.english:
@@ -99,7 +99,7 @@ def recorded_value(query: str) -> RecordedValue | None:
         place = _ZH_OBJECT.sub("", _ZH_MODIFIER.sub("", query[:subject.start()])).strip()
     if len(place) > 60 or (place and not re.fullmatch(r"[\w -]+", place)):
         return None
-    return RecordedValue("code" if code else "meter", place, english)
+    return RecordedValue("code" if code else "meter", place.casefold(), english)
 
 
 def observation_timestamp(event: dict[str, Any]) -> float | None:
