@@ -315,3 +315,23 @@ async def test_source_confirmation_rechecks_membership_expiry_and_resumes_only_c
         assert await reopened.l1.get_active_event("arrived-after-confirmation")
     finally:
         await reopened.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_archive_only_withdrawal_recovers_revision_before_erasing_cold_record(tmp_path):
+    store = _store(tmp_path)
+    await store.initialize(start_workers=False)
+    try:
+        original = _event("cold", key="evidence:forgotten-handle")
+        await store.l1.store(original)
+        await store._archive_l1_event(await store.l1.get_active_event("cold"), archived_at=1_760_100_000)
+        await store.l1.mark_deleted("cold")
+        assert await store.l1.purge_deleted_events(["cold"]) == 1
+        result = await _forget_first(store)
+        assert result["archived_events_deleted"] == 1
+        committer = SourceEventCommitter(unified_memory=store)
+        item = original.source_item_id
+        assert await committer.blocked_source_revisions([(item, "v1"), (item, "v2")]) == {(item, "v1")}
+        assert (await store.ingest_event(_event("same")))["skip_reason"] == "source_event_forgotten"
+    finally:
+        await store.shutdown()

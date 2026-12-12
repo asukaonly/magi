@@ -11,7 +11,9 @@ rechecks both under the memory write lock. A stale or consumed preview returns
 HTTP 409 before any operation is created. The approved event IDs are stored as
 target references in the same transaction as the operation intent. Barrier
 selection pages through these targets, including on startup recovery. Later
-arrivals remain outside the operation.
+arrivals remain outside the operation. If retention has removed the original
+L1 row, deletion recovers plugin replay identities from the archived payload
+before withdrawing that copy.
 
 The chat forgetting coordinator owns the order of source withdrawal and session cleanup.
 Its chat, outbox, memory and runtime transaction contracts and the clear result are defined in [forgetting ports](../../backend/src/magi/chat/forgetting_ports.py).

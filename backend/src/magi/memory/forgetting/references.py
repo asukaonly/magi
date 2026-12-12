@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
 from ...core.sqlite import sqlite_connection_async
@@ -24,9 +26,10 @@ _IDEMPOTENCY_PREFIX = "source-idempotency:v1:"
 class ForgetReferenceBuilder:
     """Resolve public event identities into typed barrier and cleanup refs."""
 
-    def __init__(self, *, memory_db_path: str, l1: Any) -> None:
+    def __init__(self, *, memory_db_path: str, l1: Any, archive_dir: Path | str | None = None) -> None:
         self._memory_db_path = memory_db_path
         self._l1 = l1
+        self._archive_dir = Path(archive_dir) if archive_dir else None
 
     async def selector_references(
         self,
@@ -154,6 +157,10 @@ class ForgetReferenceBuilder:
         identities: dict[str, dict[str, Any]] = {}
         if self._l1 is not None:
             identities = await self._l1.get_raw_event_source_identities(list(normalized))
+        if persist_replay_barriers and self._archive_dir is not None:
+            missing = set(normalized).difference(identities)
+            if missing:
+                identities.update(await _archived_source_identities(self._archive_dir, missing))
 
         references: list[ForgetReference] = []
         cleanup_values: list[str] = []
@@ -279,6 +286,40 @@ class ForgetReferenceBuilder:
         return normalize_source_event_ids(str(row[0]) for row in rows)
 
 
+async def _archived_source_identities(root: Path, event_ids: set[str]) -> dict[str, dict[str, Any]]:
+    """Read only replay fields when an archive outlives its original L1 row."""
+    result: dict[str, dict[str, Any]] = {}
+    for path in await asyncio.to_thread(lambda: sorted(root.glob("*.db"))):
+        if not event_ids:
+            break
+        async with sqlite_connection_async(path) as db:
+            if not await db.execute_fetchall(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'archived_l1_events'"
+            ):
+                continue
+            rows = await db.execute_fetchall(
+                """
+                SELECT event_id, json_extract(payload_json, '$.source'), json_extract(payload_json, '$.event_type'),
+                       json_extract(payload_json, '$.source_item_id'),
+                       json_extract(payload_json, '$.idempotency_key'),
+                       json_extract(payload_json, '$.metadata_json.source_object_version')
+                FROM archived_l1_events
+                WHERE event_id IN (SELECT CAST(value AS TEXT) FROM json_each(?))
+                  AND json_valid(payload_json)
+                """,
+                (json.dumps(sorted(event_ids)),),
+            )
+        for event_id, source, event_type, item, key, version in rows:
+            if isinstance(item, str) and plugin_object_identity(item):
+                if isinstance(version, str) and version:
+                    key = source_revision_identity(item, version)
+                result[event_id] = {
+                    "source": source, "event_type": event_type, "source_item_id": item, "idempotency_key": key,
+                }
+                event_ids.discard(event_id)
+    return result
+
+
 async def stored_revision_identity(
     l1: Any, event_id: str, item: str, identity: dict[str, Any],
 ) -> str | None:
@@ -287,7 +328,7 @@ async def stored_revision_identity(
     if plugin_revision_identity(key):
         return key
     # A source connection may already have lost all of its local evidence.
-    event = await l1.get_event(event_id)
+    event = await l1.get_event(event_id) if l1 is not None else None
     metadata = (event or {}).get("metadata_json") or {}
     version = metadata.get("source_object_version")
     if isinstance(version, str) and version:

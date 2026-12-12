@@ -54,6 +54,7 @@ class DurableForgetRunner:
         self._references = ForgetReferenceBuilder(
             memory_db_path=host.memory_db_path,
             l1=host.l1,
+            archive_dir=getattr(host, "_archive_dir", None),
         )
         self._cleanup = ForgetLayerCleanup(host)
         self._owner = f"forget-runner:{uuid.uuid4().hex}"
