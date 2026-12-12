@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 from magi.llm.window_budget import estimate_context_tokens
 from magi.memory.answering.window import memory_window_budget
-from .evidence_selection import distinct_leads, is_single_fact
+from .evidence_selection import select_fact_leads
 from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
 from .recorded_value import observation_anchor
@@ -90,11 +90,10 @@ class ResultFusion:
         window = memory_window_budget(self._config.answer_model_context)
         budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
         ranked = self._rank_l1_items(payload.l1_events)
-        if is_single_fact(question, payload.trace):
-            selected = distinct_leads(ranked)
-            if selected is not ranked:
-                payload.trace["distinct_l1_leads"] = True
-                ranked = selected
+        selected = select_fact_leads(ranked, question, payload.trace)
+        if selected is not ranked:
+            payload.trace["ordered_l1_evidence"] = True
+            ranked = selected
         payload.l1_events = ranked
         if finding_limit is not None:
             # The host still needs full provenance for visibility checks, field eligibility,

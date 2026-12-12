@@ -6,6 +6,7 @@ import re
 import unicodedata
 from typing import Any
 
+from ..answer_support import requested_fact
 from ..privacy_filter import parse_event_metadata
 
 # Only strip conventional copy labels. Amounts, dates, versions, and other
@@ -42,6 +43,52 @@ def _group_key(event: dict[str, Any]) -> tuple[str, ...] | None:
         source, str(meta.get("source_connection_id") or ""), str(meta.get("source_id") or ""),
         str(meta.get("source_object_version") or ""), _COPY_LABEL.sub("", content),
     )
+
+
+def select_fact_leads(
+    events: list[dict[str, Any]], question: str, trace: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Prefer evidence of the requested field within the reviewed set.
+
+    Semantic matches can justify inclusion, never an unconditional answer.
+    Preserve reviewed/unreviewed boundaries and the original provenance.
+    """
+    if not is_single_fact(question, trace):
+        return events
+    requirement = requested_fact(question, trace)
+    if requirement is None or not (requirement.field or requirement.attribute):
+        return distinct_leads(events)
+    slots = [
+        i for i, item in enumerate(events)
+        if item.get("reranker_backend") in {"heuristic", "cross_encoder"}
+    ]
+    levels = {i: requirement.assess(events[i]) for i in slots}
+    trace["l1_support_counts"] = {
+        k: list(levels.values()).count(k) for k in ("direct", "conditional", "contextual", "insufficient")
+    }
+
+    def priority(index: int) -> int:
+        if levels[index] == "direct":
+            return 0
+        signals = events[index].get("retrieval_trace") or {}
+        # A broad field cue (e.g. "in") in another event must not displace
+        # a title match or a strong agreement between primary channels.
+        if signals.get("quoted_phrase_hits") or (
+            signals.get("vector_rank") == 1 and signals.get("bm25_rank") == 1
+            and float(signals.get("token_overlap") or 0) >= 0.5
+        ):
+            return 1
+        if levels[index] == "conditional" and (signals.get("vector_rank") or 100) <= 10:
+            return 2
+        return 3
+
+    order = sorted(slots, key=priority)
+    if order != slots:
+        selected = events.copy()
+        for index, source in zip(slots, order, strict=True):
+            selected[index] = events[source]
+        events = selected
+    return distinct_leads(events)
 
 
 def distinct_leads(events: list[dict[str, Any]]) -> list[dict[str, Any]]:

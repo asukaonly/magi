@@ -530,3 +530,11 @@ The optional cross-encoder scores event text without numeric epoch timestamps.
 Keep the L1 evidence authority prior on positive scores. Only explicit newest
 requests may break a near tie using trusted occurrence times among comparable
 same-source observations sharing query terms and authority.
+
+Before allocating a single-fact page, check the requested field on reviewed
+L1 events. Prefer direct support. A strong semantic lead with a matching
+attribute can be included ahead of unrelated context while retaining its
+conditional status. Do not use a generic field cue to demote a quoted hit
+or strong agreement between the lexical and vector leaders. Projection must
+preserve this selection. Assess the visible page independently before
+claiming the answer is supported.

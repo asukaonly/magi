@@ -35,3 +35,28 @@ def test_source_copies_follow_distinct_leads_across_projection():
 ])
 def test_preserves_time_order_and_scope_for_occurrence_queries(kwargs):
     assert _ranked([("me", "Station guide")] * 2 + [("me", "Station ticket")], **kwargs) == ["0", "1", "2"]
+
+
+def test_semantic_field_support_changes_inclusion_without_claiming_certainty():
+    rows = [
+        {"event_id": str(i), "source": "photos", "content": text, "retrieval_score": 1 - i * .05,
+         "reranker_backend": "heuristic", "retrieval_trace": {"vector_rank": i+1, "vector_relevance": .05}}
+        for i, text in enumerate(["Other objects"] * 6 + ["Cable route passes beneath Cedar Street."])
+    ]
+    question = "Under which road does the gondola travel?"
+    for limit in (100, None):
+        result = ResultFusion().apply(
+            RetrievalPayload(l1_events=list(rows), trace={"query_mode": "exact_fact"}),
+            question=question, finding_limit=limit,
+        )
+        page = project_historical_recall(payload=result, request=RetrievalQuery(query=question, limit=1))
+        assert page.findings[0]["memory_ref"] == "6"
+        assert page.insufficient_evidence
+        assert page.coverage["reason"] == "conditional_fact_support"
+
+
+def test_place_label_is_supported_in_the_same_record():
+    from magi.memory.answer_support import requested_fact
+
+    fact = requested_fact("水彩课在哪个房间？", {})
+    assert fact and fact.assess({"content": "水彩课的房间为青松厅。"}) == "direct"

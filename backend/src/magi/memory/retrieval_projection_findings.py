@@ -193,7 +193,7 @@ def build_findings(
     }
     selected, quota_trace = _select_findings_by_layer_quota(
         candidates, mode=mode, limit=request.limit, l1_backends=l1_backends,
-        preserve_l1_order=bool(payload.trace.get("distinct_l1_leads")),
+        preserve_l1_order=bool(payload.trace.get("ordered_l1_evidence")),
     )
     payload.trace["projection_budget"] = {"candidates": len(candidates), "limit": request.limit, "selected": len(selected)}
     _attach_finding_topics(selected)

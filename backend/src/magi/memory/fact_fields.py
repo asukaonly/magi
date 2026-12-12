@@ -35,7 +35,7 @@ _LOCATION = RequestedField(
     re.compile(
         r"\b(?:at|in|inside|outside|near|beside|behind)\s+"
         r"(?!(?:[0-9]+(?:[:.][0-9]+)?|noon|midnight|be|do)\b)[^\W\d_][\w-]*"
-        r"|(?:地点|场地|地址|会场)\s*(?:[:：]|为|是)\s*\w+"
+        r"|(?:地点|场地|地址|会场|教室|房间|场馆|站点|集合点)\s*(?:[:：]|为|是)\s*\w+"
         r"|(?:在|位于|约在|到)(?!了|哪|[\d年月日])[^，。\s]{2,32}", re.I,
     ),
 )
