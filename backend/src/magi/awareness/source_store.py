@@ -12,7 +12,7 @@ import time
 import hashlib
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -52,8 +52,9 @@ class SourceCheckpoint:
     source_type: str
     cursor: str | None
     revision: int
-    imported: int = 0
-    excluded: int = 0
+    # Receipt counts describe this acceptance, not the durable checkpoint identity.
+    imported: int = field(default=0, compare=False)
+    excluded: int = field(default=0, compare=False)
     window_start: float | None = None
 
 

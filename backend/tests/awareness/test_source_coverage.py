@@ -17,7 +17,10 @@ async def test_coverage_waits_for_receipts_and_survives_restart(tmp_path):
         await store.accept_batch(connection, batch)
     assert await store.coverage(connection, "mail") is None
     await store.record_receipt(batch, change, event_id="event", outcome="persisted")
-    await store.accept_batch(connection, batch)
+    accepted = await store.accept_batch(connection, batch)
+    reopened = await SourceStore(store.db_path).checkpoint(connection, "mail", "mail")
+    assert accepted.imported == 1 and reopened.imported == 0
+    assert accepted == reopened and hash(accepted) == hash(reopened)
     assert await SourceStore(store.db_path).coverage(connection, "mail") == coverage
 
 
