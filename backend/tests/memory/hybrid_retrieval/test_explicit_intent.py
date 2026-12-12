@@ -141,3 +141,13 @@ async def test_last_recorded_value_survives_an_unhelpful_search_suggestion(query
     decider, _ = _classifier({"query_mode": "exact_fact", "recall_shape": {"operation": "search"}}, fast_path_enabled=False)
     result = await decider.decide(IntentDeciderInput(query=query))
     assert result.recall_shape.operation == expected
+
+
+@pytest.mark.asyncio
+async def test_inferred_current_state_cannot_drop_explicit_retained_measurement_operation():
+    decider, _ = _classifier({"query_mode": "current_state", "recall_shape": {
+        "domain_hint": "photo", "operation": "search", "freshness": "retained",
+    }}, fast_path_enabled=False)
+    result = await decider.decide(IntentDeciderInput(query="北门石柱最后一次记录的高度是多少？"))
+    assert result.recall_shape.operation == "latest_observation"
+    assert result.recall_shape.freshness == "retained"

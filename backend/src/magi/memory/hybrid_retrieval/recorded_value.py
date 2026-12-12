@@ -159,6 +159,9 @@ _DIMENSIONS = (
 )
 _STATION = re.compile(r"\b(?:at|from|for)\s+(?:the\s+)?([\w -]{1,50}?)\s+(?:station|observatory)\b", re.I)
 _ZH_STATION = re.compile(r"^([\u3400-\u9fff]{1,12}?)(?:测站|站|观测站)(?:最新|最近|最后|上次|的)")
+_ZH_RECORDED_SUBJECT = re.compile(
+    r"^([\w-]{2,24}?)(?:最后一次|最近一次|上次)(?:记录|测量|测得|观测)的(?:高度|长度|宽度|重量|温度|气温|距离)"
+)
 _MEASURE = re.compile(r"[0-9]|[一二三四五六七八九十百]+(?:度|厘米|毫米|米|公斤)")
 
 
@@ -173,19 +176,26 @@ def check_measurements(
         return selected
     dimension = dimensions[0]
     station = _STATION.search(query) or _ZH_STATION.search(query)
-    label = station[1].casefold() if station else ""
+    subject = station or _ZH_RECORDED_SUBJECT.search(query)
+    label = subject[1].casefold() if subject else ""
     comparable: list[dict[str, Any]] = []
     excluded: set[int] = set()
     for event in events:
         text = str(event.get("content") or "")[:4096].casefold()
-        different_station = label and label not in text and re.search(r"\b(?:station|observatory)\b|站", text)
+        different_subject = label and label not in text and (
+            not station or re.search(r"\b(?:station|observatory)\b|站", text)
+        )
         incompatible = not dimension.search(text) and any(other.search(text) for other in _DIMENSIONS)
         different_medium = (
             bool(re.search(r"air temperature|气温|空气温度", query, re.I))
             and bool(re.search(r"water temperature|水温", text))
             and not re.search(r"air temperature|气温|空气温度", text)
         )
-        if different_station or incompatible or different_medium:
+        different_axis = (
+            bool(re.search(r"height|高度", query, re.I)) and bool(re.search(r"width|diameter|直径|宽度", text))
+            and not re.search(r"height|高度", text)
+        )
+        if different_subject or incompatible or different_medium or different_axis:
             excluded.add(id(event))
         elif label and label in text and dimension.search(text) and _MEASURE.search(text):
             comparable.append(event)

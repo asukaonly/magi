@@ -317,6 +317,8 @@ async def test_single_factual_candidate_is_judged_even_under_batch_threshold(que
     ("Last measured height?", "The weight was 60 kg.", "The height was 162 cm."),
     ("Latest recorded tension?", "The length is 18 inches.", "The tension is 15 newtons."),
     ("Latest air temperature at Lake station?", "Pine station air temperature was 5.", "Lake station air temperature was 8."),
+    ("北门石柱最后一次记录的高度是多少？", "南门石柱的高度是两米。", "北门石柱的高度为三米。"),
+    ("北门石柱上次测量的高度是多少？", "北门石柱宽度是八十厘米。", "北门石柱的高度为三米。"),
     ("东关站最近一次的气温？", "东关站的水温是九度。", "东关测站的气温是十度。"),
 ])
 async def test_measurement_mismatch_overrides_a_positive_vote(question, wrong, correct):
