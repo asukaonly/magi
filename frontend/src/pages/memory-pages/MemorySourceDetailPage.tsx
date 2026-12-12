@@ -52,7 +52,6 @@ import {
   type SourceStatusResponse,
   type SourceTodaySummaryResponse,
 } from '@/api/modules/sources';
-import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import { cn } from '@/lib/utils';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS, MEMORY_FILTER_INPUT_CLASS } from './MemoryPageFrame';
 import {
@@ -304,31 +303,6 @@ function MemorySourcesError() {
   const { t } = useTranslation('app');
   return <section role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.sourcesPage.error')}</section>;
 }
-
-const fallbackSourceRow = (sourceName: string, t: OverviewTranslateFn): SourceLedgerRow => ({
-  key: sourceName,
-  label: getMemorySourceLabel(t, sourceName),
-  pluginId: null,
-  icon: null,
-  status: 'unknown',
-  eventCount: null,
-  runtimeKnown: false,
-  builtinRealtime: false,
-  lastResultCount: null,
-  enabled: null,
-  running: null,
-  lastSyncAt: null,
-  lastEventAt: null,
-  description: null,
-  available: null,
-  activationRequired: false,
-  supportsPullSync: false,
-  supportsBackfill: false,
-  syncMode: null,
-  storageMode: null,
-  nextRunAt: null,
-  syncActivity: null,
-});
 
 function SourceDetailHeader({
   row,
@@ -697,7 +671,7 @@ export const MemorySourceDetailPage = () => {
     [dashboard?.source_counts, sourceStatus, t],
   );
   const row = rows.find((item) => normalizeSourceKey(item.key) === normalizeSourceKey(sourceName))
-    || fallbackSourceRow(sourceName, t);
+    || rowFromSource(sourceName, null, undefined, t, false);
   const sourceConnections = (sourceStatus?.sources ?? []).filter((source) => matchesSourceType(source, sourceName));
   const selectedSource = findSourceConnection(sourceName, sourceConnections, selectedConnectionId);
   const clearConnectionId = selectedSource?.connection_id ?? null;
@@ -865,6 +839,9 @@ export const MemorySourceDetailPage = () => {
     try {
       await memoryApi.deleteL1Event(targetId);
       if (!isCurrent()) return;
+      eventsRequestRef.current += 1;
+      setEventsLoading(false);
+      setLoadingMore(false);
       setEvents((current) => current.filter((item) => item.event_id !== targetId));
       setEventsTotal((current) => Math.max(0, current - 1));
       loadedEventCount.current = Math.max(0, loadedEventCount.current - 1);
@@ -888,6 +865,11 @@ export const MemorySourceDetailPage = () => {
     try {
       const result = await memoryApi.forgetSource(sourceName, clearConnectionId, clearPreview.preview_token);
       if (!isCurrent()) return;
+      eventsRequestRef.current += 1;
+      setLoadingMore(false);
+      setEvents([]);
+      setEventsTotal(0);
+      loadedEventCount.current = 0;
       const totalDeleted = result.l1_events_deleted + result.archived_events_deleted;
       setClearDialogScope(null);
       toast.success(t('memory.sourcesPage.feedback.clearRecordsSuccess', {
@@ -896,7 +878,7 @@ export const MemorySourceDetailPage = () => {
       }));
       const generation = actionGenerationRef.current;
       const samePage = () => generation === actionGenerationRef.current;
-      await Promise.all([loadMetadata(undefined, true, samePage), loadEvents({ silent: true, isCurrent: samePage })]);
+      await Promise.all([loadMetadata(undefined, true, samePage), loadEvents({ isCurrent: samePage })]);
     } catch (err) {
       if (!isCurrent()) return;
       setClearPreview(null);

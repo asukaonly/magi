@@ -118,3 +118,10 @@ Expected behavior:
   edits already applied to the user's main project remain in place
 
 The [chat page](../../frontend/src/pages/Chat.tsx) binds the timeline and composer to the active session. [Turn recovery](../../frontend/src/hooks/useChatPendingTurnRecovery.ts) reconciles interrupted streams with persisted turns. [Chat commands](../../frontend/src/hooks/useChatPageCommands.ts) handle slash commands, tool and skill selection, and history clearing. The [history viewport](../../frontend/src/hooks/useChatHistoryViewport.ts) owns scroll position and loading older messages.
+
+### Citation freshness
+
+Offline chat snapshots keep independent messages and omit recall citations
+and summaries. Current center memory changes retire in-memory citations and
+invalidate pending reads. A connected session can reload eligible citations
+from the server. Other devices reconcile on notification or reconnect.

@@ -46,11 +46,19 @@ function guard(key: string): () => void {
   };
 }
 
+// A disconnected client cannot reauthorize a citation against its evidence.
+function omitRecall(key: string, value: unknown): unknown {
+  return key === 'recalled_memories' || key === 'recalled_memory_summary' ? undefined : value;
+}
+
 function readStored(): Stored {
   try {
     const raw = centerLocalStorage().getItem(CACHE_KEY);
     if (raw && raw.length * 2 <= MAX_CACHE_BYTES) {
-      const parsed = storedSchema.safeParse(JSON.parse(raw));
+      const parsed = storedSchema.safeParse(JSON.parse(raw, omitRecall));
+      if (parsed.success && (raw.includes('"recalled_memories"') || raw.includes('"recalled_memory_summary"'))) {
+        centerLocalStorage().setItem(CACHE_KEY, JSON.stringify(parsed.data));
+      }
       if (parsed.success) return parsed.data;
     }
   } catch { /* Unavailable or invalid cache never prevents a server read. */ }
@@ -68,10 +76,10 @@ function storeHead(key: string, data: Page, checkedAt: number): void {
       else index += 1;
     }
     entries.splice(MAX_CACHED_SESSIONS + 1);
-    let serialized = JSON.stringify({ version: 1, entries });
+    let serialized = JSON.stringify({ version: 1, entries }, omitRecall);
     while (serialized.length * 2 > MAX_CACHE_BYTES && entries.length) {
       entries.pop();
-      serialized = JSON.stringify({ version: 1, entries });
+      serialized = JSON.stringify({ version: 1, entries }, omitRecall);
     }
     centerLocalStorage().setItem(CACHE_KEY, serialized);
   } catch { /* Quota and storage failures leave the confirmed in-memory snapshot usable. */ }
@@ -205,7 +213,7 @@ async function readWindow<T extends Page>(
           if (next.not_modified || next.revision !== existing?.pages[0].revision) throw { status: 409 };
           pages = [...existing.pages, next];
         } else {
-          const head = await fetchPage(existing ? { known_revision: existing.pages[0].revision } : {});
+          const head = await fetchPage(existing && !existing.stale ? { known_revision: existing.pages[0].revision } : {});
           assertCurrent();
           if (head.not_modified) {
             if (!existing || existing.pages[0].revision !== head.revision) throw new Error('Unowned chat cache validation');

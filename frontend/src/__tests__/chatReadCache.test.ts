@@ -356,3 +356,17 @@ describe('chat read pagination and reconciliation', () => {
     expect(cachedChatSessions()?.stale).toBe(true);
   });
 });
+
+it('keeps chat text offline without retaining or restoring private recall snapshots', async () => {
+  const page = history(['independent answer']);
+  page.messages[0].payload = { recalled_memories: [{ text: 'private-marker' }], recalled_memory_summary: 'private-marker' };
+  vi.mocked(messagesApi.getHistory).mockResolvedValueOnce(page);
+  await refreshChatHistory('chat');
+  const stored = centerLocalStorage().getItem(CACHE_KEY);
+  expect(stored).toContain('independent answer');
+  expect(stored).not.toContain('private-marker');
+  resetChatReadMemory();
+  saveHistory(page);
+  expect(cachedChatHistory('chat')?.data.messages[0].payload).toEqual({});
+  expect(centerLocalStorage().getItem(CACHE_KEY)).not.toContain('private-marker');
+});

@@ -23,6 +23,7 @@ import {
 } from '@/runtime/desktop-notifications';
 import { OPEN_ASK_REQUEST_EVENT } from '@/components/control/ui-events';
 import { APP_EVENTS } from '@/constants/events';
+import { resetChatReadMemory } from '@/runtime/chat-read-cache';
 import { requestRuntimeReconnect } from '@/runtime/config';
 import type { RealtimeStreamEvent } from './stream-events';
 import { normalizeRealtimeStreamEvent } from './stream-events';
@@ -63,6 +64,27 @@ const shouldWakeAskDialogFromChunk = (streamEvent: RealtimeStreamEvent | null | 
   return Boolean(String(streamEvent.toolArguments.question || '').trim());
 };
 
+function retireMemoryCitations(event: Event): void {
+  const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+  if (!detail || typeof detail !== 'object' || !('resource' in detail) || detail.resource !== 'memory') return;
+  resetChatReadMemory();
+  useConversationStore.setState(({ messagesBySession }) => ({
+    messagesBySession: Object.fromEntries(Object.entries(messagesBySession).map(([sessionId, messages]) => [
+      sessionId,
+      messages.map((message) => {
+        if (!message.recalledMemories && !message.recalledMemorySummary
+          && !message.payload?.recalled_memories && !message.payload?.recalled_memory_summary) return message;
+        const payload = message.payload ? { ...message.payload } : message.payload;
+        if (payload) {
+          delete payload.recalled_memories;
+          delete payload.recalled_memory_summary;
+        }
+        return { ...message, recalledMemories: undefined, recalledMemorySummary: undefined, payload };
+      }),
+    ])),
+  }));
+}
+
 class RealtimeDispatcher {
   private listeners = new Set<(message: RealtimeMessage) => void>();
 
@@ -96,6 +118,7 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
     // One center event connection serves all page subscribers.
     const bridge = createDesktopEventClient();
     let lastRejectedProjectionSyncAt = 0;
+    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, retireMemoryCitations);
     const unsubscribeBridge = bridge.subscribe((message) => {
       if (message.event === 'state.changed' || message.event === 'resync_required') {
         window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: message.data }));
@@ -177,6 +200,7 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
     return () => {
       cancelled = true;
       unsubscribeStatus();
+      window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, retireMemoryCitations);
       unsubscribeBridge();
       bridge.disconnect();
     };

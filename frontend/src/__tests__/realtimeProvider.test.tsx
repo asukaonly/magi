@@ -58,6 +58,19 @@ function RealtimeProbe({ onMessage }: { onMessage: (message: RealtimeMessage) =>
 }
 
 describe('RealtimeProvider', () => {
+  it('retires old citations on a memory change while keeping independent chat text', () => {
+    render(<RealtimeProvider><div /></RealtimeProvider>);
+    useConversationStore.getState().receiveAgentResponse({
+      sessionId: 'work', content: 'independent answer', timestamp: 10, messageId: 'msg-1',
+      payload: { recalled_memories: [{ text: 'private-marker' }], other: 'preserved' },
+    });
+    expect(JSON.stringify(useConversationStore.getState().messagesBySession)).toContain('private-marker');
+    act(() => bridgeListener?.({ event: 'state.changed', data: { resource: 'memory' } }));
+    const messages = useConversationStore.getState().messagesBySession.work;
+    expect(JSON.stringify(messages)).not.toContain('private-marker');
+    expect(messages[0]).toMatchObject({ content: 'independent answer', payload: { other: 'preserved' } });
+  });
+
   beforeEach(() => {
     connectMock.mockReset().mockResolvedValue();
     useConversationStore.getState().reset();

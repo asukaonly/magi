@@ -1,3 +1,4 @@
+import { APP_EVENTS } from '@/constants/events';
 import { validateAssertionDisplay, validateCorrectionCommandDisplay, validateCorrectionHistoryDisplay, validateMemorySearchDisplay, validateReviewDisplay } from '../memory-fact-contract';
 import { type LifecycleWire, parseDeletedEvent, parseForgottenEntity, parseForgottenEpisode, parseForgottenSource, parseForgetSourcePreview } from '../lifecycle-contract';
 import { api, unwrapGatewayPayload } from '../client';
@@ -486,6 +487,11 @@ function forgetSourceScope(sourceName: string, connectionId: string | null) {
   return { source_name: sourceName, ...(connectionId === null ? { all_connections: true } : { connection_id: connectionId }) };
 }
 
+function afterWithdrawal<T>(result: T): T {
+  window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } }));
+  return result;
+}
+
 export const memoryApi = {
   async getMaintenanceTasks(): Promise<{ tasks: MemoryMaintenanceTask[] }> {
     return unwrapGatewayPayload(await api.get<{ tasks: MemoryMaintenanceTask[] }>('/memory/maintenance/tasks'));
@@ -502,7 +508,7 @@ export const memoryApi = {
   getL1Events: async (params?: L1EventQueryParams): Promise<PaginatedResponse<L1Event>> =>
     unwrapMemoryResponse(await api.get<PaginatedResponse<L1Event>>('/memory/l1/events', { params })),
   deleteL1Event: async (eventId: string): Promise<DeleteL1EventResponse> =>
-    parseDeletedEvent(await api.delete<unknown>(`/memory/l1/events/${encodeURIComponent(eventId)}`), eventId),
+    afterWithdrawal(parseDeletedEvent(await api.delete<unknown>(`/memory/l1/events/${encodeURIComponent(eventId)}`), eventId)),
 
   // L2 Cognition
   getL2Statistics: async (): Promise<L2Statistics> =>
@@ -690,9 +696,9 @@ export const memoryApi = {
   previewForgetSource: async (sourceName: string, connectionId: string | null) =>
     parseForgetSourcePreview(await api.post<unknown>('/memory/forget/source/preview', forgetSourceScope(sourceName, connectionId)), sourceName, connectionId),
   forgetSource: async (sourceName: string, connectionId: string | null, previewToken: string): Promise<ForgetSourceResponse> =>
-    parseForgottenSource(await api.post<unknown>('/memory/forget/source', {
+    afterWithdrawal(parseForgottenSource(await api.post<unknown>('/memory/forget/source', {
       ...forgetSourceScope(sourceName, connectionId), preview_token: previewToken,
-    }), sourceName, connectionId),
+    }), sourceName, connectionId)),
   upsertL2ConflictRule: async (payload: L2GraphConflictRulePayload): Promise<L2GraphConflictRule> =>
     unwrapMemoryResponse(await api.put<L2GraphConflictRule>(`/memory/l2/conflict-rules/${payload.predicate}`, {
       opposite_predicates: payload.opposite_predicates,

@@ -394,7 +394,7 @@ export function useChatSessionLifecycle({
   useCenterRefresh(() => loadPersonaSnapshot('display-refresh'), ['personality', 'personas']);
   useCenterRefresh(() => currentSessionId
     ? requestHistory(currentSessionId, { force: true, maxAttempts: 1, showError: false })
-    : Promise.resolve(), ['messages', 'chat', 'sessions']);
+    : Promise.resolve(), ['messages', 'chat', 'sessions', 'memory']);
 
   const loadPersonality = useCallback(async (
     sessionId: string,
