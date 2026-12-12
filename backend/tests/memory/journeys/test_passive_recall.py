@@ -24,19 +24,23 @@ from magi.awareness.source_ingestion import SourceBatchIngestor
 from magi.awareness.source_store import SourceStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.config import get_config
-from magi.config.models import EmbeddingMode, LocalEmbeddingModelSource
+from magi.config.cross_encoder_registry import get_cross_encoder_registry
 from magi.config.local_embedding_registry import get_local_embedding_registry
+from magi.config.models import EmbeddingMode, LocalEmbeddingModelSource
 from magi.core.container import get_container
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+from magi.memory.hybrid_retrieval.cross_encoder import CrossEncoderReranker
+from magi.memory.hybrid_retrieval.models import RetrievalConfig
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l3.models import L3Candidate
+from magi.memory.onnx_variants import resolve_variant_name, resolve_variant_path
 from magi.memory.source_ingestion import SourceEventCommitter
 from magi.memory.unified_store import MemoryStoreTuning, UnifiedMemoryStore
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.schema import ToolExecutionContext
-from magi.utils.runtime import get_runtime_paths
+from magi.utils.runtime import RuntimePaths, get_runtime_paths
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -116,7 +120,7 @@ async def report_holdout(
     ranks: dict[str, dict[str, int | None]] = {}
     for group, question, key in questions:
         time_filter = {"time_range": {"relative": "7d"}} if group == "recent_window" else {}
-        findings = (await query(question, **time_filter))[:LIMIT]
+        findings = (await query(question, measure=True, **time_filter))[:LIMIT]
         expected_id = event_ids[key]
         position = None
         for rank, finding in enumerate(findings, start=1):
@@ -125,7 +129,9 @@ async def report_holdout(
                 assert_source(finding, source, key, expected_id, body)
                 position = rank
                 break
-        ranks.setdefault(group, {})[key] = position
+        group_ranks = ranks.setdefault(group, {})
+        assert key not in group_ranks, f"Duplicate holdout case: {group}/{key}"
+        group_ranks[key] = position
     totals = {
         group: {"cases": len(items), "top_1": sum(rank == 1 for rank in items.values()),
                 "top_5": sum(rank is not None for rank in items.values())}
@@ -135,15 +141,19 @@ async def report_holdout(
                              "groups": totals, "ranks_at_5": ranks}))
 
 
-@pytest.mark.asyncio
-async def test_cross_month_passive_recall(tmp_path, monkeypatch):
-    shared_db = str(tmp_path / "memory.db")
-    await apply_memory_shared_schema(shared_db)
-    options = dict(memory_db_path=shared_db, l1_db_path=str(tmp_path / "l1.db"), persist_dir=str(tmp_path / "memory"))
+def configure_local_models(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], RetrievalConfig]:
+    """Select installed managed assets without changing the user's model settings."""
+    options: dict[str, Any] = {}
+    retrieval = RetrievalConfig()
     model_dir = os.environ.get("MAGI_EVAL_LOCAL_EMBEDDING_DIR")
+    variant = os.environ.get("MAGI_EVAL_EMBEDDING_VARIANT")
+    assert model_dir or not variant, "An embedding variant requires an embedding directory"
     if model_dir:
         assets = Path(model_dir).resolve(strict=True)
-        assert get_local_embedding_registry().get(assets.name), "Supply an installed Magi managed model directory"
+        meta = get_local_embedding_registry().get(assets.name)
+        assert meta is not None, "Supply an installed Magi managed embedding directory"
+        assert not variant or variant in meta.variants, f"Unknown embedding variant {variant}"
+        assert resolve_variant_path(assets, meta, override=variant), "Missing selected embedding variant"
         paths = get_runtime_paths()
         model_directory = paths.managed_embedding_model_dir
         monkeypatch.setattr(paths, "managed_embedding_model_dir",
@@ -152,8 +162,44 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
         config.agent.memory.embedding.mode = EmbeddingMode.LOCAL
         config.agent.memory.embedding.local.model_source = LocalEmbeddingModelSource.MANAGED
         config.agent.memory.embedding.local.managed_model_id = assets.name
+        config.agent.memory.embedding.local.variant = variant
         monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
         options.update(embedding_service=MemoryEmbeddingService(None), tuning=MemoryStoreTuning(async_embeddings=False))
+
+    reranker_dir = os.environ.get("MAGI_EVAL_LOCAL_RERANKER_DIR")
+    reranker_variant = os.environ.get("MAGI_EVAL_RERANKER_VARIANT")
+    assert reranker_dir or not reranker_variant, "A reranker variant requires a reranker directory"
+    if reranker_dir:
+        directory = Path(reranker_dir).resolve(strict=True)
+        encoder = get_cross_encoder_registry().get(directory.name)
+        assert encoder is not None, "Supply an installed Magi managed reranker directory"
+        assert not reranker_variant or reranker_variant in encoder.variants, f"Unknown reranker variant {reranker_variant}"
+        assert resolve_variant_path(directory, encoder, override=reranker_variant), "Missing selected reranker variant"
+        retrieval.cross_encoder_enabled = True
+        retrieval.cross_encoder_model_id = directory.name
+        retrieval.cross_encoder_variant = resolve_variant_name(encoder, override=reranker_variant)
+        original_dir = RuntimePaths.managed_reranker_model_dir
+        monkeypatch.setattr(RuntimePaths, "managed_reranker_model_dir",
+                            lambda paths, name: directory if name == directory.name else original_dir(paths, name))
+        rerank = CrossEncoderReranker.rerank
+
+        async def checked_rerank(self: CrossEncoderReranker, **kwargs: Any) -> list[dict[str, Any]]:
+            results = await rerank(self, **kwargs)
+            if kwargs["layer"] == "L1" and results and results[0].get("reranker_backend") != "cross_encoder":
+                pytest.fail("Requested cross-encoder fell back to heuristic scoring")
+            return results
+
+        monkeypatch.setattr(CrossEncoderReranker, "rerank", checked_rerank)
+    return options, retrieval
+
+
+@pytest.mark.asyncio
+async def test_cross_month_passive_recall(tmp_path, monkeypatch):
+    shared_db = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(shared_db)
+    options, retrieval = configure_local_models(monkeypatch)
+    options.update(memory_db_path=shared_db, l1_db_path=str(tmp_path / "l1.db"), persist_dir=str(tmp_path / "memory"))
+    model_dir = os.environ.get("MAGI_EVAL_LOCAL_EMBEDDING_DIR")
     memory = build_memory_store(**options)
     store = SourceStore(tmp_path / "sources.db")
     context = ToolExecutionContext(
@@ -184,7 +230,7 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
     def runtime():
         return get_container().override_providers(
             unified_memory=memory,
-            hybrid_retrieval_service=HybridRetrievalService(memory),
+            hybrid_retrieval_service=HybridRetrievalService(memory, config=retrieval),
             runtime_bootstrap_context=SimpleNamespace(plugins=SimpleNamespace(source_store=store)),
             source_registry=SourceRegistry(),
             plugin_manager=SimpleNamespace(connection_store={}),
@@ -213,6 +259,18 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
                     assert set(await memory.l1.get_event_vectors(list(revised_ids.values()))) == set(revised_ids.values())
                 await report_holdout(updates["questions"], event_ids | revised_ids, updates["events"], query,
                                      model_name, label="PASSIVE_UPDATES")
+                warm = sorted(durations[1:])
+                variant = resolve_variant_name(
+                    get_local_embedding_registry().get(model_name), override=os.environ.get("MAGI_EVAL_EMBEDDING_VARIANT")
+                ) if model_name else None
+                print("PASSIVE_TIMING", json.dumps({
+                    "embedding": model_name, "embedding_variant": variant,
+                    "reranker": retrieval.cross_encoder_model_id, "reranker_variant": retrieval.cross_encoder_variant,
+                    "ingest_seconds": round(ingest_seconds, 2), "first_tool_ms": round(durations[0], 1),
+                    "warm_queries": len(warm), "warm_tool_p50_ms": round(median(warm), 1),
+                    "warm_tool_p95_ms": round(warm[(95 * len(warm) - 1) // 100], 1),
+                    "median_result_bytes": median(response_sizes),
+                }))
                 return
             for group in ("questions", "paraphrases"):
                 group_cases = cases[group]
