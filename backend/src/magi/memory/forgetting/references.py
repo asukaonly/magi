@@ -11,6 +11,9 @@ from ..source_event_governance import (
     business_source_references,
     chat_session_source_reference,
     normalize_source_event_ids,
+    plugin_object_identity,
+    plugin_revision_identity,
+    source_revision_identity,
 )
 from .models import ForgetReference, ForgetSelector, ReferenceType
 
@@ -177,6 +180,13 @@ class ForgetReferenceBuilder:
                     )
                 )
             if persist_replay_barriers:
+                item = str(identity.get("source_item_id") or "")
+                if plugin_object_identity(item):
+                    if block_source_item:
+                        references.append(ForgetReference(event_id, "barrier", "source_item", item))
+                    revision = await stored_revision_identity(self._l1, event_id, item, identity)
+                    if revision:
+                        references.append(ForgetReference(event_id, "barrier", "idempotency", revision))
                 for business_ref in business_source_references(
                     source=str(identity.get("source") or ""),
                     event_type=str(identity.get("event_type") or ""),
@@ -267,6 +277,22 @@ class ForgetReferenceBuilder:
             ) as cursor:
                 rows = await cursor.fetchall()
         return normalize_source_event_ids(str(row[0]) for row in rows)
+
+
+async def stored_revision_identity(
+    l1: Any, event_id: str, item: str, identity: dict[str, Any],
+) -> str | None:
+    """Recover durable version identity before discarding an evidence handle."""
+    key = str(identity.get("idempotency_key") or "")
+    if plugin_revision_identity(key):
+        return key
+    # A source connection may already have lost all of its local evidence.
+    event = await l1.get_event(event_id)
+    metadata = (event or {}).get("metadata_json") or {}
+    version = metadata.get("source_object_version")
+    if isinstance(version, str) and version:
+        return source_revision_identity(item, version)
+    return None
 
 
 def _business_reference_type(value: str) -> ReferenceType:

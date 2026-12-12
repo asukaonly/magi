@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import time
 from collections.abc import Iterable
@@ -90,6 +91,16 @@ def normalize_source_event_ids(event_ids: Iterable[str]) -> tuple[str, ...]:
     )
 
 
+def plugin_object_identity(value: str | None) -> bool:
+    """Only host-generated connection-scoped digests can enter plugin barriers."""
+    return bool(re.fullmatch(r"source:[a-f0-9]{64}", value or ""))
+
+
+def plugin_revision_identity(value: str | None) -> bool:
+    """Validate a content-free host revision key."""
+    return bool(re.fullmatch(r"source-revision:[a-f0-9]{64}", value or ""))
+
+
 def source_revision_identity(object_identity: str, version: str) -> str:
     """Bind replay identity to the scoped source object, independent of evidence caches."""
     payload = json.dumps([object_identity, version], separators=(",", ":"), ensure_ascii=False)
@@ -150,6 +161,10 @@ def chat_session_source_reference(*, user_id: str, session_id: str) -> str:
 def memory_event_source_references(event: MemoryEvent) -> tuple[str, ...]:
     """Return every durable identity that can govern one memory event replay."""
     references = [event.event_id, event.turn_id]
+    if plugin_object_identity(event.source_item_id):
+        references.append(event.source_item_id)
+        if plugin_revision_identity(event.idempotency_key):
+            references.append(event.idempotency_key)
     session_id = str(event.session_id or "").strip()
     user_id = str(event.user_id or "").strip()
     if session_id and user_id:
@@ -583,6 +598,9 @@ __all__ = [
     "TimeRangeForgetBarrier",
     "TimeRangeGovernanceDecision",
     "business_source_references",
+    "plugin_object_identity",
+    "plugin_revision_identity",
+    "source_revision_identity",
     "chat_session_source_reference",
     "govern_source_events_by_time_range",
     "matching_time_range_forget_barriers",

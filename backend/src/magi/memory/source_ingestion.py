@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from ..core.sqlite import sqlite_connection_async
 from ..events.domain_payloads import SourceEventEmitted
 from ..events.events import Event, EventTypes
 from ..events.payload_helpers import expect_payload
 from .clear_generation import current_memory_clear_state
+from .source_event_governance import source_event_tombstone_ids, source_revision_identity
 from .source_event_projection import build_source_memory_event
 
 if TYPE_CHECKING:
@@ -59,6 +61,19 @@ class SourceEventCommitter:
 
     def __init__(self, *, unified_memory: UnifiedMemoryStore) -> None:
         self._unified_memory = unified_memory
+
+    async def blocked_source_revisions(
+        self, identities: list[tuple[str, str]],
+    ) -> set[tuple[str, str]]:
+        """Check both permanent object and version barriers before durable staging."""
+        if not identities:
+            return set()
+        revisions = {(obj, version): source_revision_identity(obj, version) for obj, version in identities}
+        candidates = {obj for obj, _ in revisions} | set(revisions.values())
+        async with self._unified_memory.memory_operation_guard():
+            async with sqlite_connection_async(self._unified_memory.memory_db_path) as db:
+                blocked = await source_event_tombstone_ids(db, candidates)
+        return {key for key, revision in revisions.items() if key[0] in blocked or revision in blocked}
 
     async def capture_ingestion_boundary(self) -> SourceIngestionBoundary:
         """Capture process and durable clear state in one admitted operation."""

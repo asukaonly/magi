@@ -37,7 +37,11 @@ For plugin source batches the host hashes the connection-scoped source object
 identity and the immutable source version into the business key. Clearing the
 connection cache changes evidence handles, never the replay identity. Clearing
 a source blocks the selected revisions while allowing a new version. Forgetting
-an individual source item also blocks future versions of that object.
+an individual source item also blocks future versions of that object. Both
+host digests can be checked before collecting the plugin output, without
+knowing its event type. The L1 admission boundary checks them again under
+the write lock. During withdrawal the stored immutable version supplies the
+revision identity even if its evidence resource was already cleared.
 
 Chat deletion enters this workflow through the Python runtime even in the
 desktop build. A session delete first proves that the active session belongs to
