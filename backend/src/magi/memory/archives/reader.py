@@ -18,6 +18,7 @@ import aiosqlite
 
 from ..evidence import L1RetrievalScope
 from ..retained_governance import blocked_source_references, source_forget_ranges
+from ..source_event_projection import with_source_details
 from ..source_event_governance import (
     business_source_references, chat_session_source_reference,
     plugin_object_identity, plugin_revision_identity,
@@ -76,7 +77,13 @@ class ArchiveReader:
         normalized_query = query.casefold().strip()
         query_tokens = _query_tokens(normalized_query)
 
-        def matches_text(content: object) -> bool:
+        def matches_text(content: object, projected: object) -> bool:
+            # Offline indexing preserves the original content. Only rows with a
+            # bounded projection need identity checks before text prefiltering.
+            if isinstance(projected, str) and isinstance(content, str):
+                event = json.loads(projected)
+                if isinstance(event, dict):
+                    content = with_source_details(event)["content"]
             # Malformed rows are passed through for the normal validation report.
             return not isinstance(content, str) or match_l1_text is None or match_l1_text(content)
 
@@ -137,7 +144,7 @@ class ArchiveReader:
                     try:
                         async with _readonly(path) as archive:
                             if match_l1_text is not None:
-                                await archive.create_function("matches_recall_text", 1, matches_text, deterministic=True)
+                                await archive.create_function("matches_recall_text", 2, matches_text, deterministic=True)
                             async with archive.execute(
                                 "SELECT name FROM sqlite_master WHERE type = 'table'"
                             ) as cursor:
@@ -179,7 +186,9 @@ class ArchiveReader:
                                     # Keep each ID so a newer, nonmatching revision still masks an older copy.
                                     projection = """CASE WHEN length(payload_json) > ? THEN NULL
                                         WHEN NOT json_valid(payload_json) THEN payload_json
-                                        WHEN matches_recall_text(json_extract(payload_json, '$.content')) THEN payload_json
+                                        WHEN matches_recall_text(json_extract(payload_json, '$.content'),
+                                            CASE WHEN json_type(payload_json, '$.metadata_json.projection.source_details')='array'
+                                                 THEN payload_json END) THEN payload_json
                                         ELSE 0 END"""
                                 if remaining_rows is not None:
                                     if (index == resume.file_index and candidate_layer == resume.layer
@@ -316,6 +325,7 @@ def _record(
             is L1RetrievalScope.AUDIT_ONLY
         ):
             return None
+        payload = with_source_details(payload)
         references = [record_id]
         if plugin_object_identity(payload.get("source_item_id")):
             references.append(payload["source_item_id"])

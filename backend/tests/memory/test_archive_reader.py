@@ -96,6 +96,43 @@ async def test_real_retention_archive_is_readable_without_restoring_active_layer
 
 
 @pytest.mark.asyncio
+async def test_reindexed_details_survive_archiving_and_are_checked_before_egress(archive_memory):
+    store = archive_memory
+    for event_id in ("archive-match", "archive-unrelated", "archive-invalid"):
+        event = replace(
+            _event(event_id, timestamp=time.time() - 86400, content="Worked in paper"),
+            source="git_activity",
+            metadata_json={
+                "source_connection_id": "local",
+                "activity_snapshot": {
+                    "source_type": "git_activity",
+                    "event_id": "wrong-id" if event_id == "archive-invalid" else event_id,
+                },
+                "projection": {
+                    "source_details": ["other" if event_id == "archive-unrelated" else "adjust yellow chart"],
+                },
+            },
+        )
+        await store.l1.store(event)
+        raw = await store.l1.get_event(event_id)
+        assert "yellow" not in raw["content"]
+        await store._archive_l1_event(raw, archived_at=time.time())
+    result = await _reader(store).search(query="yellow")
+    assert [item.record_id for item in result.items] == ["archive-match"]
+    assert result.items[0].content.count("adjust yellow chart") == 1
+    result = await _reader(store).search(
+        layer="l1", accept_l1=lambda event: event["content"] == "Worked in paper\nadjust yellow chart",
+        match_l1_text=lambda text: "yellow" in text,
+    )
+    assert [item.record_id for item in result.items] == ["archive-match"]
+    excluded = await _reader(store).search(
+        layer="l1", accept_l1=lambda event: "yellow" not in event["content"],
+        match_l1_text=lambda text: "yellow" in text,
+    )
+    assert excluded.total == 0
+
+
+@pytest.mark.asyncio
 async def test_recall_skips_unrelated_payloads_and_keeps_newest_copy(archive_memory, monkeypatch):
     from magi.memory.archives import reader
 

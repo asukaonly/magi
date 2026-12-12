@@ -124,7 +124,9 @@ The journal has no per-observation permission history. Paired collectors and
 other source types are outside this operation. No plugin code runs, no source
 is reread, and no provider receives a request. Original event text, archives,
 source assets, existing vectors and embedding jobs stay unchanged. Vector
-results can therefore differ from full-text matches.
+results can therefore differ from full-text matches. When a reindexed record
+later moves to an archive, the reader checks its bounded details against the
+event identity and includes them in local matching and provider privacy checks.
 
 ## Bounded retention progress
 
