@@ -82,6 +82,21 @@ def project_historical_recall(
         if not parts.findings and not parts.structured_results:
             summary = "这次记忆检索尚未完成，暂时无法确认是否存在相关记录。"
 
+    archive = normalized_payload.trace.get("archive_coverage")
+    if isinstance(archive, dict):
+        coverage["archive_coverage"] = {key: value for key, value in archive.items() if key != "next_cursor"}
+        if archive.get("status") != "complete" and not parts.structured_results:
+            coverage.update(kind="partial", can_claim_total=False, total_count=None)
+            if not parts.findings:
+                incomplete = True
+                status = "ambiguous"
+                coverage["reason"] = archive.get("reason") or "incomplete_archive_search"
+                summary = "Historical coverage is incomplete. Continue or retry the search before inferring absence."
+    if normalized_payload.trace.get("local_retrieval_incomplete"):
+        incomplete = True
+        status = "ambiguous"
+        coverage.update(kind="partial", can_claim_total=False, total_count=None, reason="local_retrieval_timeout")
+        summary = "Local memory search timed out. Retry the search before inferring absence."
     hints = _answering_hints(coverage)
     if named_subject_unconfirmed(normalized_payload, parts.findings, parts.structured_results):
         incomplete = True
@@ -249,6 +264,8 @@ def _coerce_request(request: RetrievalQuery | dict[str, Any]) -> RetrievalQuery:
         limit=int(request.get("limit") or 10),
         exclude_user_text=request.get("exclude_user_text"),
         conversation_context=request.get("conversation_context"),
+        archive_cursor=request.get("archive_cursor"),
+        include_conversation=request.get("include_conversation") is True,
     )
 
 

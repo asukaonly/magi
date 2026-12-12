@@ -477,3 +477,29 @@ async def test_memory_recall_without_coverage_keeps_evidence_but_cannot_assert_t
     ]
     assert not recall["coverage"]["can_claim_total"]
     assert recall["answering_hints"]["must_not_claim_absence"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,reason", [("partial", "scan_budget"), ("failed", "archive_read_failed"),
+                                            ("stale", "restart_search"), ("skipped", "active_term_match")])
+async def test_incomplete_archive_reaches_answer_and_never_proves_absence(tmp_path, status, reason):
+    payload = local_payload()
+    report = {"status": status, "reason": reason, "scanned_files": 8, "next_cursor": "next-page"}
+    payload.trace["archive_coverage"] = report
+    service, _, _ = setup_service(tmp_path, payload)
+    recall = (await service.retrieve(RetrievalQuery(query="travel"), retrieval_policy="memory_only"))["recall"]
+    assert recall["coverage"]["archive_coverage"] == {k: v for k, v in report.items() if k != "next_cursor"}
+    assert "next-page" not in str(recall)
+    assert recall["coverage"]["reason"] == reason
+    assert recall["status"] == "ambiguous" and recall["answerability"] == "insufficient"
+    assert recall["answering_hints"]["must_not_claim_absence"] and not recall["coverage"]["can_claim_total"]
+
+
+@pytest.mark.asyncio
+async def test_timeout_is_not_a_completed_empty_search(tmp_path):
+    service, _, _ = setup_service(tmp_path, local_payload())
+    service.memory.query.side_effect = TimeoutError()
+    recall = (await service.retrieve(RetrievalQuery(query="travel"), retrieval_policy="memory_only"))["recall"]
+    assert recall["coverage"]["reason"] == "local_retrieval_timeout"
+    assert recall["status"] == "ambiguous" and recall["insufficient_evidence"]
+    assert recall["answering_hints"]["must_not_claim_absence"]

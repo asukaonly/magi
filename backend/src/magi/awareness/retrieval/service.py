@@ -340,6 +340,18 @@ class PersonalRetrievalService:
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True
 
+        # A live probe may have replaced the local coverage envelope.
+        archive = payload.trace.get("archive_coverage")
+        if isinstance(archive, dict):
+            recall["coverage"]["archive_coverage"] = {key: value for key, value in archive.items() if key != "next_cursor"}
+        if payload.trace.get("local_retrieval_incomplete"):
+            recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None, reason="local_retrieval_timeout")
+            recall["answering_hints"].update(must_not_claim_absence=True, can_claim_total=False, prefer_direct_findings=False)
+            recall["summary"] = "Local memory search timed out. Retry before inferring absence."
+        elif isinstance(archive, dict) and archive.get("status") != "complete" and not merged and not total_allowed:
+            recall["coverage"]["reason"] = archive.get("reason") or "incomplete_archive_search"
+            recall["summary"] = "Historical coverage is incomplete. Continue or retry the search before inferring absence."
+
         # Only the retained originals on this page can contribute plugin attachments.
         page_ids = {item["memory_ref"] for item in recall["findings"] if item.get("memory_ref")}
         recall["asset_refs"] = [ref for ref in recall["asset_refs"] if ref.get("event_id") in page_ids]
@@ -387,5 +399,5 @@ class PersonalRetrievalService:
     def _invalidated() -> dict[str, Any]:
         return {"status": "not_found", "findings": [], "summary": "Memory changed during retrieval; retry with current authority.",
                 "answerability": "insufficient", "insufficient_evidence": True,
-                "coverage": {"kind": "unknown", "can_claim_total": False},
+                "coverage": {"kind": "unknown", "can_claim_total": False, "reason": "memory_changed"},
                 "answering_hints": {"must_not_claim_absence": True, "must_not_claim_current_state": True}}

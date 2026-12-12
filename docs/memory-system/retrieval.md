@@ -435,3 +435,12 @@ option can include those messages. Resolved conversational references retain
 their narrower conversation scope. The host rechecks previously classified
 chat messages and presents only the declarative part of a mixed question
 during ordinary recall. Reading the original remains a separate operation.
+
+### Incomplete searches
+
+Local timeouts, changes in memory authority, and partial, stale, skipped or failed
+archive scans carry distinct coverage reasons. An empty incomplete scan cannot
+establish absence. The recall UI owns the continuation supplied in the search
+trace. Model-facing coverage omits that continuation and reports only the
+search boundary. A match during a partial scan can support a specific fact
+without establishing a complete count.
