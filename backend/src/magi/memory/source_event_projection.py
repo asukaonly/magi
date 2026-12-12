@@ -93,8 +93,33 @@ def _resolve_memory_content(
     summary = projection.get("summary") or activity_snapshot.get("summary") or ""
     content = cast(str, projection.get("content") or summary)
     metadata = projection.get("metadata") or {}
-    details = (metadata.get("projection") or {}).get("source_details") or []
-    return "\n".join([content, *details])
+    return _append_source_details(content, metadata)
+
+
+def _append_source_details(content: str, metadata: Mapping[str, Any]) -> str:
+    projection = metadata.get("projection")
+    details = projection.get("source_details") if isinstance(projection, dict) else None
+    if not isinstance(details, list) or len(details) > 8:
+        return content
+    if not all(isinstance(term, str) and 0 < len(term) <= 160 and term.isprintable() for term in details):
+        return content
+    if sum(map(len, details)) > 512:
+        return content
+    return "\n".join([content, *(term for term in details if term not in content)])
+
+
+def with_source_details(event: dict[str, Any]) -> dict[str, Any]:
+    """Expand only the bounded projection, before egress checks and answer budgeting."""
+    metadata = event.get("metadata_json") or event.get("metadata")
+    if not isinstance(metadata, dict) or not metadata.get("source_connection_id"):
+        return event
+    snapshot = metadata.get("activity_snapshot")
+    if (not isinstance(snapshot, dict) or not event.get("event_id")
+            or event["event_id"] != snapshot.get("event_id") or event.get("source") != snapshot.get("source_type")):
+        return event
+    body = str(event.get("content") or "")
+    content = _append_source_details(body, metadata)
+    return {**event, "content": content} if body != content else event
 
 
 def _build_memory_metadata(

@@ -130,7 +130,10 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
             accept_l1=recall_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else ("fact_authoritative",)),
         )
         rows = [{**item.event, "archived": True} for item in archive.items if isinstance(item, ArchivedL1Evidence)]
+    from .source_event_projection import with_source_details
+
     rows = await govern_recall_events(memory, rows, request, time_range=time_range, historical=historical)
+    rows = [with_source_details(event) for event in rows]
     is_local = (
         bool(request.is_local_llm)
         if request.is_local_llm is not None

@@ -7,6 +7,7 @@ from typing import Any, Optional, Protocol, cast
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..evidence.recall import select_evidence
+from ..source_event_projection import with_source_details
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
 from .models import IntentDeciderInput, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_backstops import HybridRetrievalBackstopMixin
@@ -97,7 +98,7 @@ class HybridRetrievalExecutionMixin(
         )
         prior_count = len(payload.l1_events)
         payload.l1_events = select_evidence(
-            payload.l1_events, request.query,
+            [with_source_details(event) for event in payload.l1_events], request.query,
             include_conversation=request.include_conversation or bool(payload.trace.get("indexical_resolved")),
         )
         payload.trace["l1_before_fusion"] = len(payload.l1_events)
