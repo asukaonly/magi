@@ -54,6 +54,35 @@ One lexical-only run ingested 57 events in 2.31 s, with median tool latency of 1
 
 Magi and OpenClaw each recovered six of eight independent historical paraphrases using the same records and local embeddings. They recovered different originals. [Peer comparison and reproduction](passive_recall/README.md)
 
+### Paired factual checks
+
+Run the 12 synthetic question pairs from a checkout with backend test
+dependencies. Each pair checks both an unsupported record and a directly
+supported answer in an isolated retrieval service. These are deterministic
+projection checks. They use injected candidates and cannot measure retrieval
+quality, identity resolution or model behavior.
+
+```sh
+python -m pytest -q backend/tests/awareness/test_personal_retrieval.py::test_answer_support_rejects_noise_and_preserves_positive_control
+python -m pytest -q backend/tests/chat/test_required_memory_lookup.py backend/tests/memory/test_archive_continuation.py backend/tests/memory/hybrid_retrieval/test_assertion_target_corrections.py
+```
+
+A false acceptance fails the same pair as a false rejection. The second
+command exercises actual SQLite records, chat routing, continuation,
+authority changes and correction rendering. Use synthetic data only.
+The following comparisons must stay separate when publishing results.
+
+| Report together | Guard against |
+| --- | --- |
+| Supported answers accepted and unsupported answers accepted, with denominators | Blanket refusal or unconditional acceptance |
+| All required originals in the first five and precision among displayed originals | Extra unrelated matches. Precision requires relevance judgments for distractors |
+| Cold, warm and concurrent p50 and p95, cancellations and timeout counts | Measuring completed requests only |
+| First-pass misses, recovery after continuation and success opening the cited original | Counting a search result as an opened source |
+| Grounded answers and unsupported assertions on independently judged turns | Treating an executed tool call as a correct answer |
+
+A missing measurement stays unreported. Repeat model runs and record
+incomplete generations. Group variants of one experience together.
+
 ### Independent ranking holdout
 
 The [frozen fixture](../backend/tests/memory/journeys/fixtures/passive_recall_holdout.json) contains 16 different questions, 20 named originals and 72 recent distractions. Run it through the same source ingestion and chat memory tool by selecting the holdout corpus. Add the local model environment variable from the preceding example to repeat with embeddings enabled.
@@ -63,6 +92,9 @@ MAGI_EVAL_PASSIVE_HOLDOUT=1 python -m pytest -qs backend/tests/memory/journeys/t
 ```
 
 The `PASSIVE_HOLDOUT` line reports the source rank for each question and counts hits at ranks 1 and 5. A hit must cite the expected source revision and contain its recorded text.
+
+The following two tables record historical runs. For a
+same-machine comparison of revisions, see the paired replay below.
 
 | Questions | Criterion | Embeddings off | Local BGE |
 | --- | --- | ---: | ---: |
@@ -96,6 +128,28 @@ MAGI_LIVE_OBSERVATION_EVAL=1 MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1 \
 ```
 
 The output includes applied operations, kept original references, evidence sufficiency and resolved date windows. The live cases run only with explicit opt-in.
+
+### Paired replay of retained evidence
+
+The same 92-record holdout and four updates were replayed at
+`e9d6fb8c0` and after the recorded-value changes. Both runs used the
+production memory tool and synthetic original records, without an intent
+or grounding model. BGE denotes the locally installed `bge-small-zh-v1.5`.
+The two update subjects have three query forms each.
+
+| Measure | Prior, off / BGE | Updated, off / BGE |
+| --- | --- | --- |
+| Older paraphrase, all required originals in first five | 4/8 and 5/8 | 4/8 and 5/8 |
+| Recent, seven-day and named questions, expected original first | 8/8 and 8/8 | 8/8 and 8/8 |
+| Newer version first across the six update queries | 1/6 and 1/6 | 6/6 and 6/6 |
+
+On the separate live observation suite at `4ad6325f7`, two runs with local
+Ollama `llama3:latest` each passed 5/6 observations and 6/6 controls.
+The same Chinese station question failed twice. The model retained the
+earlier reading and dropped the later one. The result was partial, so it
+did not assert that the old value was latest. That still fails the original
+criterion. The tool interface used for these judgments is separate from
+ordinary chat, which requires a model that supports native tool calls.
 
 ## Everyday chat memory
 
