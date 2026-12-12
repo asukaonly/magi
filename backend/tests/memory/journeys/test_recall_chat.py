@@ -45,7 +45,8 @@ def _select(questions: list[list[Any]], ids: str, shard: str) -> list[tuple[str,
 def _retry(row: dict[str, Any]) -> bool:
     return (
         row["status"] != "completed" or not (row["answer"] or "").strip()
-        or bool(row.get("error")) or any(not call["ok"] for call in row["calls"])
+        or bool(row.get("error"))
+        or any(not call["ok"] or call.get("reason") == "local_retrieval_timeout" for call in row["calls"])
     )
 
 
@@ -94,6 +95,8 @@ def test_chat_resume_skips_completed_no_lookup_but_retries_errors(tmp_path: Path
     _append(path, {**done, "qid": "b", "calls": [{"ok": False}]})
     _append(path, {**done, "qid": "c", "status": "error", "answer": None})
     assert _pending(path, config, selected) == selected[1:]
+    _append(path, {**done, "qid": "b", "calls": [{"ok": True, "reason": "local_retrieval_timeout"}]})
+    assert _pending(path, config, selected) == selected[1:]
     _append(path, {**done, "qid": "b"})
     assert _pending(path, config, selected) == selected[2:]
     with pytest.raises(AssertionError):
@@ -126,6 +129,8 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     url = _local_url(os.environ["MAGI_EVAL_BASE_URL"])
     model = os.environ["MAGI_EVAL_MODEL"]
     timeout = float(os.getenv("MAGI_EVAL_CHAT_TIMEOUT", "180"))
+    effort = os.getenv("MAGI_EVAL_VERIFIER_EFFORT", "")
+    assert effort in {"", "none", "low", "medium", "high"}
     assert model and timeout > 0
     options, retrieval = configure_local_models(monkeypatch)
     retrieval = replace(
@@ -133,7 +138,7 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         query_expansion_enabled=False, grounding_filter_timeout_seconds=30,
     )
     config = json.loads(json.dumps({
-        "fixture": _DIGEST, "model": model, "url": url, "timeout": timeout,
+        "verifier_effort": effort, "fixture": _DIGEST, "model": model, "url": url, "timeout": timeout,
         "embedding": os.getenv("MAGI_EVAL_LOCAL_EMBEDDING_DIR"),
         "embedding_variant": os.getenv("MAGI_EVAL_EMBEDDING_VARIANT"),
         "reranker": os.getenv("MAGI_EVAL_LOCAL_RERANKER_DIR"), "retrieval": asdict(retrieval),
@@ -157,6 +162,17 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     )
     store = SourceStore(tmp_path / "sources.db")
     adapter = OpenAIAdapter(api_key="local", model=model, base_url=url)
+    if effort:
+        # Configure the local provider without changing the prompt or tool policy.
+        completions = adapter._client.chat.completions
+        create = completions.create
+
+        async def configured_create(**kwargs: Any) -> Any:
+            if not kwargs.get("tools") and kwargs.get("response_format", {}).get("type") == "json_object":
+                kwargs["reasoning_effort"] = effort
+            return await create(**kwargs)
+
+        monkeypatch.setattr(completions, "create", configured_create)
     logging.disable(logging.INFO)
     errors = []
     try:

@@ -161,3 +161,39 @@ respectively. In this run, pairing GTE with Snowflake gained one complete
 retrieval but lost five first-place hits and increased latency. Keep the
 reranker optional. Existing installations retain their model choice.
 Changing encoders requires rebuilding the corresponding vectors.
+
+### Real chat answers on the same 130 questions
+
+Use a loopback OpenAI-compatible endpoint with native tool support. This run
+creates fresh sessions over the same synthetic records, enters the chat agent
+with the Echo persona and only the memory tool available, and lets the model
+choose its calls and arguments. It does not tell the model the answer, force a
+lookup or pass retrieval results before a call. It does not test full desktop
+admission, tool competition, real account sync or background L2 extraction.
+Intent classification and expansion are disabled. Verification uses the same
+local provider as chat. Its optional effort setting is applied only to JSON
+requests without tools. The ordinary chat requests keep their provider defaults.
+
+```sh
+export MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1
+export MAGI_EVAL_MODEL=qwen3.5:9b
+export MAGI_EVAL_LOCAL_EMBEDDING_DIR=/path/to/snowflake-arctic-embed-m-v2.0
+export MAGI_EVAL_EMBEDDING_VARIANT=quantized
+export MAGI_EVAL_VERIFIER_EFFORT=none
+export MAGI_EVAL_CHAT_REPORT=/tmp/recall-chat.jsonl
+python -m pytest -qs backend/tests/memory/journeys/test_recall_chat.py
+python backend/tests/memory/journeys/recall_chat_scoring.py < "$MAGI_EVAL_CHAT_REPORT" > /tmp/grades.jsonl
+```
+
+Use a new report for each revision. To resume an interrupted run, keep the same
+configuration and file. Every attempt remains visible. Report initial failures
+and retries separately. Set `MAGI_EVAL_CHAT_IDS` to comma-separated IDs for a
+smoke test. A zero-based shard such as `MAGI_EVAL_CHAT_SHARD=0/2` requires its
+own report and a server with sufficient concurrency.
+
+The JSONL includes calls, original IDs at the tool boundary, delivered text at
+the model boundary, provider request metadata and the final answer. A completed
+turn can still be wrong. Compare each answer to the independent rubric and
+actual delivered evidence. The offline scorer accepts known whole answers only.
+Review free-form replies, conditions, added claims and source attribution by
+hand. Count unanswered positives and safe negative refusals separately.

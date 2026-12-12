@@ -117,6 +117,7 @@ async def run_chat(
             messages = payload.get("messages", [])
             system = "\n".join(str(msg.get("content")) for msg in messages if msg.get("role") == "system")
             requests.append({
+                "reasoning_effort": payload.get("reasoning_effort"),
                 "tools": [tool["function"]["name"] for tool in payload.get("tools") or []],
                 "system_chars": len(system), "guidance_offset": system.find("# Memory Query Guidance"),
                 "roles": [msg.get("role") for msg in messages],
