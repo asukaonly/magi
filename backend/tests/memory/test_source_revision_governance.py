@@ -220,9 +220,22 @@ async def test_upgrade_redacts_prior_deletions_from_l1_or_journal_and_retries(tm
     await sources.accept_batch(owner, pending)
 
     with sqlite3.connect(paths.memory_db_path) as db:
+        db.executemany(
+            """
+            INSERT INTO summaries(
+                summary_id, summary_type, summary_category, period_start, period_end,
+                content, source_event_ids, source_event_count, derivation_state, created_at, updated_at
+            ) VALUES (?, ?, 'day', 1, 2, 'old text', ?, ?, ?, 1, 1)
+            """,
+            [
+                ("mixed", "temporal", '["kept"]', 1, "stale"),
+                ("gone", "temporal", "[]", 0, "retired"),
+                ("rebuild", "insight", '["kept"]', 1, "stale"),
+            ],
+        )
         for event_id, selector, ref_type in (
             ("first", "known_events", "source_item"),
-            ("second", "source_records", "idempotency"),
+            ("second", "source_records", "exact_event"),
             ("kept", "known_events", "source_item"),
         ):
             db.execute(
@@ -247,8 +260,14 @@ async def test_upgrade_redacts_prior_deletions_from_l1_or_journal_and_retries(tm
         assert event_ids == ["first", "second"]
         raise RuntimeError("cleanup interrupted")
 
+    derivative_attempts = []
+
+    async def remove_citations(event_ids):
+        derivative_attempts.append(event_ids)
+
     def open_store(cleanup):
         store = _store(tmp_path)
+        store.external_derivation_cleanup = remove_citations
         store.external_source_revisions = partial(source_evidence_revisions, sources)
         store.external_source_cleanup = cleanup
         return store
@@ -259,12 +278,16 @@ async def test_upgrade_redacts_prior_deletions_from_l1_or_journal_and_retries(tm
             await failing.initialize(start_workers=False)
         with sqlite3.connect(paths.memory_db_path) as db:
             assert db.execute("SELECT COUNT(*) FROM memory_pending_source_redactions").fetchone() == (2,)
+            assert dict(db.execute("SELECT summary_id, content FROM summaries")) == {
+                "mixed": "", "gone": "", "rebuild": "old text",
+            }
     finally:
         await failing.shutdown()
 
     repaired = open_store(partial(forget_source_evidence, sources))
     await repaired.initialize(start_workers=False)
     try:
+        assert derivative_attempts == [["first", "second"], ["first", "second"]]
         assert await repaired.l1.get_event("first") is None
         assert await repaired.l1.get_event("kept") is not None
         assert await source_evidence_revisions(sources, ["second"]) == []

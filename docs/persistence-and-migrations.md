@@ -1061,8 +1061,10 @@ projected again.
 The `v67_source_redactions` revision queues exact event IDs with existing
 durable source replay barriers. Startup resolves their object and revision
 hashes through the configured L1 provider or the local source journal before
-retiring linked chat citations, derivatives and old source copies. A retry can finish an interrupted page without
-reconstructing erased content. Full memory clear also clears the queue.
+retiring linked chat citations, derivatives and old source copies. A retry can
+finish an interrupted page without reconstructing erased content. Full memory
+clear also clears the queue. Archive-only withdrawals with an exact event
+barrier can recover a version from a remaining journal receipt.
 Previously retired summaries with no remaining sources and stale temporal
 summaries lose their prose and descriptive fields during the upgrade. Stale
 insight metadata remains available to the correction worker. A downgrade

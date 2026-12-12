@@ -9,7 +9,7 @@ depends_on = None
 
 
 SCHEMA_SQL = """
-CREATE TABLE memory_pending_source_redactions (
+CREATE TABLE IF NOT EXISTS memory_pending_source_redactions (
     event_id TEXT PRIMARY KEY,
     block_source_item INTEGER NOT NULL CHECK(block_source_item IN (0, 1))
 )
@@ -29,16 +29,22 @@ def upgrade() -> None:
         JOIN memory_source_event_tombstones AS t ON t.event_id = r.item_event_id
         WHERE o.selector_kind IN ('source_records', 'known_events', 'entity', 'time_range', 'episode')
           AND r.item_event_id != '' AND r.ref_role = 'barrier'
-          AND r.ref_type IN ('source_item', 'idempotency')
+          AND (
+            r.ref_type IN ('source_item', 'idempotency')
+            OR (o.selector_kind = 'source_records' AND r.ref_type = 'exact_event')
+          )
         GROUP BY r.item_event_id
     """)
+    # Stale temporal text can still mention removed members. Stale insight
+    # metadata, by contrast, is required by pending correction jobs.
     db.exec_driver_sql("""
         UPDATE summaries
         SET content = '', key_topics = NULL, key_entities = NULL,
             sentiment_summary = NULL, change_and_pattern = NULL,
             generation_prompt = NULL, generation_reason = NULL,
             insight_metadata = NULL, essence_prose = NULL
-        WHERE derivation_state = 'retired' AND source_event_count = 0
+        WHERE (derivation_state = 'retired' AND source_event_count = 0)
+           OR (derivation_state = 'stale' AND summary_type = 'temporal')
     """)
 
 

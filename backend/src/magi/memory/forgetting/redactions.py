@@ -28,7 +28,7 @@ async def repair_withdrawn_sources(host: Any) -> None:
         if not rows:
             return
 
-        policy = dict(rows)
+        policy = {str(row[0]): bool(row[1]) for row in rows}
         events = await host.l1.get_raw_event_source_identities(list(policy))
         barriers: set[str] = set()
         withdrawn: set[str] = set()
@@ -63,7 +63,10 @@ async def repair_withdrawn_sources(host: Any) -> None:
             )
             await db.commit()
         if withdrawn:
-            await cleanup.discard_source_copies("known_events", sorted(withdrawn))
+            event_ids = sorted(withdrawn)
+            if host.external_derivation_cleanup is not None:
+                await host.external_derivation_cleanup(event_ids)
+            await cleanup.discard_source_copies("known_events", event_ids)
         async with sqlite_connection_async(host.memory_db_path) as db:
             await db.executemany(
                 "DELETE FROM memory_pending_source_redactions WHERE event_id = ?",
