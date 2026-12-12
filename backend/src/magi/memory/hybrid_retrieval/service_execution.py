@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional, Protocol, cast
 
+from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..evidence.recall import select_evidence
 from ..source_event_projection import with_source_details
@@ -73,22 +74,22 @@ class HybridRetrievalExecutionMixin(
             request=request,
             payload=payload,
         )
-        await self._execute_primary_plans(primary_plans, payload, l1=l1, request=request)
-        await self._maybe_run_query_expansion(host, decision, request, payload, l1=l1)
-        await self._run_retrieval_backstops(
+        await measure("plans", self._execute_primary_plans(primary_plans, payload, l1=l1, request=request))
+        await measure("expansion", self._maybe_run_query_expansion(host, decision, request, payload, l1=l1))
+        await measure("backstops", self._run_retrieval_backstops(
             decision,
             intent_input,
             payload,
             l1=l1,
             request=request,
             primary_plans=primary_plans,
-        )
-        await self._maybe_supplement_cold_archives(
+        ))
+        await measure("archive", self._maybe_supplement_cold_archives(
             decision,
             request=request,
             payload=payload,
             l1=l1,
-        )
+        ))
         await self._maybe_supplement_activity_summary(
             host,
             decision,
@@ -103,7 +104,7 @@ class HybridRetrievalExecutionMixin(
         )
         payload.trace["l1_before_fusion"] = len(payload.l1_events)
         payload.trace["dialogue_excluded"] = prior_count - len(payload.l1_events)
-        return await host._apply_post_processing(payload, request=request, mode_plan=mode_plan)
+        return await measure("fusion", host._apply_post_processing(payload, request=request, mode_plan=mode_plan))
 
     def _prepare_primary_plans(
         self,

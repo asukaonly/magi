@@ -9,6 +9,7 @@ from typing import Any
 
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
+from ...core.operation_timing import timing_scope
 from ...memory.answer_support import unsupported_fact
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
@@ -81,10 +82,11 @@ class PersonalRetrievalService:
         local_request = replace(request, limit=100 if not request.read_event_id else 1)
         if selected:
             local_request.source_filters = sorted({c.source.source_type for c in selected})
-        try:
-            payload = await asyncio.wait_for(self.memory.query(local_request), timeout=25)
-        except TimeoutError:
-            payload = RetrievalPayload(trace={"local_retrieval_incomplete": True})
+        with timing_scope() as durations:
+            try:
+                payload = await asyncio.wait_for(self.memory.query(local_request), timeout=25)
+            except TimeoutError:
+                payload = RetrievalPayload(trace={"local_retrieval_incomplete": True, "timing_ms": dict(durations)})
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
         scope = SourceScope(
             domain=explicit.domain or (shape.domain_hint if shape.domain_hint != "unknown" else ""),

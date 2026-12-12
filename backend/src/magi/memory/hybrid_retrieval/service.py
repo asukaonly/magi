@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
 from ..context_scope import (
     ContextScopeResolver,
@@ -160,7 +161,6 @@ class HybridRetrievalService(
         self._l3 = L3Handler(unified_memory.l3, self._config) if unified_memory.l3 else None
         self._l4 = L4Handler(unified_memory.l4, self._config) if unified_memory.l4 else None
 
-        # Build intent decider
         rule_engine = RuleBasedIntentDecider()
         llm_decider = None
         if llm_provider_bridge and self._config.intent_decider_llm_enabled:
@@ -176,11 +176,6 @@ class HybridRetrievalService(
             shadow_eval_enabled=self._config.intent_shadow_eval_enabled,
         )
 
-        # Post-retrieval grounding filter. Sits between _execute_query
-        # (raw RRF-fused candidate set) and the answer LLM, trims
-        # noise so the chat LLM only sees evidence that the cheap
-        # filter LLM agrees is relevant. Disabled if no bridge is
-        # configured — degrades to "pass raw payload through".
         from .grounding_filter import GroundingFilter
 
         self._grounding_filter = GroundingFilter(
@@ -203,6 +198,12 @@ class HybridRetrievalService(
 
     async def query(self, request: RetrievalQuery) -> RetrievalPayload:
         """Execute a layer-aware retrieval query."""
+        with timing_scope() as durations:
+            result = await measure("total", self._query(request))
+            result.trace["timing_ms"] = dict(durations)
+            return result
+
+    async def _query(self, request: RetrievalQuery) -> RetrievalPayload:
         if request.read_event_id:
             from ..recall_events import read_recall_event
             return await read_recall_event(self._memory, request)
@@ -217,7 +218,7 @@ class HybridRetrievalService(
         await self._load_l0_workbench_if_available(request, payload)
 
         intent_input = self._build_intent_input(request, mode_context)
-        decision = await self._intent_decider.decide(intent_input)
+        decision = await measure("intent", self._intent_decider.decide(intent_input))
         recall_shape = decision.recall_shape
         payload.trace["recall_shape"] = recall_shape.to_dict()
         payload.trace["resolved_time_range"] = (
@@ -464,7 +465,7 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
-        payload = await self._grounding_filter.apply(payload, request)
+        payload = await measure("grounding", self._grounding_filter.apply(payload, request))
         payload = await self._apply_structured_recall(
             request=request,
             recall_shape=recall_shape,

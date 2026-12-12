@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .handler_base import rrf_fuse
 from .debug_detail import DETAIL_LIMIT, event_record, event_records, log_detail
@@ -184,7 +185,10 @@ class L1ExecutionMixin:
             user_id=user_id,
             l1_retrieval_scopes=l1_retrieval_scopes,
         )
-        results_or_errors = await asyncio.gather(*retrieval_coros, return_exceptions=True)
+        names = ["bm25", "vector", "keyword"] + (["temporal_bm25"] if has_temporal else [])
+        results_or_errors = await asyncio.gather(
+            *(measure(name, task) for name, task in zip(names, retrieval_coros, strict=True)), return_exceptions=True,
+        )
         self._log_l1_path_errors(results_or_errors)
         return self._base_l1_results_from_gather(
             results_or_errors,

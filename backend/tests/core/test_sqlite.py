@@ -541,3 +541,18 @@ def test_wal_cache_detects_external_journal_change_with_constant_ctime(tmp_path,
     os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns + 2_000_000_000))
     with closing(connect_sqlite(path)) as db:
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+@pytest.mark.asyncio
+async def test_timing_distinguishes_journal_busy_retry_from_open(monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi.core.operation_timing import timing_scope
+    from magi.core.sqlite import _configure_async_journal_mode
+
+    connection = AsyncMock()
+    connection.execute.side_effect = [sqlite3.OperationalError("database is locked"), None]
+    with timing_scope() as timings:
+        await _configure_async_journal_mode(connection, "WAL")
+    assert timings["sqlite_busy_retry"] > 0 and "sqlite_open" not in timings
+    with timing_scope() as fresh:
+        assert fresh == {}

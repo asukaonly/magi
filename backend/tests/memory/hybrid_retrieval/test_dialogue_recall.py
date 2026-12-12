@@ -46,3 +46,17 @@ def test_read_old_self_report_rechecks_chat_but_preserves_authored_documents():
     assert not requests_conversation("不要看我之前怎么问的，查日记")
     assert not requests_conversation("翻译“我以前怎么问的？”")
     assert requests_conversation("What did I ask about the ferry?")
+
+
+async def test_retrieval_timing_is_scoped_and_never_includes_terms(historical_memory):
+    import asyncio
+
+    service = HybridRetrievalService(historical_memory)
+    left, right = await asyncio.gather(*(
+        service.query(RetrievalQuery(query=query, user_id="u1")) for query in ("needle-one", "needle-two")
+    ))
+    for result in [left, right]:
+        timings = result.trace["timing_ms"]
+        assert {"total", "intent", "bm25", "vector", "plans", "archive", "fusion", "grounding"} <= set(timings)
+        assert all(value >= 0 for value in timings.values()) and "needle" not in str(timings)
+    assert left.trace["timing_ms"] is not right.trace["timing_ms"]

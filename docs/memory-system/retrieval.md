@@ -479,3 +479,13 @@ a matching retained event and activity snapshot. Apply the projection before
 privacy filtering, paging and token budgets. A local reindex leaves the
 stored body unchanged. The projection never promotes arbitrary tags or
 unselected raw metadata to a statement.
+
+### Search timing
+
+The debug retrieval trace carries request-scoped `timing_ms` measurements.
+Total is wall time inside the hybrid service. Intent, L1 paths, plan execution,
+archive, fusion and grounding can overlap. Path times accumulate across plans
+and must not be added to derive total latency. SQLite open and explicit journal
+busy retry sleep are separate. These do not measure all waits inside SQLite.
+Cancelled local searches preserve counters that have unwound. Labels are
+static and contain no source data, query text, credentials or filenames.

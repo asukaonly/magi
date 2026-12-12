@@ -14,6 +14,7 @@ from typing import AsyncIterator, Iterator
 import aiosqlite
 
 from .async_cleanup import finish_cleanup
+from .operation_timing import measure
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +137,7 @@ async def _configure_async_journal_mode(
             delay = _journal_mode_retry_delay(attempt)
             if time.monotonic() + delay >= retry_deadline:
                 raise
-            await asyncio.sleep(delay)
+            await measure("sqlite_busy_retry", asyncio.sleep(delay))
 
 
 def _configure_sync_journal_mode(
@@ -241,7 +242,7 @@ async def connect_aiosqlite(
 
     opening = asyncio.ensure_future(aiosqlite.Connection(open_with_profile, iter_chunk_size=64))
     try:
-        db = await asyncio.shield(opening)
+        db = await measure("sqlite_open", asyncio.shield(opening))
     except asyncio.CancelledError:
         # Cancelling the await cannot stop sqlite3.connect in its worker thread.
         # Keep ownership until that operation settles and close any result.
