@@ -5,6 +5,31 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 
+def merge_reviewed_matches(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Retain the best review of the same evidence across primary and expanded plans."""
+    positions: dict[str, int] = {}
+    merged: list[dict[str, Any]] = []
+    for event in events:
+        key = str(event.get("event_id") or "")
+        if not key or key not in positions:
+            if key:
+                positions[key] = len(merged)
+            merged.append(event)
+            continue
+        prior = merged[positions[key]]
+        backend = event.get("reranker_backend")
+        if backend not in {"heuristic", "cross_encoder"} or event.get("content") != prior.get("content"):
+            continue
+        if prior.get("reranker_backend") == "noop" or (
+            backend == prior.get("reranker_backend")
+            and float(event.get("retrieval_score") or 0) > float(prior.get("retrieval_score") or 0)
+        ):
+            # Never replace authority, correction labels, or original data with search output.
+            fields = ("retrieval_score", "retrieval_trace", "reranker_backend", "reranker_score")
+            merged[positions[key]] = {**prior, **{k: event[k] for k in fields if k in event}}
+    return merged
+
+
 def protected_head(
     ordered: list[str], paths: dict[str, Sequence[str]], weights: dict[str, float], size: int,
 ) -> list[str]:

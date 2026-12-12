@@ -61,6 +61,18 @@ leave the subject unresolved. Evidence that names the subject still needs to
 address the property the user asked about.
 Historical reads by event ID retain their own scope and correction labels.
 
+For a single factual search with an identifiable subject or detail, evaluate
+eligible L1 evidence after dialogue exclusion, correction checks and provider
+privacy filtering. When expansion is enabled and no direct support is found,
+run at most one extra round. Reuse the intent variants if available. Otherwise
+only the policy-checked query and type of missing evidence may go to the
+expander. Do not forward candidate text. Use the configured limit (two by
+default, hard cap five) and one deadline for generation, search and review.
+Preserve time, identity, context, source, domain and event constraints, and
+review new results under the same policy. A timeout leaves primary results
+intact. Fast-path decisions remain model-free for expansion. Merge repeated
+event IDs before selection without replacing original evidence or authority.
+
 **Legacy mode aliases**: Old `query_mode` names (`detail`, `experience`, `graph`) are mapped to unified modes via `normalize_query_mode()`. The older `recall_intent` contract is no longer accepted by the retrieval query builder; callers should pass `query_mode` or omit it for auto routing.
 
 **Semantic frame**: The `L2SemanticFrame` expresses structured query slots:

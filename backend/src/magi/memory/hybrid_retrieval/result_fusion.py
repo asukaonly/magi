@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 
 from magi.llm.window_budget import estimate_context_tokens
 from magi.memory.answering.window import memory_window_budget
+from .candidate_pool import merge_reviewed_matches
 from .evidence_selection import select_fact_leads
 from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
@@ -136,7 +137,7 @@ class ResultFusion:
     def _dedup(self, payload: RetrievalPayload) -> RetrievalPayload:
         """Remove duplicate items across layers."""
         # L1 events: dedup by event_id
-        payload.l1_events = self._dedup_by_key(payload.l1_events, "event_id")
+        payload.l1_events = merge_reviewed_matches(payload.l1_events)
 
         # L2 entity cards: dedup by entity_id
         payload.l2_entity_cards = self._dedup_by_key(payload.l2_entity_cards, "entity_id")

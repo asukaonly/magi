@@ -88,7 +88,7 @@ class QueryExpander:
         self._timeout = timeout_seconds
         self._max_expansions = max(1, min(5, int(max_expansions)))
 
-    async def expand(self, query: str) -> list[str]:
+    async def expand(self, query: str, *, missing_field: str | None = None) -> list[str]:
         """Generate expanded queries. Returns empty list on failure.
 
         The original query is NOT included in the returned list.
@@ -101,10 +101,17 @@ class QueryExpander:
             return []
         t0 = time.monotonic()
         try:
+            system = _EXPANSION_SYSTEM_PROMPT.format(max_expansions=self._max_expansions)
+            if missing_field:
+                system = (
+                    f"Generate up to {self._max_expansions} short equivalent search phrases in the same "
+                    f"language as the user. Seek evidence of the original {missing_field}. "
+                    "Use alternative expressions for the same subject and activity. Keep existing "
+                    "constraints. Never guess the answer, add names, dates, numbers, or locations. "
+                    "Output only a JSON array of strings."
+                )
             raw = await self._bridge.chat(
-                system_prompt=_EXPANSION_SYSTEM_PROMPT.format(
-                    max_expansions=self._max_expansions,
-                ),
+                system_prompt=system,
                 messages=[{"role": "user", "content": safe_query}],
                 max_tokens=256,
                 temperature=0.7,

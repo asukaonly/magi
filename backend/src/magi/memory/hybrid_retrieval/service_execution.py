@@ -7,8 +7,8 @@ from typing import Any, Optional, Protocol, cast
 
 from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
-from ..evidence.recall import select_evidence
-from ..source_event_projection import with_source_details
+from ..answer_support import requested_fact
+from .evidence_selection import is_single_fact
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
 from .models import IntentDeciderInput, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_backstops import HybridRetrievalBackstopMixin
@@ -29,6 +29,10 @@ class _HybridRetrievalExecutionHost(Protocol):
     _l2: L2Handler | None
     _l3: L3Handler | None
     _l4: L4Handler | None
+
+    async def _govern_l1_candidates(
+        self, payload: RetrievalPayload, *, request: RetrievalQuery, mode_plan: Any,
+    ) -> None: ...
 
     async def _apply_post_processing(
         self,
@@ -75,7 +79,13 @@ class HybridRetrievalExecutionMixin(
             payload=payload,
         )
         await measure("plans", self._execute_primary_plans(primary_plans, payload, l1=l1, request=request))
-        await measure("expansion", self._maybe_run_query_expansion(host, decision, request, payload, l1=l1))
+        requirement = None
+        if (host._config.query_expansion_enabled and getattr(decision, "source", None) != "rule_fast_path"
+                and l1 is not None and not request.include_conversation
+                and is_single_fact(request.query, payload.trace)):
+            requirement = requested_fact(request.query, payload.trace)
+        if requirement is None:
+            await measure("expansion", self._maybe_run_query_expansion(host, decision, request, payload, l1=l1))
         await measure("backstops", self._run_retrieval_backstops(
             decision,
             intent_input,
@@ -97,13 +107,12 @@ class HybridRetrievalExecutionMixin(
             request,
             payload,
         )
-        prior_count = len(payload.l1_events)
-        payload.l1_events = select_evidence(
-            [with_source_details(event) for event in payload.l1_events], request.query,
-            include_conversation=request.include_conversation or bool(payload.trace.get("indexical_resolved")),
-        )
-        payload.trace["l1_before_fusion"] = len(payload.l1_events)
-        payload.trace["dialogue_excluded"] = prior_count - len(payload.l1_events)
+        await host._govern_l1_candidates(payload, request=request, mode_plan=mode_plan)
+        if requirement is not None and l1 is not None:
+            await measure("expansion", self._expand_missing_evidence(
+                request=request, payload=payload, requirement=requirement, decision=decision,
+                primary_plans=primary_plans, l1=l1, mode_plan=mode_plan,
+            ))
         return await measure("fusion", host._apply_post_processing(payload, request=request, mode_plan=mode_plan))
 
     def _prepare_primary_plans(

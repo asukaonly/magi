@@ -134,15 +134,21 @@ class HybridRetrievalPostProcessingMixin:
                 continue
             payload.l3_reflections.append(summary)
 
-    async def _apply_post_processing(
-        self,
-        payload: RetrievalPayload,
-        *,
-        request: RetrievalQuery,
-        mode_plan: Any = None,
-    ) -> RetrievalPayload:
-        """Apply fusion, manifest selection, evidence bundling, and timeline summary."""
+    async def _govern_l1_candidates(
+        self, payload: RetrievalPayload, *, request: RetrievalQuery, mode_plan: Any,
+    ) -> None:
+        """Run the same authority checks on primary and corrective search results."""
+        from ..evidence.recall import select_evidence
+        from ..source_event_projection import with_source_details
+
         host = cast(_HybridRetrievalPostProcessingHostProtocol, self)
+        prior_count = len(payload.l1_events)
+        payload.l1_events = select_evidence(
+            [with_source_details(event) for event in payload.l1_events], request.query,
+            include_conversation=request.include_conversation or bool(payload.trace.get("indexical_resolved")),
+        )
+        payload.trace["dialogue_excluded"] = prior_count - len(payload.l1_events)
+        payload.trace["l1_before_fusion"] = len(payload.l1_events)
         await self._apply_l1_event_semantics(
             payload,
             mode_plan=mode_plan,
@@ -153,6 +159,17 @@ class HybridRetrievalPostProcessingMixin:
             mode_plan=mode_plan,
             host=host,
         )
+        self._apply_l1_egress_privacy_filter(payload, request=request)
+
+    async def _apply_post_processing(
+        self,
+        payload: RetrievalPayload,
+        *,
+        request: RetrievalQuery,
+        mode_plan: Any = None,
+    ) -> RetrievalPayload:
+        """Apply fusion, manifest selection, evidence bundling, and timeline summary."""
+        host = cast(_HybridRetrievalPostProcessingHostProtocol, self)
         from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
         from ..recall_events import govern_summary_evidence
 
@@ -160,7 +177,6 @@ class HybridRetrievalPostProcessingMixin:
             host._memory, payload.l3_reflections, request,
             payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
         )
-        self._apply_l1_egress_privacy_filter(payload, request=request)
         payload, fusion_audit = self._apply_result_fusion(
             payload,
             request=request,
