@@ -67,6 +67,7 @@ from .grounding_filter_prompt import (
     build_prompt_payload as _build_prompt_payload,  # noqa: F401
     build_unified_prompt_payload as _build_unified_prompt_payload,
     parse_keep_response as _parse_keep_response,
+    verified_event_spans,
 )
 from .grounding_filter_trace import (
     compat_l2_trace as _compat_l2_trace,
@@ -381,6 +382,10 @@ class GroundingFilter:
             return context.payload
 
         self._apply_valid_keep_result(context=context, parsed=parsed)
+        if is_fact_question(context.query):
+            spans = verified_event_spans(raw, context.sliced_events, parsed.kept_indices)
+            if spans:
+                context.payload.trace["grounding_filter"]["support_spans"] = spans
         return context.payload
 
     def _parsed_llm_response(

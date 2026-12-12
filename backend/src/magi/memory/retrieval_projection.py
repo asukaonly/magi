@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
-from .answer_support import unsupported_fact
+from .answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
 
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
 from .context_scope.models import normalize_context_resolution_signals
@@ -112,7 +112,7 @@ def project_historical_recall(
         incomplete = True
         summary = "检索到相关原始记录，但无法确认这些记录指向问题中提到的对象。"
         if rejection == "conditional_fact_support":
-            summary = "A record may contain the detail. Confirm the subject or event before using it as fact."
+            summary = CONDITIONAL_GUIDANCE
         elif rejection == "unconfirmed_fact_attribute":
             summary = "The records do not establish the requested detail."
         coverage.update(kind="partial", can_claim_total=False, reason=rejection)

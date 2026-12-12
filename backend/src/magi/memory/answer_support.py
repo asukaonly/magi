@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Iterator, Literal
 
 from .evidence.recall import requests_conversation
 from .fact_fields import RequestedField, requested_event, requested_field
+
+CONDITIONAL_GUIDANCE = (
+    "If a record is a plausible match, quote its relevant detail and name the source as a possibility. "
+    "Say what remains uncertain and ask whether this is the intended event. Do not assert the match."
+)
 
 _QUESTION = re.compile(r"[?？]|哪里|在哪|放哪|多少|是谁|哪位|什么|如何|怎么|怎样|几号|几时|谁唱|哪家|\b(?:who|what|which|where|when|how)\b", re.I)
 _LOCATION = re.compile(
@@ -88,6 +93,16 @@ def _terms(text: str) -> frozenset[str]:
     )
 
 
+def original_sentences(text: str) -> Iterator[tuple[int, int]]:
+    """Preserve full sentence boundaries so a quoted fragment cannot hide a negation."""
+    start = 0
+    for match in re.finditer(r"[。？！!?]+|\.(?=\s|$)|\n+|\Z", text):
+        segment = text[start:match.end()]
+        if segment.strip():
+            yield start + len(segment) - len(segment.lstrip()), start + len(segment.rstrip())
+        start = match.end()
+
+
 def _semantic_candidate(event: dict[str, Any]) -> bool:
     """A reviewed semantic hit can suggest a lead, never prove the missing subject."""
     trace = event.get("retrieval_trace") or {}
@@ -105,7 +120,7 @@ class FactSupport:
     event: re.Pattern[str] | None = None
     exact: bool = False
     named_ids: frozenset[str] | None = None
-    grounded: bool = False
+    support_spans: dict[str, list[int]] | None = None
 
     def assess(
         self, item: dict[str, Any], *, event: dict[str, Any] | None = None,
@@ -122,9 +137,8 @@ class FactSupport:
         if self.attribute is not None:
             return self._specific_support(text)
         semantic = _semantic_candidate((event or {}) if projected else item)
-        # A live source may be merged after the local grounding pass. Its
-        # statement has no implicit endorsement from the local model.
-        grounded = self.grounded and event is not None and item.get("kind") == "event"
+        if event and item.get("kind") == "event" and self._verified_sentence(event, text):
+            return "direct"
 
         level: SupportLevel = "insufficient"
         # Route descriptions often put the service, change and explicit point
@@ -153,13 +167,27 @@ class FactSupport:
             if subject:
                 return "direct"
             if self.field and semantic:
-                # Event and directional constraints are corroborated by the
-                # record itself. An instructional cue alone cannot identify
-                # the object the user saw.
-                if grounded and (self.event or self.field.name in {"above", "below", "origin"}):
-                    return "direct"
                 level = "conditional"
         return level
+
+    def _verified_sentence(self, event: dict[str, Any], text: str) -> bool:
+        """Only a supporting sentence still visible on this page can establish a paraphrase."""
+        if not self.support_spans or event.get("correction_status"):
+            return False
+        span = self.support_spans.get(str(event.get("event_id") or ""))
+        if not isinstance(span, list) or len(span) != 2 or any(type(i) is not int for i in span):
+            return False
+        content = str(event.get("content") or "")
+        if tuple(span) not in original_sentences(content):
+            return False
+        quote = content[span[0]:span[1]].casefold()
+        if not quote or quote not in text or _UNKNOWN.search(quote):
+            return False
+        if self.exact and self.subject[0] not in quote:
+            return False
+        if self.event and not self.event.search(quote):
+            return False
+        return self.field is None or bool(self.field.value.search(quote))
 
     def _specific_support(self, text: str) -> SupportLevel:
         assert self.attribute is not None
@@ -226,7 +254,7 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
     grounding = trace.get("grounding_filter") or {}
     return FactSupport(
         terms, field=field, event=event, exact=bool(explicit), named_ids=named_ids,
-        grounded=grounding.get("applied") is True and bool(grounding.get("kept_events")),
+        support_spans=grounding.get("support_spans") if grounding.get("applied") is True else None,
     )
 
 
@@ -240,7 +268,9 @@ def unsupported_fact(
     requirement = requested_fact(query, trace)
     if requirement is None:
         return None
-    if requirement.attribute is None and any(item.get("kind") not in {"event", "source_record"} for item in findings):
+    if requirement.attribute is None and requirement.field is None and any(
+        item.get("kind") not in {"event", "source_record"} for item in findings
+    ):
         return None
     by_id = {event["event_id"]: event for event in events if event.get("event_id")}
     levels = [
@@ -250,7 +280,7 @@ def unsupported_fact(
     if "direct" in levels:
         # An explicit field can promote a direct answer. Weak token matches must
         # never undo semantic ranking, especially across query paraphrases.
-        if order and (requirement.attribute or requirement.field):
+        if order and (requirement.attribute or requirement.field or requirement.support_spans):
             findings[:] = [item for _, item in sorted(
                 zip(levels, findings, strict=True), key=lambda pair: pair[0] != "direct",
             )]

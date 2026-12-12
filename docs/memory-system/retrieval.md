@@ -477,6 +477,16 @@ relevance check when a permitted filter is available. Small keyword searches
 keep their configured batching threshold. A disabled or unavailable model
 does not preclude directly supported local evidence.
 
+The same grounding response can include up to three support quotes from
+retained events. A relevance verdict alone carries no proof of a paraphrase.
+Accept only a complete verbatim sentence from the indexed event and retain
+only its character offsets. Recheck the sentence against the released
+statement, required relation and explicit subject. Live results cannot
+inherit that verdict. If the match remains conditional, the answering model
+can quote the relevant detail as a possibility and ask for confirmation.
+A valid quote establishes provenance. Its relevance still depends on the
+model's interpretation.
+
 ### Recorded values and time
 
 For a narrow request about a pickup code or electricity meter reading, retain
@@ -541,7 +551,9 @@ features, never probabilities or an authorization to answer.
 The optional cross-encoder scores event text without numeric epoch timestamps.
 Keep the L1 evidence authority prior on positive scores. Only explicit newest
 requests may break a near tie using trusted occurrence times among comparable
-same-source observations sharing query terms and authority.
+same-source observations sharing query terms and authority. An English-only
+registered cross-encoder skips non-Latin queries. The heuristic ranking stays
+in force and the trace records `unsupported_query_script`.
 
 Before allocating a single-fact page, check the requested field on reviewed
 L1 events. Prefer direct support. A strong semantic lead with a matching

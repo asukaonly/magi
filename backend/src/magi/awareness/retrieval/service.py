@@ -11,7 +11,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
-from ...memory.answer_support import unsupported_fact
+from ...memory.answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.finding_window import fit_finding_page
@@ -364,7 +364,7 @@ class PersonalRetrievalService:
         if rejection:
             recall["summary"] = "These records are available as context. They do not establish a fact about the requested subject."
             if rejection == "conditional_fact_support":
-                recall["summary"] = "A record may contain the detail. Confirm the subject or event before using it as fact."
+                recall["summary"] = CONDITIONAL_GUIDANCE
             elif rejection == "unconfirmed_fact_attribute":
                 recall["summary"] = "The records do not establish the requested detail."
             recall["coverage"].update(kind="partial", reason=rejection)

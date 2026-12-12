@@ -85,6 +85,8 @@ def test_grounded_candidate_and_required_relation_must_agree() -> None:
     query = "Under which landmark did the gondola pass?"
     trace = {"grounding_filter": {"applied": True, "input_events": 7, "kept_events": 1}}
     finding = {"kind": "event", "statement": event["content"], "memory_ref": "id"}
+    assert unsupported_fact(query, trace, [finding], events=[event]) == "conditional_fact_support"
+    trace["grounding_filter"]["support_spans"] = {"id": [0, len(event["content"])]}
     assert unsupported_fact(query, trace, [finding], events=[event]) is None
     other = {**finding, "statement": "A cable car stops at Alder Hill."}
     assert unsupported_fact(query, trace, [other], events=[event]) is not None
@@ -102,3 +104,11 @@ def test_subject_proof_cannot_be_borrowed_by_another_finding_on_same_page() -> N
         "Where was my wallet?", {"named_fact_subject_event_ids": ["n"]}, rows, events=[],
     )
     assert result == "unconfirmed_fact_attribute"
+
+
+def test_unrelated_summary_does_not_supply_missing_detail() -> None:
+    answers = [
+        {"kind": "event", "statement": "Piano appointment.", "memory_ref": "c"},
+        {"kind": "reflection", "statement": "A picnic at Beach Court.", "memory_ref": "b"},
+    ]
+    assert unsupported_fact("Where was the piano appointment?", {}, answers, events=[]) is not None

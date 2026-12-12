@@ -342,3 +342,49 @@ async def test_model_dropping_a_more_recent_comparable_measurement_limits_the_cl
     result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, query)
     assert result.trace["observation_ambiguous"]
     assert len(result.l1_events) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("quote", "index", "direct"), [
+    ("A paper ticket says the ferry sailed from Beaufort.", 1, True),
+    ("from Beaufort.", 1, False),
+    ("A paper ticket says the ferry sailed from Beaufort.", True, False),
+    ("A paper ticket says the ferry sailed from Beaufort.", 2, False),
+    ("A paper ticket says the ferry sailed from the marina.", 1, False),
+    ("A paper ticket says the ferry sailed from Beaufort.", 9, False),
+])
+async def test_verbatim_fact_support_follows_only_its_visible_record(quote, index, direct):
+    from magi.memory.answer_support import unsupported_fact
+
+    payload = _payload(2, 0)
+    text = "A paper ticket says the ferry sailed from Beaufort."
+    payload.l1_events[0]["content"] = text
+    payload.l1_events[1]["content"] = text
+    query = "Where did the island shuttle depart from?"
+    verdict = {"keep": [1], "support": [{"idx": index, "quote": quote}]}
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(verdict)))
+    result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request(query))
+    assert len(result.l1_events) == 1
+    assert text not in str(result.trace)
+    finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
+    def supported(item):
+        return unsupported_fact(query, result.trace, [item], events=result.l1_events) is None
+    assert supported(finding) is direct
+    assert not supported({**finding, "statement": "A paper ticket."})
+    assert not supported({**finding, "memory_ref": "event-1"})
+    assert not supported({**finding, "kind": "source_record"})
+
+
+@pytest.mark.asyncio
+async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_negation():
+    from magi.memory.answer_support import unsupported_fact
+
+    payload = _payload(1, 0)
+    text = "The ferry did not leave from Beaufort."
+    payload.l1_events[0]["content"] = text
+    query = "Where did the island shuttle depart from?"
+    verdict = {"keep": [1], "support": [{"idx": 1, "quote": text}, {"idx": 1, "quote": "leave from Beaufort."}]}
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(verdict)))
+    result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request(query))
+    finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
+    assert unsupported_fact(query, result.trace, [finding], events=result.l1_events) is not None
