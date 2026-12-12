@@ -154,3 +154,19 @@ def test_verbatim_quote_does_not_replace_the_requested_property_or_identity(quer
     trace = {"fact_verification": {"support_spans": {"id": [0, len(statement)]}}}
     findings = [{"kind": "event", "statement": statement, "memory_ref": "id"}]
     assert unsupported_fact(query, trace, findings, events=[event]) == "conditional_fact_support"
+
+
+@pytest.mark.parametrize(("reading", "valid"), [
+    ("Old wharf air temperature was -1.2 degrees.", True),
+    ("Old wharf water temperature was 12 degrees.", False),
+    ("Old wharf air temperature sensor needs servicing.", False),
+    ("Old wharf air temperature unknown. Water temperature was 24.", False),
+    ("Old wharf air temperature log 2026-12-05.", False),
+])
+def test_published_alias_still_requires_the_requested_reading(reading, valid):
+    answer = {"kind": "event", "memory_ref": "a", "statement": reading}
+    reason = unsupported_fact(
+        "What was the latest air temperature recorded at River Point?",
+        {"named_fact_subject_event_ids": ["a"]}, [answer], events=[],
+    )
+    assert (reason is None) is valid

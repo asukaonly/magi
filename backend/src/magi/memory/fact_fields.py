@@ -81,6 +81,24 @@ _COLOR = RequestedField(
 _FIELDS = (_BELOW, _ABOVE, _ORIGIN, _IDENTIFIER, _COLOR, _LOCATION, _DATE, _METHOD)
 
 
+def named_reading_field(query: str) -> RequestedField | None:
+    """Require the same measured property, including its medium, and an actual value."""
+    for pattern in (
+        r"\bair temperature\b|空气温度|气温",
+        r"\bwater temperature\b|水温",
+        r"\btemperature\b|温度",
+    ):
+        if re.search(pattern, query, re.I):
+            return RequestedField(
+                "temperature", re.compile(pattern, re.I),
+                re.compile(
+                    rf"(?:{pattern})\s*(?:was|is|of|read|measured|recorded|为|是|测得|记录为|[:：=])?"
+                    r"\s*(?:at\s+)?[+−-]?(?:\d+(?:\.\d+)?(?![\d:/-])|[一二三四五六七八九十百]+度)", re.I,
+                ),
+            )
+    return None
+
+
 def requested_field(query: str) -> RequestedField | None:
     """Recognize a supported field without inferring source scope or dates."""
     for field in _FIELDS:

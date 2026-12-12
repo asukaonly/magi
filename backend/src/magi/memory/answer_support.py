@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Iterator, Literal
 
 from .evidence.recall import requests_conversation
-from .fact_fields import RequestedField, requested_event, requested_field
+from .fact_fields import RequestedField, named_reading_field, requested_event, requested_field
 
 CONDITIONAL_GUIDANCE = (
     "If a record is a plausible match, quote its relevant detail and name the source as a possibility. "
@@ -256,6 +256,8 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
         return None
 
     field = requested_field(query)
+    if named_ids is not None and field is None:
+        field = named_reading_field(query)
     explicit = re.search(r'[《“"]([^》”"]+)[》”"]', query) or re.match(
         r"我的([\w-]{2,20}?)(?:是|在|什么时候|何时|有多|多少|几号)", query,
     )

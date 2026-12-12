@@ -52,7 +52,9 @@ This operation does not require a date window or establish present live state.
 
 On a single named subject's fact lookup, an L1 original can anchor the subject
 through its name in the original or an event link to the uniquely resolved
-catalog entity. The answer projection checks only the records released on the
+catalog entity. For a named temperature reading, require the numeric value
+and the requested medium on the same statement. A verified alias does not
+need to repeat the catalog name. The answer projection checks only the records released on the
 current page. A latest value also requires subject evidence on the newest
 returned reading itself. When the required subject evidence is missing, it
 returns the originals as context with partial answerability and an explicit
