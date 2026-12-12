@@ -432,7 +432,9 @@ Event, episode and experience searches default to fact-authoritative L1
 records. Questions, ungrounded assistant text and requests are evidence of an
 exchange only. Explicit searches for past wording and the workbench dialogue
 option can include those messages. Resolved conversational references retain
-their narrower conversation scope. The host rechecks previously classified
+their narrower conversation scope only for speech or an echoed short prior
+fragment. A time phrase such as “last time” does not by itself switch an
+ordinary fact request to dialogue, even when prior turns exist. The host rechecks previously classified
 chat messages and presents only the declarative part of a mixed question
 during ordinary recall. Reading the original remains a separate operation.
 

@@ -4,7 +4,7 @@ import pytest
 from magi.events.events import Event, EventTypes
 from magi.memory.evidence.recall import is_conversation_only, requests_conversation, select_evidence
 from magi.memory.event_contracts import normalize_runtime_event
-from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
+from magi.memory.hybrid_retrieval.models import ConversationTurn, RetrievalConfig, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 
@@ -32,6 +32,13 @@ async def test_fact_recall_and_question_history_have_distinct_authority(historic
     assert await search("南栖岛 冬季 坐船") == ["island-0"]
     assert "island-1" in await search("我之前怎么问南栖岛冬季轮渡的？")
     assert "island-2" in await search("南栖岛", include_conversation=True)
+    request = RetrievalQuery(
+        query="我上次在南栖岛从哪里坐船？", user_id="u1", query_mode=mode,
+        conversation_context=[ConversationTurn(role="user", content=question, timestamp=1700003000.0)],
+    )
+    result = await service.query(request)
+    assert "indexical_resolved" not in result.trace
+    assert [item["event_id"] for item in result.l1_events if item["event_id"].startswith("island-")] == ["island-0"]
 
 
 def test_read_old_self_report_rechecks_chat_but_preserves_authored_documents():

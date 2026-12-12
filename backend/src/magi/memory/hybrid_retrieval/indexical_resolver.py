@@ -40,6 +40,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from ..evidence.recall import requests_conversation
 from .models import ConversationTurn
 
 
@@ -96,6 +97,7 @@ def resolve(
     ``is_indexical=True`` requires:
       1. Query contains an indexical cue.
       2. Conversation context is non-empty (at least one prior turn).
+      3. The request refers to speech or echoes a specific prior fragment.
 
     Condition (2) gates accidental cue matches at session start — when no
     prior turn exists, the follow-up intent can't be grounded. Role
@@ -117,6 +119,21 @@ def resolve(
             confidence=0.5,
             cue_matched=cue,
         )
+
+    # A time cue alone ("last time I moved") does not ask for
+    # dialogue. Only explicit speech or an echoed short fragment can
+    # constrain retrieval to the previous exchange.
+    speech = re.search(
+        r"(?:我|你)(?:当时|之前|上次|刚才|刚|以前)?(?:说|问|提到|讲|回答|回复)"
+        r"|\b(?:I|you)\s+(?:said|say|told|tell|ask(?:ed)?|mention(?:ed)?|replied|reply|answer(?:ed)?)\b", query, re.I,
+    )
+    fragment = query.replace(cue, "", 1).strip(" ,，。")
+    echoed = (
+        0 < len(fragment) <= 32 and not re.search(r"[?？]|哪|什么|多少|几时|是谁", fragment)
+        and any(fragment.casefold() == turn.content.strip().casefold() for turn in conversation_context[-4:])
+    )
+    if not (speech or echoed or requests_conversation(query)):
+        return IndexicalResolution(is_indexical=False)
 
     return IndexicalResolution(
         is_indexical=True,
