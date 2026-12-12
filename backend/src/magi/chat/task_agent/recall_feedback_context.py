@@ -7,6 +7,9 @@ from typing import Any
 
 from magi.agent.task_agents.handlers.contracts import RecallFeedbackContext
 from magi.chat import ChatRepository
+from magi.config.models import LLMScenario
+from magi.memory.model_egress import MemoryModelEgress
+from magi.memory.recall_citations import visible_citations
 from magi.events.recall_feedback import RecallFeedbackKind, RecallFeedbackRequest
 
 
@@ -14,6 +17,14 @@ class ChatRecallFeedbackContextMixin:
     """Hydrate recall-feedback requests from the targeted assistant message."""
 
     _chat_store: ChatRepository | None
+
+    def _feedback_recipient(self) -> MemoryModelEgress:
+        pool = getattr(self, "_llm_pool", None)
+        try:
+            adapter = pool.resolve(LLMScenario.CORE).adapter if pool is not None else getattr(self, "llm", None)
+        except Exception:
+            adapter = None
+        return MemoryModelEgress.for_adapter(adapter)
 
     async def _resolve_recall_feedback_context(
         self,
@@ -46,47 +57,43 @@ class ChatRecallFeedbackContextMixin:
         if not original_question:
             return self._invalid_context(request, "original_question_unavailable")
 
-        recalled_memories = [
-            dict(item)
-            for item in target_payload.get("recalled_memories", [])
-            if isinstance(item, dict)
-        ]
-        if not recalled_memories:
-            return self._invalid_context(
-                request,
-                "evidence_snapshot_unavailable",
-                original_question=original_question,
-                previous_answer_excerpt=str(target.content_text or "").strip()[:800],
-            )
+        snapshot = target_payload.get("recalled_memories")
+        if not isinstance(snapshot, list) or not snapshot:
+            return self._invalid_context(request, "evidence_snapshot_unavailable")
 
+        policy = self._feedback_recipient()
+        original_question = policy.prepare_text(original_question) or ""
+        if not original_question:
+            return self._invalid_context(request, "original_question_unavailable")
+        recalled_memories = await visible_citations(
+            getattr(self, "unified_memory", None),
+            [item for item in snapshot if isinstance(item, dict)],
+            user_id=user_id,
+            is_local=policy.is_local,
+        )
         if request.kind == RecallFeedbackKind.ITEM_IRRELEVANT:
-            matched = any(
-                str(item.get("feedback_ref") or "").strip() == request.finding_ref
-                for item in recalled_memories
-            )
-            if not matched:
-                return self._invalid_context(
-                    request,
-                    "finding_unavailable",
-                    original_question=original_question,
-                    previous_answer_excerpt=str(target.content_text or "").strip()[:800],
-                )
+            if not any(
+                isinstance(item, dict) and item.get("feedback_ref") == request.finding_ref
+                for item in snapshot
+            ):
+                return self._invalid_context(request, "finding_unavailable")
             recalled_memories = [
-                item
-                for item in recalled_memories
-                if str(item.get("feedback_ref") or "").strip() != request.finding_ref
+                item for item in recalled_memories if item.get("feedback_ref") != request.finding_ref
             ]
+        if not recalled_memories:
+            return self._invalid_context(request, "evidence_snapshot_unavailable")
 
+        # Neither the aggregate nor the answer carries per-sentence attribution.
+        complete = len(recalled_memories) == len(snapshot)
         raw_summary = target_payload.get("recalled_memory_summary")
-        summary = dict(raw_summary) if isinstance(raw_summary, dict) else None
-        if request.kind == RecallFeedbackKind.ITEM_IRRELEVANT:
-            summary = None
+        summary = dict(raw_summary) if complete and isinstance(raw_summary, dict) else None
+        excerpt = policy.prepare_text(str(target.content_text or "")) if complete else None
 
         return RecallFeedbackContext(
             kind=request.kind.value,
             target_message_id=request.target_message_id,
             original_question=original_question,
-            previous_answer_excerpt=str(target.content_text or "").strip()[:800],
+            previous_answer_excerpt=(excerpt or "").strip()[:800],
             recalled_memories=recalled_memories,
             recalled_memory_summary=summary,
             finding_ref=request.finding_ref,
@@ -130,7 +137,13 @@ class ChatRecallFeedbackContextMixin:
             current.turn_id,
             message_kind="user_text",
         )
-        return str(getattr(original_user_message, "content_text", "") or "").strip()
+        if (
+            original_user_message is None
+            or original_user_message.user_id != user_id
+            or original_user_message.session_id != session_id
+        ):
+            return ""
+        return str(original_user_message.content_text or "").strip()
 
     @staticmethod
     def _parse_payload(raw_payload: str | None) -> dict[str, Any]:
@@ -146,15 +159,12 @@ class ChatRecallFeedbackContextMixin:
     def _invalid_context(
         request: RecallFeedbackRequest,
         error_code: str,
-        *,
-        original_question: str = "",
-        previous_answer_excerpt: str = "",
     ) -> RecallFeedbackContext:
         return RecallFeedbackContext(
             kind=request.kind.value,
             target_message_id=request.target_message_id,
-            original_question=original_question,
-            previous_answer_excerpt=previous_answer_excerpt,
+            original_question="",
+            previous_answer_excerpt="",
             finding_ref=request.finding_ref,
             valid=False,
             error_code=error_code,

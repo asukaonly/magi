@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from magi.agent.task_agents.handlers.recall_feedback import build_recall_feedback_prompt
 
 import pytest
 
@@ -14,6 +17,14 @@ from magi.events.recall_feedback import RecallFeedbackKind, RecallFeedbackReques
 class _Resolver(ChatRecallFeedbackContextMixin):
     def __init__(self, chat_store: ChatStore) -> None:
         self._chat_store = chat_store
+        self.rows = [
+            {"event_id": key, "user_id": "user-1", "l1_retrieval_scope": "fact_authoritative"}
+            for key in ("event-1", "event-2")
+        ]
+        self.unified_memory = SimpleNamespace(
+            l1=SimpleNamespace(fetch_events=AsyncMock(return_value=self.rows)),
+            l2=SimpleNamespace(db_path="active", active_correction_evidence_event_ids=AsyncMock(return_value=set())),
+        )
 
 
 async def _seed_memory_answer(store: ChatStore) -> None:
@@ -209,3 +220,91 @@ async def test_feedback_cannot_target_another_session(
     assert context is not None
     assert context.valid is False
     assert context.error_code == "target_message_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("condition", ["removed", "other_user", "private", "corrected"])
+async def test_feedback_strips_unavailable_sources_summary_and_answer(
+    runtime_paths_with_schema, condition: str,
+) -> None:
+    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await store.initialize()
+    await _seed_memory_answer(store)
+    resolver = _Resolver(store)
+    if condition == "removed":
+        resolver.rows.pop(0)
+    elif condition == "other_user":
+        resolver.rows[0]["user_id"] = "other"
+    elif condition == "private":
+        resolver.rows[0]["metadata_json"] = {"exclude_from_llm": True}
+    else:
+        resolver.unified_memory.l2.active_correction_evidence_event_ids.return_value = {"event-1"}
+    request = SimpleNamespace(
+        user_id="user-1", session_id="session-1",
+        recall_feedback=RecallFeedbackRequest(
+            kind=RecallFeedbackKind.ANSWER_EVIDENCE_MISMATCH, target_message_id="assistant-1",
+        ),
+    )
+    context = await resolver._resolve_recall_feedback_context(request)
+    assert context and context.valid
+    assert [item["feedback_ref"] for item in context.recalled_memories] == ["event:event-2"]
+    assert not context.previous_answer_excerpt and not context.recalled_memory_summary
+    prompt = build_recall_feedback_prompt(context)
+    assert "Visited example.com" not in prompt and "two pages" not in prompt
+    assert "docs.example.com" in prompt
+    if condition == "private":
+        resolver._llm_pool = SimpleNamespace(
+            resolve=lambda _: SimpleNamespace(adapter=SimpleNamespace(base_url="http://localhost:8000")),
+        )
+        local = await resolver._resolve_recall_feedback_context(request)
+        assert local and len(local.recalled_memories) == 2
+    resolver.rows.clear()
+    unavailable = await resolver._resolve_recall_feedback_context(request)
+    assert unavailable and not unavailable.valid and not unavailable.previous_answer_excerpt
+
+
+@pytest.mark.asyncio
+async def test_history_only_displays_current_citations(runtime_paths_with_schema, monkeypatch) -> None:
+    from magi.api.routers import messages_content
+
+    store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await store.initialize()
+    await _seed_memory_answer(store)
+    resolver = _Resolver(store)
+    resolver.rows.pop(0)
+    target = await store.get_message("assistant-1")
+    page = {"messages": [{"payload": json.loads(target.payload_json), "content": target.content_text}]}
+    monkeypatch.setattr(messages_content, "get_unified_memory", lambda: resolver.unified_memory)
+    monkeypatch.setattr(messages_content, "require_chat_read_service",
+                        lambda: SimpleNamespace(aget_history_page=AsyncMock(return_value=page)))
+    history = await messages_content.get_conversation_history(user_id="user-1", session_id="session-1")
+    payload = history["messages"][0]["payload"]
+    assert [item["feedback_ref"] for item in payload["recalled_memories"]] == ["event:event-2"]
+    assert "recalled_memory_summary" not in payload
+    assert history["messages"][0]["content"] == target.content_text
+
+
+@pytest.mark.asyncio
+async def test_derived_citations_require_the_same_revision_and_every_visible_original() -> None:
+    from magi.memory.recall_citations import visible_citations
+
+    rows = [{"event_id": "safe", "user_id": "user", "l1_retrieval_scope": "fact_authoritative"}]
+    relationship = {"triple_id": "edge", "updated_at": 3, "evidence_event_ids": ["safe"]}
+    memory = SimpleNamespace(
+        l1=SimpleNamespace(fetch_events=AsyncMock(return_value=rows)),
+        l2=SimpleNamespace(
+            db_path="active", active_correction_evidence_event_ids=AsyncMock(return_value=set()),
+            list_current_relationships=AsyncMock(return_value=[relationship]),
+        ),
+    )
+    item = {"feedback_ref": "relationship:edge", "record_revision": 3, "statement": "Derived"}
+
+    async def read() -> list[dict]:
+        return await visible_citations(memory, [item], user_id="user", is_local=False)
+
+    assert await read() == [item]
+    relationship["evidence_event_ids"].append("missing")
+    assert await read() == []
+    relationship["evidence_event_ids"].pop()
+    relationship["updated_at"] = 4
+    assert await read() == []

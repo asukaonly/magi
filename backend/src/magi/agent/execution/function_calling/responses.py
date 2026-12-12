@@ -245,6 +245,8 @@ class FunctionCallingResponseMixin:
                     entry["record_ref"] = {"kind": record_kind, "id": record_id}
                     if record_kind == "event":
                         entry["evidence_event_ids"] = [record_id]
+            if finding.get("updated_at") is not None and entry["source_layer"] != "L1":
+                entry["record_revision"] = finding["updated_at"]
             evidence_ids = finding.get("evidence_events")
             if isinstance(evidence_ids, list):
                 normalized = list(dict.fromkeys(

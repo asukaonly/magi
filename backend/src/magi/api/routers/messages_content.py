@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import weakref
 from typing import Annotated, Any, Dict, Optional
 from urllib.parse import quote
@@ -20,6 +21,8 @@ from magi.core.chat_assets.paths import normalize_chat_asset_component
 from ...core.logger import get_logger
 from magi.api.runtime_dependencies import require_chat_forgetting_service, require_chat_read_service
 from ...i18n import t
+from ...memory.provider import get_unified_memory
+from ...memory.recall_citations import visible_citations
 from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
 from ...core.chat_cleanup import ChatSurfaceCleanupPendingError
 from ...utils.runtime import get_runtime_paths
@@ -177,6 +180,48 @@ async def get_chat_attachment_content(
         raise
 
 
+# A chat revision alone cannot authorize cached citations after a memory
+# withdrawal or service restart. Keep keyset pagination internal to chat.
+_HISTORY_INSTANCE = secrets.token_hex(6)
+
+
+def _citation_epoch(memory: Any) -> str | None:
+    epoch = getattr(memory, "memory_operation_epoch", None)
+    if not callable(epoch):
+        return None
+    version = getattr(memory.l1, "mutation_version", 0)
+    return f"{_HISTORY_INSTANCE}.{epoch()}.{version}:"
+
+
+async def _filter_history_citations(page: dict[str, Any], *, memory: Any, user_id: str) -> None:
+    """Revalidate citation payloads without changing independent transcript text."""
+    snapshots: list[tuple[dict[str, Any], list[Any]]] = []
+    for message in page["messages"]:
+        payload = message.get("payload")
+        if not isinstance(payload, dict) or "recalled_memories" not in payload:
+            continue
+        items = payload.pop("recalled_memories")
+        if not isinstance(items, list) or not items:
+            payload.pop("recalled_memory_summary", None)
+            continue
+        snapshots.append((payload, items))
+    if not snapshots:
+        return
+    allowed = await visible_citations(
+        memory,
+        [item for _, items in snapshots for item in items if isinstance(item, dict)],
+        user_id=user_id,
+        is_local=True,
+    )
+    allowed_ids = {id(item) for item in allowed}
+    for payload, items in snapshots:
+        kept = [item for item in items if id(item) in allowed_ids]
+        if len(kept) != len(items):
+            payload.pop("recalled_memory_summary", None)
+        if kept:
+            payload["recalled_memories"] = kept
+
+
 @message_content_router.get("/history", response_model=HistoryPageResponse)
 async def get_conversation_history(
     user_id: str = DEFAULT_USER_ID,
@@ -190,9 +235,21 @@ async def get_conversation_history(
     try:
         read_service = require_chat_read_service()
         resolved_session_id = require_session_id(session_id)
-        return await read_service.aget_history_page(
-            user_id, resolved_session_id, limit, before, known_revision, turn_id,
+        try:
+            memory = get_unified_memory()
+        except RuntimeError:
+            memory = None
+        stamp = _citation_epoch(memory)
+        cached = known_revision[len(stamp):] if stamp and known_revision and known_revision.startswith(stamp) else None
+        page = await read_service.aget_history_page(
+            user_id, resolved_session_id, limit, before, cached, turn_id,
         )
+        await _filter_history_citations(page, memory=memory, user_id=user_id)
+        if stamp != _citation_epoch(memory):
+            raise StalePageCursor("Memory changed while reading chat citations")
+        if stamp:
+            page["revision"] = stamp + page["revision"]
+        return page
     except StalePageCursor as exc:
         raise HTTPException(status_code=409, detail={"code": "stale_page_cursor", "message": str(exc)}) from exc
     except InvalidPageCursor as exc:

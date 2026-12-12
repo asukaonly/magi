@@ -30,6 +30,17 @@ The optional final text mask covers recognizable sensitive values in the remaini
 model input. These checks run locally without sending text to a classifier. An
 unmarked personal detail with no matching rule can reach a cloud model.
 
+Chat citation snapshots are display data, not continuing authorization. History
+reads verify cited originals under the current user. Feedback reads also use
+the current core model endpoint and check the full lineage in active storage
+or governed archives. Missing, changed, or unreadable evidence is omitted.
+When the allowed set shrinks the prior answer excerpt and aggregate coverage
+are discarded. With no verifiable citations the recheck is unavailable.
+Feedback runs do not replay the conversation, quoted replies or recent tool
+state, and cannot substitute a new memory search for the original citations.
+Independent chat message text remains part of the transcript until removed
+through chat deletion.
+
 Users can interact with L2 artifacts directly:
 
 - **Pending-memory decision**: confirm, reject, or confirm with a literal-value/summary edit through the versioned review command; the host creates any resulting authoritative Assertion atomically.

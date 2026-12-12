@@ -80,7 +80,7 @@ def _build_chat_model_context_port(
 ) -> ModelContextPort | None:
     factory = deps.model_context_port_factory
     session_id = str(getattr(context, "session_id", "") or "").strip()
-    if factory is None or not session_id:
+    if factory is None or not session_id or getattr(context, "recall_feedback", None):
         return None
     return factory(
         session_id,
@@ -258,6 +258,8 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
     async def build_request(self, request: ExecutionRequest) -> PreparedAgentRunRequest:
         prompt_package = await self._build_prompt_package(request)
         selected_tools = list(request.capabilities.tools)
+        if getattr(request.context, "recall_feedback", None):
+            selected_tools = [name for name in selected_tools if name != "memory_query"]
         system_prompt = self._apply_static_system_guidance(
             system_prompt=prompt_package.system_prompt,
             selected_tools=selected_tools,

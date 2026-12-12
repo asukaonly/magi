@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from unittest.mock import AsyncMock
 from types import SimpleNamespace
 
 import pytest
@@ -552,3 +554,34 @@ def test_late_persisted_trace_invalidates_completed_transcript_cache(reader):
         reader.get_history_page("user", "chat", known_revision=failed["revision"])["not_modified"]
         is True
     )
+
+def test_citations_recheck_memory_even_if_chat_revision_matches(reader, client, monkeypatch):
+    event = {"event_id": "example", "user_id": "user", "l1_retrieval_scope": "fact_authoritative"}
+    memory = SimpleNamespace(
+        memory_operation_epoch=lambda: 42,
+        l1=SimpleNamespace(fetch_events=AsyncMock(return_value=[event])),
+        l2=SimpleNamespace(db_path="active", active_correction_evidence_event_ids=AsyncMock(return_value=set())),
+    )
+    monkeypatch.setattr(messages_content, "get_unified_memory", lambda: memory)
+    payload = {
+        "recalled_memories": [{"feedback_ref": "event:example", "statement": "Secret title"}],
+        "recalled_memory_summary": {"total_count": 1},
+    }
+    with sqlite3.connect(reader.repository.database.path) as conn:
+        conn.execute(
+            """INSERT INTO chat_messages(message_id, session_id, user_id, role, message_kind,
+               content_text, created_at_ms, sequence_no, payload_json)
+               VALUES ('answer', 'chat', 'user', 'assistant', 'assistant_final', 'Original reply', 1, 1, ?)""",
+            (json.dumps(payload),),
+        )
+    params = {"user_id": "user", "session_id": "chat"}
+    original = client.get("/api/messages/history", params=params).json()
+    assert original["messages"][0]["payload"]["recalled_memories"] == payload["recalled_memories"]
+    memory.memory_operation_epoch = lambda: 43
+    memory.l1.fetch_events.return_value = []
+    params["known_revision"] = original["revision"]
+    refreshed = client.get("/api/messages/history", params=params).json()
+    assert not refreshed["not_modified"]
+    assert refreshed["messages"][0]["content"] == "Original reply"
+    assert "Secret title" not in json.dumps(refreshed)
+    assert "recalled_memory_summary" not in json.dumps(refreshed)

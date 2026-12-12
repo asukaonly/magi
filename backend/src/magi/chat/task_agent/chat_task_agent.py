@@ -49,6 +49,7 @@ from magi.agent.task_agents.handlers import (
     ExecutionResult,
 )
 from magi.agent.task_agents.common import AgentRunExecutionResult
+from magi.chat.task_agent.context_assembler import CachedConversationHistory
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.reply_context import ChatReplyContextMixin
 from magi.chat.task_agent.recall_feedback_context import ChatRecallFeedbackContextMixin
@@ -534,27 +535,24 @@ class ChatTaskAgent(
             return
 
     async def _load_context_inputs(self, classified: Any, run_decision: Any) -> _ChatContextInputs:
-        session_id = self._context_assembler.require_session_id(
-            classified.user_id, classified.session_id
-        )
+        session_id = self._context_assembler.require_session_id(classified.user_id, classified.session_id)
         active_persona_id = await self._resolve_context_persona_id(run_decision.latest_payload)
         active_run = run_decision.active_run
-        run_id = active_run.run_id if active_run is not None else None
-        current_turn_id = str(
-            getattr(run_decision.latest_payload, "turn_id", None)
-            or getattr(active_run, "root_turn_id", None)
-            or ""
-        ).strip() or None
-        history_context = await self._context_assembler.get_or_load_history_context(
-            classified.user_id,
-            session_id,
-            active_persona_id=active_persona_id,
-            run_id=run_id,
-            current_turn_id=current_turn_id,
-        )
-        history_key = self._context_assembler.history_key(classified.user_id, session_id)
-        reply_context = await self._resolve_reply_context(run_decision.latest_payload)
+        turn_id = getattr(run_decision.latest_payload, "turn_id", None) or getattr(active_run, "root_turn_id", None)
         recall_feedback = await self._resolve_recall_feedback_context(run_decision.latest_payload)
+        # Prior messages and tool state may duplicate a withdrawn citation.
+        if recall_feedback:
+            history_context = CachedConversationHistory(version=0, messages=[])
+        else:
+            history_context = await self._context_assembler.get_or_load_history_context(
+                classified.user_id,
+                session_id,
+                active_persona_id=active_persona_id,
+                run_id=active_run.run_id if active_run else None,
+                current_turn_id=str(turn_id or "").strip() or None,
+            )
+        history_key = self._context_assembler.history_key(classified.user_id, session_id)
+        reply_context = None if recall_feedback else await self._resolve_reply_context(run_decision.latest_payload)
         try:
             sticker_catalog = await asyncio.to_thread(ChatStickerLibrary().catalog, classified.user_id)
         except (ValueError, OSError) as exc:
@@ -566,8 +564,8 @@ class ChatTaskAgent(
             history_context=history_context,
             history=history_context.messages,
             history_key=history_key,
-            recent_tool_errors=self._tool_state_view.recent_errors(history_key),
-            recent_tool_state=self._tool_state_view.recent_state(history_key),
+            recent_tool_errors=[] if recall_feedback else self._tool_state_view.recent_errors(history_key),
+            recent_tool_state=[] if recall_feedback else self._tool_state_view.recent_state(history_key),
             reply_context=reply_context,
             recall_feedback=recall_feedback,
             preferences=_resolve_chat_runtime_preferences(),
