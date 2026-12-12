@@ -327,7 +327,7 @@ class MemoryEmbeddingService:
         for start in range(0, len(normalized_texts), batch_sz):
             positions = list(range(start, min(start + batch_sz, len(texts))))
 
-            async def send() -> tuple[list[list[float] | None], int]:
+            async def send(positions: list[int] = positions) -> tuple[list[list[float] | None], int]:
                 if authorize is not None:
                     positions[:] = await authorize(positions)
                 policy = MemoryModelEgress.for_adapter(adapter)
@@ -362,7 +362,7 @@ class MemoryEmbeddingService:
                 prompt_tokens=prompt_tokens,
             )
             if sub_vectors:
-                for index, vec in zip(positions, sub_vectors):
+                for index, vec in zip(positions, sub_vectors, strict=False):
                     all_vectors[index] = vec
 
         model_name = str(getattr(adapter, "model_name", "embedding"))
