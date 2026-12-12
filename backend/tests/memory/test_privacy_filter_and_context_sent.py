@@ -498,6 +498,10 @@ async def test_cloud_egress_guard_records_sanitized_context_sent_and_exposes_via
     {"source_facets": [{"name": "browser.domain", "text": "secure.chase.com"}]},
     {"content_blocks": [{"kind": "text", "value": "https://secure.chase.com"}]},
     {"provenance": {"file_path": "/home/secret file.pem"}},
+    {"member_paths": ["/home/private/photo with spaces.jpg"]},
+    {"track_name": "https://secure.chase.com/home"},
+    {"representative_messages": ["https://secure.chase.com/home"]},
+    {"notes": "https://secure.chase.com/home"},
     {"activity_snapshot": {"members": [{"repo_path": "/home/private/docs"}]}},
 ])
 def test_privacy_for_nested_source_fields_and_replay(metadata):

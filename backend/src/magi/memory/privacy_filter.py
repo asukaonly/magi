@@ -77,6 +77,8 @@ _PATH_METADATA_KEYS = (
     "repository_path",
     "source_path",
     "absolute_path",
+    "member_paths",
+    "source_paths",
     "raw_payload_ref",
 )
 _TEXT_METADATA_KEYS = (
@@ -89,6 +91,13 @@ _TEXT_METADATA_KEYS = (
     "content",
     "value",
     "pinned_payload",
+    "notes",
+    "location",
+    "track_name",
+    "artist_name",
+    "album_name",
+    "representative_messages",
+    "message",
     "summary",
 )
 

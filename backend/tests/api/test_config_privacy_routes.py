@@ -152,7 +152,7 @@ class TestConfigPrivacyRoutes:
         response = client.post(
             "/api/config/privacy-filter/test",
             json={
-                "url": "https://example.com/?api_key=sk-live-1234567890abcdef",
+                "url": "https://example.com/public",
                 "privacy_filter": {
                     "enabled": True,
                     "default_action": "local_only",
@@ -169,8 +169,9 @@ class TestConfigPrivacyRoutes:
         assert data["cloud_egress_outcome"] == "local_chat_model"
         assert data["was_redacted"] is False
 
-    def test_cloud_llm_redacts_allowed_url_with_secret_when_enabled(self, monkeypatch) -> None:
-        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
+    @pytest.mark.parametrize("local", [True, False])
+    def test_url_credentials_restrict_ingestion_before_chat_redaction(self, monkeypatch, local) -> None:
+        monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: local)
         client = _public_config_client()
         response = client.post(
             "/api/config/privacy-filter/test",
@@ -187,10 +188,10 @@ class TestConfigPrivacyRoutes:
         )
         assert response.status_code == 200
         data = response.json()["data"]
-        assert data["action"] == "allow"
-        assert data["cloud_egress_outcome"] == "sent_redacted"
-        assert data["was_redacted"] is True
-        assert "sk-live-1234567890abcdef" not in data["redacted_text"]
+        assert data["action"] == "local_only"
+        assert data["cloud_egress_outcome"] == "blocked_local_only"
+        assert data["was_redacted"] is False
+        assert data["redacted_text"] == ""
 
     @pytest.mark.parametrize(("provider_type", "default_url", "chat_url", "expected"), [
         ("openai", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
