@@ -146,6 +146,7 @@ class UnifiedMemoryStore(
             raise ValueError("Enabled L1 memory requires an event repository")
         self.storage_usage = storage_usage
         self.external_derivation_cleanup = None
+        self.external_source_revisions: Callable[[list[str]], Awaitable[list[tuple[str, str, str]]]] | None = None
         self.external_source_cleanup: Callable[[list[str]], Awaitable[None]] | None = None
         paths = self._resolve_memory_store_paths(
             db_path=db_path,

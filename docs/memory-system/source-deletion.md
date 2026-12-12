@@ -136,6 +136,11 @@ Each layer owns removal of its own derivatives:
   physically purges soft-deleted plugin L1 records and their satellite tables.
   These steps run before each durable page is acknowledged. A failure keeps
   the operation recoverable, and restarting retries with the same barriers.
+  On upgrade, already withdrawn plugin records are reconciled from durable
+  deletion references. Where both the source journal and the original L1
+  record have already disappeared, the host cannot reconstruct a missing
+  version identity from an opaque receipt alone. Existing barriers remain in
+  force. The upgrade does not retroactively modify earlier backup files.
 
 When a time-range action retains L1, the raw occurrence remains available for
 timeline and audit use, but every event selected for the range is still passed

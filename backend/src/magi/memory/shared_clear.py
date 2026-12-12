@@ -59,6 +59,7 @@ _SHARED_AUXILIARY_USER_TABLES = (
     "memory_source_turn_cutoffs",
     "memory_time_range_forget_barriers",
     "memory_forget_operation_refs",
+    "memory_pending_source_redactions",
     "memory_forget_operation_events",
     "memory_forget_operations",
     "embedding_rebuild_job_layers",

@@ -175,3 +175,90 @@ async def test_pending_withdrawal_preserves_siblings_progress_and_shared_assets(
         await store.read_resource(owner, private)
     await store.record_receipt(reloaded, b, event_id="kept", outcome="persisted")
     assert (await store.accept_batch(owner, reloaded)).cursor == "p1"
+
+
+@pytest.mark.asyncio
+async def test_upgrade_redacts_prior_deletions_from_l1_or_journal_and_retries(tmp_path):
+    from _shared.memory_stores import build_l1_store
+    from magi.awareness.source_forgetting import source_evidence_revisions
+    from magi.db.runner import run_upgrade_database
+
+    paths = RuntimePaths(tmp_path / "runtime")
+    run_upgrade_database("memory_shared", paths.memory_db_path, revision="v66_promotion_counter")
+    l1 = build_l1_store(db_path=str(paths.l1_memory_db_path), vector_enabled=False)
+    await l1.initialize(start_workers=False)
+    single = _event("first", key="evidence:original")
+    kept = _event("kept", connection="third", key="evidence:kept")
+    try:
+        await l1.store(single)
+        await l1.store(kept)
+        await l1.mark_deleted(single.event_id)
+    finally:
+        await l1.shutdown()
+
+    sources = SourceStore(paths.runtime_dir / "plugin_sources.db")
+    owner = PluginConnection(connection_id="second", plugin_id="notes", display_name="Notes", enabled=True)
+    checkpoint = await sources.checkpoint(owner, "notes", "notes")
+    change = SourceChange(object_id="object-name", version="v1", payload={"title": "journal only"})
+    pending = await sources.stage_batch(owner, checkpoint, SourceChangeBatch(changes=[change]))
+    await sources.record_receipt(pending, change, event_id="second", outcome="persisted")
+    await sources.accept_batch(owner, pending)
+
+    with sqlite3.connect(paths.memory_db_path) as db:
+        for event_id, selector, ref_type in (
+            ("first", "known_events", "source_item"),
+            ("second", "source_records", "idempotency"),
+            ("kept", "known_events", "source_item"),
+        ):
+            db.execute(
+                """
+                INSERT INTO memory_forget_operations(
+                    operation_id, selector_kind, selector_hash, selector_json, reason, status, phase, created_at, updated_at
+                ) VALUES (?, ?, 'hash', '{}', 'withdrawn', 'completed', 'completed', 1, 1)
+                """, (event_id, selector),
+            )
+            db.execute(
+                """INSERT INTO memory_forget_operation_refs VALUES (?, ?, 'barrier', ?, 'previous-hash', 1)""",
+                (event_id, event_id, ref_type),
+            )
+            if event_id != "kept":
+                db.execute(
+                    "INSERT INTO memory_source_event_tombstones(event_id, reason, created_at) VALUES (?, 'withdrawn', 1)",
+                    (event_id,),
+                )
+    run_upgrade_database("memory_shared", paths.memory_db_path)
+
+    async def interrupted(event_ids):
+        assert event_ids == ["first", "second"]
+        raise RuntimeError("cleanup interrupted")
+
+    def open_store(cleanup):
+        store = _store(tmp_path)
+        store.external_source_revisions = partial(source_evidence_revisions, sources)
+        store.external_source_cleanup = cleanup
+        return store
+
+    failing = open_store(interrupted)
+    try:
+        with pytest.raises(RuntimeError, match="cleanup interrupted"):
+            await failing.initialize(start_workers=False)
+        with sqlite3.connect(paths.memory_db_path) as db:
+            assert db.execute("SELECT COUNT(*) FROM memory_pending_source_redactions").fetchone() == (2,)
+    finally:
+        await failing.shutdown()
+
+    repaired = open_store(partial(forget_source_evidence, sources))
+    await repaired.initialize(start_workers=False)
+    try:
+        assert await repaired.l1.get_event("first") is None
+        assert await repaired.l1.get_event("kept") is not None
+        assert await source_evidence_revisions(sources, ["second"]) == []
+        with sqlite3.connect(paths.memory_db_path) as db:
+            assert db.execute("SELECT COUNT(*) FROM memory_pending_source_redactions").fetchone() == (0,)
+        bulk = source_object_identity("second", "notes", "object-name")
+        original = single.source_item_id
+        assert await SourceEventCommitter(unified_memory=repaired).blocked_source_revisions([
+            (item, version) for item in (original, bulk, kept.source_item_id) for version in ("v1", "v2")
+        ]) == {(original, "v1"), (original, "v2"), (bulk, "v1")}
+    finally:
+        await repaired.shutdown()

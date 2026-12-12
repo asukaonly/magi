@@ -36,6 +36,7 @@ class MemoryStoreModule(LifecycleModule):
         *,
         enable_embedding: bool = True,
         portrait_projection_refresh_registrar: Callable[[Any], None] | None = None,
+        external_source_revisions: Callable[[list[str]], Awaitable[list[tuple[str, str, str]]]] | None = None,
         external_source_cleanup: Callable[[list[str]], Awaitable[None]] | None = None,
         external_derivation_cleanup: Callable[[list[str]], Awaitable[None]] | None = None,
     ):
@@ -55,6 +56,7 @@ class MemoryStoreModule(LifecycleModule):
         self._enable_embedding = enable_embedding
         self._portrait_projection_refresh_registrar = portrait_projection_refresh_registrar
         self._external_derivation_cleanup = external_derivation_cleanup
+        self._external_source_revisions = external_source_revisions
         self._external_source_cleanup = external_source_cleanup
 
     async def init(self) -> None:
@@ -84,6 +86,7 @@ class MemoryStoreModule(LifecycleModule):
         if self._portrait_projection_refresh_registrar is not None:
             self._portrait_projection_refresh_registrar(self._context.memory.unified_memory)
         self._context.memory.unified_memory.external_derivation_cleanup = self._external_derivation_cleanup
+        self._context.memory.unified_memory.external_source_revisions = self._external_source_revisions
         self._context.memory.unified_memory.external_source_cleanup = self._external_source_cleanup
         await self._context.memory.unified_memory.initialize(
             start_workers=not recovery_pending,

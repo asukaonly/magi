@@ -23,7 +23,7 @@ from .attention_watches import AttentionWatchesModule
 from .persona_reflection import PersonaReflectionModule, forget_persona_and_task_derivatives
 from .schedule_readiness import schedule_target_ready
 
-from ..awareness.source_forgetting import forget_source_evidence
+from ..awareness.source_forgetting import forget_source_evidence, source_evidence_revisions
 from ..core.logger import get_logger
 
 from ..agent.execution.function_calling.headless_factory import (
@@ -248,6 +248,7 @@ def _build_stateful_service_modules(context: RuntimeBootstrapContext) -> list[Li
         MemoryStoreModule(
             context,
             portrait_projection_refresh_registrar=lambda memory: configure_user_projection_runtime(context, memory),
+            external_source_revisions=lambda ids: source_evidence_revisions(context.plugins.source_store, ids),
             external_source_cleanup=lambda event_ids: forget_source_evidence(context.plugins.source_store, event_ids),
             external_derivation_cleanup=lambda event_ids: forget_persona_and_task_derivatives(context, event_ids),
         ),

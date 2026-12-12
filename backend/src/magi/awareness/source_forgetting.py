@@ -7,7 +7,27 @@ from collections import defaultdict
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
-from .source_store import SourceStore
+from .source_store import SourceStore, source_object_identity
+
+
+async def source_evidence_revisions(store: SourceStore, event_ids: list[str]) -> list[tuple[str, str, str]]:
+    """Resolve withdrawn event IDs without exposing raw object names to memory."""
+    await store.initialize()
+    async with sqlite_connection_async(store.db_path) as db:
+        rows = await db.execute_fetchall(
+            """
+            SELECT json_extract(receipt_json, '$.event_id'), connection_id, source_id, object_id, version
+            FROM source_versions
+            WHERE json_extract(receipt_json, '$.event_id') IN (
+                SELECT CAST(value AS TEXT) FROM json_each(?)
+            )
+            """,
+            (json.dumps(event_ids),),
+        )
+    return [
+        (event_id, source_object_identity(connection_id, source_id, object_id), version)
+        for event_id, connection_id, source_id, object_id, version in rows
+    ]
 
 
 async def forget_source_evidence(store: SourceStore, event_ids: list[str]) -> None:

@@ -21,6 +21,7 @@ from magi_plugin_sdk.fs import (
 
 from ..core.sqlite import secure_compact_sqlite
 from .clear_generation import current_memory_clear_generation
+from .forgetting.redactions import repair_withdrawn_sources
 from .l2.projection.entity_links import (
     begin_event_entity_link_projection_clear,
     clear_event_entity_link_projection_recovery,
@@ -95,6 +96,7 @@ class UnifiedMemoryLifecycleMixin:
                 await current_memory_clear_generation(self.memory_db_path)
             )
         if recover_pending:
+            await repair_withdrawn_sources(self)
             recovery = await self.resume_pending_forget_operations(
                 force=True,
                 fail_on_barrier_error=True,

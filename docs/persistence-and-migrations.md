@@ -1058,6 +1058,14 @@ crash. Startup must stop if these barriers cannot be read or pending deletion
 cannot be recovered, because continuing would allow data the user removed to be
 projected again.
 
+The `v67_source_redactions` revision queues exact event IDs with existing
+durable source replay barriers. Startup resolves their object and revision
+hashes through the configured L1 provider or the local source journal before
+retiring the old copies. A retry can finish an interrupted page without
+reconstructing erased content. Full memory clear also clears the queue.
+Previously retired summaries with no remaining sources lose their prose and
+descriptive fields during the upgrade. A downgrade cannot restore erased data.
+
 ## How migrations run
 
 `DatabaseMigrationModule.init` (in `backend/src/magi/db/lifecycle.py`)
