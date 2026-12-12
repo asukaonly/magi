@@ -8,6 +8,8 @@ selection that discarded useful cross-layer evidence.
 
 from __future__ import annotations
 
+from .evidence.recall import requests_conversation
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -156,9 +158,8 @@ class _ProjectedFindings:
         return self.relationship_dropped + self.assertion_dropped
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
+def _chat_requested(request: RetrievalQuery) -> bool:
+    return request.include_conversation or requests_conversation(request.query) or _has_explicit_chat_source(request.source_filters)
 
 
 def build_findings(
@@ -168,9 +169,7 @@ def build_findings(
 ) -> tuple[list[dict[str, Any]], int]:
     """Build a ranked list of findings from all memory layers.
 
-    Every layer's results are projected, scored with a unified quality
-    metric, and sorted.  Mode preference is a soft bonus rather than a
-    hard layer selector.
+    Layer preference is a soft bonus after evidence selection.
 
     Returns ``(findings, dropped_count)``. ``dropped_count > 0`` when
     ``canonical_names`` is supplied and some L2 findings were filtered
@@ -218,7 +217,7 @@ def _attach_conversation_evidence(
                 continue
             context = _drop_echo_findings(_project_events(
                 bundle.get("answer_events", []), mode=mode,
-                explicit_chat_source=_has_explicit_chat_source(request.source_filters),
+                explicit_chat_source=_chat_requested(request),
             ), request=request)
             if context:
                 finding["conversation_context"] = context
@@ -239,7 +238,7 @@ def _project_payload_findings(
     candidates = _project_events(
         payload.l1_events,
         mode=mode,
-        explicit_chat_source=_has_explicit_chat_source(request.source_filters),
+        explicit_chat_source=_chat_requested(request),
         dropped_sink=projection_dropped,
     )
     rel_findings, rel_dropped = _project_relationships(payload.l2_relationships, canonical_names)

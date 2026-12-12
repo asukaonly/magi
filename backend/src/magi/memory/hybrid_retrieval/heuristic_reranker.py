@@ -13,6 +13,7 @@ from .answerability import (
     extract_query_tokens,
     extract_quoted_spans,
 )
+from ..evidence.recall import is_conversation_only, requests_conversation
 from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .reranker_base import BaseRetrievalReranker, NoopRetrievalReranker
 from .reranker_utils import (
@@ -211,6 +212,8 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         # bottom-ranked, and scaling it by a <1 weight would perversely raise
         # it. Unknown/missing class -> weight 1.0 (see _l1_evidence_weight).
         evidence_weight = _l1_evidence_weight(item.get("evidence_class"))
+        if is_conversation_only(item):
+            evidence_weight = 1.0 if requests_conversation(query) else 0.0
         final_score = unweighted_score * evidence_weight if unweighted_score > 0 else unweighted_score
         trace = {
             "backend": "heuristic",

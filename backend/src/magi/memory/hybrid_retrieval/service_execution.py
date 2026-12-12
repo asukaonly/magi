@@ -6,6 +6,7 @@ import logging
 from typing import Any, Optional, Protocol, cast
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from ..evidence.recall import select_evidence
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
 from .models import IntentDeciderInput, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_backstops import HybridRetrievalBackstopMixin
@@ -94,6 +95,13 @@ class HybridRetrievalExecutionMixin(
             request,
             payload,
         )
+        prior_count = len(payload.l1_events)
+        payload.l1_events = select_evidence(
+            payload.l1_events, request.query,
+            include_conversation=request.include_conversation or bool(payload.trace.get("indexical_resolved")),
+        )
+        payload.trace["l1_before_fusion"] = len(payload.l1_events)
+        payload.trace["dialogue_excluded"] = prior_count - len(payload.l1_events)
         return await host._apply_post_processing(payload, request=request, mode_plan=mode_plan)
 
     def _prepare_primary_plans(

@@ -21,6 +21,7 @@ from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDeci
 from .mode_registry import MODE_REGISTRY, VALID_MODES
 from .recall_shape import RecallShape
 from .router import normalize_query_mode
+from ..evidence.recall import requests_conversation
 from ..privacy_filter import (
     is_active_chat_llm_local,
     is_excluded_from_llm,
@@ -441,9 +442,12 @@ class HybridRetrievalService(
             if adapted_config is not self._config:
                 effective_l1 = self._l1.with_config(adapted_config)
                 payload.trace["mode_rrf_applied"] = True
-        if effective_l1 is not None and mode_plan.l1_retrieval_scopes is not None:
-            effective_l1 = effective_l1.with_l1_retrieval_scopes(mode_plan.l1_retrieval_scopes)
-            payload.trace["l1_retrieval_scopes"] = list(mode_plan.l1_retrieval_scopes)
+        scopes = mode_plan.l1_retrieval_scopes
+        if mode_context.request.include_conversation or requests_conversation(mode_context.request.query):
+            scopes = ["fact_authoritative", "conversation_only"]
+        if effective_l1 is not None and scopes is not None:
+            effective_l1 = effective_l1.with_l1_retrieval_scopes(scopes)
+            payload.trace["l1_retrieval_scopes"] = list(scopes)
         if mode_context.indexical.is_indexical and mode_context.indexical.l1_retrieval_scope:
             indexical_scopes = [mode_context.indexical.l1_retrieval_scope]
             if effective_l1 is not None:

@@ -68,9 +68,8 @@ async def test_unresolved_indexical_input_preserves_executed_mode(
         historical_memory, config=RetrievalConfig(intent_decider_llm_enabled=False)
     )
     payload = await service.query(RetrievalQuery(query=query, query_mode=mode, user_id="u1"))
-    assert {event["event_id"] for event in payload.l1_events} == (
-        {"old-name", "external-name"} if expected_mode == "event_stream" else {"external-name"}
-    )
+    assert {event["event_id"] for event in payload.l1_events} == {"external-name"}
+    assert payload.trace["l1_retrieval_scopes"] == ["fact_authoritative"]
     assert payload.trace["mode_source"] == source
     assert payload.trace["resolved_query_mode"] == expected_mode
     assert payload.trace.get("indexical_cue_orphaned") == orphaned

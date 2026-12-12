@@ -425,3 +425,13 @@ barriers after a cache reset. The complete returned record is checked before
 building answer evidence. Drop applies to both local and cloud reads.
 Local-only items are withheld from remote model requests. An omission prevents
 an exhaustive claim.
+
+### Dialogue and original evidence
+
+Event, episode and experience searches default to fact-authoritative L1
+records. Questions, ungrounded assistant text and requests are evidence of an
+exchange only. Explicit searches for past wording and the workbench dialogue
+option can include those messages. Resolved conversational references retain
+their narrower conversation scope. The host rechecks previously classified
+chat messages and presents only the declarative part of a mixed question
+during ordinary recall. Reading the original remains a separate operation.

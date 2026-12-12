@@ -125,8 +125,7 @@ async def test_recall_modes_execute_experience_and_evidence_policy_without_episo
     assert [item["experience_id"] for item in result.l2_experiences] == (
         ["exp-codename"] if recalls_experience else []
     )
-    assert {item["event_id"] for item in result.l1_events} == (
-        {"old-name", "external-name"} if recalls_experience else {"external-name"}
-    )
+    assert {item["event_id"] for item in result.l1_events} == {"external-name"}
+    assert result.trace["l1_retrieval_scopes"] == ["fact_authoritative"]
     assert result.l2_episodes == []
     substrate.assert_not_awaited()

@@ -35,6 +35,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     # new mode here, include L1 in primary or fallback.
     "event_stream": QueryModePlan(
         mode="event_stream",
+        l1_retrieval_scopes=["fact_authoritative"],
         primary_layers=["L1"],
         fallback_layers=[],
         retrieval_units=["event"],
@@ -92,6 +93,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     ),
     "episode_recall": QueryModePlan(
         mode="episode_recall",
+        l1_retrieval_scopes=["fact_authoritative"],
         primary_layers=["L2", "L1"],
         fallback_layers=["L3"],
         retrieval_units=["experience", "event"],
@@ -111,6 +113,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     ),
     "experience_recall": QueryModePlan(
         mode="experience_recall",
+        l1_retrieval_scopes=["fact_authoritative"],
         primary_layers=["L2", "L1"],
         fallback_layers=["L3"],
         retrieval_units=["experience", "event"],
