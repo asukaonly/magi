@@ -390,3 +390,58 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
             }))
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
+    """Use provider fixtures to exercise the full SDK -> storage -> recall tool boundary."""
+    shared_db = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(shared_db)
+    memory = build_memory_store(
+        memory_db_path=shared_db, l1_db_path=str(tmp_path / "l1.db"), persist_dir=str(tmp_path / "memory"),
+    )
+    store = SourceStore(tmp_path / "sources.db")
+    context = ToolExecutionContext(
+        agent_id="journey", env_vars={"user_id": "local_user"}, capabilities=build_tool_capabilities(),
+    )
+    question = "Where was I supposed to take my string instrument for repairs?"
+    evidence = "A luthier appointment at Ember Arcade."
+    verdicts = iter(["related", "invented", "verified"])
+    calls = []
+
+    async def chat(**kwargs):
+        kind = kwargs["event_context"]["request_kind"]
+        calls.append(kind)
+        content = kwargs["messages"][0]["content"]
+        if kind == "memory:hybrid_query_expansion":
+            assert content == question
+            return json.dumps(["luthier appointment"])
+        assert kind == "memory:grounding_filter"
+        candidate = next(row for row in json.loads(content)["candidates"] if evidence in row["content"])
+        index = candidate["idx"]
+        verdict = next(verdicts)
+        quote = candidate["content"] if verdict == "verified" else "The appointment was at another venue."
+        return json.dumps({"keep": [index], "support": [] if verdict == "related" else [{"idx": index, "quote": quote}]})
+
+    try:
+        await memory.initialize(start_projection_workers=False)
+        ids = await sync_sources(tmp_path, memory, store, [("calendar", "repair", 55, evidence)])
+        config = RetrievalConfig(intent_decider_llm_enabled=False, grounding_filter_min_candidates=1)
+        service = HybridRetrievalService(memory, config=config, llm_provider_bridge=SimpleNamespace(chat=chat))
+        with get_container().override_providers(
+            unified_memory=memory, hybrid_retrieval_service=service,
+            runtime_bootstrap_context=SimpleNamespace(plugins=SimpleNamespace(source_store=store)),
+            source_registry=SourceRegistry(), plugin_manager=SimpleNamespace(connection_store={}),
+            plugin_projection_service=PluginProjectionService(iter_loaded_plugins=tuple),
+        ):
+            for expected in ("partial", "partial", "sufficient"):
+                result = await MemoryQueryTool().execute({"query": question, "limit": 1}, context)
+                assert result.success, result.error
+                recall = result.data["recall"]
+                assert calls == ["memory:hybrid_query_expansion", "memory:grounding_filter"]
+                calls.clear()
+                assert_source(recall["findings"][0], "calendar", "repair", ids["repair"], evidence)
+                assert recall["answerability"] == expected, recall
+                assert "support_spans" not in str(recall)
+    finally:
+        await memory.shutdown()
