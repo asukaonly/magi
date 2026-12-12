@@ -186,6 +186,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
     elif adapter:
         from openai import APIError
 
+        from magi.llm.output_limit import OutputLimitReached
         from magi.llm.provider_bridge import LLMProviderBridge
 
         messages = [
@@ -214,6 +215,10 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
                 temperature=0,
                 max_tokens=192,
             )
+        except OutputLimitReached:
+            # Record incomplete generation and run the rest of the controls.
+            # The final assertion still fails on every incomplete answer.
+            row["status"] = "output_limit"
         except APIError as exc:
             row["status"] = "provider_error"
             row["error"] = str(exc)
