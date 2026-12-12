@@ -16,9 +16,9 @@ from _shared.user_projections import build_user_projection_repositories
 from magi.agent.task_agents.handlers import (
     CapabilitySelection,
     ChatRuntimeContext,
-    GenericFactPayload,
     IncomingFactKind,
     TurnAdmissionDecision,
+    UserMessagePayload,
 )
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
@@ -39,6 +39,29 @@ _PRESET = Path(__file__).resolve().parents[3] / "personalities/zh/echo_ai_assist
 
 def _elapsed(start: float) -> float:
     return round((time.perf_counter() - start) * 1000, 2)
+
+
+def owner_context(question: str) -> ChatRuntimeContext:
+    """Build a fresh, typed owner message without any fixture answer metadata."""
+    session = uuid4().hex
+    return ChatRuntimeContext(
+        agent_id=_USER, agent_type="chat", user_id=_USER, runtime_key=f"chat:{_USER}",
+        session_id=session, session_run_id=f"run-{session}", history_key=f"{_USER}::{session}",
+        conversation_history=[], history=[], latest_fact=None, recent_facts=[], batch_facts=[],
+        latest_user_message=question, incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+        latest_payload=UserMessagePayload(
+            user_id=_USER, session_id=session, turn_id=uuid4().hex, content=question, source="magi-chat",
+        ),
+    )
+
+
+def admission_flags(admission: TurnAdmissionDecision) -> dict[str, bool]:
+    """Separate host policy from calls reaching the registered tool."""
+    return {
+        "allow_memory_lookup": admission.allow_memory_lookup,
+        "explicit": admission.required_memory_query is not None,
+        "verify_personal_fact": getattr(admission, "verify_personal_fact", False),
+    }
 
 
 def chat_outcome(answer: str, outcome: dict[str, Any]) -> dict[str, Any]:
@@ -116,6 +139,7 @@ async def run_chat(
     """Capture only actual tool invocations made during the native chat loop."""
     calls: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
+    flags: dict[str, bool] = {}
 
     async def observe_request(request: httpx.Request) -> None:
         if request.url.host not in {"localhost", "127.0.0.1", "::1"}:
@@ -171,19 +195,11 @@ async def run_chat(
                 permission_gateway_provider=lambda: gateway,
                 user_projection_repositories=build_user_projection_repositories(shared_db),
             )
-        session = uuid4().hex
-        context = ChatRuntimeContext(
-            agent_id=_USER, agent_type="chat", user_id=_USER, runtime_key=f"chat:{_USER}",
-            session_id=session, session_run_id=f"run-{session}", history_key=f"{_USER}::{session}",
-            conversation_history=[], history=[], latest_fact=None, recent_facts=[], batch_facts=[],
-            latest_user_message=question, incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
-            latest_payload=GenericFactPayload(),
-        )
-        tools = ["memory_query"]
+        context = owner_context(question)
+        admission = await agent.admit_context(context)
+        flags.update(admission_flags(admission))
         request = await agent.build_execution_request(
-            context,
-            TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None, tools=tools),
-            CapabilitySelection(tools=tools),
+            context, admission, CapabilitySelection(tools=["memory_query"]),
         )
         with patch("magi.tools.capabilities._provider", return_value=build_tool_capabilities()):
             execution = await agent.execute_request(context, request)
@@ -198,4 +214,7 @@ async def run_chat(
         row = {"answer": None, "status": "error", "error": f"{type(exc).__name__}: {exc}"}
     finally:
         hooks.remove(observe_request)
-    return {**row, "calls": calls, "requests": requests, "elapsed_ms": _elapsed(start)}
+    return {
+        **row, "admission": flags, "registered_tool_invocations": len(calls),
+        "calls": calls, "requests": requests, "elapsed_ms": _elapsed(start),
+    }

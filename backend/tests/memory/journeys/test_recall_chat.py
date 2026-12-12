@@ -16,7 +16,10 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_memory_store
+from _shared.user_projections import build_user_projection_repositories
+from magi.agent.task_agents.handlers import UserMessagePayload
 from magi.awareness.source_store import SourceStore
+from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.core.container import get_container
 from magi.db import run_upgrade_head
 from magi.i18n import language_context
@@ -26,11 +29,12 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.utils.runtime import get_runtime_paths
-from recall_chat_runner import chat_outcome, observe_delivery, run_chat
+from recall_chat_runner import admission_flags, chat_outcome, observe_delivery, owner_context, run_chat
 from test_passive_recall import configure_local_models, sync_sources
 from test_recall_challenge import _DIGEST, _load
 
 _REPORT = "MAGI_EVAL_CHAT_REPORT"
+_ADMISSION = "owner_chat_v1"
 
 
 def _select(questions: list[list[Any]], ids: str, shard: str) -> list[tuple[str, str]]:
@@ -101,6 +105,29 @@ def test_chat_resume_skips_completed_no_lookup_but_retries_errors(tmp_path: Path
     assert _pending(path, config, selected) == selected[2:]
     with pytest.raises(AssertionError):
         _pending(path, {"model": "other"}, selected)
+    with pytest.raises(AssertionError, match="configuration changed"):
+        _pending(path, {**config, "admission": _ADMISSION}, selected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("bound_chat_reader")
+async def test_replay_owner_admission_honors_lookup_and_refusal(tmp_path: Path) -> None:
+    owner = owner_context("请查我的记录，我上次放在哪？")
+    declined = owner_context("请不要查我的记录。")
+    assert owner.session_id != declined.session_id
+    assert isinstance(owner.latest_payload, UserMessagePayload)
+    assert isinstance(declined.latest_payload, UserMessagePayload)
+    assert owner.latest_payload.turn_id and owner.latest_payload.turn_id != declined.latest_payload.turn_id
+    agent = ChatTaskAgent(
+        agent_id=owner.user_id,
+        user_projection_repositories=build_user_projection_repositories(str(tmp_path / "memory.db")),
+    )
+    explicit = await agent.admit_context(owner)
+    assert explicit.required_memory_query == "我上次放在哪？"
+    assert admission_flags(explicit)["explicit"]
+    assert admission_flags(await agent.admit_context(declined)) == {
+        "allow_memory_lookup": False, "explicit": False, "verify_personal_fact": False,
+    }
 
 
 def test_empty_failed_answer_preserves_the_agent_failure_reason() -> None:
@@ -145,6 +172,7 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         query_expansion_enabled=False, grounding_filter_timeout_seconds=30,
     )
     config = json.loads(json.dumps({
+        "admission": _ADMISSION,
         "verifier_effort": effort, "fixture": _DIGEST, "model": model, "url": url, "timeout": timeout,
         "embedding": os.getenv("MAGI_EVAL_LOCAL_EMBEDDING_DIR"),
         "embedding_variant": os.getenv("MAGI_EVAL_EMBEDDING_VARIANT"),
@@ -205,7 +233,11 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
                 await asyncio.to_thread(_append, report, row)
                 if _retry(row):
                     errors.append(qid)
-                print(f"CHAT {qid} {row['status']} calls={len(row['calls'])} ms={row['elapsed_ms']}", flush=True)
+                print(
+                    f"CHAT {qid} {row['status']} calls={row['registered_tool_invocations']} "
+                    f"ms={row['elapsed_ms']} admission={row['admission']}",
+                    flush=True,
+                )
     finally:
         logging.disable(previous)
         await adapter._client.close()
