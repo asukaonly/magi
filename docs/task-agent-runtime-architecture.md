@@ -2044,6 +2044,13 @@ explicitly untrusted and partial coverage forbids unsupported absence/count/curr
 state claims. The local memory query capability remains separate for automatic
 context and plugin host services; invoking either does not trigger source I/O.
 
+For both explicit lookups and model-selected calls, the dispatcher can supply
+up to four prior user or assistant messages for conversational references.
+It excludes the current question, runtime-owned context layers, system messages,
+tool calls and tool results before applying that limit. Runtime ownership uses
+typed metadata so that quoted tags in user text remain valid dialogue. These
+turns guide retrieval routing. Answer evidence comes from governed records.
+
 
 Operations can declare `max_request_age_seconds` independently of their execution
 `timeout_seconds`. Admission and the final handler boundary both reject expired

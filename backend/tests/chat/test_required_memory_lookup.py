@@ -89,7 +89,7 @@ def recall(statement="冬季最后一班船从青鹭码头出发。", **updates)
 @pytest.fixture
 def runtime(monkeypatch):
     caps = ToolCapabilities(
-        memory_query=SimpleNamespace(build_query=lambda **kw: SimpleNamespace(**kw)),
+        memory_query=SimpleNamespace(build_query=SimpleNamespace, make_conversation_turn=SimpleNamespace),
         personal_retrieval=SimpleNamespace(retrieve=AsyncMock(return_value=recall())),
     )
     registry = ToolRegistry()
@@ -110,7 +110,7 @@ def runtime(monkeypatch):
     host._call_llm_with_tools.assert_not_awaited()
 
 
-async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=True):
+async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=True, **layers):
     host, _ = runtime
     ctx, admission = admit(text)
     if not supports_calls:
@@ -118,6 +118,7 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=
     prepared = PreparedAgentRunRequest(
         mode=None, context=ctx, admission=admission, capabilities=SimpleNamespace(),
         selected_tools=["memory_query"] if tools else [], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
+        **layers,
     )
     ctrl = null_run_control()
     if token:
@@ -133,13 +134,14 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, supports_calls=
 async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, detail):
     host, retrieve = runtime
     retrieve.return_value = recall(detail)
-    result = await run(runtime, question)
+    result = await run(runtime, question, runtime_world_state="Clock", working_context="Task instructions")
     assert result.succeeded and detail in result.content
     assert "memory_query" not in result.content
     host.permission_gateway.gate.assert_awaited_once()
     retrieve.assert_awaited_once()
     req = retrieve.await_args.args[0]
     assert req.user_id == "owner" and req.session_id is None
+    assert req.conversation_context is None
     assert req.exclude_user_text == question and req.query == admit(question)[1].required_memory_query
     assert retrieve.await_args.kwargs["retrieval_policy"] == "memory_only"
     assert result.message_payload["recalled_memories"][0]["record_ref"] == {"kind": "event", "id": "note-1"}

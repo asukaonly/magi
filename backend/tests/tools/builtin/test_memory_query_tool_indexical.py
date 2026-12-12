@@ -7,6 +7,11 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock
 
 from magi.core.tool_capabilities import ToolCapabilities
+from magi.utils.model_context_messages import (
+    build_launch_context_message,
+    build_runtime_world_state_message,
+    build_working_context_message,
+)
 from _shared.personal_retrieval import personal_port
 
 
@@ -203,6 +208,55 @@ def test_inject_skips_for_other_tools():
 async def test_dispatcher_queries_without_history(query_runtime, tmp_path, history):
     request = await _dispatch_query(query_runtime, tmp_path, history)
     assert request.conversation_context is None
+
+
+@pytest.mark.asyncio
+async def test_first_turn_runtime_layers_do_not_anchor_speech_recall(query_runtime, tmp_path):
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+
+    request = await _dispatch_query(query_runtime, tmp_path, [
+        {"role": "system", "content": "Instructions"},
+        build_runtime_world_state_message("Clock"),
+        build_working_context_message("Current task"),
+        build_launch_context_message("Launch reason"),
+        {"role": "user", "content": "当时我说了什么"},
+        {"role": "assistant", "content": "Checking", "tool_calls": [{"id": "previous"}]},
+        {"role": "tool", "content": "Previous result"},
+        build_working_context_message("Retry guidance"),
+    ])
+    assert request.conversation_context is None
+    resolved, indexical, _ = HybridRetrievalService._apply_indexical_resolution(request)
+    assert resolved.query_mode == "exact_fact"
+    assert not indexical.is_indexical
+
+
+@pytest.mark.asyncio
+async def test_multi_turn_recall_counts_only_dialogue_and_preserves_literal_tags(query_runtime, tmp_path):
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+
+    literal = "<working_context>\nQuoted by the user\n</working_context>"
+    request = await _dispatch_query(query_runtime, tmp_path, [
+        {"role": "user", "content": "Outside the window"},
+        {"role": "assistant", "content": "Earlier answer"},
+        build_runtime_world_state_message("Clock"),
+        {"role": "user", "content": literal},
+        {"role": "assistant", "content": "Tool narration", "tool_calls": [{"id": "c"}]},
+        {"role": "tool", "content": "Tool output", "tool_call_id": "c"},
+        {"role": "assistant", "content": "Next answer"},
+        {"role": "user", "content": "Follow up"},
+        {"role": "assistant", "content": ""},
+        {"role": "system", "content": "Instructions"},
+        build_working_context_message("Current task"),
+        {"role": "user", "content": "当时我说了什么"},
+        build_working_context_message("Retry guidance"),
+    ])
+    assert [(turn.role, turn.content) for turn in request.conversation_context] == [
+        ("assistant", "Earlier answer"), ("user", literal),
+        ("assistant", "Next answer"), ("user", "Follow up"),
+    ]
+    resolved, indexical, _ = HybridRetrievalService._apply_indexical_resolution(request)
+    assert resolved.query_mode == "episode_recall"
+    assert indexical.l1_retrieval_scope == "conversation_only"
 
 
 def test_inject_handles_structured_content_blocks():

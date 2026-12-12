@@ -18,6 +18,7 @@ from ._tool_execution_contracts import (
 )
 from .types import ToolCall, ToolCallResult
 from magi.skills.allowed_tools_rules import ToolRule
+from magi.utils.model_context_messages import is_runtime_owned_context_message
 
 logger = logging.getLogger(__name__)
 
@@ -53,22 +54,7 @@ def _inject_memory_query_context(
     parameters: dict[str, Any],
     recent_messages: list[dict[str, Any]] | None,
 ) -> dict[str, Any]:
-    """Auto-inject ``conversation_context`` for ``memory_query`` when missing.
-
-    Phase 3 indexical resolver: queries like ``"当时我说什么"`` need the last
-    few conversation turns to anchor ``"当时"`` / ``"just now"`` references.
-    The chat LLM does not reliably populate ``conversation_context`` (it
-    tends to paraphrase the user query instead), so the dispatcher silently
-    injects the last :data:`_MEMORY_QUERY_CONTEXT_TURNS` turns from the live
-    chat session history before ``Tool.execute`` is invoked.
-
-    Round 5 I5: the current user turn (the one that triggered this tool
-    call) is excluded — it IS the indexical query and would be a no-op for
-    resolution. The slice walks back from the most recent user message,
-    grabbing only PRIOR turns.
-
-    Returns a new ``parameters`` dict — the input is never mutated.
-    """
+    """Anchor indexical recall in prior dialogue without mutating the tool call."""
     if tool_name != "memory_query":
         return parameters
     if parameters.get("conversation_context"):
@@ -76,25 +62,22 @@ def _inject_memory_query_context(
     if not recent_messages:
         return parameters
 
-    # Find the most recent user message (the current turn) and exclude it
-    # plus anything after it (assistant tool-call response, etc.).
-    cutoff = len(recent_messages)
-    for idx in range(len(recent_messages) - 1, -1, -1):
-        msg = recent_messages[idx]
-        if isinstance(msg, dict) and str(msg.get("role") or "").strip() == "user":
-            cutoff = idx
-            break
-
-    prior = recent_messages[:cutoff]
-    last_n = prior[-_MEMORY_QUERY_CONTEXT_TURNS:]
+    # Runtime layers use the user role and can also follow the current
+    # question during a retry. Ignore them before locating the cutoff.
+    found_current_turn = False
     enriched_turns: list[dict[str, Any]] = []
-    for msg in last_n:
-        if not isinstance(msg, dict):
+    for msg in reversed(recent_messages):
+        if not isinstance(msg, dict) or is_runtime_owned_context_message(msg):
+            continue
+        role = str(msg.get("role") or "").strip()
+        if not found_current_turn:
+            found_current_turn = role == "user"
+            continue
+        if role not in {"user", "assistant"} or (role == "assistant" and msg.get("tool_calls")):
             continue
         text = _coerce_message_text(msg.get("content"))
         if not text:
             continue
-        role = str(msg.get("role") or "user").strip() or "user"
         timestamp_raw = msg.get("timestamp", 0.0)
         try:
             timestamp_value = float(timestamp_raw)
@@ -107,12 +90,14 @@ def _inject_memory_query_context(
                 "timestamp": timestamp_value,
             }
         )
+        if len(enriched_turns) == _MEMORY_QUERY_CONTEXT_TURNS:
+            break
 
     if not enriched_turns:
         return parameters
 
     enriched = dict(parameters)
-    enriched["conversation_context"] = enriched_turns
+    enriched["conversation_context"] = enriched_turns[::-1]
     return enriched
 
 
