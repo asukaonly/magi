@@ -29,6 +29,15 @@ vault is created. Earlier vaults, independently authored conversations and the
 external original are unaffected. Restoring an earlier vault can restore its
 older state. This is logical removal, without a forensic disk-erasure guarantee.
 
+New vaults also omit the cached `recalled_memories` and
+`recalled_memory_summary` fields from the private copy of chat messages and
+outbound delivery payloads.
+The snapshot writer cannot authorize each preview against the destination's
+future memory state. It removes both fields before hashing and packaging the
+database, without editing live chat. This includes currently readable previews.
+Restored messages retain their text, labels and attachments, but cannot use
+the original citation snapshot for feedback. Readable exports omit chat storage.
+
 The version 1 readable ZIP contains documented JSONL records and their
 referenced managed assets. The user must explicitly select L0 to include
 persisted attention. Restore accepts the version 2 vault format.

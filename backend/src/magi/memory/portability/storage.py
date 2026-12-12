@@ -25,6 +25,7 @@ from ...utils.runtime import RuntimePaths
 from ..manual_entries.asset_types import MAX_UPLOAD_BYTES
 from ..l1.storage_snapshot import EventStateTransfer
 from ..source_event_governance import source_occurrence_visible_predicate
+from .chat_snapshot import clear_chat_citation_snapshots
 from .errors import MemoryPortabilityError, is_no_space_error
 from .models import (
     VAULT_OPTIONAL_DATABASES,
@@ -409,16 +410,13 @@ def _create_memory_snapshot_sync(
         if not live_path.exists():
             continue
         dest_path = database_dir / Path(archive_path).name
-        _sqlite_online_backup(live_path, dest_path)
+        _sqlite_online_backup(live_path, dest_path, chat_snapshot=purpose == "chat")
         extra_db_outputs[purpose] = dest_path
         schema_revisions[alembic_target] = database_revision(dest_path)
-        snapshot_files.append(
-            SnapshotFile(
-                source_path=dest_path,
-                archive_path=archive_path,
-                purpose=purpose,  # type: ignore[arg-type]
-            )
-        )
+        snapshot_files.append(SnapshotFile(
+            source_path=dest_path, archive_path=archive_path,
+            purpose=purpose,  # type: ignore[arg-type]
+        ))
 
     archived_outputs: list[Path] = []
     for source in _iter_archive_databases(archive_dir):
@@ -500,7 +498,7 @@ def _create_memory_snapshot_sync(
     )
 
 
-def _sqlite_online_backup(source: Path, destination: Path) -> None:
+def _sqlite_online_backup(source: Path, destination: Path, *, chat_snapshot: bool = False) -> None:
     _require_regular_private_source(source, label="memory database")
     source_uri = _read_only_sqlite_uri(source)
     try:
@@ -508,6 +506,8 @@ def _sqlite_online_backup(source: Path, destination: Path) -> None:
             with closing(sqlite3.connect(destination)) as destination_db:
                 source_db.backup(destination_db, pages=1024)
                 destination_db.commit()
+                if chat_snapshot:
+                    clear_chat_citation_snapshots(destination_db)
     except sqlite3.DatabaseError as exc:
         raise MemoryPortabilityError(
             "snapshot_failed",

@@ -192,6 +192,26 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     assert await counter.prune_stale(retention_seconds=100, now=101) == 0
     with closing(sqlite3.connect(src_paths.chat_db_path)) as db:
         assert db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        payload = {
+            "recalled_memories": [{"feedback_ref": "event:forgotten", "statement": "SYNTH_RETIRED_TITLE"}],
+            "recalled_memory_summary": {"description": "SYNTH_RETIRED_SUMMARY"},
+            "attachments": [{"attachment_id": "kept"}],
+            "corrects_message_id": "kept-parent",
+        }
+        db.execute(
+            """UPDATE chat_messages SET role='assistant', message_kind='assistant_final',
+               payload_json=? WHERE message_id='msg-vault-1'""",
+            (json.dumps(payload),),
+        )
+        db.execute(
+            """INSERT INTO chat_outbound_deliveries(
+                delivery_id, message_id, session_id, user_id, endpoint_json, content_json, state,
+                expires_at_ms, created_at_ms, updated_at_ms
+            ) VALUES ('delivery-1', 'msg-vault-1', 'sess-vault-1', 'local_user', '{}', ?, 'succeeded',
+                1700000100001, 1700000100000, 1700000100000)""",
+            (json.dumps({"message_payload": payload, "text": "Keep the delivery text"}),),
+        )
+        db.commit()
 
     snapshot = await create_memory_snapshot(
         runtime_paths=src_paths,
@@ -200,6 +220,10 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
         include_l0=True,
     )
     try:
+        private_copy = snapshot.root / "databases" / "chat.db"
+        assert b"SYNTH_RETIRED" not in private_copy.read_bytes()
+        with closing(sqlite3.connect(src_paths.chat_db_path)) as db:
+            assert json.loads(db.execute("SELECT payload_json FROM chat_messages").fetchone()[0]) == payload
         with sqlite3.connect(snapshot.root / "databases" / "memory.db") as conn:
             assert conn.execute("SELECT * FROM l2_promotion_counter").fetchall() == []
             assert conn.execute("SELECT * FROM l2_promotion_seen").fetchall() == []
@@ -266,8 +290,17 @@ async def test_full_encrypted_vault_v2_backup_and_clean_home_restore_roundtrip(
     with sqlite3.connect(dst_paths.memory_db_path) as conn:
         assert conn.execute("SELECT * FROM l2_promotion_counter").fetchall() == []
         assert conn.execute("SELECT * FROM l2_promotion_seen").fetchall() == []
-    # Assert 100% lossless restoration across every personal vault domain.
+    # Only the derived citation previews are absent from restored chat messages.
     with sqlite3.connect(dst_paths.chat_db_path) as conn:
+        delivery = json.loads(conn.execute("SELECT content_json FROM chat_outbound_deliveries").fetchone()[0])
+        assert delivery["text"] == "Keep the delivery text"
+        assert delivery["message_payload"] == json.loads(
+            conn.execute("SELECT payload_json FROM chat_messages").fetchone()[0]
+        )
+        assert delivery["message_payload"] == {
+            "attachments": [{"attachment_id": "kept"}],
+            "corrects_message_id": "kept-parent",
+        }
         assert conn.execute(
             "SELECT session_id, content_text FROM chat_messages WHERE message_id = 'msg-vault-1'"
         ).fetchone() == ("sess-vault-1", "Remember our trip to Kyoto")
