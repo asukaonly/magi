@@ -481,6 +481,14 @@ relevance check when a permitted filter is available. Small keyword searches
 keep their configured batching threshold. A disabled or unavailable model
 does not preclude directly supported local evidence.
 
+On a single factual tool search with only event candidates in the grounding
+window, use the existing call to verify at most the first 16 originals.
+Keep the governed candidates available for paging regardless of the model's
+verdict. This avoids sending the entire candidate pool or letting a
+relevance decision discard the only original. This path records
+`fact_verification`, not a claim that a relevance filter ran. Mixed-layer
+queries, lists and latest observations retain their selection contracts.
+
 The same grounding response can include up to three support quotes from
 retained events. A relevance verdict alone carries no proof of a paraphrase.
 Accept only a complete verbatim sentence from the indexed event and retain

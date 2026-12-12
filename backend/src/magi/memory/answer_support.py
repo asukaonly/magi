@@ -254,9 +254,12 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
     if not terms and not field:
         return None
     grounding = trace.get("grounding_filter") or {}
+    spans = (trace.get("fact_verification") or {}).get("support_spans")
+    if grounding.get("applied") is True:
+        spans = grounding.get("support_spans")
     return FactSupport(
         terms, field=field, event=event, exact=bool(explicit), named_ids=named_ids,
-        support_spans=grounding.get("support_spans") if grounding.get("applied") is True else None,
+        support_spans=spans if isinstance(spans, dict) else None,
     )
 
 

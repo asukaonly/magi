@@ -388,3 +388,26 @@ async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_ne
     result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request(query))
     finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
     assert unsupported_fact(query, result.trace, [finding], events=result.l1_events) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response", [
+    {"support": []}, {"keep": []}, {"support": [{"idx": 17, "quote": "Distinct OCR record 16"}]},
+    {"support": [{"idx": 2, "quote": "Distinct OCR record 1"}]},
+])
+async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_record(response):
+    payload = _payload(40, 0)
+    payload.trace["query_mode"] = "exact_fact"
+    originals = deepcopy(payload.l1_events)
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(response)))
+    request = RetrievalQuery(query="Which receipt?", for_finding_projection=True, limit=100)
+    result = await GroundingFilter(llm_bridge=bridge).apply(payload, request)
+    model_input = json.loads(bridge.chat.await_args.kwargs["messages"][0]["content"])
+    assert len(model_input["candidates"]) == 16
+    assert result.l1_events == originals
+    assert "grounding_filter" not in result.trace
+    verified = result.trace["fact_verification"]
+    assert verified["input_count"] == 16
+    assert verified["verified_count"] == int(response.get("support", [{}]) == [
+        {"idx": 2, "quote": "Distinct OCR record 1"},
+    ])

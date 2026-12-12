@@ -15,6 +15,10 @@ trace (so the UI chip reflects relevant count, not raw count).
 
 Design contract:
 
+  - Single-fact, event-only product pages request supporting quotes from
+    a small head of the reviewed candidates. In this case a model never
+    vetoes records, and its output cannot change page membership directly.
+
   - This is an **optimization** layer. Any failure (timeout, malformed
     JSON, no bridge wired up) leaves candidates for the evidence checks.
     A single factual candidate can be entirely irrelevant. Questions and
@@ -60,8 +64,10 @@ from ..answer_support import is_fact_question
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .debug_detail import event_records, log_detail, relationship_records
+from .evidence_selection import is_single_fact
 from .grounding_filter_prompt import (
     CONTENT_CAP_CHARS,  # noqa: F401 - compatibility export
+    FACT_VERIFICATION_PROMPT,
     SYSTEM_PROMPT as _SYSTEM_PROMPT,
     build_l2_prompt_payload as _build_l2_prompt_payload,  # noqa: F401
     build_prompt_payload as _build_prompt_payload,  # noqa: F401
@@ -94,6 +100,9 @@ MIN_CANDIDATES_TO_FILTER = 1
 # never had a real chance of being scored by the answer LLM anyway.
 # Applied PER TYPE before building the unified candidate list.
 SKIP_THRESHOLD_MAX = 60
+# For bounded fact lookups the model verifies leading originals. It does
+# not eliminate other candidates, so the rest never needs to leave the host.
+FACT_VERIFICATION_LIMIT = 16
 
 
 @dataclass(slots=True)
@@ -105,6 +114,7 @@ class _GroundingCandidateWindow:
     sliced_rels: list[dict[str, Any]]
     total: int
     latest_observation: bool
+    verify_only: bool
 
 
 @dataclass(slots=True)
@@ -192,8 +202,17 @@ class GroundingFilter:
             payload=payload,
             prompt_payload=prompt_payload,
             total=window.total,
+            verify_only=window.verify_only,
         )
         if raw is None:
+            return payload
+
+        if window.verify_only:
+            spans = verified_event_spans(raw, window.sliced_events, list(range(1, window.total + 1)))
+            payload.trace["fact_verification"] = {
+                "input_count": window.total, "verified_count": len(spans),
+                "support_spans": spans, "elapsed_ms": round(elapsed_ms, 1),
+            }
             return payload
 
         return self._apply_llm_response(
@@ -218,7 +237,11 @@ class GroundingFilter:
         query = str(request.query or "").strip()
         events = payload.l1_events or []
         rels = payload.l2_relationships or []
-        sliced_events = events[:SKIP_THRESHOLD_MAX]
+        verify_only = bool(
+            request.for_finding_projection and not request.include_conversation
+            and not rels and events and is_fact_question(query) and is_single_fact(query, payload.trace)
+        )
+        sliced_events = events[:FACT_VERIFICATION_LIMIT if verify_only else SKIP_THRESHOLD_MAX]
         sliced_rels = rels[:SKIP_THRESHOLD_MAX]
         return _GroundingCandidateWindow(
             query=query,
@@ -228,12 +251,14 @@ class GroundingFilter:
             sliced_rels=sliced_rels,
             total=len(sliced_events) + len(sliced_rels),
             latest_observation=payload.trace.get("recall_shape", {}).get("operation") == "latest_observation",
+            verify_only=verify_only,
         )
 
     def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
         single_question = window.total == 1 and is_fact_question(window.query)
         minimum = 1 if window.latest_observation or single_question else self._min_candidates
-        if window.total < minimum:
+        available = len(window.events) if window.verify_only else window.total
+        if available < minimum:
             return "trivial_count" if window.total < MIN_CANDIDATES_TO_FILTER else "below_candidate_threshold"
         if not window.query:
             return "empty_query"
@@ -310,12 +335,13 @@ class GroundingFilter:
         payload: RetrievalPayload,
         prompt_payload: str,
         total: int,
+        verify_only: bool,
     ) -> tuple[Any | None, float]:
         t0 = time.monotonic()
         try:
             raw = await asyncio.wait_for(
                 self._bridge.chat(
-                    system_prompt=_SYSTEM_PROMPT,
+                    system_prompt=FACT_VERIFICATION_PROMPT if verify_only else _SYSTEM_PROMPT,
                     messages=[{"role": "user", "content": prompt_payload}],
                     max_tokens=512,
                     temperature=0.2,
