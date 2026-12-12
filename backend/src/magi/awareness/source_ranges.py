@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
+import json
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -115,17 +118,137 @@ def check_source_scope(
                 authorized = authorized and item.get("profile_key") == expected
         elif source_type in {"photo_library_directory", "photo_library_apple_photos"}:
             paths = item.get("member_paths")
-            authorized = isinstance(paths, list) and len(paths) == 1 and isinstance(paths[0], str)
-            if authorized and locations:
-                path = Path(paths[0])
-                authorized = path.is_absolute() and bool(locations.intersection(path.resolve().parents))
-            if authorized:
-                authorized = all(
-                    isinstance(photo, dict) and photo.get("path") == paths[0]
-                    for photo in item.get("representative_photos", [])
-                )
+            photos = item.get("representative_photos", [])
+            if not isinstance(paths, list) or len(paths) != 1 or not isinstance(paths[0], str) or not isinstance(photos, list):
+                raise PermissionError("The source did not identify one photo asset")
+            member = paths[0]
+            if locations:
+                asset = Path(member)
+                authorized = asset.is_absolute() and bool(locations.intersection(asset.resolve().parents))
+            authorized = authorized and all(
+                isinstance(photo, dict) and photo.get("path") == member for photo in photos
+            )
             if bounded:
                 authorized = authorized and item.get("capture_time_source") in {"exif", "apple_photos"}
                 authorized = authorized and change.occurred_at == item.get("first_capture_ts") == item.get("last_capture_ts")
         if not authorized:
             raise PermissionError("Source returned evidence outside the selected connection scope")
+
+_SELECTION_KEYS = {
+    "chrome_history": ("source_path", "profile"),
+    "netease_music": ("db_path",),
+    "git_activity": ("repos",),
+    "photo_library_directory": ("source_paths",),
+    "photo_library_apple_photos": ("photos_library_path",),
+}
+
+
+def live_selection(
+    source_type: str, grant: dict[str, Any], confirmed_at: float,
+) -> tuple[str, float | None] | None:
+    """Key the live position to the selected locations and original date policy."""
+    if source_type not in _SELECTION_KEYS:
+        return None
+    selection = {}
+    for key in _SELECTION_KEYS[source_type]:
+        value = grant.get(key)
+        selection[key] = sorted(value) if isinstance(value, list) else value
+    policy = grant.get("initial_sync_policy")
+    selection["policy"] = policy
+    first = None
+    if policy == "lookback_days":
+        days = max(1, int(grant["initial_sync_lookback_days"]))
+        selection["days"] = days
+        name = local_calendar_timezone_id()
+        if not name:
+            raise ValueError("A known service time zone is required for source history")
+        zone = ZoneInfo(name)
+        start = datetime.fromtimestamp(confirmed_at, zone).date() - timedelta(days=days - 1)
+        first = datetime.combine(start, time.min, zone).timestamp()
+    elif policy == "custom_range":
+        selection["start"] = grant.get("initial_sync_start_date")
+        selection["end"] = grant.get("initial_sync_end_date")
+    key = hashlib.sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()
+    return key, first
+
+
+@dataclass(slots=True)
+class SourceSyncSettings:
+    package_settings: dict[str, Any]
+    allowed_edge_whitelist: list[str]
+    limit: int
+
+
+def extract_backfill_sync_request(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    request = payload.get("sync_request")
+    if not isinstance(request, dict):
+        return None
+    if request.get("mode") != "backfill":
+        return None
+    return dict(request)
+
+
+def apply_backfill_sync_request(
+    *,
+    settings: SourceSyncSettings,
+    source_type: str,
+    sync_request: dict[str, Any],
+) -> SourceSyncSettings:
+    package_settings = copy.deepcopy(settings.package_settings)
+    sources_settings = package_settings.get("sources")
+    if not isinstance(sources_settings, dict):
+        sources_settings = {}
+        package_settings["sources"] = sources_settings
+    source_settings = sources_settings.get(source_type)
+    if not isinstance(source_settings, dict):
+        source_settings = {}
+    else:
+        source_settings = dict(source_settings)
+    sources_settings[source_type] = source_settings
+
+    for key in ("initial_sync_start_ts", "initial_sync_end_ts", "initial_sync_start_date", "initial_sync_end_date"):
+        source_settings.pop(key, None)
+    if sync_request["backfill_scope"] != "full":
+        source_settings["initial_sync_start_ts"] = sync_request["start_ts"]
+        source_settings["initial_sync_end_ts"] = sync_request["end_ts"]
+    if sync_request.get("backfill_scope") == "custom":
+        source_settings["initial_sync_policy"] = "custom_range"
+        source_settings.pop("initial_sync_lookback_days", None)
+        start_date = normalize_optional_date(sync_request.get("backfill_start_date"))
+        end_date = normalize_optional_date(sync_request.get("backfill_end_date"))
+        if start_date is not None:
+            source_settings["initial_sync_start_date"] = start_date
+        if end_date is not None:
+            source_settings["initial_sync_end_date"] = end_date
+    elif sync_request.get("backfill_scope") == "full":
+        source_settings["initial_sync_policy"] = "full"
+        source_settings.pop("initial_sync_lookback_days", None)
+    else:
+        source_settings["initial_sync_policy"] = "lookback_days"
+        days = sync_request.get("backfill_days")
+        if days is not None:
+            source_settings["initial_sync_lookback_days"] = int(days)
+
+    return SourceSyncSettings(
+        package_settings=package_settings,
+        allowed_edge_whitelist=settings.allowed_edge_whitelist,
+        limit=settings.limit,
+    )
+
+
+def normalize_optional_date(value: object) -> str | None:
+    normalized = str(value or "").strip()
+    return normalized or None
+
+
+def merge_sync_request_stats(
+    stats: dict[str, Any] | None,
+    sync_request: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if sync_request is None:
+        return stats
+    merged = dict(stats or {})
+    merged["sync_request"] = dict(sync_request)
+    return merged

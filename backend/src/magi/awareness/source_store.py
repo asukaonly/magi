@@ -54,6 +54,7 @@ class SourceCheckpoint:
     revision: int
     imported: int = 0
     excluded: int = 0
+    window_start: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +126,8 @@ class SourceStore:
         await db.execute("UPDATE source_checkpoints SET revision=revision+1 WHERE connection_id=? AND source_id=?", key)
 
     async def checkpoint(
-        self, connection: PluginConnection, source_id: str, source_type: str
+        self, connection: PluginConnection, source_id: str, source_type: str, *,
+        live_selection: tuple[str, float | None] | None = None,
     ) -> SourceCheckpoint:
         await self.initialize()
         async with sqlite_connection_async(self.db_path) as db:
@@ -135,14 +137,32 @@ class SourceStore:
                 "INSERT OR IGNORE INTO source_checkpoints(connection_id, source_id, source_type) VALUES (?, ?, ?)",
                 (connection.connection_id, source_id, source_type),
             )
+            if live_selection is not None:
+                selection, start = live_selection
+                key = (connection.connection_id, source_id)
+                previous = await db.execute_fetchall(
+                    "SELECT selection_key FROM source_checkpoints WHERE connection_id=? AND source_id=?", key,
+                )
+                if previous[0][0] is not None and previous[0][0] != selection:
+                    await self._discard_pending(db, *key)
+                    await db.execute(
+                        "UPDATE source_checkpoints SET cursor=NULL WHERE connection_id=? AND source_id=?", key,
+                    )
+                    for table in ("source_coverage", "source_coverage_gaps"):
+                        await db.execute(f"DELETE FROM {table} WHERE connection_id=? AND source_id=?", key)
+                if previous[0][0] != selection:
+                    await db.execute(
+                        "UPDATE source_checkpoints SET selection_key=?,window_start=? WHERE connection_id=? AND source_id=?",
+                        (selection, start, *key),
+                    )
             rows = await db.execute_fetchall(
-                "SELECT source_type, cursor, revision FROM source_checkpoints WHERE connection_id = ? AND source_id = ?",
+                "SELECT source_type, cursor, revision, window_start FROM source_checkpoints WHERE connection_id = ? AND source_id = ?",
                 (connection.connection_id, source_id),
             )
             if rows[0][0] != source_type:
                 raise ValueError("A registered source cannot change its semantic type")
             await db.commit()
-            return SourceCheckpoint(connection.connection_id, source_id, source_type, rows[0][1], rows[0][2])
+            return SourceCheckpoint(connection.connection_id, source_id, source_type, rows[0][1], rows[0][2], window_start=rows[0][3])
 
     async def cancel_backfill(self, pending: PendingSourceBatch) -> None:
         """Abandon only unconfirmed historical work, never an incremental page."""
@@ -477,7 +497,7 @@ class SourceStore:
                 )
             await db.execute("DELETE FROM source_batches WHERE batch_id = ?", (pending.batch_id,))
             await db.commit()
-        return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, progress, checkpoint.revision + 1, imported, excluded)
+        return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, progress, checkpoint.revision + 1, imported, excluded, checkpoint.window_start)
 
     async def coverage(self, connection: PluginConnection, source_id: str) -> SourceCoverage | None:
         """Read only accepted coverage under current connection authority."""

@@ -1723,6 +1723,15 @@ selection (query, containers, objects, fields). Cursor movement, missing
 coverage and unbounded checks cannot repair a dated gap. Grant changes and
 user-content clear invalidate the observations and gaps.
 
+Plugin sources v6 binds live progress to a hash of the selected locations
+and initial history policy. The original lower bound survives idle days,
+new pages and restarts. A different profile or selection starts a separate
+position without deleting accepted memory. Versioned photo checkpoints are
+converted once at database upgrade. Incremental positions retain modification
+time, and a pending Apple Photos scan revisits the boundary capture second.
+Historical sessions lacking per-asset identity cannot establish per-asset
+deletion barriers after an intentional rescan.
+
 Delivery preparation runs while the intent is leased, before recording a provider
 attempt. Its timeout or cancellation cannot imply an external effect and therefore
 returns the intent to pending without consuming a send attempt. A prepared sender

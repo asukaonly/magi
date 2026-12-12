@@ -209,3 +209,34 @@ async def test_backfill_does_not_move_live_progress_or_survive_a_new_grant(tmp_p
     retry = await store.stage_batch(updated, current, SourceChangeBatch(changes=[change("2")]), backfill_key="new")
     await store.cancel_backfill(retry)
     assert (await store.checkpoint(updated, "notes.source", "notes")).cursor == "today"
+
+
+@pytest.mark.asyncio
+async def test_live_window_frozen_after_sleep_and_progress_scoped_to_chrome_profile(tmp_path):
+    from magi.awareness.source_ranges import live_selection
+
+    path = tmp_path / "source.db"
+    source = "timeline.chrome_history"
+    store = SourceStore(path)
+    first = connection()
+    grant = {"profile": "personal", "initial_sync_policy": "lookback_days", "initial_sync_lookback_days": 7}
+    initial = 1796212200.0
+    selection = live_selection("chrome_history", grant, initial)
+    point = await store.checkpoint(first, source, "chrome_history", live_selection=selection)
+    batch = await store.stage_batch(first, point, SourceChangeBatch(next_cursor="3000"))
+    await store.accept_batch(first, batch)
+    # Readiness and one-shot historical checks cannot replace the live selection.
+    await store.checkpoint(first, source, "chrome_history")
+    later = initial + 30 * 86400
+    store = SourceStore(path)
+    resumed = await store.checkpoint(first, source, "chrome_history",
+        live_selection=live_selection("chrome_history", grant, later))
+    assert resumed.cursor == "3000"
+    assert resumed.window_start == point.window_start < initial
+    grant["profile"] = "work"
+    switched = await store.checkpoint(first.model_copy(update={"revision": first.revision + 1}), source, "chrome_history",
+        live_selection=live_selection("chrome_history", grant, later))
+    assert switched.cursor is None
+    assert switched.window_start > initial
+    with pytest.raises(SourceCheckpointConflict):
+        await store.stage_batch(first, resumed, SourceChangeBatch(next_cursor="3001"))
