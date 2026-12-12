@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
+
 from ....agent.runtime.contracts import FactRecord
 from magi.control.run_control import RunControl, null_run_control
 from ..common import (
@@ -88,6 +90,7 @@ class ChatRuntimeContext(BaseRuntimeContext):
     planner_payload: TaskFactPayload = field(default_factory=GenericFactPayload)
     reply_context: "ChatReplyContext | None" = None
     recall_feedback: "RecallFeedbackContext | None" = None
+    owner_recall_delivery_plan: DeliveryPlan | None = None
     session_summary: str | None = None
     model_context_revision: int = 0
     current_turn_in_model_context: bool = False

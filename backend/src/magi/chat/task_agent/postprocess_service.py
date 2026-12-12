@@ -723,7 +723,7 @@ class ChatPostProcessService:
         )
         prepared.reply_anchor_message_id = None
         if self._plan_delivery is not None:
-            prepared.delivery_plan = await self._plan_delivery(context)
+            prepared.delivery_plan = context.owner_recall_delivery_plan or await self._plan_delivery(context)
 
     def _resolve_trace_summary(
         self,

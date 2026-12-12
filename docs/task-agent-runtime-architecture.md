@@ -2018,6 +2018,14 @@ remain present. A follow-up steering an already running task keeps that root
 run's original route; it does not redirect an in-flight output. Frontend retry
 storage retains the exact selection, including an explicit empty list.
 
+Before a host-initiated personal fact check, the chat coordinator resolves the
+effective delivery plan, including any inherited destinations. Only a plan
+limited to the current user's native conversation permits the automatic read.
+The turn retains that immutable plan through response persistence, so changing
+the defaults mid-turn cannot forward the resulting answer to a new destination.
+An external or unresolved plan disables this automatic read. Explicit commands
+and model-selected tools retain their existing policies.
+
 Speech output uses the same committed per-endpoint outbox as text. The channels
 composition selects a messaging sender or a speech sender from the current registry.
 Speech synthesis is shared through the bootstrap-owned runtime, and produces one

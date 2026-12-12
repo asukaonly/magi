@@ -27,6 +27,7 @@ from magi.agent.execution.attachment_resolver import (
     NullAttachmentResolver,
 )
 from magi.delivery.contracts import DeliveryFanoutResult
+from magi.delivery.routing import build_delivery_plan
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .fact_classifier import ChatFactClassifier
 from .turn_admission_service import ChatTurnAdmissionService
@@ -71,7 +72,24 @@ class ChatExecutionCoordinator:
         self._capability_resolver = CapabilityResolver(tool_registry)
 
     async def admit_context(self, context: ChatRuntimeContext) -> TurnAdmissionDecision:
-        return self._turn_admission_service.resolve(context)
+        admission = self._turn_admission_service.resolve(context)
+        if not admission.verify_personal_fact or self._delivery_dispatcher is None:
+            return admission
+
+        # Omitted destinations inherit the user's defaults. Only prefetch for
+        # the same native conversation, and keep that decision through commit.
+        try:
+            plan = await self._delivery_dispatcher.resolve_delivery_plan(context)
+            native = build_delivery_plan(session_id=context.session_id, user_id=context.user_id)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            logger.warning("chat.personal_fact_delivery_unresolved")
+            admission.verify_personal_fact = False
+            return admission
+        if plan == native:
+            context.owner_recall_delivery_plan = plan
+        else:
+            admission.verify_personal_fact = False
+        return admission
 
     async def resolve_capabilities(
         self,
