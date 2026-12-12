@@ -64,7 +64,7 @@ class ForgetReferenceBuilder:
 
         if selector.kind == "chat_history":
             payload = selector.payload
-            references: list[ForgetReference] = [
+            references = [
                 ForgetReference(
                     "",
                     "target",
@@ -103,7 +103,7 @@ class ForgetReferenceBuilder:
 
         if selector.kind == "chat_message":
             payload = selector.payload
-            references: list[ForgetReference] = []
+            references = []
             for turn_id in normalize_source_event_ids(payload.get("runtime_turn_ids", [])):
                 references.extend(
                     (
