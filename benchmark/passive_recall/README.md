@@ -115,3 +115,49 @@ similar system load.
 For a paired comparison, run the same tests, fixture and model assets in both
 source revisions. Keep the question IDs and digest fixed. Use a separately
 authored set for future blind evaluation after inspecting individual misses.
+
+### Paired model results
+
+December 12, 2026. The same source fixture and model files ran against
+`7c71bb7fd` and `333b6b305`. The earlier checkout used the new measurement
+harness. The set was authored separately from the eight regression queries.
+Aggregate results informed later evidence checks, so use a new set for
+prospective evaluation. Arrows show the paired runs. Language columns
+describe the latter run only.
+
+| Encoder and reranker | L1 top 20 /100 | Tool first /80 | Tool top five /100 | Chinese /50 | English /50 | Controls withheld /30 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Lexical | 50 → 50 | 13 → 10 | 27 → 41 | 22 | 19 | 9 → 29 |
+| BGE | 89 → 90 | 33 → 43 | 61 → 75 | 49 | 26 | 10 → 29 |
+| BGE + GTE | 89 → 90 | 38 → 52 | 80 → 82 | 42 | 40 | 10 → 29 |
+| Snowflake | 98 → 99 | 30 → 62 | 65 → 93 | 44 | 49 | 9 → 29 |
+| Snowflake + GTE | 98 → 99 | 49 → 57 | 84 → 94 | 45 | 49 | 10 → 29 |
+
+BGE is `bge-small-zh-v1.5` FP16. Snowflake is
+`snowflake-arctic-embed-m-v2.0` quantized. GTE is
+`gte-reranker-modernbert-base` quantized. Older reranking inputs included
+numeric occurrence timestamps and repeated runs varied. Use the matched
+background-worker settings above when comparing snapshots.
+
+**Answerability remains a separate failure.** BGE retained 59 previous hits,
+gained 16 and lost two. Cases with incomplete retrieval but a sufficient
+verdict fell from 30 to zero. Cases with complete retrieval and a sufficient
+verdict also fell from 41 to zero. This latter result was zero across all
+five final configurations. A rule that always abstains can satisfy the
+control threshold. Inspect positive coverage before treating the four
+retrieval targets as a release criterion.
+
+A separate local Llama 3 probe used BGE, rule intent and a test bridge to
+the expansion and verification calls. It recovered all eight previously
+seen paraphrases. Only two received a sufficient verdict. One of the 30
+controls received a false sufficient verdict and two verification calls on
+controls timed out. The probe did not run the 100 new positives with a
+generative model or measure the final chat answer.
+
+For a mixed-language collection, prefer the quantized Snowflake option
+when resources permit. BGE did better on the Chinese subset. The encoder
+files including external weights were about 296.5 MiB and 45.2 MiB,
+respectively. In this run, pairing GTE with Snowflake gained one complete
+retrieval but lost five first-place hits and increased latency. Keep the
+reranker optional. Existing installations retain their model choice.
+Changing encoders requires rebuilding the corresponding vectors.

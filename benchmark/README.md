@@ -151,6 +151,21 @@ did not assert that the old value was latest. That still fails the original
 criterion. The tool interface used for these judgments is separate from
 ordinary chat, which requires a model that supports native tool calls.
 
+### Historical paraphrase retrieval and evidence checks
+
+On December 12, 2026, the paired `7c71bb7fd` and `333b6b305` runs improved
+BGE retrieval on the 92-record regression set from 5/8 to 8/8 at five and
+4/8 to 7/8 at one. All eight recent, time-window and named controls and all
+six update questions still returned the expected original first. The older
+OpenClaw results above used different snapshots.
+
+On the separate [180-record challenge](passive_recall/README.md#paired-model-results),
+BGE returned all required originals for 75/100 questions. The multilingual
+Snowflake encoder returned them for 93/100. **All five offline configurations
+marked zero of the 100 positive questions sufficient.** The relevance and
+evidence checks remain too conservative to use these retrieval figures as
+answer-quality scores.
+
 ## Everyday chat memory
 
 The [everyday chat journey](../backend/tests/memory/journeys/test_everyday_chat.py) follows four ordinary Chinese questions or remarks. It writes synthetic user messages using the chat projector and real SQLite memory stores. Every probe builds a fresh session's ordinary ChatTaskAgent request with an empty conversation history, the bundled Chinese Echo persona, and the zh-CN request locale. A diagnostic call to the production `memory_query` tool separately checks whether its first five findings cite the original event and contain its answer.
