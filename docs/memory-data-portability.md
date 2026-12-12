@@ -25,9 +25,11 @@ and original external source files stay on their respective devices. A restored
 record can refer to an unavailable source. The device-local plugin ingestion
 journal and its resource cache are outside the vault. A completed plugin source
 withdrawal purges the selected L1 copies and invalidated L3 text before a new
-vault is created. Earlier vaults, independently authored conversations and the
-external original are unaffected. Restoring an earlier vault can restore its
-older state. This is logical removal, without a forensic disk-erasure guarantee.
+vault is created. The snapshot writer rejects vaults and readable exports while
+an interrupted source withdrawal or a migration redaction still awaits recovery.
+Restarting the service resumes this cleanup. Earlier vaults, independently
+authored conversations and the external original are unaffected. Restoring an
+earlier vault can restore its older state. This is logical removal, without a forensic disk-erasure guarantee.
 
 New vaults also omit the cached `recalled_memories` and
 `recalled_memory_summary` fields from the private copy of chat messages and

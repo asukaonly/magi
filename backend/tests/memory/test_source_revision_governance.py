@@ -15,6 +15,7 @@ from magi.awareness.source_store import SourceStore, source_object_identity
 from magi.memory.l3.models import L3Candidate
 from magi.memory.portability.backup import build_memory_backup
 from magi.memory.portability.crypto import decrypt_backup_payload
+from magi.memory.portability.errors import MemoryPortabilityError
 from magi.memory.portability.storage import create_memory_snapshot, discard_snapshot
 from magi.utils.runtime import RuntimePaths
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
@@ -119,6 +120,14 @@ async def test_source_cleanup_resumes_and_scrubs_online_and_future_vault_copies(
         with pytest.raises(RuntimeError, match="source journal busy"):
             await _forget_first(store)
         assert await store.l1.get_active_event("first") is None
+        for vault in (True, False):
+            with pytest.raises(MemoryPortabilityError) as blocked:
+                await create_memory_snapshot(
+                    runtime_paths=paths, archive_dir=paths.memory_dir / "archive", unified_memory=store,
+                    include_l0=False, include_vault=vault,
+                )
+            assert blocked.value.code == "operation_in_progress"
+            assert not list(paths.memory_portability_dir.glob("snapshot-*"))
     finally:
         await store.shutdown()
 

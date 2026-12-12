@@ -33,6 +33,7 @@ from .models import (
     SnapshotBundle,
     SnapshotFile,
 )
+from .source_snapshot import require_complete_source_cleanup
 from .vector_snapshot import clear_snapshot_embedding_state
 
 _MAX_CHAT_ATTACHMENT_BYTES = 50 * 1024 * 1024
@@ -395,9 +396,7 @@ def _create_memory_snapshot_sync(
 
     snapshot_files = [
         SnapshotFile(source_path=l1_output, archive_path="databases/l1_events.db", purpose="l1"),
-        SnapshotFile(
-            source_path=memory_output, archive_path="databases/memory.db", purpose="memory"
-        ),
+        SnapshotFile(source_path=memory_output, archive_path="databases/memory.db", purpose="memory"),
     ]
     schema_revisions: dict[str, str] = {
         "l1": database_revision(l1_output),
@@ -533,6 +532,7 @@ def _sanitize_memory_snapshot(path: Path, *, include_l0: bool) -> None:
     with closing(sqlite3.connect(path)) as connection:
         _load_sqlite_vec(connection)
         connection.execute("PRAGMA secure_delete = ON")
+        require_complete_source_cleanup(connection)
         if not include_l0:
             for table in _DISPOSABLE_L0_TABLES:
                 _delete_table_if_present(connection, table)
