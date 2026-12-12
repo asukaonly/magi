@@ -3076,6 +3076,9 @@
             "default": null,
             "title": "Reason"
           },
+          "recipients": {
+            "$ref": "#/components/schemas/PrivacyRecipientSettings"
+          },
           "redacted_text": {
             "default": "",
             "title": "Redacted Text",
@@ -3088,6 +3091,7 @@
           }
         },
         "required": [
+          "recipients",
           "action",
           "matched_rule",
           "reason",
@@ -3120,6 +3124,69 @@
           "data"
         ],
         "title": "PrivacyFilterTestResponse",
+        "type": "object"
+      },
+      "PrivacyRecipientSettings": {
+        "properties": {
+          "auxiliary": {
+            "enum": [
+              "service",
+              "local_endpoint",
+              "remote_or_unknown",
+              "off"
+            ],
+            "title": "Auxiliary",
+            "type": "string"
+          },
+          "core": {
+            "enum": [
+              "service",
+              "local_endpoint",
+              "remote_or_unknown",
+              "off"
+            ],
+            "title": "Core",
+            "type": "string"
+          },
+          "embedding": {
+            "enum": [
+              "service",
+              "local_endpoint",
+              "remote_or_unknown",
+              "off"
+            ],
+            "title": "Embedding",
+            "type": "string"
+          },
+          "memory_summarizer": {
+            "enum": [
+              "service",
+              "local_endpoint",
+              "remote_or_unknown",
+              "off"
+            ],
+            "title": "Memory Summarizer",
+            "type": "string"
+          },
+          "vector_storage": {
+            "enum": [
+              "service",
+              "local_endpoint",
+              "remote_or_unknown",
+              "off"
+            ],
+            "title": "Vector Storage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "core",
+          "auxiliary",
+          "memory_summarizer",
+          "embedding",
+          "vector_storage"
+        ],
+        "title": "PrivacyRecipientSettings",
         "type": "object"
       },
       "ProbeResult": {

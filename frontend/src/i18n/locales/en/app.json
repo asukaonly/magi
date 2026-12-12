@@ -1687,11 +1687,26 @@
       },
       "tester": {
         "title": "Rule Dry-Run Tester",
-        "description": "Click Test to evaluate how a sample is handled at ingestion and during cloud chat using production logic.",
+        "description": "Your connected Magi service receives the sample to simulate ingestion and chat handling. The test does not call a model.",
         "scopeDraft": "Testing unsaved draft",
         "scopeSaved": "Testing saved rules",
         "evaluatedDraft": "Evaluated with unsaved draft rules (save to apply)",
         "evaluatedSaved": "Evaluated with active center's saved rules",
+        "recipientTitle": "Saved recipient settings",
+        "recipientNames": {
+          "core": "Chat model",
+          "auxiliary": "Auxiliary model",
+          "memory_summarizer": "Memory summaries",
+          "embedding": "Embedding model",
+          "vector_storage": "Vector storage"
+        },
+        "recipientStatus": {
+          "service": "Inside the Magi service",
+          "local_endpoint": "Local by address",
+          "remote_or_unknown": "Remote or unknown",
+          "off": "Disabled"
+        },
+        "recipientHint": "Configuration check only. Private networks and .local hosts may count as local. Proxy forwarding and independent plugin requests are outside this check.",
         "ingestionQuestion": "1. Will this source record be saved?",
         "cloudEgressQuestion": "2. If used in cloud chat, will it be sent or redacted?",
         "urlLabel": "Sample URL",
@@ -1707,7 +1722,7 @@
         "redactedPreview": "Redacted cloud preview",
         "actions": {
           "allow": "Saved normally",
-          "local_only": "Saved locally only",
+          "local_only": "Use only with local endpoints",
           "drop": "Dropped (not saved)"
         },
         "egressOutcomes": {

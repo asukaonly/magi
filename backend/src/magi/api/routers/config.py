@@ -796,5 +796,5 @@ async def test_privacy_filter(payload: PrivacyFilterTestRequest):
     if rules is None:
         rules = _build_system_config().memory.privacy_filter
     return build_privacy_filter_preview(
-        payload, rules=rules, chat_llm_is_local=bool(is_active_chat_llm_local()),
+        payload, rules=rules, chat_llm_is_local=bool(is_active_chat_llm_local()), config=get_config(),
     )

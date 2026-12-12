@@ -632,6 +632,21 @@ export function SettingsPrivacySection({
                     </div>
                   ) : null}
                 </div>
+
+                <div className="space-y-1.5 border-t border-border/40 pt-2">
+                  <div className="font-medium text-foreground">{t('settings.privacy.tester.recipientTitle')}</div>
+                  <dl className="space-y-1">
+                    {Object.entries(testResult.recipients).map(([recipient, boundary]) => (
+                      <div key={recipient} className="flex flex-wrap justify-between gap-x-3">
+                        <dt>{t(`settings.privacy.tester.recipientNames.${recipient}`)}</dt>
+                        <dd className="text-muted-foreground">
+                          {t(`settings.privacy.tester.recipientStatus.${boundary}`)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="leading-5 text-muted-foreground">{t('settings.privacy.tester.recipientHint')}</p>
+                </div>
               </div>
             ) : null}
           </div>

@@ -116,6 +116,7 @@ def build_examples() -> dict:
         OnboardingTemplateDataModel,
         OnboardingTemplateResponse,
         PrivacyFilterTestDataModel,
+        PrivacyRecipientSettings,
         PrivacyFilterTestResponse,
         SecretStorageStatusModel,
         SecurityStatusDataModel,
@@ -181,6 +182,10 @@ def build_examples() -> dict:
             success=True,
             message="OK",
             data=PrivacyFilterTestDataModel(
+                recipients=PrivacyRecipientSettings(
+                    core="remote_or_unknown", auxiliary="remote_or_unknown", memory_summarizer="remote_or_unknown",
+                    embedding="off", vector_storage="service",
+                ),
                 action="local_only",
                 matched_rule="*.bank",
                 reason="blocked_domain_pattern",

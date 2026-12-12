@@ -217,6 +217,40 @@ class TestConfigPrivacyRoutes:
         assert response.status_code == 200
         assert response.json()["data"]["cloud_egress_outcome"] == expected
 
+    def test_dry_run_lists_recipient_boundaries_without_provider_details(self, monkeypatch) -> None:
+        from magi.config.models import AppConfig
+
+        cfg = AppConfig.model_validate({
+            "llm": {
+                "selections": {
+                    "core": {"provider_id": "test", "model": "test-model"},
+                    "embedding": {"provider_id": "test", "model": "test-embedding"},
+                },
+                "providers": {"test": {
+                    "provider_type": "openai", "api_key": "private-test-key",
+                    "services": {
+                        "chat": {"enabled": True, "base_url": "http://127.0.0.1:11434/v1"},
+                        "embedding": {"enabled": True, "base_url": "https://cloud.example/v1"},
+                    },
+                }},
+            },
+            "agent": {"memory": {"embedding": {"mode": "remote"}}},
+        })
+        monkeypatch.setattr(config_module, "get_config", lambda: cfg)
+        monkeypatch.setattr("magi.memory.privacy_filter.get_config", lambda: cfg)
+        response = _public_config_client().post("/api/config/privacy-filter/test", json={
+            "sample_text": "ordinary text", "privacy_filter": {"enabled": True},
+        })
+        assert response.status_code == 200
+        assert response.json()["data"]["recipients"] == {
+            "core": "local_endpoint", "auxiliary": "local_endpoint",
+            "memory_summarizer": "local_endpoint", "embedding": "remote_or_unknown",
+            "vector_storage": "service",
+        }
+        assert "cloud.example" not in response.text
+        assert "private-test-key" not in response.text
+        assert "127.0.0.1" not in response.text
+
     def test_omitting_draft_evaluates_saved_rules(self, monkeypatch) -> None:
         monkeypatch.setattr(config_module, "is_active_chat_llm_local", lambda: False)
         client = _public_config_client()

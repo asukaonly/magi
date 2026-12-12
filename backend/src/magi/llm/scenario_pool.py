@@ -14,7 +14,7 @@ from ..config.llm_registry import (
 )
 from ..config.llm_registry_model_resolution import find_provider_plan
 from ..config.models import LLMProvider
-from ..config.models import LLMScenario, effective_service_base_url
+from ..config.models import LLMScenario, LLMSelectionSettings, effective_service_base_url
 from .model_context import ModelContextProfile, ResolvedModel, model_context_from_selection
 
 AdapterFactory = Callable[..., object]
@@ -24,6 +24,17 @@ _OPTIONAL_SCENARIO_FALLBACKS = {
     LLMScenario.MEMORY_SUMMARIZER: LLMScenario.CORE,
     LLMScenario.TIMELINE_DIARY_NARRATIVE: LLMScenario.CORE,
 }
+
+
+def scenario_selection(config: AppConfig, scenario: LLMScenario) -> LLMSelectionSettings | None:
+    """Resolve the configured selection without constructing an adapter."""
+    selection = config.llm.selections.get(scenario.value)
+    if selection is not None and str(getattr(selection, "model", "") or "").strip():
+        return selection
+    fallback = _OPTIONAL_SCENARIO_FALLBACKS.get(scenario)
+    if fallback is None:
+        return None
+    return config.llm.selections.get(fallback.value)
 
 
 @lru_cache(maxsize=1)
@@ -212,13 +223,7 @@ class ScenarioLLMPool:
         )
 
     def _selection_for_scenario(self, scenario: LLMScenario) -> object | None:
-        selection = self._config.llm.selections.get(scenario.value)
-        if selection is not None and str(getattr(selection, "model", "") or "").strip():
-            return selection
-        fallback = _OPTIONAL_SCENARIO_FALLBACKS.get(scenario)
-        if fallback is None:
-            return None
-        return self._config.llm.selections.get(fallback.value)
+        return scenario_selection(self._config, scenario)
 
     @staticmethod
     def _resolve_runtime_provider_type(

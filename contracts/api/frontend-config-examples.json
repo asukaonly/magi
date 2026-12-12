@@ -1033,6 +1033,13 @@
       "evaluated_rules": "draft",
       "matched_rule": "*.bank",
       "reason": "blocked_domain_pattern",
+      "recipients": {
+        "auxiliary": "remote_or_unknown",
+        "core": "remote_or_unknown",
+        "embedding": "off",
+        "memory_summarizer": "remote_or_unknown",
+        "vector_storage": "service"
+      },
       "redacted_text": "",
       "was_redacted": false
     },

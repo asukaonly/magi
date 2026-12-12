@@ -92,6 +92,10 @@ describe('SettingsPrivacySection', () => {
       reason: 'blocked_domain_pattern',
       evaluated_rules: 'draft',
       chat_llm_is_local: false,
+      recipients: {
+        core: 'remote_or_unknown', auxiliary: 'local_endpoint', memory_summarizer: 'remote_or_unknown',
+        embedding: 'off', vector_storage: 'service',
+      },
       cloud_egress_outcome: 'blocked_local_only',
       redacted_text: '',
       was_redacted: false,
@@ -164,6 +168,11 @@ describe('SettingsPrivacySection', () => {
     expect(resultBox).toHaveTextContent('settings.privacy.tester.matchedRule:*.bank');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.cloudEgressQuestion');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.egressOutcomes.blocked_local_only');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.recipientNames.auxiliary');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.recipientStatus.local_endpoint');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.recipientStatus.remote_or_unknown');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.recipientStatus.off');
+    expect(resultBox).toHaveTextContent('settings.privacy.tester.recipientStatus.service');
     expect(resultBox).not.toHaveTextContent('settings.privacy.tester.redactedPreview');
   });
 
@@ -175,6 +184,10 @@ describe('SettingsPrivacySection', () => {
       reason: null,
       evaluated_rules: 'saved',
       chat_llm_is_local: false,
+      recipients: {
+        core: 'remote_or_unknown', auxiliary: 'local_endpoint', memory_summarizer: 'remote_or_unknown',
+        embedding: 'off', vector_storage: 'service',
+      },
       cloud_egress_outcome: 'sent_redacted',
       redacted_text: 'https://example.com/?api_key=[REDACTED]',
       was_redacted: true,

@@ -10,9 +10,10 @@ from ...config.llm_registry import (
     resolve_embedding_dimension,
     resolve_llm_profile,
 )
-from ...config.memory_models import PrivacyFilterSettings
-from ...memory.privacy_filter import evaluate_source_privacy, redact_cloud_egress_text
-from ...config.models import LLMCapabilitiesSettings
+from ...config.memory_models import EmbeddingMode, PrivacyFilterSettings
+from ...config.models import AppConfig, LLMCapabilitiesSettings, LLMScenario, effective_service_base_url
+from ...llm.scenario_pool import scenario_selection
+from ...memory.privacy_filter import evaluate_source_privacy, is_local_llm_endpoint, redact_cloud_egress_text
 from ...core.logger import get_logger
 from .config_schemas import (
     CrossEncoderConfigModel,
@@ -37,6 +38,8 @@ from .config_schemas import (
     MemoryRerankerConfigModel,
     PrivacyFilterConfigModel,
     PrivacyFilterTestDataModel,
+    PrivacyRecipientSettings,
+    RecipientBoundary,
     PrivacyFilterTestRequest,
     PrivacyFilterTestResponse,
     QueryExpansionConfigModel,
@@ -411,8 +414,39 @@ __all__ = [
 ]
 
 
+def _recipient_settings(config: AppConfig, chat_local: bool) -> PrivacyRecipientSettings:
+    """Expose only location classifications, never provider URLs, credentials or samples."""
+    def endpoint(address: str) -> RecipientBoundary:
+        return "local_endpoint" if is_local_llm_endpoint(address) else "remote_or_unknown"
+
+    def classify(scenario: LLMScenario) -> RecipientBoundary:
+        selection = scenario_selection(config, scenario)
+        provider = config.llm.providers.get(selection.provider_id) if selection else None
+        if provider is None:
+            return "remote_or_unknown"
+        service = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
+        if not provider.enabled or not service.enabled:
+            return "off"
+        return endpoint(effective_service_base_url(provider, service))
+
+    mode = config.agent.memory.embedding.mode
+    storage = config.agent.memory.vector_storage
+    model: RecipientBoundary = "off"
+    if mode == EmbeddingMode.LOCAL:
+        model = "service"
+    elif mode == EmbeddingMode.REMOTE:
+        model = classify(LLMScenario.EMBEDDING)
+    return PrivacyRecipientSettings(
+        core="local_endpoint" if chat_local else "remote_or_unknown",
+        auxiliary=classify(LLMScenario.AUXILIARY),
+        memory_summarizer=classify(LLMScenario.MEMORY_SUMMARIZER),
+        embedding=model,
+        vector_storage="service" if storage.backend == "sqlite_vec" else endpoint(storage.chroma.host),
+    )
+
+
 def build_privacy_filter_preview(
-    payload: PrivacyFilterTestRequest, *, rules: PrivacyFilterConfigModel, chat_llm_is_local: bool,
+    payload: PrivacyFilterTestRequest, *, rules: PrivacyFilterConfigModel, chat_llm_is_local: bool, config: AppConfig,
 ) -> PrivacyFilterTestResponse:
     """Evaluate the sample against the selected draft or saved privacy settings."""
     settings = PrivacyFilterSettings(
@@ -463,6 +497,7 @@ def build_privacy_filter_preview(
         success=True,
         message="OK",
         data=PrivacyFilterTestDataModel(
+            recipients=_recipient_settings(config, chat_llm_is_local),
             action=decision.action,
             matched_rule=decision.matched_rule,
             reason=decision.reason,

@@ -1379,6 +1379,7 @@ export interface components {
              * @default null
              */
             reason: string | null;
+            recipients: components["schemas"]["PrivacyRecipientSettings"];
             /**
              * Redacted Text
              * @default
@@ -1397,6 +1398,34 @@ export interface components {
             message: string;
             /** Success */
             success: boolean;
+        };
+        /** PrivacyRecipientSettings */
+        PrivacyRecipientSettings: {
+            /**
+             * Auxiliary
+             * @enum {string}
+             */
+            auxiliary: "service" | "local_endpoint" | "remote_or_unknown" | "off";
+            /**
+             * Core
+             * @enum {string}
+             */
+            core: "service" | "local_endpoint" | "remote_or_unknown" | "off";
+            /**
+             * Embedding
+             * @enum {string}
+             */
+            embedding: "service" | "local_endpoint" | "remote_or_unknown" | "off";
+            /**
+             * Memory Summarizer
+             * @enum {string}
+             */
+            memory_summarizer: "service" | "local_endpoint" | "remote_or_unknown" | "off";
+            /**
+             * Vector Storage
+             * @enum {string}
+             */
+            vector_storage: "service" | "local_endpoint" | "remote_or_unknown" | "off";
         };
         /** ProbeResult */
         ProbeResult: {

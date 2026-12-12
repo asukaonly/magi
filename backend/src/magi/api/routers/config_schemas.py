@@ -450,7 +450,19 @@ class PrivacyFilterTestRequest(BaseModel):
     privacy_filter: Optional[PrivacyFilterConfigModel] = Field(default=None)
 
 
+RecipientBoundary = Literal["service", "local_endpoint", "remote_or_unknown", "off"]
+
+
+class PrivacyRecipientSettings(BaseModel):
+    core: RecipientBoundary
+    auxiliary: RecipientBoundary
+    memory_summarizer: RecipientBoundary
+    embedding: RecipientBoundary
+    vector_storage: RecipientBoundary
+
+
 class PrivacyFilterTestDataModel(BaseModel):
+    recipients: PrivacyRecipientSettings
     action: Literal["allow", "local_only", "drop"]
     matched_rule: Optional[str] = None
     reason: Optional[str] = None

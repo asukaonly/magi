@@ -361,7 +361,10 @@ The [memory API client](../../frontend/src/api/modules/memory.ts) exposes the en
 
 ### Source privacy and removal in the client
 
-The rule tester simulates ingestion and the primary chat endpoint. Local is an
+The connected service receives the sample to simulate ingestion and the primary
+chat endpoint without invoking any model. It also reports the saved location
+classification of chat, auxiliary and summary models, embedding and vector
+storage, including the runtime fallback to the chat selection. Local is an
 address classification that can include private networks. It cannot inspect
 proxy forwarding or independent plugin traffic. Vector and auxiliary model
 recipients need their own checks. The connected service can be on another

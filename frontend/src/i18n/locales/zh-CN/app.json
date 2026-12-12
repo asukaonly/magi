@@ -1686,11 +1686,26 @@
       },
       "tester": {
         "title": "规则试跑器",
-        "description": "点击试跑后，按生产一致逻辑检查样本是否入库，以及在云端聊天时是否发送或脱敏。",
+        "description": "样本会发送给当前连接的 Magi 服务，用来模拟入库和主聊天模型的处理结果。试跑不会调用模型。",
         "scopeDraft": "将试跑未保存草稿",
         "scopeSaved": "将试跑已保存规则",
         "evaluatedDraft": "以下结果基于当前未保存草稿规则（保存后生效）",
         "evaluatedSaved": "以下结果基于当前中心已保存的规则",
+        "recipientTitle": "已保存的接收方配置",
+        "recipientNames": {
+          "core": "主聊天模型",
+          "auxiliary": "辅助模型",
+          "memory_summarizer": "记忆摘要模型",
+          "embedding": "向量生成",
+          "vector_storage": "向量存储"
+        },
+        "recipientStatus": {
+          "service": "Magi 服务内",
+          "local_endpoint": "地址判定为本地",
+          "remote_or_unknown": "远程或未确认",
+          "off": "已停用"
+        },
+        "recipientHint": "这里只检查配置。内网和 .local 地址可能按本地处理，无法判断代理转发或插件独立联网。",
         "ingestionQuestion": "1. 这条来源记录会不会保存？",
         "cloudEgressQuestion": "2. 如果用于云端聊天，会不会发送、会不会脱敏？",
         "urlLabel": "测试网址",
@@ -1706,7 +1721,7 @@
         "redactedPreview": "云端脱敏后预览",
         "actions": {
           "allow": "正常保存",
-          "local_only": "仅本地保存",
+          "local_only": "仅限本地端点使用",
           "drop": "直接丢弃（不保存）"
         },
         "egressOutcomes": {
