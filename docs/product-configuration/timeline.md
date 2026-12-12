@@ -99,3 +99,12 @@ When discussing explicit watches, the assistant must query their current state
 before claiming progress or a last check. No notification does not prove that
 the watched event has not happened: source freshness, service availability and
 check budgets limit coverage.
+
+### History range selection
+
+History actions show only the scopes the installed source declares. Polling
+alone does not authorize a historical read. Seven and thirty day reads include
+today up to confirmation in the service's calendar time zone. Custom dates
+include the full last day. Each page uses the same bounds and connection grant.
+Changing permissions invalidates outstanding historical work. A backfill does
+not change normal progress or enable ongoing access to older material.

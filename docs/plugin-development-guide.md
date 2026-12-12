@@ -1496,3 +1496,14 @@ and cannot silently initialize a different schema. Package settings and secrets
 use ordinary connection fields/credentials. Database replacement requires offline
 transfer; a provider must never retry an ambiguous write or silently change targets.
 The reference external implementation is `magi-plugins/plugins/storage-mysql`.
+
+### Declaring historical source reads
+
+A pull source opts into individual history windows through the list
+`SourceSpec.metadata["backfill_scopes"]`. Valid choices are `last_7_days`,
+`last_30_days`, `custom`, and `full`. Missing declarations offer no backfill.
+Dated requests carry frozen Unix seconds in `initial_sync_start_ts` (inclusive)
+and `initial_sync_end_ts` (exclusive) on every page. Filter original members
+before grouping and populate `SourceChange.occurred_at` in seconds. The host
+rejects unverifiable times and out-of-range pages. Calendar events may overlap
+the start. Report failures as exceptions, never as a successful empty page.

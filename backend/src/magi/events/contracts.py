@@ -110,6 +110,7 @@ class SourceSyncCommand:
     backfill_days: int | None = None
     backfill_start_date: str | None = None
     backfill_end_date: str | None = None
+    connection_revision: int | None = None
     created_at: float = field(default_factory=time.time)
     correlation_id: str = field(default_factory=lambda: f"cmd_{uuid.uuid4().hex[:16]}")
 

@@ -50,7 +50,7 @@
       "errorRequired": "请选择开始和结束日期",
       "errorOrder": "结束日期不能早于开始日期"
     },
-    "idempotencyNote": "重复记录会自动跳过。",
+    "idempotencyNote": "本次按 Magi 服务所在时区补录，近 7 天或 30 天含今天，截至确认时。之后的同步范围不变。",
     "cancel": "取消",
     "submit": "开始补回"
   },

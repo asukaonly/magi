@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.sources import declared_backfill_scopes
+
 import time
 from datetime import datetime
 from pathlib import Path
@@ -215,6 +217,7 @@ def _build_source_status(
         **_source_ui_payload(item, i18n=i18n, current_settings=current_settings),
         **source_settings,
         **capabilities,
+        "backfill_scopes": list(declared_backfill_scopes(item.metadata)) if capabilities["supports_pull_sync"] else [],
         **_source_run_payload(
             state=state,
             source_settings=source_settings,

@@ -42,6 +42,14 @@ class SourceSpec:
     query_capabilities: SourceQueryCapabilities | None = None
 
 
+def declared_backfill_scopes(metadata: dict[str, Any]) -> tuple[str, ...]:
+    """Offer only explicitly declared history reads, independently of polling."""
+    declared = metadata.get("backfill_scopes")
+    if not isinstance(declared, list):
+        return ()
+    return tuple(scope for scope in ("last_7_days", "last_30_days", "custom", "full") if scope in declared)
+
+
 @dataclass(slots=True)
 class ContentBlock:
     """A typed content fragment within a source output."""

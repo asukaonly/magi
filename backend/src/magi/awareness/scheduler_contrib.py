@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.sources import declared_backfill_scopes
+
 import asyncio
 import copy
 import hashlib
@@ -34,6 +36,7 @@ from .source_sync import SourceSyncContext, ScopedSourceRuntimePaths
 from .source_store import SourceCheckpointConflict, SourceStore, source_change_digest
 from .source_ingestion import SourceBatchIngestor
 from .source_privacy import change_privacy
+from .source_ranges import check_backfill, freeze_backfill
 
 if TYPE_CHECKING:
     from .ingestion_gateway import SourceIngestionGateway
@@ -332,11 +335,15 @@ class SourceSchedulerContrib:
         backfill_days: int | None = None,
         backfill_start_date: str | None = None,
         backfill_end_date: str | None = None,
+        confirmed_at: float | None = None,
+        connection_revision: int | None = None,
     ) -> ScheduleDefinition:
         resolved = self._source_registry.resolve_source(source_type, connection_id=connection_id)
         if resolved is None:
             raise KeyError(source_type)
-        plugin_id, _, source, _ = resolved
+        plugin_id, _, source, spec = resolved
+        if connection_revision is not None and source.connection.revision != connection_revision:
+            raise PermissionError("Source permissions changed before scheduling")
         if not bool(getattr(source, "supports_pull_sync", False)):
             raise ValueError(f"Source does not support pull sync: {source_type}")
         normalized_mode = "backfill" if sync_mode == "backfill" else "latest"
@@ -344,6 +351,8 @@ class SourceSchedulerContrib:
         normalized_start_date = _normalize_optional_date(backfill_start_date)
         normalized_end_date = _normalize_optional_date(backfill_end_date)
         if normalized_mode == "backfill":
+            if first_context or normalized_scope not in declared_backfill_scopes(spec.metadata):
+                raise ValueError("Source does not support the requested history range")
             schedule_suffix = normalized_scope
             if normalized_scope == "custom" and normalized_start_date and normalized_end_date:
                 schedule_suffix = f"custom:{normalized_start_date}:{normalized_end_date}"
@@ -371,6 +380,10 @@ class SourceSchedulerContrib:
                 sync_request["backfill_start_date"] = normalized_start_date
             if normalized_end_date is not None:
                 sync_request["backfill_end_date"] = normalized_end_date
+            sync_request = freeze_backfill(
+                sync_request, revision=source.connection.revision,
+                confirmed_at=confirmed_at if confirmed_at is not None else time.time(),
+            )
             target_payload["sync_request"] = dict(sync_request)
             metadata["sync_request"] = dict(sync_request)
         return await self._scheduler_service.schedule_once(
@@ -549,6 +562,10 @@ class SourceSchedulerContrib:
         last_cursor = checkpoint.cursor
         backfill_key = None
         if sync_request is not None:
+            if not manual or pushed_change is not None or sync_request["backfill_scope"] not in declared_backfill_scopes(target.spec.metadata):
+                raise PermissionError("Source history is not authorized for this operation")
+            if sync_request.get("connection_revision") != connection.revision:
+                raise PermissionError("Source permissions changed after history was requested")
             settings = _apply_backfill_sync_request(settings=settings, source_type=source_type, sync_request=sync_request)
             last_cursor = (sync_payload or {}).get("backfill_page")
             if last_cursor is not None and not isinstance(last_cursor, str):
@@ -588,6 +605,8 @@ class SourceSchedulerContrib:
                     raise TypeError("Sources must return SourceChangeBatch")
                 if not result.complete and result.next_cursor == last_cursor:
                     raise ValueError("Incomplete source batch must advance its opaque cursor")
+                if sync_request is not None:
+                    check_backfill(result, sync_request, source_type)
                 if result.stats.get("error"):
                     raise RuntimeError("Source reported a collection error; progress was preserved")
                 pending = await self.source_store.stage_batch(connection, checkpoint, result, backfill_key=backfill_key)
@@ -663,24 +682,7 @@ def _extract_backfill_sync_request(payload: dict[str, Any] | None) -> dict[str, 
         return None
     if request.get("mode") != "backfill":
         return None
-    scope = str(request.get("backfill_scope") or "last_30_days").strip() or "last_30_days"
-    normalized: dict[str, Any] = {
-        "mode": "backfill",
-        "backfill_scope": scope,
-    }
-    days = request.get("backfill_days")
-    if days is not None:
-        try:
-            normalized["backfill_days"] = int(days)
-        except (TypeError, ValueError):
-            pass
-    start_date = _normalize_optional_date(request.get("backfill_start_date"))
-    end_date = _normalize_optional_date(request.get("backfill_end_date"))
-    if start_date is not None:
-        normalized["backfill_start_date"] = start_date
-    if end_date is not None:
-        normalized["backfill_end_date"] = end_date
-    return normalized
+    return dict(request)
 
 
 def _apply_backfill_sync_request(
@@ -701,6 +703,11 @@ def _apply_backfill_sync_request(
         source_settings = dict(source_settings)
     sources_settings[source_type] = source_settings
 
+    for key in ("initial_sync_start_ts", "initial_sync_end_ts", "initial_sync_start_date", "initial_sync_end_date"):
+        source_settings.pop(key, None)
+    if sync_request["backfill_scope"] != "full":
+        source_settings["initial_sync_start_ts"] = sync_request["start_ts"]
+        source_settings["initial_sync_end_ts"] = sync_request["end_ts"]
     if sync_request.get("backfill_scope") == "custom":
         source_settings["initial_sync_policy"] = "custom_range"
         source_settings.pop("initial_sync_lookback_days", None)

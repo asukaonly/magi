@@ -86,6 +86,7 @@ const chromePersonal: SourceStatusItem = {
   fetch_page_content: false,
   edge_whitelist: [],
   supports_pull_sync: true,
+  backfill_scopes: ['last_7_days', 'last_30_days', 'custom', 'full'],
   status: 'healthy',
 };
 
@@ -345,6 +346,15 @@ describe('In-place source management sheets', () => {
       credentials: {},
     }));
     expect(pluginsApi.list).not.toHaveBeenCalled();
+  });
+
+  it('does not offer history for a live-only pull connection', () => {
+    const source = { ...chromeWork, backfill_scopes: [] };
+    render(<SourceConfigSheet open onOpenChange={vi.fn()} sourceLabel="Live"
+      selectedSourceName={source.source_name} selectedConnectionId={source.connection_id}
+      statuses={[source]} onRefreshSources={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'settings.timeline.actions.syncNow' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'settings.timeline.actions.backfill' })).not.toBeInTheDocument();
   });
 
   it('requires a clean draft for sync work and submits flush and backfill for the selected account', async () => {

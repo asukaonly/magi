@@ -115,6 +115,8 @@ class SourceScheduleRegistrationModule(LifecycleModule):
         backfill_days: int | None = None,
         backfill_start_date: str | None = None,
         backfill_end_date: str | None = None,
+        confirmed_at: float | None = None,
+        connection_revision: int | None = None,
     ):
         """Queue a manual sync using the active source contributor."""
         if self._contrib is None:
@@ -128,6 +130,7 @@ class SourceScheduleRegistrationModule(LifecycleModule):
             backfill_days=backfill_days,
             backfill_start_date=backfill_start_date,
             backfill_end_date=backfill_end_date,
+            confirmed_at=confirmed_at, connection_revision=connection_revision,
         )
 
 

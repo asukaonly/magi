@@ -50,7 +50,7 @@
       "errorRequired": "Choose both start and end dates",
       "errorOrder": "End date cannot be earlier than start date"
     },
-    "idempotencyNote": "Duplicate records are skipped.",
+    "idempotencyNote": "Dates use the Magi service time zone. Recent days include today up to confirmation. This request leaves regular sync unchanged.",
     "cancel": "Cancel",
     "submit": "Start backfill"
   },

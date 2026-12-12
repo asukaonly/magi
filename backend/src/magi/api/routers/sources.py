@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi_plugin_sdk.sources import declared_backfill_scopes
+
 import asyncio
 import inspect
 import logging
@@ -56,11 +58,13 @@ class SourceSyncRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_custom_backfill_range(self) -> "SourceSyncRequest":
+        if self.first_context and self.mode == "backfill":
+            raise ValueError("First context cannot request historical backfill")
         if self.mode != "backfill" or self.backfill_scope != "custom":
             return self
         if self.backfill_start_date is None or self.backfill_end_date is None:
             raise ValueError("custom backfill requires start and end dates")
-        if self.backfill_start_date > self.backfill_end_date:
+        if self.backfill_start_date > self.backfill_end_date or self.backfill_end_date == date.max:
             raise ValueError("custom backfill end date cannot be earlier than start date")
         return self
 
@@ -219,6 +223,11 @@ async def trigger_source_sync(
             ),
         ) from exc
     sync_request = _normalize_source_sync_request(request)
+    if sync_request.mode == "backfill" and sync_request.backfill_scope not in declared_backfill_scopes(spec.metadata):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=core_i18n.t("sources.errors.backfill_unsupported", fallback="Unsupported history range"),
+        )
     command_id = await runtime_command_queue.enqueue_source_sync(
         SourceSyncCommand(
             source="api.sources",
@@ -230,6 +239,7 @@ async def trigger_source_sync(
             backfill_days=sync_request.backfill_days,
             backfill_start_date=sync_request.backfill_start_date,
             backfill_end_date=sync_request.backfill_end_date,
+            connection_revision=source.connection.revision,
         )
     )
     response = {

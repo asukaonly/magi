@@ -25,6 +25,7 @@ export interface SourceBackfillSelection {
 interface SourceBackfillDialogProps {
   open: boolean;
   sourceLabel: string;
+  scopes: SourceBackfillScope[];
   isSubmitting?: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: (selection: SourceBackfillSelection) => Promise<void> | void;
@@ -49,20 +50,22 @@ const rangeKeyForScope = (scope: SourceBackfillScope) => {
 export const SourceBackfillDialog = ({
   open,
   sourceLabel,
+  scopes,
   isSubmitting = false,
   onOpenChange,
   onConfirm,
 }: SourceBackfillDialogProps) => {
   const { t } = useTranslation('app');
+  const defaultScope = scopes.includes('last_30_days') ? 'last_30_days' : scopes[0];
   const [scope, setScope] = useState<SourceBackfillScope>('last_30_days');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const options = useMemo(
-    () => BACKFILL_SCOPE_OPTIONS.map((value) => ({
+    () => BACKFILL_SCOPE_OPTIONS.filter((value) => scopes.includes(value)).map((value) => ({
       value,
       label: t(rangeKeyForScope(value)),
     })),
-    [t],
+    [t, scopes],
   );
   const customRequired = scope === 'custom' && (!startDate || !endDate);
   const customOrderInvalid = scope === 'custom' && Boolean(startDate && endDate && endDate < startDate);
@@ -71,16 +74,16 @@ export const SourceBackfillDialog = ({
     : customRequired
       ? 'sourceBackfill.custom.errorRequired'
       : '';
-  const submitDisabled = isSubmitting || customRequired || customOrderInvalid;
+  const submitDisabled = !scopes.includes(scope) || isSubmitting || customRequired || customOrderInvalid;
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    setScope('last_30_days');
+    if (defaultScope) setScope(defaultScope);
     setStartDate('');
     setEndDate('');
-  }, [open]);
+  }, [open, defaultScope]);
 
   const handleConfirm = () => {
     if (submitDisabled) {
@@ -92,6 +95,8 @@ export const SourceBackfillDialog = ({
     }
     asEventHandler(onConfirm)({ scope });
   };
+
+  if (options.length === 0) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

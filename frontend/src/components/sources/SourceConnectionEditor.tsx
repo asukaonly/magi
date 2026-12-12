@@ -360,23 +360,25 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
             />
             {t('settings.timeline.actions.syncNow')}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setBackfillOpen(true)}
-            disabled={
-              draft.dirty || !source.supports_pull_sync
-              || Boolean(sync.busy)
-              || source.running
-              || retrying
-            }
-          >
-            <History
-              className={cn('mr-2 h-4 w-4', sync.busy === 'backfill' && 'animate-spin')}
-            />
-            {t('settings.timeline.actions.backfill')}
-          </Button>
+          {source.backfill_scopes?.length && source.supports_pull_sync ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setBackfillOpen(true)}
+              disabled={
+                draft.dirty || !source.supports_pull_sync
+                || Boolean(sync.busy)
+                || source.running
+                || retrying
+              }
+            >
+              <History
+                className={cn('mr-2 h-4 w-4', sync.busy === 'backfill' && 'animate-spin')}
+              />
+              {t('settings.timeline.actions.backfill')}
+            </Button>
+          ) : null}
         </>
       ) : null}
       <label className="inline-flex items-center gap-3 text-sm text-foreground">
@@ -477,6 +479,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
       ) : null}
       <SourceBackfillDialog
         open={backfillOpen}
+        scopes={source.backfill_scopes ?? []}
         sourceLabel={`${getSourceDisplayName(source)} · ${source.connection_display_name}`}
         isSubmitting={sync.submitting === 'backfill'}
         onOpenChange={setBackfillOpen}

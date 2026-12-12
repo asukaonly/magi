@@ -119,7 +119,7 @@ const sourceDetailActionState = (
     || isActiveSyncActivity(row.syncActivity)
   );
   const operational = row.available !== false && !setupRequired && !disabled;
-  const showBackfill = operational && row.supportsPullSync && row.status !== 'error';
+  const showBackfill = operational && row.supportsPullSync && row.supportsBackfill && row.status !== 'error';
 
   if (row.available === false) {
     return {
@@ -321,6 +321,7 @@ const fallbackSourceRow = (sourceName: string, t: OverviewTranslateFn): SourceLe
   available: null,
   activationRequired: false,
   supportsPullSync: false,
+  supportsBackfill: false,
   syncMode: null,
   storageMode: null,
   nextRunAt: null,
@@ -983,6 +984,7 @@ export const MemorySourceDetailPage = () => {
           /> : null}
           <SourceBackfillDialog
             open={backfillDialogOpen}
+            scopes={selectedSource?.backfill_scopes ?? []}
             sourceLabel={selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label}
             isSubmitting={backfilling}
             onOpenChange={setBackfillDialogOpen}

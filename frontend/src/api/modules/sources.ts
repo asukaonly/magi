@@ -99,6 +99,7 @@ export interface SourceStatusItem {
   fetch_page_content: boolean;
   edge_whitelist: string[];
   supports_pull_sync: boolean;
+  backfill_scopes?: SourceBackfillScope[];
   supports_state_flush?: boolean;
   activation_flow?: ActivationFlowSpec | null;
   settings_layout?: PluginSettingsLayoutSpec | null;

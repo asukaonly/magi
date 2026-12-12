@@ -307,6 +307,8 @@ async def test_runtime_command_processor_forwards_source_sync_options(
             backfill_days: int | None = None,
             backfill_start_date: str | None = None,
             backfill_end_date: str | None = None,
+            confirmed_at: float | None = None,
+            connection_revision: int | None = None,
         ):
             self.queued_sources.append(
                 {

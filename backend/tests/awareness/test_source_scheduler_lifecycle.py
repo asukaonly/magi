@@ -18,6 +18,7 @@ from magi.awareness.source_output import (
 )
 from magi.awareness.scheduler_contrib import SourceSchedulerContrib
 from magi.awareness.source_sync import PullSource, SourceSyncContext
+from magi.awareness.source_ranges import freeze_backfill
 from magi.awareness.source_store import SourceStore, SourceCheckpointConflict
 from magi_plugin_sdk.context import PluginContext
 from magi_plugin_sdk.runtime import PluginConnection, SourceChangeBatch
@@ -274,6 +275,7 @@ def _build_source_registry_with_source(source: Source, tmp_path) -> SourceRegist
             source_id=registered_id, display_name="Pull History",
             description="Pull-capable source", domain="timeline", surface="timeline", sync_mode="interval",
             metadata={"source_type": "pull_history", "connection_id": CONNECTION_ID,
+                      "backfill_scopes": ["last_30_days", "custom"],
                       "local_source_id": source.source_id, "default_settings": CONNECTION.settings["sources"]["pull_history"]},
         ),
     )
@@ -477,6 +479,10 @@ async def test_manual_and_backfill_schedules_preserve_due_time_and_payload(
                 "mode": "backfill",
                 **{key: value for key, value in sync_request.items() if key != "sync_mode"},
             }
+        if "sync_request" in expected_payload:
+            expected_payload["sync_request"] = freeze_backfill(
+                expected_payload["sync_request"], revision=CONNECTION.revision, confirmed_at=1710000000.0,
+            )
         assert len(context.scheduler.scheduler_service.once_calls) == 2
         for call in context.scheduler.scheduler_service.once_calls:
             assert call["run_at"] == 1710000000.0
@@ -502,6 +508,7 @@ async def test_pagination_runs_each_batch_with_the_same_connection(tmp_path, bac
                 items=[{"item_id": f"page-{page}", "title": f"Page {page}", "timestamp": 1710000000.0 + page}],
                 next_cursor=str(page + 1), stats={"count": 1},
             )
+            batch.changes[0] = batch.changes[0].model_copy(update={"occurred_at": 1710000000.0 + page})
             return batch.model_copy(update={"complete": page == 2})
 
     repository = ScheduleRepository(tmp_path / "scheduler.db")
@@ -516,7 +523,10 @@ async def test_pagination_runs_each_batch_with_the_same_connection(tmp_path, bac
     )
     payload = {"connection_id": CONNECTION_ID, "plugin_id": "pull-plugin", "source_type": "pull_history", "manual": True}
     if backfill:
-        payload["sync_request"] = {"mode": "backfill", "backfill_scope": "last_30_days", "backfill_days": 30}
+        payload["sync_request"] = freeze_backfill(
+            {"mode": "backfill", "backfill_scope": "last_30_days", "backfill_days": 30},
+            revision=CONNECTION.revision, confirmed_at=1710000010.0,
+        )
     schedule = ScheduleDefinition(
         schedule_id=f"source-sync:{CONNECTION_ID}:pull_history",
         target_type=ScheduledTargetType.SOURCE_SYNC,
@@ -598,7 +608,9 @@ async def test_source_sync_backfill_request_uses_initial_history_context(
             last_cursor="existing-cursor",
             last_success_at=1710000000.0,
         ),
-        sync_payload={"connection_id": CONNECTION_ID, "sync_request": sync_request},
+        sync_payload={"connection_id": CONNECTION_ID, "sync_request": freeze_backfill(
+            sync_request, revision=CONNECTION.revision, confirmed_at=1710000000.0,
+        )},
     )
 
     assert len(source.contexts) == 1
@@ -643,12 +655,12 @@ async def test_source_sync_backfill_continuation_keeps_backfill_cursor(tmp_path)
         sync_payload={
             "connection_id": CONNECTION_ID,
             "backfill_page": accepted_cursor,
-            "sync_request": {
+            "sync_request": freeze_backfill({
                 "mode": "backfill",
                 "backfill_scope": "custom",
                 "backfill_start_date": "2026-06-01",
                 "backfill_end_date": "2026-06-30",
-            }
+            }, revision=CONNECTION.revision, confirmed_at=1710000000.0),
         },
     )
 

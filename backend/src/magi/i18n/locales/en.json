@@ -181,6 +181,7 @@
     },
     "errors": {
       "source_not_found": "Source not found",
+      "backfill_unsupported": "This source does not support the selected history range.",
       "pull_sync_unsupported": "Source does not support pull sync: {source_name}",
       "setup_required": "Configure this source before syncing: {source_name}",
       "source_disabled": "Enable this source before syncing: {source_name}",

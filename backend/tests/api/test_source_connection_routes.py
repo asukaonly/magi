@@ -19,7 +19,7 @@ def setup_api(monkeypatch):
     source = SimpleNamespace(connection=connection, supports_pull_sync=True, supports_state_flush=True, request_activation_authorization=AsyncMock(return_value={"authorized": True}))
     registry = Mock()
     registry.resolve_source.side_effect = lambda source_name, connection_id: (
-        ("notes", "notes.source", source, SourceSpec(source_id="notes.source", display_name="Notes"))
+        ("notes", "notes.source", source, SourceSpec(source_id="notes.source", display_name="Notes", metadata={"backfill_scopes": ["last_30_days","custom"]}))
         if source_name == "notes" and connection_id == "account-b" else None
     )
     queue = SimpleNamespace(enqueue_source_sync=AsyncMock(return_value=7), enqueue_source_state_flush=AsyncMock(return_value=8))
@@ -127,6 +127,7 @@ def test_source_actions_enqueue_one_exact_connection_command(
         )
         expected_command.update(
             first_context=first_context,
+            connection_revision=0,
             sync_mode=mode,
             backfill_scope=scope,
             backfill_days=days,
@@ -211,3 +212,14 @@ async def test_status_reads_connection_settings_and_scheduler_identity(monkeypat
     assert result["running"] is True
     assert result["last_run_at"] is not None
     registry.resolve_source.assert_called_once_with("notes", connection_id="account-b")
+
+@pytest.mark.parametrize("body,code", [
+    ({"mode": "backfill", "backfill_scope": "full"}, 400),
+    ({"mode": "backfill", "backfill_scope": "last_7_days"}, 400),
+    ({"mode": "backfill", "backfill_scope": "last_30_days", "first_context": True}, 422),
+])
+def test_source_backfill_must_be_declared_before_enqueue(monkeypatch, body, code):
+    client, queue, _ = setup_api(monkeypatch)
+    response = client.post("/api/sources/notes/sync?connection_id=account-b", json=body)
+    assert response.status_code == code
+    queue.enqueue_source_sync.assert_not_called()

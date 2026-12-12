@@ -21,6 +21,7 @@ export interface SourceLedgerRow extends SourceCoverageRow {
   available: boolean | null;
   activationRequired: boolean;
   supportsPullSync: boolean;
+  supportsBackfill: boolean;
   syncMode: string | null;
   storageMode: string | null;
   nextRunAt: number | string | null;
@@ -98,6 +99,7 @@ export const rowFromSource = (
     available: source?.available == null ? null : Boolean(source.available),
     activationRequired: Boolean(source?.activation_required),
     supportsPullSync: Boolean(source?.supports_pull_sync),
+    supportsBackfill: Boolean(source?.backfill_scopes?.length),
     syncMode: source?.sync_mode ?? null,
     storageMode: source?.storage_mode ?? null,
     nextRunAt: source?.next_run_at ?? null,

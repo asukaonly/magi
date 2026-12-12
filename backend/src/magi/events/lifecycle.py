@@ -418,6 +418,7 @@ class RuntimeCommandProcessorModule(LifecycleModule):
             backfill_days=source_sync.backfill_days,
             backfill_start_date=source_sync.backfill_start_date,
             backfill_end_date=source_sync.backfill_end_date,
+            confirmed_at=source_sync.created_at, connection_revision=source_sync.connection_revision,
         )
 
     async def _flush_source_state(self, command: Any) -> None:

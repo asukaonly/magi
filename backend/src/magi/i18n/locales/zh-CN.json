@@ -181,6 +181,7 @@
     },
     "errors": {
       "source_not_found": "未找到数据来源来源",
+      "backfill_unsupported": "此来源不支持所选补录范围。",
       "pull_sync_unsupported": "数据来源来源不支持拉取同步：{source_name}",
       "setup_required": "请先配置此来源再同步：{source_name}",
       "source_disabled": "请先启用此来源再同步：{source_name}",
