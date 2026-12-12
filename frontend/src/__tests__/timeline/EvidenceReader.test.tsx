@@ -27,6 +27,16 @@ describe('readable source evidence',()=>{
     expect(screen.getByText('你的提问')).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Request'})).not.toBeInTheDocument();
   });
+  it('keeps calendar occurrences sharing a link separate and distinguishes upcoming plans', () => {
+    const meeting = { source_type: 'calendar', url: 'https://example.org/room', title: 'Weekly meeting' };
+    render(<EvidenceReader cluster={{ ...cluster, source_types: ['calendar'] }} context={context([
+      { ...meeting, event_id: 'prior', timestamp: 100 },
+      { ...meeting, event_id: 'future', timestamp: Date.now() / 1000 + 86400 },
+    ])} loading={false} failed={false} onClose={vi.fn()} onRetry={vi.fn()} />);
+    expect(screen.getAllByRole('button', { name: 'Weekly meeting' })).toHaveLength(2);
+    expect(screen.getByText('日历安排 · 出席未确认')).toBeInTheDocument();
+    expect(screen.getByText('即将到来的日程')).toBeInTheDocument();
+  });
   it('offers a retry after a load failure',async()=>{
     const retry=vi.fn();
     render(<EvidenceReader cluster={cluster} context={null} loading={false} failed onClose={vi.fn()} onRetry={retry}/>);

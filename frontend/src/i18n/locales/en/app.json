@@ -906,6 +906,8 @@
       "more": "Expand summary",
       "less": "Collapse summary",
       "openRecord": "View records for “{{title}}”",
+      "calendarPlan": "Calendar plan · attendance unconfirmed",
+      "upcomingPlan": "Upcoming calendar event",
       "unknownSource": "Activity",
       "visits": "{{count}} visits"
     }

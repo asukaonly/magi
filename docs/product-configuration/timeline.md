@@ -60,6 +60,9 @@ Expected product behavior:
   the overview and themes; missing summaries leave a usable calendar outline
   with available previews and an explicit pending-overview label. Opening the
   page does not synchronously invoke a model
+- A calendar entry describes a plan. Day rows and evidence distinguish
+  upcoming plans from entries whose attendance is unconfirmed. Recurring
+  events sharing the same meeting link remain separate occurrences.
 - `hour` should reveal raw evidence and fine-grained events
 - selecting a day activity opens a wide detail column or a full-width reading
   view in narrower windows, backed by the shared context bundle. Back/Escape

@@ -906,6 +906,8 @@
       "more": "展开摘要",
       "less": "收起摘要",
       "openRecord": "查看“{{title}}”的记录",
+      "calendarPlan": "日历安排 · 出席未确认",
+      "upcomingPlan": "即将到来的日程",
       "unknownSource": "活动记录",
       "visits": "访问 {{count}} 次"
     }

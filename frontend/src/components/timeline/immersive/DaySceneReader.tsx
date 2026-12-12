@@ -7,7 +7,7 @@ import { ProtectedImage } from "@/components/media/ProtectedImage";
 import { renderRichTextHtml } from "@/components/timeline/manual-entries/renderRichText";
 import { cn } from "@/lib/utils";
 import { resolveTimelineAssetUrl } from "@/utils/timelineAssetUrl";
-import { SourceIcon, labelForSource } from "./SourceIcon";
+import { SourceIcon, labelForSource, observationLabel } from "./SourceIcon";
 import { EvidenceReader } from "./EvidenceReader";
 import { formatClock, readableText, sceneBody, sceneTitle } from "./scene-presentation";
 import './day-scene-reader.css';
@@ -144,7 +144,7 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
       <span className="line-clamp-2 block text-[16px] font-medium leading-6 wrap-anywhere">{title}</span>
       {body ? <span className="timeline-row-summary mt-1.5 line-clamp-2 text-[14px] leading-6 text-muted-foreground wrap-anywhere">{body}</span> : null}
       <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
-        <span>{labelForSource(source, t)}</span><span>·</span><span>{t('timeline.review.records', { count: cluster.event_count || 0 })}</span>
+        <span>{observationLabel(source, cluster.time_start, t)}</span><span>·</span><span>{t('timeline.review.records', { count: cluster.event_count || 0 })}</span>
         {cluster.experience_id ? <span className="text-primary/85">· {cluster.experience_title || t('timeline.immersive.scene.relation.untitledExperience')}{cluster.experience_chapter_id ? ` · ${t('timeline.immersive.scene.kind.chapter')}` : ''}</span> : null}
       </span>
       {imageUrl ? <ProtectedImage src={imageUrl} alt="" className="mt-3 h-20 w-28 rounded-md object-cover" /> : null}

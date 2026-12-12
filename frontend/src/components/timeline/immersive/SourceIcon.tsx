@@ -126,3 +126,17 @@ export function labelForSource(
   if (!label) return t ? t("timeline.review.unknownSource") : "Activity";
   return label.i18nKey && t ? t(label.i18nKey, { defaultValue: label.fallback }) : label.fallback;
 }
+
+export function isCalendarSource(sourceType: string): boolean {
+  const key = sourceType.toLowerCase().replace(/-/g, "_");
+  return key === "calendar" || key === "calendar_plugin";
+}
+
+export function observationLabel(
+  sourceType: string,
+  timestamp: number,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  if (!isCalendarSource(sourceType)) return labelForSource(sourceType, t);
+  return t(timestamp * 1000 > Date.now() ? "timeline.review.upcomingPlan" : "timeline.review.calendarPlan");
+}

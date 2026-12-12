@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { TimelineClusterBlock, TimelineContextBundle } from '@/api/modules/timeline';
 import { openExternalUrl } from '@/runtime/desktop';
-import { SourceIcon, labelForSource } from './SourceIcon';
+import { SourceIcon, isCalendarSource, labelForSource, observationLabel } from './SourceIcon';
 import { cleanText, formatClock, httpUrl, readableText, sceneBody, sceneTitle } from './scene-presentation';
 
 interface Props {
@@ -52,7 +52,7 @@ function evidenceItems(context: TimelineContextBundle | null): EvidenceItem[] {
       url, prompts, count: 1,
       visitCount: typeof record.visit_count === 'number' && record.visit_count > 0 ? record.visit_count : null,
     };
-    const key = url ? `${source}:${url}` : '';
+    const key = url && !isCalendarSource(source) ? `${source}:${url}` : '';
     const existing = key ? pages.get(key) : undefined;
     if (existing) {
       existing.count += 1;
@@ -87,7 +87,7 @@ export function EvidenceReader({ cluster, context, loading, failed, onClose, onR
       <div className="flex items-start gap-3">
         <SourceIcon sourceType={source} className="mt-0.5 h-7 w-7 shrink-0" />
         <div className="min-w-0"><h2 className="text-[20px] font-semibold leading-7 wrap-anywhere">{title}</h2>
-          <p className="mt-1 text-[12px] text-muted-foreground">{labelForSource(source, t)} · {formatClock(cluster.time_start)}
+          <p className="mt-1 text-[12px] text-muted-foreground">{observationLabel(source, cluster.time_start, t)} · {formatClock(cluster.time_start)}
             {cluster.time_end > cluster.time_start ? `–${formatClock(cluster.time_end)}` : ''}
           </p>
         </div>
@@ -137,7 +137,8 @@ function EvidenceRecord({ item }: { item: EvidenceItem }) {
           {title}<ArrowUpRight className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         </button> : <h3 className="text-[14px] font-medium leading-6">{title}</h3>}
         <p className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-muted-foreground">
-          {item.url ? <span>{new URL(item.url).hostname}</span> : <span>{labelForSource(item.source, t)}</span>}
+          {item.url ? <span>{new URL(item.url).hostname}</span> : null}
+          {!item.url || isCalendarSource(item.source) ? <span>{observationLabel(item.source, item.timestamp, t)}</span> : null}
           {item.timestamp > 0 ? <time>{formatClock(item.timestamp)}</time> : null}
           {item.visitCount !== null && item.visitCount > 1 ? <span>{t('timeline.review.visits', { count: item.visitCount })}</span>
             : item.count > 1 ? <span>{t('timeline.review.mergedRecords', { count: item.count })}</span> : null}
