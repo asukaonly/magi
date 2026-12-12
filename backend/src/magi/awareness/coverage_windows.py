@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -50,7 +51,7 @@ async def coverage_reports(
     path: Path, targets: dict[tuple[str, str], int], *, start: float | None = None, end: float | None = None,
 ) -> dict[tuple[str, str], dict[str, Any]]:
     """Read accepted summaries for current grants, without exposing selection text."""
-    if not targets or not path.is_file():
+    if not targets or not await asyncio.to_thread(path.is_file):
         return {}
     result: dict[tuple[str, str], dict[str, Any]] = {}
     async with sqlite_connection_async(path, profile="readonly") as db:
