@@ -41,6 +41,14 @@ def _elapsed(start: float) -> float:
     return round((time.perf_counter() - start) * 1000, 2)
 
 
+def chat_outcome(answer: str, outcome: dict[str, Any]) -> dict[str, Any]:
+    """Keep the structured failure without replacing a missing user-visible answer."""
+    return {
+        "answer": answer, "status": outcome["status"],
+        "error": outcome.get("failure_reason") or outcome.get("error_text"),
+    }
+
+
 def _observe(result: ToolResult, by_id: dict[str, str]) -> dict[str, Any]:
     data = result.data or {}
     recall = data.get("recall") or {}
@@ -179,8 +187,7 @@ async def run_chat(
         )
         with patch("magi.tools.capabilities._provider", return_value=build_tool_capabilities()):
             execution = await agent.execute_request(context, request)
-        outcome = execution.execution_outcome
-        return {"answer": execution.response_text, "status": outcome["status"], "error": outcome.get("error")}
+        return chat_outcome(execution.response_text, execution.execution_outcome)
 
     hooks = adapter._client._client.event_hooks["request"]
     hooks.append(observe_request)

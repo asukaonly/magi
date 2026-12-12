@@ -26,7 +26,7 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.utils.runtime import get_runtime_paths
-from recall_chat_runner import observe_delivery, run_chat
+from recall_chat_runner import chat_outcome, observe_delivery, run_chat
 from test_passive_recall import configure_local_models, sync_sources
 from test_recall_challenge import _DIGEST, _load
 
@@ -101,6 +101,13 @@ def test_chat_resume_skips_completed_no_lookup_but_retries_errors(tmp_path: Path
     assert _pending(path, config, selected) == selected[2:]
     with pytest.raises(AssertionError):
         _pending(path, {"model": "other"}, selected)
+
+
+def test_empty_failed_answer_preserves_the_agent_failure_reason() -> None:
+    failed = chat_outcome("", {"status": "failed", "failure_reason": "missing response"})
+    assert failed == {"status": "failed", "answer": "", "error": "missing response"}
+    assert _retry(failed)
+    assert chat_outcome("", {"status": "failed", "error_text": "transport timeout"})["error"] == "transport timeout"
 
 
 def test_delivery_observer_excludes_omitted_originals() -> None:
