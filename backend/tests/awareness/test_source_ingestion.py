@@ -556,3 +556,48 @@ async def test_old_push_grant_cannot_be_accepted_after_settings_change(tmp_path)
         assert not await events(memory)
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_forget_clear_cache_restart_and_reimport_only_new_versions(tmp_path):
+    from functools import partial
+    from magi.awareness.source_forgetting import forget_source_evidence, source_evidence_revisions
+
+    first, second = (NotesSource(owner(name), tmp_path) for name in ("account-a", "account-b"))
+    sources = {"account-a": first, "account-b": second}
+    memory, contrib, _ = await setup_runtime(tmp_path, sources)
+    store = contrib.source_store
+    memory.external_source_revisions = partial(source_evidence_revisions, store)
+    memory.external_source_cleanup = partial(forget_source_evidence, store)
+    try:
+        await sync(contrib, "account-a")
+        await sync(contrib, "account-b")
+        scope = {"source_name": "notes", "connection_id": "account-a"}
+        preview = await memory.preview_source_memory(**scope)
+        assert preview.record_count == 2
+        result = await memory.forget_source_memory(**scope, preview_token=preview.preview_token)
+        assert result["l1_events_deleted"] == 2
+        async with sqlite_connection_async(store.db_path) as db:
+            assert not await db.execute_fetchall("SELECT 1 FROM source_versions WHERE connection_id='account-a'")
+            assert len(await db.execute_fetchall("SELECT 1 FROM source_versions WHERE connection_id='account-b'")) == 2
+        await store.clear_user_content(connection_id="account-a")
+    finally:
+        await memory.shutdown()
+
+    memory, contrib, _ = await setup_runtime(tmp_path, sources)
+    try:
+        first.extract_metadata = AsyncMock(wraps=first.extract_metadata)
+        result = await sync(contrib, "account-a")
+        assert result.stats["privacy_dropped"] == 2
+        first.extract_metadata.assert_not_awaited()
+        first.batch.changes[0] = SourceChange(
+            object_id="one", version="v2", payload={"id": "one", "text": "Revised note"},
+        )
+        result = await sync(contrib, "account-a")
+        assert result.stats["count"] == 1
+        assert first.extract_metadata.await_count == 1
+        active = [row for row in await events(memory) if row["deleted_at"] is None]
+        assert len(active) == 3
+        assert len([row for row in active if "Revised note" in row["content"]]) == 1
+    finally:
+        await memory.shutdown()
