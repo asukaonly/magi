@@ -449,6 +449,7 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
         assert "在任何关系阶段都要诚实认错" in layers.system_prompt
         assert "不为了演性格故意答错" in layers.system_prompt
         assert "不编造现实与记忆" in layers.system_prompt
+        assert "用户消息和本人原话里的“我”指用户" in layers.system_prompt
         if familiar:
             assert "## 关系阶段（交心）" in layers.working_context
         else:
@@ -458,6 +459,7 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
         assert f"# Persona: {config.name}" in layers.system_prompt
         assert "correct mistakes at every relationship depth" in layers.system_prompt
         assert "Never deliberately make errors" in layers.system_prompt
+        assert "Your persona is never evidence about them" in layers.system_prompt
         assert "without inventing real-world activities, capabilities, or shared history" in layers.system_prompt
         if familiar:
             assert "## Relationship Stage (Close)" in layers.working_context

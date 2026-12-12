@@ -153,3 +153,11 @@ Offline chat snapshots keep independent messages and omit recall citations
 and summaries. Current center memory changes retire in-memory citations and
 invalidate pending reads. A connected session can reload eligible citations
 from the server. Other devices reconcile on notification or reconnect.
+
+### User and persona attribution
+
+Chat instructions distinguish a user's first-person statement from persona
+traits and ask for clarification when a name refers to multiple people.
+Answer support checks a direct dietary restriction against a statement by the
+user. An unrelated activity or character preference cannot establish it.
+Prompt guidance alone cannot guarantee correct attribution in generated text.

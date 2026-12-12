@@ -170,12 +170,15 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         "answer": None,
     }
     if session == "diet-new-session":
+        assert not recall["insufficient_evidence"] and "不吃香菜" in findings[0]["statement"]
         retry = await MemoryQueryTool().execute({"query": "明确记忆", "limit": 5}, tool_context)
         assert retry.success, retry.error
         row["saved_lookup_found_original"] = any(
             f["memory_ref"] in expected and expected[f["memory_ref"]] in f["statement"]
             for f in retry.data["recall"]["findings"]
         )
+    if session == "withdrawn-after-restart":
+        assert recall["insufficient_evidence"]
     if adapter and os.environ.get("MAGI_EVERYDAY_ANSWER_MODE") == "agent":
         with patch("magi.tools.capabilities._provider", return_value=capabilities):
             execution = await agent.execute_request(context, request)

@@ -26,6 +26,11 @@ _CREDIT = re.compile(
     r"|[\w·]{1,40}(?:演唱(?:的)?|唱的)|\b(?:sung by|performed by)\s+\w+",
     re.I,
 )
+_DIET = re.compile(r"我(?:的|有|有什么|有哪些)?忌口|\bmy dietary restrictions\b|\bwhat (?:food|foods) do I avoid\b", re.I)
+_AVOIDS = re.compile(
+    r"(?:^|记住|记下|提醒你|用户|[，, ])(?:我|本人|用户)(?:从来|一般|平时)?(?:不吃|忌口|不喝|不能吃|不碰|会避开)"
+    r"|\bI (?:avoid|do not eat|don't eat|cannot eat|can't eat)\s+\w+", re.I,
+)
 _LODGING = re.compile(r"(?:住在?哪|哪家(?:酒店|宾馆|旅馆|民宿)|住宿|where did I stay|which hotel)", re.I)
 _STAYED = re.compile(
     r"(?:入住|住在|下榻)(?:了)?[^哪何\s，。？、]+|住的(?:是)?[^，。]{1,24}(?:酒店|宾馆|民宿|旅馆|客栈)"
@@ -82,6 +87,10 @@ class FactSupport:
         if not candidates:
             return "unconfirmed_fact_subject"
         for part in candidates:
+            if self.attribute is _AVOIDS:
+                if self.attribute.search(part) and not re.search(r"[?？]|不确定|可能|maybe|perhaps|used to", part):
+                    return None
+                continue
             if _UNKNOWN.search(part):
                 continue
             if self.attribute is None:
@@ -108,6 +117,8 @@ def requested_fact(query: str, trace: dict[str, Any]) -> FactSupport | None:
         return None
     if re.search(r"\bwhere (?:was I living|did I live|do I live)\b", query, re.I):
         return FactSupport((), re.compile(r"\b(?:live|lived|living) (?:in|at) \w+", re.I))
+    if _DIET.search(query):
+        return FactSupport((), _AVOIDS)
     if _LODGING.search(query):
         return FactSupport((), _STAYED)
     location = _LOCATION.search(query)
