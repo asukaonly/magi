@@ -102,6 +102,13 @@ check budgets limit coverage.
 
 ### History range selection
 
+First-run setup presents the same source selection and initial time controls
+as a regular installation. Onboarding can suggest recent days and a schedule.
+The values the user submits take precedence over those suggestions. Technical
+page limits remain separate from authorization. Granting calendar access
+allows listing calendars. The first read requires explicit calendar IDs,
+with separate history and future windows.
+
 History actions show only the scopes the installed source declares. Polling
 alone does not authorize a historical read. Seven and thirty day reads include
 today up to confirmation in the service's calendar time zone. Custom dates

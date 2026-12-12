@@ -182,7 +182,7 @@ describe('usePluginInstallFlow', () => {
     expect(result.current.phase).toBe('done');
   });
 
-  it('first context applies manifest defaults and caps without asking for optional default fields', async () => {
+  it('first context displays time grants while keeping technical page limits internal', async () => {
     const fields = [
       field('sources.s.lookback_days', { type: 'number', default: 7 }),
       field('sources.s.max_items_per_sync', { type: 'number', default: 500 }),
@@ -194,7 +194,7 @@ describe('usePluginInstallFlow', () => {
     expect(pluginsApi.createConnection).not.toHaveBeenCalled();
     act(() => result.current.submitFields({}));
     await advance(1500);
-    expect(result.current.flow?.fields).toEqual([]);
+    expect(result.current.flow?.fields).toEqual([fields[0]]);
     expect(pluginsApi.createConnection).toHaveBeenCalledWith('p', expect.objectContaining({
       settings: { sources: { s: { enabled: true, configured: true, lookback_days: 7, max_items_per_sync: 200 } } },
     }));
@@ -213,13 +213,64 @@ describe('usePluginInstallFlow', () => {
     } }));
     const { result } = renderHook(() => usePluginInstallFlow('p', false, 'first_context'));
     await advance();
-    expect(result.current.flow?.fields.map((item) => item.key)).toEqual(['sources.s.paths']);
+    expect(result.current.flow?.fields.map((item) => item.key)).toEqual(['sources.s.paths', 'sources.s.lookback_days']);
+    expect(result.current.flow?.fields[1].default).toBe(14);
     act(() => result.current.submitFields({ 'sources.s.paths': ['/history'] }));
     await advance(1500);
     expect(pluginsApi.createConnection).toHaveBeenCalledWith('p', expect.objectContaining({
       settings: { sources: { s: { enabled: true, configured: true, paths: ['/history'], lookback_days: 14, max_items_per_sync: 75 } } },
     }));
     expect(result.current.phase).toBe('done');
+  });
+
+  it.each(['first_context', 'default', 'source_marketplace', 'manual_source'] as const)(
+    'shows only declared history choices and preserves the selected date range in %s', async (context) => {
+      const policy = field('sources.s.initial_sync_policy', { type: 'select', default: 'full',
+        options: [{ value: 'lookback_days', label: 'Recent' }, { value: 'full', label: 'All' }],
+      });
+      const days = field('sources.s.initial_sync_lookback_days', {
+        type: 'number', default: 30, depends_on_key: policy.key, depends_on_values: ['lookback_days'],
+      });
+      const library = field('sources.s.photos_library_path', { type: 'path', default: '' });
+      const hidden = field('sources.s.initial_sync_start_date', { default: '' });
+      mockPackages(installed({ ...FLOW([policy, days, library]), first_context: {
+        settings_overrides: { [policy.key]: 'lookback_days', [days.key]: 7 },
+      } }, [policy, days, library, hidden]));
+      const { result } = renderHook(() => usePluginInstallFlow('p', false, context));
+      await advance();
+      expect(result.current.phase).toBe('awaiting_fields');
+      expect(result.current.flow?.fields.map(item => item.key)).toEqual([policy.key, days.key, library.key]);
+      expect(result.current.flow?.fields[0].options.map(option => option.value)).toEqual(['lookback_days', 'full']);
+      expect(result.current.flow?.fields[1].default).toBe(context === 'first_context' ? 7 : 30);
+      expect(pluginsApi.createConnection).not.toHaveBeenCalled();
+      act(() => result.current.submitFields({
+        [policy.key]: 'lookback_days', [days.key]: 2, [library.key]: '/selected.photoslibrary',
+      }));
+      await advance(1500);
+      expect(pluginsApi.createConnection).toHaveBeenCalledWith('p', expect.objectContaining({
+        settings: { sources: { s: expect.objectContaining({
+          initial_sync_policy: 'lookback_days', initial_sync_lookback_days: 2,
+          photos_library_path: '/selected.photoslibrary',
+        }) } },
+      }));
+    },
+  );
+
+  it('never rewrites an explicit new-only grant to the suggested recent history', async () => {
+    const policy = field('sources.s.initial_sync_policy', { type: 'select', default: 'lookback_days',
+      options: [{ value: 'lookback_days', label: 'Recent' }, { value: 'from_now', label: 'From now' }],
+    });
+    mockPackages(installed({ ...FLOW([policy]), first_context: {
+      settings_overrides: { [policy.key]: 'unsupported' },
+    } }));
+    const { result } = renderHook(() => usePluginInstallFlow('p', false, 'first_context'));
+    await advance();
+    expect(result.current.flow?.fields[0].default).toBe('lookback_days');
+    act(() => result.current.submitFields({ [policy.key]: 'from_now' }));
+    await advance(1500);
+    expect(pluginsApi.createConnection).toHaveBeenCalledWith('p', expect.objectContaining({
+      settings: { sources: { s: expect.objectContaining({ initial_sync_policy: 'from_now' }) } },
+    }));
   });
 
   it('keeps automatic sync choices visible and honors the manual choice over metadata defaults', async () => {

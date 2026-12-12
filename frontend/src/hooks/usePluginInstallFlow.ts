@@ -105,7 +105,11 @@ function getFirstContextOverrides(flow: ActivationFlowSpec): Record<string, unkn
   if (!isRecord(overrides)) {
     return null;
   }
-  return overrides;
+  return Object.fromEntries(Object.entries(overrides).filter(([key, value]) => {
+    if (!key.endsWith('.initial_sync_policy')) return true;
+    const field = flow.fields.find(candidate => candidate.key === key);
+    return field?.type === 'select' && field.options.some(option => option.value === value);
+  }));
 }
 
 function visibleFlowForPanelContext(
@@ -338,7 +342,7 @@ export function usePluginInstallFlow(
         fields: manifest.settings_fields.filter((field) =>
           field.key !== activationFlow.enabled_key && field.key !== activationFlow.configured_key
           && field.key !== picker?.value_key
-          && (manualSource || fieldKeys.has(field.key) || field.required)),
+          && ((manualSource && !manifest.activation_flow) || fieldKeys.has(field.key) || field.required)),
       };
       const visibleFlow = visibleFlowForPanelContext(canonicalFlow, panelContext);
       setFlow(visibleFlow);
