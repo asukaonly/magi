@@ -15,6 +15,7 @@ from magi.awareness.ingestion_gateway import SourceIngestionGateway
 from magi.awareness.kg_write_queue import KnowledgeGraphWriteQueue
 from magi.awareness.source_base import Source
 from magi.awareness.source_store import source_object_identity
+from magi.memory.source_event_governance import source_revision_identity
 from magi.awareness.source_output import (
     ActivityFacet,
     ContentBlock,
@@ -226,7 +227,8 @@ async def test_runtime_timeline_handler_persists_photo_library_entry_and_user_gr
     metadata = stored.metadata_json
     assert metadata["source_id"] == "timeline.photo_library"
     assert metadata["source_connection_id"] == "photos-main"
-    assert stored.idempotency_key == metadata["source_evidence_ref"]["resource_id"]
+    assert stored.idempotency_key == source_revision_identity(stored.source_item_id, "v1")
+    assert stored.idempotency_key != metadata["source_evidence_ref"]["resource_id"]
     assert stored.source_item_id == source_object_identity(
         "photos-main", "timeline.photo_library", "photo-1"
     )
