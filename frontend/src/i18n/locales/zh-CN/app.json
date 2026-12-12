@@ -1665,9 +1665,9 @@
         "enabledLabel": "启用隐私过滤引擎",
         "enabledDesc": "采集浏览器历史、终端命令、文件与外部数据源时按下方规则自动拦截敏感内容。",
         "defaultActionLabel": "命中敏感规则后的处理方式",
-        "defaultActionDesc": "决定命中域名或路径黑名单的记录是仅留本地查询，还是直接丢弃不采集。",
+        "defaultActionDesc": "域名或路径命中时按此规则处理。丢弃优先于仅本地。规则不追溯清除旧记录，也不能限制插件进程自身的访问。",
         "actions": {
-          "local_only": "仅保存在本地（不发云端）",
+          "local_only": "仅供本地端点使用",
           "drop": "直接丢弃（不采集）"
         },
         "redactCloudLabel": "发往云端模型前自动脱敏",
@@ -1709,14 +1709,14 @@
           "drop": "直接丢弃（不保存）"
         },
         "egressOutcomes": {
-          "not_ingested": "不会发送——该记录已被直接丢弃，不会进入记忆库。",
-          "blocked_local_only": "不会发送给云端模型——该记录标记为仅本地可见，仅在本地模型对话中可用。",
-          "local_chat_model": "不会发往云端——当前主对话模型运行在本地，无云端外发。",
-          "sent_redacted": "会发往云端，并在发送前自动脱敏敏感凭据。",
-          "sent_unchanged": "会按原文发往云端（未触发脱敏，或隐私过滤/云端脱敏已关闭）。"
+          "not_ingested": "按当前规则，样例会被丢弃，不进入记忆库。",
+          "blocked_local_only": "样例仅允许本地端点使用，会从远程对话上下文中排除。",
+          "local_chat_model": "当前主对话端点按地址判为本地。内网地址和 .local 也可能属于本地，代理是否转发需另行确认。",
+          "sent_redacted": "如果选入远程对话，样例中的匹配内容会被遮盖。",
+          "sent_unchanged": "如果选入远程对话，样例会按原文发送。"
         }
       },
-      "contextSentHint": "透明审查：每次调用云端模型实际发送的记忆上下文，均可在聊天气泡的「发送给模型的上下文」抽屉中逐条查看。",
+      "contextSentHint": "规则测试只预览采集和主对话。请另行核对辅助模型、向量服务和插件的联网配置。聊天消息中可查看该次记录的上下文。",
       "dataControl": {
         "title": "诊断日志与数据掌控",
         "description": "控制诊断日志留存深度，或快速按数据源遗忘与备份个人数据。",
@@ -3157,8 +3157,8 @@
         "installedAll": "已全部安装",
         "installedPartial": "已安装 {{installed}}/{{total}}",
         "entryCount": "{{count}} 个入口",
-        "localOnly": "纯本地",
-        "localOnlyHint": "所有数据只留在本机，不上传任何地方。"
+        "localOnly": "本地运行",
+        "localOnlyHint": "插件在服务所在设备运行，仍可能访问网络。"
       },
       "actions": {
         "install": "安装",
@@ -3719,7 +3719,7 @@
       "empty": {
         "title": "连接第一个来源",
         "body": "把日历、浏览、照片或终端活动接入 Magi，记忆会从这些真实经历中逐渐形成。",
-        "privacy": "来源数据只保存在本机。"
+        "privacy": "记录保存在当前 Magi 服务中。授权前请查看插件权限和模型的联网配置。"
       },
       "ongoingEmpty": {
         "title": "添加持续来源",
@@ -3728,7 +3728,7 @@
         "action": "浏览来源"
       },
       "pulseEmpty": "今天还没有来源活动；有新内容进入记忆后会显示在这里。",
-      "localOnly": "数据只保存在本机",
+      "localOnly": "由当前 Magi 服务保存",
       "neverSynced": "还没有同步",
       "noRecentBatch": "暂无最近批次",
       "lastBatch": "上次入库 {{count}} 条",
@@ -3876,14 +3876,14 @@
         "forgetEvent": "忘记",
         "forgetEventAria": "忘记记录 {{title}}",
         "forgetEventConfirmTitle": "忘记这条记录？",
-        "forgetEventConfirmDescription": "将从记忆中移除该记录，并同时清理依赖此记录的记忆推断与派生摘要。",
+        "forgetEventConfirmDescription": "移除这条记录并撤回依赖它的推断与摘要。有稳定标识时，同一连接下的这个对象以后也不再导入。原始来源、独立聊天和已有备份保留。",
         "forgetEventConfirmAction": "确认忘记",
         "forgetCancel": "取消",
         "clearAllAccountsTitle": "清空「{{source}}」所有账号的记录？",
         "clearPreviewLoading": "正在统计当前范围内的记录及归档…",
         "clearPreviewFailed": "无法统计所选范围的记录，请重试。",
         "clearRecordsConfirmTitle": "清空「{{source}}」的全部已存记录？",
-        "clearRecordsConfirmDescription": "将彻底移除「{{source}}」已存储的 {{count}} 条记录及相关记忆推断（含冷归档），但不会卸载插件本身。",
+        "clearRecordsConfirmDescription": "从「{{source}}」移除 {{count}} 条记录（含归档），撤回相关推断。对有稳定标识的记录，同一连接会跳过已删版本，新版本仍可导入。保留连接、原始来源、独立聊天和已有备份。恢复旧备份可能带回这些记录。",
         "clearRecordsConfirmAction": "清空全部记录"
       }
     },
@@ -6335,7 +6335,7 @@
       "edit": "编辑",
       "enable": "启用",
       "disable": "停用",
-      "clear": "清除本地内容",
+      "clear": "清理连接缓存",
       "disconnect": "断开连接",
       "refresh": "刷新",
       "loading": "正在加载连接…",
@@ -6353,7 +6353,7 @@
       "cancel": "取消",
       "save": "保存",
       "saving": "正在保存…",
-      "clearScope": "清除此连接在本地保留的内容，保留账号配置、凭据和来源进度。已导入的记忆及远端数据不受影响。",
+      "clearScope": "只清理此连接的缓存。账号、凭据、同步进度、已导入的记忆和原始来源保留。要移除记忆，请在记忆来源中操作。",
       "disconnectScope": "停止此连接并移除其本地状态和凭据。保留已安装插件、已导入记忆和远端数据。",
       "status": {
         "disabled": "已停用",

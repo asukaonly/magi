@@ -354,3 +354,19 @@ client confirms the configured database still exists. Database and service
 errors propagate to the caller.
 
 The [memory API client](../../frontend/src/api/modules/memory.ts) exposes the endpoints and their typed results. The response models for [working memory](../../frontend/src/api/modules/memory/attention.ts), [knowledge](../../frontend/src/api/modules/memory/knowledge.ts) and [experiences](../../frontend/src/api/modules/memory/experiences.ts) live with their respective domains.
+
+### Source privacy and removal in the client
+
+The rule tester simulates ingestion and the primary chat endpoint. Local is an
+address classification that can include private networks. It cannot inspect
+proxy forwarding or independent plugin traffic. Vector and auxiliary model
+recipients need their own checks. The connected service can be on another
+machine.
+
+Disabling stops collection. Clearing a connection cache keeps imported memory
+and the checkpoint. Disconnecting also removes that connection's state and
+credentials. Forgetting one identifiable object prevents future revisions on
+that connection. Clearing a source withdraws the selected records and blocks
+their known versions, allowing genuinely new versions. Separate messages,
+external originals and existing backups remain. Restoring an older backup
+can bring data back. These actions do not promise forensic erasure.

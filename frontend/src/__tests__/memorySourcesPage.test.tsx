@@ -47,7 +47,7 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.historyImports.title': '历史导入',
         'memory.sourcesPage.empty.title': '连接第一个来源',
         'memory.sourcesPage.empty.body': '把日历、浏览、照片或终端活动接入 Magi，记忆会从这些真实经历中逐渐形成。',
-        'memory.sourcesPage.empty.privacy': '来源数据只保存在本机。',
+        'memory.sourcesPage.empty.privacy': '记录保存在当前 Magi 服务中。授权前请查看插件权限和模型的联网配置。',
         'memory.sourcesPage.ongoingEmpty.title': '添加持续来源',
         'memory.sourcesPage.ongoingEmpty.body': '连接日历、浏览、照片等来源，让新的生活记录持续进入 Magi。',
         'memory.sourcesPage.ongoingEmpty.bodyWithHistory': '历史内容已经可以使用。连接日历、浏览、照片等来源，让新的生活记录持续进入 Magi。',
@@ -117,7 +117,7 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.detail.customEnd': '结束日期',
         'memory.sourcesPage.detail.applyCustomRange': '应用',
         'memory.sourcesPage.detail.visitCount': '访问 {{count}} 次',
-        'memory.sourcesPage.localOnly': '数据只保存在本机',
+        'memory.sourcesPage.localOnly': '由当前 Magi 服务保存',
         'memory.sourcesPage.pulseStats.today': '今日事件',
         'memory.sourcesPage.pulseStats.backlog': '待处理',
         'memory.sourcesPage.pulseStats.errors': '异常',
@@ -828,7 +828,7 @@ describe('MemorySourcesPage', () => {
     expect(await screen.findByTestId('memory-sources-empty')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '连接第一个来源' })).toBeInTheDocument();
     expect(screen.getByText('把日历、浏览、照片或终端活动接入 Magi，记忆会从这些真实经历中逐渐形成。')).toBeInTheDocument();
-    expect(screen.getByText('来源数据只保存在本机。')).toBeInTheDocument();
+    expect(screen.getByText('记录保存在当前 Magi 服务中。授权前请查看插件权限和模型的联网配置。')).toBeInTheDocument();
     expect(screen.getByTestId('source-page-suggestions')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '浏览全部来源' })).toBeInTheDocument();
     expect(screen.queryByTestId('memory-sources-pulse')).not.toBeInTheDocument();

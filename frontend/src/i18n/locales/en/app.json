@@ -1666,9 +1666,9 @@
         "enabledLabel": "Enable privacy filter",
         "enabledDesc": "Apply the domain, path, and secret rules below during source ingestion and cloud recall.",
         "defaultActionLabel": "Action when a rule matches",
-        "defaultActionDesc": "Choose whether matching records remain searchable locally only or are dropped before ingestion.",
+        "defaultActionDesc": "Matching domains or paths use this rule. Drop takes priority over local only. Rules do not erase older records or control access inside plugin processes.",
         "actions": {
-          "local_only": "Local only (never sent to cloud)",
+          "local_only": "Use only with local endpoints",
           "drop": "Drop (do not ingest)"
         },
         "redactCloudLabel": "Redact secrets & PII before cloud egress",
@@ -1710,14 +1710,14 @@
           "drop": "Dropped (not saved)"
         },
         "egressOutcomes": {
-          "not_ingested": "Not sent — the record is dropped and never enters memory.",
-          "blocked_local_only": "Not sent to cloud models — marked local-only and excluded from cloud chat context.",
-          "local_chat_model": "Not sent to cloud — the active core chat model runs locally.",
-          "sent_redacted": "Sent to cloud with sensitive credentials redacted before egress.",
-          "sent_unchanged": "Sent to cloud unchanged (no redaction matched, or privacy filter / cloud redaction is disabled)."
+          "not_ingested": "These rules would drop the sample before it enters memory.",
+          "blocked_local_only": "Only local endpoints may use this sample. Remote chat would exclude it.",
+          "local_chat_model": "The main chat endpoint is classified as local by address. Private network and .local addresses can qualify. Check whether your proxy forwards requests.",
+          "sent_redacted": "Matching content would be masked if the sample were included in remote chat.",
+          "sent_unchanged": "This sample would be sent as entered if included in remote chat."
         }
       },
-      "contextSentHint": "Transparency: You can inspect the exact memory context sent to cloud models for every reply inside the Context Sent drawer on chat messages.",
+      "contextSentHint": "The test previews ingestion and main chat only. Review auxiliary models, vector services and plugin network settings separately. Chat messages show the context recorded for that reply.",
       "dataControl": {
         "title": "Diagnostics & Data Control",
         "description": "Control diagnostic log retention depth or jump straight to source-level forgetting and full backups.",
@@ -3158,8 +3158,8 @@
         "installedAll": "All installed",
         "installedPartial": "{{installed}}/{{total}} installed",
         "entryCount": "{{count}} entries",
-        "localOnly": "Local only",
-        "localOnlyHint": "All data stays on this device — nothing is uploaded."
+        "localOnly": "Runs locally",
+        "localOnlyHint": "The plugin runs on the service host and may access the network."
       },
       "actions": {
         "install": "Install",
@@ -3720,7 +3720,7 @@
       "empty": {
         "title": "Connect your first source",
         "body": "Connect calendar, browsing, photos, or terminal activity so Magi can begin forming memories from real experience.",
-        "privacy": "Source data stays on this device."
+        "privacy": "Records are stored by the connected Magi service. Review plugin permissions and model network settings before enabling a source."
       },
       "ongoingEmpty": {
         "title": "Add an ongoing source",
@@ -3729,7 +3729,7 @@
         "action": "Browse sources"
       },
       "pulseEmpty": "No source activity yet today. New memory intake will appear here.",
-      "localOnly": "Data stays on this device",
+      "localOnly": "Stored by the connected Magi service",
       "neverSynced": "Never synced",
       "noRecentBatch": "No recent batch",
       "lastBatch": "{{count}} stored last run",
@@ -3878,14 +3878,14 @@
         "forgetEvent": "Forget",
         "forgetEventAria": "Forget record {{title}}",
         "forgetEventConfirmTitle": "Forget this record?",
-        "forgetEventConfirmDescription": "This will remove the record from memory and clean derived memory inferences that rely on it.",
+        "forgetEventConfirmDescription": "Remove this record and withdraw dependent inferences and summaries. When a stable identity is available, this connection will also skip future versions of this object. Originals, separate chats and previous backups remain.",
         "forgetEventConfirmAction": "Forget record",
         "forgetCancel": "Cancel",
         "clearAllAccountsTitle": "Clear records for all accounts of {{source}}?",
         "clearPreviewLoading": "Counting active and archived records…",
         "clearPreviewFailed": "Could not count the records in this selection.",
         "clearRecordsConfirmTitle": "Clear all stored records from {{source}}?",
-        "clearRecordsConfirmDescription": "This will permanently remove {{count}} stored record(s) and derived memories from {{source}}. The plugin itself will remain installed.",
+        "clearRecordsConfirmDescription": "Remove {{count}} records from {{source}}, including archives, and withdraw dependent inferences. For stable identities, the same connection skips deleted versions but can import new ones. The connection, originals, separate chats and previous backups remain. Restoring an older backup may bring records back.",
         "clearRecordsConfirmAction": "Clear all records"
       }
     },
@@ -6337,7 +6337,7 @@
       "edit": "Edit",
       "enable": "Enable",
       "disable": "Disable",
-      "clear": "Clear local content",
+      "clear": "Clear connection cache",
       "disconnect": "Disconnect",
       "refresh": "Refresh",
       "loading": "Loading connections…",
@@ -6355,7 +6355,7 @@
       "cancel": "Cancel",
       "save": "Save",
       "saving": "Saving…",
-      "clearScope": "Clear locally retained content for this connection. Keep account settings, credentials and source progress. Previously imported memory and remote data remain.",
+      "clearScope": "Clear cached content for this connection. Keep the account, credentials, sync progress, imported memories and originals. To remove memories, open Memory Sources.",
       "disconnectScope": "Stop this connection and remove its local state and credentials. Keep the installed plugin, previously imported memory and remote data.",
       "status": {
         "disabled": "Disabled",
