@@ -21,6 +21,7 @@ from ...embedding.ports import VectorIndex
 from ...operation_barrier import optional_operation_guard
 from ..retrieval.search import ranked_semantic_skills
 from ..source_event_governance import active_skill_predicate
+from ..table_names import SKILL_EVENT_LINKS_TABLE
 from ..storage.schema import (
     EMBEDDING_STATUS_READY,
     SKILL_CHUNKS_TABLE,
@@ -198,14 +199,18 @@ class L4SkillEmbeddingMixin:
                         "skill_category": str(snapshot["skill_category"]),
                     },
                     payload=snapshot,
+                    source_event_ids=snapshot["source_event_ids"],
                 )
             ]
         )
-        if not prepared_results:
+        if not prepared_results and not pipeline.policy_skips:
             return
         async with optional_operation_guard(self._operation_guard_factory):
             async with self.embedding_mutation_guard():
                 if not await self._skill_embedding_snapshot_is_current(snapshot):
+                    return
+                if skill_id in pipeline.policy_skips:
+                    await self._skip_skill_embedding(snapshot)
                     return
                 results = await pipeline.persist_results(prepared_results)
                 if not results:
@@ -225,6 +230,33 @@ class L4SkillEmbeddingMixin:
                             embedding=embedding,
                         )
 
+    async def _skip_skill_embedding(self, snapshot: dict[str, Any]) -> None:
+        """Retire any stale vectors only while the reviewed version still owns them."""
+        skill_id = snapshot["skill_id"]
+        async with sqlite_connection_async(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            changed = await db.execute(
+                """
+                UPDATE procedural_skills
+                SET embedding_status = 'skipped', embedding_profile_id = NULL,
+                    embedding_chunk_count = 0, last_embedded_at = NULL
+                WHERE skill_id = ? AND strategy_revision = ? AND updated_at = ?
+                """,
+                (skill_id, snapshot["strategy_revision"], snapshot["updated_at"]),
+            )
+            if changed.rowcount != 1:
+                await db.rollback()
+                return
+            async with db.execute(
+                f"SELECT chunk_id FROM {SKILL_CHUNKS_TABLE} WHERE skill_id = ?", (skill_id,),
+            ) as cursor:
+                chunk_ids = [str(row[0]) for row in await cursor.fetchall()]
+            await db.execute(f"DELETE FROM {SKILL_CHUNKS_TABLE} WHERE skill_id = ?", (skill_id,))
+            await db.commit()
+        if self._vector_index is not None:
+            for chunk_id in chunk_ids:
+                await self._vector_index.delete_entity(entity_id=chunk_id)
+
     async def _skill_embedding_snapshot(
         self,
         *,
@@ -235,7 +267,7 @@ class L4SkillEmbeddingMixin:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""
-                SELECT skills.skill_id, skills.skill_name, skills.skill_category,
+                SELECT skills.skill_id, skills.skill_name, skills.skill_category, skills.total_attempts,
                        skills.optimized_prompt, skills.updated_at, skills.strategy_revision
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id = ?
@@ -244,9 +276,14 @@ class L4SkillEmbeddingMixin:
                 (skill_id,),
             ) as cursor:
                 row = await cursor.fetchone()
-        if row is None:
-            return None
+            if row is None:
+                return None
+            async with db.execute(
+                f"SELECT event_id FROM {SKILL_EVENT_LINKS_TABLE} WHERE skill_id = ?", (skill_id,),
+            ) as cursor:
+                links = tuple(str(link[0]) for link in await cursor.fetchall())
         return {
+            "source_event_ids": links if len(links) >= int(row["total_attempts"]) else (),
             "skill_id": str(row["skill_id"]),
             "stored_skill_name": str(row["skill_name"]),
             "display_skill_name": str(display_skill_name),

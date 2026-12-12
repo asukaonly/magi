@@ -60,6 +60,8 @@ class L1EventStore(
         self.event_repository = event_repository
         self._vector_indexes = vector_index_factory
         self._embedding_service = embedding_service
+        if isinstance(embedding_service, MemoryEmbeddingService):
+            embedding_service.source_reader = event_repository.get_embedding_sources
         self._memory_config_getter = memory_config_getter
         self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
         self._default_async_embeddings = bool(async_embeddings)

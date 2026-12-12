@@ -7,12 +7,15 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from .chunking import ChunkedText
 from ...config.embedding_coordination import (
     get_embedding_execution_generation,
     get_embedding_publication_lock,
 )
+from ..event_contracts import MemoryEvent
+from .chunking import ChunkedText
+from .egress import EmbeddingRecipient, EvidenceReader
 from .embedding_service import EmbeddingResult, MemoryEmbeddingService
+from .embedding_text_builders import build_l1_embedding_text
 from .ports import EmbeddingRebuildIdentityChangedError, VectorIndex
 
 logger = logging.getLogger(__name__)
@@ -30,6 +33,7 @@ class EmbeddingPipelineItem:
     chunks: list[ChunkedText]
     metadata: dict[str, Any] = field(default_factory=dict)
     payload: Any = None
+    source_event_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,10 +83,13 @@ class MemoryEmbeddingPipeline:
         embedding_service: MemoryEmbeddingService,
         vector_index: VectorIndex,
         text_builder_version: str | None = None,
+        evidence_reader: EvidenceReader | None = None,
     ) -> None:
         self._embedding_service = embedding_service
         self._vector_index = vector_index
         self._text_builder_version = text_builder_version
+        self._evidence_reader = evidence_reader
+        self.policy_skips: set[str] = set()
 
     async def upsert_items(
         self, items: list[EmbeddingPipelineItem]
@@ -96,13 +103,33 @@ class MemoryEmbeddingPipeline:
         items: list[EmbeddingPipelineItem],
     ) -> list[EmbeddingPipelineResult]:
         """Compute embeddings without mutating the vector index."""
+        self.policy_skips.clear()
         prepared_items, _ = partition_embedding_pipeline_items(items)
         if not prepared_items:
             return []
 
         execution_snapshot = await self._capture_execution_snapshot()
         texts = [chunk.text for item in prepared_items for chunk in item.chunks]
-        embeddings = await self._embed_texts(texts)
+        if isinstance(self._embedding_service, MemoryEmbeddingService):
+            remote_storage = getattr(self._vector_index, "requires_cloud_privacy", False) is True
+            recipient = self._embedding_service.recipient(remote_storage=remote_storage)
+            parents = [item for item in prepared_items for _ in item.chunks]
+
+            async def authorize(positions: list[int]) -> list[int]:
+                # This runs inside the provider concurrency limiter, after queueing.
+                current = EmbeddingRecipient.resolve(
+                    native=recipient.native, adapter=recipient.adapter, remote_storage=remote_storage,
+                )
+                if not current.policy.is_local:
+                    group = {parents[i].parent_id: parents[i] for i in positions}
+                    await self._check_sources(list(group.values()), current)
+                return [i for i in positions if parents[i].parent_id not in self.policy_skips]
+
+            embeddings = await self._embedding_service.embed_for_recipient(
+                texts, recipient, authorize=authorize,
+            )
+        else:
+            embeddings = await self._embed_texts(texts)
         if not embeddings:
             if self._strict_rebuild_writes():
                 raise EmbeddingPipelineIncompleteError(
@@ -126,11 +153,41 @@ class MemoryEmbeddingPipeline:
             embedded_at=time.time(),
             execution_snapshot=execution_snapshot,
         )
-        if self._strict_rebuild_writes() and len(results) != len(prepared_items):
+        if self._strict_rebuild_writes() and len(results) + len(self.policy_skips) != len(prepared_items):
             raise EmbeddingPipelineIncompleteError(
                 "Embedding rebuild returned incomplete vectors for prepared items"
             )
         return results
+
+    async def _check_sources(
+        self, items: list[EmbeddingPipelineItem], recipient: EmbeddingRecipient,
+    ) -> None:
+        """Require every original before sending even the first chunk of a parent."""
+        lineage = {
+            item.parent_id: [item.payload.event_id] if isinstance(item.payload, MemoryEvent)
+            else list(item.source_event_ids)
+            for item in items
+        }
+        if self._evidence_reader is not None:
+            lineage = await self._evidence_reader(list(lineage))
+        approved = await recipient.approved_sources(
+            self._embedding_service.source_reader, (key for group in lineage.values() for key in group),
+        )
+        for item in items:
+            evidence = lineage.get(item.parent_id)
+            if not evidence or any(key not in approved for key in evidence):
+                self.policy_skips.add(item.parent_id)
+                continue
+            if isinstance(item.payload, MemoryEvent):
+                stored = approved[item.payload.event_id]
+                if (
+                    not recipient.allows_source(item.payload)
+                    or build_l1_embedding_text(stored) != build_l1_embedding_text(item.payload)
+                ):
+                    self.policy_skips.add(item.parent_id)
+                    continue
+            if not all(recipient.allows_text(chunk.text) for chunk in item.chunks):
+                self.policy_skips.add(item.parent_id)
 
     async def persist_results(
         self,

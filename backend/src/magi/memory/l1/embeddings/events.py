@@ -104,6 +104,14 @@ class L1EventEmbeddingMixin(
             for item in embeddable_items
         }
         prepared_results = await pipeline.prepare_items(embeddable_items)
+        if pipeline.policy_skips:
+            await self._remove_unembeddable_event_embeddings(
+                [item for item in embeddable_items if item.parent_id in pipeline.policy_skips],
+                policy_skip=True,
+            )
+            snapshots = {key: value for key, value in snapshots.items() if key not in pipeline.policy_skips}
+            if not snapshots:
+                return
         async with optional_operation_guard(host._operation_guard_factory):
             async with host.embedding_mutation_guard():
                 if host._embedding_generation != generation:
@@ -120,7 +128,7 @@ class L1EventEmbeddingMixin(
                 )
 
     async def _remove_unembeddable_event_embeddings(
-        self, items: list[EmbeddingPipelineItem],
+        self, items: list[EmbeddingPipelineItem], *, policy_skip: bool = False,
     ) -> None:
         if not items:
             return
@@ -137,7 +145,7 @@ class L1EventEmbeddingMixin(
                 removable = [
                     snapshot for event in current
                     if (snapshot := snapshots.get(event.event_id)) == EventEmbeddingSource.from_event(event)
-                    and not (self._embedding_eligible(event) and self._build_event_embedding_chunks(event))
+                    and (policy_skip or not (self._embedding_eligible(event) and self._build_event_embedding_chunks(event)))
                 ]
                 detached = await host.event_repository.remove_event_embedding_chunks(removable)
                 if host._vector_index is not None:

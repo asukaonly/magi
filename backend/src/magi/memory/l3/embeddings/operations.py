@@ -44,6 +44,15 @@ from .summaries import (
 logger = logging.getLogger(__name__)
 
 
+def _summary_source_ids(summary: dict[str, Any]) -> tuple[str, ...]:
+    ids = summary.get("source_event_ids")
+    if not isinstance(ids, list) or not all(isinstance(key, str) and key for key in ids):
+        return ()
+    if len(set(ids)) < int(summary.get("source_event_count") or 0):
+        return ()
+    return tuple(ids)
+
+
 class _L3SummaryEmbeddingHostProtocol(Protocol):
     db_path: str
     _embedding_service: MemoryEmbeddingService | None
@@ -177,6 +186,7 @@ class L3SummaryEmbeddingMixin:
                     "summary_category": summary.get("summary_category"),
                 },
                 payload=summary,
+                source_event_ids=_summary_source_ids(summary),
             )
             for summary in current_summaries
         ]
@@ -190,6 +200,11 @@ class L3SummaryEmbeddingMixin:
         if pipeline is None or not embeddable_items:
             return
         prepared_results = await pipeline.prepare_items(embeddable_items)
+        if pipeline.policy_skips:
+            await self._remove_unembeddable_summary_embeddings(
+                [item for item in embeddable_items if item.parent_id in pipeline.policy_skips],
+                policy_skip=True,
+            )
         if not prepared_results:
             return
         async with optional_operation_guard(host._operation_guard_factory):
@@ -231,8 +246,9 @@ class L3SummaryEmbeddingMixin:
     async def _remove_unembeddable_summary_embeddings(
         self,
         items: list[EmbeddingPipelineItem],
+        *, policy_skip: bool = False,
     ) -> None:
-        """Remove published chunks only for current summaries with no canonical text."""
+        """Detach vectors when a current summary is empty or barred for the recipient."""
         if not items:
             return
         host = cast(_L3SummaryEmbeddingHostProtocol, self)
@@ -260,12 +276,13 @@ class L3SummaryEmbeddingMixin:
                             if not _embedded_parent_is_current(current, snapshot):
                                 continue
                             current_summary = host._row_to_dict(current)
-                            if build_summary_embedding_chunks(current_summary):
+                            if not policy_skip and build_summary_embedding_chunks(current_summary):
                                 continue
                             detached_chunk_ids.extend(
                                 await self._detach_summary_embedding_on_connection(
                                     db,
                                     summary_id=summary_id,
+                                    policy_skip=policy_skip,
                                 )
                             )
                         await db.commit()
@@ -394,6 +411,7 @@ class L3SummaryEmbeddingMixin:
         db: aiosqlite.Connection,
         *,
         summary_id: str,
+        policy_skip: bool = False,
     ) -> list[str]:
         """Detach chunk metadata inside a caller-owned correction transaction."""
         async with db.execute(
@@ -413,7 +431,7 @@ class L3SummaryEmbeddingMixin:
                 embedding_chunk_count = 0, last_embedded_at = NULL
             WHERE summary_id = ?
             """,
-            (EMBEDDING_STATUS_DISABLED, summary_id),
+            ("skipped" if policy_skip else EMBEDDING_STATUS_DISABLED, summary_id),
         )
         return chunk_ids
 

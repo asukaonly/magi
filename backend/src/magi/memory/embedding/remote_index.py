@@ -63,6 +63,7 @@ class RemoteVectorIndex:
         repository: VectorProjectionRepository,
         client: RemoteVectorClient,
         retry_interval: float = 5.0,
+        requires_cloud_privacy: bool = True,
         request_timeout: float = 30.0,
         automatic_recovery: bool = True,
         initial_recovery_delay: float | None = None,
@@ -71,6 +72,7 @@ class RemoteVectorIndex:
     ) -> None:
         if min(retry_interval, request_timeout, reconciliation_interval) <= 0:
             raise ValueError("Vector recovery intervals must be positive")
+        self.requires_cloud_privacy = requires_cloud_privacy
         self._namespace = namespace
         self._backend_identity = backend_identity
         self._repository = repository

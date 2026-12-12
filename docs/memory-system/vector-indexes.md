@@ -4,6 +4,31 @@
 
 `L2` embedding uses a shared embedding pipeline across all layers; each layer defines its own text builder, chunk strategy, parent-table status writeback, and retrieval collapse logic. The entity catalog uses single-entity-single-vector without chunking. All L2 parent tables record unified embedding observation fields (`embedding_status`, `embedding_profile_id`, `last_embedded_at`); `knowledge_graph` also records these fields for relation-edge vectors. Runtime settings expose a persistent vector rebuild job for `L1`, `L2` entities, `L2` edges, `L3`, and `L4`.
 
+## Recipient privacy
+
+The chat model, embedding adapter and Chroma endpoint are separate recipients.
+A native embedding model or a local adapter with local vector storage can index
+local-only originals. If either vector recipient is external or unknown, the
+pipeline checks the original records and rendered chunks under the
+[model egress rules](corrections.md#user-agency-and-privacy). It repeats this
+check after queueing for each remote model batch. An explicit exclusion applies
+even when automatic filtering is off. Direct query embeddings also check
+free text before the provider call.
+
+Incremental writes, pending workers and rebuilds use the same checks. L1 reads
+the current event and compares the embedding input. L2 resolves names, aliases,
+edge support and the full claim evidence ledger. L3 uses summary source IDs
+and L4 uses skill event links. A missing, inactive, restricted or unresolvable
+original prevents the whole parent from leaving, including when only one
+member of a group is affected. This can reduce external semantic coverage
+for archived evidence, independent names and skills without complete links.
+A privacy skip detaches the current vector and marks that parent `skipped`.
+The source data stays available under its own read policy. A rebuild counts
+parents examined, including these skips. Changing a rule cannot recall material
+already delivered to a provider. Rebuild to reevaluate existing index entries.
+
+## Online rebuilds
+
 Vector rebuilds are online refreshes, not destructive clear-and-refill jobs. Each
 layer captures a fixed parent-row high-water mark and scans it with a stable,
 monotonic row key, so concurrent retirement or deletion cannot shift the next

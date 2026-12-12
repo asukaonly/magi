@@ -23,6 +23,7 @@ from ....embedding.embedding_pipeline import (
 from ....embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingService
 from ....embedding.embedding_text_builders import build_l2_entity_embedding_text
 from ....embedding.ports import VectorIndex
+from ...embedding_evidence import entity_evidence
 
 logger = logging.getLogger("magi.memory.l2.entities.catalog")
 
@@ -162,9 +163,8 @@ class L2EntityCatalogEmbeddingMixin:
         host = self._embedding_host()
         if not self._vectors_enabled():
             return 0
-        pipeline = self._build_embedding_pipeline()
         vector_index = host._vector_index
-        if pipeline is None or vector_index is None:
+        if host._embedding_service is None or vector_index is None:
             return 0
         snapshots = [
             snapshot
@@ -174,6 +174,21 @@ class L2EntityCatalogEmbeddingMixin:
         ]
         if not snapshots:
             return 0
+        expected = {snapshot.entity_id: snapshot for snapshot in snapshots}
+
+        async def evidence(ids: list[str]) -> dict[str, list[str]]:
+            lineage = await entity_evidence(host.db_path, ids)
+            return {
+                key: refs for key, refs in lineage.items()
+                if await self._entity_snapshot_matches(expected[key])
+            }
+
+        pipeline = MemoryEmbeddingPipeline(
+            embedding_service=host._embedding_service,
+            vector_index=vector_index,
+            text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
+            evidence_reader=evidence,
+        )
         results = await pipeline.prepare_items(
             [
                 EmbeddingPipelineItem(
@@ -194,6 +209,15 @@ class L2EntityCatalogEmbeddingMixin:
                 for snapshot in snapshots
             ]
         )
+        if pipeline.policy_skips:
+            async with self._entity_vector_write_lock():
+                for snapshot in snapshots:
+                    if snapshot.entity_id not in pipeline.policy_skips:
+                        continue
+                    if await self._update_entity_embedding_state(
+                        snapshot=snapshot, status="skipped", profile_id=None, embedded_at=None,
+                    ):
+                        await vector_index.delete_entity(entity_id=snapshot.entity_id)
         if not results:
             return 0
         async with self._entity_vector_write_lock():
@@ -233,16 +257,6 @@ class L2EntityCatalogEmbeddingMixin:
                         embedding=result.embeddings[0],
                     )
             return updated
-
-    def _build_embedding_pipeline(self) -> MemoryEmbeddingPipeline | None:
-        host = self._embedding_host()
-        if host._embedding_service is None or host._vector_index is None:
-            return None
-        return MemoryEmbeddingPipeline(
-            embedding_service=host._embedding_service,
-            vector_index=host._vector_index,
-            text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-        )
 
     async def _load_entity_embedding_snapshot(
         self,

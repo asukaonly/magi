@@ -18,6 +18,7 @@ from ..embedding.embedding_text_builders import (
     build_l2_edge_embedding_text,
 )
 from ..operation_barrier import optional_operation_guard
+from .embedding_evidence import edge_evidence
 
 logger = get_logger(__name__)
 _MAX_SQL_IN_PARAMS = 900
@@ -166,13 +167,29 @@ class EdgeEmbeddingDrainer:
         )
 
     async def _upsert_pending_edges(self, items: list[EmbeddingPipelineItem]) -> int:
+        expected = {item.parent_id: item.payload for item in items}
+
+        async def evidence(ids: list[str]) -> dict[str, list[str]]:
+            lineage = await edge_evidence(self._db_path, ids)
+            current = await self._load_edge_snapshots(ids)
+            return {key: refs for key, refs in lineage.items() if current.get(key) == expected[key]}
+
         pipeline = MemoryEmbeddingPipeline(
             embedding_service=self._embedding_service,
             vector_index=self._edge_vector_index,
             text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
+            evidence_reader=evidence,
         )
 
         results = await pipeline.prepare_items(items)
+        if pipeline.policy_skips:
+            async with self._vector_source_write_lock():
+                skipped = await self._mark_edges_embedded(
+                    [(item.payload, None, None) for item in items if item.parent_id in pipeline.policy_skips],
+                    status="skipped",
+                )
+                for key in skipped:
+                    await self._edge_vector_index.delete_entity(entity_id=key)
         if not results:
             return 0
         async with self._vector_source_write_lock():
@@ -217,6 +234,7 @@ class EdgeEmbeddingDrainer:
     async def _mark_edges_embedded(
         self,
         state_updates: list[tuple[_EdgeEmbeddingSnapshot, str | None, float | None]],
+        *, status: str = "ready",
     ) -> set[str]:
         updated_ids: set[str] = set()
         async with sqlite_connection_async(self._db_path) as db:
@@ -224,7 +242,7 @@ class EdgeEmbeddingDrainer:
                 cursor = await db.execute(
                     """
                     UPDATE knowledge_graph
-                    SET embedding_status = 'ready', embedding_profile_id = ?, last_embedded_at = ?
+                    SET embedding_status = ?, embedding_profile_id = ?, last_embedded_at = ?
                     WHERE triple_id = ?
                       AND subject_id = ?
                       AND predicate = ?
@@ -242,6 +260,7 @@ class EdgeEmbeddingDrainer:
                           IS ?
                     """,
                     (
+                        status,
                         profile_id,
                         embedded_at,
                         snapshot.triple_id,

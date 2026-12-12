@@ -8,12 +8,14 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Awaitable, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, TypeVar
 
 from ...config import get_config
 from ...config.models import EmbeddingMode
 from ...llm import LLMScenario, ScenarioLLMPool, get_llm_concurrency_limiter
 from ...runtime_trace.usage_tracing import publish_llm_usage_span
+from ..model_egress import MemoryModelEgress
+from .egress import ChunkFilter, EmbeddingRecipient, SourceReader
 
 T = TypeVar("T")
 
@@ -42,6 +44,7 @@ class MemoryEmbeddingService:
 
     def __init__(self, scenario_llm_pool: ScenarioLLMPool | None) -> None:
         self._scenario_llm_pool = scenario_llm_pool
+        self.source_reader: SourceReader | None = None
         self._local_manager: Optional["LocalEmbeddingManager"] = None
         self._local_manager_config_key: tuple[str, ...] | None = None
 
@@ -186,6 +189,28 @@ class MemoryEmbeddingService:
             index_identity=profile.profile_id,
         )
 
+    def recipient(self, *, remote_storage: bool) -> EmbeddingRecipient:
+        native = self._is_local_mode()
+        return EmbeddingRecipient.resolve(
+            native=native, adapter=None if native else self._get_adapter(), remote_storage=remote_storage,
+        )
+
+    async def embed_for_recipient(
+        self, texts: list[str], recipient: EmbeddingRecipient, *, authorize: ChunkFilter,
+    ) -> list[Optional[EmbeddingResult]]:
+        """Keep a locally approved batch pinned to the adapter that was checked."""
+        if recipient.native:
+            if recipient.policy.is_local:
+                return await self._embed_texts_local(texts)
+            positions = await authorize(list(range(len(texts))))
+            results: list[EmbeddingResult | None] = [None] * len(texts)
+            if positions:
+                vectors = await self._embed_texts_local([texts[i] for i in positions])
+                for i, vector in zip(positions, vectors, strict=True):
+                    results[i] = vector
+            return results
+        return await self._embed_texts_remote(texts, adapter=recipient.adapter, authorize=authorize)
+
     async def embed_text(self, text: str) -> Optional[EmbeddingResult]:
         if self._is_local_mode():
             return await self._embed_text_local(text)
@@ -194,7 +219,7 @@ class MemoryEmbeddingService:
     async def embed_texts(self, texts: list[str]) -> list[Optional[EmbeddingResult]]:
         if self._is_local_mode():
             return await self._embed_texts_local(texts)
-        return await self._embed_texts_remote(texts)
+        return await self._embed_texts_remote(texts, adapter=self._get_adapter())
 
     # ── Local embedding ─────────────────────────────────────────────────
 
@@ -248,19 +273,26 @@ class MemoryEmbeddingService:
         adapter = self._get_adapter()
         if not normalized_text or adapter is None:
             return None
-
         if not bool(getattr(adapter, "supports_embeddings", False)):
             return None
 
+        async def send() -> tuple[list[float] | None, int] | None:
+            if MemoryModelEgress.for_adapter(adapter).prepare_text(normalized_text) != normalized_text:
+                return None
+            vector, tokens = await adapter.get_embedding_with_usage(normalized_text)
+            return vector, tokens
+
         started_at = time.time()
         try:
-            vector, prompt_tokens = await self._run_with_embedding_concurrency_limit(
-                adapter=adapter,
-                operation=lambda: adapter.get_embedding_with_usage(normalized_text),
+            response = await self._run_with_embedding_concurrency_limit(
+                adapter=adapter, operation=send,
             )
+            if response is None:
+                return None
+            vector, prompt_tokens = response
         except Exception as exc:
             await self._publish_embedding_usage(
-                adapter, started_at=started_at, success=False, error=str(exc), prompt_tokens=0
+                adapter, started_at=started_at, success=False, error=type(exc).__name__, prompt_tokens=0
             )
             raise
         await self._publish_embedding_usage(
@@ -279,9 +311,10 @@ class MemoryEmbeddingService:
     # DashScope (Alibaba) embedding API caps at 10 inputs per request.
     _REMOTE_EMBED_BATCH_SIZE = 10
 
-    async def _embed_texts_remote(self, texts: list[str]) -> list[Optional[EmbeddingResult]]:
+    async def _embed_texts_remote(
+        self, texts: list[str], *, adapter: Any, authorize: ChunkFilter | None = None,
+    ) -> list[Optional[EmbeddingResult]]:
         normalized_texts = [text.strip() for text in texts]
-        adapter = self._get_adapter()
         if not normalized_texts or adapter is None:
             return [None] * len(texts)
 
@@ -292,19 +325,35 @@ class MemoryEmbeddingService:
         all_vectors: list[Optional[list[float]]] = [None] * len(normalized_texts)
         batch_sz = self._REMOTE_EMBED_BATCH_SIZE
         for start in range(0, len(normalized_texts), batch_sz):
-            sub_texts = normalized_texts[start : start + batch_sz]
-            sub_start = start  # capture for lambda
+            positions = list(range(start, min(start + batch_sz, len(texts))))
+
+            async def send() -> tuple[list[list[float] | None], int]:
+                if authorize is not None:
+                    positions[:] = await authorize(positions)
+                policy = MemoryModelEgress.for_adapter(adapter)
+                positions[:] = [
+                    i for i in positions if normalized_texts[i]
+                    and policy.prepare_text(normalized_texts[i]) == normalized_texts[i]
+                ]
+                if not positions:
+                    return [], 0
+                vectors, tokens = await adapter.get_embeddings_with_usage(
+                    [normalized_texts[i] for i in positions]
+                )
+                return vectors, tokens
+
             started_at = time.time()
             try:
                 sub_vectors, prompt_tokens = await self._run_with_embedding_concurrency_limit(
-                    adapter=adapter,
-                    operation=lambda _st=sub_texts: adapter.get_embeddings_with_usage(_st),
+                    adapter=adapter, operation=send,
                 )
+                if not positions:
+                    continue
             except Exception as exc:
                 await self._publish_embedding_usage(
-                    adapter, started_at=started_at, success=False, error=str(exc), prompt_tokens=0
+                    adapter, started_at=started_at, success=False, error=type(exc).__name__, prompt_tokens=0
                 )
-                logger.debug("Batch embedding sub-batch failed (offset %d): %s", start, exc)
+                logger.debug("Embedding batch failed (offset=%d, error_type=%s)", start, type(exc).__name__)
                 continue
             await self._publish_embedding_usage(
                 adapter,
@@ -313,8 +362,8 @@ class MemoryEmbeddingService:
                 prompt_tokens=prompt_tokens,
             )
             if sub_vectors:
-                for i, vec in enumerate(sub_vectors):
-                    all_vectors[sub_start + i] = vec
+                for index, vec in zip(positions, sub_vectors):
+                    all_vectors[index] = vec
 
         model_name = str(getattr(adapter, "model_name", "embedding"))
         results: list[Optional[EmbeddingResult]] = []

@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from ...config.memory_models import VectorStorageSettings
+from ..privacy_filter import is_local_llm_endpoint
 from .chroma_client import ChromaVectorClient
 from .ports import VectorIndexFactory, VectorLayer
 from .remote_index import RemoteVectorIndex
@@ -36,6 +37,7 @@ class ChromaVectorIndexFactory:
                 backend_identity=f"chroma:{identity}",
                 repository=repository,
                 client=self._client,
+                requires_cloud_privacy=not is_local_llm_endpoint(options.host),
                 retry_interval=settings.reconcile_interval_seconds,
                 request_timeout=settings.request_timeout_seconds,
                 automatic_recovery=False,
