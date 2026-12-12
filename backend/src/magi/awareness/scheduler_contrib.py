@@ -422,13 +422,14 @@ class SourceSchedulerContrib:
             if declaration is None or declaration.identity() != capability:
                 raise IngressProcessingError("unsupported_schema")
             validate_observation(declaration, capability, change)
-            if self._plugin_manager.connection_store.collector_binding(connection_id, source_type) != client_id:
+            if not client_id or self._plugin_manager.connection_store.collector_binding(connection_id, source_type) != client_id:
                 raise PermissionError("Collector no longer owns this source")
             target_key = build_source_target_key(connection_id, source_type)
             state = await self._scheduler_service.get_target_state(ScheduledTargetType.SOURCE_SYNC, target_key)
             result = await self._run_admitted_source_sync(
                 schedule_id="collector", target_key=target_key, source_type=source_type,
                 connection_id=connection_id, manual=False, target_state=state,
+                collector_client_id=client_id,
                 sync_payload={"source_change": change.model_dump(mode="json"),
                               "connection_revision": target.source.connection.revision}, admitted_at=time.time(),
             )
@@ -546,6 +547,7 @@ class SourceSchedulerContrib:
         self, *, schedule_id: str, target_key: str, source_type: str,
         connection_id: str, manual: bool, target_state: Any,
         sync_payload: dict[str, Any] | None, admitted_at: float,
+        collector_client_id: str | None = None,
     ) -> ScheduledExecutionResult:
         pushed_change = (
             SourceChange.model_validate(sync_payload["source_change"])
@@ -564,7 +566,21 @@ class SourceSchedulerContrib:
         if pushed_change and (sync_payload or {}).get("connection_revision") != connection.revision:
             raise PermissionError("Source permissions changed after push admission")
         bounded = bool(sync_request and sync_request.get("backfill_scope") != "full")
-        check_source_scope(source_type, grant, [])
+
+        def verify_scope(changes: list[SourceChange]) -> None:
+            # Device authority is supplied by the verified ingress call, never
+            # by an observation, a schedule name or its serialized payload.
+            if pushed_change is not None:
+                binding = self._plugin_manager.connection_store.collector_binding(connection_id, source_type)
+                if binding != collector_client_id:
+                    raise PermissionError("Only the bound collector may submit observations")
+            elif collector_client_id is not None:
+                raise PermissionError("Collector authority only applies to pushed observations")
+            check_source_scope(
+                source_type, grant, changes, bounded=bounded, paired_collector=collector_client_id is not None,
+            )
+
+        verify_scope([])
         checkpoint = await self.source_store.checkpoint(connection, target.source.source_id, source_type)
         pending = await self.source_store.pending(checkpoint)
         if pushed_change is not None and pending is not None:
@@ -626,7 +642,7 @@ class SourceSchedulerContrib:
                 )
                 if current.source.connection != connection or current.source.source_id != target.source.source_id:
                     raise PermissionError("Source permissions changed during collection")
-                check_source_scope(source_type, grant, result.changes, bounded=bounded)
+                verify_scope(result.changes)
                 if sync_request is not None:
                     check_backfill(result, sync_request, source_type)
                 if result.stats.get("error"):
@@ -636,7 +652,7 @@ class SourceSchedulerContrib:
                     connection, checkpoint, result, backfill_key=backfill_key, blocked=blocked,
                 )
             result = pending.batch
-            check_source_scope(source_type, grant, result.changes, bounded=bounded)
+            verify_scope(result.changes)
             if sync_request is not None:
                 check_backfill(result, sync_request, source_type)
             package = self._plugin_manager.get_package(target.plugin_id)

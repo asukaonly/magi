@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 from datetime import date, datetime, time, timedelta
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -67,15 +67,31 @@ def _selection(settings: dict[str, Any], field: str) -> set[str]:
     return set(values)
 
 
+def _collector_repository(value: Any) -> PurePath:
+    """Compare the collector's canonical names without resolving paths on the center."""
+    if isinstance(value, str) and "\x00" not in value:
+        path = PurePosixPath(value) if value.startswith("/") else PureWindowsPath(value)
+        if path.is_absolute() and ".." not in path.parts:
+            return path
+    raise PermissionError("Collector must identify an absolute repository path")
+
+
 def check_source_scope(
     source_type: str, settings: dict[str, Any], changes: list[SourceChange], *, bounded: bool = False,
+    paired_collector: bool = False,
 ) -> None:
     """Match incoming identities to the connection, before queueing or recovery."""
     locations: set[Path] = set()
     calendars: set[str] = set()
     if source_type == "calendar":
         calendars = _selection(settings, "selected_calendar_ids")
-    if source_type in {"git_activity", "photo_library_directory"}:
+    remote_repos: set[PurePath] = set()
+    if source_type == "git_activity" and paired_collector:
+        # A paired collector may own the only repository selection. Any
+        # explicit center selection is an additional restriction.
+        if settings.get("repos", []) != []:
+            remote_repos = {_collector_repository(repo) for repo in _selection(settings, "repos")}
+    elif source_type in {"git_activity", "photo_library_directory"}:
         field = "repos" if source_type == "git_activity" else "source_paths"
         locations = {Path(value).expanduser().resolve() for value in _selection(settings, field)}
     for change in changes:
@@ -85,6 +101,9 @@ def check_source_scope(
         authorized = True
         if source_type == "calendar":
             authorized = item.get("calendar_id") in calendars
+        elif source_type == "git_activity" and paired_collector:
+            repo = _collector_repository(item.get("repo_path"))
+            authorized = not remote_repos or repo in remote_repos
         elif source_type == "git_activity":
             path = item.get("repo_path")
             authorized = isinstance(path, str) and Path(path).is_absolute() and Path(path).resolve() in locations

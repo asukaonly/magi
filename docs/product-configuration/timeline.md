@@ -119,6 +119,14 @@ For dated photos the host accepts individual assets with known capture times.
 The NetEase metadata callback needs the HTTPS enrichment declaration, and
 Last.fm lookups additionally require an explicit strategy and permitted input.
 
+Local Git reads require a nonempty list of selected repositories. A paired
+device can own that selection when the center has no local repositories.
+Only a validated observation from the currently bound client can use this
+grant. A center repository list, when present, further restricts observations
+to matching absolute device paths. The center compares those names without
+traversing its own filesystem. Replays must pass the same binding and scope
+checks as the first submission.
+
 The latest check and unresolved dated windows describe different things.
 The source list and details show policy exclusions and unverified windows
 separately from the number imported. A successful run does not establish
