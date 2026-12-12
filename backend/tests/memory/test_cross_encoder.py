@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -70,8 +71,8 @@ async def test_cross_encoder_scores_and_author_metadata_both_affect_order(
     load.assert_awaited_once_with(tmp_path, model_file_path=tmp_path / "model.onnx")
     scorer.score_pairs.assert_awaited_once_with(
         [
-            ("orchard", "author_type: user\nsource: \ntimestamp: \norchard"),
-            ("orchard", f"author_type: {second_author}\nsource: \ntimestamp: \norchard"),
+            ("orchard", "author_type: user\nsource: \norchard"),
+            ("orchard", f"author_type: {second_author}\nsource: \norchard"),
         ]
     )
     assert [item["event_id"] for item in result] == expected_order
@@ -81,6 +82,50 @@ async def test_cross_encoder_scores_and_author_metadata_both_affect_order(
         "b": 0.8,
     }
     assert {item["reranker_backend"] for item in result} == {"cross_encoder"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,new_content,new_fields,new_score,expected",
+    [
+        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North", {}, 0.88, "new"),
+        ("What was the cedar parcel collection?", "Cedar parcel collection at North", {}, 0.88, "old"),
+        ("Find the \"latest\" cedar parcel collection", "Cedar parcel collection at North", {}, 0.88, "old"),
+        ("What was the latest cedar parcel collection?", "Oak parcel collection at North", {}, 0.89, "old"),
+        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North",
+         {"metadata_json": {"source_connection_id": "other"}}, 0.88, "old"),
+        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North",
+         {"metadata_json": {"time_basis": "modified"}}, 0.88, "old"),
+        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North", {}, 0.4, "old"),
+        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North",
+         {"evidence_class": "assistant_freeform"}, 0.99, "old"),
+    ],
+)
+async def test_cross_encoder_preserves_authority_and_limits_latest_ties(
+    tmp_path, query, new_content, new_fields, new_score, expected,
+):
+    from magi.memory.hybrid_retrieval import cross_encoder as ce
+
+    common = {"source": "calendar", "evidence_class": "external_observation"}
+    now = time.time()
+    items = [
+        {**common, "event_id": "old", "content": "Cedar parcel collection at South", "timestamp": now - 30000},
+        {**common, "event_id": "new", "content": new_content, "timestamp": now - 10000, **new_fields},
+    ]
+    scorer = AsyncMock()
+    scorer.score_pairs.side_effect = lambda pairs: [new_score if "North" in text else 0.9 for _, text in pairs]
+    with (
+        patch.object(ce, "_resolve_cross_encoder_paths", return_value=(tmp_path, tmp_path / "model.onnx")),
+        patch.object(ce, "_get_or_create_scorer", new_callable=AsyncMock, return_value=scorer),
+    ):
+        rows = await CrossEncoderReranker(RetrievalConfig(cross_encoder_enabled=True)).rerank(
+            layer="L1", results=items, query=query, fused_scores={},
+        )
+    assert rows[0]["event_id"] == expected
+    assert rows[0]["retrieval_score"] == pytest.approx(0.9 * 0.7)
+    assert rows[0]["reranker_score"] == (new_score if expected == "new" else 0.9)
+    if new_fields.get("evidence_class") == "assistant_freeform":
+        assert rows[1]["retrieval_score"] == 0
 
 
 @pytest.mark.asyncio
@@ -105,7 +150,7 @@ async def test_scorer_failure_returns_independently_expected_heuristic_ranking(t
         )
     scorer.score_pairs.assert_awaited_once_with(
         [
-            ("orchard", f"author_type: {author}\nsource: \ntimestamp: \norchard")
+            ("orchard", f"author_type: {author}\nsource: \norchard")
             for author in ["user", "assistant"]
         ]
     )

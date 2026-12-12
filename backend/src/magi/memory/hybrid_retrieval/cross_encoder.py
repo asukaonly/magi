@@ -15,8 +15,11 @@ from typing import Any, Dict, List, Optional
 from ...config.cross_encoder_registry import get_cross_encoder_registry
 from ...utils.runtime import RuntimePaths
 from ..onnx_variants import resolve_variant_path
+from ..privacy_filter import parse_event_metadata
 from .cross_encoder_scorer import CrossEncoderScorer, _find_onnx_model
+from .explicit_intent import explicit_record_intent
 from .models import RetrievalConfig
+from .recorded_value import observation_timestamp
 from .reranker import (
     BaseRetrievalReranker,
     HeuristicRetrievalReranker,
@@ -45,6 +48,38 @@ _HEURISTIC_PENALTY_KEYS = frozenset(
 
 _scorer_cache: dict[tuple[str, str], CrossEncoderScorer] = {}
 _scorer_lock = asyncio.Lock()
+
+
+def _comparison_key(item: dict[str, Any]) -> tuple[Any, ...] | None:
+    """Require shared subject evidence and source identity for a temporal tie."""
+    trace = item["retrieval_trace"]
+    terms = frozenset(t for t in trace.get("matched_tokens", ()) if len(t) > 1)
+    if len(terms) < 2 or not item.get("source") or observation_timestamp(item) is None:
+        return None
+    meta = parse_event_metadata(item.get("metadata_json") or item.get("metadata"))
+    return (
+        terms, item["source"], meta.get("source_connection_id"), item.get("author_type"),
+        item.get("evidence_class"), trace.get("evidence_weight"),
+    )
+
+
+def _resolve_latest_ties(query: str, scored: list[tuple[float, dict[str, Any]]]) -> None:
+    """Treat near-equal, comparable observations as ties for the timestamp sort."""
+    intent = explicit_record_intent(query)
+    if not intent or intent.shape.operation != "latest_observation" or len(scored) < 2:
+        return
+    best, lead = max(scored, key=lambda pair: pair[0])
+    cohort = _comparison_key(lead)
+    if not cohort or best <= 0:
+        return
+    for index, (score, item) in enumerate(scored):
+        # Restrict the tie-break to the top 5% relative score band. Do not
+        # transfer freshness to weak matches, other sources or other subjects.
+        if score >= best or score < 0.95 * best or _comparison_key(item) != cohort:
+            continue
+        item["retrieval_trace"]["latest_tie_adjustment"] = round(best - score, 6)
+        item["retrieval_score"] = best
+        scored[index] = (best, item)
 
 
 async def _get_or_create_scorer(
@@ -155,6 +190,8 @@ class CrossEncoderReranker(BaseRetrievalReranker):
             )
             return heuristic_results
 
+        if layer == "L1":
+            _resolve_latest_ties(query, scored)
         reranked = self._sort_cross_encoder_scores(scored)
         remainder_annotated = await self._annotate_remainder(
             layer=layer,
@@ -213,7 +250,10 @@ class CrossEncoderReranker(BaseRetrievalReranker):
         trace = dict(item.get("retrieval_trace") or {})
         metadata_bonus = sum(float(trace.get(key, 0.0) or 0.0) for key in _HEURISTIC_METADATA_KEYS)
         metadata_penalty = sum(float(trace.get(key, 0.0) or 0.0) for key in _HEURISTIC_PENALTY_KEYS)
-        final_score = ce_score + metadata_bonus - metadata_penalty
+        score = ce_score + metadata_bonus - metadata_penalty
+        # The encoder replaces heuristic relevance, not evidence authority.
+        weight = float(trace.get("evidence_weight", 1.0))
+        final_score = score * weight if score > 0 else score
 
         trace.update(
             {

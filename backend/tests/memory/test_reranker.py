@@ -57,7 +57,7 @@ async def test_factory_configuration_controls_actual_scoring(
     assert [item["reranker_backend"] for item in result] == [backend, backend]
     if mode == "enabled":
         scorer.score_pairs.assert_awaited_once_with(
-            [("orchard", "author_type: user\nsource: \ntimestamp: \norchard")] * 2
+            [("orchard", "author_type: user\nsource: \norchard")] * 2
         )
         assert [item["retrieval_score"] for item in result] == pytest.approx([1.25, 0.55])
     else:

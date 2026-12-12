@@ -66,10 +66,11 @@ def _candidate_text_for_item(*, layer: str, item: Dict[str, Any], max_chars: int
         ).strip()
 
     if layer == "L1":
+        # Compare occurrence times as metadata. Epoch digits change the pair
+        # score even for otherwise identical evidence from the same source.
         parts = [
             f"author_type: {item.get('author_type') or ''}",
             f"source: {item.get('source') or ''}",
-            f"timestamp: {item.get('timestamp') or ''}",
             best_chunk_text or str(item.get("content") or ""),
         ]
     elif layer == "L3":
