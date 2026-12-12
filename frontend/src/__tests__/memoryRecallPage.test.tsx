@@ -67,6 +67,52 @@ beforeEach(() => {
 });
 
 describe('MemoryRecallPage', () => {
+  it('offers bounded continuation without reporting a miss or exposing the cursor', async () => {
+    const original = vi.mocked(useMemory)();
+    const cursor = 'A'.repeat(32);
+    vi.mocked(useMemory).mockReturnValue({
+      ...original,
+      searchQuery: 'ferry',
+      searchResults: { ...original.searchResults, trace: { archive_coverage: {
+        status: 'partial', reason: 'scan_budget', scanned_files: 8, total_candidate_files: 9,
+        scanned_rows: 1024, errors: 0, oldest_scanned_ts: 1750000000,
+        budget_exhausted: true, next_cursor: cursor,
+      } } },
+    });
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'common.search' }));
+    expect(screen.getByRole('status')).toHaveTextContent('memory.recall.archiveProgress');
+    expect(screen.queryByText('没找到合适的记忆')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(cursor);
+    await userEvent.click(screen.getByRole('button', { name: 'memory.recall.continue' }));
+    expect(original.handleSearch).toHaveBeenLastCalledWith(undefined, cursor);
+  });
+
+  it('distinguishes incomplete archive reads and separates questions from original observations', async () => {
+    const original = vi.mocked(useMemory)();
+    const setIncludeConversation = vi.fn();
+    vi.mocked(useMemory).mockReturnValue({
+      ...original, setIncludeConversation, includeConversation: true, searchQuery: 'ferry',
+      searchResults: { ...original.searchResults, l1_events: [
+        { event_id: 'q', content: 'Where is the ferry?', conversation_only: true },
+        { event_id: 'answer', content: 'Ferry boarding ticket', archived: true },
+      ], trace: { archive_coverage: {
+        status: 'partial', reason: 'archive_read_failed', scanned_files: 2, total_candidate_files: 9,
+        scanned_rows: 2, errors: 1, oldest_scanned_ts: null,
+        budget_exhausted: false, next_cursor: null,
+      } } },
+    });
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'common.search' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.archiveErrors');
+    expect(screen.getByTestId('memory-recall-group-dialogue')).toHaveTextContent('Where is the ferry?');
+    const originals = screen.getByTestId('memory-recall-group-records');
+    expect(originals).toHaveTextContent('Ferry boarding ticket');
+    expect(originals).not.toHaveTextContent('Where is the ferry?');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'memory.recall.includeConversation' }));
+    expect(setIncludeConversation).toHaveBeenCalledWith(false);
+  });
+
   it('shows incomplete semantic retrieval without claiming there are no memories', async () => {
     const original = vi.mocked(useMemory)();
     vi.mocked(useMemory).mockReturnValue({ ...original, searchResults: { ...original.searchResults, trace: { assertion_semantic_incomplete: true } } });

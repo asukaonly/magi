@@ -334,6 +334,17 @@ describe('memory fact display response boundaries', () => {
     await expect(memoryApi.submitAssertionFeedback('assert-strawberry', 'confirmed')).rejects.toThrow();
   });
 
+  it('sends a continuation outside the URL and rejects invalid archive coverage', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({ trace: { archive_coverage: {
+      status: 'complete', reason: 'range', scanned_files: 0, total_candidate_files: 0,
+      scanned_rows: 0, errors: 0, oldest_scanned_ts: null, budget_exhausted: false,
+      next_cursor: '../bad',
+    } } }));
+    const options = { include_conversation: true, archive_cursor: 'A'.repeat(32) };
+    await expect(memoryApi.search('ferry', options)).rejects.toThrow();
+    expect(post).toHaveBeenCalledWith('/memory/search', { ...options, query: 'ferry', limit: 20 }, { signal: undefined });
+  });
+
   it.each(invalidFields)('rejects incomplete fact contracts in search results: %j', async (invalid) => {
     vi.spyOn(api, 'post').mockResolvedValue(response({ l2_assertions: [{ ...fact, ...invalid }] }));
     await expect(memoryApi.search('草莓')).rejects.toThrow();

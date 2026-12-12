@@ -1,3 +1,4 @@
+import { useMemorySearch } from './useMemorySearch';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 /**
  * useMemory hook - Manages memory system state and operations.
@@ -34,8 +35,6 @@ import type {
   L3Summary,
   L4Skill,
   MemoryStatistics,
-  MemorySearchResultPayload,
-  MemorySearchQueryMode,
   MemoryListQueryParams,
   PaginationParams,
 } from '@/api/modules/memory';
@@ -47,7 +46,7 @@ import type {
 /** Undefined means the request was superseded or its view closed. */
 export type MemoryLoadResult = boolean | undefined;
 
-export interface UseMemoryReturn {
+export interface UseMemoryReturn extends ReturnType<typeof useMemorySearch> {
   // Loading state
   loading: boolean;
 
@@ -106,14 +105,6 @@ export interface UseMemoryReturn {
   l4Total: number;
   loadL4Skills: (params?: MemoryListQueryParams) => Promise<MemoryLoadResult>;
 
-  // Search
-  searchQuery: string;
-  setSearchQuery: (query: string) => void;
-  searchResults: MemorySearchResultPayload;
-  searching: boolean;
-  searchError: boolean;
-  handleSearch: (queryMode?: MemorySearchQueryMode) => Promise<void>;
-
   // Clear dialog
   clearDialogOpen: boolean;
   setClearDialogOpen: (open: boolean) => void;
@@ -148,24 +139,6 @@ const DEFAULT_L2_STATS: L2Statistics = {
   extract_skipped: 0,
   extract_by_evidence_class: {},
   skip_by_reason: {},
-};
-
-const DEFAULT_SEARCH_RESULTS: MemorySearchResultPayload = {
-  l0_workbench: [],
-  l1_events: [],
-  l1_evidence_bundles: [],
-  l1_timeline_summary: [],
-  l2_entity_cards: [],
-  l2_relationships: [],
-  l2_assertions: [],
-  l2_episodes: [],
-  l2_experiences: [],
-  l2_state_facts: [],
-  l2_state_history: [],
-  l3_reflections: [],
-  l4_procedures: [],
-  structured_results: [],
-  trace: {},
 };
 
 // ============================================================================
@@ -224,21 +197,8 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
   const [l4Skills, setL4Skills] = useState<L4Skill[]>([]);
   const [l4Total, setL4Total] = useState(0);
 
-  // Search state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<MemorySearchResultPayload>(DEFAULT_SEARCH_RESULTS);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState(false);
-  const searchRequest = useRef(0);
-  const pendingSearch = useRef<string | null>(null);
-  useEffect(() => {
-    searchRequest.current += 1;
-    pendingSearch.current = null;
-    setSearching(false);
-    setSearchError(false);
-    setSearchResults(DEFAULT_SEARCH_RESULTS);
-    return () => { searchRequest.current += 1; };
-  }, [searchQuery]);
+  const search = useMemorySearch();
+  const { setSearchQuery } = search;
 
   // Clear dialog state
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
@@ -743,37 +703,6 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
   );
 
   // ============================================================================
-  // Search
-  // ============================================================================
-
-  const handleSearch = useCallback(async (queryMode?: MemorySearchQueryMode) => {
-    const query = searchQuery.trim();
-    if (!query) {
-      setSearchResults(DEFAULT_SEARCH_RESULTS);
-      return;
-    }
-    const key = `${queryMode ?? 'auto'}:${query}`;
-    if (pendingSearch.current === key) return;
-    pendingSearch.current = key;
-    const request = ++searchRequest.current;
-    setSearching(true);
-    setSearchError(false);
-    setSearchResults(DEFAULT_SEARCH_RESULTS);
-    try {
-      const results = await memoryApi.search(query, { query_mode: queryMode });
-      if (request !== searchRequest.current) return;
-      setSearchResults(results);
-    } catch {
-      if (request === searchRequest.current) setSearchError(true);
-    } finally {
-      if (request === searchRequest.current) {
-        pendingSearch.current = null;
-        setSearching(false);
-      }
-    }
-  }, [searchQuery]);
-
-  // ============================================================================
   // Clear Memory
   // ============================================================================
 
@@ -809,8 +738,7 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     setL4Skills([]);
     setL4Total(0);
     setSearchQuery('');
-    setSearchResults(DEFAULT_SEARCH_RESULTS);
-  }, [beginWorkbenchRequest]);
+  }, [beginWorkbenchRequest, setSearchQuery]);
 
   const handleClearConfirm = useCallback(async () => {
     setClearing(true);
@@ -913,13 +841,7 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
     l4Total,
     loadL4Skills,
 
-    // Search
-    searchQuery,
-    setSearchQuery,
-    searchResults,
-    searching,
-    searchError,
-    handleSearch,
+    ...search,
 
     // Clear dialog
     clearDialogOpen,

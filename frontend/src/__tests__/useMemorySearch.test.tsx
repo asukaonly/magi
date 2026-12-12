@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { memoryApi, type MemorySearchResultPayload } from '@/api/modules/memory';
 import { useMemory } from '@/hooks/useMemory';
+import { APP_EVENTS } from '@/constants/events';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -52,4 +53,30 @@ it('deduplicates submissions and ignores responses after the query changes or th
   act(() => { pending = result.current.handleSearch(); });
   unmount();
   await act(async () => { rejectNew(new Error('Late failure')); await pending; });
+});
+
+
+it('cancels stale continuations on revocation, scope changes and explicit cancellation', async () => {
+  const { result } = renderHook(() => useMemory({ initialLoadScope: 'overview' }));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() => result.current.setSearchQuery('ferry'));
+  const cursor = 'A'.repeat(32);
+  for (const interrupt of [
+    () => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } })),
+    () => result.current.setIncludeConversation(true),
+    () => result.current.cancelSearch(),
+  ]) {
+    let resolveOld!: (value: MemorySearchResultPayload) => void;
+    vi.mocked(memoryApi.search).mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.handleSearch(undefined, cursor); });
+    const options = vi.mocked(memoryApi.search).mock.lastCall?.[1];
+    expect(options?.archive_cursor).toBe(cursor);
+    expect(options?.include_conversation).toBe(result.current.includeConversation);
+    act(() => { interrupt(); });
+    expect(options?.signal?.aborted).toBe(true);
+    await act(async () => { resolveOld({ ...empty, l1_events: [{ title: 'Withdrawn' }] }); await pending; });
+    expect(result.current.searchResults.l1_events).toEqual([]);
+    expect(result.current.searchError).toBe(false);
+  }
 });

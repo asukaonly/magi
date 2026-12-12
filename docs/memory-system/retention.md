@@ -54,6 +54,15 @@ older versions reappearing, with at most 32 cursors and 262,144 identities
 across them. Reaching the identity limit requires narrowing the search. No
 second persistent text index or raw record cache is created.
 
+The normal Memory Recall page sends the same query and optional
+`archive_cursor` to `POST /api/memory/search` for the next bounded pass.
+Each response replaces the previous evidence. Changing the query, opting into
+earlier dialogue, cancellation or a memory invalidation retires pending
+responses. A partial search shows a continuation or retry action, with
+the independent history tab still available. The `include_conversation`
+option exposes eligible previous questions and replies in a distinct group.
+A conversation hit does not establish a personal fact.
+
 Before ranking an active or archived L3 summary for chat, retrieval verifies
 every original named by its lineage. The lookup checks active events by ID
 and uses indexed exact-ID reads for retained originals. Each event must pass

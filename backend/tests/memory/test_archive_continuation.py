@@ -160,3 +160,39 @@ async def test_active_lookup_request_cannot_prevent_cold_lookup(world):
         result = await retrieval.query(_query(query=query))
         assert result.trace["archive_coverage"]["status"] == "complete"
         assert [item["event_id"] for item in result.l1_events] == ["archive-0"]
+
+
+@pytest.mark.asyncio
+async def test_page_continues_via_public_search_and_labels_questions(world, monkeypatch):
+    from fastapi import FastAPI
+    import httpx
+
+    from magi.api.routers.memory import dependencies, memory_router
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    store, template, retrieval = world
+    await _batches(store, template, 9)
+    await store.l1.store(_event("question", timestamp=time.time(), content="请查一下我记录里的 ferry boarding"))
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: store)
+    monkeypatch.setattr(dependencies, "_resolve_hybrid_retrieval_service", lambda: retrieval)
+    app = FastAPI()
+    app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        args = {"user_id": "u1", "query": "ferry boarding", "query_mode": "exact_fact"}
+        url = "/api/memory/search"
+        response = await client.post(url, json=args)
+        assert response.status_code == 200
+        assert not response.json()["l1_events"]
+        cursor = response.json()["trace"]["archive_coverage"]["next_cursor"]
+        assert cursor
+        second = await client.post(url, json={**args, "archive_cursor": cursor})
+        assert second.status_code == 200
+        assert second.json()["l1_events"][0]["event_id"] == "archive-8"
+        assert second.json()["trace"]["archive_coverage"]["status"] == "complete"
+        dialogue = await client.post(url, json={**args, "include_conversation": True})
+        assert any(
+            event["event_id"] == "question" and event["conversation_only"]
+            for event in dialogue.json()["l1_events"]
+        )
+        for invalid in ({"include_conversation": "true"}, {"archive_cursor": "../private"}):
+            assert (await client.post(url, json={**args, **invalid})).status_code == 422

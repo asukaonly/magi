@@ -429,6 +429,18 @@ export interface EmbeddingVectorStatus {
   latest_job?: EmbeddingRebuildJob | null;
 }
 
+const archiveCoverage = z.object({
+  status: z.enum(['complete', 'partial', 'skipped', 'failed', 'stale']),
+  reason: z.string(),
+  scanned_files: z.number().int().nonnegative(),
+  total_candidate_files: z.number().int().nonnegative(),
+  scanned_rows: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+  oldest_scanned_ts: z.number().finite().min(-8.64e12).max(8.64e12).nullable(),
+  budget_exhausted: z.boolean(),
+  next_cursor: z.string().regex(/^[a-zA-Z0-9_-]{32}$/).nullable(),
+});
+
 export interface MemorySearchResultPayload {
   l0_workbench: Array<Record<string, unknown>>;
   l1_events: Array<Record<string, unknown>>;
@@ -444,7 +456,7 @@ export interface MemorySearchResultPayload {
   l3_reflections: Array<Record<string, unknown>>;
   l4_procedures: Array<Record<string, unknown>>;
   structured_results?: Array<Record<string, unknown>>;
-  trace: Record<string, unknown>;
+  trace: Record<string, unknown> & { archive_coverage?: z.infer<typeof archiveCoverage> };
 }
 
 export type MemorySearchQueryMode =
@@ -733,15 +745,18 @@ export const memoryApi = {
     unwrapMemoryResponse(await api.get<EmbeddingRebuildJob>(`/memory/embeddings/rebuild/${jobId}`)),
   cancelEmbeddingRebuild: async (jobId: string): Promise<EmbeddingRebuildJob> =>
     unwrapMemoryResponse(await api.post<EmbeddingRebuildJob>(`/memory/embeddings/rebuild/${jobId}/cancel`)),
-  search: async (query: string, options?: { limit?: number; query_mode?: MemorySearchQueryMode }): Promise<MemorySearchResultPayload> => {
-    const payload: { query: string; limit: number; query_mode?: MemorySearchQueryMode } = {
-      query,
-      limit: options?.limit ?? 20,
-    };
-    if (options?.query_mode) {
-      payload.query_mode = options.query_mode;
-    }
-    const result = unwrapMemoryResponse(await api.post<MemorySearchResultPayload>('/memory/search', payload));
+  search: async (query: string, options?: {
+    limit?: number;
+    query_mode?: MemorySearchQueryMode;
+    include_conversation?: boolean;
+    archive_cursor?: string;
+    signal?: AbortSignal;
+  }): Promise<MemorySearchResultPayload> => {
+    const { signal, ...filters } = options ?? {};
+    const result = unwrapMemoryResponse(await api.post<MemorySearchResultPayload>(
+      '/memory/search', { ...filters, query, limit: options?.limit ?? 20 }, { signal },
+    ));
+    z.object({ trace: z.object({ archive_coverage: archiveCoverage.optional() }) }).parse(result);
     validateMemorySearchDisplay(result);
     return result;
   },

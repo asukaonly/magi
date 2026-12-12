@@ -60,12 +60,13 @@ const SEARCH_RESULT_SECTIONS: Array<{
   { field: 'l0_workbench', titleKey: 'workbench' },
 ];
 
-type StandardRecallGroupId = 'memories' | 'aboutYou' | 'records';
+type StandardRecallGroupId = 'memories' | 'aboutYou' | 'records' | 'dialogue';
 
 const STANDARD_RESULT_GROUP_ORDER: readonly StandardRecallGroupId[] = [
   'memories',
   'aboutYou',
   'records',
+  'dialogue',
 ];
 
 const STANDARD_GROUP_SOURCE_FIELDS: readonly RecallResultField[] = [
@@ -90,6 +91,7 @@ function classifyStandardRecallGroup(
   field: RecallResultField,
   item: MemorySearchItem,
 ): StandardRecallGroupId | null {
+  if (item.conversation_only === true) return 'dialogue';
   if (field === 'l0_workbench' || field === 'l4_procedures') {
     return null;
   }
@@ -216,7 +218,7 @@ const BODY_FIELDS = [
 const META_FIELDS = ['status', 'source_domain', 'source_type', 'source', 'memory_domain', 'score', 'confidence', 'importance_score'];
 
 export const MemoryRecallPage = () => {
-  const { t } = useTranslation('app');
+  const { t, i18n } = useTranslation('app');
   const developerMode = useDeveloperMode();
   const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
   const [showRawLayers, setShowRawLayers] = useState(false);
@@ -225,6 +227,7 @@ export const MemoryRecallPage = () => {
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const {
     loading, stats, searchQuery, setSearchQuery, searchResults, searching, searchError, handleSearch,
+    includeConversation, setIncludeConversation, cancelSearch, searchInterrupted,
   } = useMemory({ initialLoadScope: 'overview' });
 
   const isDeveloper = developerMode === true;
@@ -252,6 +255,7 @@ export const MemoryRecallPage = () => {
         memories: [],
         aboutYou: [],
         records: [],
+        dialogue: [],
       };
       const seenIndexByKey = new Map<string, { groupId: StandardRecallGroupId; index: number }>();
 
@@ -296,7 +300,15 @@ export const MemoryRecallPage = () => {
   const showColdStartGuide = !loading && hasLoadedMemoryTotal && memoryTotal === 0 && !hasSearched && noResults;
   const showSearching = hasSearched && searching;
   const partial = searchResults.trace?.assertion_semantic_incomplete === true;
-  const showNoResults = hasSearched && !searching && !searchError && !partial && noResults;
+  const archive = searchResults.trace?.archive_coverage;
+  const continuation = archive?.next_cursor;
+  const archiveIncomplete = archive && archive.status !== 'complete';
+  const showNoResults = hasSearched && !searching && !searchError && !searchInterrupted
+    && !archiveIncomplete && !partial && noResults;
+  const changeTab = (tab: 'active' | 'history') => {
+    if (tab !== activeTab && searching) cancelSearch();
+    setActiveTab(tab);
+  };
 
   const activeSearch = (
     <>
@@ -330,10 +342,51 @@ export const MemoryRecallPage = () => {
           </Button>
         </div>
 
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" checked={includeConversation} onChange={(event) => {
+            setHasSearched(false);
+            setIncludeConversation(event.target.checked);
+          }} />
+          {t('memory.recall.includeConversation')}
+        </label>
+
+        {hasSearched && searchInterrupted ? (
+          <div role="status" className={MEMORY_EMPTY_PANEL_CLASS}>
+            <p>{t('memory.recall.interrupted')}</p>
+            <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>
+          </div>
+        ) : null}
+
+        {hasSearched && !searching && archiveIncomplete ? (
+          <aside role={archive.errors ? 'alert' : 'status'} className={`${MEMORY_EMPTY_PANEL_CLASS} space-y-2`}>
+            {archive.status === 'stale' ? <p>{t('memory.recall.restart')}</p> : null}
+            {archive.status === 'skipped' ? <p>{t('memory.recall.skipped')}</p> : null}
+            {archive.errors > 0 ? <p>{t('memory.recall.archiveErrors', { issues: archive.errors })}</p> : null}
+            {archive.budget_exhausted ? (
+              <p>{t('memory.recall.archiveProgress', {
+                files: archive.scanned_files, rows: archive.scanned_rows,
+              })} {archive.oldest_scanned_ts !== null ? t('memory.recall.earliestBatch', {
+                date: new Date(archive.oldest_scanned_ts * 1000).toLocaleDateString(i18n.language),
+              }) : null}</p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {continuation ? (
+                <Button variant="outline" onClick={() => { void handleSearch(undefined, continuation); }}>
+                  {t('memory.recall.continue')}
+                </Button>
+              ) : null}
+              {archive.errors > 0 || archive.status === 'stale'
+                ? <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button> : null}
+              <Button variant="outline" onClick={() => changeTab('history')}>{t('memory.recall.browseArchive')}</Button>
+            </div>
+          </aside>
+        ) : null}
+
         {showSearching ? (
           <div role="status" className={`${MEMORY_EMPTY_PANEL_CLASS} flex items-center gap-2`}>
             <LoadingSpinner className="h-4 w-4" />
             <span>{t('memory.recall.searching')}</span>
+            <Button variant="ghost" onClick={cancelSearch}>{t('common.cancel')}</Button>
           </div>
         ) : null}
 
@@ -373,6 +426,11 @@ export const MemoryRecallPage = () => {
                       : getSearchItemTitle(item, getResultFallback(field, item, index, t));
                     const body = assertion ? null : getSearchItemBody(item, title);
                     const meta = getSearchItemMeta(item, t);
+                    if (item.archived === true) meta.unshift(t('memory.recall.archived'));
+                    const occurredAt = item.timestamp ?? item.occurred_at ?? item.period_start;
+                    if (typeof occurredAt === 'number' && Number.isFinite(occurredAt) && Math.abs(occurredAt) <= 8.64e12) {
+                      meta.unshift(new Date(occurredAt * 1000).toLocaleString(i18n.language));
+                    }
                     return (
                       <article
                         key={`${field}-${getSearchItemKey(item, index)}`}
@@ -434,7 +492,7 @@ export const MemoryRecallPage = () => {
             </div>
             {effectiveDiagnostics ? (
               <div data-testid="memory-recall-diagnostics" className="rounded-xl border border-[hsl(var(--memory-border)/0.46)] bg-[hsl(var(--memory-panel-subtle)/0.36)] px-4 py-3 text-xs text-[hsl(var(--memory-muted))]">
-                <pre>{JSON.stringify(searchResults.trace ?? {}, null, 2)}</pre>
+                <pre>{JSON.stringify(searchResults.trace ?? {}, (key, value: unknown) => key === 'next_cursor' ? undefined : value, 2)}</pre>
               </div>
             ) : null}
           </div>
@@ -460,7 +518,7 @@ export const MemoryRecallPage = () => {
               aria-controls="recall-panel"
               tabIndex={activeTab === tab ? 0 : -1}
               className={memoryToolbarItemClass(activeTab === tab)}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => changeTab(tab)}
               onKeyDown={(event) => {
                 let next: typeof tab;
                 switch (event.key) {
@@ -471,7 +529,7 @@ export const MemoryRecallPage = () => {
                   default: return;
                 }
                 event.preventDefault();
-                setActiveTab(next);
+                changeTab(next);
                 document.getElementById(`recall-tab-${next}`)?.focus();
               }}
             >

@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 class RetrievalRequest(BaseModel):
     query: str = Field(..., description="Search text")
+    include_conversation: bool = Field(default=False, strict=True)
+    archive_cursor: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
     query_mode: Optional[str] = Field(
         default=None,
         description=(
