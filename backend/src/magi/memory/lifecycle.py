@@ -37,7 +37,7 @@ class MemoryStoreModule(LifecycleModule):
         enable_embedding: bool = True,
         portrait_projection_refresh_registrar: Callable[[Any], None] | None = None,
         external_source_revisions: Callable[[list[str]], Awaitable[list[tuple[str, str, str]]]] | None = None,
-        external_source_cleanup: Callable[[list[str]], Awaitable[None]] | None = None,
+        external_source_cleanup: Callable[[list[str], set[str]], Awaitable[None]] | None = None,
         external_derivation_cleanup: Callable[[list[str]], Awaitable[None]] | None = None,
     ):
         dependencies = [

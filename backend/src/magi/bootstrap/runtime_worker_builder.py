@@ -249,7 +249,7 @@ def _build_stateful_service_modules(context: RuntimeBootstrapContext) -> list[Li
             context,
             portrait_projection_refresh_registrar=lambda memory: configure_user_projection_runtime(context, memory),
             external_source_revisions=lambda ids: source_evidence_revisions(context.plugins.source_store, ids),
-            external_source_cleanup=lambda event_ids: forget_source_evidence(context.plugins.source_store, event_ids),
+            external_source_cleanup=lambda ids, keys: forget_source_evidence(context.plugins.source_store, ids, keys),
             external_derivation_cleanup=lambda event_ids: forget_persona_and_task_derivatives(context, event_ids),
         ),
         MemoryProcessingModule(context),

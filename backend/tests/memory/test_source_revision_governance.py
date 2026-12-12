@@ -111,7 +111,7 @@ async def test_source_cleanup_resumes_and_scrubs_online_and_future_vault_copies(
             },
         )
 
-    async def unavailable(event_ids):
+    async def unavailable(event_ids, revision_keys):
         raise RuntimeError("source journal busy")
 
     store.external_source_cleanup = unavailable
@@ -172,8 +172,8 @@ async def test_pending_withdrawal_preserves_siblings_progress_and_shared_assets(
     batch = SourceChangeBatch(changes=[a, b], next_cursor="p1")
     pending = await store.stage_batch(owner, checkpoint, batch)
     await store.record_receipt(pending, a, event_id="gone", outcome="persisted")
-    await forget_source_evidence(store, ["gone"])
-    await forget_source_evidence(store, ["gone"])
+    await forget_source_evidence(store, ["gone"], set())
+    await forget_source_evidence(store, ["gone"], set())
     reloaded = await store.pending(checkpoint)
     assert reloaded.batch.changes == [b]
     assert await store.read_resource(owner, shared) == b"shared"
@@ -234,7 +234,7 @@ async def test_upgrade_redacts_prior_deletions_from_l1_or_journal_and_retries(tm
                 )
     run_upgrade_database("memory_shared", paths.memory_db_path)
 
-    async def interrupted(event_ids):
+    async def interrupted(event_ids, revision_keys):
         assert event_ids == ["first", "second"]
         raise RuntimeError("cleanup interrupted")
 
@@ -335,3 +335,39 @@ async def test_archive_only_withdrawal_recovers_revision_before_erasing_cold_rec
         assert (await store.ingest_event(_event("same")))["skip_reason"] == "source_event_forgotten"
     finally:
         await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_during_receipt_gap_erases_pending_diagnostics_and_scope(tmp_path):
+    from magi_plugin_sdk.runtime import SourceCoverage, SourceCoverageScope
+
+    sources = SourceStore(tmp_path / "plugin_sources.db")
+    owner = PluginConnection(connection_id="first", plugin_id="notes", display_name="Notes", enabled=True)
+    checkpoint = await sources.checkpoint(owner, "notes", "notes")
+    scope = SourceCoverageScope(object_ids=["object-name"], query="private-marker", containers=["private-marker"])
+    coverage = SourceCoverage(scope=scope, checked_at=1, completeness="complete")
+    preexisting = await sources.stage_batch(owner, checkpoint, SourceChangeBatch(coverage=coverage))
+    checkpoint = await sources.accept_batch(owner, preexisting)
+    a = SourceChange(object_id="object-name", version="v1", payload={"title": "private-marker"})
+    b = SourceChange(object_id="object-name", version="v2", payload={"title": "retained"})
+    await sources.stage_batch(owner, checkpoint, SourceChangeBatch(
+        changes=[a, b], stats={"snippet": "private-marker"}, coverage=coverage, next_cursor="next",
+    ))
+    memory = _store(tmp_path)
+    memory.external_source_cleanup = partial(forget_source_evidence, sources)
+    await memory.initialize(start_workers=False)
+    try:
+        await memory.l1.store(_event("first"))
+        await _forget_first(memory)
+        pending = await sources.pending(checkpoint)
+        assert pending.batch.changes == [b]
+        with sqlite3.connect(sources.db_path) as journal:
+            assert "private-marker" not in journal.execute("SELECT body FROM source_batches").fetchone()[0]
+            assert "private-marker" not in journal.execute("SELECT coverage_json FROM source_coverage").fetchone()[0]
+            assert journal.execute("SELECT version FROM source_versions").fetchall() == [("v2",)]
+            assert journal.execute("SELECT content FROM source_resources").fetchall() == [(b'{"title":"retained"}',)]
+        await sources.record_receipt(pending, b, event_id="next-event", outcome="persisted")
+        assert (await sources.accept_batch(owner, pending)).cursor == "next"
+        assert (await sources.coverage(owner, "notes")).completeness == "partial"
+    finally:
+        await memory.shutdown()

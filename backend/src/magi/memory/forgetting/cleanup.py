@@ -14,6 +14,7 @@ from ..l3.daily_mood.store import DailyMoodAggregateStore
 from ..source_event_governance import (
     normalize_source_event_ids,
     plugin_object_identity,
+    plugin_revision_identity,
 )
 
 _ARCHIVE_REFERENCE_PAGE_SIZE = 500
@@ -88,12 +89,16 @@ class ForgetLayerCleanup:
     async def discard_source_copies(self, selector_kind: str, event_ids: list[str]) -> None:
         """Purge source originals after governance and before checkpointing this page."""
         cleanup = getattr(self._host, "external_source_cleanup", None)
-        if cleanup is not None:
-            await cleanup(event_ids)
         l1 = self._host.l1
+        identities = await l1.get_raw_event_source_identities(event_ids) if l1 is not None else {}
+        if cleanup is not None:
+            revision_keys = {
+                str(identity["idempotency_key"]) for identity in identities.values()
+                if plugin_revision_identity(identity.get("idempotency_key"))
+            }
+            await cleanup(event_ids, revision_keys)
         if l1 is None:
             return
-        identities = await l1.get_raw_event_source_identities(event_ids)
         # History imports and chat have their own retirement protocols. Plugin
         # originals can be purged because their barriers outlive the L1 row.
         selected = [

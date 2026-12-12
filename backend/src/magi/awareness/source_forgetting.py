@@ -7,6 +7,7 @@ from collections import defaultdict
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
+from ..memory.source_event_governance import source_revision_identity
 from .source_store import SourceStore, source_object_identity
 
 
@@ -30,7 +31,9 @@ async def source_evidence_revisions(store: SourceStore, event_ids: list[str]) ->
     ]
 
 
-async def forget_source_evidence(store: SourceStore, event_ids: list[str]) -> None:
+async def forget_source_evidence(
+    store: SourceStore, event_ids: list[str], revision_keys: set[str],
+) -> None:
     """Discard only the receipts owned by these events, including pending payloads."""
     if not event_ids:
         return
@@ -47,6 +50,21 @@ async def forget_source_evidence(store: SourceStore, event_ids: list[str]) -> No
             """,
             (json.dumps(event_ids),),
         )
+        if revision_keys:
+            # The L1 write can finish before the receipt reaches this database.
+            # Include only pending revisions bound to those exact L1 records.
+            pending = await db.execute_fetchall(
+                """
+                SELECT connection_id, source_id, object_id, version, evidence_id
+                FROM source_versions
+                WHERE json_extract(receipt_json, '$.event_id') IS NULL
+                  AND receipt_json IS NULL AND accepted = 0 AND operation = 'upsert'
+                """
+            )
+            rows = [
+                *rows, *(row for row in pending
+                         if source_revision_identity(source_object_identity(*row[:3]), row[3]) in revision_keys),
+            ]
         revisions: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
         for connection_id, source_id, object_id, version, evidence_id in rows:
             key = (connection_id, source_id, object_id, version)
@@ -64,6 +82,7 @@ async def forget_source_evidence(store: SourceStore, event_ids: list[str]) -> No
                 )
         for connection, removed in revisions.items():
             await _remove_pending_copies(db, connection, removed)
+            await _remove_coverage_identifiers(db, connection, removed)
         await db.commit()
 
 
@@ -80,11 +99,38 @@ async def _remove_pending_copies(
         ]
         if len(remaining) == len(body["changes"]):
             continue
+        removed_count = len(body["changes"]) - len(remaining)
         body["changes"] = remaining
+        prior = (body.get("stats") or {}).get("privacy_dropped", 0)
+        body["stats"] = {"privacy_dropped": removed_count + (prior if isinstance(prior, int) else 0)}
         if coverage := body.get("coverage"):
-            coverage["completeness"] = "partial"
-            coverage["gaps"] = list(dict.fromkeys([*coverage.get("gaps", []), "governed_omissions"]))
+            _redact_coverage(coverage)
         await db.execute(
             "UPDATE source_batches SET body = ? WHERE batch_id = ?",
             (json.dumps(body, ensure_ascii=False, separators=(",", ":")), batch_id),
         )
+
+
+def _redact_coverage(coverage: dict[str, Any]) -> None:
+    coverage["completeness"] = "partial"
+    coverage["gaps"] = ["governed_omissions"]
+    coverage.setdefault("scope", {}).update(object_ids=[], query="", containers=[])
+
+
+async def _remove_coverage_identifiers(
+    db: Any, connection: tuple[str, str], removed: set[tuple[str, str]],
+) -> None:
+    rows = await db.execute_fetchall(
+        "SELECT coverage_json FROM source_coverage WHERE connection_id = ? AND source_id = ?", connection,
+    )
+    if not rows:
+        return
+    coverage = json.loads(rows[0][0])
+    selected = coverage.get("scope", {}).get("object_ids", [])
+    if selected and set(selected).isdisjoint(item for item, _ in removed):
+        return
+    _redact_coverage(coverage)
+    await db.execute(
+        "UPDATE source_coverage SET coverage_json = ? WHERE connection_id = ? AND source_id = ?",
+        (json.dumps(coverage, separators=(",", ":")), *connection),
+    )

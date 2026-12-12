@@ -147,7 +147,7 @@ class UnifiedMemoryStore(
         self.storage_usage = storage_usage
         self.external_derivation_cleanup = None
         self.external_source_revisions: Callable[[list[str]], Awaitable[list[tuple[str, str, str]]]] | None = None
-        self.external_source_cleanup: Callable[[list[str]], Awaitable[None]] | None = None
+        self.external_source_cleanup: Callable[[list[str], set[str]], Awaitable[None]] | None = None
         paths = self._resolve_memory_store_paths(
             db_path=db_path,
             persist_dir=persist_dir,

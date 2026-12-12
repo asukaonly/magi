@@ -142,8 +142,12 @@ Each layer owns removal of its own derivatives:
   barriers are committed, before slower downstream cleanup begins. This keeps
   a partially completed deletion out of recall while recovery is still running.
   Once derivative cleanup succeeds, the host withdraws matching source journal
-  receipts, resources and pending payloads by exact event ID. Assets still
-  owned by a surviving revision remain available. The selected storage provider
+  receipts, resources and pending payloads by exact event ID. When the L1
+  commit precedes the source receipt, the stable revision digest identifies
+  its pending copy. Withdrawal removes free-form batch diagnostics and
+  selection details from affected coverage reports, marks coverage partial
+  and preserves unrelated revisions. Assets still owned by a surviving
+  revision remain available. The selected storage provider
   physically purges soft-deleted plugin L1 records and their satellite tables.
   These steps run before each durable page is acknowledged. A failure keeps
   the operation recoverable, and restarting retries with the same barriers.
