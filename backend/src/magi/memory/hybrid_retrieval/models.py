@@ -57,6 +57,8 @@ class RetrievalQuery:
     # Explicit provider locality override for cloud LLM privacy egress filtering.
     # None resolves from the active chat LLM provider configuration.
     is_local_llm: Optional[bool] = None
+    include_conversation: bool = False
+    archive_cursor: str | None = None
 
 
 @dataclass
