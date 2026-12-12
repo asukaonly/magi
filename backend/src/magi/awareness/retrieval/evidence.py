@@ -6,6 +6,7 @@ from typing import Any
 
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.recorded_value import observation_timestamp, recorded_value
+from ...memory.source_read_governance import EvidenceRead
 from ..source_store import source_object_identity
 
 
@@ -58,6 +59,27 @@ def annotate_local_findings(recall: dict[str, Any], payload: RetrievalPayload) -
         event_id = feedback.removeprefix("event:") if feedback.startswith("event:") else None
         if event_id and refs.get(str(event_id)):
             finding["source_ref"] = refs[str(event_id)]
+
+
+def retained_reads(findings: list[dict[str, Any]]) -> list[EvidenceRead]:
+    """Preserve version, time and historical scope for every retained dependency."""
+    reads: list[EvidenceRead] = []
+    for finding in findings:
+        for record in (finding, *finding.get("conversation_context", [])):
+            ref = record.get("source_ref")
+            if ref:
+                reads.append(EvidenceRead(
+                    source_type=str(ref.get("source_type") or ""), source_item_id=ref["identity"],
+                    source_version=ref["version"], occurred_at=record.get("occurred_at"),
+                    event_ids=(ref["event_id"],) if ref.get("event_id") else (),
+                ))
+            elif record.get("memory_ref"):
+                reads.append(EvidenceRead(
+                    source_type=str(record.get("source") or ""), source_item_id="",
+                    occurred_at=record.get("occurred_at"), event_ids=(record["memory_ref"],),
+                    historical=record.get("evidence_semantics") == "historical_record",
+                ))
+    return reads
 
 
 def merge_findings(retained: list[dict[str, Any]], live: list[dict[str, Any]]) -> list[dict[str, Any]]:

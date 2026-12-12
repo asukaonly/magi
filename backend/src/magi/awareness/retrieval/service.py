@@ -21,7 +21,7 @@ from ...memory.retrieval_projection import named_subject_unconfirmed, project_hi
 from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
-    annotate_local_findings, event_metadata, event_source_ref, merge_findings,
+    annotate_local_findings, event_metadata, event_source_ref, merge_findings, retained_reads,
     rank_latest_observations, restrict_payload,
 )
 from ..coverage_windows import coverage_reports
@@ -259,25 +259,10 @@ class PersonalRetrievalService:
                     live.remove(item)
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
                                     "complete": False, "reason": "governance_changed"})
-        retained = []
-        checked_memory_refs: set[tuple[str, bool]] = set()
-        for item in recall["findings"]:
-            ref = item.get("source_ref")
-            if ref and not await self.governance.visible(boundary, source_type=str(ref.get("source_type") or ""),
-                    source_item_id=ref["identity"], source_version=ref["version"], occurred_at=item.get("occurred_at"),
-                    event_ids=[ref["event_id"]] if ref.get("event_id") else []):
-                return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "retained_evidence_changed"}}}
-            for record in [item, *item.get("conversation_context", [])]:
-                memory_ref = record.get("memory_ref")
-                historical = record.get("evidence_semantics") == "historical_record"
-                if not memory_ref or record.get("source_ref") or (memory_ref, historical) in checked_memory_refs:
-                    continue
-                if not await self.governance.visible(boundary,
-                        source_type=str(record.get("source") or ""), source_item_id="",
-                        occurred_at=record.get("occurred_at"), event_ids=[memory_ref], historical=historical):
-                    return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "retained_evidence_changed"}}}
-                checked_memory_refs.add((memory_ref, historical))
-            retained.append(item)
+        retained = recall["findings"]
+        reads = retained_reads(retained)
+        if reads and not await self.governance.all_visible(boundary, reads):
+            return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "retained_evidence_changed"}}}
         if not await self.governance.unchanged(boundary):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
         merged = merge_findings(retained, live)

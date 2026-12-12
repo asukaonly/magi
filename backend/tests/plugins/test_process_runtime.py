@@ -389,7 +389,10 @@ async def test_recall_page_receives_asset_refs_from_its_source_worker(plugin_set
     ]
     instance = ProcessPluginProxy(manifest, connection, context)
     try:
-        governance = SimpleNamespace(capture=AsyncMock(), unchanged=AsyncMock(return_value=True), visible=AsyncMock(return_value=True))
+        governance = SimpleNamespace(
+            capture=AsyncMock(), unchanged=AsyncMock(return_value=True),
+            visible=AsyncMock(return_value=True), all_visible=AsyncMock(return_value=True),
+        )
         service = PersonalRetrievalService(
             registry=SourceRegistry(), store=None, get_connection=lambda _: connection, governance=governance,
             memory=SimpleNamespace(query=AsyncMock(return_value=RetrievalPayload(l1_events=events))),

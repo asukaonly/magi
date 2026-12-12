@@ -54,6 +54,14 @@ knowing its event type. The L1 admission boundary checks them again under
 the write lock. During withdrawal the stored immutable version supplies the
 revision identity even if its evidence resource was already cleared.
 
+Retained recall checks all candidate identities and context neighbors together
+before releasing a page. The batch preserves each occurrence time, source
+object, revision and historical scope. Any tombstone, applicable time barrier,
+missing governance decision or clear generation change invalidates the result.
+An undated occurrence is blocked when any time barrier exists. A correction
+allows a historical reading only for that reference, never a current use of
+the same evidence. Live plugin results still receive individual checks.
+
 Chat deletion enters this workflow through the Python runtime even in the
 desktop build. A session delete first proves that the active session belongs to
 the requesting user; an unknown session or wrong owner creates no barrier. A

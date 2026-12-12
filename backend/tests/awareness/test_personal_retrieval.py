@@ -51,7 +51,7 @@ def setup_service(tmp_path, payload):
     registry, connections = SourceRegistry(), {}
     memory = SimpleNamespace(query=AsyncMock(return_value=payload), memory_db_path="unused")
     governance = SimpleNamespace(capture=AsyncMock(return_value="epoch"), unchanged=AsyncMock(return_value=True),
-                                 visible=AsyncMock(return_value=True))
+                                 visible=AsyncMock(return_value=True), all_visible=AsyncMock(return_value=True))
     service = PersonalRetrievalService(memory=memory, registry=registry, store=SourceStore(tmp_path / "sources.db"),
         get_connection=connections.get, governance=governance)
     return service, registry, connections
@@ -72,6 +72,9 @@ async def test_bounded_pages_recheck_memory_and_never_claim_exhaustive(tmp_path)
         assert recall["coverage"]["can_claim_total"] is False
         assert service.memory.query.call_args.args[0].limit == 100
     assert len(refs) == len(set(refs)) == 45
+    assert service.governance.all_visible.await_count == 3
+    assert all(len(call.args[1]) == 45 for call in service.governance.all_visible.await_args_list)
+    service.governance.visible.assert_not_awaited()
     service.governance.unchanged.return_value = False
     recall = (await service.retrieve(RetrievalQuery(query="List historical items", page_offset=20)))["recall"]
     assert recall["findings"] == []
@@ -85,9 +88,9 @@ async def test_pending_forget_blocks_local_event_and_neighbor_before_delivery(tm
         "hit_event_ids": ["primary"], "answer_events": [neighbor],
     }], trace={"query_mode": "episode_recall"})
     service, _, _ = setup_service(tmp_path, payload)
-    async def visible(boundary, **kwargs):
-        return "forgotten" not in kwargs["event_ids"]
-    service.governance.visible.side_effect = visible
+    async def all_visible(boundary, reads):
+        return all("forgotten" not in read.event_ids for read in reads)
+    service.governance.all_visible.side_effect = all_visible
     recall = (await service.retrieve(RetrievalQuery(query="Read the plan")))["recall"]
     assert recall["findings"] == []
     assert "Private neighbor" not in str(recall)
@@ -142,7 +145,7 @@ async def test_latest_rechecks_visibility_before_returning_an_observation(tmp_pa
     ], domain_hint="unknown", operation="latest_observation")
     payload.trace["grounding_filter"] = {"applied": True, "kept_relationships": 0}
     service, _, _ = setup_service(tmp_path, payload)
-    service.governance.visible.return_value = False
+    service.governance.all_visible.return_value = False
     recall = (await service.retrieve(RetrievalQuery(query="Last private reading?")))["recall"]
     assert recall["findings"] == []
     assert recall["insufficient_evidence"]
