@@ -193,6 +193,7 @@ def build_findings(
     }
     selected, quota_trace = _select_findings_by_layer_quota(
         candidates, mode=mode, limit=request.limit, l1_backends=l1_backends,
+        preserve_l1_order=bool(payload.trace.get("distinct_l1_leads")),
     )
     payload.trace["projection_budget"] = {"candidates": len(candidates), "limit": request.limit, "selected": len(selected)}
     _attach_finding_topics(selected)
@@ -291,6 +292,7 @@ def _select_findings_by_layer_quota(
     mode: str,
     limit: int,
     l1_backends: dict[str, str],
+    preserve_l1_order: bool,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     quota = _resolve_layer_quota(mode)
     by_layer: dict[str, list[dict[str, Any]]] = {}
@@ -298,6 +300,8 @@ def _select_findings_by_layer_quota(
         by_layer.setdefault(str(candidate.get("source_layer") or "L1"), []).append(candidate)
 
     for layer, items in by_layer.items():
+        if layer == "L1" and preserve_l1_order:
+            continue
         items.sort(key=lambda x: float(x.get("_score", 0.0)), reverse=True)
         if layer == "L1" and l1_backends:
             preserve_l1_rerank_window(items, lambda item: l1_backends.get(item.get("memory_ref", "")))

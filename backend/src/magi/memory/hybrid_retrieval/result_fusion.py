@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 
 from magi.llm.window_budget import estimate_context_tokens
 from magi.memory.answering.window import memory_window_budget
+from .evidence_selection import distinct_leads, is_single_fact
 from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
 from .recorded_value import observation_anchor
@@ -88,10 +89,16 @@ class ResultFusion:
         ceiling = self._config.default_max_tokens if max_tokens is None else max(0, max_tokens)
         window = memory_window_budget(self._config.answer_model_context)
         budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
+        ranked = self._rank_l1_items(payload.l1_events)
+        if is_single_fact(question, payload.trace):
+            selected = distinct_leads(ranked)
+            if selected is not ranked:
+                payload.trace["distinct_l1_leads"] = True
+                ranked = selected
+        payload.l1_events = ranked
         if finding_limit is not None:
             # The host still needs full provenance for visibility checks, field eligibility,
             # conflict resolution, and plugin artifacts. Charge only projected findings.
-            ranked = self._rank_l1_items(payload.l1_events)
             anchor = observation_anchor(question, ranked, payload.trace)
             if anchor is not None:
                 ranked = [anchor, *(row for row in ranked if row is not anchor)]
@@ -101,7 +108,7 @@ class ResultFusion:
             return payload
         primary = observation_anchor(question, payload.l1_events, payload.trace)
         if primary is None:
-            primary = next(iter(self._rank_l1_items(payload.l1_events)), None)
+            primary = next(iter(ranked), None)
         cpt = self._config.char_per_token_ratio
         def select(available: int) -> None:
             self._apply_budget(
@@ -329,7 +336,7 @@ class ResultFusion:
         if budget_tokens <= 0 or not items:
             return []
 
-        ranked_items = ResultFusion._rank_l1_items(items)
+        ranked_items = items
         best_by_session: dict[str, Dict[str, Any]] = {}
         for item in ranked_items:
             session_id = str(item.get("session_id") or "").strip()

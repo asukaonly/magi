@@ -509,3 +509,9 @@ unreturned candidate. An oversized leading finding reports partial coverage
 without silently substituting another fact. Explicit original reads retain
 their own offset contract. Raw answer/eval consumers still pack the enriched
 evidence envelope, and answer synthesis checks the complete provider prompt.
+
+For individual fact searches, reviewed source hits with the same normalized
+text, connection, source and version share a leading slot. Whitespace and
+copy labels may vary. Keep all event IDs in the ordered remainder and preserve
+that order through finding projection. Do not apply grouping to chat, counts,
+enumeration, comparisons, time-ordered searches or latest observations.
