@@ -8,6 +8,30 @@ import re
 import regex
 
 
+# Hold only tool-shaped whole replies. Match a bounded prefix so a normal
+# JSON example, code block or prose can resume streaming promptly.
+_MEMORY_CALL_PREFIX = regex.compile(
+    r'''(?is)(?:`{1,3}(?:json|xml)?\s*)?(?:'''
+    r'''memory_query\b|<tool_call>\s*(?:memory_query\b|\{)|(?:\[\s*)?\{\s*["'])'''
+)
+
+
+def is_memory_call_text(text: str) -> bool:
+    """Detect a printed call, never interpreting its arguments as executable."""
+    value = text.strip()
+    if not _MEMORY_CALL_PREFIX.match(value) or "memory_query" not in value[:320].lower():
+        return False
+    value = re.sub(r"^`{1,3}(?:json|xml)?\s*", "", value, flags=re.I).rstrip("`").strip()
+    if value.startswith(("{", "[")):
+        return bool(re.search(
+            r'''(?i)["'](?:name|tool|tool_name|function)["']\s*:\s*["']memory_query["']|["']memory_query["']\s*:''',
+            value,
+        ))
+    return value.lower().startswith("<tool_call>") or bool(re.fullmatch(
+        r"memory_query(?:\s*[:({].*)?", value, re.I | re.S,
+    ))
+
+
 @dataclass(frozen=True, slots=True)
 class ChatExpression:
     mode: str
@@ -60,6 +84,10 @@ class ChatExpressionStreamBuffer:
             return text
         self.pending += text
         stripped = self.pending.lstrip()
+        if _MEMORY_CALL_PREFIX.match(stripped, partial=True) and (
+            len(stripped) <= 320 or "memory_query" in stripped[:320].lower()
+        ):
+            return ""
         prefixes = ("[[SILENT]]", "[[REACT:", "[[STICKER:")
         if not stripped or any(prefix.startswith(stripped) for prefix in prefixes):
             return ""
@@ -81,7 +109,7 @@ class ChatExpressionStreamBuffer:
             control = parse_chat_expression(self.pending)
         except ValueError:
             control = ChatExpression("none")
-        result = "" if control is not None else self.pending
+        result = "" if control is not None or is_memory_call_text(self.pending) else self.pending
         self.pending = ""
         self.passthrough = False
         return result

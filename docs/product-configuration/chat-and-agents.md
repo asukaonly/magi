@@ -72,6 +72,12 @@ a document using prior notes, replying to an earlier answer, and requesting
 live source verification stay on their existing paths. Compound questions
 and implicit references still depend on the model and retrieval quality.
 
+In ordinary chat a failed memory lookup without supporting evidence ends
+with a status message. A printed tool name or call alone cannot establish
+a result. The chat stream holds potential whole-reply tool syntax until it
+can distinguish that syntax from prose. Multi-tool tasks keep the normal
+completion checks so other operations can still be reported.
+
 ### Chat progress and activity details
 
 Sending a message returns the chat to the bottom. While the reader stays there,

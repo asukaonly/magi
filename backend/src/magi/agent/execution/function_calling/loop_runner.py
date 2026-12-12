@@ -26,7 +26,7 @@ from ..reasoning import ReasoningState
 from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
-from .required_recall import execute_required_recall
+from .required_recall import execute_required_recall, failed_lookup_step
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -179,6 +179,8 @@ class FunctionCallingLoopRunner:
                 thinking_depth=effective_depth,
                 control=control,
             )
+            if run_input.execution_preset == "chat" and not await control.cancel_token.is_cancelled():
+                step_outcome = await failed_lookup_step(state, step_outcome)
             if step_outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
                 await emit_stream_event(
                     LLMStreamEvent(kind="text_reset", step_label="task_budget_finalization")

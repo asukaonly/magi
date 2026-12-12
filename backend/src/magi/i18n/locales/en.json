@@ -17,6 +17,8 @@
       "unconfirmed": "I couldn't confirm that all matching memories were withdrawn."
     },
     "lookup": {
+      "changed": "Records or access changed during the search. Please try the search again.",
+      "unverified": "I could not provide a verified result. Try “search my records” with a date or keyword.",
       "clarify": "Which detail should I look up? A date, name or keyword will help.",
       "timeout": "The memory search timed out. I cannot confirm this yet. Try again or narrow the date range in Search memories.",
       "unavailable": "Memory search is unavailable. Please check your memory settings and try again.",

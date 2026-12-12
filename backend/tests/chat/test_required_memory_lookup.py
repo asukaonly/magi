@@ -23,6 +23,7 @@ from magi.i18n import language_context
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
 
+CAMERA = "请查我的记录，我的相机放在哪里？"
 QUESTION = "帮我查一下以前的记录，南栖岛冬季改线后从哪里坐船？"
 PRIVATE = "请查一下我的记录，雪岭山谷的储物柜在哪里？"
 SONG = "请查一下我的记忆，9 月 2 日听了哪首歌，谁唱的？"
@@ -164,9 +165,11 @@ async def test_no_capability_or_ambiguous_command_goes_to_clarification(runtime)
     ({"status": "conflicted"}, "多条"),
     ({"answerability": "partial", "insufficient_evidence": True}, "不能确认"),
     ({"coverage": {"reason": "unconfirmed_fact_subject"}}, "没找到足够"),
+    ({"coverage": {"reason": "memory_changed"}}, "结果已作废"),
     ({"coverage": {"archive_coverage": {"status": "failed", "next_cursor": "secret-cursor"}},
       "answerability": "partial", "insufficient_evidence": True}, "找记忆"),
     ({"coverage": {"can_claim_total": True, "total_count": 9}}, "9 条"),
+    ({"coverage": {"archive_coverage": {"status": "skipped"}}, "findings": []}, "找记忆"),
 ])
 async def test_unverified_claims_not_used_as_answers(runtime, updates, message):
     runtime[1].return_value = recall(**updates)
@@ -194,6 +197,14 @@ async def test_retry_only_after_an_early_timeout_and_with_same_limits(runtime):
     assert "青鹭" in result.content
     assert runtime[1].await_count == 2
     assert all(call.kwargs["retrieval_policy"] == "memory_only" for call in runtime[1].await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_backend_timeout_is_a_bounded_transient_failure(runtime):
+    runtime[1].side_effect = TimeoutError("source://sensitive-path")
+    result = await run(runtime)
+    assert "超时" in result.content and "sensitive-path" not in str(result.to_dict())
+    assert runtime[1].await_count == 2
 
 
 @pytest.mark.asyncio
@@ -241,6 +252,7 @@ async def test_policy_denial_is_not_retried(runtime, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("question", "detail"), [
     (QUESTION, "青鹭码头"), (SONG, "芦苇与白雁"), (PRIVATE, "粉色长廊"), (PRIVATE, None),
+    (CAMERA, "蓝色背包"), (CAMERA, None),
 ])
 async def test_registered_query_finds_a_real_record_in_another_session(
     runtime, tmp_path, monkeypatch, question, detail,
@@ -270,12 +282,17 @@ async def test_registered_query_finds_a_real_record_in_another_session(
 
     await memory.initialize()
     try:
-        for index, (note, timestamp) in enumerate([
+        notes = [
             ("9月2日，我在南栖岛等最后一班船，那晚风很大。回程耳机里一直在放橘洲的《芦苇与白雁》。", 1788343200000),
             ("我今天再次去了南栖岛，冬季夜航已经改线，最后一班船现在从青鹭码头出发。", 1796817600000),
             (QUESTION, 1796817610000),
             ("我在雪岭山谷的储物柜在粉色长廊拐角处。https://private.invalid/info", 1796817620000),
-        ]):
+        ]
+        if question == CAMERA:
+            notes = [("我的租房合同放在第二个抽屉。", 1796817600000)]
+            if detail is not None:
+                notes.append(("我的相机放在蓝色背包里。", 1796817610000))
+        for index, (note, timestamp) in enumerate(notes):
             await ChatProjector(event_bus=Bus()).project_user_message(
                 message_id=f"ferry-note-{index}", session_id="earlier", turn_id=f"turn-{index}",
                 user_id="owner", created_at_ms=timestamp, content=note,
@@ -296,6 +313,10 @@ async def test_registered_query_finds_a_real_record_in_another_session(
         result = await run(runtime, question)
         assert result.succeeded
         if detail is None:
+            if question == CAMERA:
+                assert "抽屉" not in result.content and "合同" not in result.content
+                assert not result.message_payload.get("recalled_memories"), result.to_dict()
+                assert "无法使用" not in result.content and "失败" not in result.content
             assert "粉色长廊" not in str(result.to_dict()) and "private.invalid" not in str(result.to_dict())
             return
         if question != PRIVATE:

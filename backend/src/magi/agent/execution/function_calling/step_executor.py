@@ -12,6 +12,7 @@ from ...cancel import CancelToken, null_cancel_token
 from ..model_context_port import ModelContextRunClosedError
 from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
+from .required_recall import guard_printed_lookup
 from .step_models import (
     FunctionCallingStepOutcome,
     FunctionCallingStepState,
@@ -116,6 +117,8 @@ class FunctionCallingStepExecutor:
         if isinstance(response.get("context_usage"), dict):
             state.latest_context_usage = dict(response["context_usage"])
 
+        if ctx.execution_preset == "chat":
+            await guard_printed_lookup(response)
         assistant_message = response.get("assistant_message")
         if state.journal is not None:
             await state.journal.append(

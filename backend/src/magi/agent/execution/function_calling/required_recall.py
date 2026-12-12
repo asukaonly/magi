@@ -10,7 +10,9 @@ from typing import Any
 from uuid import uuid4
 
 from magi.control.run_control import RunControl
+from magi.core.chat_expression import is_memory_call_text
 from magi.i18n import t
+from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
@@ -60,6 +62,66 @@ def _failure(result: ToolCallResult) -> str:
     return _message("failed")
 
 
+async def _replace_stream(text: str) -> None:
+    if get_stream_sink() is not None:
+        await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="memory_lookup"))
+        await emit_stream_event(LLMStreamEvent(kind="text_delta", text=text))
+        await emit_stream_event(LLMStreamEvent(kind="text_flush"))
+
+
+async def guard_printed_lookup(response: dict[str, Any]) -> None:
+    """Sanitize a printed invocation before the transcript, journal and final reply."""
+    assistant = response.get("assistant_message")
+    content = response.get("content") or (assistant.get("content") if isinstance(assistant, dict) else "")
+    if not isinstance(content, str) or not is_memory_call_text(content):
+        return
+    # A provider-native call still has to execute through the governed path.
+    # Drop any duplicate narration containing its raw arguments.
+    text = "" if response.get("tool_calls") else _message("unverified")
+    response["content"] = text
+    if isinstance(assistant, dict):
+        response["assistant_message"] = {**assistant, "content": text}
+    if text:
+        await _replace_stream(text)
+
+
+async def failed_lookup_step(
+    state: FunctionCallingStepState, step: FunctionCallingStepOutcome,
+) -> FunctionCallingStepOutcome:
+    """Stop a failed lookup before a speculative model turn can infer an answer."""
+    if step.status not in {"continue", "failed"} or not state.tool_evidence:
+        return step
+    if state.tool_evidence[-1].tool_name != "memory_query":
+        return step
+    failure = ""
+    supported = False
+    for item in state.tool_evidence:
+        if item.tool_name in {"find-relevant-tools", "current_time", "environment_query"}:
+            continue
+        # A mixed operation may need to report other tool outcomes. Do not
+        # discard a real answer from an earlier successful lookup in this run.
+        if item.tool_name != "memory_query":
+            return step
+        result = ToolCallResult(
+            item.tool_call_id or "", item.tool_name, item.success, data=item.result, error_code=item.error_code,
+        )
+        recall = _recall(result)
+        coverage = recall.get("coverage")
+        if isinstance(coverage, dict) and coverage.get("reason") == "memory_changed":
+            failure, supported = _message("changed"), False
+        elif _timeout(result) or item.error_code in _DENIED | _UNAVAILABLE | _TRANSIENT | {"EXECUTION_ERROR"}:
+            failure = _failure(result)
+        elif recall.get("findings") or recall.get("structured_results"):
+            supported = True
+        elif isinstance(coverage, dict) and coverage.get("can_claim_total") is True:
+            supported = True
+    if supported or not failure:
+        return step
+    state.message_payload.clear()
+    await _replace_stream(failure)
+    return FunctionCallingStepOutcome(status="completed", iteration=step.iteration, content=failure)
+
+
 def _quote(finding: dict[str, Any]) -> str:
     """Quote a whole short statement as inert text, never an executable command."""
     raw = finding.get("statement")
@@ -84,9 +146,11 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState)
     coverage = coverage if isinstance(coverage, dict) else {}
     reason = coverage.get("reason")
     archive = coverage.get("archive_coverage")
-    incomplete = isinstance(archive, dict) and archive.get("status") in {"partial", "failed", "stale"}
+    incomplete = isinstance(archive, dict) and archive.get("status") in {"partial", "failed", "stale", "skipped"}
     if _timeout(result):
         return _message("timeout")
+    if reason == "memory_changed":
+        return _message("changed")
     if recall.get("status") in {"conflicted", "ambiguous"}:
         return _message("ambiguous")
     if reason in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:

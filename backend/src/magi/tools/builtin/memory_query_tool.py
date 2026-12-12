@@ -290,12 +290,11 @@ class MemoryQueryTool(Tool):
                 retrieval_policy=parameters.get("retrieval_policy", "auto"), context=context)
             return ToolResult(success=True, data=data)
 
-        except Exception as exc:
-            return ToolResult(
-                success=False,
-                error=str(exc),
-                error_code="EXECUTION_ERROR",
-            )
+        except TimeoutError:
+            return ToolResult(success=False, error="Memory search timed out", error_code="TIMEOUT")
+        except Exception:
+            # Backend exception text can include source paths or private content.
+            return ToolResult(success=False, error="Memory search failed", error_code="EXECUTION_ERROR")
 
     @staticmethod
     def _resolve_memory_query_port(context: ToolExecutionContext) -> Any | ToolResult:

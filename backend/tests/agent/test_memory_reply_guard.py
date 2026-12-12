@@ -1,0 +1,137 @@
+"""End-to-end ordinary chat turns with model-selected memory calls."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from agent.agent_run_helpers import run_agent
+from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
+from magi.agent.turn_input import UserTurnInput
+from magi.core.chat_expression import ChatExpressionStreamBuffer
+from magi.i18n import language_context
+from magi.llm.streaming_events import stream_scope
+from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+from magi.tools.registry import ToolRegistry
+
+
+@pytest.fixture
+def chat(monkeypatch):
+    registry = ToolRegistry()
+    registry.register(MemoryQueryTool)
+    host = FunctionCallingOrchestrator(
+        tool_registry=registry, llm_adapter=SimpleNamespace(model_name="fake", provider_name="fake"),
+    )
+    monkeypatch.setattr("magi.events.tracing._resolve_event_bus", lambda: None)
+    host._call_llm_with_tools = AsyncMock()
+    host._call_llm_without_tools = AsyncMock()
+    host._execute_tool_call = AsyncMock()
+    with language_context("zh-CN"):
+        yield host
+
+
+async def run(chat, *, max_iterations=4):
+    return await run_agent(
+        chat,
+        turn=UserTurnInput(text="冬季轮渡在哪里？", attachments=[], user_id="owner", session_id="s"),
+        system_prompt="system prompt", selected_tools=["memory_query"], user_id="owner",
+        session_id="s", turn_id="turn", max_iterations=max_iterations,
+    )
+
+
+def request(call_id="call-1"):
+    return {
+        "assistant_message": {
+            "role": "assistant", "content": "",
+            "tool_calls": [{"id": call_id, "type": "function",
+                            "function": {"name": "memory_query", "arguments": '{"query":"冬季轮渡"}'}}],
+        },
+        "tool_calls": [ToolCall(id=call_id, name="memory_query", arguments={"query": "冬季轮渡"})],
+    }
+
+
+def reply(content):
+    return {"content": content, "assistant_message": {"role": "assistant", "content": content}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("code", "display"), [
+    ("EXECUTION_ERROR", "失败"), ("TIMEOUT", "超时"), ("PERMISSION_DENIED", "权限"),
+    ("CAPABILITY_UNAVAILABLE", "无法使用"), ("local_retrieval_timeout", "超时"), ("memory_changed", "已作废"),
+])
+async def test_no_guess_after_a_failed_model_selected_query(chat, code, display):
+    chat._call_llm_with_tools.side_effect = [request(), reply("你说过在假码头")]
+    if code.isupper():
+        result = ToolCallResult("call-1", "memory_query", False, error="failure", error_code=code)
+    else:
+        data = {"recall": {"status": "not_found", "findings": [], "coverage": {"reason": code}}}
+        result = ToolCallResult("call-1", "memory_query", True, data=data)
+    chat._execute_tool_call.return_value = result
+    messages = []
+
+    async def collect(event):
+        if event.kind == "text_delta":
+            messages.append(event.text)
+
+    async with stream_scope(collect):
+        outcome = await run(chat)
+    assert outcome.succeeded and display in outcome.content
+    assert messages == [outcome.content] and "假码头" not in outcome.content
+    chat._execute_tool_call.assert_awaited_once()
+    chat._call_llm_with_tools.assert_awaited_once()
+    chat._call_llm_without_tools.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_successful_evidence_survives_a_second_failed_query(chat):
+    chat._call_llm_with_tools.side_effect = [request(), request("call-2"), reply("第一条记录提到了青鹭码头")]
+    data = {"recall": {"status": "found", "findings": [{"statement": "青鹭码头"}]}}
+    chat._execute_tool_call.side_effect = [
+        ToolCallResult("call-1", "memory_query", True, data=data),
+        ToolCallResult("call-2", "memory_query", False, error_code="EXECUTION_ERROR"),
+    ]
+    outcome = await run(chat)
+    assert outcome.succeeded and "青鹭码头" in outcome.content
+    assert chat._call_llm_with_tools.await_count == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [
+    "memory_query",
+    'memory_query({"query":"码头"})',
+    '<tool_call>memory_query<arg_key>query</arg_key><arg_value>码头</arg_value></tool_call>',
+    '{"name":"memory_query","arguments":{"query":"码头"}}',
+    '{"tool_calls":[{"function":{"name":"memory_query","arguments":"{}"}}]}',
+    '```json\n{"tool":"memory_query","query":"码头"}\n```',
+])
+async def test_printing_a_call_neither_runs_it_nor_reaches_the_chat_bubble(chat, raw):
+    for split in range(len(raw) + 1):
+        buffer = ChatExpressionStreamBuffer()
+        assert buffer.feed(raw[:split]) + buffer.feed(raw[split:]) + buffer.flush() == ""
+    chat._call_llm_with_tools.return_value = reply(raw)
+    outcome = await run(chat)
+    assert "可核实" in outcome.content and "memory_query" not in outcome.content
+    chat._execute_tool_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_printed_fallback_response_is_guarded(chat):
+    chat._call_llm_without_tools.return_value = reply('{"name":"memory_query","arguments":{}}')
+    outcome = await run(chat, max_iterations=0)
+    assert "可核实" in outcome.content
+    chat._execute_tool_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    '工具 memory_query 可以查找记录。', '{"result":"memory_query"}', 'memory_query is a read-only tool.',
+    'Here is an example: {"name":"memory_query","arguments":{"query":"demo"}}',
+])
+async def test_ordinary_prose_and_json_are_unchanged(chat, text):
+    buffer = ChatExpressionStreamBuffer()
+    assert "".join(buffer.feed(char) for char in text) + buffer.flush() == text
+    chat._call_llm_with_tools.return_value = reply(text)
+    assert (await run(chat)).content == text
+    chat._execute_tool_call.assert_not_awaited()

@@ -13,6 +13,7 @@ from magi.control.run_control import RunControl
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import effective_context_fingerprint
 from ..model_context_port import ModelContextRunClosedError
+from .required_recall import guard_printed_lookup
 from .step_executor import FunctionCallingStepState
 from .types import ExecutionOutcome
 
@@ -212,6 +213,8 @@ async def _call_fallback_llm(
         iteration=state.iteration,
         control=context.control,
     )
+    if context.execution_preset == "chat" and not context.final_response_json_mode:
+        await guard_printed_lookup(response)
     if state.journal is not None:
         assistant_message = response.get("assistant_message")
         await state.journal.append(

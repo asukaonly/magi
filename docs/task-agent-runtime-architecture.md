@@ -583,6 +583,12 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   citation references to finalize the reply without a main-model generation
   or speculative streaming. Retrieval's own configured services and privacy
   checks still apply. Feedback on a previous answer keeps its bounded scope.
+- for model-selected memory reads, chat intercepts standalone printed lookup
+  calls before committing an assistant reply, including fallback finalization.
+  A memory-only tool sequence with no supporting result terminates on execution
+  failure, timeout, loss of authority or unavailable capability. Argument
+  validation still permits normal repair. Mixed workflows retain the completion
+  policy for their other effects.
 - other ordinary user messages return the `unified_agent_run` admission with no
   route-derived execution mode;
 - every ordinary model-facing run deterministically requests a collapsible trace
