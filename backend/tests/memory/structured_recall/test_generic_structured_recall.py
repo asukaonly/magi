@@ -296,10 +296,12 @@ async def test_service_structured_recall_excludes_corrected_l1_events(tmp_path) 
     "How many browser visits to example.com in the last 7 days?",
     "过去7天我浏览 example.com 多少次？",
 ])
-async def test_count_window_reaches_structured_source_with_no_classifier(tmp_path, query) -> None:
+async def test_count_window_reaches_structured_source_with_no_classifier(tmp_path, ensure_memory_schema, query) -> None:
     import time
     from magi.memory.hybrid_retrieval.models import RetrievalConfig
 
+    memory_db_path = tmp_path / "memory.db"
+    ensure_memory_schema("memory_shared", memory_db_path)
     store = build_l1_store(db_path=str(_migrated_l1_db_path(tmp_path)), vector_enabled=False)
     await store.initialize()
     now = time.time()
@@ -313,7 +315,9 @@ async def test_count_window_reaches_structured_source_with_no_classifier(tmp_pat
                     {"name": "browser.visit_count", "numeric": visits},
                 ]},
             ))
-        memory = SimpleNamespace(l1=store, l0=None, l2=None, l3=None, l4=None)
+        memory = SimpleNamespace(
+            l1=store, l0=None, l2=None, l3=None, l4=None, memory_db_path=str(memory_db_path),
+        )
         service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
         payload = await service.query(RetrievalQuery(query=query, user_id="user-1"))
         assert payload.trace["intent_source"] == "rule_fast_path"
