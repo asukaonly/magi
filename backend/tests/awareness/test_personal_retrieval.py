@@ -419,3 +419,23 @@ async def test_facade_preserves_anchor_overflow_and_does_not_substitute_a_live_a
     assert recall['insufficient_evidence'] and not recall['findings']
     assert recall['answering_hints']['must_not_claim_absence']
     lookup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("local,action,allowed", [
+    (True, "local_only", True), (False, "local_only", False), (True, "drop", False),
+])
+async def test_live_read_checks_complete_source_before_returning_evidence(tmp_path, monkeypatch, local, action, allowed):
+    from magi.config.memory_models import PrivacyFilterSettings
+    cfg = PrivacyFilterSettings(default_action=action)
+    monkeypatch.setattr("magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda settings=None: settings or cfg)
+    service, registry, connections = setup_service(tmp_path, local_payload())
+
+    async def read(request):
+        result = source_result(request)
+        item = result.items[0].model_copy(update={"url": "https://secure.chase.com", "text": "Bank marker"})
+        return result.model_copy(update={"items": [item]})
+
+    make_source(registry, connections, query=read)
+    result = await service.retrieve(RetrievalQuery(query="Find my travel plan", is_local_llm=local))
+    assert ("Bank marker" in str(result["recall"])) is allowed

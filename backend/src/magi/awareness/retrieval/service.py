@@ -9,6 +9,7 @@ from typing import Any
 
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
+from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
@@ -149,6 +150,7 @@ class PersonalRetrievalService:
                 reports.append({"satisfied": False, "complete": False, "reason": "no_matching_source"})
             else:
                 deadline = time.monotonic() + self.source_timeout
+                local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
                 async def run(candidate: Any) -> tuple[list[dict], dict]:
                     try:
                         connection = self.executor.admit(candidate)
@@ -163,7 +165,7 @@ class PersonalRetrievalService:
                         if current and targeted.operation == "search" and "thread" in fields:
                             discovery = targeted.model_copy(update={"fields": [field for field in fields if field != "thread"] or ["labels"]})
                         items, report = await self.executor.run(candidate, discovery, boundary=boundary,
-                            cancellation=cancellation, deadline=deadline, current=current)
+                            cancellation=cancellation, deadline=deadline, current=current, is_local_llm=local)
                         # A search can discover the thread that local recall could not identify.
                         threads = {item["source_ref"].get("thread_id") for item in items if item["source_ref"].get("thread_id")}
                         if (current and not exhaustive and targeted.operation == "search" and "thread" in fields
@@ -172,7 +174,7 @@ class PersonalRetrievalService:
                             thread_request = targeted.model_copy(update={"operation": "thread", "page_token": None,
                                 "scope": SourceCoverageScope(object_ids=list(threads))})
                             thread_items, thread_report = await self.executor.run(candidate, thread_request, boundary=boundary,
-                                cancellation=cancellation, deadline=deadline, current=current)
+                                cancellation=cancellation, deadline=deadline, current=current, is_local_llm=local)
                             # Discovery may have been incomplete; retain that limitation explicitly.
                             thread_report["discovery_scope"] = targeted.scope.model_dump(mode="json")
                             thread_report["discovery_complete"] = bool(report.get("satisfied"))
@@ -213,7 +215,7 @@ class PersonalRetrievalService:
                 if ref["connection_id"] != candidate.connection_id or ref["source_id"] != candidate.source.source_id:
                     continue
                 if not await self.governance.visible(boundary, source_type=candidate.source.source_type,
-                        source_item_id=ref["identity"], occurred_at=item["occurred_at"],
+                        source_item_id=ref["identity"], source_version=ref["version"], occurred_at=item["occurred_at"],
                         event_ids=await self.executor._event_ids(candidate, ref["object_id"])):
                     live.remove(item)
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
@@ -223,7 +225,7 @@ class PersonalRetrievalService:
         for item in recall["findings"]:
             ref = item.get("source_ref")
             if ref and not await self.governance.visible(boundary, source_type=str(ref.get("source_type") or ""),
-                    source_item_id=ref["identity"], occurred_at=item.get("occurred_at"),
+                    source_item_id=ref["identity"], source_version=ref["version"], occurred_at=item.get("occurred_at"),
                     event_ids=[ref["event_id"]] if ref.get("event_id") else []):
                 return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "retained_evidence_changed"}}}
             for record in [item, *item.get("conversation_context", [])]:

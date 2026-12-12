@@ -6,7 +6,10 @@ from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
 from .clear_generation import current_memory_clear_state
-from .source_event_governance import business_source_references, source_event_tombstone_ids, matching_time_range_forget_barriers
+from .source_event_governance import (
+    business_source_references, matching_time_range_forget_barriers, source_event_tombstone_ids,
+    source_revision_identity,
+)
 
 
 @dataclass(frozen=True)
@@ -38,7 +41,7 @@ class SourceReadGovernance:
     async def visible(
         self, boundary: ReadBoundary, *, source_type: str, source_item_id: str,
         occurred_at: float | None, event_ids: list[str],
-        historical: bool = False,
+        historical: bool = False, source_version: str | None = None,
     ) -> bool:
         if not await self.unchanged(boundary):
             return False
@@ -47,6 +50,8 @@ class SourceReadGovernance:
         refs = [*event_ids, *business_source_references(
             source=source_type, event_type="SOURCE_EVENT", source_item_id=source_item_id,
         )]
+        if source_item_id and source_version:
+            refs.append(source_revision_identity(source_item_id, source_version))
         async with sqlite_connection_async(self.memory.memory_db_path) as db:
             if await source_event_tombstone_ids(db, refs):
                 return False

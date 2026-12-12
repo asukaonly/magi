@@ -9,6 +9,7 @@ from typing import Any
 
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceQueryResult
 from ...core.sqlite import sqlite_connection_async
+from ...memory.privacy_filter import evaluate_source_privacy
 from ...plugins.operation_execution import plugin_runtime_operation
 from ..source_store import source_object_identity
 from .policy import assess_coverage
@@ -47,13 +48,13 @@ class SourceQueryExecutor:
         async with sqlite_connection_async(self.store.db_path) as db:
             rows = await db.execute_fetchall(
                 "SELECT receipt_json FROM source_versions WHERE connection_id = ? AND source_id = ? "
-                "AND object_id = ? AND receipt_json IS NOT NULL",
+                "AND object_id = ? AND json_extract(receipt_json, '$.event_id') IS NOT NULL",
                 (candidate.connection_id, candidate.source.source_id, object_id),
             )
         return [json.loads(row[0])["event_id"] for row in rows]
 
     async def run(self, candidate: Any, request: SourceQueryRequest, *, boundary: Any,
-                  cancellation: Any, deadline: float, current: bool, max_pages: int = 3) -> tuple[list[dict], dict]:
+                  cancellation: Any, deadline: float, current: bool, is_local_llm: bool = False, max_pages: int = 3) -> tuple[list[dict], dict]:
         spec = self.registry.get_spec(candidate.source_id)
         caps = spec.query_capabilities
         if request.operation not in caps.operations or not set(request.fields) <= set(caps.fields):
@@ -82,10 +83,16 @@ class SourceQueryExecutor:
                 assessment = assess_coverage(result.coverage, request.scope, request.fields,
                     now=time.time(), current=current, require_checked_after=started if current else None)
                 for item in result.items:
+                    privacy = evaluate_source_privacy(
+                        source_name=candidate.source.source_type, content=item.text, metadata=item.model_dump(mode="json"),
+                    )
+                    if privacy.action == "drop" or (privacy.action == "local_only" and not is_local_llm):
+                        omitted = True
+                        continue
                     identity = source_object_identity(connection.connection_id, candidate.source.source_id, item.object_id)
                     event_ids = await self._event_ids(candidate, item.object_id)
                     visible = await self.governance.visible(boundary, source_type=candidate.source.source_type,
-                        source_item_id=identity, occurred_at=item.occurred_at, event_ids=event_ids)
+                        source_item_id=identity, occurred_at=item.occurred_at, event_ids=event_ids, source_version=item.version)
                     if not visible:
                         omitted = True
                         continue
@@ -125,7 +132,8 @@ class SourceQueryExecutor:
             # Recheck every returned identity after I/O, including concurrent forgets.
             for key, finding in list(findings.items()):
                 if not await self.governance.visible(boundary, source_type=candidate.source.source_type,
-                    source_item_id=finding["source_ref"]["identity"], occurred_at=finding["occurred_at"],
+                    source_item_id=finding["source_ref"]["identity"], source_version=finding["source_ref"]["version"],
+                    occurred_at=finding["occurred_at"],
                     event_ids=await self._event_ids(candidate, key)):
                     findings.pop(key)
                     assessment.update(satisfied=False, complete=False, reason="governance_changed")

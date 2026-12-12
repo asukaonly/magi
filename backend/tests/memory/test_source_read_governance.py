@@ -76,3 +76,21 @@ async def test_time_range_and_correction_lineage_apply_to_live_versions(runtime_
     assert not await governance.visible(boundary, **args, historical=True)
     assert not await governance.visible(boundary, **{**args, "occurred_at": None})
     assert await governance.visible(boundary, **{**args, "occurred_at": 120})
+
+
+@pytest.mark.asyncio
+async def test_live_reads_cannot_restore_erased_version_without_cached_event_ids(runtime_paths_with_schema):
+    from magi.memory.source_event_governance import source_revision_identity
+    path = runtime_paths_with_schema.memory_db_path
+    memory = SimpleNamespace(memory_db_path=path, memory_operation_guard=guard, memory_operation_epoch=lambda: 0)
+    governance = SourceReadGovernance(memory)
+    identity = "source:" + "a" * 64
+    async with sqlite_connection_async(path) as db:
+        await tombstone_source_event_ids(
+            db, event_ids=[source_revision_identity(identity, "old")], reason="removed", created_at=200,
+        )
+        await db.commit()
+    boundary = await governance.capture()
+    args = dict(source_type="mail", source_item_id=identity, occurred_at=100, event_ids=[])
+    assert not await governance.visible(boundary, **args, source_version="old")
+    assert await governance.visible(boundary, **args, source_version="updated")

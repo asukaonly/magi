@@ -419,3 +419,9 @@ Hybrid retrieval reads the selected core model's context and output limits on co
 Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline for a recency question, fusion keeps the newest entries that fit and displays them in their original order.
 
 Answer synthesis measures the complete system and user messages with the shared multilingual token estimator. On overflow it retains the full instructions, question and highest-ranked hit, then admits complete timeline entries, bundled turns and other evidence that fit. An oversized source record can omit auxiliary metadata while retaining its full evidence text, source identity and privacy decision. If the question and first record still exceed the budget, raw retrieval reports `answer_anchor_exceeds_window`. Product recall reports partial coverage and the answering endpoint returns HTTP 422 before contacting the provider. The `answer_trace.window_budget` field records the window, estimated input, requested output, fallback status and retained evidence counts. The estimates are independent of provider-specific tokenizers.
+
+Live source reads enforce the same connection-scoped object and revision
+barriers after a cache reset. The complete returned record is checked before
+building answer evidence. Drop applies to both local and cloud reads.
+Local-only items are withheld from remote model requests. An omission prevents
+an exhaustive claim.
