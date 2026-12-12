@@ -58,6 +58,7 @@ class PendingSourceBatch:
     batch_id: str
     checkpoint: SourceCheckpoint
     batch: SourceChangeBatch
+    backfill_key: str | None = None
 
 
 class SourceStore:
@@ -88,11 +89,36 @@ class SourceStore:
         )
         if rows and (rows[0][0] != connection.plugin_id or rows[0][2] or rows[0][1] > connection.revision):
             raise SourceCheckpointConflict("Source connection is revoked or stale")
+        if rows and rows[0][1] < connection.revision:
+            # A queued page was selected under a different permission. Keep
+            # acknowledged records, but never materialize its unconfirmed rows.
+            stale = await db.execute_fetchall(
+                "SELECT source_id FROM source_batches WHERE connection_id=?", (connection.connection_id,),
+            )
+            for row in stale:
+                await self._discard_pending(db, connection.connection_id, row[0])
+            await db.execute("DELETE FROM source_coverage WHERE connection_id=?", (connection.connection_id,))
         await db.execute(
             "INSERT INTO source_connections(connection_id, plugin_id, revision) VALUES (?, ?, ?) "
             "ON CONFLICT(connection_id) DO UPDATE SET revision = excluded.revision",
             (connection.connection_id, connection.plugin_id, connection.revision),
         )
+
+    async def _discard_pending(self, db: Any, connection_id: str, source_id: str) -> None:
+        key = (connection_id, source_id)
+        rows = await db.execute_fetchall(
+            "SELECT object_id, version, evidence_id FROM source_versions WHERE connection_id=? AND source_id=? "
+            "AND accepted=0 AND receipt_json IS NULL", key,
+        )
+        for object_id, version, evidence_id in rows:
+            await self._revoke_owned_resources(db, (*key, object_id, version))
+            await db.execute("DELETE FROM source_resources WHERE resource_id=?", (evidence_id,))
+        await db.execute(
+            "DELETE FROM source_versions WHERE connection_id=? AND source_id=? AND accepted=0 AND receipt_json IS NULL",
+            key,
+        )
+        await db.execute("DELETE FROM source_batches WHERE connection_id=? AND source_id=?", key)
+        await db.execute("UPDATE source_checkpoints SET revision=revision+1 WHERE connection_id=? AND source_id=?", key)
 
     async def checkpoint(
         self, connection: PluginConnection, source_id: str, source_type: str
@@ -114,18 +140,34 @@ class SourceStore:
             await db.commit()
             return SourceCheckpoint(connection.connection_id, source_id, source_type, rows[0][1], rows[0][2])
 
+    async def cancel_backfill(self, pending: PendingSourceBatch) -> None:
+        """Abandon only unconfirmed historical work, never an incremental page."""
+        if not pending.backfill_key:
+            raise ValueError("Cannot abandon incremental sync")
+        async with sqlite_connection_async(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            await self._check_checkpoint(db, pending.checkpoint)
+            rows = await db.execute_fetchall(
+                "SELECT 1 FROM source_batches WHERE batch_id=? AND backfill_key=? AND connection_id=? AND source_id=?",
+                (pending.batch_id, pending.backfill_key, pending.checkpoint.connection_id, pending.checkpoint.source_id),
+            )
+            if not rows:
+                raise SourceCheckpointConflict("Pending backfill changed")
+            await self._discard_pending(db, pending.checkpoint.connection_id, pending.checkpoint.source_id)
+            await db.commit()
+
     async def pending(self, checkpoint: SourceCheckpoint) -> PendingSourceBatch | None:
         await self.initialize()
         async with sqlite_connection_async(self.db_path) as db:
             rows = await db.execute_fetchall(
-                "SELECT batch_id, checkpoint_revision, body FROM source_batches WHERE connection_id = ? AND source_id = ?",
+                "SELECT batch_id, checkpoint_revision, body, backfill_key FROM source_batches WHERE connection_id = ? AND source_id = ?",
                 (checkpoint.connection_id, checkpoint.source_id),
             )
             if not rows:
                 return None
             if rows[0][1] != checkpoint.revision:
                 raise SourceCheckpointConflict("Pending batch checkpoint is stale")
-            return PendingSourceBatch(rows[0][0], checkpoint, SourceChangeBatch.model_validate_json(rows[0][2]))
+            return PendingSourceBatch(rows[0][0], checkpoint, SourceChangeBatch.model_validate_json(rows[0][2]), rows[0][3])
 
     async def register_resource(
         self,
@@ -193,7 +235,8 @@ class SourceStore:
             return bool(rows and ResourceRef.model_validate_json(rows[0][0]) == ref)
 
     async def stage_batch(
-        self, connection: PluginConnection, checkpoint: SourceCheckpoint, batch: SourceChangeBatch
+        self, connection: PluginConnection, checkpoint: SourceCheckpoint, batch: SourceChangeBatch,
+        *, backfill_key: str | None = None,
     ) -> PendingSourceBatch:
         """Journal a whole batch without advancing its authoritative cursor."""
         if not isinstance(batch, SourceChangeBatch):
@@ -218,13 +261,13 @@ class SourceStore:
             await self._admit_connection(db, connection)
             await self._check_checkpoint(db, checkpoint)
             previous = await db.execute_fetchall(
-                "SELECT batch_id, body FROM source_batches WHERE connection_id = ? AND source_id = ?",
+                "SELECT batch_id, body, backfill_key FROM source_batches WHERE connection_id = ? AND source_id = ?",
                 (connection.connection_id, checkpoint.source_id),
             )
             if previous:
-                if previous[0][1] != serialized:
+                if previous[0][1] != serialized or previous[0][2] != backfill_key:
                     raise SourceCheckpointConflict("A source batch is still awaiting memory acceptance")
-                return PendingSourceBatch(previous[0][0], checkpoint, SourceChangeBatch.model_validate_json(serialized))
+                return PendingSourceBatch(previous[0][0], checkpoint, SourceChangeBatch.model_validate_json(serialized), backfill_key)
             for change in batch.changes:
                 await self._stage_change(db, checkpoint, change)
             for refused in dropped:
@@ -236,11 +279,13 @@ class SourceStore:
                     )
             batch_id = uuid.uuid4().hex
             await db.execute(
-                "INSERT INTO source_batches VALUES (?, ?, ?, ?, ?)",
-                (batch_id, connection.connection_id, checkpoint.source_id, checkpoint.revision, serialized),
+                "INSERT INTO source_batches (batch_id,connection_id,source_id,checkpoint_revision,body,"
+                "backfill_key,connection_revision) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (batch_id, connection.connection_id, checkpoint.source_id, checkpoint.revision,
+                 serialized, backfill_key, connection.revision),
             )
             await db.commit()
-        return PendingSourceBatch(batch_id, checkpoint, SourceChangeBatch.model_validate_json(serialized))
+        return PendingSourceBatch(batch_id, checkpoint, SourceChangeBatch.model_validate_json(serialized), backfill_key)
 
     async def _stage_change(self, db: Any, checkpoint: SourceCheckpoint, change: SourceChange) -> None:
         key = (checkpoint.connection_id, checkpoint.source_id, change.object_id, change.version)
@@ -370,12 +415,15 @@ class SourceStore:
             await self._admit_connection(db, connection)
             await self._check_checkpoint(db, checkpoint)
             rows = await db.execute_fetchall(
-                "SELECT body FROM source_batches WHERE batch_id = ? AND connection_id = ? AND source_id = ? AND checkpoint_revision = ?",
+                "SELECT body, backfill_key, connection_revision FROM source_batches WHERE batch_id = ? AND connection_id = ? AND source_id = ? AND checkpoint_revision = ?",
                 (pending.batch_id, checkpoint.connection_id, checkpoint.source_id, checkpoint.revision),
             )
             if not rows:
                 raise SourceCheckpointConflict("Source batch was cleared before acceptance")
+            if rows[0][1] != pending.backfill_key or rows[0][2] != connection.revision:
+                raise SourceCheckpointConflict("Source grant or sync operation changed before acceptance")
             batch = SourceChangeBatch.model_validate_json(rows[0][0])
+            progress = checkpoint.cursor if pending.backfill_key is not None else batch.next_cursor
             governed_omissions = bool(batch.stats.get("privacy_dropped"))
             for change in batch.changes:
                 key = (checkpoint.connection_id, checkpoint.source_id, change.object_id, change.version)
@@ -402,7 +450,7 @@ class SourceStore:
                     await self._revoke_owned_resources(db, key[:3])
             await db.execute(
                 "UPDATE source_checkpoints SET cursor = ?, revision = revision + 1 WHERE connection_id = ? AND source_id = ?",
-                (batch.next_cursor, checkpoint.connection_id, checkpoint.source_id),
+                (progress, checkpoint.connection_id, checkpoint.source_id),
             )
             await db.execute(
                 "DELETE FROM source_coverage WHERE connection_id = ? AND source_id = ?",
@@ -421,7 +469,7 @@ class SourceStore:
                 )
             await db.execute("DELETE FROM source_batches WHERE batch_id = ?", (pending.batch_id,))
             await db.commit()
-        return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, batch.next_cursor, checkpoint.revision + 1)
+        return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, progress, checkpoint.revision + 1)
 
     async def coverage(self, connection: PluginConnection, source_id: str) -> SourceCoverage | None:
         """Read only accepted coverage under current connection authority."""

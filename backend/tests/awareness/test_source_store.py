@@ -184,3 +184,28 @@ async def test_cursor_compare_and_swap_rejects_racing_collector(tmp_path):
     with pytest.raises(SourceCheckpointConflict):
         await store.stage_batch(owner, checkpoint, SourceChangeBatch(next_cursor="stale"))
     assert (await store.checkpoint(owner, "notes.source", "notes")).cursor == "one"
+
+
+@pytest.mark.asyncio
+async def test_backfill_does_not_move_live_progress_or_survive_a_new_grant(tmp_path):
+    store = SourceStore(tmp_path / "sources.db")
+    owner = connection()
+    checkpoint = await accept(store, owner, [change()], "today")
+    for historical_progress in ("yesterday", None):
+        page = await store.stage_batch(owner, checkpoint, SourceChangeBatch(
+            next_cursor=historical_progress,
+        ), backfill_key="range-a")
+        resumed = await SourceStore(store.db_path).pending(checkpoint)
+        assert resumed.backfill_key == page.backfill_key
+        checkpoint = await store.accept_batch(owner, resumed)
+        assert checkpoint.cursor == "today"
+    stale = await store.stage_batch(owner, checkpoint, SourceChangeBatch(changes=[change("2")]), backfill_key="old")
+    updated = owner.model_copy(update={"revision": owner.revision + 1})
+    current = await store.checkpoint(updated, "notes.source", "notes")
+    assert current.cursor == "today" and await store.pending(current) is None
+    assert (await store.current_object(current, "note"))["version"] == "1"
+    with pytest.raises(SourceCheckpointConflict):
+        await store.accept_batch(owner, stale)
+    retry = await store.stage_batch(updated, current, SourceChangeBatch(changes=[change("2")]), backfill_key="new")
+    await store.cancel_backfill(retry)
+    assert (await store.checkpoint(updated, "notes.source", "notes")).cursor == "today"

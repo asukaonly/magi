@@ -141,6 +141,7 @@ class ScheduledExecutionResult:
     next_cursor: Optional[str] = None
     watermark_ts: Optional[float] = None
     stats: dict[str, Any] = field(default_factory=dict)
+    backfill_page: str | None = None
 
 
 class ScheduleContributor(Protocol):

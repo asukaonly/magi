@@ -40,6 +40,8 @@ def _continuation_payload(job: Mapping[str, Any], result: ScheduledExecutionResu
     }
     if isinstance(payload, dict) and isinstance(payload.get("sync_request"), dict):
         continuation_payload["sync_request"] = dict(payload["sync_request"])
+        if result.backfill_page is not None:
+            continuation_payload["backfill_page"] = result.backfill_page
     if payload.get("post_sync_maintenance_pending") or result.stats.get("source_change_count") != 0:
         continuation_payload["post_sync_maintenance_pending"] = True
     return continuation_payload

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import json
 import time
 import uuid
 from dataclasses import dataclass
@@ -545,10 +547,22 @@ class SourceSchedulerContrib:
             if version["digest"] != source_change_digest(pushed_change):
                 raise ValueError("A source object revision cannot be reused for different content")
         last_cursor = checkpoint.cursor
+        backfill_key = None
         if sync_request is not None:
             settings = _apply_backfill_sync_request(settings=settings, source_type=source_type, sync_request=sync_request)
-            if pending is None and not schedule_id.startswith("source-sync-continuation:"):
-                last_cursor = None
+            last_cursor = (sync_payload or {}).get("backfill_page")
+            if last_cursor is not None and not isinstance(last_cursor, str):
+                raise ValueError("Invalid backfill page token")
+            backfill_key = hashlib.sha256(json.dumps(
+                [sync_request, last_cursor], sort_keys=True,
+            ).encode()).hexdigest()
+        if pending is not None and pending.backfill_key != backfill_key:
+            if not pending.backfill_key:
+                raise SourceCheckpointConflict("Finish the pending incremental sync before requesting history")
+            # A cancelled historical job cannot take over the next regular sync.
+            await self.source_store.cancel_backfill(pending)
+            checkpoint = await self.source_store.checkpoint(connection, target.source.source_id, source_type)
+            pending = None
         preferred_language = get_preferred_language()
         if preferred_language:
             settings.package_settings.setdefault("locale", preferred_language)
@@ -574,7 +588,9 @@ class SourceSchedulerContrib:
                     raise TypeError("Sources must return SourceChangeBatch")
                 if not result.complete and result.next_cursor == last_cursor:
                     raise ValueError("Incomplete source batch must advance its opaque cursor")
-                pending = await self.source_store.stage_batch(connection, checkpoint, result)
+                if result.stats.get("error"):
+                    raise RuntimeError("Source reported a collection error; progress was preserved")
+                pending = await self.source_store.stage_batch(connection, checkpoint, result, backfill_key=backfill_key)
             result = pending.batch
             package = self._plugin_manager.get_package(target.plugin_id)
             if package is None:
@@ -594,7 +610,9 @@ class SourceSchedulerContrib:
                           "backfill_has_more": not result.complete, "connection_id": connection.connection_id})
             return ScheduledExecutionResult(
                 success=True, message="source_sync_completed", next_cursor=accepted.cursor,
-                watermark_ts=result.watermark_ts, stats=stats,
+                watermark_ts=result.watermark_ts if sync_request is None else getattr(target_state, "watermark_ts", None),
+                backfill_page=result.next_cursor if sync_request is not None and not result.complete else None,
+                stats=stats,
             )
         finally:
             set_plugin_current_language(previous_language or None)

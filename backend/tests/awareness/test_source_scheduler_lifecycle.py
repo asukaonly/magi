@@ -543,6 +543,8 @@ async def test_pagination_runs_each_batch_with_the_same_connection(tmp_path, bac
     jobs, total = await repository.list_source_sync_jobs(schedule.target_key)
     assert total == 3
     assert all(job["status"] == "success" for job in jobs)
+    checkpoint = await contributor.source_store.checkpoint(CONNECTION, source.source_id, source.source_type)
+    assert checkpoint.cursor == (None if backfill else "3")
     if backfill:
         assert all(job["payload"]["sync_request"] == payload["sync_request"] for job in jobs)
 
@@ -623,7 +625,7 @@ async def test_source_sync_backfill_continuation_keeps_backfill_cursor(tmp_path)
     accepted_cursor = '{"version":1,"mode":"backfill","capture_before":1718409600}'
     checkpoint = await contrib.source_store.checkpoint(CONNECTION, source.source_id, source.source_type)
     pending = await contrib.source_store.stage_batch(
-        CONNECTION, checkpoint, SourceChangeBatch(changes=[], next_cursor=accepted_cursor),
+        CONNECTION, checkpoint, SourceChangeBatch(changes=[], next_cursor="live-progress"),
     )
     await contrib.source_store.accept_batch(CONNECTION, pending)
 
@@ -640,6 +642,7 @@ async def test_source_sync_backfill_continuation_keeps_backfill_cursor(tmp_path)
         ),
         sync_payload={
             "connection_id": CONNECTION_ID,
+            "backfill_page": accepted_cursor,
             "sync_request": {
                 "mode": "backfill",
                 "backfill_scope": "custom",
@@ -649,6 +652,7 @@ async def test_source_sync_backfill_continuation_keeps_backfill_cursor(tmp_path)
         },
     )
 
+    assert (await contrib.source_store.checkpoint(CONNECTION, source.source_id, source.source_type)).cursor == "live-progress"
     assert len(source.contexts) == 1
     assert (
         source.contexts[0].last_cursor
