@@ -81,6 +81,37 @@ async def _ingest_response(store, adapter, event_id, text, response):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text,quote,target,expected",
+    [
+        ("今天吃了红烧肉，我觉得比上次好吃。", "今天吃了红烧肉，我觉得比上次好吃", "红烧肉", False),
+        ("最近练陶笛只是替朋友试一下。", "最近练陶笛", "陶笛", False),
+        ("我喜欢陶笛。", "我喜欢陶笛", "陶笛", True),
+    ],
+)
+async def test_overconfident_extraction_cannot_promote_isolated_experiences(
+    tmp_path, text, quote, target, expected
+):
+    store, adapter = await _open(tmp_path)
+    try:
+        response = _claim_response("trial", quote, target=target, text_target=True, cue="stable")
+        await _ingest_response(store, adapter, "trial", text, response)
+        assert (await store.l1.get_user_visible_event("trial"))["content"] == text
+        assertions = await store.l2.list_current_assertions(entity_id="user:u1")
+        if expected:
+            claims = await store.l2.list_grounded_claims()
+            assert [(row["object_surface"], row["temporal_cue"]) for row in claims] == [(target, "stable")]
+            assert [row["trait_value"] for row in assertions] == ["like"]
+        else:
+            assert not assertions
+            assert not await store.l2.list_grounded_claims()
+            assert not await _read(store, "SELECT * FROM knowledge_graph")
+            assert not (await UserPortraitProjectionBuilder(store.l2).build("u1")).prompt_summary
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("reverse_order", [False, True])
 async def test_same_occurrence_conflict_stays_deferred_through_route_replay(
     tmp_path, reverse_order

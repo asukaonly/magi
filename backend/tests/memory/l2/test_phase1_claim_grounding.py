@@ -431,6 +431,47 @@ def test_ground_phase1_clarification_rejects_non_immediate_history() -> None:
 
 
 @pytest.mark.parametrize(
+    "message,predicate,polarity,target,keep",
+    [
+        ("这次鱼比上次好吃。", "LIKES", "positive", "鱼", False),
+        ("这次鱼比上次好吃，我一直都很喜欢鱼。", "LIKES", "positive", "鱼", True),
+        ("我替朋友试了他喜欢的陶笛。", "LIKES", "positive", "陶笛", False),
+        ("我喜欢爵士乐，只是帮朋友试了陶笛。", "LIKES", "positive", "陶笛", False),
+        ("我喜欢爵士乐，只是帮朋友试了陶笛。", "LIKES", "positive", "爵士乐", True),
+        ("替朋友试了陶笛，我自己也很喜欢陶笛。", "LIKES", "positive", "陶笛", True),
+        ("我替朋友试了一下陶笛，我自己并不喜欢陶笛。", "LIKES", "negative", "陶笛", True),
+        ("我替朋友试了一下陶笛，我自己并不喜欢陶笛。", "LIKES", "positive", "陶笛", False),
+        ("替朋友试了陶笛，我自己很讨厌陶笛。", "DISLIKES", "positive", "陶笛", True),
+        ("我只是替朋友试了陶笛。", "INTERESTED_IN", "positive", "陶笛", False),
+        ("替朋友试了陶笛，我对陶笛很感兴趣。", "INTERESTED_IN", "positive", "陶笛", True),
+    ],
+)
+def test_direct_self_preference_requires_its_own_evidence(message, predicate, polarity, target, keep):
+    claim = _claim(
+        object_ref=target, object_type="concept", evidence_text=message,
+        predicate=predicate, polarity=polarity, fact_kind="stable_preference",
+        temporal_cue="unspecified", supporting_event_ids=["evt"],
+    )
+    payload = {"fact_claims": [claim.to_dict()]}
+    window = _window(("evt", message))
+    changes = normalize_phase1_claim_contract(payload, window)
+    assert bool(payload["fact_claims"]) is keep
+    if not keep:
+        assert any("experience alone" in change for change in changes)
+    result = L2Phase1Result(fact_claims=[claim])
+    assert ground_phase1_fact_claims(result, window)["kept"] == int(keep)
+
+
+def test_only_the_matching_experience_occurrence_is_excluded():
+    result = L2Phase1Result(fact_claims=[_claim(
+        object_ref="陶笛", evidence_text="我喜欢陶笛", supporting_event_ids=["actual"],
+    )])
+    window = _window(("trial", "我替朋友试了陶笛，不代表我喜欢陶笛。"), ("actual", "我喜欢陶笛。"))
+    assert ground_phase1_fact_claims(result, window)["kept"] == 1
+    assert result.fact_claims[0].supporting_event_ids == ["actual"]
+
+
+@pytest.mark.parametrize(
     "scope,text",
     [
         ("one_off", "午饭吃了螺蛳粉，比上次好吃"),

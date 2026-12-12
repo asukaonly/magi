@@ -18,6 +18,18 @@ from ..literal_grounding import grounded_literal_surface
 from .claim_evidence import find_claim_evidence_occurrence
 
 _CONTEXTUAL_CLAIM_CONFIDENCE_CAP = 0.75
+_SENTENCE_END = re.compile(r"[。！？.!?；;\n]")
+_EXPERIENCE_CUE = re.compile(
+    r"比[^，,。！？\n]{1,10}(?:[好难][吃喝看听用]|更香|可口)"
+    r"|[替帮给为](?:我的?|一[个位]|好|老)?(?:朋友|同学|家人|同事|别人|[他她])[^，,。！？\n]{0,8}(?:试|挑选)"
+)
+_SELF_STANCE = re.compile(
+    r"(?<!不代表)(?:我(?:自己|本人)?|^)(?:对.{1,16}?)?"
+    r"(?:也|都|一直|还是|真的|很|非常|挺|就|比较|特别|更|确实|并){0,4}"
+    r"(?P<negated>不(?:太|再|是很)?|没(?:有)?)?"
+    r"(?:(?P<LIKES>喜欢|偏爱|爱吃|爱喝|爱听)|(?P<DISLIKES>讨厌|反感|厌恶)|(?P<INTERESTED_IN>感兴趣))"
+)
+
 
 def ground_phase1_fact_claims(
     phase1_result: L2Phase1Result,
@@ -40,7 +52,7 @@ def ground_phase1_fact_claims(
             claim.calendar_expression = None
         original_event_ids = _unique_event_ids(claim.supporting_event_ids)
         valid_original_ids = [event_id for event_id in original_event_ids if event_id in event_ids]
-        grounded_event_ids = _grounded_event_ids(
+        grounded_event_ids, _ = _grounded_event_ids(
             claim=claim,
             eligible_events=eligible_events,
         )
@@ -70,15 +82,58 @@ def _grounded_event_ids(
     *,
     claim: L2Phase1FactClaim,
     eligible_events: list[tuple[L2BatchEvent, str]],
-) -> list[str]:
-    return [
-        event.event_id
-        for event, content in eligible_events
-        if find_claim_evidence_occurrence(
+) -> tuple[list[str], str | None]:
+    grounded = []
+    reason = "missing exact current evidence"
+    for event, content in eligible_events:
+        occurrence = find_claim_evidence_occurrence(
             content, claim.evidence_text,
             event_type=event.event_type, source=event.source, author_type=event.author_type,
-        ) is not None
-    ]
+        )
+        if occurrence is None:
+            continue
+        if _unsupported_experience_preference(claim, event, occurrence):
+            reason = "experience alone does not support a personal preference"
+            continue
+        grounded.append(event.event_id)
+    return grounded, None if grounded else reason
+
+
+def _unsupported_experience_preference(
+    claim: L2Phase1FactClaim, event: L2BatchEvent, occurrence: tuple[int, int]
+) -> bool:
+    """A clipped quote may omit the comparator or the person a trial was for."""
+    predicate = claim.predicate.upper()
+    is_self = claim.subject_ref == "user:self" or (
+        event.user_id and claim.subject_ref == f"user:{event.user_id}"
+    )
+    if (
+        claim.evidence_mode is not L2ClaimEvidenceMode.DIRECT
+        or predicate not in {"LIKES", "DISLIKES", "INTERESTED_IN"}
+        or not is_self
+        or (claim.temporal_cue is L2TemporalCue.ONE_OFF and predicate != "INTERESTED_IN")
+    ):
+        return False
+    start, end = occurrence
+    before = _SENTENCE_END.split(event.content[max(0, start - 64):start])[-1]
+    after = _SENTENCE_END.split(event.content[end:end + 64], maxsplit=1)[0]
+    quote = event.content[start:end]
+    if not _EXPERIENCE_CUE.search(before + quote + after):
+        return False
+
+    # An independent personal statement in the quote can still support its own target.
+    for clause in re.finditer(r"[^，,。！？.!?；;\n]+", before + quote):
+        stance = _SELF_STANCE.search(clause[0])
+        if not stance or clause.start() + stance.end() <= len(before):
+            continue
+        if claim.object_ref in quote and claim.object_ref not in clause[0]:
+            if clause[0][stance.end():].strip() not in {"", "它", "它们"}:
+                continue
+        if stance[predicate] and bool(stance["negated"]) == (claim.polarity == "negative"):
+            return False
+        if predicate == "DISLIKES" and claim.polarity == "positive" and stance["LIKES"] and stance["negated"]:
+            return False
+    return True
 
 
 def normalize_phase1_claim_contract(
@@ -130,19 +185,15 @@ def normalize_phase1_claim_contract(
                 f"fact_claims[{index}]: dropped candidate " f"(missing {missing_semantic_field})"
             )
             continue
-        grounded_event_ids = _grounded_event_ids(
+        grounded_event_ids, rejection_reason = _grounded_event_ids(
             claim=typed_claim,
             eligible_events=eligible_events,
         )
-        rejection_reason = (
-            "missing exact current evidence"
-            if not grounded_event_ids
-            else _contextual_claim_rejection_reason(
-                typed_claim,
-                eligible_events=eligible_events,
-                grounded_event_ids=grounded_event_ids,
-                context_frame=context_frame,
-            )
+        rejection_reason = rejection_reason or _contextual_claim_rejection_reason(
+            typed_claim,
+            eligible_events=eligible_events,
+            grounded_event_ids=grounded_event_ids,
+            context_frame=context_frame,
         )
         rejection_reason = rejection_reason or _literal_claim_rejection_reason(typed_claim, context_frame)
         if rejection_reason:

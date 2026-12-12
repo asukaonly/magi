@@ -63,13 +63,20 @@ pronouns and vague placeholders such as “那个”, “他”, generic “app�
 “PDF” may help resolve references, but should not become canonical L2 entities
 unless they resolve to a concrete named entity or asset.
 
-Preference Claims follow the same stability boundary. The host normalizes a
-single-experience evaluation to an `explicit_fact` with a `one_off` cue, retaining
-the event/Claim evidence without treating it as a reusable profile preference.
-A direct general preference remains eligible for profile interpretation; an
-explicit recent preference retains a bounded horizon. Graph projection also
-enforces the semantic route contract's independent exclusion of `one_off`
-preference edges. User-correction authority remains independent of extraction.
+Preference evidence must support the user's own stance on the specific object.
+A single-experience evaluation marked `one_off` by the extractor can remain
+event/Claim evidence. Promotion keeps it out of the reusable profile and graph
+routing independently excludes `one_off` `LIKES` and `DISLIKES` edges.
+For new direct self claims, exact grounding also checks the quoted occurrence
+and up to 64 characters on either side within its sentence. This narrow Chinese
+guard catches comparative sensory judgments and trials on another person's
+behalf even when the extractor omits the qualifier or incorrectly labels the
+experience stable. In those cases a reusable preference or interest requires
+a separate personal stance in the quote. Unsupported candidates are dropped
+without changing the typed cue, inventing an opposite preference, removing the
+L1 event or rewriting existing profiles. Other languages and paraphrases still
+depend on extraction and self-report review. Explicit recent preferences retain
+a bounded horizon. User-correction authority remains independent of extraction.
 
 Phase 1 must choose the most specific evidence-supported type from the canonical
 entity registry. Named collectives belong to `group`, named creative works belong

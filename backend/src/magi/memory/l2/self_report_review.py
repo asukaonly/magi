@@ -46,6 +46,9 @@ Saying that an assistant guessed, or that a quote belongs to someone else, asser
 neither the proposition nor its opposite. Rejecting an attribution is not DISLIKES.
 LIKES with negative polarity and DISLIKES with positive polarity both express an
 explicit aversion; neither follows merely from uncertainty or lack of evidence.
+A comparison with a previous experience or a trial on someone else's behalf
+does not establish a personal preference. Check for a separate statement
+about the specific target, even when the extracted quote omits the qualifier.
 
 Polarity negates the relationship itself, NOT the certainty or provenance of a
 statement. Apply these contrastive examples to any subject/object:

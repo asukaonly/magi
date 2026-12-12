@@ -144,6 +144,8 @@ Questions, hypotheses, and quoted statements from other speakers cannot establis
 ### Preference scope
 A favorable evaluation of one meal, visit, or attempt is not a durable preference.
 "午饭吃了螺蛳粉，比上次好吃" is one-off evidence, not stable LIKES.
+Trying something for another person implies no personal preference or interest.
+Keep any separate explicit stance and its polarity, e.g. "我帮同事试听了耳机，我自己并不喜欢耳机" supports only the negative LIKES clause about the user.
 "我喜欢螺蛳粉" is a direct general preference without requiring words like always.
 "最近喜欢螺蛳粉" is recent; "今天想吃螺蛳粉" is an intent, not a preference.
 
