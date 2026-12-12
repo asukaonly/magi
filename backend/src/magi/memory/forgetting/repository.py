@@ -14,6 +14,7 @@ from ..source_event_governance import (
     upsert_source_turn_cutoffs,
 )
 from .models import ForgetOperation, ForgetReference, ForgetSelector, SelectedEvent
+from .source_review import SourceSelection
 
 # The desktop runtime admits one backend process.  This process-local registry
 # closes the smaller in-process race created by tests, re-initialization, or an
@@ -49,6 +50,7 @@ class ForgetOperationRepository:
         selector: ForgetSelector,
         reason: str,
         reuse_completed: bool,
+        source_selection: SourceSelection | None = None,
         execution_ready: bool = True,
         on_execution_ready: Callable[[str], None] | None = None,
     ) -> ForgetOperation:
@@ -93,6 +95,13 @@ class ForgetOperationRepository:
                             now,
                         ),
                     )
+                    if source_selection is not None:
+                        await db.executemany(
+                            """INSERT INTO memory_forget_operation_refs
+                                (operation_id, item_event_id, ref_role, ref_type, source_ref, created_at)
+                               VALUES (?, ?, 'target', 'exact_event', ?, ?)""",
+                            ((operation_id, item, item, now) for item in source_selection.event_ids),
+                        )
                     row = await self._get_row(db, operation_id)
                 elif (
                     selector.kind == "chat_message"
@@ -693,13 +702,7 @@ class ForgetOperationRepository:
                         ) VALUES (?, ?, ?, ?, ?)
                         """,
                         [
-                            (
-                                operation_id,
-                                event.event_id,
-                                int(event.was_active),
-                                now,
-                                now,
-                            )
+                            (operation_id, event.event_id, int(event.was_active), now, now)
                             for event in events
                         ],
                     )
@@ -718,14 +721,8 @@ class ForgetOperationRepository:
                         ) VALUES (?, ?, ?, ?, ?, ?)
                         """,
                         [
-                            (
-                                operation_id,
-                                reference.item_event_id,
-                                reference.role,
-                                reference.ref_type,
-                                reference.value,
-                                now,
-                            )
+                            (operation_id, reference.item_event_id, reference.role,
+                             reference.ref_type, reference.value, now)
                             for reference in references
                         ],
                     )

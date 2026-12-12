@@ -140,6 +140,7 @@ export type DeleteL1EventResponse = LifecycleWire<'DeleteL1EventResponse'>;
 
 export type ForgetEntityResponse = LifecycleWire<'ForgetEntityResponse'>;
 
+export type ForgetSourcePreview = LifecycleWire<'ForgetSourcePreview'>;
 export type ForgetSourceResponse = LifecycleWire<'ForgetSourceResponse'>;
 
 export interface L2GraphConflictRule {
@@ -688,8 +689,10 @@ export const memoryApi = {
     })),
   previewForgetSource: async (sourceName: string, connectionId: string | null) =>
     parseForgetSourcePreview(await api.post<unknown>('/memory/forget/source/preview', forgetSourceScope(sourceName, connectionId)), sourceName, connectionId),
-  forgetSource: async (sourceName: string, connectionId: string | null): Promise<ForgetSourceResponse> =>
-    parseForgottenSource(await api.post<unknown>('/memory/forget/source', forgetSourceScope(sourceName, connectionId)), sourceName, connectionId),
+  forgetSource: async (sourceName: string, connectionId: string | null, previewToken: string): Promise<ForgetSourceResponse> =>
+    parseForgottenSource(await api.post<unknown>('/memory/forget/source', {
+      ...forgetSourceScope(sourceName, connectionId), preview_token: previewToken,
+    }), sourceName, connectionId),
   upsertL2ConflictRule: async (payload: L2GraphConflictRulePayload): Promise<L2GraphConflictRule> =>
     unwrapMemoryResponse(await api.put<L2GraphConflictRule>(`/memory/l2/conflict-rules/${payload.predicate}`, {
       opposite_predicates: payload.opposite_predicates,

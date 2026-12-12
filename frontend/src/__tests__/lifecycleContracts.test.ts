@@ -69,11 +69,14 @@ describe('production data lifecycle serialization', () => {
     await expect(memoryApi.previewForgetSource(name, 'other')).rejects.toThrow();
     post.mockResolvedValue({ data: { ...examples.forgetSourcePreview, record_count: -1 } });
     await expect(memoryApi.previewForgetSource(name, 'conn-chrome')).rejects.toThrow();
+    const token = examples.forgetSourcePreview.preview_token;
+    post.mockResolvedValue({ data: { ...examples.forgetSourcePreview, preview_token: '' } });
+    await expect(memoryApi.previewForgetSource(name, 'conn-chrome')).rejects.toThrow();
     post.mockResolvedValue({ data: examples.forgetSource });
-    await expect(memoryApi.forgetSource(name, null)).rejects.toThrow();
-    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, all_connections: true }, undefined);
-    await expect(memoryApi.forgetSource(name, 'conn-chrome')).resolves.toEqual(examples.forgetSource);
-    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, connection_id: 'conn-chrome' }, undefined);
+    await expect(memoryApi.forgetSource(name, null, token)).rejects.toThrow();
+    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, preview_token: token, all_connections: true }, undefined);
+    await expect(memoryApi.forgetSource(name, 'conn-chrome', token)).resolves.toEqual(examples.forgetSource);
+    expect(post).toHaveBeenLastCalledWith('/memory/forget/source', { source_name: name, preview_token: token, connection_id: 'conn-chrome' }, undefined);
   });
 
   it('rejects unconfirmed memory deletion and validates import removal status', async () => {

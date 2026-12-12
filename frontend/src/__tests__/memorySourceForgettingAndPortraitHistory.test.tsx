@@ -125,7 +125,7 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
       deletion_scope: 'source_event',
     });
     vi.mocked(memoryApi.previewForgetSource).mockImplementation(async (source_name, connection_id) => ({
-      source_name, connection_id, record_count: 1,
+      source_name, connection_id, record_count: 1, preview_token: '1'.repeat(64),
     }));
     vi.mocked(memoryApi.forgetSource).mockResolvedValue({
       source_name: 'chrome_history',
@@ -180,8 +180,31 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     await user.click(screen.getByRole('button', { name: 'memory.sourcesPage.detail.clearRecordsConfirmAction' }));
 
     await waitFor(() => {
-      expect(memoryApi.forgetSource).toHaveBeenCalledWith('chrome_history', 'conn-chrome');
+      expect(memoryApi.forgetSource).toHaveBeenCalledWith('chrome_history', 'conn-chrome', '1'.repeat(64));
     });
+  });
+
+  it('requires a fresh preview and a new confirmation after selection drift', async () => {
+    vi.mocked(memoryApi.forgetSource).mockRejectedValueOnce({ status: 409 });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/memory/sources/chrome_history']}>
+      <Routes><Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Visited awkward site');
+    await user.click(screen.getByLabelText('memory.sourcesPage.actions.more'));
+    await user.click(await screen.findByText('memory.sourcesPage.actions.clearRecords'));
+    const confirm = await screen.findByText('memory.sourcesPage.detail.clearRecordsConfirmAction');
+    await user.click(confirm);
+    expect(await screen.findByText('memory.sourcesPage.detail.clearPreviewFailed')).toBeInTheDocument();
+    expect(confirm).toBeDisabled();
+    vi.mocked(memoryApi.previewForgetSource).mockResolvedValueOnce({
+      source_name: 'chrome_history', connection_id: 'conn-chrome', record_count: 3, preview_token: '2'.repeat(64),
+    });
+    await user.click(screen.getByText('common.retry'));
+    expect(await screen.findByText(/: 3$/)).toBeInTheDocument();
+    expect(memoryApi.forgetSource).toHaveBeenCalledTimes(1);
+    await user.click(confirm);
+    expect(memoryApi.forgetSource).toHaveBeenLastCalledWith('chrome_history', 'conn-chrome', '2'.repeat(64));
   });
 
   it('requires an account before previewing or clearing a multi-account source', async () => {
@@ -205,7 +228,7 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     expect(memoryApi.previewForgetSource).toHaveBeenCalledWith('chrome_history', 'other');
     expect(await screen.findByText(/Work: 1$/)).toBeInTheDocument();
     await user.click(await screen.findByText('memory.sourcesPage.detail.clearRecordsConfirmAction'));
-    expect(memoryApi.forgetSource).toHaveBeenCalledWith('chrome_history', 'other');
+    expect(memoryApi.forgetSource).toHaveBeenCalledWith('chrome_history', 'other', '1'.repeat(64));
   });
 
   it('exposes correction history drawer and revert directly on MemoryPortraitPage without expert mode', async () => {

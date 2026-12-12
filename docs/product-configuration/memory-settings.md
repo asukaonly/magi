@@ -32,6 +32,10 @@ Bulk source forgetting requires a selected connection when multiple accounts are
 Confirmation names the account and previews the distinct active and archived records in
 that scope. History-only sources offer an explicit all-accounts confirmation. The API
 requires either a connection ID or an explicit all-connections selection.
+The preview issues a single-use confirmation valid for five minutes. A service
+restart, expiry or a change to any selected event ID requires a new preview
+and another user confirmation, even if the total count stays the same.
+Cleanup retries stay limited to the IDs the user confirmed.
 
 The standard memory pages share a 960 px reading column. Stories and Experiences
 place their view switch and actions in a sticky toolbar above that column.

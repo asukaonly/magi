@@ -50,6 +50,12 @@ def _event(event_id, *, connection="first", version="v1", key=None):
     )
 
 
+async def _forget_first(store):
+    scope = {"source_name": "notes", "connection_id": "first"}
+    preview = await store.preview_source_memory(**scope)
+    return await store.forget_source_memory(**scope, preview_token=preview.preview_token)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("single", [False, True])
 @pytest.mark.parametrize("prior_key", [None, "evidence:unavailable"])
@@ -62,7 +68,7 @@ async def test_barriers_before_and_after_collection_survive_restart(tmp_path, si
         if single:
             await store.forget_known_source_events(["first"], reason="test_source_delete")
         else:
-            await store.forget_source_memory(source_name="notes", connection_id="first")
+            await _forget_first(store)
     finally:
         await store.shutdown()
 
@@ -111,7 +117,7 @@ async def test_source_cleanup_resumes_and_scrubs_online_and_future_vault_copies(
     store.external_source_cleanup = unavailable
     try:
         with pytest.raises(RuntimeError, match="source journal busy"):
-            await store.forget_source_memory(source_name="notes", connection_id="first")
+            await _forget_first(store)
         assert await store.l1.get_active_event("first") is None
     finally:
         await store.shutdown()
@@ -262,3 +268,50 @@ async def test_upgrade_redacts_prior_deletions_from_l1_or_journal_and_retries(tm
         ]) == {(original, "v1"), (original, "v2"), (bulk, "v1")}
     finally:
         await repaired.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_source_confirmation_rechecks_membership_expiry_and_resumes_only_confirmed_ids(tmp_path, monkeypatch):
+    from magi.memory.forgetting import source_review
+
+    scope = {"source_name": "notes", "connection_id": "first"}
+    store = _store(tmp_path)
+    await store.initialize(start_workers=False)
+    try:
+        await store.l1.store(_event("first"))
+        old = await store.preview_source_memory(**scope)
+        await store.l1.store(_event("second", version="v2"))
+        with pytest.raises(source_review.SourcePreviewConflict):
+            await store.forget_source_memory(**scope, preview_token=old.preview_token)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(source_review, "_PREVIEW_LIFETIME_SECONDS", -1)
+            expired = await store.preview_source_memory(**scope)
+            with pytest.raises(source_review.SourcePreviewConflict):
+                await store.forget_source_memory(**scope, preview_token=expired.preview_token)
+        with sqlite3.connect(store.memory_db_path) as db:
+            assert db.execute("SELECT COUNT(*) FROM memory_forget_operations").fetchone() == (0,)
+
+        approved = await store.preview_source_memory(**scope)
+        assert approved.record_count == 2
+        await store.l1.store(_event("unrelated", connection="other"))
+
+        async def interrupted(operation_id):
+            raise RuntimeError("shutdown after confirmation")
+
+        monkeypatch.setattr(store._durable_forget_runner, "execute_prepared", interrupted)
+        with pytest.raises(RuntimeError, match="shutdown after confirmation"):
+            await store.forget_source_memory(**scope, preview_token=approved.preview_token)
+        await store.l1.store(_event("arrived-after-confirmation", version="v3"))
+    finally:
+        await store.shutdown()
+
+    reopened = _store(tmp_path)
+    await reopened.initialize(start_workers=False)
+    try:
+        assert await reopened.l1.get_event("first") is None
+        assert await reopened.l1.get_event("second") is None
+        assert await reopened.l1.get_active_event("unrelated")
+        assert await reopened.l1.get_active_event("arrived-after-confirmation")
+    finally:
+        await reopened.shutdown()

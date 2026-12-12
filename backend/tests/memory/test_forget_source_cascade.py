@@ -255,10 +255,32 @@ async def test_forget_source_cascades_l1_l2_vectors_l3_and_archives_without_touc
                 preview = await client.post(f"{path}/preview", json={"source_name": "chrome_history", **scope})
                 assert preview.status_code == 200
                 assert preview.json()["record_count"] == expected
-            resp = await client.post(
-                "/api/memory/forget/source",
-                json={"source_name": "chrome_history", "connection_id": "conn-chrome"},
-            )
+            scope = {"source_name": "chrome_history", "connection_id": "conn-chrome"}
+
+            async def token():
+                snapshot = await client.post(f"{path}/preview", json=scope)
+                return snapshot.json()["preview_token"]
+
+            assert (await client.post(path, json=scope)).status_code == 422
+            for wrong_scope in (
+                {**scope, "connection_id": "other"},
+                {"source_name": "chrome_history", "all_connections": True},
+                {**scope, "source_name": "git_activity"},
+            ):
+                mismatch = await client.post(path, json={**wrong_scope, "preview_token": await token()})
+                assert mismatch.status_code == 409
+
+            stale = await token()
+            with sqlite3.connect(archive_db) as db:
+                db.execute("UPDATE archived_l1_events SET event_id = 'replacement' WHERE event_id = 'evt-chrome-archived-1'")
+            assert (await client.post(path, json={**scope, "preview_token": stale})).status_code == 409
+            assert await store.l1.get_active_event("evt-chrome-1")
+            with sqlite3.connect(store.memory_db_path) as db:
+                assert db.execute("SELECT COUNT(*) FROM memory_forget_operations").fetchone() == (0,)
+
+            approved = await token()
+            resp = await client.post(path, json={**scope, "preview_token": approved})
+            assert (await client.post(path, json={**scope, "preview_token": approved})).status_code == 409
             remaining = await client.post(f"{path}/preview", json={"source_name": "chrome_history", "connection_id": "conn-chrome"})
             assert remaining.json()["record_count"] == 0
         assert resp.status_code == 200

@@ -99,6 +99,7 @@
   },
   "forgetSourcePreview": {
     "connection_id": "conn-chrome",
+    "preview_token": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "record_count": 4,
     "source_name": "chrome_history"
   },

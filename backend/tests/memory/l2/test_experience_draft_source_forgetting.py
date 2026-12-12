@@ -71,7 +71,11 @@ async def test_forgetting_each_trip_source_retracts_only_dependent_memories(tmp_
         assert len(await l2.list_experiences(status="active")) == 1
         assert len(await l2.list_experience_drafts()) == 2
 
-        assert (await memory.forget_source_memory(source_name="journal"))["l1_events_deleted"] == 1
+        async def forget(source_name):
+            preview = await memory.preview_source_memory(source_name=source_name)
+            return await memory.forget_source_memory(source_name=source_name, preview_token=preview.preview_token)
+
+        assert (await forget("journal"))["l1_events_deleted"] == 1
 
         assert await memory.l1.query_events(source_filters=["journal"]) == []
         photos = await memory.l1.query_events(source_filters=["photos"])
@@ -82,10 +86,10 @@ async def test_forgetting_each_trip_source_retracts_only_dependent_memories(tmp_
         assert chapter["episode_ids"] == [] and chapter["event_ids"] == ["photo"]
         assert [item["draft_id"] for item in await l2.list_experience_drafts()] == ["photo-draft"]
         assert (await l2.get_experience(experience_id="trip"))["source_event_count"] == 1
-        assert (await memory.forget_source_memory(source_name="journal"))["l1_events_deleted"] == 0
+        assert (await forget("journal"))["l1_events_deleted"] == 0
 
-        assert (await memory.forget_source_memory(source_name="photos"))["l1_events_deleted"] == 1
-        assert (await memory.forget_source_memory(source_name="photos"))["l1_events_deleted"] == 0
+        assert (await forget("photos"))["l1_events_deleted"] == 1
+        assert (await forget("photos"))["l1_events_deleted"] == 0
 
         assert await memory.l1.query_events(source_filters=["photos"]) == []
         assert await l2.list_experience_drafts() == []

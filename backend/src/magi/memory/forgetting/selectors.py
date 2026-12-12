@@ -38,6 +38,7 @@ class ForgetSelectorResolver:
         *,
         after_event_id: str,
         limit: int,
+        operation_id: str | None = None,
     ) -> list[SelectedEvent]:
         page_size = max(1, min(int(limit), 1000))
         payload = selector.payload
@@ -73,6 +74,18 @@ class ForgetSelectorResolver:
                 after_event_id=after_event_id,
                 limit=page_size,
             )
+        elif selector.kind == "source_records" and "selection_digest" in payload:
+            if not operation_id:
+                raise ValueError("Confirmed source selection requires an operation")
+            async with sqlite_connection_async(self._memory_db_path) as db:
+                rows = await db.execute_fetchall(
+                    """SELECT item_event_id FROM memory_forget_operation_refs
+                       WHERE operation_id = ? AND item_event_id > ?
+                         AND ref_role = 'target' AND ref_type = 'exact_event'
+                       ORDER BY item_event_id LIMIT ?""",
+                    (operation_id, after_event_id, page_size),
+                )
+            event_ids = [str(row[0]) for row in rows]
         elif selector.kind == "source_records":
             event_ids = await self.list_source_event_ids(
                 selector, after_event_id=after_event_id, limit=page_size, active_only=False,

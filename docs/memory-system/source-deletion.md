@@ -4,6 +4,15 @@
 
 ## Canonical Source Deletion
 
+Bulk source deletion takes the union of active and archived event IDs in the
+explicitly selected connection or all-account scope. A short-lived opaque
+preview token binds this scope and the sorted membership digest. Confirmation
+rechecks both under the memory write lock. A stale or consumed preview returns
+HTTP 409 before any operation is created. The approved event IDs are stored as
+target references in the same transaction as the operation intent. Barrier
+selection pages through these targets, including on startup recovery. Later
+arrivals remain outside the operation.
+
 The chat forgetting coordinator owns the order of source withdrawal and session cleanup.
 Its chat, outbox, memory and runtime transaction contracts and the clear result are defined in [forgetting ports](../../backend/src/magi/chat/forgetting_ports.py).
 

@@ -19,6 +19,7 @@ from .forgetting import (
     SourceForgetOwnerRegistry,
     SourceForgetOwnerUnavailableError,
 )
+from .forgetting.source_review import SourcePreview
 from .source_event_governance import (
     normalize_source_event_ids,
     source_event_tombstone_ids,
@@ -461,27 +462,25 @@ class UnifiedSourceEventForgettingMixin:
             )
         return {**outcome.target_result, "l1_events_deleted": outcome.event_count}
 
-    async def count_source_memory(self, *, source_name: str, connection_id: str | None) -> int:
+    async def preview_source_memory(self, *, source_name: str, connection_id: str | None = None) -> SourcePreview:
         selector = ForgetSelector.source_records(source_name=source_name, connection_id=connection_id)
         async with self._clear_barrier.operation():
-            return await self._durable_forget_runner.count_source_records(selector)
+            return await self._durable_forget_runner.preview_source(selector)
 
     async def forget_source_memory(
         self,
         *,
         source_name: str,
         connection_id: str | None = None,
+        preview_token: str,
     ) -> dict[str, Any]:
-        """Cascade forget all active and archived records from one data source."""
+        """Forget only the active and archived records confirmed by the user."""
         selector = ForgetSelector.source_records(
             source_name=source_name,
             connection_id=connection_id,
         )
-        outcome = await self._execute_durable_forget(
-            selector,
-            reason="user_forget_source",
-            reuse_completed=False,
-        )
+        async with self._clear_barrier.operation():
+            outcome = await self._durable_forget_runner.execute_confirmed_source(selector, preview_token)
         return {
             "source_name": str(selector.payload["source_name"]),
             "connection_id": selector.payload.get("connection_id"),

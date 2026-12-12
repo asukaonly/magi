@@ -138,6 +138,8 @@ export interface components {
         ForgetSourcePreview: {
             /** Connection Id */
             connection_id: string | null;
+            /** Preview Token */
+            preview_token: string;
             /** Record Count */
             record_count: number;
             /** Source Name */

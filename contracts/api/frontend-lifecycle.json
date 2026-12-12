@@ -287,6 +287,11 @@
             ],
             "title": "Connection Id"
           },
+          "preview_token": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Token",
+            "type": "string"
+          },
           "record_count": {
             "minimum": 0,
             "title": "Record Count",
@@ -298,6 +303,7 @@
           }
         },
         "required": [
+          "preview_token",
           "source_name",
           "connection_id",
           "record_count"

@@ -448,7 +448,12 @@ class ForgetSourceRequest(BaseModel):
         return self
 
 
+class ConfirmForgetSourceRequest(ForgetSourceRequest):
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class ForgetSourcePreview(BaseModel):
+    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
     source_name: str
     connection_id: Optional[str]
     record_count: int = Field(ge=0)

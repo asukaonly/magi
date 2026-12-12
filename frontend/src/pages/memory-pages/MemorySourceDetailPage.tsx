@@ -39,6 +39,7 @@ import { SourceBackfillDialog, type SourceBackfillSelection } from '@/components
 import { SourceConfigSheet } from '@/components/sources/SourceConfigSheet';
 import {
   memoryApi,
+  type ForgetSourcePreview,
   type L1Event,
   type L1EventQueryParams,
   type MemoryDashboard,
@@ -556,7 +557,7 @@ export const MemorySourceDetailPage = () => {
   const [eventToForget, setEventToForget] = useState<L1Event | null>(null);
   const [forgettingEvent, setForgettingEvent] = useState(false);
   const [clearDialogScope, setClearDialogScope] = useState<string | null>(null);
-  const [clearPreviewCount, setClearPreviewCount] = useState<number | null>(null);
+  const [clearPreview, setClearPreview] = useState<ForgetSourcePreview | null>(null);
   const [clearPreviewFailed, setClearPreviewFailed] = useState(false);
   const [clearingRecords, setClearingRecords] = useState(false);
   const [timeRange, setTimeRange] = useState<SourceDetailTimeRange>('all');
@@ -709,11 +710,11 @@ export const MemorySourceDetailPage = () => {
   const loadClearPreview = useCallback(async () => {
     if (!clearRecordsDialogOpen) return;
     const isCurrent = ownClear('preview');
-    setClearPreviewCount(null);
+    setClearPreview(null);
     setClearPreviewFailed(false);
     try {
       const preview = await memoryApi.previewForgetSource(sourceName, clearConnectionId);
-      if (isCurrent()) setClearPreviewCount(preview.record_count);
+      if (isCurrent()) setClearPreview(preview);
     } catch {
       if (isCurrent()) setClearPreviewFailed(true);
     }
@@ -722,7 +723,7 @@ export const MemorySourceDetailPage = () => {
     if (clearRecordsDialogOpen) void loadClearPreview();
     else {
       setClearDialogScope(null);
-      setClearPreviewCount(null);
+      setClearPreview(null);
       setClearPreviewFailed(false);
       setClearingRecords(false);
     }
@@ -881,11 +882,11 @@ export const MemorySourceDetailPage = () => {
   };
 
   const handleConfirmClearRecords = async () => {
-    if (!clearRecordsDialogOpen || !clearPreviewCount || clearingRecords) return;
+    if (!clearRecordsDialogOpen || !clearPreview?.record_count || clearingRecords) return;
     const isCurrent = ownClear('confirm');
     setClearingRecords(true);
     try {
-      const result = await memoryApi.forgetSource(sourceName, clearConnectionId);
+      const result = await memoryApi.forgetSource(sourceName, clearConnectionId, clearPreview.preview_token);
       if (!isCurrent()) return;
       const totalDeleted = result.l1_events_deleted + result.archived_events_deleted;
       setClearDialogScope(null);
@@ -898,6 +899,9 @@ export const MemorySourceDetailPage = () => {
       await Promise.all([loadMetadata(undefined, true, samePage), loadEvents({ silent: true, isCurrent: samePage })]);
     } catch (err) {
       if (!isCurrent()) return;
+      setClearPreview(null);
+      setClearPreviewFailed(true);
+      if (err && typeof err === 'object' && 'status' in err && err.status === 409) return;
       toast.error(t('memory.sourcesPage.feedback.clearRecordsFailed', {
         message: err instanceof Error ? err.message : String(err),
       }));
@@ -1054,27 +1058,22 @@ export const MemorySourceDetailPage = () => {
                 </DialogTitle>
                 <DialogDescription>
                   {clearPreviewFailed ? t('memory.sourcesPage.detail.clearPreviewFailed')
-                    : clearPreviewCount === null ? t('memory.sourcesPage.detail.clearPreviewLoading')
-                    : t('memory.sourcesPage.detail.clearRecordsConfirmDescription', { source: clearSourceLabel, count: clearPreviewCount })}
+                    : clearPreview === null ? t('memory.sourcesPage.detail.clearPreviewLoading')
+                    : t('memory.sourcesPage.detail.clearRecordsConfirmDescription', { source: clearSourceLabel, count: clearPreview.record_count })}
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
                 {clearPreviewFailed ? (
                   <Button variant="outline" onClick={asEventHandler(loadClearPreview)}>{t('common.retry')}</Button>
                 ) : null}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setClearDialogScope(null)}
-                  disabled={clearingRecords}
-                >
+                <Button type="button" variant="outline" onClick={() => setClearDialogScope(null)} disabled={clearingRecords}>
                   {t('memory.sourcesPage.detail.forgetCancel')}
                 </Button>
                 <Button
                   type="button"
                   variant="destructive"
                   onClick={asEventHandler(handleConfirmClearRecords)}
-                  disabled={!clearPreviewCount || clearingRecords}
+                  disabled={!clearPreview?.record_count || clearingRecords}
                 >
                   {t('memory.sourcesPage.detail.clearRecordsConfirmAction')}
                 </Button>

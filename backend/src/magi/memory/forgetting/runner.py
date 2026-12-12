@@ -24,6 +24,7 @@ from .models import (
 from .references import ForgetReferenceBuilder
 from .repository import ForgetOperationRepository
 from .selectors import ForgetSelectorResolver
+from .source_review import SourceDeletionReviews, SourcePreview
 from .source_owners import (
     SourceForgetBatch,
     SourceForgetClaim,
@@ -49,6 +50,7 @@ class DurableForgetRunner:
             l1=host.l1,
             archive_dir=getattr(host, "_archive_dir", None),
         )
+        self._source_reviews = SourceDeletionReviews(self._selectors)
         self._references = ForgetReferenceBuilder(
             memory_db_path=host.memory_db_path,
             l1=host.l1,
@@ -230,17 +232,24 @@ class DurableForgetRunner:
         """Record that the chat-owned surface mutation completed."""
         return await self._repository.mark_surface_finalized(operation_id)
 
-    async def count_source_records(self, selector: ForgetSelector) -> int:
-        cursor = ""
-        count = 0
-        while True:
-            page = await self._selectors.list_source_event_ids(
-                selector, after_event_id=cursor, limit=_SELECTION_BATCH_SIZE, active_only=True,
+    async def preview_source(self, selector: ForgetSelector) -> SourcePreview:
+        async with self._host._write_lock:
+            return await self._source_reviews.preview(selector)
+
+    async def execute_confirmed_source(self, selector: ForgetSelector, token: str) -> ForgetOutcome:
+        """Freeze the confirmed IDs in the same transaction as the durable intent."""
+        async with self._host._write_lock:
+            selection = await self._source_reviews.confirm(selector, token)
+            confirmed = ForgetSelector(
+                kind="source_records",
+                payload={**selector.payload, "selection_digest": selection.digest},
             )
-            count += len(page)
-            if len(page) < _SELECTION_BATCH_SIZE:
-                return count
-            cursor = page[-1]
+            operation = await self._repository.create_or_reuse(
+                selector=confirmed, source_selection=selection,
+                reason="user_forget_source", reuse_completed=False,
+                on_execution_ready=self._host._activate_post_turn_forget_epoch,
+            )
+        return await self.execute_prepared(operation.operation_id)
 
     async def episode_exists(self, episode_id: str) -> bool:
         return await self._selectors.episode_exists(episode_id)
@@ -428,6 +437,7 @@ class DurableForgetRunner:
             while True:
                 selected_events = await self._selectors.list_event_page(
                     current.selector,
+                    operation_id=current.operation_id,
                     after_event_id=after_event_id,
                     limit=_SELECTION_BATCH_SIZE,
                 )

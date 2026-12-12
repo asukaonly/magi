@@ -3302,7 +3302,8 @@ return errors === 0;
 validate84.evaluated = {"props":{"episode_id":true,"event_ids":true,"l1_events_deleted":true},"dynamicProps":false,"dynamicItems":false};
 
 export const validateForgetSourcePreview = validate85;
-const schema37 = {"properties":{"connection_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Id"},"record_count":{"minimum":0,"title":"Record Count","type":"integer"},"source_name":{"title":"Source Name","type":"string"}},"required":["source_name","connection_id","record_count"],"title":"ForgetSourcePreview","type":"object"};
+const schema37 = {"properties":{"connection_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Id"},"preview_token":{"pattern":"^[0-9a-f]{64}$","title":"Preview Token","type":"string"},"record_count":{"minimum":0,"title":"Record Count","type":"integer"},"source_name":{"title":"Source Name","type":"string"}},"required":["preview_token","source_name","connection_id","record_count"],"title":"ForgetSourcePreview","type":"object"};
+const pattern3 = new RegExp("^[0-9a-f]{64}$", "u");
 
 function validate85(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -3317,7 +3318,7 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((data.source_name === undefined) && (missing0 = "source_name")) || ((data.connection_id === undefined) && (missing0 = "connection_id"))) || ((data.record_count === undefined) && (missing0 = "record_count"))){
+if(((((data.preview_token === undefined) && (missing0 = "preview_token")) || ((data.source_name === undefined) && (missing0 = "source_name"))) || ((data.connection_id === undefined) && (missing0 = "connection_id"))) || ((data.record_count === undefined) && (missing0 = "record_count"))){
 validate85.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -3382,19 +3383,19 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.record_count !== undefined){
-let data1 = data.record_count;
+if(data.preview_token !== undefined){
+let data1 = data.preview_token;
 const _errs7 = errors;
-if(!((typeof data1 == "number") && (!(data1 % 1) && !isNaN(data1)))){
-validate85.errors = [{instancePath:instancePath+"/record_count",schemaPath:"#/properties/record_count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
-return false;
-}
 if(errors === _errs7){
-if(typeof data1 == "number"){
-if(data1 < 0 || isNaN(data1)){
-validate85.errors = [{instancePath:instancePath+"/record_count",schemaPath:"#/properties/record_count/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+if(typeof data1 === "string"){
+if(!pattern3.test(data1)){
+validate85.errors = [{instancePath:instancePath+"/preview_token",schemaPath:"#/properties/preview_token/pattern",keyword:"pattern",params:{pattern: "^[0-9a-f]{64}$"},message:"must match pattern \""+"^[0-9a-f]{64}$"+"\""}];
 return false;
 }
+}
+else {
+validate85.errors = [{instancePath:instancePath+"/preview_token",schemaPath:"#/properties/preview_token/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
 }
 }
 var valid0 = _errs7 === errors;
@@ -3403,16 +3404,38 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.source_name !== undefined){
+if(data.record_count !== undefined){
+let data2 = data.record_count;
 const _errs9 = errors;
-if(typeof data.source_name !== "string"){
-validate85.errors = [{instancePath:instancePath+"/source_name",schemaPath:"#/properties/source_name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(!((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2)))){
+validate85.errors = [{instancePath:instancePath+"/record_count",schemaPath:"#/properties/record_count/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs9){
+if(typeof data2 == "number"){
+if(data2 < 0 || isNaN(data2)){
+validate85.errors = [{instancePath:instancePath+"/record_count",schemaPath:"#/properties/record_count/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
 }
 var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.source_name !== undefined){
+const _errs11 = errors;
+if(typeof data.source_name !== "string"){
+validate85.errors = [{instancePath:instancePath+"/source_name",schemaPath:"#/properties/source_name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -3426,7 +3449,7 @@ return false;
 validate85.errors = vErrors;
 return errors === 0;
 }
-validate85.evaluated = {"props":{"connection_id":true,"record_count":true,"source_name":true},"dynamicProps":false,"dynamicItems":false};
+validate85.evaluated = {"props":{"connection_id":true,"preview_token":true,"record_count":true,"source_name":true},"dynamicProps":false,"dynamicItems":false};
 
 export const validateForgetSourceResponse = validate86;
 const schema38 = {"description":"Confirmed cascade deletion counts for all records from one source.","properties":{"archived_events_deleted":{"default":0,"minimum":0,"title":"Archived Events Deleted","type":"integer"},"connection_id":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Connection Id"},"l1_events_deleted":{"minimum":0,"title":"L1 Events Deleted","type":"integer"},"source_name":{"title":"Source Name","type":"string"}},"required":["source_name","connection_id","l1_events_deleted","archived_events_deleted"],"title":"ForgetSourceResponse","type":"object"};

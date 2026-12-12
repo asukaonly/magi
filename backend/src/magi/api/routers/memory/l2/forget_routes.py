@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from fastapi import HTTPException, status
 
+from magi.memory.forgetting.source_review import SourcePreviewConflict
+
 from .. import dependencies
 from ..helpers import memory_t
 from ..router import memory_router
 from ..schemas import (
+    ConfirmForgetSourceRequest,
     ForgetEntityRequest,
     ForgetEntityResponse,
     ForgetEpisodeRequest,
@@ -111,14 +114,21 @@ def _require_source_store():
 @memory_router.post("/forget/source/preview", response_model=ForgetSourcePreview)
 async def preview_forget_source(body: ForgetSourceRequest) -> ForgetSourcePreview:
     store = _require_source_store()
-    count = await store.count_source_memory(source_name=body.source_name, connection_id=body.connection_id)
-    return ForgetSourcePreview(source_name=body.source_name, connection_id=body.connection_id, record_count=count)
+    preview = await store.preview_source_memory(source_name=body.source_name, connection_id=body.connection_id)
+    return ForgetSourcePreview(
+        source_name=body.source_name, connection_id=body.connection_id,
+        record_count=preview.record_count, preview_token=preview.preview_token,
+    )
 
 
 @memory_router.post("/forget/source", response_model=ForgetSourceResponse)
-async def forget_source(body: ForgetSourceRequest):
+async def forget_source(body: ConfirmForgetSourceRequest):
     """Cascade forget active and archived records in the confirmed scope."""
-    return await _require_source_store().forget_source_memory(
-        source_name=body.source_name,
-        connection_id=body.connection_id,
-    )
+    try:
+        return await _require_source_store().forget_source_memory(
+            source_name=body.source_name, connection_id=body.connection_id, preview_token=body.preview_token,
+        )
+    except SourcePreviewConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Source deletion requires a fresh preview",
+        ) from exc
