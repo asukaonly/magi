@@ -60,6 +60,7 @@ export interface TimelineClusterBlock {
   time_end: number;
   duration_seconds: number;
   label: string;
+  label_is_themeable?: boolean;
   summary: string;
   dominant_mode: string;
   source_types: string[];
@@ -80,7 +81,7 @@ export interface TimelineClusterBlock {
   /** Existing durable experience relation, when this cluster is a member. */
   experience_id?: string | null;
   experience_title?: string | null;
-  experiences?: Array<{experience_id: string; title: string}>;
+  experiences?: Array<{experience_id: string; title: string; event_id?: string}>;
   /** Present only when a persisted experience chapter explicitly owns the cluster. */
   experience_chapter_id?: string | null;
   experience_chapter_title?: string | null;

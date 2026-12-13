@@ -2,10 +2,18 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any
+from typing import Any, NamedTuple
 
 from ..memory.l2.experiences.authority import experience_cards, intersect_episode_members
 from ..memory.personal_history import PersonalHistory
+
+
+class _LinkTarget(NamedTuple):
+    """Sort chapter members first, then by occurrence within the chapter."""
+
+    chapter_position: int
+    member_position: int
+    event_id: str
 
 
 class TimelineExperienceLinker:
@@ -31,22 +39,41 @@ class TimelineExperienceLinker:
                 for cluster in clusters
             ]
             cards = await experience_cards(history, event_ids=sorted(set().union(*groups)))
-        by_event: dict[str, set[int]] = defaultdict(set)
+        # Pick an actual visible member for each link. The first original in
+        # a mixed cluster may belong to a different experience, or none.
+        by_event: dict[str, list[tuple[int, _LinkTarget]]] = defaultdict(list)
         for index, card in enumerate(cards):
-            for event_id in card["source_event_ids"]:
+            chapters = card["chapters"]
+            stages = {
+                key: position
+                for position, chapter in enumerate(chapters) if chapter["chapter_id"]
+                for key in chapter["event_ids"]
+            }
+            for order, event_id in enumerate(card["source_event_ids"]):
                 if event_id in visible:
-                    by_event[event_id].add(index)
+                    target = _LinkTarget(stages.get(event_id, len(chapters)), order, event_id)
+                    by_event[event_id].append((index, target))
         for cluster, refs in zip(decorated, groups, strict=True):
-            matched = sorted({index for ref in refs for index in by_event[ref]})
-            if not matched:
+            targets: dict[int, _LinkTarget] = {}
+            for ref in refs:
+                for index, candidate in by_event[ref]:
+                    if index not in targets or candidate < targets[index]:
+                        targets[index] = candidate
+            if not targets:
                 continue
-            links = [{key: cards[index][key] for key in ("experience_id", "title")} for index in matched]
+            matched = sorted(targets)
+            links = [
+                {"experience_id": cards[index]["experience_id"], "title": cards[index]["title"],
+                 "event_id": targets[index].event_id}
+                for index in matched
+            ]
             cluster["experiences"] = links
             cluster["experience_id"] = links[0]["experience_id"]
             cluster["experience_title"] = links[0]["title"]
-            for chapter in cards[matched[0]]["chapters"]:
-                if chapter["chapter_id"] and refs.intersection(chapter["event_ids"]):
-                    cluster["experience_chapter_id"] = chapter["chapter_id"]
-                    cluster["experience_chapter_title"] = chapter["title"]
-                    break
+            chapters = cards[matched[0]]["chapters"]
+            stage = targets[matched[0]].chapter_position
+            if stage < len(chapters):
+                chapter = chapters[stage]
+                cluster["experience_chapter_id"] = chapter["chapter_id"]
+                cluster["experience_chapter_title"] = chapter["title"]
         return decorated

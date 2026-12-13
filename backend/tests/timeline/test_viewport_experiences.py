@@ -59,8 +59,8 @@ async def test_links_require_exact_authorized_originals(history):
             {"source_event_ids": ["event-2"]}, {"representative_event_ids": ["event-1"]}]
     linked = await TimelineExperienceLinker.decorate(rows, history=history, event_ids=["event-1", "event-2"])
     assert linked[0]["experiences"] == [
-        {"experience_id": "trip", "title": "My Shanghai Trip"},
-        {"experience_id": "plans", "title": "Planning"},
+        {"experience_id": "trip", "title": "My Shanghai Trip", "event_id": "event-1"},
+        {"experience_id": "plans", "title": "Planning", "event_id": "event-1"},
     ]
     assert linked[1] == rows[1]
     assert linked[2]["experience_id"] == "trip"
@@ -71,12 +71,26 @@ async def test_links_require_exact_authorized_originals(history):
     # An inaccessible member outside the displayed day invalidates the entire experience.
     remote = PersonalHistory(history.memory, user_id="u1", client_id="paired")
     result = await TimelineExperienceLinker.decorate(rows, history=remote, event_ids=["event-1"])
-    assert result[0]["experiences"] == [{"experience_id": "plans", "title": "Planning"}]
+    assert result[0]["experiences"] == [{"experience_id": "plans", "title": "Planning", "event_id": "event-1"}]
     assert result[2] == rows[2]
     with bind_retained_scope(RetainedSourceScope(("A",), lambda row: row["event_id"] == "event-1")):
         assert await TimelineExperienceLinker.decorate(rows, history=history, event_ids=["event-1"]) == result
     await history.memory.l1.mark_deleted("event-1")
     assert await TimelineExperienceLinker.decorate(rows, history=history, event_ids=["event-1", "event-2"]) == rows
+
+
+async def test_mixed_cluster_links_each_experience_to_its_own_visible_member(history):
+    await _trip(history)
+    async with aiosqlite.connect(history.memory.memory_db_path) as db:
+        await db.execute("""UPDATE experience_chapters SET event_ids_json='["event-2"]' WHERE chapter_id='stage'""")
+        await db.commit()
+    rows = [{"source_event_ids": ["unrelated", "event-1", "event-2"]}]
+    linked, = await TimelineExperienceLinker.decorate(rows, history=history, event_ids=rows[0]["source_event_ids"])
+    assert linked["experience_chapter_title"] == "Arrival"
+    assert [link["event_id"] for link in linked["experiences"]] == ["event-2", "event-1"]
+    narrow, = await TimelineExperienceLinker.decorate(rows, history=history, event_ids=["event-1"])
+    assert "experience_chapter_title" not in narrow
+    assert [link["event_id"] for link in narrow["experiences"]] == ["event-1", "event-1"]
 
 
 async def test_chapter_without_identity_is_not_linked(history):
