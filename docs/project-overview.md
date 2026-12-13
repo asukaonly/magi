@@ -40,7 +40,8 @@ Current release expectations are:
 - signing uses the protected GitHub `release` environment. The asset check and publication need only the repository token and run after the approved signing jobs
 - desktop update packages are signed with the Tauri updater keypair, and release automation expects `TAURI_SIGNING_PRIVATE_KEY` plus the optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secret in the `release` environment
 - if installation fails after the desktop disconnects its service, recovery goes through the app bootstrap to replace runtime credentials, API clients and event streams; remote services are never stopped by a desktop update
-- the desktop app checks the GitHub Release update feed through `latest.json`; prerelease visibility follows the release tag and updater configuration, startup runs a delayed background check, and packaged builds reuse the app-level network proxy for updater requests when configured
+- desktop builds after the [experience cutover](persistence-and-migrations.md#experience-cutover-at-v68) check the signed release through `memory-v68.json`. While the release is private the final job moves Tauri's generated feed to that name, downloads it again, checks both signatures and refuses publication if `latest.json` survives. Shipped clients requesting the old feed can see an update-check error. They cannot install a binary that would replace the working app before the user has reviewed the impact
+- startup runs a delayed background update check. Prerelease visibility follows the release tag and updater configuration
 - macOS finalization signs the embedded runtimes first. It signs the outer app with the desktop microphone entitlement, checks the signed entitlements and exercises the signed worker and service, then notarizes and staples the app before creating the DMG and signed updater archive
 
 ### CI scope and schedules

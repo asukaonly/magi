@@ -442,6 +442,9 @@ def test_workflow_wires_draft_desktop_and_signed_standalone_candidates():
     assert builds[0]["with"]["releaseCommitish"] == "${{ github.event.repository.default_branch }}"
     assert any("check-release-tag.sh" in step.get("run", "") for step in steps[:steps.index(builds[0])])
     tauri_config = json.loads((REPO_ROOT / "frontend/src-tauri/tauri.conf.json").read_text())
+    assert tauri_config["plugins"]["updater"]["endpoints"] == [
+        "https://github.com/asukaonly/magi/releases/latest/download/memory-v68.json"
+    ]
     assert tauri_config["build"]["beforeBuildCommand"] == "node ../scripts/prepare-tauri-build.mjs"
     packages = [
         step for step in steps if "node scripts/package-service-macos.mjs" in step.get("run", "")
@@ -456,17 +459,18 @@ def test_workflow_wires_draft_desktop_and_signed_standalone_candidates():
     assert "environment" not in publish
     check, promote = publish["steps"][-2:]
     assert "scripts/check-release-assets.py" in check["run"]
+    assert promote["run"].index("latest.json") < promote["run"].index("--draft=false")
     assert promote["run"].index("check-release-tag.sh") < promote["run"].index("--draft=false")
     assert not any("if" in item or "continue-on-error" in item for item in (publish, check, promote))
 
 
-@pytest.mark.parametrize("defect", [None, "empty installer", "missing service", "missing platform", "wrong tag", "wrong URL", "wrong signature"])
+@pytest.mark.parametrize("defect", [None, "empty installer", "missing service", "missing platform", "wrong tag", "wrong URL", "wrong signature", "public", "old feed"])
 def test_publication_checks_uploaded_assets_and_updater(tmp_path, defect):
     mac = "Magi_aarch64.app.tar.gz"
     win = "Magi_1.2.3_x64-setup.exe"
     service = "MagiServer_1.2.3_aarch64-apple-darwin.dmg"
     files = [win, mac, mac + ".sig", win + ".sig", "Magi_1.2.3_aarch64.dmg",
-             service, service + ".json", service + ".sha256", "latest.json"]
+             service, service + ".json", service + ".sha256", "memory-v68.json"]
     assets = [{"name": name, "size": 1, "state": "uploaded"} for name in files]
     platforms = {}
     for platform, bundle in [("darwin-aarch64", mac), ("windows-x86_64", win)]:
@@ -482,8 +486,10 @@ def test_publication_checks_uploaded_assets_and_updater(tmp_path, defect):
         platforms["darwin-aarch64"]["url"] += ".old"
     if defect == "wrong signature":
         platforms["darwin-aarch64"]["signature"] = "other"
-    (tmp_path / "assets.json").write_text(json.dumps({"assets": assets}))
-    (tmp_path / "latest.json").write_text(json.dumps({
+    if defect == "old feed":
+        assets.append({"name": "latest.json", "state": "uploaded", "size": 42})
+    (tmp_path / "assets.json").write_text(json.dumps({"isDraft": defect != "public", "assets": assets}))
+    (tmp_path / "memory-v68.json").write_text(json.dumps({
         "version": "1.2.2" if defect == "wrong tag" else "1.2.3", "platforms": platforms,
     }))
     result = subprocess.run([sys.executable, REPO_ROOT / "scripts/check-release-assets.py",
@@ -532,3 +538,66 @@ shutil.copy("../ci/desktop-candidate.tar", "candidate")
     if runner == "macOS" and os.name != "nt":
         assert os.access(restored, os.X_OK)
         assert restored.with_name("link").readlink() == Path(binary.name)
+
+
+@pytest.mark.parametrize("case", ["fresh", "resume", "public", "stale", "upload failed", "bad signature"])
+def test_release_workflow_isolates_the_legacy_desktop_feed(tmp_path, case):
+    """Run the release check against local assets and a command double, without publishing."""
+    if not shutil.which("jq") or not shutil.which("bash"):
+        pytest.skip("Release verification requires bash and jq")
+    check = _workflow_jobs()["publish-release"]["steps"][-2]["run"]
+    draft = tmp_path / "draft"
+    draft.mkdir()
+    windows = "Magi_1.2.3_x64-setup.exe"
+    macos = "Magi_aarch64.app.tar.gz"
+    service = "MagiServer_1.2.3_aarch64-apple-darwin.dmg"
+    for name in [windows, macos, service, service + ".json", service + ".sha256", "Magi_1.2.3_aarch64.dmg"]:
+        (draft / name).write_text("candidate")
+    platforms = {}
+    for platform, name in [("windows-x86_64", windows), ("darwin-aarch64", macos)]:
+        (draft / f"{name}.sig").write_text(platform)
+        platforms[platform] = {
+            "signature": "stale" if case == "bad signature" else platform,
+            "url": f"https://github.com/org/repo/releases/download/v1.2.3/{name}",
+        }
+    feed = json.dumps({"version": "1.2.3", "platforms": platforms})
+    (draft / ("memory-v68.json" if case == "resume" else "latest.json")).write_text(feed)
+    _command_double(tmp_path, "gh", """
+import json, os, shutil, sys
+from pathlib import Path
+root = Path(os.environ['RUNNER_TEMP']) / 'draft'
+case = os.environ['CASE']
+args = sys.argv[1:]
+assert args[0] == 'release' and args[2] == 'v1.2.3'
+if args[1] == 'view':
+    assets = [dict(name=f.name, state='uploaded', size=f.stat().st_size) for f in root.iterdir()]
+    print(json.dumps(dict(isDraft=case != 'public', assets=assets)))
+elif args[1] == 'download':
+    for i, arg in enumerate(args):
+        if arg == '--pattern':
+            for source in root.glob(args[i+1]):
+                shutil.copy(source, args[args.index('--dir')+1])
+elif args[1] == 'upload':
+    assert case != 'public' and '--clobber' in args
+    if case == 'upload failed':
+        sys.exit(1)
+    shutil.copy(args[3], root)
+elif args[1] == 'delete-asset':
+    assert args[3:] == ['latest.json', '--yes']
+    if case != 'stale':
+        (root / args[3]).unlink()
+else:
+    raise AssertionError(args)
+""")
+    result = subprocess.run(
+        ["bash", "-euc", check], cwd=REPO_ROOT, text=True, capture_output=True, timeout=20,
+        env={**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"], "CASE": case,
+             "RUNNER_TEMP": str(tmp_path), "GITHUB_REF_NAME": "v1.2.3", "GITHUB_REPOSITORY": "org/repo"},
+    )
+    assert (result.returncode == 0) == (case in {"fresh", "resume"}), result.stderr
+    if result.returncode == 0:
+        assert (draft / "memory-v68.json").read_text() == feed
+        assert not (draft / "latest.json").exists()
+    if case in {"public", "upload failed"}:
+        assert (draft / "latest.json").read_text() == feed
+        assert not (draft / "memory-v68.json").exists()

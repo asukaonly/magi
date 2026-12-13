@@ -1085,8 +1085,12 @@ Keep the old application available and stop the server before replacing any
 installation. Use the new version's Python environment alongside the old one.
 Service startup and the ordinary migration CLI check for prior data before
 upgrading the registered databases. They cannot authorize losing experience
-content. An unattended binary replacement must stay disabled until the
-installer can enforce the same choice before overwriting the old version.
+content. Pre-cutover desktop releases cannot perform this check before
+installation. The release workflow withholds their `latest.json` feed and
+exposes signed updates to newer desktops only through `memory-v68.json`.
+Old desktops may report a failed update check. Keep the existing app until
+the offline procedure succeeds. Manually replacing an app or standalone
+binary bypasses the updater, so inspect the data before copying any files.
 
 Run the first command to see counts for drafts, annotations, exclusions,
 covers, members, seeds, chapters, reviews and archives. Cancel by stopping

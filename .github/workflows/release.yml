@@ -140,6 +140,10 @@ jobs:
           {
             echo "title=Magi ${current_tag}"
             echo "body<<EOF"
+            echo "## Upgrading an existing installation"
+            echo
+            echo "If your desktop or server predates the Timeline cutover, keep the working version and its data directory intact. Legacy experiences, notes, exclusions, drafts and covers do not carry over. Stop the service and [inspect the impact and preserve a backup](https://github.com/${GITHUB_REPOSITORY}/blob/${current_tag}/docs/persistence-and-migrations.md#experience-cutover-at-v68) before replacing any installation. Cancel by keeping your previous version."
+            echo
             echo "## Download"
             echo
             echo "| Platform | File |"
@@ -225,12 +229,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --json assets > "$RUNNER_TEMP/assets.json"
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP" --pattern latest.json --pattern '*.sig'
-          python3 scripts/check-release-assets.py "$RUNNER_TEMP" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          # Shipped desktops install latest.json before newer startup guards can run.
+          # Split the feed only while private. A retry can reuse an already split draft.
+          staging="$(mktemp -d "$RUNNER_TEMP/updater.XXXXXXXX")"
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets > "$staging/assets.json"
+          jq -e '.isDraft == true' "$staging/assets.json" > /dev/null
+          if jq -e '.assets | any(.name == "latest.json")' "$staging/assets.json" > /dev/null; then
+            mkdir "$staging/incoming"
+            gh release download "$GITHUB_REF_NAME" --dir "$staging/incoming" --pattern latest.json
+            mv "$staging/incoming/latest.json" "$staging/incoming/memory-v68.json"
+            gh release upload "$GITHUB_REF_NAME" "$staging/incoming/memory-v68.json" --clobber
+            gh release delete-asset "$GITHUB_REF_NAME" latest.json --yes
+          fi
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets > "$staging/assets.json"
+          gh release download "$GITHUB_REF_NAME" --dir "$staging" --pattern memory-v68.json --pattern '*.sig'
+          python3 scripts/check-release-assets.py "$staging" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
       - name: Publish the complete release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/check-release-tag.sh "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          gh release view "$GITHUB_REF_NAME" --json isDraft,assets |
+            jq -e '.isDraft == true and (.assets | any(.name == "latest.json") | not)' > /dev/null
           gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false
