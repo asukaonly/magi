@@ -4,8 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import type { TimelineClusterBlock, TimelineContextBundle } from '@/api/modules/timeline';
 import { openExternalUrl } from '@/runtime/desktop';
+import { ProtectedImage } from '@/components/media/ProtectedImage';
+import { resolveTimelineAssetUrl } from '@/utils/timelineAssetUrl';
 import { SourceIcon, isCalendarSource, labelForSource, observationLabel } from './SourceIcon';
-import { cleanText, formatClock, httpUrl, readableText, sceneBody, sceneTitle } from './scene-presentation';
+import { cleanText, formatClock, httpUrl, readableText, sceneBody, sceneChapter, sceneTitle } from './scene-presentation';
+import { NearbyMoments } from './NearbyMoments';
 
 interface Props {
   cluster: TimelineClusterBlock;
@@ -17,6 +20,8 @@ interface Props {
   onOpenExperience?: (id: string) => void;
   onOrganizeExperience?: (ids: string[]) => void;
   onAround?: (id: string) => void;
+  onFocusMoment?: (timestamp: number, eventId?: string) => void;
+  onOpenHour?: (timestamp: number) => void;
   pendingDraft?: boolean;
 }
 
@@ -54,7 +59,8 @@ function evidenceItems(context: TimelineContextBundle | null, individual: boolea
       url, prompts, count: 1,
       visitCount: typeof record.visit_count === 'number' && record.visit_count > 0 ? record.visit_count : null,
     };
-    const key = !individual && url && !isCalendarSource(source) ? `${source}:${url}` : '';
+    const page = ['chrome_history', 'chrome', 'browser_history'].includes(source);
+    const key = !individual && url && page ? `${source}:${url}` : '';
     const existing = key ? pages.get(key) : undefined;
     if (existing) {
       existing.count += 1;
@@ -67,17 +73,25 @@ function evidenceItems(context: TimelineContextBundle | null, individual: boolea
   return items.sort((left, right) => left.timestamp - right.timestamp);
 }
 
-export function EvidenceReader({ cluster, context, loading, failed, onClose, onRetry, onOpenExperience, onOrganizeExperience, pendingDraft, onAround }: Props) {
+export function EvidenceReader({ cluster, context, loading, failed, onClose, onRetry, onOpenExperience,
+  onOrganizeExperience, pendingDraft, onAround, onFocusMoment, onOpenHour }: Props) {
   const { t } = useTranslation('app');
   const readerRef = useRef<HTMLElement>(null);
   const [visibleCount, setVisibleCount] = useState(30);
+  const [selecting, setSelecting] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const individual = Boolean(onOrganizeExperience || onAround);
-  const items = useMemo(() => evidenceItems(context, individual), [context, individual]);
+  const grouped = useMemo(() => evidenceItems(context, false), [context]);
+  const items = useMemo(() => selecting || expanded ? evidenceItems(context, true) : grouped,
+    [grouped, context, selecting, expanded]);
   const choices = selected.filter(key => items.some(item => item.id === key));
   const source = cluster.source_types?.[0] || 'memory';
   const title = sceneTitle(cluster, labelForSource(source, t));
   const body = sceneBody(cluster, title);
+  const chapter = sceneChapter(cluster);
+  const photo = resolveTimelineAssetUrl(cluster.representative_asset_ref || null);
+  const single = items.length === 1 && items[0].count === 1;
+  const first = items[0]?.id;
   useEffect(() => {
     const frame = requestAnimationFrame(() => readerRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
@@ -86,51 +100,75 @@ export function EvidenceReader({ cluster, context, loading, failed, onClose, onR
   return <section ref={readerRef} tabIndex={-1} id="timeline-evidence-reader" data-testid="timeline-context-drawer"
     className="timeline-evidence outline-hidden" aria-label={t('timeline.review.details')}>
     <header className="mb-5">
-      <button type="button" onClick={onClose} className="mb-5 inline-flex items-center gap-2 rounded-md px-1 py-1.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('timeline.review.back')}
-      </button>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <button type="button" onClick={onClose} className="inline-flex items-center gap-2 rounded-md px-1 py-1.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('timeline.review.back')}
+        </button>
+        {onOpenHour && <button type="button" onClick={() => onOpenHour(cluster.time_start)}
+          className="rounded-md py-1.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          {t('timeline.readDay.openHour')}
+        </button>}
+      </div>
       <div className="flex items-start gap-3">
-        <SourceIcon sourceType={source} className="mt-0.5 h-7 w-7 shrink-0" />
         <div className="min-w-0"><h2 className="text-[20px] font-semibold leading-7 wrap-anywhere">{title}</h2>
-          <p className="mt-1 text-[12px] text-muted-foreground">{observationLabel(source, cluster.time_start, t)} · {formatClock(cluster.time_start)}
+          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
+            <SourceIcon sourceType={source} className="size-4" />{observationLabel(source, cluster.time_start, t)} · {formatClock(cluster.time_start)}
             {cluster.time_end > cluster.time_start ? `–${formatClock(cluster.time_end)}` : ''}
           </p>
         </div>
       </div>
+      {photo && <ProtectedImage src={photo} alt="" className="mt-4 max-h-64 max-w-full rounded-lg object-contain" />}
       {body ? <p className="mt-4 text-[14px] leading-7 text-foreground/80 wrap-anywhere">{body}</p> : null}
       {cluster.experience_id ? <button type="button" onClick={() => onOpenExperience?.(cluster.experience_id!)}
         disabled={!onOpenExperience} className="mt-3 text-[12px] text-primary hover:underline disabled:text-muted-foreground">
         {cluster.experience_title || t('timeline.immersive.scene.relation.openExperience')}
-        {cluster.experience_chapter_id ? ` · ${t('timeline.immersive.scene.kind.chapter')}` : ''}
+        {chapter && ` / ${chapter}`}
       </button> : null}
       {cluster.experiences?.filter(item => item.experience_id !== cluster.experience_id).map(item =>
         <button key={item.experience_id} className="mt-2 block text-xs text-primary hover:underline" disabled={!onOpenExperience}
           onClick={() => onOpenExperience?.(item.experience_id)}>{item.title || t('timeline.find.openExperience')}</button>)}
-      {onOrganizeExperience && items.length > 0 && <div className="mt-4 flex items-center gap-2">
-        <button type="button" onClick={() => onOrganizeExperience(choices)} disabled={pendingDraft || !choices.length}
-          className="rounded-md bg-primary px-3 py-2 text-xs text-primary-foreground disabled:opacity-50">
-          {t('timeline.immersive.scene.relation.organize')} · {choices.length}
-        </button>
-        <span className="text-xs text-muted-foreground">{t('timeline.curate.onlySelected')}</span>
-      </div>}
     </header>
     {loading ? <p role="status" className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('timeline.immersive.scene.drawer.loading')}</p>
       : failed ? <div role="alert" className="py-6 text-sm text-muted-foreground"><p>{t('timeline.immersive.scene.drawer.failed')}</p><button type="button" onClick={onRetry} className="mt-3 text-primary hover:underline">{t('timeline.review.retry')}</button></div>
       : items.length === 0 ? <p className="border-t border-border/60 py-6 text-sm text-muted-foreground">{t('timeline.immersive.scene.drawer.empty')}</p>
-      : <><p className="mb-2 text-[12px] text-muted-foreground">{t('timeline.review.records', { count: context?.l1_events.length || items.length })}</p>
-        <div className="divide-y divide-border/55 border-t border-border/55">
-          {items.slice(0, visibleCount).map(item => <EvidenceRecord key={item.id} item={item} onAround={onAround}
-            selected={choices.includes(item.id)} toggle={onOrganizeExperience && (() => setSelected(choices.includes(item.id)
-              ? choices.filter(id => id !== item.id) : [...choices, item.id]))} />)}
+      : <>
+        {!single && !selecting && onAround && first && <NearbyMoments key={first} original={first} onAround={onAround} onFocusMoment={onFocusMoment} />}
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
+          {!single && <span className="text-muted-foreground">{t('timeline.review.records', { count: context?.l1_events.length || items.length })}</span>}
+          {!selecting && grouped.some(item => item.count > 1) && <button type="button" aria-expanded={expanded}
+            className="text-primary hover:underline" onClick={() => setExpanded(value => !value)}>
+            {t(expanded ? 'timeline.readDay.collapse' : 'timeline.readDay.expand')}
+          </button>}
+          {onOrganizeExperience && single && first && <button type="button" disabled={pendingDraft}
+            className="text-primary hover:underline" onClick={() => onOrganizeExperience([first])}>
+            {t('timeline.readDay.keep')}
+          </button>}
+          {onOrganizeExperience && !single && (selecting ? <>
+            <button type="button" onClick={() => { setSelecting(false); setSelected([]); }} disabled={pendingDraft}
+              className="text-muted-foreground hover:underline">{t('common.cancel')}</button>
+            <button type="button" onClick={() => onOrganizeExperience(choices)} disabled={pendingDraft || !choices.length}
+              className="rounded-md bg-primary px-3 py-2 text-xs text-primary-foreground disabled:opacity-50">
+              {t('timeline.immersive.scene.relation.organize')} · {choices.length}
+            </button>
+            <span className="text-xs text-muted-foreground">{t('timeline.curate.onlySelected')}</span>
+          </> : <button type="button" onClick={() => setSelecting(true)} disabled={pendingDraft}
+            className="text-primary hover:underline">{t('timeline.readDay.select')}</button>)}
+        </div>
+        <div className="divide-y divide-border/55">
+          {items.slice(0, visibleCount).map(item => <EvidenceRecord key={item.id} item={item}
+            compact={single && !selecting && item.title === title} onAround={single || selecting ? undefined : onAround}
+            selected={choices.includes(item.id)} toggle={selecting && onOrganizeExperience ? (() => setSelected(choices.includes(item.id)
+              ? choices.filter(id => id !== item.id) : [...choices, item.id])) : undefined} />)}
         </div>
         {items.length > visibleCount ? <button type="button" onClick={() => setVisibleCount(count => count + 30)} className="my-4 rounded-md px-3 py-2 text-[13px] text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
           {t('timeline.review.loadMore', { count: items.length - visibleCount })}
         </button> : null}
+        {single && !selecting && onAround && first && <NearbyMoments key={first} original={first} onAround={onAround} onFocusMoment={onFocusMoment} />}
       </>}
   </section>;
 }
 
-function EvidenceRecord({ item, selected, toggle, onAround }: { item: EvidenceItem; selected: boolean; toggle?: () => void; onAround?: (id: string) => void }) {
+function EvidenceRecord({ item, compact, selected, toggle, onAround }: { item: EvidenceItem; compact: boolean; selected: boolean; toggle?: () => void; onAround?: (id: string) => void }) {
   const { t } = useTranslation('app');
   const [opening, setOpening] = useState(false);
   const agent = item.source.endsWith('_agent_history');
@@ -144,21 +182,22 @@ function EvidenceRecord({ item, selected, toggle, onAround }: { item: EvidenceIt
     catch { toast.error(t('timeline.review.openFailed')); }
     finally { setOpening(false); }
   };
-  return <article className="py-4 wrap-anywhere">
+  if (compact && !item.url && !item.prompts.length && !summary && !agent) return null;
+  return <article className="py-3 wrap-anywhere">
     <div className="flex items-start gap-2.5">
       {toggle && item.id && <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" aria-label={title} checked={selected} onChange={toggle}/>}
-      <SourceIcon sourceType={item.source} className="mt-0.5 h-[18px] w-[18px] shrink-0" />
+      {!compact && <SourceIcon sourceType={item.source} className="mt-0.5 h-[18px] w-[18px] shrink-0" />}
       <div className="min-w-0 flex-1">
         {item.url ? <button type="button" onClick={() => void open()} disabled={opening} className="inline-flex items-start gap-1.5 rounded-sm text-left text-[14px] font-medium leading-6 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring">
-          {title}<ArrowUpRight className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        </button> : <h3 className="text-[14px] font-medium leading-6">{title}</h3>}
-        <p className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-muted-foreground">
+          {compact ? t('timeline.readDay.viewSource') : title}<ArrowUpRight className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        </button> : !compact && <h3 className="text-[14px] font-medium leading-6">{title}</h3>}
+        {(!compact || item.url) && <p className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-muted-foreground">
           {item.url ? <span>{new URL(item.url).hostname}</span> : null}
           {!item.url || isCalendarSource(item.source) ? <span>{observationLabel(item.source, item.timestamp, t)}</span> : null}
           {item.timestamp > 0 ? <time>{formatClock(item.timestamp)}</time> : null}
           {item.visitCount !== null && item.visitCount > 1 ? <span>{t('timeline.review.visits', { count: item.visitCount })}</span>
             : item.count > 1 ? <span>{t('timeline.review.mergedRecords', { count: item.count })}</span> : null}
-        </p>
+        </p>}
         {onAround && item.id && <button type="button" onClick={() => onAround(item.id)} className="mt-2 text-xs text-primary hover:underline">{t('timeline.find.around')}</button>}
         {item.prompts.length > 0 ? <div className="mt-4 space-y-4">
           <p className="text-[12px] text-muted-foreground">{t('timeline.review.yourRequests')}</p>

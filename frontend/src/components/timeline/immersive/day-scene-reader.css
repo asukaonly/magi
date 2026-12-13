@@ -7,8 +7,16 @@
   .timeline-reader[data-detail-open="true"] .timeline-reader-layout {
     grid-template-columns: minmax(300px, 0.8fr) minmax(480px, 1.2fr);
     gap: 28px;
+    align-items: start;
   }
-  .timeline-reader[data-detail-open="true"] .timeline-records,
+  .timeline-reader[data-detail-open="true"] .timeline-records {
+    display: block;
+    position: sticky;
+    top: 1rem;
+    max-height: max(15rem, 100dvh - 14rem);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
   .timeline-reader[data-detail-open="true"] .timeline-day-summary { display: block; }
   .timeline-reader[data-detail-open="true"] .timeline-row-summary { display: none; }
   .timeline-reader .timeline-evidence { border-left: 1px solid hsl(var(--border) / 0.65); padding-left: 28px; }

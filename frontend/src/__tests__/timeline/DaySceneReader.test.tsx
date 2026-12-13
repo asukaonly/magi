@@ -18,6 +18,7 @@ vi.mock("@/api/modules/timeline", async () => {
 });
 
 import { timelineApi, type TimelineViewportResponse } from "@/api/modules/timeline";
+import type { ManualEntry } from "@/api/modules/manualEntries";
 import { DaySceneReader } from "@/components/timeline/immersive/DaySceneReader";
 
 function makeViewport(
@@ -78,20 +79,20 @@ function makeViewport(
 
 describe("DaySceneReader", () => {
   it.each([
-    ['conversation', null, 'chat_projector', '对话'],
-    ['Chrome History', null, 'chrome_history', '浏览记录'],
+    ['conversation', null, 'chat_projector', '昨晚的电影'],
+    ['Chrome History', null, 'chrome_history', '昨晚的电影'],
     ['conversation', 'conversation', 'chat_projector', 'conversation'],
-  ])('renders the source or the exact authored title for %s (%s)', async (label, userLabel, source, title) => {
-    const viewport = makeViewport({ label, user_label: userLabel, source_types: [source] });
+  ])('uses content or the exact authored title for %s (%s)', async (label, userLabel, source, title) => {
+    const viewport = makeViewport({ label, summary: '昨晚的电影', user_label: userLabel, source_types: [source] });
     render(<DaySceneReader viewport={viewport} dateLabel="11月5日" manualEntries={[]} />);
-    expect(screen.getByRole('button', { name: `查看“${title}”的记录` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `22:31 查看“${title}”的记录` })).toBeInTheDocument();
   });
 
   it("hides machine titles and runtime-only previews", async () => {
     await i18n.changeLanguage('zh-CN');
     const viewport = makeViewport({ label: 'entity:52b5f111f', slice_narrative: '', summary: 'Codex conversed <environment_context>', source_types: ['codex_agent_history'] });
     render(<DaySceneReader viewport={viewport} dateLabel="11月5日" manualEntries={[]} />);
-    expect(screen.getByRole('button', { name: '查看“Codex”的记录' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '22:31 查看“Codex”的记录' })).toBeInTheDocument();
     expect(screen.queryByText(/entity:|environment_context/)).not.toBeInTheDocument();
   });
 
@@ -116,7 +117,7 @@ describe("DaySceneReader", () => {
     render(<DaySceneReader viewport={viewport} dateLabel="11月5日" manualEntries={[]} />);
     await userEvent.click(screen.getAllByRole('button', {name:/查看.*的记录/})[0]);
     await userEvent.click(screen.getByRole('button', {name:'返回当天'}));
-    await userEvent.click(screen.getByRole('button', {name:'查看“Second record”的记录'}));
+    await userEvent.click(screen.getByRole('button', {name:/查看“Second record”的记录/}));
     expect(await screen.findByText('我最近在听 DIIV，挺好听。')).toBeInTheDocument();
     await act(async () => resolveOld({anchor:{anchor_id:'old',anchor_type:'episode',title:'',summary:''},l1_events:[{event_id:'old',summary:'Stale content'}],l2_state_evidence:[],l3_reflections:[],l4_related_procedures:[],chat_excerpts:[],runtime_trace:[]}));
     expect(screen.queryByText('Stale content')).not.toBeInTheDocument();
@@ -163,8 +164,58 @@ describe("DaySceneReader", () => {
     );
 
     expect(screen.getByRole("heading", { name: "2026年7月23日" })).toBeInTheDocument();
-    expect(screen.getByText(/在音乐里认识彼此/)).toHaveTextContent("经历章节");
+    expect(screen.getByText(/在音乐里认识彼此/)).toHaveTextContent("在音乐里认识彼此 / DIIV 的新旧声音");
     expect(screen.queryByText(/经历中的一天/)).not.toBeInTheDocument();
+  });
+
+  it("puts a handwritten note at its actual time between browser and calendar records", () => {
+    const at = (hour: number) => new Date(2026, 6, 23, hour).getTime() / 1000;
+    const viewport = makeViewport({
+      time_start: at(9), time_end: at(9), label: 'Chrome 历史', label_is_themeable: false,
+      summary: '鸭川日落路线', event_count: 1, slice_narrative: '', source_types: ['chrome_history'],
+    });
+    viewport.overview.essence_prose = '鸭川日落路线';
+    viewport.clusters.unshift({...viewport.clusters[0], block_id: 'calendar', source_types: ['apple_calendar'],
+      time_start: at(18), time_end: at(18), label: '日历', summary: '读书会'});
+    const note: ManualEntry = {
+      entry_id: 'a', revision: '1', created_at: at(19), event_at: at(14), kind: 'quick',
+      body: '想在河边走走', body_doc: null, mood: null, location_label: null, location_lat: null,
+      location_lng: null, attachments: [], exclude_from_llm: false, user_pinned: false, deleted_at: null,
+      l1_event_id: 'note', weather: null,
+    };
+    const {container} = render(<DaySceneReader viewport={viewport} dateLabel="7月23日" manualEntries={[
+      {...note, entry_id: 'gone', deleted_at: at(20), body: '不应出现'}, note,
+    ]} />);
+    expect(container.querySelector('.timeline-records')).toHaveTextContent(/上午.*鸭川日落路线.*下午.*想在河边走走.*傍晚.*读书会/);
+    expect(screen.getByText('鸭川日落路线')).toBeInTheDocument();
+    expect(screen.getByText('日历安排 · 出席未确认')).toBeInTheDocument();
+    expect(screen.queryByText('不应出现')).not.toBeInTheDocument();
+    expect(screen.queryByText('1 条记录')).not.toBeInTheDocument();
+  });
+
+  it('navigates to the verified member of the selected experience and records the time anchor', async () => {
+    const onOpenExperience = vi.fn();
+    const onFocusMoment = vi.fn();
+    const onOpenHour = vi.fn();
+    const viewport = makeViewport({
+      source_event_ids: ['unrelated', 'song', 'concert'],
+      experience_id: 'songs', experience_title: '夏日歌曲',
+      experience_chapter_id: 'first', experience_chapter_title: '沿途',
+      experiences: [
+        {experience_id:'songs', title:'夏日歌曲', event_id:'song'},
+        {experience_id:'concerts', title:'演唱会', event_id:'concert'},
+      ],
+    });
+    render(<DaySceneReader viewport={viewport} dateLabel="7月23日" manualEntries={[]} onOpenHour={onOpenHour}
+      onFocusMoment={onFocusMoment} onOpenExperience={onOpenExperience} />);
+    await userEvent.click(screen.getByRole('button', {name:/查看.*的记录/}));
+    expect(onFocusMoment).toHaveBeenCalledWith(viewport.clusters[0].time_start, 'unrelated');
+    await userEvent.click(screen.getByRole('button', {name: '夏日歌曲 / 沿途'}));
+    expect(onOpenExperience).toHaveBeenCalledWith('songs', 'song', undefined);
+    await userEvent.click(screen.getByRole('button', {name: '演唱会'}));
+    expect(onOpenExperience).toHaveBeenCalledWith('concerts', 'concert', undefined);
+    await userEvent.click(screen.getByRole('button', {name: '查看这一小时'}));
+    expect(onOpenHour).toHaveBeenCalledWith(viewport.clusters[0].time_start);
   });
 
   it("keeps an experience member without a chapter labeled as a fragment", () => {
@@ -198,10 +249,8 @@ describe("DaySceneReader", () => {
     expect(screen.queryByText("尚未形成经历")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /整理为经历/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /查看.*的记录/ }));
-    const organize = await screen.findByRole("button", { name: /整理为经历/ });
-    expect(organize).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', {name:'对话'}));
-    await user.click(organize);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', {name:'整理这条记录'}));
     expect(onOrganize).toHaveBeenCalledWith(['event-a'], undefined);
   });
 

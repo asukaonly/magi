@@ -19,17 +19,23 @@ export function sceneTitle(cluster: TimelineClusterBlock, fallback: string): str
   const label = readableText(cluster.label);
   const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, '_');
   const key = normalize(label);
-  if (key === 'conversation' || cluster.source_types?.some((source) => normalize(source) === key)) return fallback;
-  return label || fallback;
+  const generic = !label || cluster.label_is_themeable === false || key === 'conversation'
+    || key === normalize(fallback) || cluster.source_types?.some(source => normalize(source) === key);
+  if (!generic) return label;
+  return readableText(cluster.summary) || readableText(cluster.slice_narrative) || fallback;
 }
 
 export function sceneBody(cluster: TimelineClusterBlock, title: string): string {
-  return [readableText(cluster.slice_narrative), readableText(cluster.summary), cleanText(cluster.user_note)]
+  return [cleanText(cluster.user_note), readableText(cluster.slice_narrative), readableText(cluster.summary)]
     .find(text => text && text !== title) || '';
 }
 
+export function sceneChapter(cluster: TimelineClusterBlock): string {
+  return cluster.experience_chapter_id ? cleanText(cluster.experience_chapter_title) : '';
+}
+
 export function formatClock(timestamp: number): string {
-  return new Date(timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  return new Date(timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 export function httpUrl(value: unknown): string | null {

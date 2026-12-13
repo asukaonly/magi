@@ -48,6 +48,7 @@ export const SourceIcon: React.FC<SourceIconProps> = ({ sourceType, className })
     case "chat_projector":
       return <MessageCircle className={cls} aria-hidden="true" />;
     case "calendar":
+    case "apple_calendar":
     case "calendar_plugin":
       return <Calendar className={cls} aria-hidden="true" />;
     case "netease_music":
@@ -58,6 +59,7 @@ export const SourceIcon: React.FC<SourceIconProps> = ({ sourceType, className })
     case "game_records":
       return <Gamepad2 className={cls} aria-hidden="true" />;
     case "git_activity":
+    case "github_activity":
     case "git":
       return <GitBranch className={cls} aria-hidden="true" />;
     case "terminal_history":
@@ -97,12 +99,14 @@ export function labelForSource(
     // surface it as plain "聊天", same as the chat source, not the raw id.
     chat_projector: { i18nKey: "timeline.sources.chat", fallback: "聊天" },
     calendar: { i18nKey: "timeline.sources.calendar", fallback: "日历" },
+    apple_calendar: { i18nKey: "timeline.sources.calendar", fallback: "日历" },
     calendar_plugin: { i18nKey: "timeline.sources.calendar", fallback: "日历" },
     netease_music: { i18nKey: "timeline.sources.netease_music", fallback: "音乐" },
     music: { i18nKey: "timeline.sources.system_media", fallback: "音乐" },
     system_media: { i18nKey: "timeline.sources.system_media", fallback: "音乐" },
     steam_play_history: { i18nKey: "timeline.sources.steam_play_history", fallback: "Steam" },
     git_activity: { i18nKey: "timeline.sources.git_activity", fallback: "Git" },
+    github_activity: { i18nKey: "timeline.sources.git_activity", fallback: "Git" },
     git: { i18nKey: "timeline.sources.git_activity", fallback: "Git" },
     terminal_history: { i18nKey: "timeline.sources.terminal_history", fallback: "终端" },
     terminal: { i18nKey: "timeline.sources.terminal_history", fallback: "终端" },
@@ -129,7 +133,7 @@ export function labelForSource(
 
 export function isCalendarSource(sourceType: string): boolean {
   const key = sourceType.toLowerCase().replace(/-/g, "_");
-  return key === "calendar" || key === "calendar_plugin";
+  return key === "calendar" || key === "apple_calendar" || key === "calendar_plugin";
 }
 
 export function observationLabel(
