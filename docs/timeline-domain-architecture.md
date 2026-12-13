@@ -220,8 +220,9 @@ targets require manual choice. Asking to see less suppresses the selected
 observations in calendar suggestions. Dismissing them suppresses them in
 both the calendar and the organizer. These choices can be undone separately.
 A draft keeps its original feedback scope when it is checked again on save.
-Dismissed, excluded and retired material
-cannot be reintroduced by the organizer.
+Suppressed observations and members of hidden or completed experiences
+are removed before computing date gaps. They cannot bridge separate groups.
+Members of ongoing experiences may connect dates without being offered again.
 
 The independent `runtime_timeline_organization` module registers the
 `timeline_organization` target when L1, L2 and the scheduler are available.

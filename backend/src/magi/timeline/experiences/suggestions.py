@@ -182,6 +182,22 @@ async def organization(history: PersonalHistory, edits: Row | None = None) -> Ro
     }
 
 
+def _eligible_observations(events: list[Row], links: list[Row], *, calendar: bool) -> list[Row]:
+    """Remove suppressed dates before measuring gaps, keeping ongoing anchors."""
+    blocked = set()
+    for link in links:
+        decision = (link["kind"] or "").partition("/")[0]
+        if decision in {"deleted", "dismiss"} or (calendar and decision == "less"):
+            blocked.add(link["event_id"])
+        if link["experience_id"] and (
+            link["status"] != "active"
+            or link["progress"] != "ongoing"
+            or link["role"] == "excluded"
+        ):
+            blocked.add(link["event_id"])
+    return [event for event in events if event["event_id"] not in blocked]
+
+
 async def _card(
     history: PersonalHistory,
     group: list[Row],
@@ -192,22 +208,8 @@ async def _card(
     if len({datetime.fromtimestamp(event["timestamp"]).date() for event in group}) < 2:
         return None
     ids = {e["event_id"] for e in group}
-    matching = [link for link in links if link["event_id"] in ids]
-    blocked = {
-        link["event_id"] for link in matching if link["experience_id"] or link["kind"] == "deleted"
-    }
-    calendar = start is not None or end is not None
-    for link in matching:
-        decision = (link["kind"] or "").partition("/")[0]
-        if decision == "dismiss" or (calendar and decision == "less"):
-            blocked.add(link["event_id"])
-    targets = {
-        link["experience_id"]
-        for link in matching
-        if link["status"] == "active"
-        and link["progress"] == "ongoing"
-        and link["role"] != "excluded"
-    }
+    members = [link for link in links if link["event_id"] in ids and link["experience_id"]]
+    targets = {link["experience_id"] for link in members}
     if len(targets) > 1:
         return None
     target = next(iter(targets), None)
@@ -218,10 +220,9 @@ async def _card(
         except MemoryApplicationError:
             return None
         target_version = (item["structure_revision"], item["decision_revision"])
-    selected = [e for e in group if e["event_id"] not in blocked]
-    if not selected or (
-        not target and len({datetime.fromtimestamp(e["timestamp"]).date() for e in selected}) < 2
-    ):
+    saved = {link["event_id"] for link in members}
+    selected = [e for e in group if e["event_id"] not in saved]
+    if not selected:
         return None
     if len(selected) > MAX_SELECTION:
         # Keep each civil day represented, then fill with the most recent observations.
@@ -311,7 +312,10 @@ async def suggestions(
             if key and key[1] in anchors:
                 by_anchor[key[1]].append(event)
         for anchor, rows in by_anchor.items():
-            for group in partition(rows):
+            eligible = _eligible_observations(
+                rows, anchors[anchor], calendar=start is not None or end is not None
+            )
+            for group in partition(eligible):
                 card = await _card(history, group, anchors[anchor], start, end)
                 if card:
                     result.append(card)

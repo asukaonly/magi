@@ -205,6 +205,37 @@ async def add_visit(memory, day, index):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["hide", "complete", "dismiss", "less"])
+async def test_suppressed_observation_cannot_bridge_unrelated_visits(timeline, action):
+    client, memory = timeline
+    for day in (0, 14, 28):
+        await add_visit(memory, day, 0)
+    assert len((await client.get("suggestions")).json()["items"]) == 1
+    middle = "visit-14-0"
+    if action in {"hide", "complete"}:
+        store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+        seed = await store.create_draft("open", {}, {middle: 1})
+        version = (await store.read_draft(seed))["revision"]
+        key = await store.confirm(seed, version, "save", {middle: 1})
+        target = await store.read(key)
+        assert (await client.get("suggestions")).json()["items"][0]["reason"] == "continuation"
+        result = await client.post("experiences/apply", json={
+            "experience_id": key,
+            "action": action,
+            "expected_structure_revision": target["structure_revision"],
+            "expected_decision_revision": target["decision_revision"],
+            "idempotency_key": "change",
+        })
+    else:
+        result = await client.post(
+            "revisit-feedback", json={"action": action, "event_ids": [middle]}
+        )
+    assert result.status_code == 200, result.text
+    assert not (await client.get("suggestions?start=1")).json()["items"]
+    assert bool((await client.get("suggestions")).json()["items"]) == (action == "less")
+
+
+@pytest.mark.asyncio
 async def test_organization_is_reversible_and_requires_confirmation(timeline):
     client, memory = timeline
     assert not (await client.get("organization")).json()["model_enabled"]
