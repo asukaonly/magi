@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from ...core.persistence_errors import PersistenceUnavailableError
 from ...events.source_activity_snapshot import activity_snapshot_from_metadata
 from ...identity import CANONICAL_LOCAL_USER
 from ...memory.application_errors import MemoryApplicationError
@@ -135,19 +136,28 @@ async def organization(history: PersonalHistory, edits: Row | None = None) -> Ro
             await refresh(history, batches=4)
     state = await store.state()
     status = "ready"
+    failure = state["failure"]
+    pending = 0
     if not state["enabled"]:
         status = "disabled"
-    elif state["failure"]:
+    elif failure:
         status = "failed"
-    elif not state["updated_at"] or state["sequence"] < state["through_sequence"]:
-        status = "running"
+    else:
+        try:
+            checkpoint, _ = await store.checkpoint(history, POLICY, state)
+        except (PersistenceUnavailableError, NotImplementedError):
+            status, failure = "failed", "history_unavailable"
+        else:
+            pending = checkpoint["through"] - checkpoint["after"]
+            if not state["updated_at"] or checkpoint["reset"] or pending:
+                status = "running"
     return {
         "enabled": bool(state["enabled"]),
         "model_enabled": bool(state["model_enabled"]),
         "status": status,
         "updated_at": state["updated_at"],
-        "pending": max(0, state["through_sequence"] - state["sequence"]),
-        "failure": state["failure"],
+        "pending": pending if history.client_id == "local-owner" else 0,
+        "failure": failure,
     }
 
 

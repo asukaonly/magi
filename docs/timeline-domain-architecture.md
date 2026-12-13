@@ -220,7 +220,10 @@ The `timeline_organization` target runs every 30 seconds under the memory
 operation guard. Each tick consumes up to four pages of 250 L1 changes by
 committed sequence. The index holds original IDs, occurrence times and
 digested object identities. Progress and the batch commit together. A changed
-governance fingerprint rebuilds the index. Browsing overlays one outstanding
+governance fingerprint rebuilds the index. Status compares the last committed
+sequence and policy with live history, including changes since the last tick.
+The local owner's pending count is a sequence gap across all sources, not a
+count of suggestions. Paired clients never receive that count. Browsing overlays one outstanding
 page without writing and waits for catch-up when that page cannot cover the
 gap. The initial scan considers up to 512 recent objects observed on multiple
 local dates, in groups of 64. At least one observation must be in the selected

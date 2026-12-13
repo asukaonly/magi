@@ -68,6 +68,23 @@ class OrganizationStore(CurationStore):
                 (self.owner, expected),
             )
 
+    async def checkpoint(
+        self, history: PersonalHistory, policy_version: str, state: Row
+    ) -> tuple[Row, tuple[Any, ...]]:
+        """Compare the last committed page with the current history, without reading event bodies."""
+        generation, through = await history.memory.l1.history_watermark()
+        revision = await governance_revision(history.memory)
+        policy = digest([generation, revision[2:], policy_version])
+        reset = state["policy"] != policy or state["sequence"] > through
+        after = 0 if reset else state["sequence"]
+        return {
+            "policy": policy,
+            "reset": reset,
+            "after": after,
+            "revision": state["revision"],
+            "through": through,
+        }, revision
+
     async def scan(
         self,
         history: PersonalHistory,
@@ -75,16 +92,11 @@ class OrganizationStore(CurationStore):
         sources: tuple[str, ...],
         limit: int = 250,
     ) -> tuple[Row, list[Row]]:
-        state = await self.state()
-        generation, through = await history.memory.l1.history_watermark()
-        revision = await governance_revision(history.memory)
-        policy = digest([generation, revision[2:], policy_version])
-        reset = state["policy"] != policy or state["sequence"] > through
-        after = 0 if reset else state["sequence"]
+        batch, revision = await self.checkpoint(history, policy_version, await self.state())
         items = await history.memory.l1.event_repository.scan_evidence_backfill(
             EvidenceBackfillQuery(user_id=self.owner, source_filters=sources),
-            after=after,
-            through=through,
+            after=batch["after"],
+            through=batch["through"],
             limit=limit,
         )
         if any(item.record is None for item in items):
@@ -92,15 +104,8 @@ class OrganizationStore(CurationStore):
         ids = [item.event_id for item in items]
         rows = await history.originals(ids) if ids else []
         require_version(revision, await governance_revision(history.memory))
-        return {
-            "policy": policy,
-            "reset": reset,
-            "after": after,
-            "revision": state["revision"],
-            "ids": ids,
-            "through": through,
-            "next": items[-1].sequence if len(items) == limit else through,
-        }, rows
+        batch.update(ids=ids, next=items[-1].sequence if len(items) == limit else batch["through"])
+        return batch, rows
 
     async def publish(self, batch: Row, index: list[tuple[str, str, float]]) -> None:
         async with self.transaction() as db:

@@ -664,3 +664,29 @@ async def test_calendar_draft_keeps_its_feedback_scope_at_confirmation(timeline)
     saved = await client.post(url, json=confirm)
     assert saved.status_code == 200, saved.text
     assert saved.json()["source_event_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_discovery_checks_the_live_watermark_without_advancing_it(timeline, monkeypatch):
+    from magi.core.persistence_errors import PersistenceUnavailableError
+
+    client, memory = timeline
+    ready = (await client.post("organization", json={"refresh": True})).json()
+    assert ready["status"] == "ready" and ready["pending"] == 0
+    await add_visit(memory, 0, 0)
+    running = (await client.get("organization")).json()
+    assert running["status"] == "running" and running["pending"] == 1
+    assert running["updated_at"] == ready["updated_at"]
+    assert (await client.get("organization")).json() == running
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.get("organization")).json()["pending"] == 0
+    client.headers["x-magi-client-id"] = "local-owner"
+    assert (await client.post("organization", json={"refresh": True})).json()["status"] == "ready"
+
+    async def offline():
+        raise PersistenceUnavailableError("History unavailable")
+
+    with monkeypatch.context() as context:
+        context.setattr(memory.l1, "history_watermark", offline)
+        assert (await client.get("organization")).json()["status"] == "failed"
+    assert (await client.get("organization")).json()["status"] == "ready"
