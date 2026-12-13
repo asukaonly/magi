@@ -38,13 +38,14 @@ class TimelineModule(LifecycleModule):
 
     async def init(self) -> None:
         unified_memory = require_initialized(self._context.memory.unified_memory, "unified memory")
+        runtime_paths = require_initialized(self._context.core.runtime_paths, "runtime paths")
 
         self._context.timeline.timeline_service = TimelineService(
             unified_memory,
             location_resolver=self._context.location.resolver,
             read_batch=share_sqlite_reads,
             manual_entry_asset_store=self._context.manual_entries.asset_store,
-            cover_repository=SqliteTimelineCoverRepository(db_path=str(self._context.core.runtime_paths.memory_db_path)),
+            cover_repository=SqliteTimelineCoverRepository(db_path=str(runtime_paths.memory_db_path)),
         )
         logger.info("TimelineService initialized (L12)")
 
@@ -202,7 +203,7 @@ class TimelineSchedulersModule(LifecycleModule):
 
         llm_client = DiaryNarrativeLLMClient(scenario_llm_pool=deps.scenario_pool)
         orchestrator = DiaryNarrativeOrchestrator(
-            memory_boundary=self._context.memory.unified_memory,
+            memory_boundary=require_initialized(self._context.memory.unified_memory, "unified memory"),
             l2_store=deps.l2_store,
             l3_store=deps.l3_store,
             llm_client=llm_client,
@@ -210,7 +211,8 @@ class TimelineSchedulersModule(LifecycleModule):
         )
         contrib = DiaryNarrativeSchedulerContrib(orchestrator=orchestrator)
         # The orchestrator guards its evidence reads and writes around the model call.
-        await contrib.register_schedules(self._context.scheduler.scheduler_service)
+        scheduler = require_initialized(self._context.scheduler.scheduler_service, "scheduler service")
+        await contrib.register_schedules(scheduler)
         self._contribs.append(contrib)
         logger_schedulers.info("Registered TIMELINE_DIARY_NARRATIVE scheduler")
 
