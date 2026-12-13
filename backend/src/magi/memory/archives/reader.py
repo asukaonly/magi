@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from bisect import insort
 
 from collections import Counter
 from collections.abc import Callable
@@ -17,12 +18,10 @@ from typing import Any, AsyncIterator, Literal
 import aiosqlite
 
 from ..evidence import L1RetrievalScope
-from ..retained_governance import blocked_source_references, source_forget_ranges
-from ..source_event_projection import with_source_details
-from ..source_event_governance import (
-    business_source_references, chat_session_source_reference,
-    plugin_object_identity, plugin_revision_identity,
+from ..retained_governance import (
+    blocked_source_references, history_references, source_forget_ranges, withdrawn_source_references,
 )
+from ..source_event_projection import with_source_details
 from .progress import ArchiveCursors, ArchiveScan, Position, catalogue_signature, fingerprint
 from .models import (
     ArchiveEventFilter, ArchivedL1Evidence, ArchiveIssueCode,
@@ -54,6 +53,12 @@ class ArchiveReader:
         self._cursors = ArchiveCursors()
         self._memory_db_path = Path(memory_db_path)
 
+    async def history_revision(self) -> bytes:
+        def revision() -> bytes:
+            paths = sorted(self._archive_dir.glob("*.db"), reverse=True)
+            return catalogue_signature(paths)
+        return await asyncio.to_thread(revision)
+
     async def search(
         self,
         *,
@@ -68,7 +73,11 @@ class ArchiveReader:
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
         scan: ArchiveScan | None = None,
+        owner_history: Literal["before", "after"] | None = None,
     ) -> ArchiveSearchResult:
+        if owner_history and (layer != "l1" or accept_l1 is None or offset):
+            raise ValueError("Owner archives require a governed L1 keyset read")
+        blocked_references = withdrawn_source_references if owner_history else blocked_source_references
         if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
             raise ValueError("Archive pagination is out of bounds")
         if event_ids is not None and (
@@ -108,7 +117,7 @@ class ArchiveReader:
             async with _readonly(self._memory_db_path) as governance:
                 await governance.execute("BEGIN")
                 # Validate the complete read policy even when there are no archives.
-                await blocked_source_references(governance, ())
+                await blocked_references(governance, ())
                 ranges = await source_forget_ranges(governance)
                 try:
                     paths = await asyncio.to_thread(
@@ -255,7 +264,7 @@ class ArchiveReader:
                                                 continue
                                             candidates.append((item, references))
                                         try:
-                                            blocked = await blocked_source_references(
+                                            blocked = await blocked_references(
                                                 governance,
                                                 tuple(
                                                     ref for _, refs in candidates for ref in refs
@@ -275,7 +284,11 @@ class ArchiveReader:
                                                 item.record_id,
                                                 item,
                                             )
-                                            if len(retained) < offset + limit:
+                                            if owner_history == "after":
+                                                insort(retained, entry, key=lambda value: value[:3])
+                                                if len(retained) > limit:
+                                                    retained.pop()
+                                            elif len(retained) < offset + limit:
                                                 heapq.heappush(retained, entry)
                                             elif entry[:3] > retained[0][:3]:
                                                 heapq.heapreplace(retained, entry)
@@ -300,7 +313,7 @@ class ArchiveReader:
             scan.errors += sum(issues.values())
             if stop is not None:
                 self._cursors.suspend(scan, signature, stop, seen)
-        ordered = sorted(retained, key=lambda row: row[:3], reverse=True)
+        ordered = sorted(retained, key=lambda row: row[:3], reverse=owner_history != "after")
         return ArchiveSearchResult(
             items=[row[3] for row in ordered[offset : offset + limit]],
             total=total,
@@ -329,28 +342,7 @@ def _record(
         ):
             return None
         payload = with_source_details(payload)
-        references = [record_id]
-        if plugin_object_identity(payload.get("source_item_id")):
-            references.append(payload["source_item_id"])
-            if plugin_revision_identity(payload.get("idempotency_key")):
-                references.append(payload["idempotency_key"])
-        if payload.get("turn_id"):
-            references.append(str(payload["turn_id"]))
-        if payload.get("user_id") and payload.get("session_id"):
-            references.append(
-                chat_session_source_reference(
-                    user_id=str(payload["user_id"]),
-                    session_id=str(payload["session_id"]),
-                )
-            )
-        references.extend(
-            business_source_references(
-                source=str(payload["source"]),
-                event_type=str(payload["event_type"]),
-                source_item_id=payload.get("source_item_id"),
-                idempotency_key=payload.get("idempotency_key"),
-            )
-        )
+        references = history_references(payload)
         fields: dict[str, Any] = dict(
             record_id=record_id,
             layer="l1",

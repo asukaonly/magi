@@ -1,0 +1,313 @@
+"""Owner-authorized historical originals, separate from model-bound recall."""
+from __future__ import annotations
+
+from collections import OrderedDict
+from dataclasses import dataclass, replace
+import math
+import secrets
+import time
+from typing import Any, Literal
+
+from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
+
+from ..core.persistence_errors import PersistenceUnavailableError
+from .archives.models import ArchivedL1Evidence
+from .archives.ports import ArchiveGovernanceUnavailable
+from .archives.progress import fingerprint
+from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from .history_governance import governance_revision, governed_history
+from .hybrid_retrieval.retained_scope import current_retained_scope
+from .l1.ports import EventHistoryQuery
+
+Event = dict[str, Any]
+Key = tuple[float, str]
+Direction = Literal["before", "after"]
+
+
+class HistoryChanged(ValueError):
+    """A continuation no longer belongs to this owner, query or governance state."""
+
+
+@dataclass(frozen=True)
+class _Position:
+    binding: bytes
+    watermark: int
+    key: Key
+    expires: float
+
+
+# Tokens carry no search terms or event identities into HTTP logs.
+_positions: OrderedDict[str, _Position] = OrderedDict()
+
+
+def _position(binding: bytes, watermark: int, key: Key) -> str:
+    token = secrets.token_urlsafe(32)
+    _positions[token] = _Position(binding, watermark, key, time.monotonic() + 600)
+    while len(_positions) > 1024:
+        _positions.popitem(last=False)
+    return token
+
+
+def _key(event: Event) -> Key:
+    return float(event["timestamp"]), str(event["event_id"])
+
+
+def _title(event: Event) -> str:
+    metadata = event.get("metadata_json") or {}
+    title = activity_snapshot_from_metadata(metadata).get("title") or metadata.get("title")
+    return title if isinstance(title, str) else ""
+
+
+def _matches(event: Event, query: EventHistoryQuery) -> bool:
+    key = _key(event)
+    if query.seek and (key >= query.seek if query.direction == "before" else key <= query.seek):
+        return False
+    metadata = event.get("metadata_json") or {}
+    text = query.text.casefold()
+    return (
+        (query.start is None or key[0] >= query.start) and (query.end is None or key[0] < query.end)
+        and (query.source_type is None or event["source"] == query.source_type)
+        and (query.source_connection_id is None or metadata.get("source_connection_id") == query.source_connection_id)
+        and (not text or text in _title(event).casefold() or text in event["content"].casefold())
+    )
+
+
+def history_event(event: Event, query: str = "") -> Event:
+    """Project only readable original fields. Omit raw payloads, URLs and provider metadata."""
+    title = _title(event)
+    content = event["content"]
+    snapshot = activity_snapshot_from_metadata(event.get("metadata_json"))
+    summary = snapshot.get("summary")
+    return {
+        "event_id": event["event_id"], "timestamp": event["timestamp"], "source_type": event["source"],
+        "title": title or content[:100], "summary": summary if isinstance(summary, str) and summary else content[:400],
+        "content": content, "archived": bool(event.get("archived")),
+        "match": "time" if not query else "title" if query.casefold() in title.casefold() else "content",
+        "correction_status": event["correction_status"], "correction_event_id": event.get("correction_event_id"),
+    }
+
+
+class PersonalHistory:
+    """Read from the configured L1 owner plus explicitly requested archives."""
+
+    def __init__(self, memory: Any, *, user_id: str, client_id: str) -> None:
+        self.memory = memory
+        self.user_id = user_id
+        self.client_id = client_id
+
+    def allowed(self, event: Event) -> bool:
+        """Apply the host's device and retained scope. Egress flags only govern models."""
+        metadata = event.get("metadata_json") or {}
+        if not isinstance(metadata, dict):
+            return False
+        snapshot = activity_snapshot_from_metadata(metadata)
+        labels = snapshot.get("privacy_labels") or metadata.get("privacy_labels") or []
+        local = (
+            metadata.get("local_only") or metadata.get("read_scope") == "local_only"
+            or metadata.get("allow_remote_read") is False or "local_only" in labels
+        )
+        retained = current_retained_scope()
+        return bool(
+            self.user_id and event.get("user_id") == self.user_id and event.get("event_id")
+            and metadata.get("memory_owner_user_id", self.user_id) == self.user_id
+            and event.get("deleted_at") is None and event.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES
+            and event.get("memory_domain") not in {"runtime_telemetry", "system_control"}
+            and (not local or self.client_id == "local-owner")
+            and (retained is None or retained.allows(event))
+        )
+
+    async def _active(self, ids: list[str]) -> list[Event]:
+        rows: list[Event] = []
+        for offset in range(0, len(ids), 100):
+            batch = ids[offset:offset + 100]
+            events = await self.memory.l1.fetch_events(
+                batch, user_id=self.user_id, l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
+            )
+            rows.extend(event for event in events if event["event_id"] in batch and self.allowed(event))
+        return await governed_history(self.memory, rows)
+
+    async def _links(self, events: list[Event]) -> None:
+        ids = list(dict.fromkeys(item["correction_event_id"] for item in events if item["correction_event_id"]))
+        if not ids:
+            return
+        readable = {event["event_id"] for event in await self._active(ids)}
+        for item in events:
+            if item["correction_event_id"] not in readable or item["correction_event_id"] == item["event_id"]:
+                item["correction_event_id"] = None
+
+    async def originals(self, event_ids: list[str]) -> list[Event]:
+        """Read precisely the requested originals without releasing unavailable records."""
+        revision = await governance_revision(self.memory)
+        events = await self._active(list(dict.fromkeys(event_ids)))
+        await self._links(events)
+        if revision != await governance_revision(self.memory):
+            raise HistoryChanged
+        return events
+
+    async def _batch(
+        self, query: EventHistoryQuery, *, archived: bool, anchor: str | None = None,
+    ) -> tuple[list[Event], bool]:
+        if not archived:
+            rows = await self.memory.l1.query_event_history(query)
+            return rows, False
+        result = await self.memory.archives.search(
+            layer="l1", limit=query.limit, owner_history=query.direction,
+            event_ids=(anchor,) if anchor else None, start_time=query.start, end_time=query.end,
+            accept_l1=lambda item: self.allowed(item) and _matches(item, query),
+        )
+        return [{**item.event, "archived": True} for item in result.items if isinstance(item, ArchivedL1Evidence)], result.partial
+
+    async def _scan(self, query: EventHistoryQuery, *, archived: bool) -> tuple[list[Event], bool]:
+        visible: list[Event] = []
+        partial = False
+        target = query.limit
+        query = replace(query, limit=min(100, max(32, target)))
+        while len(visible) < target:
+            rows, incomplete = await self._batch(query, archived=archived)
+            partial |= incomplete
+            if not rows:
+                break
+            # Current L1 always masks an archived copy, including an inaccessible revision.
+            active = await self.memory.l1.get_raw_event_active_states([row["event_id"] for row in rows]) if archived else {}
+            accepted = [row for row in rows if not active.get(row["event_id"]) and self.allowed(row) and _matches(row, query)]
+            visible.extend(await governed_history(self.memory, accepted))
+            if len(rows) < query.limit:
+                break
+            key = _key(rows[-1])
+            if key == query.seek:
+                raise HistoryChanged
+            query = replace(query, seek=key)
+        return visible[:target], partial
+
+    async def _page(
+        self, spec: EventHistoryQuery, *, anchor: str | None, cursor: str | None, include_archived: bool,
+    ) -> tuple[list[Event], str | None, bool]:
+        try:
+            generation, watermark = await self.memory.l1.history_watermark()
+        except (AttributeError, NotImplementedError, PersistenceUnavailableError, ValueError):
+            return [], None, True
+        scope = current_retained_scope()
+        revision = await governance_revision(self.memory)
+        archive_revision = None
+        partial = False
+        if include_archived:
+            try:
+                archive_revision = (await self.memory.archives.history_revision()).hex()
+            except (AttributeError, OSError, ArchiveGovernanceUnavailable):
+                partial = True
+        binding = fingerprint(
+            id(self.memory), self.user_id, self.client_id, scope.key if scope else None,
+            generation, revision, archive_revision, include_archived, anchor,
+            spec.direction, spec.seek, spec.text, spec.start, spec.end, spec.source_type, spec.source_connection_id,
+        )
+        if cursor is not None:
+            position = _positions.get(cursor)
+            if position is None or position.expires <= time.monotonic() or position.binding != binding:
+                raise HistoryChanged
+            watermark = position.watermark
+            spec = replace(spec, seek=position.key)
+        spec = replace(spec, watermark=watermark)
+        try:
+            rows, incomplete = await self._scan(spec, archived=False)
+        except (AttributeError, NotImplementedError, PersistenceUnavailableError):
+            return [], None, True
+        partial |= incomplete
+        if archive_revision is not None:
+            try:
+                saved, incomplete = await self._scan(spec, archived=True)
+                if (await self.memory.archives.history_revision()).hex() != archive_revision:
+                    raise HistoryChanged
+                rows.extend(saved)
+                partial |= incomplete
+            except (OSError, ArchiveGovernanceUnavailable):
+                partial = True
+        rows.sort(key=_key, reverse=spec.direction == "before")
+        limit = spec.limit - 1
+        events = rows[:limit]
+        await self._links(events)
+        if revision != await governance_revision(self.memory):
+            raise HistoryChanged
+        token = _position(binding, watermark, _key(events[-1])) if len(rows) > limit else None
+        return events, token, partial
+
+    async def page(
+        self, *, query: str = "", start: float | None = None, end: float | None = None,
+        source_type: str | None = None, source_connection_id: str | None = None,
+        limit: int = 20, cursor: str | None = None, include_archived: bool = False,
+    ) -> tuple[list[Event], str | None, bool]:
+        """Return a bounded page of authorized L1 rows, a continuation and partial coverage."""
+        spec = EventHistoryQuery(
+            user_id=self.user_id, watermark=0, text=query.strip(), start=start, end=end,
+            source_type=source_type, source_connection_id=source_connection_id, limit=limit + 1,
+        )
+        return await self._page(spec, anchor=None, cursor=cursor, include_archived=include_archived)
+
+    async def find(
+        self, *, query: str = "", start: float | None = None, end: float | None = None,
+        source_type: str | None = None, source_connection_id: str | None = None,
+        limit: int = 20, cursor: str | None = None, include_archived: bool = False,
+    ) -> dict[str, Any]:
+        query = query.strip()
+        rows, token, partial = await self.page(
+            query=query, start=start, end=end, source_type=source_type, source_connection_id=source_connection_id,
+            limit=limit, cursor=cursor, include_archived=include_archived,
+        )
+        experiences = []
+        if query and not partial and not include_archived and all(
+            value is None for value in (start, end, source_type, source_connection_id, cursor)
+        ):
+            from .l2.experiences.authority import search_experiences
+
+            experiences = await search_experiences(
+                self.memory, query=query, user_id=self.user_id, client_id=self.client_id,
+                event_ids=[row["event_id"] for row in rows], limit=min(limit, 5),
+            )
+        return {
+            "events": [history_event(event, query) for event in rows],
+            "experiences": experiences, "next_cursor": token, "coverage": "partial" if partial else "complete",
+        }
+
+    async def around(
+        self, event_id: str, *, before_cursor: str | None = None, after_cursor: str | None = None,
+        limit: int = 20, include_archived: bool = False,
+        source_type: str | None = None, source_connection_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Reauthorize the anchor per request and read a 30-minute window on either side."""
+        revision = await governance_revision(self.memory)
+        rows = await self.originals([event_id])
+        if not rows and include_archived and not (await self.memory.l1.get_raw_event_active_states([event_id])).get(event_id):
+            archived, _ = await self._batch(
+                EventHistoryQuery(user_id=self.user_id, watermark=0, limit=1), archived=True, anchor=event_id,
+            )
+            rows = await governed_history(self.memory, archived)
+            await self._links(rows)
+        if not rows:
+            return None
+        anchor = rows[0]
+        if not _matches(anchor, EventHistoryQuery(
+            user_id=self.user_id, watermark=0, source_type=source_type, source_connection_id=source_connection_id,
+        )):
+            return None
+        key = _key(anchor)
+        result: dict[str, Any] = {"anchor": history_event(anchor), "coverage": "complete"}
+        for direction, token in (("before", before_cursor), ("after", after_cursor)):
+            items: list[Event] = []
+            continuation = None
+            if token or not (before_cursor or after_cursor):
+                spec = EventHistoryQuery(
+                    user_id=self.user_id, watermark=0, start=key[0] - 1800, end=math.nextafter(key[0] + 1800, math.inf),
+                    seek=key, direction=direction, limit=limit + 1,
+                    source_type=source_type, source_connection_id=source_connection_id,
+                )
+                items, continuation, partial = await self._page(
+                    spec, anchor=event_id, cursor=token, include_archived=include_archived,
+                )
+                if partial:
+                    result["coverage"] = "partial"
+                if direction == "before":
+                    items.reverse()
+            result[direction] = [history_event(item) for item in items]
+            result[direction + "_cursor"] = continuation
+        if revision != await governance_revision(self.memory):
+            raise HistoryChanged
+        return result

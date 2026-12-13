@@ -23,6 +23,9 @@ class MemoryArchiveSearch:
         self._operation_epoch = operation_epoch
         self._clear_in_progress = clear_in_progress
 
+    async def history_revision(self) -> bytes:
+        return await self._repository.history_revision()
+
     async def search(
         self,
         *,
@@ -37,6 +40,7 @@ class MemoryArchiveSearch:
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
         scan: ArchiveScan | None = None,
+        owner_history: Literal["before", "after"] | None = None,
     ) -> ArchiveSearchResult:
         epoch = self._operation_epoch()
         if scan is not None:
@@ -56,6 +60,7 @@ class MemoryArchiveSearch:
                 accept_l1=accept_l1,
                 match_l1_text=match_l1_text,
                 scan=scan,
+                owner_history=owner_history,
             )
             self._check_epoch(epoch)
             return result

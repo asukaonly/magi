@@ -202,6 +202,8 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/api/hooks/": {"GET"},
     },
     "timeline": {
+        "/find": {"POST"},
+        "/events/{event_id}/around": {"GET"},
         "/context": {"POST"},
         "/viewport": {"GET"},
         "/context/{anchor_id}": {"GET"},

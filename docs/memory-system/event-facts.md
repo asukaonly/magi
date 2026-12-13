@@ -47,6 +47,31 @@ Counter-examples:
 - Step-by-step execution traces
 - Exact tool arguments, latencies, and raw tool outputs from a specific turn
 
+### Reading personal history
+
+The gateway identifies a paired owner or the local OS owner. The service fixes
+the principal to the canonical owner, holds the shared memory operation guard
+and rejects an absent device identity. `PersonalHistory` reads the selected L1
+provider directly, without a conversation, model request, prompt or reranker.
+The model-only flag `exclude_from_llm` does not prevent the owner reading an
+original. Records marked `local_only` for reading require the authenticated
+local owner. Source and connection filters narrow the host's retained scope.
+
+`POST /api/timeline/find` takes literal title/body text in the body and optional
+half-open occurrence bounds. `GET /api/timeline/events/{event_id}/around`
+reauthorizes its anchor, keeps explicit source filters and reads 30 minutes on
+each side across sessions. Both use strict `(timestamp, event_id)` ordering.
+Short-lived opaque continuations bind the device, scope, query, anchor,
+direction, provider sequence watermark and governance revision. Late imports
+appear on a fresh search. Discard stale pages on HTTP 409 or an unavailable
+anchor. An unavailable history capability reports partial coverage.
+
+Archive reads are opt-in and use the same owner checks. Withdrawal and forget
+barriers always hide the original. Active corrections are marked
+`later_corrected`, with a link only to an independently readable correction
+event. Unknown correction status is distinct from an uncorrected original.
+The model recall and archive policies still suppress governed evidence.
+
 ### User-authored Manual Entries
 
 The `manual_entries` row is the product's editable source record; its immutable

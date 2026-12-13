@@ -1,0 +1,115 @@
+"""Actual L1 and archive reads without models or external user state."""
+from dataclasses import replace
+import time
+
+import aiosqlite
+import pytest
+
+from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
+from magi.memory.personal_history import HistoryChanged, PersonalHistory
+from magi.memory.privacy_filter import should_exclude_event_from_llm
+from .test_durable_forgetting import _build_memory, _event
+
+
+@pytest.fixture
+async def history(tmp_path):
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        yield PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    finally:
+        await memory.shutdown()
+
+
+async def add(history, key, timestamp=10000.0, *, user="u1", content="京都", source="browser", **metadata):
+    await history.memory.l1.store(replace(
+        _event(key, timestamp=timestamp, content=content, session_id=key, turn_id=key),
+        source=source, user_id=user, metadata_json=metadata,
+    ))
+
+
+async def test_route_to_cross_session_music_and_device_policy(history):
+    await add(history, "route", activity_snapshot={"title": "地铁路线"}, exclude_from_llm=True, source_connection_id="A")
+    await add(history, "song", 10010, source="music", content="月光", local_only=True)
+    await add(history, "outsider", 10008, user="other")
+    await add(history, "boundary", 8200)
+    await add(history, "other", 8100)
+    page = await history.find(query="路线", source_connection_id="A")
+    assert [item["event_id"] for item in page["events"]] == ["route"]
+    assert page["events"][0]["match"] == "title"
+    assert should_exclude_event_from_llm((await history.originals(["route"]))[0], is_local_provider=False)
+    nearby = await history.around("route")
+    assert [item["event_id"] for item in nearby["before"]] == ["boundary"]
+    assert [item["content"] for item in nearby["after"]] == ["月光"]
+    remote = PersonalHistory(history.memory, user_id="u1", client_id="paired")
+    assert (await remote.around("route"))["after"] == []
+    assert await remote.around("song") is None
+    assert await history.around("outsider") is None
+    with bind_retained_scope(RetainedSourceScope(("B",), lambda row: row["metadata_json"].get("source_connection_id") == "B")):
+        assert await history.around("route") is None
+
+
+async def test_tied_history_and_window_continue_without_late_arrivals(history):
+    ids = [f"event-{i:03}" for i in range(120)]
+    for key in ids:
+        await add(history, key)
+    first, token, partial = await history.page(query="京都", limit=18)
+    assert not partial and token
+    await add(history, "event-050a")
+    with pytest.raises(HistoryChanged):
+        await history.page(query="different", cursor=token, limit=18)
+    with pytest.raises(HistoryChanged):
+        await PersonalHistory(history.memory, user_id="u1", client_id="other").page(query="京都", cursor=token)
+    while token:
+        page, token, _ = await history.page(query="京都", cursor=token, limit=18)
+        first.extend(page)
+    assert [row["event_id"] for row in first] == ids[::-1]
+    around = await history.around("event-060", limit=5)
+    assert [item["event_id"] for item in around["before"]] == ids[55:60]
+    assert [item["event_id"] for item in around["after"]] == ids[61:66]
+    forward = await history.around("event-060", after_cursor=around["after_cursor"], limit=5)
+    assert not forward["before"]
+    assert [item["event_id"] for item in forward["after"]] == ids[66:71]
+    with pytest.raises(HistoryChanged):
+        await history.around("event-060", before_cursor=around["after_cursor"])
+    await history.memory.forget_source_event("event-060")
+    assert await history.around("event-060", before_cursor=around["before_cursor"]) is None
+
+
+async def test_corrections_never_override_withdrawal(history):
+    await add(history, "old")
+    await add(history, "new", local_only=True)
+    async with aiosqlite.connect(history.memory.memory_db_path) as db:
+        await db.execute("""INSERT INTO memory_corrections(
+            correction_id,request_id,actor_id,target_kind,target_id,slot_key,claim_fingerprint,
+            correction_kind,before_json,source_event_id,created_at
+        ) VALUES('fix','request','u1','assertion','target','slot','finger','record_error','{}','new',1)""")
+        await db.execute("""INSERT INTO memory_correction_evidence_events(correction_id,event_id,target_kind,created_at)
+            VALUES('fix','old','assertion',1)""")
+        await db.commit()
+    old = (await history.originals(["old"]))[0]
+    assert old["correction_status"] == "later_corrected" and old["correction_event_id"] == "new"
+    remote = PersonalHistory(history.memory, user_id="u1", client_id="paired")
+    assert (await remote.originals(["old"]))[0]["correction_event_id"] is None
+    await history.memory.forget_source_event("old")
+    assert not await history.originals(["old"])
+
+
+async def test_archive_opt_in_order_and_window(history):
+    for index in range(6):
+        key = f"a{index}"
+        await add(history, key, 10000 + index)
+        if index:
+            raw = await history.memory.l1.get_event(key)
+            await history.memory._archive_l1_event(raw, archived_at=time.time())
+            await history.memory.l1.mark_deleted(key)
+    assert [item["event_id"] for item in (await history.page())[0]] == ["a0"]
+    query = await history.find(query="京都", include_archived=True, limit=2)
+    assert [row["event_id"] for row in query["events"]] == ["a5", "a4"]
+    assert query["coverage"] == "complete"
+    assert await history.around("a2") is None
+    nearby = await history.around("a2", include_archived=True, limit=2)
+    assert [row["event_id"] for row in nearby["before"]] == ["a0", "a1"]
+    assert [row["event_id"] for row in nearby["after"]] == ["a3", "a4"]
+    next_page = await history.around("a2", include_archived=True, after_cursor=nearby["after_cursor"])
+    assert [row["event_id"] for row in next_page["after"]] == ["a5"]

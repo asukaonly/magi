@@ -12,6 +12,7 @@ const READ_ONLY_POSTS: &[&str] = &[
     "/api/memory/forget/source/preview",
     "/api/memory/history-imports/markdown/preview",
     "/api/timeline/context",
+    "/api/timeline/find",
     "/api/mcp/resources/read",
     "/api/chat/preview",
     "/api/system-suggestions/check",

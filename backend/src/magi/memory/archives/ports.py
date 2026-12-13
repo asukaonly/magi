@@ -12,6 +12,8 @@ class ArchiveGovernanceUnavailable(RuntimeError):
 
 
 class ArchiveSearchRepository(Protocol):
+    async def history_revision(self) -> bytes: ...
+
     async def search(
         self,
         *,
@@ -26,4 +28,5 @@ class ArchiveSearchRepository(Protocol):
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
         scan: ArchiveScan | None = None,
+        owner_history: Literal["before", "after"] | None = None,
     ) -> ArchiveSearchResult: ...
