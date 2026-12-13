@@ -66,8 +66,6 @@ class SqliteAssetReferenceRepository:
                 try:
                     if draft:
                         item = await reader.draft(key)
-                        if item["target_experience_id"]:
-                            await reader.detail(item["target_experience_id"])
                     else:
                         item = await reader.detail(key)
                 except MemoryApplicationError:
@@ -131,8 +129,10 @@ class SqliteAssetReferenceRepository:
         while True:
             async with sqlite_transaction_async(self._path) as db:
                 await db.execute("BEGIN IMMEDIATE")
-                rows = await db.execute_fetchall(
-                    "SELECT asset_ref FROM experience_cover_reclaims ORDER BY asset_ref LIMIT 64"
+                rows = list(
+                    await db.execute_fetchall(
+                        "SELECT asset_ref FROM experience_cover_reclaims ORDER BY asset_ref LIMIT 64"
+                    )
                 )
                 for row in rows:
                     ref = str(row[0])
