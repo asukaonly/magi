@@ -10,6 +10,18 @@ import { EvidenceLine, PageFooter } from './Common';
 import { usePages } from './usePages';
 import type { CalendarReturn } from './navigation';
 
+const CHUNK_SIZE = 12;
+
+function SuggestionRecords({item}: {item: Suggestion}) {
+  const {t} = useTranslation('app');
+  const [limit, setLimit] = useState(CHUNK_SIZE);
+  return <div className="divide-y">
+    {item.evidence.slice(0, limit).map(record => <EvidenceLine key={record.event_id} item={record}/>)}
+    {limit < item.evidence.length && <Button size="sm" variant="ghost"
+      onClick={() => setLimit(current => current + CHUNK_SIZE)}>{t('timeline.find.more')}</Button>}
+  </div>;
+}
+
 export function Suggestions({dismissed = false, range, calendar, targetExperienceId, children}: {
   dismissed?: boolean;
   range?: {start: number; end: number; timezone?: string};
@@ -17,7 +29,7 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
   targetExperienceId?: string;
   children?: (match: Suggestion | undefined) => ReactNode;
 }) {
-  const { t, i18n } = useTranslation('app');
+  const { t } = useTranslation('app');
   const [pending, setPending] = useState(false);
   const scope = JSON.stringify([dismissed, range, targetExperienceId]);
   const begin = useRequestOwner(scope);
@@ -47,16 +59,8 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
     {embedded && <h2 className="text-sm font-medium text-muted-foreground">
       {t(targetExperienceId ? 'timeline.readPeriod.updates' : 'timeline.curate.filters.suggestions')}
     </h2>}
-    {items.map(item => <details key={JSON.stringify([item.input_fingerprint, item.feedback_kind])} className="group border-b py-3">
-      <summary className="cursor-pointer text-sm font-medium">
-        {item.target_experience_title && !targetExperienceId && <span className="mr-2 text-primary wrap-anywhere">{item.target_experience_title}</span>}
-        <span className="wrap-anywhere">{item.title}</span>
-        <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end === item.time_start ? null : item.time_end, i18n.language)}</span>
-        <span className="mt-1 block text-xs font-normal text-muted-foreground">
-          {dismissed ? t(`timeline.curate.feedback.${item.feedback_kind}`) : t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}
-        </span>
-      </summary>
-      <div className="divide-y">{item.evidence.map(record => <EvidenceLine key={record.event_id} item={record}/>)}</div>
+    {items.map(item => <SuggestionRow key={JSON.stringify([item.input_fingerprint, item.feedback_kind])}
+      item={item} showTarget={!targetExperienceId} dismissed={dismissed}>
       <div className="flex flex-wrap gap-2 pt-2">
         {dismissed ? <Button size="sm" disabled={disabled} onClick={() => void respond(item, 'undo')}>{t('timeline.curate.undo')}</Button> : <>
           <Button size="sm" disabled={disabled} onClick={() => void draft.start({
@@ -72,8 +76,27 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
           </Button>
         </>}
       </div>
-    </details>)}
+    </SuggestionRow>)}
     {!items.length && !page.loading && !page.failed && <p className="py-6 text-sm text-muted-foreground">{t('timeline.curate.noSuggestions')}</p>}
     <PageFooter page={page}/>
   </section></>;
+}
+
+function SuggestionRow({item, showTarget, dismissed, children}: {
+  item: Suggestion; showTarget: boolean; dismissed: boolean; children: ReactNode;
+}) {
+  const { t, i18n } = useTranslation('app');
+  const [open, setOpen] = useState(false);
+  return <details className="group border-b py-3" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm font-medium">
+      {item.target_experience_title && showTarget && <span className="mr-2 text-primary wrap-anywhere">{item.target_experience_title}</span>}
+      <span className="wrap-anywhere">{item.title}</span>
+      <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end === item.time_start ? null : item.time_end, i18n.language)}</span>
+      <span className="mt-1 block text-xs font-normal text-muted-foreground">
+        {dismissed ? t(`timeline.curate.feedback.${item.feedback_kind}`) : t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}
+      </span>
+    </summary>
+    {open && <SuggestionRecords item={item}/>}
+    {children}
+  </details>;
 }

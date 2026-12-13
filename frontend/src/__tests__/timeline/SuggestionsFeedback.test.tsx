@@ -127,3 +127,21 @@ it('rejects a mismatched suggestion target before rendering', async () => {
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(screen.queryByText('Itinerary')).toBeNull();
 });
+
+it('mounts a long offer only when opened and reveals its originals in short batches', async () => {
+  const user = userEvent.setup();
+  const evidence = Array.from({length: 50}, (_, index) => ({
+    ...candidate.evidence[0], event_id: String(index), content_preview: 'Entry number ' + index,
+  }));
+  transport.get.mockResolvedValue(result([{...candidate, evidence, event_ids:evidence.map(row => row.event_id)}]));
+  render(<MemoryRouter><Suggestions/></MemoryRouter>);
+  const offer = await screen.findByText(candidate.title);
+  expect(screen.queryAllByText(/^Entry number/)).toHaveLength(0);
+  await user.click(offer);
+  await screen.findByText('Entry number 0');
+  expect(screen.getAllByText(/^Entry number/)).toHaveLength(12);
+  await user.click(screen.getByRole('button', {name: en.timeline.find.more}));
+  expect(screen.getAllByText(/^Entry number/)).toHaveLength(24);
+  await user.click(offer);
+  await waitFor(() => expect(screen.queryAllByText(/^Entry number/)).toHaveLength(0));
+});
