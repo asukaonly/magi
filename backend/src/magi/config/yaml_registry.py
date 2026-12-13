@@ -3,16 +3,11 @@
 from collections import OrderedDict
 from pathlib import Path
 from threading import RLock
-from typing import Any, Callable, Generic, TextIO, TypeVar
+from typing import Any, Callable, Generic, TypeVar
 
-import yaml
+from ..utils.yaml_loader import safe_load_yaml
 
 _T = TypeVar("_T")
-_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-
-
-def safe_load_yaml(stream: TextIO) -> Any:
-    return yaml.load(stream, Loader=_SAFE_LOADER)
 
 
 class RegistryCache(Generic[_T]):

@@ -8,10 +8,10 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Callable, Coroutine, Dict, List, Optional
 
-from ...config.yaml_registry import safe_load_yaml
 from fastapi import APIRouter, HTTPException, Request
 
 from ... import i18n as core_i18n
+from ...utils.yaml_loader import safe_load_yaml
 from ...config.loader import config_write_guard, get_config, get_config_file_path, get_loader, get_user_preference, reload_config, save_config
 from magi.core.runtime_bindings import require_runtime_command_queue
 from ...events.contracts import RefreshLLMConfigCommand

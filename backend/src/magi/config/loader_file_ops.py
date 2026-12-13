@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any, Dict, Tuple
 
 import yaml
-from .yaml_registry import safe_load_yaml
 
 from ..core.secret_store import get_secret_store
+from ..utils.yaml_loader import safe_load_yaml
 from .diff_utils import deep_merge_dict
 from .llm_registry import LLMProviderRegistryModel, build_runtime_llm_defaults, load_llm_provider_registry
 from .models import AppConfig

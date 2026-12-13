@@ -12,8 +12,8 @@ import sqlite3
 
 from alembic.script import ScriptDirectory
 
-from ..config.yaml_registry import safe_load_yaml
 from ..utils.runtime import RuntimePaths
+from ..utils.yaml_loader import safe_load_yaml
 from .migrations.memory_shared.versions.v68_experience_curation import (
     LEGACY_TABLES,
     REVIEW_PREDICATE,
