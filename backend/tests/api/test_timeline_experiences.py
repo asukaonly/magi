@@ -1122,3 +1122,49 @@ async def test_short_experience_returns_all_originals_without_title_rewrite(time
     assert [row["event_id"] for row in detail["reading_sections"][0]["records"]] == detail[
         "source_event_ids"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expand", [False, True])
+async def test_calendar_offers_select_only_the_shown_range_unless_explicitly_expanded(timeline, expand):
+    client, memory = timeline
+    for day in range(4):
+        await add_visit(memory, day, 0)
+    start, end = 1704103200 + 86400, 1704103200 + 3 * 86400
+    response = await client.get("suggestions", params={"start": start, "end": end})
+    card = response.json()["items"][0]
+    assert card["outside_count"] == 2
+    assert card["event_ids"] == ["visit-1-0", "visit-2-0"]
+    assert [r["event_id"] for r in card["evidence"]] == card["event_ids"]
+    assert card["time_start"] == start and card["time_end"] < end
+    selection = {key: card[key] for key in ("event_ids", "suggestion_id", "input_fingerprint")}
+    payload = dict(selection, time_start=start, time_end=end, idempotency_key="open-range", include_related=expand)
+    draft = (await client.post("drafts", json=payload)).json()
+    expected = [f"visit-{day}-0" for day in range(4)] if expand else card["event_ids"]
+    assert draft["event_ids"] == expected
+    saved = await client.post(
+        f"drafts/{draft['draft_id']}/commit",
+        json={"expected_revision": draft["revision"], "idempotency_key": "save-range"},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["source_event_ids"] == expected
+
+
+@pytest.mark.asyncio
+async def test_portals_do_not_displace_readable_revisits(timeline):
+    client, memory = timeline
+    for day in range(2):
+        await add_visit(memory, day, 0)
+        for index, title in enumerate(("Chrome 浏览 · 主页 / X", "收件箱 - private@example.org", "请稍候…")):
+            key = f"portal-{day}-{index}"
+            await memory.l1.store(replace(
+                _event(key, content=title), timestamp=1704103300 + day * 86400 + index,
+                user_id=CANONICAL_LOCAL_USER, source="chrome_history",
+                metadata_json={"source_connection_id": "default", "activity_snapshot": {
+                    "title": title, "provenance": {
+                        "profile": "main", "canonical_url": f"https://example.org/page-{index}", "visit_id": key,
+                    },
+                }},
+            ))
+    cards = (await client.get("suggestions")).json()["items"]
+    assert [card["event_ids"] for card in cards] == [["visit-0-0", "visit-1-0"]]

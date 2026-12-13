@@ -248,7 +248,15 @@ two after the anchor, within thirty minutes, the same local day and the
 requested period. Suppressed and corrected originals are excluded. The
 comparison is omitted if either anchor is unavailable. Only the offer's
 own evidence can enter a draft. Reading nearby records changes no membership.
-A draft keeps its original feedback scope when it is checked again on save.
+Calendar offers include only unsaved records inside the half-open viewport
+and a count of other eligible dates' records. An explicit expansion during
+draft creation reauthorizes the same complete group and includes those other
+records. The identity and fingerprint cover the complete group in both cases.
+Only the listed in-window observations receive calendar feedback. A draft
+keeps its original feedback scope and exact offered set at confirmation.
+Navigation, loading and mailbox labels do not qualify as revisits. Within the
+bounded discovery pool, ongoing stories and changing multi-day evidence rank
+ahead of repeated identical visits.
 Suppressed observations and members of hidden or completed experiences
 are removed before computing date gaps. They cannot bridge separate groups.
 Members of ongoing experiences may connect dates without being offered again.

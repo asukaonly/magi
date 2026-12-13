@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from math import inf, nextafter
 from sqlite3 import Error as SQLiteError
 from typing import Any
 from urllib.parse import urlsplit
@@ -20,6 +21,7 @@ from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.personal_history import PersonalHistory
 from ...scheduler.contracts import ScheduledTargetType
 from ...scheduler.provider import require_scheduler_service
+from ..period_text import moment_title, preview_text
 
 Row = dict[str, Any]
 BROWSERS = ("chrome_history", "edge_history", "firefox_history", "safari_history")
@@ -205,6 +207,8 @@ async def _card(
     links: list[Row],
     start: float | None,
     end: float | None,
+    *,
+    expansion: dict[str, list[str]] | None = None,
 ) -> Row | None:
     if len({datetime.fromtimestamp(event["timestamp"]).date() for event in group}) < 2:
         return None
@@ -222,7 +226,7 @@ async def _card(
         except MemoryApplicationError:
             return None
         target_version = (item["structure_revision"], item["decision_revision"])
-        target_title = item["display_title"]
+        target_title = preview_text(item["display_title"])
     saved = {link["event_id"] for link in members}
     selected = [e for e in group if e["event_id"] not in saved]
     if not selected:
@@ -239,14 +243,20 @@ async def _card(
                 break
             keep.add(event["event_id"])
         selected = [event for event in selected if event["event_id"] in keep]
-    if not any(
-        (start is None or event["timestamp"] >= start) and (end is None or event["timestamp"] < end)
-        for event in selected
-    ):
+    # Bind the complete authorized object for revalidation, but expose and
+    # select only unsaved observations from the requested calendar window.
+    visible = [
+        event for event in selected
+        if (start is None or event["timestamp"] >= start) and (end is None or event["timestamp"] < end)
+    ]
+    if not visible:
         return None
-    refs = [event["event_id"] for event in selected]
+    full_refs = [event["event_id"] for event in selected]
+    refs = [event["event_id"] for event in visible]
     reason, anchor = object_ref(selected[0]) or ("", "")
-    identity = digest([history.user_id, anchor, target, refs])
+    identity = digest([history.user_id, anchor, target, full_refs])
+    if expansion is not None:
+        expansion[identity] = full_refs
     fingerprint = digest(
         [
             POLICY,
@@ -264,6 +274,10 @@ async def _card(
             ],
         ]
     )
+    latest = visible[-1]
+    title = moment_title(evidence(latest)["content_preview"], latest["source"])
+    if not title:
+        return None
     return {
         "suggestion_id": identity,
         "input_fingerprint": fingerprint,
@@ -271,10 +285,11 @@ async def _card(
         "reason": "continuation" if target else reason,
         "target_experience_id": target,
         "target_experience_title": target_title,
-        "time_start": selected[0]["timestamp"],
-        "time_end": selected[-1]["timestamp"],
-        "title": evidence(selected[-1])["content_preview"],
-        "evidence": [evidence(e) for e in selected],
+        "time_start": visible[0]["timestamp"],
+        "time_end": latest["timestamp"],
+        "title": title,
+        "evidence": [evidence(e) for e in visible],
+        **({"outside_count": len(selected) - len(visible)} if len(visible) < len(selected) else {}),
     }
 
 
@@ -286,6 +301,7 @@ async def suggestions(
     end: float | None = None,
     only_anchor: str | None = None,
     target: str | None = None,
+    expansion: dict[str, list[str]] | None = None,
 ) -> list[Row]:
     store = store_for(history)
     if not (await store.state())["enabled"]:
@@ -312,33 +328,54 @@ async def suggestions(
         by_anchor: dict[str, list[Row]] = defaultdict(list)
         for event in events:
             key = object_ref(event)
-            if key and key[1] in anchors:
-                by_anchor[key[1]].append(event)
+            if not key or key[1] not in anchors:
+                continue
+            if key[0] == "url" and not moment_title(evidence(event)["content_preview"], event["source"]):
+                continue
+            by_anchor[key[1]].append(event)
         for anchor, rows in by_anchor.items():
             eligible = _eligible_observations(
                 rows, anchors[anchor], calendar=start is not None or end is not None
             )
             for group in partition(eligible):
-                card = await _card(history, group, anchors[anchor], start, end)
+                card = await _card(history, group, anchors[anchor], start, end, expansion=expansion)
                 if card and (target is None or card["target_experience_id"] == target):
                     result.append(card)
         if len(result) >= limit or len(anchors) < 64:
             break
     if only_anchor:
         return result
-    return sorted(result, key=lambda item: (-item["time_end"], item["suggestion_id"]))[:limit]
+    return sorted(result, key=_reading_priority)[:limit]
 
 
-async def verify_suggestion(history: PersonalHistory, body: Row) -> None:
+def _reading_priority(card: Row) -> tuple[int, float, str]:
+    """Prefer user-established stories and changes over frequent identical visits."""
+    days = {datetime.fromtimestamp(row["timestamp"]).date() for row in card["evidence"]}
+    distinct = {row["content_preview"] for row in card["evidence"]}
+    if card["reason"] == "continuation":
+        tier = 0
+    elif len(days) < 2:
+        tier = 3
+    elif card["reason"] != "url" or len(distinct) > 1:
+        tier = 1
+    else:
+        tier = 2
+    return tier, -card["time_end"], card["suggestion_id"]
+
+
+async def verify_suggestion(history: PersonalHistory, body: Row) -> list[str]:
+    expansion: dict[str, list[str]] = {}
     cards = await suggestions(
         history, start=body.get("time_start"), end=body.get("time_end"),
-        target=body.get("target_experience_id"),
+        target=body.get("target_experience_id"), expansion=expansion,
     )
     for card in cards:
         if card["suggestion_id"] == body.get("suggestion_id"):
             for field in ("input_fingerprint", "event_ids", "target_experience_id"):
                 require_version([body.get(field)], [card.get(field)])
-            return
+            if body.get("include_related"):
+                return expansion[card["suggestion_id"]]
+            return list(card["event_ids"])
     raise MemoryApplicationError(
         reason="conflict", detail="Suggestion changed. Refresh before organizing."
     )
@@ -352,9 +389,13 @@ async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str
     first = object_ref(originals[draft["offered"][0]])
     if first:
         start = originals[draft["offered"][0]]["timestamp"] if draft["calendar_offer"] else None
-        cards = await suggestions(history, only_anchor=first[1], start=start)
+        # A half-open window keeps every tied observation. Recreate the
+        # exact offered subset, never the edited or subsequently saved subset.
+        end = nextafter(originals[draft["offered"][-1]]["timestamp"], inf) if draft["calendar_offer"] else None
+        cards = await suggestions(history, only_anchor=first[1], start=start, end=end)
         if any(
-            card["input_fingerprint"] == fingerprint and card["event_ids"] == draft["offered"]
+            card["input_fingerprint"] == fingerprint
+            and card["event_ids"] == draft["offered"]
             for card in cards
         ):
             return fingerprint
@@ -396,7 +437,7 @@ async def feedback_page(history: PersonalHistory, limit: int, cursor: str | None
                     "reason": (object_ref(events[0]) or ("continuation", ""))[0],
                     "time_start": events[0]["timestamp"],
                     "time_end": events[-1]["timestamp"],
-                    "title": evidence(events[-1])["content_preview"],
+                    "title": preview_text(evidence(events[-1])["content_preview"]),
                     "evidence": [evidence(e) for e in events],
                 }
             )

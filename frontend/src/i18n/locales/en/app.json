@@ -1001,6 +1001,10 @@
       "untitled": "Untitled experience",
       "back": "Back to experiences",
       "backDay": "Return to timeline",
+      "periodCount": "{{count}} in this period · {{other}} on other dates",
+      "reviewPeriod": "Review this period ({{count}})",
+      "includeRelated": "Also include {{count}} from other dates",
+      "feedbackPeriod": "Show less and dismiss only affect the records listed for this period.",
       "reason": {
         "url": "The same URL appears on multiple dates ({{count}} records)",
         "github": "The same issue or pull request appears on multiple dates ({{count}} records)",

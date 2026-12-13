@@ -36,6 +36,7 @@ class Start(Command):
     target_experience_id: Id | None = None
     suggestion_id: Id | None = None
     input_fingerprint: Id | None = None
+    include_related: bool = False
 
 
 class Discard(Command):

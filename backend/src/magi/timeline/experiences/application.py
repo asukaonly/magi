@@ -51,7 +51,9 @@ class Curation:
         if body.get("suggestion_id") or body.get("input_fingerprint"):
             from .suggestions import verify_suggestion
 
-            await verify_suggestion(self.history, body)
+            ids = await verify_suggestion(self.history, body)
+        elif body.get("include_related"):
+            raise invalid("Expansion requires a current suggestion")
         key = await self.store.create_draft(request_id, body, await self.times(ids))
         return await self.reader.draft(key)
 

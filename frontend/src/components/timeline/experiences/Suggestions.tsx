@@ -50,6 +50,14 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
       if (current()) toast.error(t('timeline.curate.failed'));
     } finally { if (current()) setPending(false); }
   };
+  const open = (item: Suggestion, includeRelated = false) => {
+    void draft.start({
+      suggestion_id: item.suggestion_id, input_fingerprint: item.input_fingerprint,
+      target_experience_id: item.target_experience_id, event_ids: item.event_ids,
+      time_start:range?.start, time_end:range?.end,
+      ...(includeRelated ? {include_related: true} : {}),
+    }, calendar, targetExperienceId);
+  };
   const disabled = pending || draft.busy;
   const items = dismissed ? page.items : page.items.slice(0, 3);
   const reading = children?.(items.find(item => item.comparison));
@@ -63,11 +71,14 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
       item={item} showTarget={!targetExperienceId} dismissed={dismissed}>
       <div className="flex flex-wrap gap-2 pt-2">
         {dismissed ? <Button size="sm" disabled={disabled} onClick={() => void respond(item, 'undo')}>{t('timeline.curate.undo')}</Button> : <>
-          <Button size="sm" disabled={disabled} onClick={() => void draft.start({
-            suggestion_id: item.suggestion_id, input_fingerprint: item.input_fingerprint,
-            target_experience_id: item.target_experience_id, event_ids: item.event_ids,
-            time_start:range?.start, time_end:range?.end,
-          }, calendar, targetExperienceId)}>{t(item.target_experience_id ? 'timeline.curate.continue' : 'timeline.curate.review')}</Button>
+          <Button size="sm" disabled={disabled} onClick={() => open(item)}>
+            {t(item.outside_count ? 'timeline.curate.reviewPeriod' : item.target_experience_id ? 'timeline.curate.continue' : 'timeline.curate.review',
+              {count:item.event_ids.length})}
+          </Button>
+          {item.outside_count && <Button size="sm" variant="outline" disabled={disabled} onClick={() => open(item, true)}>
+            {t('timeline.curate.includeRelated', {count:item.outside_count})}
+          </Button>}
+          {item.outside_count && <span className="w-full text-xs text-muted-foreground">{t('timeline.curate.feedbackPeriod')}</span>}
           {range && <Button variant="ghost" size="sm" disabled={disabled} onClick={() => void respond(item, 'less')}>
             {t('timeline.curate.less')}
           </Button>}
@@ -93,7 +104,9 @@ function SuggestionRow({item, showTarget, dismissed, children}: {
       <span className="wrap-anywhere">{item.title}</span>
       <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end === item.time_start ? null : item.time_end, i18n.language)}</span>
       <span className="mt-1 block text-xs font-normal text-muted-foreground">
-        {dismissed ? t(`timeline.curate.feedback.${item.feedback_kind}`) : t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}
+        {dismissed ? t(`timeline.curate.feedback.${item.feedback_kind}`) : item.outside_count
+          ? t('timeline.curate.periodCount', {count:item.event_ids.length, other:item.outside_count})
+          : t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}
       </span>
     </summary>
     {open && <SuggestionRecords item={item}/>}

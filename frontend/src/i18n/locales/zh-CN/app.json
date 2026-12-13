@@ -1001,6 +1001,10 @@
       "untitled": "未命名经历",
       "back": "返回经历列表",
       "backDay": "回到时间线",
+      "periodCount": "本期 {{count}} 条，其他日期还有 {{other}} 条",
+      "reviewPeriod": "整理本期 {{count}} 条",
+      "includeRelated": "另加其他日期的 {{count}} 条",
+      "feedbackPeriod": "少看和忽略只影响本期所列记录。",
       "reason": {
         "url": "不同日期访问了同一网址，共 {{count}} 条记录",
         "github": "同一议题或变更请求在不同日期有 {{count}} 条记录",

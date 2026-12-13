@@ -89,6 +89,10 @@ async def test_large_offer_fits_command_and_retains_every_day():
     ]
     card = await _card(SimpleNamespace(user_id="owner"), group, [], middle, late)
     assert card is not None
+    assert card["event_ids"] == ["1"]
+    assert card["outside_count"] == MAX_SELECTION - 1
+    card = await _card(SimpleNamespace(user_id="owner"), group, [], None, None)
+    assert card is not None
     command = Start(idempotency_key="use-card", event_ids=card["event_ids"])
     assert len(command.event_ids) == MAX_SELECTION
     assert command.event_ids == [item["event_id"] for item in card["evidence"]]

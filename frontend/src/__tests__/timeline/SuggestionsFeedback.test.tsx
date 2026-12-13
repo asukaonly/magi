@@ -145,3 +145,18 @@ it('mounts a long offer only when opened and reveals its originals in short batc
   await user.click(offer);
   await waitFor(() => expect(screen.queryAllByText(/^Entry number/)).toHaveLength(0));
 });
+
+it.each([false, true])('requires explicit expansion for out-of-period suggestions (%s)', async expand => {
+  const user = userEvent.setup();
+  const scope = {start:1783130000, end:1783216400};
+  transport.get.mockResolvedValue(result([{...candidate, outside_count:42}]));
+  transport.post.mockRejectedValueOnce(new Error('Unavailable'));
+  render(<MemoryRouter><Suggestions range={scope}/></MemoryRouter>);
+  await user.click(await screen.findByText(candidate.title));
+  expect(screen.getByText('1 in this period · 42 on other dates')).toBeVisible();
+  await user.click(screen.getByRole('button', {name:expand ? 'Also include 42 from other dates' : 'Review this period (1)'}));
+  const [url, request] = transport.post.mock.calls[0];
+  expect(url).toBe('/timeline/drafts');
+  expect(request).toMatchObject({time_start:scope.start, time_end:scope.end,event_ids:['original']});
+  expect(request.include_related).toBe(expand ? true : undefined);
+});
