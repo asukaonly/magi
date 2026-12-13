@@ -8,7 +8,7 @@ from typing import Any
 from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...personal_history import PersonalHistory
-from .authority import authorized, evidence
+from .authority import authorized, authorized_experiences, evidence
 from .codec import experience_row_to_dict
 from .curation import digest, require_version, unavailable
 from .curation_drafts import DraftStore
@@ -98,43 +98,31 @@ class ExperienceReader:
             )[0]
             scope = [self.history.client_id, revision, base, params, count, latest]
             offset = start_offset(scope, cursor)
-            columns = (
-                "*"
-                if drafts
-                else """*, (SELECT json_group_array(member_id) FROM experience_members m
-                  WHERE m.experience_id=experiences.experience_id AND member_type='event' AND role!='excluded') AS refs"""
-            )
             order = (
                 "updated_at DESC,draft_id"
                 if drafts
                 else "user_pinned DESC,time_end DESC,experience_id"
             )
             rows = await db.execute_fetchall(
-                f"SELECT {columns} FROM {base} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                f"SELECT * FROM {base} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             )
+        if drafts:
             refs = [
                 [v["event_id"] for v in json.loads(row["possible_evidence_json"])]
-                if drafts
-                else json.loads(row["refs"])
                 for row in rows
             ]
-        originals = (
-            {
-                event["event_id"]: event
-                for event in await self.history.originals([k for group in refs for k in group])
-            }
-            if refs
-            else {}
-        )
-        items = []
-        for row, keys in zip(rows, refs, strict=True):
-            if not keys or not set(keys) <= originals.keys():
-                continue
-            if drafts:
-                items.append(_draft_summary(dict(row)))
-            elif len(keys) == row["source_event_count"]:
-                items.append(_summary(experience_row_to_dict(row), originals[keys[0]]))
+            keys = list(dict.fromkeys(k for group in refs for k in group))
+            originals = {row["event_id"] for row in await self.history.originals(keys)} if keys else set()
+            items = [
+                _draft_summary(dict(row)) for row, group in zip(rows, refs, strict=True)
+                if group and set(group) <= originals
+            ]
+        else:
+            matches = await authorized_experiences(
+                self.history, [experience_row_to_dict(row) for row in rows],
+            )
+            items = [_summary(match.item, match.first) for match in matches]
         require_version(revision, await governance_revision(self.history.memory))
         next_offset = offset + len(rows)
         return {

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
 import json
+from dataclasses import dataclass
+from typing import Any
 
 from ....core.sqlite import sqlite_connection_async
 from ...personal_history import PersonalHistory, history_event
@@ -48,13 +49,49 @@ async def experience_cards(
         ORDER BY e.user_pinned DESC, e.time_end DESC, e.experience_id
     """
     async with sqlite_connection_async(path, profile="readonly") as db:
-        await db.execute("BEGIN")
         rows = await db.execute_fetchall(
             selection, (history.user_id, json.dumps(experience_ids or []), query, query, query, json.dumps(event_ids)),
         )
-        if not rows:
-            return []
-        items = [experience_row_to_dict(row) for row in rows]
+    matches = await authorized_experiences(
+        history, [experience_row_to_dict(row) for row in rows], include_chapters=True,
+    )
+    cards = []
+    for match in matches:
+        item = match.item
+        key = item["experience_id"]
+        first = evidence(match.first)["content_preview"]
+        title = item["user_label"] or first
+        note = item["user_note"]
+        cards.append({
+            "experience_id": key, "title": title, "time_start": item["time_start"], "time_end": item["time_end"],
+            "text": (note or item["user_label"] or first)[:400],
+            "attribution": "user" if note or item["user_label"] else "record",
+            "version": digest([key, item["structure_revision"], item["decision_revision"], item["annotation_revision"]]),
+            "source_event_ids": match.event_ids,
+            "chapters": match.chapters,
+        })
+        if limit is not None and len(cards) >= limit:
+            break
+    return cards
+
+
+@dataclass(frozen=True)
+class AuthorizedExperience:
+    item: dict[str, Any]
+    first: dict[str, Any]
+    event_ids: list[str]
+    chapters: list[dict[str, Any]]
+
+
+async def authorized_experiences(
+    history: PersonalHistory, items: list[dict[str, Any]], *, include_chapters: bool = False,
+) -> list[AuthorizedExperience]:
+    """Recheck every member, field dependency and revision for a page of candidates."""
+    if not items:
+        return []
+    path = history.memory.l2.db_path
+    async with sqlite_connection_async(path, profile="readonly") as db:
+        await db.execute("BEGIN")
         keys = json.dumps([item["experience_id"] for item in items])
         refs: dict[str, list[str]] = {item["experience_id"]: [] for item in items}
         dependencies: dict[str, set[str]] = {key: set() for key in refs}
@@ -70,46 +107,41 @@ async def experience_cards(
             (keys,),
         ):
             dependencies[key].add(event_id)
-        for key, chapter, title, members in await db.execute_fetchall(
-            """SELECT experience_id,chapter_id,title,event_ids_json FROM experience_chapters
-               WHERE experience_id IN (SELECT value FROM json_each(?)) ORDER BY experience_id,position""", (keys,),
-        ):
-            chapters[key].append({"chapter_id": chapter, "title": title, "event_ids": json.loads(members)})
+        if include_chapters:
+            for key, chapter, title, members in await db.execute_fetchall(
+                """SELECT experience_id,chapter_id,title,event_ids_json FROM experience_chapters
+                   WHERE experience_id IN (SELECT value FROM json_each(?)) ORDER BY experience_id,position""", (keys,),
+            ):
+                chapters[key].append({"chapter_id": chapter, "title": title, "event_ids": json.loads(members)})
     requested = list(dict.fromkeys(ref for group in refs.values() for ref in group))
     originals = {row["event_id"]: row for row in await history.originals(requested)}
     # Reject changes made while the remote or local L1 provider checked the originals.
     async with sqlite_connection_async(path, profile="readonly") as db:
         versions = {
             row[0]: tuple(row[1:]) for row in await db.execute_fetchall(
-                """SELECT experience_id,structure_revision,decision_revision,updated_at FROM experiences
-                   WHERE owner_id=? AND status='active' AND experience_id IN (SELECT value FROM json_each(?))""",
+                """SELECT experience_id,structure_revision,decision_revision,updated_at,status FROM experiences
+                   WHERE owner_id=? AND status IN ('active','hidden') AND experience_id IN (SELECT value FROM json_each(?))""",
                 (history.user_id, keys),
             )
         }
-    cards = []
+    matches = []
     for item in items:
         key = item["experience_id"]
         ids = refs[key]
-        if not ids or len(ids) != item["source_event_count"] or not dependencies[key] <= set(ids):
+        members = set(ids)
+        if item["owner_id"] != history.user_id or not ids or len(members) != len(ids):
             continue
-        if not set(ids) <= originals.keys() or versions.get(key) != (
-            item["structure_revision"], item["decision_revision"], item["updated_at"],
+        if len(members) != item["source_event_count"] or not dependencies[key] <= members:
+            continue
+        if not members <= originals.keys() or versions.get(key) != (
+            item["structure_revision"], item["decision_revision"], item["updated_at"], item["status"],
         ):
             continue
-        first = evidence(originals[ids[0]])["content_preview"]
-        title = item["user_label"] or first
-        note = item["user_note"]
-        cards.append({
-            "experience_id": key, "title": title, "time_start": item["time_start"], "time_end": item["time_end"],
-            "text": (note or item["user_label"] or first)[:400],
-            "attribution": "user" if note or item["user_label"] else "record",
-            "version": digest([key, item["structure_revision"], item["decision_revision"], item["annotation_revision"]]),
-            "source_event_ids": ids,
-            "chapters": [chapter for chapter in chapters[key] if set(chapter["event_ids"]) <= set(ids)],
-        })
-        if limit is not None and len(cards) >= limit:
-            break
-    return cards
+        matches.append(AuthorizedExperience(
+            item=item, first=originals[ids[0]], event_ids=ids,
+            chapters=[chapter for chapter in chapters[key] if set(chapter["event_ids"]) <= members],
+        ))
+    return matches
 
 
 async def search_experiences(

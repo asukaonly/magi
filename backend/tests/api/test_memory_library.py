@@ -120,6 +120,16 @@ async def test_library_checks_complete_lineage_and_paginates_native_evidence(tmp
             second = (await client.get("timeline/experiences/trip/evidence", params={"cursor": first["next_cursor"]})).json()
             assert [row["event_id"] for row in second["items"]] == ["r4", "r5"]
             assert second["next_cursor"] is None
+            # A field with an unresolved contributor blocks both collection and search cards.
+            assert (await client.get("timeline/experiences")).json()["items"][0]["experience_id"] == "trip"
+            async with aiosqlite.connect(memory.memory_db_path) as db:
+                await db.execute("INSERT INTO experience_dependencies VALUES('trip','user_note','missing')")
+                await db.commit()
+            assert (await client.get("timeline/experiences")).json()["items"] == []
+            assert (await client.get("memory/library?query=trip")).json()["items"] == []
+            async with aiosqlite.connect(memory.memory_db_path) as db:
+                await db.execute("DELETE FROM experience_dependencies WHERE experience_id='trip'")
+                await db.commit()
             await memory.l1.mark_deleted("r5")
             assert (await client.get("memory/library?query=trip")).json()["items"] == []
             assert (await client.get("timeline/experiences/trip/evidence")).status_code == 404
