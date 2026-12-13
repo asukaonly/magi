@@ -1,7 +1,6 @@
 import type { CalendarReturn } from '../experiences/navigation';
 import { Suggestions } from '../experiences/Suggestions';
-import type { Suggestion } from '@/api/modules/timelineExperiences';
-import { PeriodMoments } from './PeriodMoments';
+import { PeriodComparison, PeriodHighlights, PeriodMoments } from './PeriodMoments';
 import { ChevronRight, Feather, Image } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TimelinePeriodReview, TimelineReviewPeriod, TimelineStandoutItem, TimelineViewportResponse } from '@/api/modules/timeline';
@@ -47,14 +46,12 @@ export function PeriodReviewReader({
   const monthly = scale === 'month';
   const date = (timestamp: number, weekday = false) => new Date(timestamp * 1000).toLocaleDateString(locale, { month: 'numeric', day: 'numeric', ...(weekday ? { weekday: 'short' } : {}) });
   const summary = readableText(viewport.overview.essence_prose || viewport.overview.summary);
-  const reading = (comparison?: Suggestion) => <>
-    {!selected && <PeriodMoments reading={review?.reading} monthly={monthly}
-      comparison={comparison} onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience}
-      standoutItems={filtered ? [] : standoutItems.filter(item => item.start <= now)}
-      onSelectStandout={onSelectStandout}/>}
+  const reading = <>
+    {!selected && !filtered && hasRecords && <PeriodMoments reading={review?.reading} monthly={monthly}
+      onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience}/>}
     {topics.length > 0 ? <section className="mb-7" aria-label={t('timeline.period.topics')}>
       <h2 className="mb-3 text-[13px] font-medium text-muted-foreground">{t(scale === 'week' ? 'timeline.period.weekTopics' : 'timeline.period.topics')}</h2>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
         {topics.map(topic => {
           const content = <>
             <span className="block text-[16px] font-medium leading-6 wrap-anywhere">{topic.title}</span>
@@ -80,7 +77,7 @@ export function PeriodReviewReader({
       </div>
       <div className="divide-y divide-border/55 border-y border-border/55">
         {periods.map(period => <button key={period.start} id={`review-period-${period.target_start}`} type="button" onClick={() => onSelectPeriod?.(period)}
-          className="grid w-full grid-cols-[90px_minmax(0,1fr)_14px] items-center gap-3 rounded-md px-1.5 py-2.5 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[118px_minmax(0,1fr)_72px_14px]">
+          className="grid w-full grid-cols-[90px_minmax(0,1fr)_14px] items-center gap-3 rounded-md px-1.5 py-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[118px_minmax(0,1fr)_72px_14px]">
           <span className="text-[12px] leading-5 tabular-nums text-muted-foreground">{scale === 'week' ? date(period.start, true) : `${date(period.start)}–${period.end > now ? t('timeline.readPeriod.toToday') : date(period.end - 1)}`}</span>
           <span className={cn('line-clamp-2 text-[14px] leading-6 wrap-anywhere', !period.event_count && 'text-muted-foreground')}>
             {period.summary || (period.event_count ? t('timeline.period.recordedSources', { sources: period.source_types.slice(0, 3).map(source => labelForSource(source, t)).join('、') }) : t('timeline.period.noRecords'))}
@@ -89,10 +86,9 @@ export function PeriodReviewReader({
           <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
         </button>)}
       </div>
-      {review?.summary_status !== 'ready' && <p className="mt-3 text-xs text-muted-foreground">{t('timeline.readPeriod.summaryPending')}</p>}
     </section>}
   </>;
-  return <div className="mx-auto w-full max-w-[1060px] px-5 py-7 text-foreground sm:px-8 lg:px-10" data-testid="period-review">
+  return <div className="mx-auto w-full max-w-[960px] px-5 py-7 text-foreground sm:px-8 lg:px-10" data-testid="period-review">
     <header className="mb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ReviewDatePicker dateLabel={dateLabel} />
@@ -101,14 +97,18 @@ export function PeriodReviewReader({
           {onOpenCover ? <button type="button" onClick={onOpenCover} aria-label={t('timeline.cover.open')} className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{coverUrl ? <ProtectedImage data-testid="timeline-period-cover" src={coverUrl} alt="" className="h-full w-full object-cover" /> : <Image className="h-4 w-4" />}</button> : null}
         </div>
       </div>
-      {summary ? <p className="mt-3 line-clamp-2 max-w-[860px] text-[14px] leading-6 text-muted-foreground">{summary}</p> : null}
+      {summary && summary !== topics.map(topic => topic.title).join(' · ') ? <p className="mt-3 max-w-[860px] text-[15px] leading-7 wrap-anywhere">{summary}</p> : null}
       {!hasRecords && <p className="mt-3 text-sm text-muted-foreground">{t('timeline.period.empty')}</p>}
     </header>
-    {calendar && !selected && !filtered && hasRecords
-      ? <Suggestions calendar={calendar} range={{ start: viewport.viewport.start, end: viewport.viewport.end, timezone: calendar.timezone }}>
-          {reading}
-        </Suggestions>
-      : reading()}
+    {reading}
+    {/* Late episode and suggestion responses must not move the calendar under the pointer. */}
+    {!selected && !filtered && hasRecords && <PeriodHighlights reading={review?.reading}
+      items={standoutItems.filter(item => item.start >= viewport.viewport.start && item.start < viewport.viewport.end && item.start <= now)}
+      onSelect={onSelectStandout}/>}
+    {calendar && !selected && !filtered && hasRecords &&
+      <Suggestions calendar={calendar} range={{ start: viewport.viewport.start, end: viewport.viewport.end, timezone: calendar.timezone }}>
+        {match => match && <PeriodComparison match={match} onOpen={onOpenMoment}/>}
+      </Suggestions>}
   </div>;
 }
 

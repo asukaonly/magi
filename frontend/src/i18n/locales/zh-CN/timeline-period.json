@@ -13,6 +13,5 @@
   },
   "open": "回到 {{date}} {{time}}，{{source}}，{{title}}",
   "story": "查看经历「{{title}}」",
-  "summaryPending": "概览尚未生成",
   "toToday": "截至今天"
 }

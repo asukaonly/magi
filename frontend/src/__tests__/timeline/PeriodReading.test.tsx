@@ -26,7 +26,7 @@ const comparison = [
   {anchor_id:'shop-2', records:[record('song', next - 60, 'The song'), record('shop-2', next, 'Shop')]},
 ];
 const period = {start, end, target_start:start, scale:'day' as const, summary:'First morning', event_count:2, source_types:[], has_summary:false};
-function setup(scale: 'week' | 'month', options: {filtered?: boolean; empty?: boolean} = {}) {
+function setup(scale: 'week' | 'month', options: {filtered?: boolean; empty?: boolean; highlightTitles?: string[]} = {}) {
   const future = Date.now() / 1000 + 7 * 86400;
   const calendar = {scale, start, scrollTop:0, trail:[], timezone:'Asia/Shanghai'};
   const viewport: TimelineViewportResponse = {
@@ -50,7 +50,7 @@ function setup(scale: 'week' | 'month', options: {filtered?: boolean; empty?: bo
   const onOpenExperience = vi.fn();
   const onSelectStandout = vi.fn();
   const highlights = [1,2,3].map(id => ({
-    episode_id:String(id), start, end, scale:'day', title:'Highlight '+id, date:'', source:'user' as const, score:id,
+    episode_id:String(id), start, end, scale:'day', title:options.highlightTitles?.[id - 1] ?? 'Highlight '+id, date:'', source:'user' as const, score:id,
   }));
   render(<MemoryRouter><PeriodReviewReader calendar={calendar} scale={scale} viewport={viewport} dateLabel="January"
     onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience}
@@ -67,12 +67,14 @@ beforeEach(async () => {
   }});
 });
 
-it('compares two dates before the week calendar without displacing existing highlights', async () => {
+it('keeps the week and confirmed moments ahead of asynchronously loaded comparisons', async () => {
   const user = userEvent.setup();
   const {onOpenMoment, onOpenExperience, onSelectStandout} = setup('week');
   const pair = await screen.findByRole('region', {name:'Around two visits to the same page'});
   expect(transport.get).toHaveBeenCalledWith('/timeline/suggestions', {params: expect.objectContaining({start,end,timezone:'Asia/Shanghai'})});
-  expect(pair.compareDocumentPosition(screen.getByText('Kyoto')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('Kyoto').compareDocumentPosition(pair) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('First morning').compareDocumentPosition(pair) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(pair).getAllByText('Shop')).toHaveLength(1);
   expect(screen.getByText('A fleeting tune')).toBeInTheDocument();
   expect(screen.getAllByText(/Highlight [123]/)).toHaveLength(3);
   expect(screen.queryByText('Future week')).toBeNull();
@@ -105,6 +107,8 @@ it('does not load unfiltered offers or highlights while filtering the calendar',
   setup('week', {filtered:true});
   expect(transport.get).not.toHaveBeenCalled();
   expect(screen.queryByText('Highlight 2')).toBeNull();
+  expect(screen.queryByText('Kyoto')).toBeNull();
+  expect(screen.queryByText('A fleeting tune')).toBeNull();
 });
 
 it('refuses a comparison detached from its suggested originals', async () => {
@@ -112,4 +116,31 @@ it('refuses a comparison detached from its suggested originals', async () => {
     items:[{...item('a'), comparison, event_ids:['alien']}], next_cursor:null,
   }});
   await expect(experienceApi.suggestions(false, {start,end})).rejects.toThrow();
+});
+
+
+it('keeps keyboard focus and the calendar mounted while the comparison is pending', async () => {
+  let resolve!: (value: unknown) => void;
+  transport.get.mockReturnValueOnce(new Promise(complete => { resolve = complete; }));
+  setup('week');
+  const day = screen.getByRole('button', {name:/First morning/});
+  day.focus();
+  expect(screen.queryByText('Overview pending')).toBeNull();
+  expect(screen.getByText('A fleeting tune')).toBeInTheDocument();
+  resolve({success:true, data:{items:[{...item('a'), comparison}], next_cursor:null}});
+  const pair = await screen.findByRole('region', {name:'Around two visits to the same page'});
+  expect(day).toHaveFocus();
+  expect(day.compareDocumentPosition(pair) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('A fleeting tune')).toBeInTheDocument();
+});
+
+it('omits redundant and contact-only highlights without losing the original episode link', async () => {
+  const user = userEvent.setup();
+  const {onSelectStandout} = setup('month', {highlightTitles:[
+    'A fleeting tune', 'private@example.com', 'Itinerary https://private.example.com/secret',
+  ]});
+  expect(screen.getAllByText('A fleeting tune')).toHaveLength(1);
+  expect(screen.queryByText(/private|secret/)).toBeNull();
+  await user.click(screen.getByText('Itinerary …'));
+  expect(onSelectStandout).toHaveBeenCalledWith(expect.objectContaining({episode_id:'3'}));
 });

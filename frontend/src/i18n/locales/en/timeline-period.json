@@ -13,6 +13,5 @@
   },
   "open": "Revisit {{date}} at {{time}}, {{source}}, {{title}}",
   "story": "View experience “{{title}}”",
-  "summaryPending": "Overview pending",
   "toToday": "Through today"
 }
