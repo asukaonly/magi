@@ -1,7 +1,13 @@
 {
   "organize": "Organize",
+  "read": "Back to reading",
   "latest": "Latest · {{date}}",
   "settings": "Manage experiences",
   "emptyFilter": "No experiences in this view.",
-  "emptyLibrary": "Save records together to follow a story across days. You can always revisit individual records on the calendar."
+  "emptyLibrary": "Save records together to follow a story across days. You can always revisit individual records on the calendar.",
+  "show": "See all {{count}} records",
+  "collapse": "Show highlights",
+  "missing": "The original you opened is no longer in this experience.",
+  "other": "Other records",
+  "contents": "Chapters"
 }

@@ -49,12 +49,23 @@ export function CoverControls({hasCover, upload, clear, disabled}: {
   </>;
 }
 
+export function OriginalDayLink({item, record}: {item: Experience; record: Evidence}) {
+  const {t} = useTranslation('app');
+  const stamp = new Date(record.timestamp * 1000);
+  stamp.setHours(0, 0, 0, 0);
+  return <Link className="text-xs text-primary hover:underline" to="/timeline"
+    state={{fromExperience:item.experience_id, hidden:item.status === 'hidden', calendar: {
+      scale:'day', start:stamp.getTime()/1000, timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+      trail:[], scrollTop:0, moment:record.timestamp, eventId:record.event_id,
+    }}}>{t('timeline.curate.day')}</Link>;
+}
+
 export function EvidenceLine({item, selected, toggle, disableToggle, children}: {
   item: Evidence; selected?: boolean; toggle?: () => void; disableToggle?: boolean; children?: ReactNode;
 }) {
   const {t, i18n} = useTranslation('app');
   const [reading, setReading] = useState(false);
-  const date = new Date(item.timestamp * 1000).toLocaleString(i18n.language);
+  const date = new Date(item.timestamp * 1000).toLocaleString(i18n.language, {dateStyle: 'medium', timeStyle: 'short'});
   return <div className="flex flex-wrap items-start gap-3 py-3 text-sm">
     {toggle && <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" aria-label={item.content_preview || date} checked={selected} disabled={disableToggle} onChange={toggle}/>}
     <div className="min-w-36 flex-1 space-y-1.5">

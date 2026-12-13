@@ -25,7 +25,7 @@ type Failure = ReturnType<typeof writeError> | 'editInterrupted';
 
 export function useExperienceEditor(id: string, hidden: boolean) {
   const {t} = useTranslation('app');
-  const {calendar} = useTimelineState();
+  const {calendar, eventId} = useTimelineState();
   const navigate = useAppNavigate();
   const begin = useRequestOwner();
   const [item, setItem] = useState<ExperienceDetail>();
@@ -52,7 +52,7 @@ export function useExperienceEditor(id: string, hidden: boolean) {
     if (writing.current) return;
     const current = begin('read');
     try {
-      const next = await experienceApi.get(id, hidden);
+      const next = await experienceApi.get(id, hidden, eventId);
       if (!current()) return;
       if (redacted.current) {
         // Never resurrect a revoked chapter or text derived from withdrawn records.
@@ -72,7 +72,7 @@ export function useExperienceEditor(id: string, hidden: boolean) {
         setError(previous => previous ?? (redacted.current ? kind : 'editInterrupted'));
       }
     } finally { if (current()) setLoading(false); }
-  }, [begin, id, hidden, reset]);
+  }, [begin, id, hidden, eventId, reset]);
 
   useEffect(() => {void load();}, [load]);
   useTimelineInvalidation(reason => {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
 import reading from '@/i18n/locales/en/timeline-experience.json';
+import readingZh from '@/i18n/locales/zh-CN/timeline-experience.json';
 
 const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn(), patch:vi.fn(), delete:vi.fn()}));
 vi.mock('@/api/client', async importOriginal => ({
@@ -60,6 +61,7 @@ async function open(path:string, state:unknown = null) {
 beforeEach(() => {
   vi.resetAllMocks();
   transport.get.mockImplementation(async (path:string) => {
+    if (path === '/timeline/suggestions') return ok(page([]));
     if (path === '/timeline/viewport') return ok(viewport);
     if (path === '/timeline/drafts/draft-1') return ok(draft);
     if (path === '/timeline/experiences') return ok(page([detail]));
@@ -85,6 +87,7 @@ describe('production timeline routes and HTTP boundaries', () => {
     await open('/timeline',{calendar:origin});
     const row = await screen.findByRole('button',{name:/An evening/}, {timeout:5000});
     await user.click(row);
+    await user.click(await screen.findByRole('button',{name:'Select records'}));
     await user.click(await screen.findByRole('checkbox',{name:original.content_preview}));
     await user.click(screen.getByRole('button',{name:/Organize as experience/}));
     await screen.findByRole('heading',{name:t.draft});
@@ -174,6 +177,62 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(transport.post).toHaveBeenLastCalledWith('/timeline/drafts/draft-1/commit',expect.objectContaining({expected_revision:2.5}));
   });
 
+  it('opens the linked chapter and nearby originals without showing editing controls or a full evidence query', async () => {
+    const focus = {...original, event_id:'sunset', content_preview:'River walk'};
+    const active = {event_id:focus.event_id, timestamp:stamp, title:focus.content_preview, source_type:'browser', content:'', summary:'',
+      match:'time', correction_status:'uncorrected', correction_event_id:null, archived:false};
+    const chapter = {chapter_id:'kyoto', title:'An evening in Kyoto', summary:'Leave time for the river', event_ids:['song','sunset']};
+    transport.get.mockResolvedValueOnce(ok({...detail, chapters:[chapter],
+      reading_sections:[{chapter_id:'kyoto',count:2,records:[original,focus]}]}));
+    const read = transport.get.getMockImplementation()!;
+    transport.get.mockImplementation(async (path:string) => {
+      if (path === '/timeline/events/sunset/around') return ok({
+        anchor:active, before:[{...active,event_id:'shop',title:'Sweet shop'}], after:[],
+        coverage:'complete', before_cursor:null, after_cursor:null,
+      });
+      return read(path);
+    });
+    await open('/timeline/experiences/trip',{eventId:focus.event_id});
+    await screen.findByText('Sweet shop');
+    expect(await screen.findByRole('heading',{name:chapter.title})).toBeInTheDocument();
+    expect(screen.getByText(chapter.summary)).toBeInTheDocument();
+    expect(screen.getByRole('article',{current:true})).toHaveFocus();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button',{name:t.remove})).toBeNull();
+    expect(transport.get).toHaveBeenCalledWith('/timeline/experiences/trip',{params:{include_hidden:false,focus_event_id:focus.event_id}});
+    expect(transport.get).not.toHaveBeenCalledWith('/timeline/experiences/trip/evidence',expect.anything());
+    expect(transport.post).not.toHaveBeenCalled();
+    await userEvent.click(within(screen.getByRole('article',{current:true})).getByRole('link',{name:t.day}));
+    expect(window.history.state.usr).toMatchObject({fromExperience:'trip',calendar:{eventId:'sunset',moment:stamp}});
+  });
+
+  it('expands only the chosen chapter and keeps unassigned records visible', async () => {
+    const third = {...original,event_id:'cafe',content_preview:'Cafe'};
+    const chapter = {chapter_id:'return', title:'Return train', event_ids:[other.event_id,third.event_id,original.event_id]};
+    const unassigned = {...original,event_id:'late',content_preview:'Late bus'};
+    transport.get.mockResolvedValueOnce(ok({...detail, chapters:[chapter],source_event_count:4,reading_sections:[
+      {chapter_id:'return',count:3,records:[other,original]},{chapter_id:null,count:1,records:[unassigned]},
+    ]}));
+    await open('/timeline/experiences/trip');
+    await screen.findByText(chapter.title);
+    expect(screen.queryByText(third.content_preview)).toBeNull();
+    transport.get.mockResolvedValueOnce(ok({...page([other,third,original]),version:detail.version}));
+    await userEvent.click(screen.getByRole('button',{name:reading.show.replace('{{count}}','3')}));
+    await screen.findByText(third.content_preview);
+    expect(screen.getByText(unassigned.content_preview)).toBeInTheDocument();
+    expect(transport.get).toHaveBeenLastCalledWith('/timeline/experiences/trip/evidence',
+      {params:expect.objectContaining({chapter_id:chapter.chapter_id, include_hidden:false})});
+    await userEvent.click(screen.getByRole('button',{name:reading.collapse}));
+    expect(screen.queryByText(third.content_preview)).toBeNull();
+  });
+
+  it('rejects an empty chapter preview from a malformed detail response', async () => {
+    transport.get.mockResolvedValueOnce(ok({...detail,reading_sections:[{chapter_id:null,count:1,records:[]}]}));
+    await open('/timeline/experiences/trip');
+    await screen.findByRole('alert');
+    expect(screen.queryByText(detail.user_label)).toBeNull();
+  });
+
   it('renders on a direct visit, preserves user titles across languages and confirms removal separately from deletion', async () => {
     const user = userEvent.setup();
     const {i18n} = await open('/timeline/experiences/trip');
@@ -181,13 +240,15 @@ describe('production timeline routes and HTTP boundaries', () => {
     await act(async () => {await i18n.changeLanguage('zh-CN');});
     const c = zh.timeline.curate;
     expect(screen.getByRole('heading',{name:detail.user_label})).toBeInTheDocument();
-    await user.click(screen.getAllByRole('button',{name:c.remove})[0]);
+    await user.click(screen.getByRole('button',{name:readingZh.organize}));
+    await user.click((await screen.findAllByRole('button',{name:c.remove}))[0]);
     expect(transport.post).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button',{name:c.exclude}));
     expect(transport.post).toHaveBeenCalledWith('/timeline/experiences/apply',expect.objectContaining({
       experience_id:'trip',action:'remove',event_ids:['song'],expected_structure_revision:3,expected_decision_revision:4,
     }));
-    await user.click(await screen.findByRole('button',{name:c.delete}));
+    await user.click(await screen.findByRole('button',{name:readingZh.settings}));
+    await user.click(await screen.findByRole('menuitem',{name:c.delete}));
     const confirmation = screen.getByRole('alert');
     expect(confirmation).toHaveTextContent('保留 2 条原件');
     expect(transport.post).toHaveBeenCalledOnce();
@@ -198,6 +259,7 @@ describe('production timeline routes and HTTP boundaries', () => {
   it('preserves all other assignments when moving records across manual chapters', async () => {
     const user = userEvent.setup();
     await open('/timeline/experiences/trip');
+    await user.click(await screen.findByRole('button',{name:reading.organize}));
     await user.click(await screen.findByRole('button',{name:t.editChapters}));
     await user.click(screen.getByRole('button',{name:t.newChapter}));
     const heading = screen.getByRole('textbox');
@@ -331,6 +393,7 @@ describe('timeline history and confirmation boundaries', () => {
     const user = userEvent.setup();
     await open('/timeline/experiences/trip');
     await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     const settings = ok({enabled:true,model_enabled:false,status:'ready',updated_at:null});
     transport.get.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings);
     await user.click(screen.getByRole('button',{name:t.request}));
@@ -343,6 +406,7 @@ describe('timeline history and confirmation boundaries', () => {
     const user = userEvent.setup();
     await open('/timeline/experiences/trip');
     await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     transport.get.mockResolvedValueOnce(ok({enabled:true,model_enabled:true,status:'ready',updated_at:null}));
     await user.click(screen.getByRole('button',{name:t.request}));
     await screen.findByText(t.modelHint);
@@ -456,6 +520,7 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
     const user = userEvent.setup();
     await open(detailPath);
     await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(screen.getByRole('button',{name:t.edit}));
     fireEvent.change(screen.getByLabelText(t.name), {target:{value:'Unsaved title'}});
     const read = transport.get.getMockImplementation()!;
@@ -481,6 +546,7 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
       window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail:{resource:'sources'}}));
     });
     await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(screen.getByRole('button',{name:t.edit}));
     fireEvent.change(screen.getByLabelText(t.name), {target:{value:'Local private edit'}});
     let authorize!: (value:unknown) => void;
@@ -505,6 +571,7 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
     const user = userEvent.setup();
     await open(detailPath);
     await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(screen.getByRole('button',{name:t.edit}));
     const save = screen.getByRole('button',{name:en.common.save});
     expect(save).toBeDisabled();
@@ -528,9 +595,10 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
     transport.get.mockResolvedValueOnce(ok({...detail,chapters:[chapter]}));
     await open(detailPath);
     await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(screen.getByRole('button',{name:t.editChapters}));
     fireEvent.change(screen.getByRole('textbox'), {target:{value:'New chapter name'}});
-    for (const name of [t.edit, t.complete, t.hide, t.delete, t.pin]) {
+    for (const name of [t.edit, reading.settings, reading.read]) {
       expect(screen.getByRole('button',{name})).toBeDisabled();
     }
     const ask = vi.spyOn(window,'confirm').mockReturnValue(false);
@@ -558,7 +626,9 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
     await screen.findByText(original.content_preview);
     let fail!: () => void;
     transport.post.mockImplementationOnce(() => new Promise((_, reject) => {fail=() => reject({status:503});}));
-    await user.click(screen.getByRole('button',{name:t.complete}));
+    await user.click(screen.getByRole('button',{name:reading.organize}));
+    await user.click(screen.getByRole('button',{name:reading.settings}));
+    await user.click(await screen.findByRole('menuitem',{name:t.complete}));
     expect(screen.getByRole('button',{name:t.edit})).toBeDisabled();
     expect(screen.getByRole('button',{name:t.editChapters})).toBeDisabled();
     await user.click(screen.getByText('Test navigation'));
@@ -575,7 +645,8 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
     transport.get.mockResolvedValueOnce(ok({...detail,chapters:[chapter]}));
     await open(detailPath);
     await screen.findByText(original.content_preview);
-    await user.click(screen.getAllByRole('button',{name:t.remove})[0]);
+    await user.click(screen.getByRole('button',{name:reading.organize}));
+    await user.click((await screen.findAllByRole('button',{name:t.remove}))[0]);
     expect(screen.getByText(t.emptyChapterWarning.replace('{{title}}',chapter.title))).toBeInTheDocument();
     expect(transport.post).not.toHaveBeenCalled();
   });

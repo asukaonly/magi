@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
-import { Link } from 'react-router';
 import { experienceApi, type Chapter, type Evidence, type ExperienceAction, type ExperienceDetail } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EvidenceLine, PageFooter } from '@/components/timeline/experiences/Common';
+import { EvidenceLine, OriginalDayLink, PageFooter } from '@/components/timeline/experiences/Common';
 import { usePages } from '@/components/timeline/experiences/usePages';
 import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
@@ -31,9 +30,10 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
   const [removing, setRemoving] = useState<Evidence>();
   const [finding, setFinding] = useState(false);
   const draft = useStartDraft();
-  const page = usePages(item.version, cursor => experienceApi.evidence(item.experience_id, item.version, item.status === 'hidden', cursor));
-  const current = chapters.find(entry => entry.chapter_id === chapter);
-  const visible = page.items.filter(record => !current || current.event_ids.includes(record.event_id));
+  const scope = JSON.stringify([item.version, chapter]);
+  const page = usePages(scope, cursor =>
+    experienceApi.evidence(item.experience_id, item.version, item.status === 'hidden', cursor, chapter || undefined));
+  const assignments = new Map(chapters.flatMap(entry => entry.event_ids.map(id => [id, entry] as const)));
   const move = (index: number, delta: number) => {
     const next = chapters.slice();
     next.splice(index + delta, 0, ...next.splice(index, 1));
@@ -45,7 +45,7 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
         ? [...row.event_ids, eventId] : row.event_ids.filter(key => key !== eventId),
     })));
   };
-  return <fieldset disabled={disabled || draft.busy} className="space-y-5">
+  return <fieldset disabled={disabled || draft.busy} className="min-w-0 space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">{t('timeline.curate.records', {count: item.source_event_count})}</h2>
       <div className="flex flex-wrap gap-2">
@@ -75,17 +75,15 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
     </div> : chapters.length > 0 && <div className="flex flex-wrap gap-2">
       <Button variant={!chapter ? 'secondary' : 'ghost'} size="sm" onClick={() => setChapter('')}>{t('timeline.curate.filters.all')}</Button>
       {chapters.map(row => <Button key={row.chapter_id} variant={chapter === row.chapter_id ? 'secondary' : 'ghost'}
-        size="sm" onClick={() => setChapter(row.chapter_id)}>{row.title} · {row.event_ids.length}</Button>)}
+        className="h-auto max-w-full whitespace-normal wrap-anywhere" size="sm" onClick={() => setChapter(row.chapter_id)}>{row.title} · {row.event_ids.length}</Button>)}
     </div>}
     {selected.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 p-3">
       <p className="text-sm">{t('timeline.curate.copyHint')}</p>
       <Button size="sm" onClick={() => void draft.start({event_ids: selected}, calendar)}>{t('timeline.curate.copy', {count: selected.length})}</Button>
     </div>}
     <div className="divide-y border-t">
-      {visible.map(record => {
-        const assigned = chapters.find(entry => entry.event_ids.includes(record.event_id));
-        const stamp = new Date(record.timestamp * 1000);
-        stamp.setHours(0, 0, 0, 0);
+      {page.items.map(record => {
+        const assigned = assignments.get(record.event_id);
         return <article key={record.event_id}>
           <EvidenceLine item={record} selected={selected.includes(record.event_id)} toggle={editing || item.status === 'hidden' ? undefined : () =>
             setSelected(selected.includes(record.event_id) ? selected.filter(key => key !== record.event_id) : [...selected, record.event_id])}>
@@ -95,10 +93,7 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
               {chapters.map((entry, i) => <option value={entry.chapter_id} key={entry.chapter_id}>{entry.title || t('timeline.curate.chapterName', {index: i+1})}</option>)}
             </select> : <>
               <span className="text-xs text-muted-foreground">{assigned?.title}</span>
-              <Link className="text-xs text-primary hover:underline" to="/timeline" state={{fromExperience:item.experience_id, hidden:item.status === 'hidden', calendar: {
-                scale: 'day', start: stamp.getTime()/1000, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                trail: [], scrollTop: 0, focusId: record.event_id,
-              }}}>{t('timeline.curate.day')}</Link>
+              <OriginalDayLink item={item} record={record}/>
               <MemoryEvidenceButton target={{ title: record.content_preview, eventIds: [record.event_id] }}/>
               {item.status === 'active' && <Button size="sm" variant="ghost" onClick={() => setRemoving(record)}>{t('timeline.curate.remove')}</Button>}
             </>}

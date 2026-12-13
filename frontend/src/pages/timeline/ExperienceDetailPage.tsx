@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Ellipsis, NotebookPen } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { experienceApi, type Annotations, type ExperienceAction, type ExperienceDetail } from '@/api/modules/timelineExperiences';
@@ -10,7 +12,8 @@ import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { formatMemoryTimeRange } from '@/utils/memory-time';
+import { Suggestions } from '@/components/timeline/experiences/Suggestions';
+import { ExperienceReading } from './ExperienceReading';
 import { resolveTimelineAssetUrl } from '@/utils/timelineAssetUrl';
 import { useExperienceEditor } from './useExperienceEditor';
 import { Members } from './Members';
@@ -22,7 +25,9 @@ export default function ExperienceDetailPage() {
 }
 
 function Detail({id, hidden}: {id: string; hidden: boolean}) {
-  const {t, i18n} = useTranslation('app');
+  const {t} = useTranslation('app');
+  const {eventId} = useTimelineState();
+  const [organizing, setOrganizing] = useState(false);
   const {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
     chapterConflict, confirm, setConfirm, write, retry, reload, cancel, continueEditing,
@@ -55,19 +60,41 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   const completed = item.progress === 'completed';
   return <main className="memory-theme-surface h-full overflow-y-auto">
     <div className="mx-auto max-w-[960px] space-y-6 px-5 py-6 sm:px-8">
-      <ReturnLink/>
-      <ExperienceHero title={title} coverUrl={cover} variant="inline"
-        eyebrow={t(`timeline.curate.filters.${item.status === 'hidden' ? 'hidden' : item.progress}`)}
-        metadata={formatMemoryTimeRange(item.time_start, item.time_end, i18n.language)}
-        recapLabel={t('timeline.curate.note')} recap={item.user_note || t('timeline.curate.noNote')}
-        actions={item.status !== 'hidden' && <>
-          <Button size="sm" variant="outline" disabled={disabled} onClick={() => editAnnotation({})}>{t('timeline.curate.edit')}</Button>
-          <Button size="sm" variant="outline" disabled={disabled} onClick={() => annotate({user_pinned: !item.user_pinned})}>
-            {t(item.user_pinned ? 'timeline.curate.unpin' : 'timeline.curate.pin')}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ReturnLink/>
+        {item.status === 'active' ? <div className="flex items-center gap-1">
+          <Button size="sm" variant={organizing ? 'secondary' : 'outline'} disabled={disabled || confirm}
+            aria-pressed={organizing} onClick={() => setOrganizing(value => !value)}>
+            <NotebookPen size={15}/>{t(organizing ? 'timeline.readExperience.read' : 'timeline.readExperience.organize')}
           </Button>
-          <CoverControls disabled={disabled} hasCover={!!cover} clear={() => annotate({clear_cover:true})}
-            upload={file => void write(() => experienceApi.upload(item, file))}/>
-        </>}/>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="ghost" aria-label={t('timeline.readExperience.settings')} disabled={disabled || confirm}>
+                <Ellipsis size={18}/>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => annotate({user_pinned: !item.user_pinned})}>
+                {t(item.user_pinned ? 'timeline.curate.unpin' : 'timeline.curate.pin')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => apply({action:completed ? 'reopen' : 'complete'})}>
+                {t(completed ? 'timeline.curate.reopen' : 'timeline.curate.complete')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => apply({action:'hide'})}>{t('timeline.curate.hide')}</DropdownMenuItem>
+              <DropdownMenuSeparator/>
+              <DropdownMenuItem destructive onSelect={() => setConfirm(true)}>{t('timeline.curate.delete')}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div> : <Button size="sm" disabled={disabled} variant="outline" onClick={() => apply({action:'unhide'})}>
+          {t('timeline.curate.unhide')}
+        </Button>}
+      </div>
+      <ExperienceHero item={item}/>
+      {organizing && item.status === 'active' && <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={disabled || confirm} onClick={() => editAnnotation({})}>{t('timeline.curate.edit')}</Button>
+        <CoverControls disabled={disabled || confirm} hasCover={!!cover} clear={() => annotate({clear_cover:true})}
+          upload={file => void write(() => experienceApi.upload(item, file))}/>
+      </div>}
       {(error || conflict) && <div role="alert" className="rounded-md border p-3 text-sm">
         <p>{t(`timeline.curate.${chapterConflict ? 'chapterConflict' : conflict ? 'conflict' : error}`)}</p>
         {conflict ? <div className="mt-2 flex flex-wrap gap-2">
@@ -87,23 +114,20 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
           <Button disabled={conflict || !Object.keys(changes).length} onClick={() => annotate(changes)}>{t('common.save')}</Button>
         </div>
       </fieldset>}
-      <section className="flex flex-wrap gap-2">
-        {item.status === 'active' && <Button size="sm" disabled={disabled} variant="outline" onClick={() => apply({action:completed ? 'reopen' : 'complete'})}>
-          {t(completed ? 'timeline.curate.reopen' : 'timeline.curate.complete')}
-        </Button>}
-        <Button size="sm" disabled={disabled} variant="outline" onClick={() => apply({action:item.status === 'hidden' ? 'unhide' : 'hide'})}>
-          {t(item.status === 'hidden' ? 'timeline.curate.unhide' : 'timeline.curate.hide')}
-        </Button>
-        {item.status === 'active' && <Button size="sm" disabled={disabled} variant="ghost"  className="text-destructive" onClick={() => setConfirm(true)}>{t('timeline.curate.delete')}</Button>}
-      </section>
       {confirm && <div role="alert" className="space-y-3 rounded-lg border border-destructive/40 p-4 text-sm">
         <p>{t('timeline.curate.deleteHint',{title,count:item.source_event_count})}</p>
         <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>{t('common.cancel')}</Button>
         <Button size="sm" disabled={disabled} variant="destructive" onClick={() => apply({action:'delete', confirmed:true})}>{t('timeline.curate.confirmDelete')}</Button>
       </div>}
-      <Members key={item.structure_revision} item={item} apply={apply} disabled={busy || !!editing}
-        chapterEdits={chapters?.rows} onEditChapters={editChapters} conflict={conflict}/>
-      {item.status === 'active' && <Review key={item.version} item={item} disabled={disabled} onAction={review}/>}
+      {organizing && item.status === 'active'
+        ? <Members key={item.structure_revision} item={item} apply={apply} disabled={busy || !!editing || confirm}
+          chapterEdits={chapters?.rows} onEditChapters={editChapters} conflict={conflict}/>
+        : <ExperienceReading key={JSON.stringify([item.version, eventId])} item={item}/>}
+      {item.status === 'active' && !completed && !organizing && !busy && !confirm &&
+        <Suggestions targetExperienceId={id}/>}
+      {item.status === 'active' && (organizing || item.review_preview || item.experience_review ||
+        item.review_status === 'queued' || item.review_status === 'failed') &&
+        <Review key={item.version} item={item} disabled={disabled || confirm} onAction={review}/>}
     </div>
   </main>;
 }

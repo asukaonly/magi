@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown } from 'lucide-react';
+import { experienceApi, type Evidence, type ExperienceDetail } from '@/api/modules/timelineExperiences';
+import { OriginalDayLink, PageFooter } from '@/components/timeline/experiences/Common';
+import { experienceDates } from '@/components/timeline/experiences/dates';
+import { usePages } from '@/components/timeline/experiences/usePages';
+import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
+import { useTimelineState } from '@/components/timeline/experiences/navigation';
+import { SourceIcon, observationLabel } from '@/components/timeline/immersive/SourceIcon';
+import { NearbyMoments } from '@/components/timeline/immersive/NearbyMoments';
+import { HistoryReader } from '@/components/timeline/HistoryReader';
+import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
+import { cn } from '@/lib/utils';
+
+type Section = ExperienceDetail['reading_sections'][number];
+interface Reader {
+  item: ExperienceDetail;
+  active?: string;
+  toggle: (id: string) => void;
+  open: (id: string) => void;
+}
+
+export function ExperienceReading({item}: {item: ExperienceDetail}) {
+  const {t} = useTranslation('app');
+  const {eventId, calendar} = useTimelineState();
+  const [active, setActive] = useState(eventId);
+  const [around, setAround] = useState<string>();
+  const draft = useStartDraft(item.version);
+  const chapters = new Map(item.chapters.map(chapter => [chapter.chapter_id, chapter]));
+  const reader: Reader = {
+    item, active, open: setAround,
+    toggle: id => setActive(current => id === current ? undefined : id),
+  };
+  const positions = useRef<(HTMLElement | null)[]>([]);
+  const missing = eventId && !item.reading_sections.some(group => group.records.some(record => record.event_id === eventId));
+  const sections = item.reading_sections.map(group => {
+    const chapter = group.chapter_id ? chapters.get(group.chapter_id) : undefined;
+    const title = chapter?.title ?? (chapters.size ? t('timeline.readExperience.other') : t('timeline.curate.records', {count:group.count}));
+    return {group, chapter, title};
+  });
+  return <div className="divide-y divide-border/60 border-t border-border/60">
+    {missing && <p role="status" className="py-3 text-sm text-muted-foreground">{t('timeline.readExperience.missing')}</p>}
+    {sections.length >= 4 && <nav aria-label={t('timeline.readExperience.contents')} className="flex flex-wrap gap-x-5 gap-y-1 py-3">
+      {sections.map(({group, title}, index) => <button key={JSON.stringify(group.chapter_id)} className="py-1 text-sm text-primary hover:underline wrap-anywhere"
+        onClick={() => {
+          positions.current[index]?.focus({preventScroll:true});
+          positions.current[index]?.scrollIntoView?.({block:'start'});
+        }}>{title}</button>)}
+    </nav>}
+    {sections.map(({group, chapter, title}, index) =>
+      <section key={JSON.stringify(group.chapter_id)} tabIndex={-1} aria-label={title} ref={element => {positions.current[index] = element;}}
+        className="scroll-mt-4 pt-5 pb-3 outline-hidden">
+        <ChapterSection group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>
+      </section>)}
+    {around && <HistoryReader initialAnchor={around} onClose={() => setAround(undefined)} busy={draft.busy}
+      onChoose={item.progress === 'ongoing' && item.status === 'active' ? ids =>
+        void draft.start({event_ids: ids, target_experience_id:item.experience_id}, calendar, item.experience_id) : undefined}/>}
+  </div>;
+}
+
+function ChapterSection({group, title, index, summary, reader}: {
+  group: Section; title: string; index?: number; summary?: string; reader: Reader;
+}) {
+  const {t, i18n} = useTranslation('app');
+  const [expanded, setExpanded] = useState(false);
+  const {records, count} = group;
+  return <>
+    <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      {index && <span className="text-sm tabular-nums text-primary">{String(index).padStart(2, '0')}</span>}
+      <h2 className="text-lg font-medium wrap-anywhere">{title}</h2>
+      {index && <time className="text-xs text-muted-foreground">{experienceDates(records[0].timestamp, records[records.length-1].timestamp, i18n.language)}</time>}
+      {count > records.length && <button type="button" aria-expanded={expanded}
+        className="inline-flex items-center gap-1 py-1 text-sm text-primary hover:underline sm:ml-auto"
+        onClick={() => setExpanded(value => !value)}>
+        {t(expanded ? 'timeline.readExperience.collapse' : 'timeline.readExperience.show', {count})}
+        <ChevronDown aria-hidden className={cn('size-4', expanded && 'rotate-180')}/>
+      </button>}
+    </header>
+    {summary && <p className="mb-3 whitespace-pre-wrap text-sm leading-6 wrap-anywhere">{summary}</p>}
+    {expanded ? <FullChapter reader={reader} chapter={group.chapter_id}/> :
+      records.map(record => <ReadingRow key={record.event_id} record={record} reader={reader} linked={reader.active === record.event_id}/>)}
+  </>;
+}
+
+function FullChapter({reader, chapter}: {reader: Reader; chapter: string | null}) {
+  const {item} = reader;
+  const page = usePages(JSON.stringify([item.version, chapter]), next =>
+    experienceApi.evidence(item.experience_id, item.version, item.status === 'hidden', next, chapter));
+  return <>
+    {page.items.map(record => <ReadingRow key={record.event_id} record={record} reader={reader}/>)}
+    <PageFooter page={page}/>
+  </>;
+}
+
+function ReadingRow({reader, record, linked}: {reader: Reader; record: Evidence; linked?: boolean}) {
+  const {t, i18n} = useTranslation('app');
+  const {eventId} = useTimelineState();
+  const focus = useRef<HTMLElement>(null);
+  const active = reader.active === record.event_id;
+  const date = new Date(record.timestamp * 1000);
+  const source = observationLabel(record.source, record.timestamp, t);
+  useEffect(() => {
+    if (linked && eventId === record.event_id) {
+      focus.current?.focus({preventScroll:true});
+      focus.current?.scrollIntoView?.({block:'center'});
+    }
+  }, [eventId, linked, record.event_id]);
+
+  return <article ref={focus} tabIndex={-1} aria-current={active || undefined}
+    className={cn('group -mx-2 scroll-mt-16 rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+      <div className="min-w-0 flex-1 basis-56">
+        <button type="button" className="flex max-w-full items-start gap-2.5 rounded-sm text-left hover:text-primary"
+          aria-expanded={active} onClick={() => reader.toggle(record.event_id)}>
+          <SourceIcon sourceType={record.source} className="mt-1 size-4 shrink-0"/>
+          <span className="whitespace-pre-wrap leading-6 wrap-anywhere">{record.content_preview || source}</span>
+        </button>
+        <div className="mt-1 ml-[26px] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
+          <time>{date.toLocaleString(i18n.language, {dateStyle:'medium', timeStyle:'short'})}</time>
+          <span>{source}</span>
+          {record.correction_status && record.correction_status !== 'uncorrected' && <span>{t(`timeline.find.${record.correction_status}`)}</span>}
+        </div>
+      </div>
+      <div className="ml-[26px] flex items-center gap-3">
+        <button type="button" aria-expanded={active} onClick={() => reader.toggle(record.event_id)}
+          className="inline-flex items-center gap-0.5 text-xs text-primary hover:underline">
+          {t('timeline.find.around')}<ChevronDown aria-hidden className={cn('size-3', active && 'rotate-180')}/>
+        </button>
+        <OriginalDayLink item={reader.item} record={record}/>
+        <MemoryEvidenceButton compact target={{title:record.content_preview, eventIds:[record.event_id]}}/>
+      </div>
+    </div>
+    {active && <NearbyMoments key={record.event_id} original={record.event_id} onAround={reader.open}/>}
+  </article>;
+}
