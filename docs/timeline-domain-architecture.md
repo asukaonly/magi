@@ -124,6 +124,15 @@ The calendar opens on the current local day. Each scale requests a
 calendar-aligned interval, including the current period while it is in
 progress. Adjacent navigation steps by the active scale and stops at the
 current period. Future calendar rows are omitted from week/month reviews.
+Day text requires a readable L3 day row contained in that window.
+`overview.day_summary` reports availability and, for an available summary,
+its category and exact time bounds. The client drops prose with invalid
+provenance while keeping the activity list. A day without eligible text
+has no synthetic narrative. Invalid zero-count episode placeholders are
+removed from the read projection before theme and cluster assembly.
+An empty, unfiltered day may return `latest_record_at` from a single active
+history lookup and a separately checked `latest_record_preview`. A date
+alone is sufficient. This lookup cannot infer source health.
 
 ### Cluster Block
 
@@ -135,9 +144,12 @@ Produced by `TimelineClusterBuilder`:
 - `state_snapshot` — optional valence/stress/engagement at cluster time
 - `episode_id`, `user_label`, `user_note` — present when backed by a durable L2 episode
 - `experiences` — each authorized match includes `experience_id`, `title`
-  and an exact shared `event_id`. The selected member prefers an assigned
-  chapter, then original order. Pinned experiences come first, followed by
-  most recent end time and stable ID.
+  and an exact shared `event_id`. The default member prefers an assigned
+  chapter, then original order. For a multi-member intersection,
+  `other_event_ids` contains the remaining visible shared originals.
+  Opening a link prefers the current original when it belongs to that
+  destination. A chapter caption for a different member is suppressed.
+  Pinned experiences come first, followed by most recent end time and stable ID.
 - `experience_id`, `experience_title` — the primary entry in this list
 - `experience_chapter_id`, `experience_chapter_title` — present only when the same
   cluster also matches that experience's existing durable chapter structure
@@ -209,12 +221,20 @@ from disabled experience storage independently of L1 coverage.
 `GET /api/timeline/events/{event_id}/around` locates the original and pages
 through adjacent records. A scene can link to multiple verified experiences.
 Adjacent records are never added to a selection by proximity alone.
+Search responses identify a matching original with `focus_event_id`.
+An independent title or note match has no linked original until a current
+matching member is found. Paging keeps the first verified focus.
 The list projects `latest_evidence` and ordered `chapter_titles` from
-authorized members. Detail accepts `focus_event_id`. Each nonempty
-`reading_sections` entry has a count, its first and last originals, and
-the focus if it belongs to that section. Unassigned originals have a
-separate section. Evidence pages accept either `chapter_id` or
-`unassigned=true`. A continuation is bound to that selection and revision.
+authorized members. `compact_title` omits repeated provider labels only
+where the source is already visible. Original text remains available.
+Detail accepts `focus_event_id`. Each `reading_sections` entry includes all
+originals up to eight, otherwise the endpoints, two intermediate samples
+and any linked member. The current `source_event_ids` determine membership
+even when an update response omits the target from its preview.
+Unassigned originals have a separate section. Evidence pages accept either
+`chapter_id` or `unassigned=true`. An initial focus opens a window containing
+that member. `previous_cursor` and `next_cursor` are bound to the selection
+and revision. Subsequent requests use a cursor alone.
 The reader can therefore open a record beyond the first evidence page
 without fetching all earlier pages or inferring its chapter from time.
 
@@ -254,7 +274,8 @@ draft creation reauthorizes the same complete group and includes those other
 records. The identity and fingerprint cover the complete group in both cases.
 Only the listed in-window observations receive calendar feedback. A draft
 keeps its original feedback scope and exact offered set at confirmation.
-Navigation, loading and mailbox labels do not qualify as revisits. Within the
+Future observations, navigation and loading labels, bare profile headings
+and browser titles with email addresses cannot establish a revisit. Within the
 bounded discovery pool, ongoing stories and changing multi-day evidence rank
 ahead of repeated identical visits.
 Suppressed observations and members of hidden or completed experiences
@@ -290,7 +311,11 @@ explicit request per tick. No read, save or continuation invokes the model.
 
 The desktop owns `/timeline/experiences`, its detail route and
 `/timeline/drafts/:id`. Draft choices stay private. A blank title displays
-the first authorized record until the user supplies a label. The revision,
+the first eligible selected record until the user supplies a label.
+Draft previews include the title correction status. Their
+`source_event_count` counts selected additions after removing existing
+and explicitly excluded members of the destination. The client checks
+that destination again when it changes. The revision,
 retry and withdrawal contracts are documented in
 [structured cognition](memory-system/structured-cognition.md#confirmed-experiences).
 The reason for retiring prior experience data and the operating procedure
@@ -349,7 +374,10 @@ Existing experience and chapter links are lightweight metadata; independent
 fragments do not display a prominent incomplete-state banner. Empty days
 keep the same reading surface and expose the manual-entry action instead of
 falling back to a dead-end placeholder. Manual notes remain user-authored
-records; adding one does not create or promote an experience.
+records. Adding one does not create or promote an experience.
+Day and hour use the same note preview and deletion confirmation.
+A failed note lookup has its own retry state. Historical quick entry
+uses the day under review and requires an explicit time before saving.
 Quick entry keeps its draft open until every selected image has uploaded or
 the author has removed it. A failed upload can be retried individually.
 Removing a weather chip while editing uses the same revision-checked save
@@ -385,21 +413,30 @@ on the same local memory database share a connection within the viewport request
 Each request reads fresh rows. Week/month reads dispatch directly to
 `period_review.py` without hydrating a complete period of raw events,
 assertions, snapshots, episodes or reflections. The L1
-owner aggregates exact visible-event counts per local-calendar day and source,
-then projects at most three short previews per day. SQLite and MySQL implement
-the same storage-neutral `EventOverviewQuery` contract. Boundaries are exclusive
-at the end and respect the requested IANA timezone, including DST changes.
+owner aggregates visible-event counts by local day and source. The
+exclusive cutoff is the earlier of now and the requested end. Unfiltered
+reads with a history owner split each local day at noon and 18:00, using
+the requested IANA timezone. Each provider call has at most 32 buckets,
+each with up to three previews. SQLite and device-scoped reads interleave
+sources within each bucket. Other providers retain their own ordering.
+The filtered path uses day buckets. Counts cover the eligible range
+independently of preview limits.
 
-For unfiltered period reads with L2, `period_moments.py` checks the
-authorized previews against current originals and verifies full experience
-access before projecting `period_review.reading`. The first and last matched
-previews show progress in up to one experience per week or two per month.
-One other original with a distinct preview title may appear separately.
-These are samples from the preview set. They cannot establish frequency,
-importance or the absence of other records. Future, suppressed and corrected
-originals cannot serve as these anchors. The separately loaded comparison
-and highlights never block the period calendar. A topic enables a date
-filter only for child periods with supporting summaries.
+For unfiltered reads, Memory pages active experiences in sets of eight by
+pinned status and latest non-excluded member in the elapsed interval.
+It verifies full access and actual original timestamps. A saved story
+can therefore appear even if no member made the ordinary preview sample.
+Timeline presents eligible endpoints for up to one experience per week
+or two per month. It may also show a distinct moment from the sampled
+records, preferring manual notes, other observations and then user
+conversation. The sample cannot establish frequency or personal preference.
+
+Passive original previews exclude assistant replies and system/tool
+material. Corrected and suppressed originals cannot serve as story
+milestones, separate moments or comparison anchors. The date grid can
+still show activity counts. Compact labels omit contact and link tokens.
+Comparison windows and episode highlights load below the calendar.
+A topic can filter only child periods with supporting summaries.
 
 L3 reads use category and time-window filters in storage. Monthly reviews use
 available contained week/day summaries when a month summary is missing; partial
@@ -538,6 +575,9 @@ month/week/day share a compact reading surface and source artwork. Monthly rows
 show date ranges, weekly rows show weekday/date, and daily activities show times.
 Month → week → day navigation retains breadcrumbs, scroll position, and focus.
 Changing scale keeps the reading moment separate from the period start.
+The shell remembers calendar navigation and collection geometry in memory.
+The collection reloads the saved filter and page depth with new cursors.
+No titles, note bodies or original records are cached for this navigation.
 Return navigation resolves an original or episode by identity against fresh
 authorized data. If the target disappeared, the reader reports it. Manual
 entry bodies are fetched for day and hour views only. Week/month

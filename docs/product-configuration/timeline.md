@@ -48,11 +48,19 @@ Expected product behavior:
   Original titles take precedence over generic grouping labels. A chapter
   name describes the link to an experience. It does not replace the title.
   Source icons use installed plugin artwork when available.
-- A week can open with two dates for the same object and the records near
-  each sighting. A month leads with progress in saved experiences. Reviews
-  can also show a separate moment, up to three highlights and a calendar
-  of elapsed days or weeks. Topics narrow the calendar only when the
-  corresponding daily or weekly summaries support that choice.
+- A daily overview uses text from that day alone. Select a passage and
+  choose Find to look for those words within the day, or open the day's
+  records without selecting text. On empty days, jump to the latest
+  readable date or open source status. Some dates have no suitable preview.
+  A failed notes request has a separate retry. Notes added to a past day
+  require an explicit time or a switch to now. Both day and hour show the
+  attachments and require confirmation before deleting a note.
+- A week can feature one saved experience and a month can feature two.
+  Pinned experiences with eligible records in the period take priority.
+  Reviews can also show a separate moment and a calendar of elapsed days
+  or weeks. Topics narrow the calendar only where supported by the
+  corresponding summaries. Highlights and a possible comparison of two
+  dates appear below the calendar so they do not shift the reading position.
 - day/week/month share a compact date picker, typography, source artwork, and
   reading width. The calendar opens from the date heading; it does not occupy a
   permanent sidebar. Switching scales keeps the local reading moment separate
@@ -75,6 +83,9 @@ Expected product behavior:
   establish a play count. Nearby records may describe unrelated activities.
   Suggestions to save a group or continue an experience stay separate
   from reading. Opening a comparison never adds its context to a draft.
+  A calendar suggestion starts with only records from that period.
+  A separate action includes eligible records on other dates. Feedback
+  from the calendar applies only to the listed records.
 - A calendar entry describes a plan. Day rows and evidence distinguish
   upcoming plans from entries whose attendance is unconfirmed. Recurring
   events sharing the same meeting link remain separate occurrences.
@@ -96,9 +107,13 @@ Expected product behavior:
 
 Timeline has two views. The calendar at `/timeline` opens first. Experiences
 at `/timeline/experiences` opens to a collection with All, Ongoing and
-Completed filters. Rows show the user's note, chapter progression and
-latest authorized record when available. Organize opens suggestions and
-drafts. Settings groups hidden experiences and suggestion feedback. Individual
+Completed filters once the collection has content. The first visit offers
+direct search and up to one suggestion. Rows show the user's note, chapter
+progression and latest authorized record when available. A draft shortcut
+shows unfinished work. Organize opens suggestions and drafts.
+Switching tabs preserves the calendar position and the collection's
+reading filter, loaded depth and scroll position in the current session.
+Settings groups hidden experiences and suggestion feedback. Individual
 experiences and drafts open at `/timeline/experiences/:id` and
 `/timeline/drafts/:id`. There is no Memory route for managing experiences.
 
@@ -125,17 +140,22 @@ experiences and drafts open at `/timeline/experiences/:id` and
   A keyword draft requires a bounded, complete match. A date range without
   a keyword opens Find for explicit selection. A phrase with no results offers
   shorter excerpts to search in the same date range. The user chooses the
-  excerpt and records. Nothing is added on the basis of a partial phrase alone. Draft text and original content stay out of URLs.
+  excerpt and records. Nothing is added on the basis of a partial phrase
+  alone. Draft text and original content stay out of URLs.
 - Review the selected originals before committing. A draft can create an
   experience or add records to an ongoing one. Adding preserves the existing
   title, note, cover and chapters. For a new experience, the first selected
   record can supply the display title. Adding a title, note or cover is
-  optional. Unfinished drafts remain available in
-  Experiences. A stale edit stops and requires checking the local changes
+  optional. The editor separates records already in the target from those
+  previously removed. Confirmation requires at least one new record.
+  Unfinished drafts show an editable or derived title, date and number of
+  additions. A stale edit stops and requires checking the local changes
   before reloading. Source access changes invalidate private reads.
-- Detail opens for reading. Each chapter shows its first and last record
-  and the linked original, if any. Expand a chapter independently. Records
-  outside chapters remain accessible. Follow a record to its day or read
+- Confirmation opens the saved experience. A section of up to eight
+  originals shows every record by date. Longer sections include the first
+  and last record, two intermediate samples and the linked original, if any.
+  Expand around that record and read earlier or later pages independently.
+  Records outside chapters remain accessible. Follow a record to its day or read
   adjacent records in place. Detail separates the user's words from
   system reviews. Edit chapters,
   remove or restore individual records, save a selection separately, or
