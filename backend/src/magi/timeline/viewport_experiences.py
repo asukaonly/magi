@@ -55,24 +55,29 @@ class TimelineExperienceLinker:
                     target = _LinkTarget(stages.get(event_id, len(chapters)), order, event_id)
                     by_event[event_id].append((index, target))
         for cluster, refs in zip(decorated, groups, strict=True):
-            targets: dict[int, _LinkTarget] = {}
+            shared: dict[int, list[_LinkTarget]] = defaultdict(list)
             for ref in refs:
                 for index, candidate in by_event[ref]:
-                    if index not in targets or candidate < targets[index]:
-                        targets[index] = candidate
-            if not targets:
+                    shared[index].append(candidate)
+            if not shared:
                 continue
-            matched = sorted(targets)
-            links = [
-                {"experience_id": cards[index]["experience_id"], "title": cards[index]["title"],
-                 "event_id": targets[index].event_id}
-                for index in matched
-            ]
+            matched = sorted(shared)
+            links = []
+            for index in matched:
+                primary, *others = sorted(shared[index])
+                link: dict[str, Any] = {
+                    "experience_id": cards[index]["experience_id"],
+                    "title": cards[index]["title"],
+                    "event_id": primary.event_id,
+                }
+                if others:
+                    link["other_event_ids"] = [entry.event_id for entry in others]
+                links.append(link)
             cluster["experiences"] = links
             cluster["experience_id"] = links[0]["experience_id"]
             cluster["experience_title"] = links[0]["title"]
             chapters = cards[matched[0]]["chapters"]
-            stage = targets[matched[0]].chapter_position
+            stage = min(shared[matched[0]]).chapter_position
             if stage < len(chapters):
                 chapter = chapters[stage]
                 cluster["experience_chapter_id"] = chapter["chapter_id"]

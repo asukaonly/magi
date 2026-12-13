@@ -88,8 +88,11 @@ async def test_mixed_cluster_links_each_experience_to_its_own_visible_member(his
     linked, = await TimelineExperienceLinker.decorate(rows, history=history, event_ids=rows[0]["source_event_ids"])
     assert linked["experience_chapter_title"] == "Arrival"
     assert [link["event_id"] for link in linked["experiences"]] == ["event-2", "event-1"]
+    assert linked["experiences"][0]["other_event_ids"] == ["event-1"]
+    assert "other_event_ids" not in linked["experiences"][1]
     narrow, = await TimelineExperienceLinker.decorate(rows, history=history, event_ids=["event-1"])
     assert "experience_chapter_title" not in narrow
+    assert all("other_event_ids" not in link for link in narrow["experiences"])
     assert [link["event_id"] for link in narrow["experiences"]] == ["event-1", "event-1"]
 
 

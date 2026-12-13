@@ -40,3 +40,10 @@ it('rejects invalid latest record previews', async () => {
   transport.get.mockResolvedValue({latest_record_at: 1200, latest_record_preview: {title:'oops'}});
   await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
 });
+
+it('rejects malformed extra members on day links', async () => {
+  transport.get.mockResolvedValue({clusters:[{experiences:[
+    {experience_id:'trip',title:'Trip',event_id:'song',other_event_ids:['']},
+  ]}]});
+  await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
+});

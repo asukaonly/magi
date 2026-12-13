@@ -1,6 +1,10 @@
 import { api, unwrapGatewayPayload } from '../client';
 import { z } from 'zod';
 
+const sceneLinks = z.array(z.object({
+  experience_id: z.string().min(1), title: z.string(), event_id: z.string().min(1),
+  other_event_ids: z.array(z.string().min(1)).optional(),
+}));
 const reviewPeriodSchema = z.object({
   start: z.number().finite(), end: z.number().finite(), target_start: z.number().finite(),
   scale: z.enum(['day', 'week']), summary: z.string(), event_count: z.number().int().nonnegative(),
@@ -92,7 +96,7 @@ export interface TimelineClusterBlock {
   /** Existing durable experience relation, when this cluster is a member. */
   experience_id?: string | null;
   experience_title?: string | null;
-  experiences?: Array<{experience_id: string; title: string; event_id?: string}>;
+  experiences?: z.infer<typeof sceneLinks>;
   /** Present only when a persisted experience chapter explicitly owns the cluster. */
   experience_chapter_id?: string | null;
   experience_chapter_title?: string | null;
@@ -281,6 +285,9 @@ export const timelineApi = {
     const viewport = unwrapGatewayPayload(response);
     if (options.scale === 'week' || options.scale === 'month') {
       return { ...viewport, period_review: periodReviewSchema.parse(viewport.period_review) };
+    }
+    for (const cluster of viewport.clusters ?? []) {
+      if (cluster.experiences !== undefined) sceneLinks.parse(cluster.experiences);
     }
     if (viewport.latest_record_preview !== undefined) {
       z.string().trim().min(1).max(240).parse(viewport.latest_record_preview);

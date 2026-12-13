@@ -37,6 +37,19 @@ interface DaySceneReaderProps {
   onOpenCover?: () => void;
 }
 
+// Each destination can have different members in the same scene.
+function focusLinks(cluster: TimelineClusterBlock, anchor?: string): TimelineClusterBlock {
+  if (!anchor || !cluster.experiences?.some(link => link.other_event_ids?.includes(anchor))) return cluster;
+  const primary = cluster.experiences.find(link => link.experience_id === cluster.experience_id);
+  return {
+    ...cluster,
+    // A chapter caption belongs to the default member only.
+    ...(primary?.other_event_ids?.includes(anchor) ? {experience_chapter_id:null, experience_chapter_title:null} : {}),
+    experiences: cluster.experiences.map(link => link.other_event_ids?.includes(anchor)
+      ? {...link, event_id:anchor} : link),
+  };
+}
+
 function dayPart(timestamp: number) {
   const hour = new Date(timestamp * 1000).getHours();
   if (hour < 5) return 'timeline.readDay.dawn';
@@ -77,6 +90,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   const selectedCluster = selection?.scope === scope
     ? viewport.clusters.find(row => sameActivity(row, selection.row))
     : undefined;
+  const reading = selectedCluster && focusLinks(selectedCluster, anchorId ?? selection?.target);
   const [context, setContext] = useState<TimelineContextBundle | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [contextError, setContextError] = useState(false);
@@ -223,12 +237,12 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
             </React.Fragment>;
           })}
         </div>
-        {selectedCluster ? <EvidenceReader key={selectedCluster.block_id || selectedCluster.episode_id} cluster={selectedCluster} context={context} loading={contextLoading} failed={contextError}
+        {reading ? <EvidenceReader key={reading.block_id || reading.episode_id} cluster={reading} context={context} loading={contextLoading} failed={contextError}
           targetId={selection?.target} targetTime={selection?.moment}
-          onClose={() => closeContext()} onRetry={() => void loadContext(selectedCluster)} pendingDraft={pendingDraft} onAround={onAround}
+          onClose={() => closeContext()} onRetry={() => void loadContext(reading)} pendingDraft={pendingDraft} onAround={onAround}
           onFocusMoment={onFocusMoment} onOpenHour={onOpenHour}
           onOpenExperience={onOpenExperience && (id => {
-            const eventId = selectedCluster.experiences?.find(link => link.experience_id === id)?.event_id;
+            const eventId = reading.experiences?.find(link => link.experience_id === id)?.event_id;
             const record = context?.l1_events.find(item => item.event_id === eventId);
             if (typeof record?.timestamp === 'number') {
               onOpenExperience(id, eventId, scrollSnapshot.current?.top, record.timestamp);

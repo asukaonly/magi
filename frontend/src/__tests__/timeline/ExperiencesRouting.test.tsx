@@ -195,8 +195,12 @@ describe('production timeline routes and HTTP boundaries', () => {
       if (path === '/timeline/experiences/trip') return ok({...detail, source_event_ids:['song','sunset'], chapters:[chapter],
         reading_sections:[{chapter_id:'kyoto',count:2,records:[original,focus]}]});
       if (path === '/timeline/viewport') return ok({...viewport, clusters:[
-        {...viewport.clusters[0], episode_id:'kyoto', source_event_ids:['song','sunset'], representative_event_ids:['song']},
+        {...viewport.clusters[0], episode_id:'kyoto', source_event_ids:['song','sunset'], representative_event_ids:['song'],
+          experience_id:'trip', experience_title:'Summer trip', experiences:[
+            {experience_id:'trip',title:'Summer trip',event_id:'song',other_event_ids:['sunset']},
+          ]},
       ]});
+      if (path.startsWith('/timeline/context/')) return ok({...bundle, l1_events:[bundle.l1_events[1],active]});
       if (path === '/timeline/events/sunset/around') return ok({
         anchor:active, before:[{...active,event_id:'shop',title:'Sweet shop'}], after:[],
         coverage:'complete', before_cursor:null, after_cursor:null,
@@ -217,6 +221,12 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(window.history.state.usr).toMatchObject({fromExperience:'trip',calendar:{eventId:'sunset',moment:stamp}});
     const row = await screen.findByRole('button',{name:/An evening/}, {timeout:5000});
     await waitFor(() => expect(row).toHaveFocus());
+    await userEvent.click(row);
+    await waitFor(() => expect(screen.getByRole('article',{current:true})).toHaveTextContent('River walk'));
+    await userEvent.click(screen.getByRole('button',{name:'Summer trip'}));
+    await screen.findByRole('heading',{name:chapter.title});
+    expect(window.history.state.usr).toMatchObject({eventId:'sunset',calendar:{eventId:'sunset',moment:stamp}});
+    expect(screen.getByRole('article',{current:true})).toHaveTextContent('River walk');
   });
 
   it('marks corrected default titles and protects existing and excluded originals in the nearby picker', async () => {
