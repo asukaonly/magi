@@ -38,7 +38,6 @@ class TimelineOverviewBuilder:
             top_reflection=top_reflection,
             top_cluster=top_cluster,
             top_event=top_event,
-            locale=locale,
         )
         takeaways = self._takeaways(
             source_mix=source_mix,
@@ -88,22 +87,12 @@ class TimelineOverviewBuilder:
         top_reflection: dict[str, Any] | None,
         top_cluster: dict[str, Any] | None,
         top_event: dict[str, Any] | None,
-        locale: str,
     ) -> str:
-        zh = is_zh_locale(locale)
         return str(
             (top_reflection or {}).get("summary")
             or (top_cluster or {}).get("summary")
             or (top_event or {}).get("summary")
-            or timeline_t(
-                "overview.fallback_summary",
-                locale,
-                fallback=(
-                    "这个时间窗口里已有活动记录，但还没有足够的摘要上下文。"
-                    if zh
-                    else "Magi has activity in this window, but there is not enough summarized context yet."
-                ),
-            )
+            or ""
         )
 
     def _takeaways(

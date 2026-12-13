@@ -150,8 +150,7 @@
       "month": "窗口概览",
       "week": "本周概览",
       "day": "当日概览",
-      "hour": "证据概览",
-      "fallback_summary": "这个时间窗口里已有活动记录，但还没有足够的摘要上下文。"
+      "hour": "证据概览"
     },
     "takeaways": {
       "main_source": "主要来源：{source}",

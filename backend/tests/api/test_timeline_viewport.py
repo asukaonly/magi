@@ -34,6 +34,7 @@ async def test_viewport_cluster_surfaces_slice_narrative_and_asset_ref(
     )
 
     clusters = viewport.get("clusters") or []
+    assert viewport["overview"]["summary"] == ""
     assert clusters, "expected at least one cluster from the active episode"
     cluster = next((c for c in clusters if c.get("episode_id") == "ep-imm"), None)
     assert cluster is not None, f"ep-imm not in clusters: {[c.get('episode_id') for c in clusters]}"

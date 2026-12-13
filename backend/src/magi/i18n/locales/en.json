@@ -150,8 +150,7 @@
       "month": "Window overview",
       "week": "Week overview",
       "day": "Day overview",
-      "hour": "Evidence overview",
-      "fallback_summary": "Magi has activity in this window, but there is not enough summarized context yet."
+      "hour": "Evidence overview"
     },
     "takeaways": {
       "main_source": "Main source: {source}",
