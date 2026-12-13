@@ -200,6 +200,9 @@ returns coverage and a continuation. Archives require opt-in.
 `GET /api/timeline/events/{event_id}/around` locates the original and pages
 through adjacent records. A scene can link to multiple verified experiences.
 Adjacent records are never added to a selection by proximity alone.
+With L2 disabled, authenticated experience, draft, organization, feedback
+and suggestion requests return HTTP 503. History search and adjacent
+originals remain available through L1, without experience previews.
 
 [Suggestions](../backend/src/magi/timeline/experiences/suggestions.py)
 use a connection-scoped canonical URL and browser profile with a visit ID,

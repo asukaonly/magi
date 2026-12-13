@@ -9,6 +9,7 @@ from magi.api.routers.memory import dependencies
 from magi.api.routers.timeline import timeline_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.identity import CANONICAL_LOCAL_USER
+from _shared.memory_stores import build_memory_store
 from memory.test_durable_forgetting import _build_memory, _event
 
 
@@ -40,5 +41,47 @@ async def test_public_history_routes_require_owner_and_guard(tmp_path, monkeypat
             assert (await client.get("events/event/around")).json()["after"][0]["event_id"] == "near"
             monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: None)
             assert (await client.post("find", json={})).status_code == 503
+    finally:
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_l1_history_survives_disabled_experience_storage(tmp_path, monkeypatch):
+    memory = build_memory_store(
+        persist_dir=str(tmp_path / "memory"),
+        l1_db_path=str(tmp_path / "l1.db"),
+        memory_db_path=str(tmp_path / "memory.db"),
+        enable_l2=False,
+        enable_l3=False,
+        enable_l4=False,
+    )
+    await memory.initialize(start_workers=False)
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
+    app = FastAPI()
+    app.include_router(_build_public_router(timeline_router, _PUBLIC_ROUTE_METHODS["timeline"]))
+    try:
+        assert memory.l2 is None
+        await memory.l1.store(replace(
+            _event("one", content="Library exhibition"), user_id=CANONICAL_LOCAL_USER,
+        ))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get("/experiences")).status_code == 403
+            client.headers["x-magi-client-id"] = "local-owner"
+            for path in (
+                "/organization", "/suggestions", "/experiences", "/experiences/x",
+                "/experiences/x/evidence", "/drafts", "/drafts/x",
+            ):
+                assert (await client.get(path)).status_code == 503, path
+            for path, body in (
+                ("/organization", {"refresh": True}),
+                ("/revisit-feedback", {"action": "less", "event_ids": ["one"]}),
+                ("/drafts", {"idempotency_key": "select", "event_ids": ["one"]}),
+                ("/experiences/apply", {"action": "hide", "experience_id": "x", "idempotency_key": "hide"}),
+            ):
+                assert (await client.post(path, json=body)).status_code == 503, path
+            found = (await client.post("/find", json={"query": "exhibition"})).json()
+            assert [row["event_id"] for row in found["events"]] == ["one"]
+            assert found["experiences"] == []
+            assert (await client.get("/events/one/around")).json()["anchor"]["event_id"] == "one"
     finally:
         await memory.shutdown()

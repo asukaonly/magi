@@ -13,8 +13,7 @@ from ...timeline.experiences import suggestions as organizer
 from ...timeline.experiences.application import Curation
 from .memory.asset_uploads import read_uploaded_image
 from .memory.operation_boundary import memory_operation_boundary
-from .timeline_experiences import _result
-from .timeline_history import _history
+from .timeline_experiences import _history, _result
 
 timeline_curation_router = APIRouter(dependencies=[Depends(memory_operation_boundary)])
 Id = Annotated[str, Field(min_length=1, max_length=512)]

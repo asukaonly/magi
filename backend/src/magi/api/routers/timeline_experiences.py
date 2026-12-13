@@ -10,13 +10,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from ...core.client_models import ClientModel
 from ...memory.l2.experiences.curation_reader import ExperienceReader
 from ...memory.l3.curated_reviews import ReviewStore
-from ...memory.personal_history import HistoryChanged
+from ...memory.personal_history import HistoryChanged, PersonalHistory
 from ..services.memory_application import memory_application_result
 from .memory.operation_boundary import memory_operation_boundary
-from .timeline_history import _history
+from .timeline_history import _history as _personal_history
 
 timeline_experience_router = APIRouter(dependencies=[Depends(memory_operation_boundary)])
 _T = TypeVar("_T")
+
+
+def _history(request: Request) -> PersonalHistory:
+    """Authenticate before disclosing whether experience storage is available."""
+    history = _personal_history(request)
+    if history.memory.l2 is None:
+        raise HTTPException(503, "Experience storage is unavailable")
+    return history
 
 
 async def _result(operation: Awaitable[_T]) -> _T:
