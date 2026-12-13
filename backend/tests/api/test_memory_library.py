@@ -28,7 +28,7 @@ def client(monkeypatch):
     monkeypatch.setattr(library_routes, "canonical_self_id", lambda _: "local_user")
     app = FastAPI()
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
-    with TestClient(app) as client:
+    with TestClient(app, headers={"x-magi-client-id": "local-owner"}) as client:
         yield client, l1
 
 

@@ -128,12 +128,13 @@ class SqliteTimelineCoverRepository:
             await cursor.close()
         return deleted
 
-    async def references_asset(self, asset_ref: str) -> bool:
+    async def references_asset(self, asset_ref: str, *, custom_only: bool = False) -> bool:
         async with sqlite_connection_async(self.db_path) as db:
             rows = await db.execute_fetchall(
                 """SELECT 1 FROM timeline_cover_preferences
-                WHERE mode='asset' AND source IN ('current_period','custom_upload') AND asset_ref=? LIMIT 1""",
-                (asset_ref,),
+                WHERE mode='asset' AND source IN ('current_period','custom_upload') AND asset_ref=?
+                AND (?=0 OR source='custom_upload') LIMIT 1""",
+                (asset_ref, int(custom_only)),
             )
             return bool(rows)
 

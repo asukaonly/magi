@@ -6,6 +6,7 @@ from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from ..memory.personal_history import PersonalHistory
 
 from .. import i18n as core_i18n
 from .presentation_text import AGENT_SOURCES, display_text, prompt_excerpts
@@ -27,42 +28,63 @@ class TimelineContextBundleBuilder:
         self._l3 = l3_store
         self._l4 = l4_store
 
-    async def build(self, *, anchor: dict[str, Any]) -> dict[str, Any]:
-        # Episode-backed anchor: use episode metadata + member events
+    async def build(
+        self, *, anchor: dict[str, Any], history: PersonalHistory | None = None,
+    ) -> dict[str, Any]:
         episode_id = anchor.get("episode_id")
-        if episode_id and self._l2 is not None and hasattr(self._l2, "list_episode_events"):
-            return await self._build_episode_bundle(anchor, episode_id)
-
         event_ids = list(dict.fromkeys(
             str(eid) for eid in (anchor.get("source_event_ids") or anchor.get("representative_event_ids") or [])
             if eid
         ))
+        if episode_id and self._l2 is not None:
+            if history:
+                members = await self._l2.episodes.event_ids_by_episode([episode_id])
+                event_ids = members.get(episode_id, [])
+            else:
+                rows = await self._l2.list_episode_events(episode_id=episode_id)
+                event_ids = [str(row["event_id"]) for row in rows if row.get("event_id")]
 
-        l1_events = await self._fetch_visible_event_previews(event_ids)
+        if history:
+            originals = await history.originals(event_ids, include_archived=True) if event_ids else []
+            events = {row["event_id"]: row for row in originals}
+            if episode_id and (not events or len(events) != len(event_ids)):
+                events.clear()
+            event_ids = [key for key in event_ids if key in events]
+            l1_events = [self._to_event_preview(events[key]) for key in event_ids]
+            if "source_event_ids" in anchor:
+                anchor = {**anchor, "source_event_ids": event_ids}
+        else:
+            l1_events = await self._fetch_visible_event_previews(event_ids)
+            event_ids = [event["event_id"] for event in l1_events]
         await self._enrich_prompts(l1_events)
-        event_ids = [event["event_id"] for event in l1_events]
+        selected = set(event_ids)
 
         l2_state_evidence: list[dict[str, Any]] = []
-        if self._l2 is not None:
-            if hasattr(self._l2, "list_tom_assertions"):
+        if self._l2 is not None and selected:
+            if not episode_id and hasattr(self._l2, "list_tom_assertions"):
                 assertions = await self._l2.list_tom_assertions(limit=200)
                 l2_state_evidence.extend(
                     assertion
                     for assertion in assertions
-                    if set(assertion.get("evidence_events") or []) & set(event_ids)
+                    if set(assertion.get("evidence_events") or []) & selected
                 )
-            l2_state_evidence.extend(await self._find_edges(event_ids))
+            l2_state_evidence.extend(await self._find_edges(event_ids[:20] if episode_id else event_ids))
 
         l3_reflections: list[dict[str, Any]] = []
-        if self._l3 is not None and hasattr(self._l3, "list_summaries"):
+        if selected and self._l3 is not None and hasattr(self._l3, "list_summaries"):
             summaries = await self._l3.list_summaries(limit=50)
             l3_reflections = [
-                summary
-                for summary in summaries
-                if set(summary.get("source_event_ids") or []) & set(event_ids)
+                summary for summary in summaries if set(summary.get("source_event_ids") or []) & selected
             ]
+        if history:
+            l2_state_evidence = await history.derivatives(l2_state_evidence, field="evidence_events")
+            l3_reflections = await history.derivatives(l3_reflections)
+        episode = {
+            "episode_id": episode_id, "user_label": anchor.get("user_label"), "user_note": anchor.get("user_note"),
+        } if episode_id else {}
 
         return {
+            **episode,
             "anchor": anchor,
             "l1_events": l1_events,
             "l2_state_evidence": l2_state_evidence,
@@ -75,44 +97,6 @@ class TimelineContextBundleBuilder:
                 }
                 for event in l1_events
                 if event.get("source_type") == "chat"
-            ],
-            "runtime_trace": [],
-        }
-
-    async def _build_episode_bundle(
-        self, anchor: dict[str, Any], episode_id: str
-    ) -> dict[str, Any]:
-        """Build context bundle from a durable L2 episode."""
-        episode_events = await self._l2.list_episode_events(episode_id=episode_id)
-        event_ids = [str(ee.get("event_id")) for ee in episode_events if ee.get("event_id")]
-
-        l1_events = await self._fetch_visible_event_previews(event_ids)
-        await self._enrich_prompts(l1_events)
-        event_ids = [event["event_id"] for event in l1_events]
-
-        l2_state_evidence = await self._find_edges(event_ids[:20])
-
-        l3_reflections: list[dict[str, Any]] = []
-        if self._l3 is not None and hasattr(self._l3, "list_summaries"):
-            summaries = await self._l3.list_summaries(limit=50)
-            event_id_set = set(event_ids)
-            l3_reflections = [
-                s for s in summaries if set(s.get("source_event_ids") or []) & event_id_set
-            ]
-
-        return {
-            "anchor": anchor,
-            "episode_id": episode_id,
-            "user_label": anchor.get("user_label"),
-            "user_note": anchor.get("user_note"),
-            "l1_events": l1_events,
-            "l2_state_evidence": l2_state_evidence,
-            "l3_reflections": l3_reflections,
-            "l4_related_procedures": [],
-            "chat_excerpts": [
-                {"event_id": e["event_id"], "content": e["summary"]}
-                for e in l1_events
-                if e.get("source_type") == "chat"
             ],
             "runtime_trace": [],
         }

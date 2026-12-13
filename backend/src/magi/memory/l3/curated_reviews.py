@@ -9,7 +9,6 @@ from typing import Any
 from uuid import uuid4
 
 from ...core.sqlite import sqlite_connection_async
-from ...events.source_activity_snapshot import activity_snapshot_from_metadata
 from ...llm import LLMProviderBridge, LLMRequestPriority, LLMScenario
 from ...llm.background_budget import get_background_llm_budget_guard
 from ..application_errors import MemoryApplicationError
@@ -80,21 +79,7 @@ async def _material(
     excerpts: list[Row] = []
     for ref in ids:
         event = originals[ref]
-        metadata = event.get("metadata_json") or {}
-        labels = (
-            activity_snapshot_from_metadata(metadata).get("privacy_labels")
-            or metadata.get("privacy_labels")
-            or []
-        )
-        if event["correction_status"] != "uncorrected" or (
-            not policy.is_local
-            and (
-                "local_only" in labels
-                or metadata.get("local_only")
-                or metadata.get("read_scope") == "local_only"
-                or metadata.get("allow_remote_read") is False
-            )
-        ):
+        if event["correction_status"] != "uncorrected":
             raise unavailable()
         safe = policy.prepare_record(event)
         if not safe:

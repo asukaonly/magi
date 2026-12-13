@@ -17,6 +17,12 @@ from _shared.memory_api import MemoryApiStub
 def app_factory():
     def _build():
         app = FastAPI()
+
+        @app.middleware("http")
+        async def owner_device(request, call_next):
+            request.scope["headers"].append((b"x-magi-client-id", b"local-owner"))
+            return await call_next(request)
+
         from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
 
         app.include_router(

@@ -14,7 +14,7 @@ class _FakeTimelineService:
         self.context_calls = []
         self.cover_calls = []
 
-    async def get_event_context_bundle(self, event_ids):
+    async def get_event_context_bundle(self, event_ids, *, client_id):
         self.context_calls.append(event_ids)
         return {"l1_events": [{"event_id": item} for item in event_ids]}
 
@@ -28,7 +28,7 @@ class _FakeTimelineService:
             "state_bands": [],
         }
 
-    async def get_context_bundle(self, anchor_id):
+    async def get_context_bundle(self, anchor_id, *, client_id):
         self.context_calls.append(anchor_id)
         return {
             "anchor": {
@@ -77,7 +77,7 @@ class _FakeTimelineService:
         }
 
     async def set_cover_preference(
-        self, *, scale, start, end, mode, asset_ref=None, source="current_period", locale="en"
+        self, *, client_id, scale, start, end, mode, asset_ref=None, source="current_period", locale="en"
     ):
         self.cover_calls.append(
             {
@@ -109,7 +109,7 @@ def _build_client(monkeypatch):
     app.include_router(_build_public_router(timeline_router, _PUBLIC_ROUTE_METHODS["timeline"]), prefix="/api/timeline")
     service = _FakeTimelineService()
     monkeypatch.setattr(timeline_module, "get_timeline_service", lambda: service)
-    return TestClient(app), service
+    return TestClient(app, headers={"x-magi-client-id": "local-owner"}), service
 
 
 @pytest.mark.parametrize('params', [

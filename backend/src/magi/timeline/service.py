@@ -17,6 +17,7 @@ from ..media.adapters.photo_library import PHOTO_LIBRARY_SOURCE_FILTERS
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 from ..memory.personal_history import PersonalHistory
 from .contracts import TimelineEvent
+from .device_reads import readable_episodes
 from .cover_preferences import (
     TIMELINE_COVER_ASSET_SOURCES,
     TimelineCoverAssetSource,
@@ -145,6 +146,9 @@ class TimelineService:
             archive_search=getattr(unified_memory, "archives", None),
         )
 
+    def _history(self, client_id: str) -> PersonalHistory:
+        return PersonalHistory(self._unified_memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id)
+
     async def upsert_event(
         self,
         event: TimelineEvent,
@@ -176,7 +180,7 @@ class TimelineService:
         timezone: str | None = None,
         focus: str = "self",
         locale: str = "en",
-        client_id: str = "",
+        client_id: str = "local-owner",
     ) -> dict:
         with self._read_batch():
             viewport, preference = await asyncio.gather(
@@ -188,15 +192,15 @@ class TimelineService:
                     timezone=timezone,
                     focus=focus,
                     locale=locale,
-                    history=PersonalHistory(
-                        self._unified_memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id,
-                    ),
+                    history=self._history(client_id),
                 ),
                 self._get_cover_preference(scale=scale, start=start, end=end),
             )
-        viewport["cover"] = self._cover_state_from_preference(
-            candidates=self._cover_candidates_from_viewport(viewport), preference=preference
-        )
+        candidates = self._cover_candidates_from_viewport(viewport)
+        if client_id != "local-owner" and preference and preference.source == "current_period":
+            if preference.asset_ref not in {item["asset_ref"] for item in candidates}:
+                preference = None
+        viewport["cover"] = self._cover_state_from_preference(candidates=candidates, preference=preference)
         return viewport
 
     async def set_cover_preference(
@@ -209,6 +213,7 @@ class TimelineService:
         asset_ref: str | None = None,
         source: TimelineCoverAssetSource = "current_period",
         locale: str = "en",
+        client_id: str = "local-owner",
     ) -> dict[str, Any]:
         if self._cover_store is None:
             raise RuntimeError("Timeline cover preferences are unavailable")
@@ -223,6 +228,7 @@ class TimelineService:
             timezone=None,
             focus="self",
             locale=locale,
+            history=self._history(client_id),
         )
         candidates = self._cover_candidates_from_viewport(viewport)
 
@@ -274,6 +280,7 @@ class TimelineService:
         limit: int = 50,
         locale: Optional[str] = None,
         timezone: Optional[str] = None,
+        client_id: str = "local-owner",
     ) -> list[dict]:
         """List standout episodes — Magi-curated + user-pinned — for the sidebar.
 
@@ -290,6 +297,8 @@ class TimelineService:
             period_end=period_end,
             limit=limit,
         )
+        if client_id != "local-owner":
+            rows = await readable_episodes(self._history(client_id), rows)
         tz = _resolve_timezone(timezone)
         items: list[dict] = []
         for r in rows:
@@ -320,7 +329,7 @@ class TimelineService:
             )
         return items
 
-    async def list_mood_calendar(self, *, month: str) -> dict:
+    async def list_mood_calendar(self, *, month: str, client_id: str = "local-owner") -> dict:
         """Sidebar mood calendar payload for a YYYY-MM month.
 
         Days with no daily_mood_aggregate row are omitted; the frontend
@@ -341,6 +350,11 @@ class TimelineService:
         start_date = f"{year:04d}-{mo:02d}-01"
         end_date = f"{year:04d}-{mo:02d}-{last_day:02d}"
         rows = await store.list_aggregates(start_date=start_date, end_date=end_date)
+        if client_id != "local-owner":
+            visible = await self._history(client_id).derivatives(
+                [{"row": row, "source_event_ids": row.source_event_ids} for row in rows]
+            )
+            rows = [item["row"] for item in visible]
 
         return {
             "month": month,
@@ -356,7 +370,7 @@ class TimelineService:
             ],
         }
 
-    async def serve_asset(self, *, asset_ref: str, client_id: str = "") -> Optional[tuple[bytes, str]]:
+    async def serve_asset(self, *, asset_ref: str, client_id: str = "local-owner") -> Optional[tuple[bytes, str]]:
         """Resolve an asset_ref and read its bytes from disk.
 
         Returns (bytes, content_type) on success, None when the ref is empty,
@@ -376,16 +390,18 @@ class TimelineService:
             if self._manual_entry_asset_store is None:
                 return None
             references = getattr(self._unified_memory, "asset_references", None)
-            history = PersonalHistory(self._unified_memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id)
+            history = self._history(client_id)
             memory_owned = references is not None and await references.is_visible_reference(asset_ref, history=history)
-            timeline_owned = not memory_owned and self._cover_store is not None and await self._cover_store.references_asset(asset_ref)
+            timeline_owned = not memory_owned and self._cover_store is not None and await self._cover_store.references_asset(
+                asset_ref, custom_only=client_id != "local-owner",
+            )
             if not memory_owned and not timeline_owned:
                 return None
             return await asset_io(self._manual_entry_asset_store.resolve, asset_ref)
 
         if scheme == "photo-library":
-            file_path, content_type = await self._resolve_photo_library_asset_from_l1(asset_ref)
-            if not file_path:
+            file_path, content_type = await self._resolve_photo_library_asset_from_l1(asset_ref, client_id)
+            if not file_path and client_id == "local-owner":
                 file_path, content_type = await _resolve_photo_library_asset(asset_ref)
             if not file_path:
                 return None
@@ -496,6 +512,7 @@ class TimelineService:
     async def _resolve_photo_library_asset_from_l1(
         self,
         asset_ref: str,
+        client_id: str,
     ) -> tuple[Optional[str], Optional[str]]:
         asset_id = _photo_library_asset_id(asset_ref)
         if not asset_id:
@@ -529,6 +546,11 @@ class TimelineService:
 
         if event is None:
             return None, None
+        if client_id != "local-owner":
+            originals = await self._history(client_id).originals([event["event_id"]]) if event.get("event_id") else []
+            if not originals:
+                return None, None
+            event = originals[0]
         return self._extract_photo_path(event, asset_id)
 
     @staticmethod
@@ -550,17 +572,24 @@ class TimelineService:
             return path.strip(), content_type.strip()
         return None, None
 
-    async def get_event_context_bundle(self, event_ids: list[str]) -> dict:
+    async def get_event_context_bundle(self, event_ids: list[str], *, client_id: str = "local-owner") -> dict:
         """Read the exact visible members selected in a transient timeline group."""
         return await self._viewport_builder.build_context_bundle(anchor={
             "anchor_id": "selection", "anchor_type": "cluster", "title": "", "summary": "",
             "source_event_ids": list(dict.fromkeys(event_ids)),
-        })
+        }, history=self._history(client_id) if client_id != "local-owner" else None)
 
-    async def get_context_bundle(self, anchor_id: str) -> Optional[dict]:
+    async def get_context_bundle(self, anchor_id: str, *, client_id: str = "local-owner") -> Optional[dict]:
         if getattr(self._unified_memory, "l1", None) is None:
             return None
-        event = await self._unified_memory.l1.get_user_visible_event(anchor_id)
+        history = self._history(client_id) if client_id != "local-owner" else None
+        if history:
+            originals = await history.originals([anchor_id])
+            event = originals[0] if originals else None
+            if event is None and not anchor_id.startswith("episode:"):
+                return None
+        else:
+            event = await self._unified_memory.l1.get_user_visible_event(anchor_id)
         if event is not None:
             payload = self._event_to_timeline_payload(event)
             anchor = {
@@ -570,7 +599,7 @@ class TimelineService:
                 "summary": payload["summary"],
                 "representative_event_ids": [anchor_id],
             }
-            return await self._viewport_builder.build_context_bundle(anchor=anchor)
+            return await self._viewport_builder.build_context_bundle(anchor=anchor, history=history)
 
         if anchor_id.startswith("episode:"):
             episode_id = anchor_id.split(":", 1)[1]
@@ -581,7 +610,8 @@ class TimelineService:
                 "summary": "",
                 "episode_id": episode_id,
             }
-            return await self._viewport_builder.build_context_bundle(anchor=anchor)
+            bundle = await self._viewport_builder.build_context_bundle(anchor=anchor, history=history)
+            return bundle if not history or bundle["l1_events"] else None
 
         anchor = {
             "anchor_id": anchor_id,
@@ -590,7 +620,7 @@ class TimelineService:
             "summary": "",
             "representative_event_ids": [],
         }
-        return await self._viewport_builder.build_context_bundle(anchor=anchor)
+        return await self._viewport_builder.build_context_bundle(anchor=anchor, history=history)
 
     @staticmethod
     def _event_to_timeline_payload(event: dict) -> dict:

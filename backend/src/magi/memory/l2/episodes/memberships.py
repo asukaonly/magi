@@ -123,6 +123,20 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
                 row = await cursor.fetchone()
         return int(row[0]) if row else 0
 
+    async def event_ids_by_episode(self, episode_ids: list[str]) -> dict[str, list[str]]:
+        """Return complete lineage for authorization, without a presentation limit."""
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path, profile="readonly") as db:
+            rows = await db.execute_fetchall(
+                """SELECT episode_id, event_id FROM episode_events
+                   WHERE episode_id IN (SELECT value FROM json_each(?)) ORDER BY added_at, event_id""",
+                (json.dumps(episode_ids),),
+            )
+        members: dict[str, list[str]] = {}
+        for key, ref in rows:
+            members.setdefault(key, []).append(ref)
+        return members
+
     async def list_episode_events(
         self, *, episode_id: str, limit: int = 500
     ) -> List[Dict[str, Any]]:

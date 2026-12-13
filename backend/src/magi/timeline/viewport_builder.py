@@ -16,6 +16,7 @@ from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..memory.personal_history import PersonalHistory
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
+from .device_reads import readable_sources
 from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpreter
 from .state_band_builder import TimelineStateBandBuilder
 from .viewport_clusters import TimelineClusterPresentationBuilder
@@ -45,6 +46,7 @@ class ViewportSourceData:
     assertions: list[dict[str, Any]]
     snapshots: list[dict[str, Any]]
     episodes: list[dict[str, Any]]
+    restricted: bool = False
     events_truncated: bool = False
     hybrid_matched_event_ids: frozenset[str] = field(default_factory=frozenset)
 
@@ -101,12 +103,7 @@ class TimelineViewportBuilder:
         self._l3 = l3_store
         self._l4 = l4_store
         self._archives = archive_search
-        # Optional entity catalog (L2EntityCatalog). When wired, themes are
-        # derived from real entity canonical_names aggregated across the
-        # window's episodes — concrete nouns the user actually touched,
-        # rather than the L3 reflection insight_keys / cluster labels that
-        # tend to leak internal machinery ("Day反思") or full summary
-        # sentences into the chip slot.
+        # Prefer canonical entity names to summary sentences in theme chips.
         self._entity_catalog = entity_catalog
         # Optional LocationResolver. When wired, viewport responses include
         # ``place_hints`` (top labels for the period) which the Hero renders
@@ -144,12 +141,15 @@ class TimelineViewportBuilder:
     ) -> dict[str, Any]:
         locale = normalize_locale(locale)
         interpreted_query = self._query_interpreter.interpret(query=query, start=start, end=end)
+        restricted = history if history is not None and history.client_id != "local-owner" else None
         if scale in ('week', 'month'):
             return await TimelinePeriodReviewBuilder(l1_store=self._l1, l3_store=self._l3).build(
                 scale=scale, query=interpreted_query, timezone=timezone, locale=locale,
-                query_text=query, focus=focus,
+                query_text=query, focus=focus, history=restricted,
             )
         sources = await self._load_viewport_sources(scale=scale, query=interpreted_query)
+        if restricted:
+            sources = await readable_sources(restricted, sources)
         sources = self._filter_viewport_sources(sources, interpreted_query)
         derived = await self._derive_viewport_data(
             scale=scale,
@@ -229,7 +229,7 @@ class TimelineViewportBuilder:
                 query,
                 hybrid_matched_ids=sources.hybrid_matched_event_ids,
             ),
-            summaries=self._filter_summaries(sources.summaries, query),
+            restricted=sources.restricted, summaries=self._filter_summaries(sources.summaries, query),
             assertions=sources.assertions,
             snapshots=sources.snapshots,
             episodes=sources.episodes,
@@ -254,7 +254,7 @@ class TimelineViewportBuilder:
                 state_markers=state_data.state_markers,
                 locale=locale,
             ),
-            self._resolve_place_hints(start=query.start, end=query.end),
+            asyncio.sleep(0, result=[]) if sources.restricted else self._resolve_place_hints(start=query.start, end=query.end),
         )
         return ViewportDerivedData(
             state_bands=state_data.state_bands,
@@ -362,7 +362,8 @@ class TimelineViewportBuilder:
         source_mix: list[dict[str, Any]],
         locale: str,
     ) -> dict[str, Any]:
-        return await self._overview_builder.build(
+        overview = TimelineOverviewBuilder() if sources.restricted else self._overview_builder
+        return await overview.build(
             scale=scale,
             period_start=query.start,
             period_end=query.end,
@@ -464,8 +465,10 @@ class TimelineViewportBuilder:
             "raw_events": derived.raw_events,
         }
 
-    async def build_context_bundle(self, *, anchor: dict[str, Any]) -> dict[str, Any]:
-        return await self._context_bundle_builder.build(anchor=anchor)
+    async def build_context_bundle(
+        self, *, anchor: dict[str, Any], history: PersonalHistory | None = None,
+    ) -> dict[str, Any]:
+        return await self._context_bundle_builder.build(anchor=anchor, history=history)
 
     async def _load_events(self, *, start: float, end: float) -> tuple[list[dict[str, Any]], bool]:
         if self._l1 is None:

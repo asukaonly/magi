@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from magi.memory.l1.overview_contracts import EventOverview, EventOverviewQuery
 
+from ..memory.personal_history import PersonalHistory
+from .device_reads import readable_overview
 from .presentation_text import display_text, readable_label
 from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpreter
 from .viewport_i18n import source_label
@@ -87,16 +89,23 @@ class TimelinePeriodReviewBuilder:
     async def build(
         self, *, scale: str, query: TimelineQueryInterpretation,
         timezone: str | None, locale: str, query_text: str | None, focus: str,
+        history: PersonalHistory | None = None,
     ) -> dict[str, Any]:
         boundaries = calendar_boundaries(query.start, query.end, timezone)
         interpreter = TimelineQueryInterpreter()
         groups = [tuple(interpreter.expand_hint(hint)) for hint in (*query.mood_hints, *query.activity_hints)]
         groups.extend((term,) for term in query.residual_terms)
-        facts = await self._l1.read_event_overview(EventOverviewQuery(
+        spec = EventOverviewQuery(
             boundaries=tuple(boundaries), retrieval_scopes=tuple(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
             term_groups=tuple(groups),
-        )) if self._l1 is not None else EventOverview()
+        )
+        if history:
+            facts = await readable_overview(history, spec)
+        else:
+            facts = await self._l1.read_event_overview(spec) if self._l1 is not None else EventOverview()
         summaries = await self._load_summaries(query) if not query.has_filters else []
+        if history:
+            summaries = await history.derivatives(summaries)
         days = self._days(boundaries, facts, summaries)
         periods = days if scale == 'week' else self._weeks(days, summaries, timezone)
         usable = [item for item in summaries if any(

@@ -15,7 +15,8 @@ from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_governance import governance_revision, governed_history
-from .hybrid_retrieval.retained_scope import current_retained_scope
+from .hybrid_retrieval.retained_scope import RetainedSourceScope, current_retained_scope
+from .privacy_filter import requires_local_device
 from .l1.ports import EventHistoryQuery
 
 Event = dict[str, Any]
@@ -104,23 +105,29 @@ class PersonalHistory:
 
     def allowed(self, event: Event) -> bool:
         """Apply the host's device and retained scope. Egress flags only govern models."""
-        metadata = event.get("metadata_json") or {}
-        if not isinstance(metadata, dict):
-            return False
-        snapshot = activity_snapshot_from_metadata(metadata)
-        labels = snapshot.get("privacy_labels") or metadata.get("privacy_labels") or []
-        local = (
-            metadata.get("local_only") or metadata.get("read_scope") == "local_only"
-            or metadata.get("allow_remote_read") is False or "local_only" in labels
-        )
         retained = current_retained_scope()
+        return self._device_allowed(event) and (retained is None or retained.allows(event))
+
+    def device_scope(self) -> RetainedSourceScope:
+        """Constrain host-side ranking before any model call, preserving an existing source scope."""
+        inherited = current_retained_scope()
+        return RetainedSourceScope(
+            ("device", self.user_id, self.client_id, *(inherited.key if inherited else ())),
+            lambda event: self._device_allowed(event) and (inherited is None or inherited.allows(event)),
+        )
+
+    def _device_allowed(self, event: Event) -> bool:
+        metadata = event.get("metadata_json") or {}
+        projected = event.get("metadata") or {}
+        if not isinstance(metadata, dict) or not isinstance(projected, dict):
+            return False
+        local = any(requires_local_device(layer) for layer in (event, metadata, projected))
         return bool(
             self.user_id and event.get("user_id") == self.user_id and event.get("event_id")
             and metadata.get("memory_owner_user_id", self.user_id) == self.user_id
             and event.get("deleted_at") is None and event.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES
             and event.get("memory_domain") not in {"runtime_telemetry", "system_control"}
             and (not local or self.client_id == "local-owner")
-            and (retained is None or retained.allows(event))
         )
 
     async def _active(self, ids: list[str]) -> list[Event]:
@@ -145,14 +152,48 @@ class PersonalHistory:
             if item["correction_event_id"] not in readable or item["correction_event_id"] == item["event_id"]:
                 item["correction_event_id"] = None
 
-    async def originals(self, event_ids: list[str]) -> list[Event]:
+    async def originals(self, event_ids: list[str], *, include_archived: bool = False) -> list[Event]:
         """Read precisely the requested originals without releasing unavailable records."""
         revision = await governance_revision(self.memory)
-        events = await self._active(list(dict.fromkeys(event_ids)))
+        ids = list(dict.fromkeys(event_ids))
+        events = await self._active(ids)
+        if include_archived and len(events) < len(ids) and getattr(self.memory, "archives", None):
+            visible = {row["event_id"] for row in events}
+            missing = [ref for ref in ids if ref not in visible]
+            for offset in range(0, len(missing), 100):
+                batch = missing[offset:offset + 100]
+                active = await self.memory.l1.get_raw_event_active_states(batch)
+                archived = tuple(ref for ref in batch if not active.get(ref))
+                if not archived:
+                    continue
+                try:
+                    result = await self.memory.archives.search(
+                        layer="l1", event_ids=archived, limit=len(archived), owner_history="before",
+                        accept_l1=self.allowed,
+                    )
+                except (OSError, ArchiveGovernanceUnavailable):
+                    continue
+                events.extend(await governed_history(self.memory, [
+                    {**item.event, "archived": True} for item in result.items
+                    if isinstance(item, ArchivedL1Evidence) and item.record_id in archived and self.allowed(item.event)
+                ]))
         await self._links(events)
         if revision != await governance_revision(self.memory):
             raise HistoryChanged
         return events
+
+    async def derivatives(self, rows: list[Event], *, field: str = "source_event_ids") -> list[Event]:
+        """Require all cited originals, including those outside the visible page."""
+        candidates = [
+            row for row in rows if isinstance(row.get(field), list) and row[field]
+            and all(isinstance(ref, str) and ref for ref in row[field])
+        ]
+        if not candidates:
+            return []
+        ids = list(dict.fromkeys(ref for row in candidates for ref in row[field]))
+        originals = await self.originals(ids, include_archived=True)
+        allowed = {row["event_id"] for row in originals if row["correction_status"] == "uncorrected"}
+        return [row for row in candidates if allowed.issuperset(row[field])]
 
     async def _batch(
         self, query: EventHistoryQuery, *, archived: bool, anchor: str | None = None,

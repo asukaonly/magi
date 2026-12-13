@@ -7,11 +7,14 @@ import json
 from contextlib import contextmanager
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from ....identity import CANONICAL_LOCAL_USER
+from ....memory.personal_history import PersonalHistory
 from ....memory.l3.storage.review_operations import ALLOWED_REVIEW_STATES
 from . import dependencies
+from .device_access import owner_device
 from .story_feed_projection import (
     INSIGHT_CATEGORIES,
     TEMPORAL_CATEGORIES,
@@ -85,6 +88,7 @@ async def _list_story_feed(
     surface: Literal["all", "summary"],
     group: Literal["periodic", "observations", "tasks", "other", "memory_update"] | None,
     review_state: str | None = None,
+    history: PersonalHistory | None = None,
 ) -> dict[str, Any]:
     unified = _get_memory()
     if unified is None or unified.l3 is None:
@@ -103,7 +107,10 @@ async def _list_story_feed(
         ),
     )
 
-    combined = prepare_story_feed_items([*insights, *temporal])
+    summaries = [*insights, *temporal]
+    if history and history.client_id != "local-owner":
+        summaries = await history.derivatives(summaries)
+    combined = prepare_story_feed_items(summaries)
     stats = build_story_feed_stats(combined)
     visible = filter_story_feed_items(combined, surface=surface, group=group)
     if review_state is not None:
@@ -188,7 +195,7 @@ async def _resolve_evidence_events(
     return await _source_id_evidence(l1=l1, source_ids=source_ids, limit=limit)
 
 
-async def _get_story_evidence(summary_id: str, limit: int) -> dict[str, Any]:
+async def _get_story_evidence(summary_id: str, limit: int, *, history: PersonalHistory) -> dict[str, Any]:
     unified = _get_memory()
     if unified is None or unified.l3 is None:
         raise HTTPException(status_code=503, detail="memory_unavailable")
@@ -200,13 +207,15 @@ async def _get_story_evidence(summary_id: str, limit: int) -> dict[str, Any]:
     summary_type = str(summary.get("summary_type") or "")
     summary_category = str(summary.get("summary_category") or "")
     source_ids = _source_event_ids(summary)
-    events, mode = await _resolve_evidence_events(
-        unified=unified,
-        summary=summary,
-        summary_type=summary_type,
-        source_ids=source_ids,
-        limit=limit,
-    )
+    if history.client_id != "local-owner":
+        if not await history.derivatives([summary]):
+            raise HTTPException(status_code=404, detail="summary_not_found")
+        events = await history.originals(source_ids[:limit], include_archived=True)
+        mode = "source_ids"
+    else:
+        events, mode = await _resolve_evidence_events(
+            unified=unified, summary=summary, summary_type=summary_type, source_ids=source_ids, limit=limit,
+        )
     if mode in {"no_l1", "no_window"}:
         return {"summary_id": summary_id, "items": [], "mode": mode}
 
@@ -242,6 +251,7 @@ def build_router() -> APIRouter:
 
     @router.get("/stories")
     async def list_stories(
+        request: Request,
         limit: int = Query(default=20, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
         surface: Literal["all", "summary"] = Query(default="all"),
@@ -255,14 +265,17 @@ def build_router() -> APIRouter:
             surface=surface,
             group=group,
             review_state=review_state,
+            history=PersonalHistory(_get_memory(), user_id=CANONICAL_LOCAL_USER, client_id=owner_device(request)),
         )
 
     @router.get("/stories/{summary_id}/evidence")
     async def get_story_evidence(
+        request: Request,
         summary_id: str,
         limit: int = Query(default=25, ge=1, le=100),
     ) -> dict[str, Any]:
-        return await _get_story_evidence(summary_id=summary_id, limit=limit)
+        history = PersonalHistory(_get_memory(), user_id=CANONICAL_LOCAL_USER, client_id=owner_device(request))
+        return await _get_story_evidence(summary_id=summary_id, limit=limit, history=history)
 
     @router.patch("/stories/{summary_id}/review")
     async def patch_review_state(summary_id: str, payload: ReviewPatch) -> dict[str, Any]:

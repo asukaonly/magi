@@ -16,6 +16,7 @@ from ...timeline.service import TimelineService
 from ...timeline.period_review import calendar_boundaries
 
 from .memory.asset_uploads import require_attachment_access
+from .memory.device_access import owner_device
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_curation import timeline_curation_router
 from .timeline_experiences import timeline_experience_router
@@ -32,8 +33,8 @@ class TimelineEventContextRequest(BaseModel):
 
 
 @timeline_router.post("/context")
-async def get_timeline_event_context(payload: TimelineEventContextRequest):
-    return await get_timeline_service().get_event_context_bundle(payload.event_ids)
+async def get_timeline_event_context(request: Request, payload: TimelineEventContextRequest):
+    return await get_timeline_service().get_event_context_bundle(payload.event_ids, client_id=owner_device(request))
 
 
 class TimelineCoverPreferenceRequest(BaseModel):
@@ -85,7 +86,7 @@ async def get_timeline_viewport(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     service = get_timeline_service()
     return await service.get_viewport(
-        client_id=request.headers.get("x-magi-client-id", ""),
+        client_id=owner_device(request),
         scale=scale,
         start=start,
         end=end,
@@ -103,6 +104,7 @@ async def set_timeline_cover_preference(request: Request, payload: TimelineCover
     service = get_timeline_service()
     try:
         return await service.set_cover_preference(
+            client_id=owner_device(request),
             scale=payload.scale,
             start=payload.start,
             end=payload.end,
@@ -122,6 +124,7 @@ async def set_timeline_cover_preference(request: Request, payload: TimelineCover
 
 @timeline_router.get("/standout")
 async def get_standout_endpoint(
+    request: Request,
     month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     period_start: Optional[float] = Query(default=None),
     period_end: Optional[float] = Query(default=None),
@@ -152,6 +155,7 @@ async def get_standout_endpoint(
 
     service = get_timeline_service()
     items = await service.list_standout(
+        client_id=owner_device(request),
         period_start=ps,
         period_end=pe,
         limit=limit,
@@ -163,20 +167,18 @@ async def get_standout_endpoint(
 
 @timeline_router.get("/mood-calendar")
 async def get_mood_calendar_endpoint(
+    request: Request,
     month: str = Query(pattern=r"^\d{4}-\d{2}$"),
 ):
     service = get_timeline_service()
-    return await service.list_mood_calendar(month=month)
+    return await service.list_mood_calendar(month=month, client_id=owner_device(request))
 
 
 @timeline_router.get("/asset/{asset_ref:path}", dependencies=[Depends(memory_operation_boundary)])
 async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
     """Serve a timeline asset (e.g. a photo from photo-library://...) as binary."""
     service = get_timeline_service()
-    client_id = request.headers.get("x-magi-client-id", "").strip()
-    if not client_id or "x-magi-collector-source" in request.headers:
-        raise HTTPException(403, "An authenticated owner device is required")
-    result = await service.serve_asset(asset_ref=asset_ref, client_id=client_id)
+    result = await service.serve_asset(asset_ref=asset_ref, client_id=owner_device(request))
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -187,9 +189,9 @@ async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
 
 
 @timeline_router.get("/context/{anchor_id}")
-async def get_timeline_context_bundle(anchor_id: str):
+async def get_timeline_context_bundle(request: Request, anchor_id: str):
     service = get_timeline_service()
-    bundle = await service.get_context_bundle(anchor_id)
+    bundle = await service.get_context_bundle(anchor_id, client_id=owner_device(request))
     if bundle is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

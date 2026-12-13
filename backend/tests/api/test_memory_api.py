@@ -1591,6 +1591,7 @@ def test_memory_search_api_uses_runtime_hybrid_retrieval_service(
     client = TestClient(app)
     response = client.post(
         "/api/memory/search",
+        headers={"x-magi-client-id": "local-owner"},
         json={"query": "switch jobs", "limit": 5, **mode_fields},
     )
 

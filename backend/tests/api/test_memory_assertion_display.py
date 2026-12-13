@@ -53,7 +53,7 @@ def test_public_assertion_search_and_review_share_fact_display(tmp_path, monkeyp
     monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_unified_memory", lambda: memory)
     app = FastAPI()
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
-    client = TestClient(app)
+    client = TestClient(app, headers={"x-magi-client-id": "local-owner"})
 
     result = client.get("/api/memory/l2/assertions", params={"query": "草莓"})
     assert result.status_code == 200

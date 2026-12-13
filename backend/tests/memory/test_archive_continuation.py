@@ -179,6 +179,7 @@ async def test_page_continues_via_public_search_and_labels_questions(world, monk
     app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         args = {"user_id": "u1", "query": "ferry boarding", "query_mode": "exact_fact"}
+        client.headers["x-magi-client-id"] = "local-owner"
         url = "/api/memory/search"
         response = await client.post(url, json=args)
         assert response.status_code == 200

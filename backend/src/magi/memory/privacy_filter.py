@@ -201,8 +201,23 @@ def is_excluded_from_llm(metadata_or_event: Mapping[str, Any] | None) -> bool:
     return False
 
 
+def requires_local_device(metadata: Mapping[str, Any]) -> bool:
+    """Restrictions from the original and its activity projection are cumulative."""
+    for layer in (metadata, metadata.get("activity_snapshot")):
+        if not isinstance(layer, Mapping):
+            continue
+        labels = layer.get("privacy_labels")
+        if (
+            layer.get("local_only") or layer.get("read_scope") == "local_only"
+            or layer.get("allow_remote_read") is False
+            or (isinstance(labels, (str, list, tuple, set)) and "local_only" in labels)
+        ):
+            return True
+    return False
+
+
 def _metadata_has_exclude_flag(meta: Mapping[str, Any]) -> bool:
-    if bool(meta.get("exclude_from_llm")):
+    if requires_local_device(meta) or bool(meta.get("exclude_from_llm")):
         return True
     if str(meta.get("privacy_level") or "").strip().lower() == "private":
         return True
@@ -462,6 +477,7 @@ def should_exclude_event_from_llm(
 
 
 __all__ = [
+    "requires_local_device",
     "PrivacyAction",
     "PrivacyDecision",
     "evaluate_source_privacy",

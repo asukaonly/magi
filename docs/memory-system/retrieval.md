@@ -625,6 +625,23 @@ or strong agreement between the lexical and vector leaders. Projection must
 preserve this selection. Assess the visible page independently before
 claiming the answer is supported.
 
+### Device visibility and model eligibility
+
+The gateway authenticates the requesting owner device. Paired timeline and
+memory reads apply the owner's L1 visibility rules before constructing previews,
+period counts, context, themes or cover candidates. A local-only flag, a local
+read scope, a remote-read denial or a local-only privacy label in either the
+original metadata or the activity snapshot prohibits paired access and cloud
+egress. Model-only exclusions still permit the owner's personal-history reads.
+
+Paired search inherits the device restriction during retrieval and checks the
+returned evidence again. A local model cannot widen the device's access. For
+episodes, stories, mood and experience projections, one inaccessible original
+blocks the entire derivative, even outside the visible window. Unattributed
+place hints and snapshots are omitted. Paired photo reads require a readable
+original. A saved period cover never grants access by itself. An independent
+custom upload remains a valid owner of its own asset.
+
 ### Experience evidence and user corrections
 
 Experience findings carry a separate user annotation, generated interpretation,

@@ -12,6 +12,7 @@ from ....identity import CANONICAL_LOCAL_USER
 from ....memory.l2.experiences.authority import experience_cards
 from ....memory.personal_history import PersonalHistory
 from . import dependencies
+from .device_access import owner_device
 from .helpers import canonical_self_id
 from .portrait_self_routes import _get_self_portrait
 from .router import memory_router
@@ -83,10 +84,10 @@ async def memory_library(
     if memory is None:
         raise HTTPException(503, "Memory is unavailable")
     history = PersonalHistory(
-        memory, user_id=CANONICAL_LOCAL_USER, client_id=request.headers.get("x-magi-client-id", ""),
+        memory, user_id=CANONICAL_LOCAL_USER, client_id=owner_device(request),
     )
     if query.strip():
-        result = await search_memory(RetrievalRequest(query=query.strip(), limit=100))
+        result = await search_memory(RetrievalRequest(query=query.strip(), limit=100), request)
         event_ids = [row["event_id"] for row in result.get("l1_events", []) if row.get("event_id")]
         originals = await history.originals(event_ids) if event_ids else []
         items = [_event(row) for row in originals]
@@ -111,10 +112,13 @@ async def memory_library(
         items = [_fact(row) for group in content["world"]["groups"] for row in group["items"]]
         items.extend(_fact(row) for row in content["recent"]["items"])
         items.extend(_fact(row, review=True) for row in content["review"]["items"])
+        if history.client_id != "local-owner":
+            visible = await history.derivatives([{"item": item, "source_event_ids": item.evidence_ids} for item in items])
+            items = [entry["item"] for entry in visible]
         return MemoryLibraryPage(items=items[offset:offset + limit], total=len(items), limit=limit,
                                  offset=offset, stale=portrait["is_stale"])
     if view == "stories":
-        page = await _list_story_feed(limit=limit, offset=offset, surface="all", group=None)
+        page = await _list_story_feed(limit=limit, offset=offset, surface="all", group=None, history=history)
         items = [MemoryLibraryItem(id=row["summary_id"], kind="story", title=row["title"],
                     text=row["content"], timestamp=row.get("display_timestamp"),
                     needs_review=row.get("review_state") == "pending_confirmation") for row in page["items"]]
@@ -146,7 +150,7 @@ async def memory_library_evidence(request: Request, event_id: str) -> MemoryLibr
     if memory is None or memory.l1 is None:
         raise HTTPException(503, "Memory events are unavailable")
     history = PersonalHistory(
-        memory, user_id=CANONICAL_LOCAL_USER, client_id=request.headers.get("x-magi-client-id", ""),
+        memory, user_id=CANONICAL_LOCAL_USER, client_id=owner_device(request),
     )
     rows = await history.originals([event_id])
     if not rows:
