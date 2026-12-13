@@ -4,35 +4,43 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 
 type Page<T> = { items: T[]; next_cursor: string | null };
+type Snapshot<T> = Page<T> & { scope: string; depth: number };
 
 export function usePages<T>(scope: string, fetch: (cursor?: string) => Promise<Page<T>>) {
-  const [result, setResult] = useState<(Page<T> & {scope: string}) | null>(null);
+  const [result, setResult] = useState<Snapshot<T> | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const begin = useRequestOwner(scope);
   const read = useRef(fetch);
   read.current = fetch;
-  const load = useCallback(async (cursor?: string) => {
+  const load = useCallback(async (append?: Snapshot<T>, depth = 1) => {
     const current = begin('page');
-    setLoading(true);
+    if (depth === 1) setLoading(true);
     setFailed(false);
     try {
-      const data = await read.current(cursor);
+      let page = await read.current(append?.next_cursor ?? undefined);
       if (!current()) return;
-      setResult(prev => ({
-        scope, next_cursor: data.next_cursor,
-        items: cursor && prev?.scope === scope ? [...prev.items, ...data.items] : data.items,
-      }));
+      let count = 1;
+      // Refresh all displayed pages together, using fresh continuation tokens.
+      const items = [...(append?.items ?? []), ...page.items];
+      while (count < depth && page.next_cursor) {
+        page = await read.current(page.next_cursor);
+        if (!current()) return;
+        items.push(...page.items);
+        count++;
+      }
+      setResult({scope, next_cursor: page.next_cursor, items, depth: (append?.depth ?? 0) + count});
     } catch {
       if (current()) {setFailed(true); setResult(null);}
     } finally {if (current()) setLoading(false);}
   }, [begin, scope]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {void load();}, [load]);
   useTimelineInvalidation(() => {begin('page'); setResult(null); setLoading(true);});
-  useCenterRefresh(() => {if (!result) return load();}, ['memory', 'sources', 'timeline', 'chat']);
+  const visible = result?.scope === scope ? result : null;
+  useCenterRefresh(() => load(undefined, visible?.depth), ['memory', 'sources', 'timeline', 'chat']);
   return {
-    items: result?.scope === scope ? result.items : [], loading, failed,
-    more: result?.next_cursor ? () => void load(result.next_cursor ?? undefined) : undefined,
+    items: visible?.items ?? [], loading, failed,
+    more: visible?.next_cursor ? () => void load(visible) : undefined,
     reload: () => void load(),
   };
 }

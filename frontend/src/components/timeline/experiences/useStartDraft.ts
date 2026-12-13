@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { experienceApi, type DraftInput } from '@/api/modules/timelineExperiences';
@@ -20,6 +20,7 @@ export function useStartDraft(scope = '') {
   const begin = useRequestOwner(scope);
   const [busy, setBusy] = useState(false);
   const last = useRef<{ input: string; key: string }>();
+  useEffect(() => {last.current = undefined; setBusy(false);}, [scope]);
   useTimelineInvalidation(() => { begin('create'); last.current = undefined; setBusy(false); });
   const start = async (input: DraftInput, calendar?: CalendarReturn) => {
     if (busy) return;
