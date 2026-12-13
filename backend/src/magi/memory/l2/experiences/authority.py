@@ -88,11 +88,12 @@ class AuthorizedExperience:
     latest: dict[str, Any]
     event_ids: list[str]
     chapters: list[dict[str, Any]]
+    matching_evidence: tuple[dict[str, Any], ...] = ()
 
 
 async def authorized_experiences(
     history: PersonalHistory, items: list[dict[str, Any]], *, include_chapters: bool = False,
-    member_filter: MemberFilter | None = None,
+    member_filter: MemberFilter | None = None, include_matching_evidence: bool = False,
 ) -> list[AuthorizedExperience]:
     """Recheck every member, field dependency and revision for a page of candidates."""
     if not items:
@@ -146,10 +147,17 @@ async def authorized_experiences(
         ):
             continue
         # A single authorized member must satisfy every scope constraint.
-        if member_filter and not any(member_filter(originals[ref]) for ref in ids):
-            continue
+        selected: tuple[dict[str, Any], ...] = ()
+        if member_filter:
+            matching = (originals[ref] for ref in ids if member_filter(originals[ref]))
+            if include_matching_evidence:
+                selected = tuple(evidence(row) for row in matching)
+                if not selected:
+                    continue
+            elif next(matching, None) is None:
+                continue
         matches.append(AuthorizedExperience(
-            item=item, first=originals[ids[0]], event_ids=ids,
+            item=item, first=originals[ids[0]], event_ids=ids, matching_evidence=selected,
             latest=max((originals[k] for k in ids), key=lambda row: (row["timestamp"], row["event_id"])),
             chapters=[chapter for chapter in chapters[key] if set(chapter["event_ids"]) <= members],
         ))

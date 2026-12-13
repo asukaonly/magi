@@ -10,11 +10,11 @@ from zoneinfo import ZoneInfo
 
 from ..memory.history_governance import governance_revision
 from ..memory.l1.overview_contracts import EventOverview
-from ..memory.l2.experiences.authority import experience_cards
+from ..memory.l2.experiences.period import period_experiences
 from ..memory.l2.experiences.curation import require_version
 from ..memory.l2.experiences.organization import OrganizationStore
 from ..memory.personal_history import PersonalHistory
-from .period_text import moment_title
+from .period_text import moment_title, preview_text
 
 
 @dataclass(frozen=True)
@@ -39,69 +39,82 @@ class Reading:
     detail: Moment | None
 
 
+async def _stories(
+    history: PersonalHistory,
+    store: OrganizationStore,
+    start: float,
+    cutoff: float,
+    limit: int,
+) -> tuple[list[Story], set[str]]:
+    stories: list[Story] = []
+    used: set[str] = set()
+    async for match in period_experiences(history, start=start, end=cutoff):
+        candidates = [row for row in match.matching_evidence if row["event_id"] not in used]
+        omitted = await store.omitted_previews([row["event_id"] for row in candidates])
+        chapters = {
+            ref: preview_text(chapter["title"])
+            for chapter in match.chapters
+            for ref in chapter["event_ids"]
+        }
+        moments = []
+        for row in candidates:
+            key = row["event_id"]
+            if key in omitted:
+                continue
+            label = moment_title(row["content_preview"], row["source"])
+            if label:
+                moments.append(
+                    Moment(key, row["timestamp"], row["source"], label, chapters.get(key, ""))
+                )
+        if not moments:
+            continue
+        moments.sort(key=lambda moment: (moment.timestamp, moment.event_id))
+        title = preview_text(match.item["user_label"] or "", 200) or moments[0].title
+        points = [moments[0], moments[-1]] if len(moments) > 1 else moments
+        stories.append(Story(match.item["experience_id"], title, points))
+        used.update(match.event_ids)
+        if len(stories) >= limit:
+            break
+    return stories, used
+
+
 async def pick_moments(
     history: PersonalHistory,
     facts: EventOverview,
     *,
+    start: float,
     cutoff: float,
     monthly: bool,
 ) -> Reading:
-    """Use the existing three previews per day. A preview never grants access to a story."""
+    """Read confirmed experiences independently of the bounded sample of everyday activity."""
+    version = await governance_revision(history.memory)
+    store = OrganizationStore(history.memory.l2.db_path, history.user_id)
+    stories, used = await _stories(history, store, start, cutoff, 2 if monthly else 1)
     previews = {
         row.event_id: row
         for row in facts.previews
-        if row.timestamp < cutoff and moment_title(row.title, row.source, row.summary)
+        if start <= row.timestamp < cutoff and row.event_id not in used
     }
-    if not previews:
-        return Reading([], None)
-    version = await governance_revision(history.memory)
-    store = OrganizationStore(history.memory.l2.db_path, history.user_id)
     ignored = await store.omitted_previews(list(previews))
     candidates = [key for key in previews if key not in ignored]
-    events = {
-        row["event_id"]
-        for row in await history.originals(candidates)
-        if row["correction_status"] == "uncorrected"
-        and row["timestamp"] == previews[row["event_id"]].timestamp
-    }
-    moments = {
-        key: Moment(
-            key, row.timestamp, row.source, moment_title(row.title, row.source, row.summary)
-        )
-        for key, row in previews.items()
-        if key in events
-    }
-    stories: list[Story] = []
-    used: set[str] = set()
-    for card in await experience_cards(history, event_ids=list(moments)):
-        members = [moments[key] for key in card["source_event_ids"] if key in moments]
-        if not members:
+    moments = []
+    for original in await history.originals(candidates) if candidates else ():
+        row = previews[original["event_id"]]
+        if original["correction_status"] != "uncorrected" or original["timestamp"] != row.timestamp:
             continue
-        used.update(member.event_id for member in members)
-        members.sort(key=lambda m: (m.timestamp, m.event_id))
-        titles = {
-            ref: chapter["title"] for chapter in card["chapters"] for ref in chapter["event_ids"]
-        }
-        points = [members[0], members[-1]] if len(members) > 1 else members
-        stories.append(
-            Story(
-                card["experience_id"],
-                card["title"][:200],
-                [
-                    Moment(m.event_id, m.timestamp, m.source, m.title, titles.get(m.event_id, ""))
-                    for m in points
-                ],
-            )
-        )
-    # Prefer visible change. Keep pinned and recency order within each group.
-    stories.sort(key=lambda story: -len(story.moments))
-    counts = Counter(m.title.casefold() for m in moments.values())
-    others = [
-        m for m in moments.values() if m.event_id not in used and counts[m.title.casefold()] == 1
-    ]
-    detail = max(others, key=lambda m: (m.timestamp, m.event_id), default=None)
+        title = moment_title(row.title, row.source, row.summary)
+        if title:
+            moments.append(Moment(row.event_id, row.timestamp, row.source, title))
+    counts = Counter(m.title.casefold() for m in moments)
+    sources = Counter(m.source for m in moments)
+    # A deliberate note and a less represented source take precedence over recency alone.
+    detail = max(
+        (m for m in moments if counts[m.title.casefold()] == 1),
+        key=lambda m: (m.source == "manual_entry", -sources[m.source], m.timestamp, m.event_id),
+        default=None,
+    )
     require_version(version, await governance_revision(history.memory))
-    return Reading(stories[: 2 if monthly else 1], detail)
+    return Reading(stories, detail)
 
 
 async def _comparison_window(

@@ -128,10 +128,10 @@ class TimelinePeriodReviewBuilder:
             summary_updated_at=max(updated) if updated and max(updated) else None,
             active_days=sum(day.event_count > 0 for day in days),
         )
-        if history and getattr(history.memory, 'l2', None) and not query.has_filters and facts.previews:
+        if history and getattr(history.memory, 'l2', None) and not query.has_filters:
             async with history.memory.memory_operation_guard():
                 review.reading = await pick_moments(
-                    history, facts, cutoff=min(query.end, datetime.now().timestamp()), monthly=scale == 'month',
+                    history, facts, start=query.start, cutoff=min(query.end, datetime.now().timestamp()), monthly=scale == 'month',
                 )
         source_counts: Counter[str] = Counter()
         for count in facts.counts:
