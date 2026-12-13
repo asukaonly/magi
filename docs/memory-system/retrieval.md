@@ -637,3 +637,11 @@ can recover linked experiences. Before releasing a derived result the caller
 resolves all contributing IDs in batches, applying the principal, retained
 connection, correction and model egress policies. The current page of search
 hits is insufficient to prove or disprove membership in a permitted source.
+
+Experience recall resolves the current owner, active membership and field
+dependencies before selection and again after model calls. A contributor that
+has left the experience blocks stale fields. Generated review text requires
+complete, current review dependencies. Cloud selectors must independently
+qualify to see material destined for a local answer model. When they cannot,
+selection is skipped. Results exclude cover references, editing metadata and
+excluded members.

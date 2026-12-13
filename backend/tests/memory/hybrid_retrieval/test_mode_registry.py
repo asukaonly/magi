@@ -13,6 +13,7 @@ from magi.memory.hybrid_retrieval.models import (
 )
 from magi.memory.hybrid_retrieval.rule_intent_decider import RuleBasedIntentDecider
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+from magi.memory.l2.experiences.curation_drafts import DraftStore
 from magi.memory.retrieval_projection_findings import build_findings
 
 _MODE_LAYERS = {
@@ -99,34 +100,24 @@ async def test_recall_modes_execute_experience_and_evidence_policy_without_episo
 
     substrate = AsyncMock(wraps=l2_query_execution.retrieve_episodes)
     monkeypatch.setattr(l2_query_execution, "retrieve_episodes", substrate)
-    await historical_memory.l2.create_experience(
-        experience_id="exp-codename",
-        title="Codename decision",
-        user_label="Codename decision",
-        status="active",
-        time_start=1599999990.0,
-        time_end=1600000010.0,
-        source_event_count=1,
-    )
-    await historical_memory.l2.create_experience(
-        experience_id="exp-unrelated",
-        title="Garden planting",
-        user_label="Garden planting",
-        status="active",
-        time_start=1599999990.0,
-        time_end=1600000010.0,
-        source_event_count=1,
-    )
-    await historical_memory.l2.add_experience_members(
-        experience_id="exp-codename", members=[{"member_type": "event", "member_id": "external-name"}],
-    )
+    drafts = DraftStore(historical_memory.l2.db_path, "u1")
+    created = []
+    for index, (member, title) in enumerate([
+        ("external-name", "Codename decision"), ("new-weather", "Garden planting"),
+    ]):
+        times = {member: 1600000000.0}
+        key = await drafts.create_draft(f"create-{index}", {}, times)
+        await drafts.edit(key, (await drafts.read_draft(key))["revision"], {"title": title}, times)
+        created.append(await drafts.confirm(
+            key, (await drafts.read_draft(key))["revision"], f"confirm-{index}", times,
+        ))
     service = HybridRetrievalService(
         historical_memory, config=RetrievalConfig(intent_decider_llm_enabled=False)
     )
     result = await service.query(RetrievalQuery(query="codename", query_mode=mode, user_id="u1"))
     recalls_experience = mode in {"episode_recall", "experience_recall"}
     assert [item["experience_id"] for item in result.l2_experiences] == (
-        ["exp-codename"] if recalls_experience else []
+        [created[0]] if recalls_experience else []
     )
     assert {item["event_id"] for item in result.l1_events} == {"external-name"}
     assert result.trace["l1_retrieval_scopes"] == ["fact_authoritative"]

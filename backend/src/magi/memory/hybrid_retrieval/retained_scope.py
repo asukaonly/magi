@@ -24,12 +24,17 @@ class RetainedSourceScope:
         from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
         from ..recall_events import govern_summary_evidence
 
-        fields = ("l2_assertions", "l2_relationships", "l2_episodes", "l2_experiences", "l3_reflections", "l4_procedures")
+        fields = ("l2_assertions", "l2_relationships", "l2_episodes", "l3_reflections", "l4_procedures")
         candidates = [item for name in fields for item in getattr(payload, name)]
         with bind_retained_scope(self):
+            from ..experience_evidence import authorize_experiences
+
+            experiences = await authorize_experiences(memory, payload, request) if payload.l2_experiences else []
             verified = await govern_summary_evidence(memory, candidates, request, USER_VISIBLE_L1_RETRIEVAL_SCOPES)
         allowed = {ref for item in verified for ref in item["source_event_ids"]}
-        return self.restrict(payload, verified=allowed)
+        restricted = self.restrict(payload, verified=allowed)
+        restricted.l2_experiences = experiences
+        return restricted
 
     def restrict(self, payload: RetrievalPayload, *, verified: set[str] | None = None) -> RetrievalPayload:
         """Release only originals in scope and derivatives with fully covered lineage."""

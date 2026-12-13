@@ -188,13 +188,7 @@ class HybridRetrievalService(
 
     @property
     def memory_db_path(self) -> Optional[str]:
-        """Path to the shared memory SQLite database.
-
-        Exposed for downstream consumers (e.g. the memory_query tool) that
-        need to perform direct lookups against catalog tables alongside the
-        retrieval payload. Returns ``None`` when the underlying unified
-        memory does not expose a database path (e.g. test doubles).
-        """
+        """Shared SQLite path for catalog lookups alongside the retrieval payload."""
         return getattr(self._memory, "memory_db_path", None)
 
     async def query(self, request: RetrievalQuery) -> RetrievalPayload:
@@ -470,11 +464,8 @@ class HybridRetrievalService(
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
         payload = await measure("grounding", self._grounding_filter.apply(payload, request))
-        if payload.l2_experiences or (
-            current_retained_scope() is not None and (request.query_mode or payload.trace.get("query_mode")) == "experience_recall"
-        ):
-            from ..experience_evidence import authorize_experiences
-            payload.l2_experiences = await authorize_experiences(self._memory, payload, request)
+        from ..experience_evidence import authorize_experiences
+        payload.l2_experiences = await authorize_experiences(self._memory, payload, request)
         payload = await self._apply_structured_recall(
             request=request,
             recall_shape=recall_shape,

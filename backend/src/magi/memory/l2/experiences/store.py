@@ -671,9 +671,11 @@ class ExperienceRepository:
             )
         return len(values)
 
-    async def linked_experiences(self, event_ids: list[str], *, limit: int) -> list[dict[str, Any]]:
-        """Batch reverse lookup. Consumers must independently authorize all members."""
-        if not event_ids:
+    async def linked_experiences(
+        self, *, owner: str, event_ids: list[str], experience_ids: list[str], limit: int,
+    ) -> list[dict[str, Any]]:
+        """Resolve selected IDs or visible originals to current, complete event memberships."""
+        if not owner or not (event_ids or experience_ids):
             return []
         await self._database.initialize()
         async with sqlite_connection_async(self._database.db_path) as db:
@@ -682,17 +684,33 @@ class ExperienceRepository:
                 f"""SELECT x.*,
                     (SELECT json_group_array(m.member_id) FROM experience_members m
                      WHERE m.experience_id=x.experience_id AND m.role!='excluded'
-                       AND m.member_type='event') AS ids
-                    FROM experiences x WHERE x.status='active'
-                    AND x.experience_id IN (
+                       AND m.member_type='event') AS ids,
+                    (SELECT count(*) FROM experience_dependencies d
+                     WHERE d.experience_id=x.experience_id AND d.field='review') AS review_count
+                    FROM experiences x WHERE x.status='active' AND x.owner_id=?
+                    AND (x.experience_id IN (SELECT value FROM json_each(?)) OR x.experience_id IN (
                         SELECT experience_id FROM experience_members
                         WHERE member_type='event' AND role!='excluded'
                           AND member_id IN (SELECT value FROM json_each(?))
-                    ) AND {_active_experience_predicate("x")}
+                    )) AND {_active_experience_predicate("x")}
+                    AND NOT EXISTS (SELECT 1 FROM experience_members m WHERE m.experience_id=x.experience_id
+                        AND m.role!='excluded' AND m.member_type!='event')
+                    AND NOT EXISTS (SELECT 1 FROM experience_dependencies d
+                        WHERE d.experience_id=x.experience_id AND NOT EXISTS (
+                            SELECT 1 FROM experience_members m WHERE m.experience_id=x.experience_id
+                            AND m.member_type='event' AND m.member_id=d.event_id AND m.role!='excluded'))
                     ORDER BY x.user_pinned DESC, x.time_end DESC, x.experience_id LIMIT ?""",
-                (json.dumps(event_ids), limit),
+                (owner, json.dumps(experience_ids), json.dumps(event_ids), limit),
             )
-        return [{**experience_row_to_dict(row), "source_event_ids": json.loads(row["ids"])} for row in rows]
+        items = []
+        for row in rows:
+            ids = sorted(json.loads(row["ids"]))
+            if ids and len(ids) == row["source_event_count"]:
+                item = experience_row_to_dict(row)
+                if row["review_count"] != len(ids) or item["review_rejected"] or item["user_note"]:
+                    item["magi_interpretation"] = None
+                items.append({**item, "source_event_ids": ids})
+        return items
 
     async def list_experience_members(
         self, *, experience_id: str, limit: int = 500

@@ -173,6 +173,10 @@ class HybridRetrievalPostProcessingMixin:
         from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
         from ..recall_events import govern_summary_evidence
 
+        if payload.l2_experiences:
+            from ..experience_evidence import authorize_experiences
+
+            payload.l2_experiences = await authorize_experiences(host._memory, payload, request)
         payload.l3_reflections = await govern_summary_evidence(
             host._memory, payload.l3_reflections, request,
             payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
@@ -364,7 +368,7 @@ class HybridRetrievalPostProcessingMixin:
     ) -> RetrievalPayload:
         if not host._config.manifest_selector_enabled:
             return payload
-        if payload.l3_reflections and not is_local_retrieval_model(host._llm_provider_bridge):
+        if (payload.l3_reflections or payload.l2_experiences) and not is_local_retrieval_model(host._llm_provider_bridge):
             answer_local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
             if answer_local:
                 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
@@ -374,7 +378,12 @@ class HybridRetrievalPostProcessingMixin:
                     host._memory, payload.l3_reflections, replace(request, is_local_llm=False),
                     payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
                 )
-                if len(eligible) != len(payload.l3_reflections):
+                from ..experience_evidence import authorize_experiences
+
+                eligible_experiences = await authorize_experiences(
+                    host._memory, payload, replace(request, is_local_llm=False),
+                )
+                if eligible_experiences != payload.l2_experiences or len(eligible) != len(payload.l3_reflections):
                     payload.trace["manifest_selector"] = "skipped_recipient_privacy"
                     return payload
         return await host._manifest_selector.select(
