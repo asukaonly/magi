@@ -80,6 +80,7 @@ async def experience_cards(
 class AuthorizedExperience:
     item: dict[str, Any]
     first: dict[str, Any]
+    latest: dict[str, Any]
     event_ids: list[str]
     chapters: list[dict[str, Any]]
 
@@ -140,6 +141,7 @@ async def authorized_experiences(
             continue
         matches.append(AuthorizedExperience(
             item=item, first=originals[ids[0]], event_ids=ids,
+            latest=max((originals[k] for k in ids), key=lambda row: (row["timestamp"], row["event_id"])),
             chapters=[chapter for chapter in chapters[key] if set(chapter["event_ids"]) <= members],
         ))
     return matches

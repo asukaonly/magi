@@ -28,7 +28,7 @@ const detail = {
   experience_id:'trip', progress:'ongoing', status:'active', version:'version-1', annotation_revision:'b'.repeat(64),
   structure_revision:3, decision_revision:4, review_rejected:false, chapters:[], excluded_event_ids:[], excluded_evidence:[],
   user_label:'Summer / 2026', user_note:'A business trip', user_pinned:false,
-  time_start:stamp, time_end:stamp, source_event_count:2,
+  time_start:stamp, time_end:stamp, source_event_count:2, latest_evidence:original, chapter_titles:[],
 };
 const page = <T,>(items:T[], next_cursor:string|null = null) => ({items, next_cursor});
 const viewport = {

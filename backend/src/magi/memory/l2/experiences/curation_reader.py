@@ -141,8 +141,16 @@ class ExperienceReader:
             matches = await authorized_experiences(
                 self.history,
                 [experience_row_to_dict(row) for row in rows],
+                include_chapters=True,
             )
-            items = [_summary(match.item, match.first) for match in matches]
+            items = [
+                {
+                    **_summary(match.item, match.first),
+                    "latest_evidence": evidence(match.latest),
+                    "chapter_titles": [chapter["title"] for chapter in match.chapters],
+                }
+                for match in matches
+            ]
         require_version(revision, await governance_revision(self.history.memory))
         next_offset = offset + len(rows)
         return {

@@ -16,6 +16,9 @@ const experience = z.object({
   user_note: z.string().nullish(), user_pinned: z.boolean(), user_cover_asset_ref: id.nullish(),
   time_start: z.number(), time_end: z.number(), source_event_count: z.number().int().nonnegative(),
 });
+const listEntry = experience.extend({
+  latest_evidence: evidence, chapter_titles: z.array(z.string()),
+});
 const detail = experience.extend({
   version: id, annotation_revision: z.string().regex(/^[0-9a-f]{64}$/),
   decision_revision: revision, structure_revision: revision, chapters: z.array(chapter),
@@ -94,7 +97,7 @@ export const experienceApi = {
       limit: 30, cursor, status: filter === 'hidden' ? 'hidden' : 'active',
       progress: filter === 'ongoing' || filter === 'completed' ? filter : undefined,
     };
-    return page(experience).parse(unwrapGatewayPayload(await api.get('/timeline/experiences', { params })));
+    return page(listEntry).parse(unwrapGatewayPayload(await api.get('/timeline/experiences', { params })));
   },
   async get(key: string, hidden: boolean) {
     return readDetail(key, unwrapGatewayPayload(await api.get(path(key), {params: {include_hidden: hidden}})));

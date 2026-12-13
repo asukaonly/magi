@@ -54,7 +54,10 @@ async def test_read_full_membership_with_page_and_device_scope(timeline):
     assert (await client.get("drafts")).json()["items"][0]["draft_id"] == draft
     selection = (await client.get(f"drafts/{draft}")).json()
     key = await store.confirm(draft, selection["revision"], "confirm", times)
-    assert (await client.get("experiences")).json()["items"][0]["experience_id"] == key
+    card = (await client.get("experiences")).json()["items"][0]
+    assert card["experience_id"] == key
+    assert card["chapter_titles"] == []
+    assert card["latest_evidence"]["event_id"] == "two"
     path = f"experiences/{key}"
     url = path + "/evidence"
     page = (await client.get(url, params={"limit": 1})).json()
