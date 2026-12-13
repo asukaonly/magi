@@ -6,7 +6,7 @@ from typing import Literal, Optional
 import math
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from ... import i18n as core_i18n
@@ -56,6 +56,7 @@ def get_timeline_service() -> TimelineService:
 
 @timeline_router.get("/viewport")
 async def get_timeline_viewport(
+    request: Request,
     scale: str = Query(pattern="^(month|week|day|hour)$"),
     start: float = Query(...),
     end: float = Query(...),
@@ -82,6 +83,7 @@ async def get_timeline_viewport(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     service = get_timeline_service()
     return await service.get_viewport(
+        client_id=request.headers.get("x-magi-client-id", ""),
         scale=scale,
         start=start,
         end=end,

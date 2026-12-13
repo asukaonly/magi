@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
@@ -13,6 +13,7 @@ from magi.identity.defaults import CANONICAL_LOCAL_USER
 
 from ..core.logger import get_logger
 from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from ..memory.personal_history import PersonalHistory
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
 from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpreter
@@ -115,7 +116,6 @@ class TimelineViewportBuilder:
         self._state_summary_builder = TimelineStateSummaryBuilder()
         self._cluster_builder = TimelineClusterBuilder()
         self._cluster_presentation_builder = TimelineClusterPresentationBuilder()
-        self._experience_linker = TimelineExperienceLinker(l2_store=l2_store)
         self._query_interpreter = TimelineQueryInterpreter()
         self._context_bundle_builder = TimelineContextBundleBuilder(
             l1_store=l1_store,
@@ -140,6 +140,7 @@ class TimelineViewportBuilder:
         timezone: str | None = None,
         focus: str = "self",
         locale: str = "en",
+        history: PersonalHistory | None = None,
     ) -> dict[str, Any]:
         locale = normalize_locale(locale)
         interpreted_query = self._query_interpreter.interpret(query=query, start=start, end=end)
@@ -156,6 +157,18 @@ class TimelineViewportBuilder:
             sources=sources,
             locale=locale,
         )
+        if scale == "day" and history is not None:
+            try:
+                linked = await TimelineExperienceLinker.decorate(
+                    derived.clusters, history=history,
+                    event_ids=[event["event_id"] for event in sources.events if event.get("event_id")],
+                )
+                derived = replace(derived, clusters=linked)
+            except Exception as exc:
+                logger.warning(
+                    "Timeline experience decoration failed; rendering clusters without links",
+                    error_type=type(exc).__name__,
+                )
         return self._build_viewport_response(
             scale=scale,
             query_text=query,
@@ -307,21 +320,6 @@ class TimelineViewportBuilder:
             query=query,
             locale=locale,
         )
-        if scale == "day":
-            try:
-                clusters = await self._experience_linker.decorate(
-                    clusters,
-                    start=query.start,
-                    end=query.end,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Timeline experience decoration failed; rendering clusters without links",
-                    error=str(exc),
-                    scale=scale,
-                    window_start=query.start,
-                    window_end=query.end,
-                )
         raw_events = self._build_raw_events_for_scale(scale, sources.events, locale=locale)
         source_mix = self._build_source_mix(
             events=sources.events,

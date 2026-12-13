@@ -153,8 +153,9 @@ def test_viewport_http_forwards_parameters_and_preserves_service_payload(
     client, service = _build_client(monkeypatch)
     end = 1710432000 if scale == "week" else 1712592000
     params = {"scale": scale, "start": 1710000000, "end": end, **overrides}
-    response = client.get("/api/timeline/viewport", params=params)
+    response = client.get("/api/timeline/viewport", params=params, headers={"x-magi-client-id": "paired"})
     expected = {
+        "client_id": "paired",
         "scale": scale,
         "start": 1710000000.0,
         "end": float(end),

@@ -12,8 +12,10 @@ from urllib.parse import unquote
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 
 from .. import i18n as core_i18n
+from ..identity import CANONICAL_LOCAL_USER
 from ..media.adapters.photo_library import PHOTO_LIBRARY_SOURCE_FILTERS
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
+from ..memory.personal_history import PersonalHistory
 from .contracts import TimelineEvent
 from .cover_preferences import (
     TIMELINE_COVER_ASSET_SOURCES,
@@ -174,6 +176,7 @@ class TimelineService:
         timezone: str | None = None,
         focus: str = "self",
         locale: str = "en",
+        client_id: str = "",
     ) -> dict:
         with self._read_batch():
             viewport, preference = await asyncio.gather(
@@ -185,6 +188,9 @@ class TimelineService:
                     timezone=timezone,
                     focus=focus,
                     locale=locale,
+                    history=PersonalHistory(
+                        self._unified_memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id,
+                    ),
                 ),
                 self._get_cover_preference(scale=scale, start=start, end=end),
             )

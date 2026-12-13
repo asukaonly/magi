@@ -134,8 +134,10 @@ Produced by `TimelineClusterBuilder`:
 - `source_types`, `event_count`, `keywords`
 - `state_snapshot` — optional valence/stress/engagement at cluster time
 - `episode_id`, `user_label`, `user_note` — present when backed by a durable L2 episode
-- `experience_id`, `experience_title` — present only when the cluster's episode or
-  representative events are members of an active L2 experience
+- `experiences` — ordered pairs of `experience_id` and `title` for all authorized
+  active experiences sharing original event IDs with this cluster. Pinned entries
+  come first, followed by most recent end time and stable ID.
+- `experience_id`, `experience_title` — the primary entry in this list
 - `experience_chapter_id`, `experience_chapter_title` — present only when the same
   cluster also matches that experience's existing durable chapter structure
 
@@ -211,11 +213,13 @@ with the user's correction.
 Episode-backed review periods expose durable user label, note, and pin metadata
 from L2 episodes; transient clusters remain read-only until they are promoted to
 durable episodes.
-Timeline may decorate day clusters with existing L2 experience and
-chapter references for navigation and presentation. This decoration is read-only:
-it does not promote an episode, create an experience, or infer a chapter. A
-cluster linked to an experience without a matching durable chapter must remain an
-experience fragment rather than being presented as a chapter.
+For day navigation, Memory intersects current episode memberships with visible
+original event IDs, then looks up matching experiences and chapters in batches.
+Transient groups use their visible source events directly. A shared date or
+time window never creates a link. Memory rechecks the full membership of each
+match against the owner, requesting device, retained source scope and deletion
+state, including records outside the displayed day. A failed check omits the
+link. Only an existing chapter with a matching original can label a fragment.
 The day viewport uses a compact reading surface: the selected date and a short,
 expandable overview lead into chronological activity rows. Source artwork from
 installed plugins appears beside each row and its evidence; semantic icons remain

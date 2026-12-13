@@ -123,3 +123,22 @@ async def search_experiences(
         {key: card[key] for key in ("experience_id", "title", "time_start", "time_end")}
         for card in cards
     ]
+
+
+async def intersect_episode_members(
+    history: PersonalHistory, *, episode_ids: list[str], event_ids: list[str],
+) -> dict[str, set[str]]:
+    """Resolve actual episode membership for the events present in this view."""
+    if not episode_ids or not event_ids:
+        return {}
+    async with sqlite_connection_async(history.memory.l2.db_path, profile="readonly") as db:
+        rows = await db.execute_fetchall(
+            """SELECT episode_id,event_id FROM episode_events
+               WHERE episode_id IN (SELECT value FROM json_each(?))
+                 AND event_id IN (SELECT value FROM json_each(?)) AND membership_role != 'excluded'""",
+            (json.dumps(episode_ids), json.dumps(event_ids)),
+        )
+    linked: dict[str, set[str]] = {}
+    for episode_id, event_id in rows:
+        linked.setdefault(episode_id, set()).add(event_id)
+    return linked
