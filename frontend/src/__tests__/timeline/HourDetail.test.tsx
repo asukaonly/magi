@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { render, screen, within } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
 
 import { HourDetail } from "@/components/timeline/immersive/HourDetail";
 import type { TimelineClusterBlock, TimelineViewportResponse } from "@/api/modules/timeline";
@@ -60,10 +61,13 @@ describe("HourDetail", () => {
     expect(container.querySelector("h2")).not.toBeInTheDocument();
   });
 
-  it("renders manual entries even when raw events and clusters are empty", () => {
+  it("supports all note attachments and asks before deletion", async () => {
+    const remove = vi.fn();
+    const user = userEvent.setup();
     render(
       <HourDetail
         viewport={makeViewport([])}
+        onDeleteManualEntry={remove}
         manualEntries={[
           {
             entry_id: "me-1",
@@ -77,7 +81,7 @@ describe("HourDetail", () => {
             location_label: "西湖边",
             location_lat: null,
             location_lng: null,
-            attachments: [],
+            attachments: ["a", "b", "c", "d", "e"],
             exclude_from_llm: false,
             user_pinned: false,
             deleted_at: null,
@@ -89,6 +93,17 @@ describe("HourDetail", () => {
     );
     expect(screen.getByTestId("hour-manual-entry")).toBeInTheDocument();
     expect(screen.getByText("午休散步回来")).toBeInTheDocument();
-    expect(screen.getByText("西湖边")).toBeInTheDocument();
+    expect(screen.getByText(/西湖边/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", {name:"+1"}));
+    await user.click(screen.getByRole("button", {name:/ 5$/}));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole("button", {name:/删除|Delete|deleteAction/}));
+    expect(remove).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", {name:/删除|Delete|deleteAction/}));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", {name:/删除|Delete|deleteAction/}));
+    expect(remove).toHaveBeenCalledWith('me-1');
   });
 });

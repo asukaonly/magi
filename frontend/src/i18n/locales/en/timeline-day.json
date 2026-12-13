@@ -1,4 +1,6 @@
 {
+  "images_one": "{{count}} image",
+  "images_other": "{{count}} images",
   "dawn": "Before dawn",
   "dusk": "Early evening",
   "openHour": "View this hour",

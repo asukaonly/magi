@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ManualEntry } from "@/api/modules/manualEntries";
 import type { TimelineViewportResponse } from "@/api/modules/timeline";
 
+import { ManualNoteRow } from './ManualNoteRow';
 import { sceneTitle } from './scene-presentation';
 import { labelForSource, observationLabel, SourceIcon } from './SourceIcon';
 
@@ -50,51 +51,9 @@ export const HourDetail: React.FC<HourDetailProps> = ({
       {rows.map(row => {
         if ('entry' in row) {
           const {entry} = row;
-          return (
-            <div
-              key={`manual-${entry.entry_id}`}
-              data-testid="hour-manual-entry" id={entry.l1_event_id ? `manual-${entry.l1_event_id}` : undefined} tabIndex={-1}
-              className="grid grid-cols-[3rem_minmax(0,1fr)] gap-3 px-2 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]"
-            >
-              <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
-                {formatHourMinute(entry.event_at)}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="whitespace-pre-wrap wrap-anywhere text-sm text-foreground">{entry.body}</div>
-                  {(onEditManualEntry || onDeleteManualEntry) ? (
-                    <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                      {onEditManualEntry ? (
-                        <button
-                          type="button"
-                          onClick={() => onEditManualEntry(entry)}
-                          className="underline-offset-4 hover:text-foreground hover:underline"
-                        >
-                          {t("timeline.manualEntry.editAction", { defaultValue: "编辑" })}
-                        </button>
-                      ) : null}
-                      {onDeleteManualEntry ? (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteManualEntry(entry.entry_id)}
-                          className="underline-offset-4 hover:text-destructive hover:underline"
-                        >
-                          {t("timeline.manualEntry.deleteAction", { defaultValue: "删除" })}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-                {entry.l1_event_id && <div className="my-1 flex flex-wrap gap-3 text-xs text-primary">
-                  {onAround && <button type="button" onClick={() => onAround(entry.l1_event_id!)}>{t('timeline.find.around')}</button>}
-                  {onOrganize && <button type="button" onClick={() => onOrganize(entry.l1_event_id!)}>{t('timeline.immersive.scene.relation.organize')}</button>}
-                </div>}
-                {entry.location_label ? (
-                  <div className="mt-1 wrap-anywhere text-xs text-muted-foreground">{entry.location_label}</div>
-                ) : null}
-              </div>
-            </div>
-          );
+          return <ManualNoteRow key={entry.entry_id} hour entry={entry}
+            onEdit={onEditManualEntry} onDelete={onDeleteManualEntry}
+            onAround={onAround} onOrganizeExperience={onOrganize && (ids => onOrganize(ids[0]))} />;
         }
         const {ev} = row;
         return (

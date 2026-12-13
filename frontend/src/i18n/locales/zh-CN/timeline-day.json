@@ -1,4 +1,6 @@
 {
+  "images_one": "{{count}} 张图片",
+  "images_other": "{{count}} 张图片",
   "dawn": "凌晨",
   "dusk": "傍晚",
   "openHour": "查看这一小时",
