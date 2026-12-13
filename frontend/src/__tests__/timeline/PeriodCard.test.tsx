@@ -108,6 +108,7 @@ describe("PeriodCard", () => {
       period_review: { reading: { stories: [], detail: null }, periods: [], topics: [{ topic_id: 'topic', title: 'Reporting', summary: 'Compare results', source_types: [], period_starts: [] }], summary_status: 'partial', summary_updated_at: null, active_days: 1 },
     })} dateLabel="October" onTogglePinned={vi.fn()} onHide={vi.fn()} pendingAction={{}} />);
     expect(screen.getByText('Reporting')).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name:/Reporting/})).toBeNull();
     expect(screen.queryByText('Raw event')).not.toBeInTheDocument();
   });
 

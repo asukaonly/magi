@@ -4,7 +4,7 @@ import type { Suggestion } from '@/api/modules/timelineExperiences';
 import { PeriodMoments } from './PeriodMoments';
 import { ChevronRight, Feather, Image } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { TimelineReviewPeriod, TimelineStandoutItem, TimelineViewportResponse } from '@/api/modules/timeline';
+import type { TimelinePeriodReview, TimelineReviewPeriod, TimelineStandoutItem, TimelineViewportResponse } from '@/api/modules/timeline';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import { cn } from '@/lib/utils';
 import { readableText } from './scene-presentation';
@@ -36,8 +36,10 @@ export function PeriodReviewReader({
   const locale = i18n.resolvedLanguage || i18n.language;
   const review = viewport.period_review;
   const topics = review?.topics ?? [];
-  const selected = topics.find(topic => topic.topic_id === selectedTopic);
   const now = Date.now() / 1000;
+  const dayStarts = new Set(review?.periods.filter(period => period.start <= now).map(period => period.start));
+  const canFilter = (topic: TimelinePeriodReview['topics'][number]) => topic.period_starts.some(start => dayStarts.has(start));
+  const selected = topics.find(topic => topic.topic_id === selectedTopic && canFilter(topic));
   const periods = (review?.periods ?? []).filter(period =>
     period.start <= now && (!selected || selected.period_starts.includes(period.start)));
   const hasRecords = Boolean(viewport.summary.event_count);
@@ -53,13 +55,22 @@ export function PeriodReviewReader({
     {topics.length > 0 ? <section className="mb-7" aria-label={t('timeline.period.topics')}>
       <h2 className="mb-3 text-[13px] font-medium text-muted-foreground">{t(scale === 'week' ? 'timeline.period.weekTopics' : 'timeline.period.topics')}</h2>
       <div className="grid gap-4 sm:grid-cols-3">
-        {topics.map(topic => <button key={topic.topic_id} type="button" aria-pressed={selected?.topic_id === topic.topic_id}
-          onClick={() => onSelectTopic(selected?.topic_id === topic.topic_id ? '' : topic.topic_id)}
-          className={cn('min-w-0 border-t-2 px-1 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring', selected?.topic_id === topic.topic_id ? 'border-primary/65 bg-muted/40' : 'border-border/65')}>
-          <span className="block text-[16px] font-medium leading-6 wrap-anywhere">{topic.title}</span>
-          {topic.summary ? <span className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">{topic.summary}</span> : null}
-          <span className="mt-3 flex gap-1.5"><Sources sources={topic.source_types} /></span>
-        </button>)}
+        {topics.map(topic => {
+          const content = <>
+            <span className="block text-[16px] font-medium leading-6 wrap-anywhere">{topic.title}</span>
+            {topic.summary && <span className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">{topic.summary}</span>}
+            {topic.source_types.length > 0 && <span className="mt-3 flex gap-1.5"><Sources sources={topic.source_types} /></span>}
+          </>;
+          const base = 'min-w-0 border-t-2 border-border/65 px-1 py-3 text-left';
+          if (!canFilter(topic)) return <div key={topic.topic_id} className={base}>{content}</div>;
+          const pressed = selected?.topic_id === topic.topic_id;
+          return <button key={topic.topic_id} type="button" aria-pressed={pressed}
+            onClick={() => onSelectTopic(pressed ? '' : topic.topic_id)}
+            className={cn(base, 'transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring',
+              pressed && 'border-primary/65 bg-muted/40')}>
+            {content}
+          </button>;
+        })}
       </div>
     </section> : null}
     {(hasRecords || selected) && <section aria-label={t(scale === 'month' ? 'timeline.period.weeks' : 'timeline.period.days')}>

@@ -218,12 +218,13 @@ class TimelinePeriodReviewBuilder:
                     candidates.setdefault(title.casefold(), (title, []))[1].append(summary)
         topics: list[ReviewTopic] = []
         for key, (title, evidence) in sorted(candidates.items(), key=lambda item: -len(item[1][1]))[:3]:
+            # A parent topic does not establish on which days or weeks it occurred.
             related = [period for period in periods if period.event_count and any(
-                float(row.get('period_start') or 0) < period.end and float(row.get('period_end') or 0) > period.start
+                row.get('summary_category') in {'day', period.scale}
+                and period.start <= float(row.get('period_start') or 0)
+                and float(row.get('period_end') or 0) <= period.end
                 for row in evidence
             )]
-            if not related:
-                continue
             # Prefer a sentence that names the topic over copying a whole period summary.
             sentences = [sentence.strip() for row in evidence for sentence in re.split(r'(?<=[。.!?！？])\s*', summary_text(row)) if key in sentence.casefold()]
             topics.append(ReviewTopic(

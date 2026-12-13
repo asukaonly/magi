@@ -1,5 +1,6 @@
 """Scale-specific, bounded review payloads without eager evidence reads."""
 from datetime import datetime
+from itertools import pairwise
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
@@ -64,7 +65,7 @@ async def test_week_empty_days_and_filtered_reads_do_not_reuse_unrelated_summari
 
 def test_calendar_buckets_follow_dst():
     boundaries = calendar_boundaries(stamp('2026-11-01', 'America/New_York'), stamp('2026-11-03', 'America/New_York'), 'America/New_York')
-    assert [b - a for a, b in zip(boundaries, boundaries[1:])] == [25 * 3600, 24 * 3600]
+    assert [b - a for a, b in pairwise(boundaries)] == [25 * 3600, 24 * 3600]
 
 
 async def test_empty_facts_do_not_resurface_stale_summary():
@@ -77,3 +78,22 @@ async def test_empty_facts_do_not_resurface_stale_summary():
     result = await TimelineViewportBuilder(l1_store=l1, l3_store=l3).build_viewport(scale='month', start=start, end=end)
     assert result['overview']['summary'] == ''
     assert result['period_review']['topics'] == []
+
+
+async def test_parent_topic_never_claims_all_child_dates():
+    start, end = stamp('2026-10-26'), stamp('2026-11-02')
+    facts = EventOverview(counts=[EventOverviewCount(i, 'browser', 1) for i in range(7)])
+    l1 = SimpleNamespace(read_event_overview=AsyncMock(return_value=facts))
+    l3 = SimpleNamespace(list_summaries_by_category=AsyncMock(return_value=[
+        {'summary_category': 'week', 'period_start': start, 'period_end': end,
+         'content': 'Planning Kyoto', 'key_topics': ['Kyoto', 'Books']},
+        {'summary_category': 'day', 'period_start': start, 'period_end': start + 86400,
+         'content': 'Kyoto', 'key_topics': ['Kyoto']},
+    ]))
+    result = await TimelineViewportBuilder(l1_store=l1, l3_store=l3).build_viewport(
+        scale='week', start=start, end=end, timezone='Asia/Shanghai',
+    )
+    topics = {row['title']: row for row in result['period_review']['topics']}
+    assert topics['Kyoto']['period_starts'] == [start]
+    assert topics['Books']['period_starts'] == []
+    assert topics['Books']['source_types'] == []
