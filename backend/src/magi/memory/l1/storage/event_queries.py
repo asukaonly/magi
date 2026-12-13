@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import fields
+import json
 from typing import Any, Dict, List, Optional
 
 import aiosqlite
@@ -42,11 +43,11 @@ class SqliteEventQueries:
 
     async def history_watermark(self) -> tuple[int, int]:
         async with event_connection(self._db_path, profile="readonly") as db:
-            rows = await db.execute_fetchall(
+            (state,) = await db.execute_fetchall(
                 "SELECT clear_generation, COALESCE((SELECT MAX(id) FROM fact_events), 0) "
                 "FROM l1_entity_link_projection_generation WHERE singleton_id = 1"
             )
-            return int(rows[0][0]), int(rows[0][1])
+            return int(state[0]), int(state[1])
 
     async def query_event_history(self, query: EventHistoryQuery) -> list[MemoryEventRecord]:
         where, args = history_filter(query)
@@ -264,13 +265,15 @@ class SqliteEventQueries:
         time_end: Optional[float],
         l1_retrieval_scopes: Optional[List[str]],
     ) -> tuple[str, list[Any]] | None:
+        # Drive the lookup from the requested IDs. With IN and scope filters,
+        # SQLite can scan every event for that owner once per small batch.
         sql = (
-            f"SELECT {select_event_columns()} FROM {FACT_EVENTS_TABLE} "
+            f"SELECT {select_event_columns()} FROM json_each(?) AS requested "
+            f"CROSS JOIN {FACT_EVENTS_TABLE} ON fact_events.event_id=requested.value "
             "LEFT JOIN l1_event_embedding_state USING(event_id) "
             "WHERE deleted_at IS NULL"
         )
-        args: list[Any] = []
-        sql = _append_in_filter(sql, args, "event_id", event_ids)
+        args: list[Any] = [json.dumps(list(dict.fromkeys(event_ids)))]
         sql = _append_equal_filter(sql, args, "session_id", session_id)
         sql = _append_equal_filter(sql, args, "user_id", user_id)
         sql = _append_in_filter(sql, args, "event_type", event_types)

@@ -125,12 +125,15 @@ class PersonalHistory:
 
     async def _active(self, ids: list[str]) -> list[Event]:
         rows: list[Event] = []
-        for offset in range(0, len(ids), 100):
-            batch = ids[offset:offset + 100]
+        # Exact active IDs use the provider batch size, independent of the
+        # product page limit and the archive reader's 100-ID probe limit.
+        for offset in range(0, len(ids), 500):
+            batch = ids[offset:offset + 500]
+            expected = set(batch)
             events = await self.memory.l1.fetch_events(
                 batch, user_id=self.user_id, l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
             )
-            rows.extend(event for event in events if event["event_id"] in batch and self.allowed(event))
+            rows.extend(event for event in events if event["event_id"] in expected and self.allowed(event))
         return await governed_history(self.memory, rows)
 
     async def _links(self, events: list[Event]) -> None:

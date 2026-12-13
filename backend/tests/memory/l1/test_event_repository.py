@@ -196,6 +196,18 @@ async def test_filtered_queries_and_windows_return_decoded_records(repository):
     assert [record.event.event_id for record in hydrated] == ["event-2", "event-0", "event-2"]
 
 
+def test_exact_reads_probe_event_ids_even_with_owner_and_visibility_filters(repository):
+    repo, path = repository
+    sql, args = repo._build_fetch_events_query(
+        event_ids=[f"event-{i}" for i in range(500)], session_id=None, user_id="local_user",
+        event_types=None, source_filters=None, domain_filters=None, exclude_domain=None,
+        time_start=None, time_end=None, l1_retrieval_scopes=["fact_authoritative", "conversation_only"],
+    )
+    with sqlite3.connect(path) as db:
+        plan = [row[-1] for row in db.execute("EXPLAIN QUERY PLAN " + sql, args)]
+    assert any("SEARCH fact_events" in step and "event_id=?" in step for step in plan), plan
+
+
 @pytest.mark.asyncio
 async def test_evidence_reads_hide_deleted_sources_but_maintenance_keeps_identity(repository):
     repo, path = repository
