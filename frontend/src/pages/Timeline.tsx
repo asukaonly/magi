@@ -380,14 +380,15 @@ export const TimelinePage: React.FC = () => {
     const parsed = parsePeriodInputValue(scale, value);
     if (parsed != null) selectWindow(clampToCurrentPeriod(scale, parsed));
   }, [scale, selectWindow]);
-  const position = (eventId?: string, top?: number): CalendarReturn => ({
+  const position = useCallback((eventId?: string, top?: number): CalendarReturn => ({
     scale, start: viewportStart, scrollTop: top ?? scrollRef.current?.scrollTop ?? 0,
     trail, timezone, topics: topicSelections, ...anchor,
     eventId: scale === 'day' || scale === 'hour' ? eventId ?? anchor.eventId : anchor.eventId,
     focusId: document.activeElement?.id.startsWith('review-') ? document.activeElement.id : undefined,
-  });
+  }), [scale, viewportStart, trail, timezone, topicSelections, anchor]);
   const remember = (eventId?: string, top?: number) => {
     const calendar = position(eventId, top);
+    setTimelinePanel({resume:calendar});
     navigate('/timeline', {replace:true, state:{calendar, fromExperience, hidden}});
     return calendar;
   };
@@ -414,6 +415,7 @@ export const TimelinePage: React.FC = () => {
   // Push all timeline state into the shell store for Sidebar + AppTitleBar
   useEffect(() => {
     setTimelinePanel({
+      rememberPosition: () => setTimelinePanel({ resume: position() }),
       monthForCalendar: monthKeyForDate(viewportStart),
       selectedDate: isoDateForTimestamp(anchor.moment),
       selectedRangeStart,
@@ -450,6 +452,7 @@ export const TimelinePage: React.FC = () => {
     handleSubmitQuery,
     handleSelectFromDateInput,
     setTimelinePanel,
+    position,
   ]);
 
   // Global "n" hotkey opens the quick-entry sheet — only when no input

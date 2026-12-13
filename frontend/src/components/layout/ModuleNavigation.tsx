@@ -4,6 +4,7 @@ import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { cn } from '@/lib/utils';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
+import { useChatShellStore } from '@/stores/chat-shell';
 import { useSchedulesStore } from '@/stores/schedules';
 
 interface Destination {
@@ -41,6 +42,7 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 't
   const { pathname } = useLocation();
   const path = pathname.replace(/\/$/, '');
   const developer = useDeveloperMode();
+  const resume = useChatShellStore(state => section === 'timeline' ? state.timelinePanel.resume : undefined);
   const pending = usePendingMemoryCountStore((state) => state.totalCount);
   const background = useBackgroundTaskStore((state) => state.activeCount);
   const running = useSchedulesStore((state) => state.runningCount);
@@ -57,7 +59,11 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 't
           || (link.path === '/timeline/experiences' && (path.startsWith('/timeline/experiences/') || path.startsWith('/timeline/drafts/')));
         const count = counts[link.path] ?? 0;
         return (
-          <Link key={link.path} to={link.path} aria-current={active ? 'page' : undefined} aria-label={t(link.label)}
+          <Link key={link.path} to={link.path}
+            state={!active && link.path === '/timeline' && resume ? {calendar:resume} : undefined}
+            onClick={path === '/timeline' && link.path === '/timeline/experiences'
+              ? () => useChatShellStore.getState().timelinePanel.rememberPosition?.() : undefined}
+            aria-current={active ? 'page' : undefined} aria-label={t(link.label)}
             className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               active && 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))]')}>
             {t(link.label)}

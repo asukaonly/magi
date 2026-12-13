@@ -2,7 +2,10 @@ import i18n from '@/i18n';
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { MemoryRouter } from "react-router";
+import { ModuleNavigation } from "@/components/layout/ModuleNavigation";
+import { useChatShellStore } from "@/stores";
+import { act } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router";
 
 // Mock the API modules BEFORE importing the page
 vi.mock("@/api/modules/timeline", async () => {
@@ -141,4 +144,30 @@ describe("TimelinePage (immersive)", () => {
       expect(screen.getByText("当时留下的原话")).toBeInTheDocument();
     });
   });
+});
+
+
+it('returns from the experiences tab to the previous day and scroll offset after a fresh read', async () => {
+  const user = userEvent.setup();
+  await i18n.changeLanguage("zh-CN");
+  const viewport = {viewport:{scale:'day',start:0,end:86400}, clusters:[], overview:{}, source_mix:[]};
+  vi.mocked(timelineApi.getViewport).mockResolvedValue(viewport as unknown as Awaited<ReturnType<typeof timelineApi.getViewport>>);
+  render(<MemoryRouter initialEntries={['/timeline']}>
+    <ModuleNavigation section="timeline"/>
+    <Routes>
+      <Route path="/timeline" element={<TimelinePage/>}/>
+      <Route path="/timeline/experiences" element={<p>Experiences panel</p>}/>
+    </Routes>
+  </MemoryRouter>);
+  await screen.findByText('这一天还没有留下记录');
+  act(() => useChatShellStore.getState().timelinePanel.onSelectDate?.('2024-03-13'));
+  await waitFor(() => expect(useChatShellStore.getState().timelinePanel.selectedDate).toBe('2024-03-13'));
+  const area = document.querySelector('.timeline-review-scroll')!;
+  area.scrollTop = 123;
+  await user.click(screen.getByRole('link',{name:i18n.t('timeline.curate.title',{ns:'app'})}));
+  expect(await screen.findByText('Experiences panel')).toBeVisible();
+  await user.click(screen.getByRole('link',{name:i18n.t('timeline.curate.calendar',{ns:'app'})}));
+  await waitFor(() => expect(document.querySelector('.timeline-review-scroll')?.scrollTop).toBe(123));
+  expect(useChatShellStore.getState().timelinePanel.selectedDate).toBe('2024-03-13');
+  expect(vi.mocked(timelineApi.getViewport).mock.calls.at(-1)?.[0].start).toBe(new Date(2024,2,13).getTime()/1000);
 });

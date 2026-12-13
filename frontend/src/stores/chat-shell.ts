@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { CalendarReturn } from '@/components/timeline/experiences/navigation';
 import type { TimelineMoodCalendarDay, TimelineStandoutItem } from '@/api/modules/timeline';
 
 export type ChatPanelType = 'conversation' | 'settings' | 'memory' | 'timeline' | 'tasks' | 'none';
@@ -20,6 +21,9 @@ export interface SettingsNavigationIntent {
 }
 
 export interface TimelinePanelState {
+  /** Route state only. This never stores note text, evidence or viewport responses. */
+  resume?: CalendarReturn;
+  rememberPosition?: () => void;
   monthForCalendar: string;
   selectedDate: string;
   /** ISO YYYY-MM-DD of selection range start (inclusive). */
