@@ -1540,3 +1540,36 @@ async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_u
     assert current["user_cover_asset_ref"] is None and current["user_label"] is None
     assert not images.has_asset(private) and images.has_asset(shared)
     assert await owners.is_visible_reference(shared)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("permanent", [True, False])
+async def test_source_withdrawal_removes_index_and_pending_review(
+    store: L2CognitionStore, permanent: bool,
+) -> None:
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+
+    drafts = DraftStore(store.db_path, "owner")
+    times = {"private": 1.0, "other": 2.0}
+    draft_id = await drafts.create_draft("new", {}, times)
+    draft = await drafts.read_draft(draft_id)
+    key = await drafts.confirm(draft_id, draft["revision"], "saved", times)
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute(
+            """INSERT INTO experience_review_previews VALUES
+               (?, 'preview', 'private-input', '{"status":"running"}', 1)""", (key,),
+        )
+        await db.executemany(
+            "INSERT INTO timeline_object_events VALUES ('owner', ?, 'anchor', ?)", list(times.items())
+        )
+        await db.commit()
+    if permanent:
+        await store.tombstone_source_events(["private"], reason="withdraw")
+    else:
+        await store.forget_source_events(
+            ["private"], reason="reimport", persist_barrier=False, retain_replay_barriers=False,
+        )
+    async with sqlite_connection_async(store.db_path) as db:
+        assert not await db.execute_fetchall("SELECT * FROM experience_review_previews")
+        indexed = await db.execute_fetchall("SELECT event_id FROM timeline_object_events")
+        assert [row[0] for row in indexed] == ["other"]

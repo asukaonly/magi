@@ -10,7 +10,10 @@ also follows field dependencies, including events removed from the current
 selection. It withdraws generated prose and dependent chapters, invalidates
 request results, drops affected drafts and feedback, and recomputes the bounds
 of the remaining events. Independent notes and hidden status survive until the
-last event is withdrawn.
+last event is withdrawn. A new source tombstone immediately removes the
+object index entry and pending review previews. Reimportable withdrawal
+performs the same cleanup in the source transaction even when it creates
+no permanent tombstone.
 
 A hidden owner cannot grant a cover read. It can still retain the file.
 Changes queue the displaced reference in the shared database. Source cleanup

@@ -311,6 +311,11 @@ async def _revoke_field_sources(
     db: aiosqlite.Connection, event_json: str, experience_ids: list[str],
 ) -> None:
     """Remove source-derived edits even after the event left the member list."""
+    # Reimportable withdrawals deliberately leave no permanent tombstone to fire the trigger.
+    await db.execute(
+        "DELETE FROM timeline_object_events WHERE event_id IN (SELECT value FROM json_each(?))",
+        (event_json,),
+    )
     await db.execute(
         "DELETE FROM experience_feedback WHERE event_id IN (SELECT value FROM json_each(?))",
         (event_json,),
