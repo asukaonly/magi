@@ -385,6 +385,10 @@ async def test_self_reports_reach_portrait_without_quoted_or_third_party_facts(t
             {"world": portrait.world, "recent": portrait.recent, "prompt": portrait.prompt_summary},
             ensure_ascii=False,
         )
+        # Random assertion IDs can contain the excluded year. Keep checking every
+        # other value, including dates in the portrait and its prompt.
+        for assertion in assertions:
+            rendered = rendered.replace(assertion["assertion_id"], "<assertion>")
         for expected in ["明日香", "小明", "DIIV"]:
             assert expected in rendered
         for excluded in ["苏眠", "艾琳", "爵士乐", "画画", "游泳", "2099", "咖啡"]:
