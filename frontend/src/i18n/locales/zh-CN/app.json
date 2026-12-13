@@ -569,6 +569,11 @@
       "saved": "封面已更新"
     },
     "nav": {
+      "current": {
+        "day": "今天",
+        "week": "本周",
+        "month": "本月"
+      },
       "previous": "上一窗口",
       "next": "下一窗口",
       "refresh": "刷新时间线"

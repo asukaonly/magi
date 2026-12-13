@@ -3,12 +3,14 @@ import { z } from 'zod';
 
 const location = z.object({
   scale: z.enum(['month', 'week', 'day', 'hour']),
+  episodeId: z.string().optional(), moment: z.number().optional(), eventId: z.string().optional(),
   start: z.number(), scrollTop: z.number(), focusId: z.string().optional(),
 });
 const state = z.object({
   calendar: location.extend({
     trail: z.array(location), timezone: z.string(), topics: z.record(z.string(), z.string()).optional(),
   }).optional(),
+  eventId: z.string().optional(),
   hidden: z.boolean().optional(),
   settings: z.boolean().optional(),
   fromExperience: z.string().optional(),

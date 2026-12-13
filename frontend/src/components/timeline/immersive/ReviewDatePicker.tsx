@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useChatShellStore } from '@/stores';
 import { Calendar } from '@/components/ui/calendar';
@@ -32,6 +32,16 @@ export function ReviewDatePicker({ dateLabel }: { dateLabel: string }) {
     <div className="flex items-center gap-0.5">
       <button type="button" onClick={() => panel.onPrevious?.()} aria-label={t('timeline.nav.previous')} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><ChevronLeft className="h-4 w-4" /></button>
       <button type="button" onClick={() => panel.onNext?.()} disabled={!panel.canGoNext} aria-label={t('timeline.nav.next')} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
+      {panel.canGoNext && <button type="button" className="ml-1 rounded-md px-2 py-1.5 text-xs text-primary hover:bg-muted"
+        onClick={() => {
+          const today = new Date();
+          panel.onSelectDate?.(`${today.getFullYear()}-${number(today.getMonth() + 1)}-${number(today.getDate())}`);
+        }}>{t(`timeline.nav.current.${panel.scale}`)}</button>}
+      {panel.scale === 'day' && <button type="button" onClick={() => panel.onScaleChange?.('hour')}
+        aria-label={t('timeline.scale.hour')} title={t('timeline.scale.hour')}
+        className="ml-1 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+        <Clock3 className="h-4 w-4" aria-hidden="true" />
+      </button>}
     </div>
   </div>;
 }

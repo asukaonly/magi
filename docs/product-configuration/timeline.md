@@ -51,10 +51,17 @@ Expected product behavior:
   themes and seven daily summaries. `day` shows chronological activities
 - day/week/month share a compact date picker, typography, source artwork, and
   reading width. The calendar opens from the date heading; it does not occupy a
-  permanent sidebar. Scale changes keep the selected historical period in view
+  permanent sidebar. Switching scales keeps the local reading moment separate
+  from the boundary of the current period. Use the clock beside the date or
+  a specific activity to read that hour. Changing month clamps the local day
+  to the last day in the destination month. Return to the current period with
+  the shortcut next to the date controls.
 - month → week → day navigation keeps return breadcrumbs and restores the
   previous scroll position and focus. Evidence loads only after selecting a day
-  activity
+  activity. Highlights and comparisons open the focused episode or original.
+  Day-to-experience links carry the verified member to its chapter. Returning
+  resolves it against the refreshed authorized rows, with an unavailable
+  message if the member is gone.
 - week/month first reads contain aggregates and bounded short previews, never
   a complete event list or raw captured metadata. Existing L3 summaries provide
   the overview and themes; missing summaries leave a usable calendar outline

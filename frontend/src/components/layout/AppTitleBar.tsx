@@ -13,7 +13,7 @@ import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-const SCALE_OPTIONS = ['day', 'week', 'month', 'hour'] as const;
+const SCALE_OPTIONS = ['day', 'week', 'month'] as const;
 
 
 const TimelineTitleBarSlot: React.FC = () => {
@@ -29,6 +29,7 @@ const TimelineTitleBarSlot: React.FC = () => {
           <button
             key={s}
             type="button"
+            aria-pressed={s === panel.scale}
             data-active={s === panel.scale ? 'true' : 'false'}
             onClick={() => panel.onScaleChange?.(s)}
             onMouseDown={(e) => e.stopPropagation()}
@@ -64,6 +65,7 @@ const TimelineTitleBarSlot: React.FC = () => {
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
               data-no-drag
+              id="timeline-review-date"
               className="w-[160px] cursor-pointer rounded border border-transparent bg-transparent px-2 py-0.5 text-center text-xs text-muted-foreground transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.72)] hover:text-foreground"
             >
               {panel.dateLabel}

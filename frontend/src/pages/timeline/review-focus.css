@@ -1,0 +1,8 @@
+.timeline-review-scroll :is([id^="scene-"], [id^="hour-"], [id^="manual-"]) {
+  scroll-margin-block: 4rem;
+}
+
+.timeline-review-scroll :is([id^="scene-"], [id^="hour-"], [id^="manual-"]):focus {
+  background-color: hsl(var(--primary) / 0.08);
+  box-shadow: inset 3px 0 hsl(var(--primary) / 0.55);
+}

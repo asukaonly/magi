@@ -107,3 +107,34 @@ it('withholds the old viewport on remount until its private records are reauthor
   expect(screen.queryByTestId('viewport')).toBeNull();
   expect(m.getViewport).toHaveBeenCalledTimes(2);
 });
+
+it('carries the original day and local hour across week/month zoom changes', async () => {
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
+  await screen.findByTestId('viewport');
+  act(() => panel().onSelectFromDateInput('2024-03-13'));
+  await waitFor(() => expect(panel().selectedDate).toBe('2024-03-13'));
+  const moment = new Date(2024, 2, 13, 17, 42).getTime()/1000;
+  act(() => card().onFocusMoment(moment));
+  for (const next of ['week','month','day','hour']) {
+    act(() => panel().onScaleChange(next));
+    await waitFor(() => expect(panel().scale).toBe(next));
+    expect(panel().selectedDate).toBe('2024-03-13');
+  }
+  expect(panel().viewportStart).toBe(new Date(2024, 2, 13, 17).getTime()/1000);
+});
+
+it('clamps month paging to the last day and does not carry old event anchors to a new month', async () => {
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
+  await screen.findByTestId('viewport');
+  act(() => panel().onSelectFromDateInput('2024-01-31'));
+  await waitFor(() => expect(panel().selectedDate).toBe('2024-01-31'));
+  act(() => card().onFocusMoment(new Date(2024,0,31,15).getTime()/1000, 'January'));
+  act(() => panel().onScaleChange('month'));
+  await waitFor(() => expect(panel().scale).toBe('month'));
+  act(() => panel().onNext());
+  await waitFor(() => expect(panel().selectedDate).toBe('2024-02-29'));
+  act(() => panel().onScaleChange('day'));
+  await waitFor(() => expect(panel().scale).toBe('day'));
+  expect(card().calendar.eventId).toBeUndefined();
+  expect(panel().viewportStart).toBe(new Date(2024,1,29).getTime()/1000);
+});

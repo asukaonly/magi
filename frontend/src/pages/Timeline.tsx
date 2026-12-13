@@ -31,106 +31,17 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useChatShellStore } from "@/stores";
 import { ChevronRight, Feather } from "lucide-react";
 
-type TimelineScale = "month" | "week" | "day" | "hour";
-interface ReviewLocation { scale: TimelineScale; start: number; scrollTop: number; focusId?: string; }
+import {
+  clampToCurrentPeriod, formatWindowLabel, getCurrentPeriodStart, getPeriodEnd, isoDateForTimestamp,
+  monthKeyForDate, parsePeriodInputValue, shiftPeriodStart, alignMoment, type TimelineScale,
+} from './timeline/calendarWindow';
+import { useReviewFocus, type ReviewTarget } from './timeline/useReviewFocus';
+import './timeline/review-focus.css';
+
+type ReviewLocation = CalendarReturn['trail'][number];
 const NO_ENTRIES: ManualEntry[] = [];
 const NO_MOOD_DAYS: TimelineMoodCalendarDay[] = [];
 const NO_STANDOUT_ITEMS: TimelineStandoutItem[] = [];
-
-const padNumber = (value: number): string => String(value).padStart(2, "0");
-const toUnixSeconds = (date: Date): number => Math.floor(date.getTime() / 1000);
-
-const startOfLocalHour = (date: Date): Date =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours());
-const startOfLocalDay = (date: Date): Date =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate());
-const startOfLocalMonth = (date: Date): Date => new Date(date.getFullYear(), date.getMonth(), 1);
-const startOfLocalWeek = (date: Date): Date => {
-  const day = startOfLocalDay(date);
-  const mondayOffset = (day.getDay() + 6) % 7;
-  day.setDate(day.getDate() - mondayOffset);
-  return day;
-};
-
-const shiftPeriodDate = (scale: TimelineScale, start: Date, amount: number): Date => {
-  const next = new Date(start);
-  if (scale === "month") next.setMonth(next.getMonth() + amount);
-  if (scale === "week") next.setDate(next.getDate() + amount * 7);
-  if (scale === "day") next.setDate(next.getDate() + amount);
-  if (scale === "hour") next.setHours(next.getHours() + amount);
-  return next;
-};
-
-const getCurrentPeriodStart = (scale: TimelineScale, now = new Date()): number => {
-  if (scale === "month") return toUnixSeconds(startOfLocalMonth(now));
-  if (scale === "week") return toUnixSeconds(startOfLocalWeek(now));
-  if (scale === "day") return toUnixSeconds(startOfLocalDay(now));
-  return toUnixSeconds(startOfLocalHour(now));
-};
-const getPeriodEnd = (scale: TimelineScale, start: number): number =>
-  toUnixSeconds(shiftPeriodDate(scale, new Date(start * 1000), 1));
-const shiftPeriodStart = (scale: TimelineScale, start: number, amount: number): number =>
-  toUnixSeconds(shiftPeriodDate(scale, new Date(start * 1000), amount));
-const clampToCurrentPeriod = (scale: TimelineScale, start: number): number =>
-  Math.min(start, getCurrentPeriodStart(scale));
-
-function formatWindowLabel(scale: TimelineScale, start: number, end: number, locale: string): string {
-  const s = new Date(start * 1000);
-  if (scale === "month")
-    return s.toLocaleDateString(locale, { year: "numeric", month: "long" });
-  if (scale === "day")
-    return `${s.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" })} · ${s.toLocaleDateString(locale, { weekday: "short" })}`;
-  if (scale === "hour") {
-    const e = new Date(end * 1000);
-    const day = s.toLocaleDateString(locale, { month: "short", day: "numeric" });
-    const startTime = s.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
-    const endTime = e.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
-    return `${day} ${startTime}–${endTime}`;
-  }
-  const e = new Date(Math.max(start, end - 1) * 1000);
-  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-  const sf = s.toLocaleDateString(locale, opts);
-  const ef = e.toLocaleDateString(locale, opts);
-  return sf === ef ? sf : `${sf} – ${ef}`;
-}
-
-const isoWeekStart = (isoYear: number, isoWeek: number): Date => {
-  const januaryFourth = new Date(isoYear, 0, 4);
-  const firstWeekStart = startOfLocalWeek(januaryFourth);
-  firstWeekStart.setDate(firstWeekStart.getDate() + (isoWeek - 1) * 7);
-  return firstWeekStart;
-};
-
-const parsePeriodInputValue = (scale: TimelineScale, value: string): number | null => {
-  if (!value) return null;
-  if (scale === "month") {
-    const match = /^(\d{4})-(\d{2})$/.exec(value);
-    if (!match) return null;
-    return toUnixSeconds(new Date(Number(match[1]), Number(match[2]) - 1, 1));
-  }
-  if (scale === "week") {
-    const match = /^(\d{4})-W(\d{2})$/.exec(value);
-    if (!match) return null;
-    return toUnixSeconds(isoWeekStart(Number(match[1]), Number(match[2])));
-  }
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  const parsed = dateMatch
-    ? new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]))
-    : new Date(value);
-  if (Number.isNaN(parsed.getTime())) return null;
-  if (scale === "day") return toUnixSeconds(startOfLocalDay(parsed));
-  return toUnixSeconds(startOfLocalHour(parsed));
-};
-
-function monthKeyForDate(timestampSec: number): string {
-  const d = new Date(timestampSec * 1000);
-  return `${d.getFullYear()}-${padNumber(d.getMonth() + 1)}`;
-}
-
-function isoDateForTimestamp(timestampSec: number): string {
-  const d = new Date(timestampSec * 1000);
-  return `${d.getFullYear()}-${padNumber(d.getMonth() + 1)}-${padNumber(d.getDate())}`;
-}
 
 export const TimelinePage: React.FC = () => {
   const { t, i18n } = useTranslation("app");
@@ -143,16 +54,17 @@ export const TimelinePage: React.FC = () => {
   const [origin] = useState(location);
   const [scale, setScale] = useState<TimelineScale>(origin?.scale ?? 'day');
   const [history, setHistory] = useState<{eventId?: string}>();
-  const [unavailable, setUnavailable] = useState(false);
   const timezone = origin?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [viewportStart, setViewportStart] = useState<number>(
     () => origin?.start ?? getCurrentPeriodStart("day"),
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRequest = useRef<AbortController | null>(null);
-  const pendingScroll = useRef<{ top: number; focusId?: string; eventId?: string } | null>(
-    origin ? {top: origin.scrollTop, eventId: origin.focusId} : null
-  );
+  const [anchor, setAnchor] = useState(() => ({
+    moment: origin?.moment ?? origin?.start ?? Math.floor(Date.now() / 1000),
+    eventId: origin?.eventId,
+    episodeId: origin?.episodeId,
+  }));
   const [trail, setTrail] = useState<ReviewLocation[]>(origin?.trail ?? []);
   const [topicSelections, setTopicSelections] = useState<Record<string, string>>(origin?.topics ?? {});
   const [viewportError, setViewportError] = useState(false);
@@ -258,30 +170,13 @@ export const TimelinePage: React.FC = () => {
   }, [scope]);
 
   useEffect(() => {
-    setUnavailable(false);
     void loadViewport();
     return () => viewportRequest.current?.abort();
   }, [loadViewport, scope]);
 
-  useEffect(() => {
-    if (!viewport || !pendingScroll.current) return;
-    if (pendingScroll.current.eventId && manualSnapshot?.scope !== scope) return;
-    const restore = pendingScroll.current;
-    const frame = requestAnimationFrame(() => {
-      if (scrollRef.current) scrollRef.current.scrollTop = restore.top;
-      const eventId = restore.eventId;
-      const cluster = eventId && viewport.clusters.find(row =>
-        row.source_event_ids?.includes(eventId) || row.representative_event_ids.includes(eventId));
-      const key = cluster ? `scene-${cluster.block_id}` : eventId ? `hour-${eventId}` : restore.focusId;
-      const manual = eventId ? document.getElementById(`manual-${eventId}`) : null;
-      const trigger = manual ?? (key ? document.getElementById(key) : null);
-      if (eventId && !trigger) setUnavailable(true);
-      (trigger ?? document.getElementById('timeline-review-date'))?.focus({ preventScroll: true });
-      if (eventId && trigger) trigger.scrollIntoView?.({block:'nearest'});
-      pendingScroll.current = null;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [viewport, manualSnapshot, scope]);
+  const { restore, unavailable } = useReviewFocus({
+    viewport, scrollRef, origin, entriesReady: manualSnapshot?.scope === scope,
+  });
 
   useEffect(() => {
     void loadSidebar();
@@ -407,86 +302,96 @@ export const TimelinePage: React.FC = () => {
     }
   }, [t]);
 
-  const handleSelectDate = useCallback((isoDate: string) => {
-    const [y, m, d] = isoDate.split("-").map(Number);
-    const dt = new Date(y, m - 1, d);
-    const newStart =
-      scale === "day"
-        ? toUnixSeconds(startOfLocalDay(dt))
-        : scale === "hour"
-          ? toUnixSeconds(startOfLocalHour(dt))
-          : scale === "week"
-            ? toUnixSeconds(startOfLocalWeek(dt))
-            : toUnixSeconds(startOfLocalMonth(dt));
-    setViewportStart(clampToCurrentPeriod(scale, newStart));
-  }, [scale]);
+  const focusMoment = useCallback((moment: number, eventId?: string) => {
+    setAnchor({moment, eventId, episodeId: undefined});
+  }, []);
 
-  const selectPeriod = useCallback((period: TimelineReviewPeriod) => {
-    setTrail(current => [...current, { scale, start: viewportStart, scrollTop: scrollRef.current?.scrollTop ?? 0, focusId: `review-period-${period.target_start}` }]);
-    pendingScroll.current = { top: 0 };
-    setScale(period.scale);
-    setViewportStart(clampToCurrentPeriod(period.scale, period.target_start));
-  }, [scale, viewportStart]);
+  const jump = useCallback((next: TimelineScale, moment: number, target: ReviewTarget = {}) => {
+    const start = clampToCurrentPeriod(next, getCurrentPeriodStart(next, new Date(moment * 1000)));
+    setAnchor({moment, eventId: target.eventId, episodeId: target.episodeId});
+    setScale(next);
+    setViewportStart(start);
+    restore(next === 'day' || next === 'hour' ? target : {focusId:target.focusId, top:target.top});
+  }, [restore]);
+
+  const handleSelectDate = useCallback((isoDate: string) => {
+    const picked = parsePeriodInputValue('day', isoDate);
+    if (picked == null) return;
+    setTrail([]);
+    jump(scale, alignMoment('day', picked, anchor.moment));
+  }, [scale, anchor.moment, jump]);
+
+  const drill = useCallback((next: TimelineScale, moment: number, target: ReviewTarget, focusId?: string) => {
+    const trigger = document.activeElement?.id;
+    setTrail(current => [...current, {
+      scale, start: viewportStart, scrollTop: scrollRef.current?.scrollTop ?? 0, ...anchor,
+      focusId: focusId ?? (trigger?.startsWith('review-') ? trigger : undefined),
+    }]);
+    jump(next, moment, target);
+  }, [scale, viewportStart, anchor, jump]);
+
+  const selectPeriod = (period: TimelineReviewPeriod) => {
+    const aligned = alignMoment(period.scale, period.target_start, anchor.moment);
+    const moment = aligned < period.start || aligned >= period.end ? period.start : aligned;
+    drill(period.scale, moment, {}, `review-period-${period.target_start}`);
+  };
 
   const returnToPeriod = (index: number) => {
-    const destination = trail[index];
-    if (!destination) return;
-    pendingScroll.current = { top: destination.scrollTop, focusId: destination.focusId };
+    const entry = trail[index];
+    if (!entry) return;
     setTrail(current => current.slice(0, index));
-    setScale(destination.scale); setViewportStart(destination.start);
+    setAnchor({moment: entry.moment ?? entry.start, eventId: entry.eventId, episodeId: entry.episodeId});
+    setScale(entry.scale);
+    setViewportStart(entry.start);
+    restore({top:entry.scrollTop, focusId:entry.focusId, eventId:entry.scale === 'day' ? entry.eventId : undefined});
   };
 
   const handleScaleChange = useCallback((next: TimelineScale) => {
-    const date = new Date(viewportStart * 1000);
-    const start = next === 'month' ? startOfLocalMonth(date) : next === 'week' ? startOfLocalWeek(date) : next === 'day' ? startOfLocalDay(date) : startOfLocalHour(date);
-    setTrail([]); pendingScroll.current = { top: 0 };
-    setScale(next);
-    setViewportStart(clampToCurrentPeriod(next, toUnixSeconds(start)));
-  }, [viewportStart]);
+    if (next === scale) return;
+    setTrail([]);
+    jump(next, anchor.moment, {
+      eventId: anchor.eventId,
+      episodeId: next === 'hour' ? undefined : anchor.episodeId,
+    });
+  }, [scale, anchor, jump]);
+
+  const selectWindow = useCallback((start: number) => {
+    if (start === viewportStart) return;
+    setTrail([]);
+    jump(scale, alignMoment(scale, start, anchor.moment));
+  }, [anchor.moment, jump, scale, viewportStart]);
 
   const handlePrevious = useCallback(() => {
-    setTrail([]); pendingScroll.current = { top: 0 };
-    setViewportStart(value => shiftPeriodStart(scale, value, -1));
-  }, [scale]);
+    selectWindow(shiftPeriodStart(scale, viewportStart, -1));
+  }, [scale, viewportStart, selectWindow]);
 
   const handleNext = useCallback(() => {
-    setTrail([]); pendingScroll.current = { top: 0 };
-    setViewportStart(value => clampToCurrentPeriod(scale, shiftPeriodStart(scale, value, 1)));
-  }, [scale]);
+    selectWindow(clampToCurrentPeriod(scale, shiftPeriodStart(scale, viewportStart, 1)));
+  }, [scale, viewportStart, selectWindow]);
 
-
-  /**
-   * Click a "值得回来的" item → jump to its day. Switches scale to "day"
-   * and sets viewportStart to the local midnight of the episode's date.
-   * (A future enhancement could scroll-to + highlight the specific
-   * episode within the day, but jumping there is the meaningful step.)
-   */
   const handleSelectStandoutEpisode = useCallback((episodeId: string) => {
-    const item = standoutItems.find((s) => s.episode_id === episodeId);
-    if (!item) return;
-    const dayStart = toUnixSeconds(startOfLocalDay(new Date(item.start * 1000)));
-    setScale("day");
-    setViewportStart(clampToCurrentPeriod("day", dayStart));
-  }, [standoutItems]);
+    const item = standoutItems.find(row => row.episode_id === episodeId);
+    if (item) drill('day', item.start, {episodeId});
+  }, [standoutItems, drill]);
 
   const handleSelectFromDateInput = useCallback((value: string) => {
     const parsed = parsePeriodInputValue(scale, value);
-    if (parsed == null) return;
-    setTrail([]); pendingScroll.current = { top: 0 };
-    setViewportStart(clampToCurrentPeriod(scale, parsed));
-  }, [scale]);
-  const position = (focusId?: string, top?: number): CalendarReturn => ({
+    if (parsed != null) selectWindow(clampToCurrentPeriod(scale, parsed));
+  }, [scale, selectWindow]);
+  const position = (eventId?: string, top?: number): CalendarReturn => ({
     scale, start: viewportStart, scrollTop: top ?? scrollRef.current?.scrollTop ?? 0,
-    trail, timezone, topics: topicSelections, focusId,
+    trail, timezone, topics: topicSelections, ...anchor,
+    eventId: scale === 'day' || scale === 'hour' ? eventId ?? anchor.eventId : anchor.eventId,
+    focusId: document.activeElement?.id.startsWith('review-') ? document.activeElement.id : undefined,
   });
-  const remember = (focusId?: string, top?: number) => {
-    const calendar = position(focusId, top);
+  const remember = (eventId?: string, top?: number) => {
+    const calendar = position(eventId, top);
     navigate('/timeline', {replace:true, state:{calendar, fromExperience, hidden}});
     return calendar;
   };
-  const handleOpenExperience = (id: string, focusId?: string, top?: number) => {
-    const calendar = remember(focusId, top);
-    navigate(experiencePath(id), {state:{calendar}});
+  const handleOpenExperience = (id: string, eventId?: string, top?: number) => {
+    const calendar = remember(eventId, top);
+    navigate(experiencePath(id), {state:{calendar, eventId}});
   };
   const handleOrganizeExperience = (ids: string[], top?: number) => {
     if (ids.length) void draft.start({event_ids: ids}, remember(ids[0], top));
@@ -508,7 +413,7 @@ export const TimelinePage: React.FC = () => {
   useEffect(() => {
     setTimelinePanel({
       monthForCalendar: monthKeyForDate(viewportStart),
-      selectedDate: isoDateForTimestamp(viewportStart),
+      selectedDate: isoDateForTimestamp(anchor.moment),
       selectedRangeStart,
       selectedRangeEnd,
       moodDays,
@@ -527,6 +432,7 @@ export const TimelinePage: React.FC = () => {
     });
   }, [
     viewportStart,
+    anchor.moment,
     selectedRangeStart,
     selectedRangeEnd,
     moodDays,
@@ -576,10 +482,6 @@ export const TimelinePage: React.FC = () => {
         savedEntry.event_at >= viewportStart &&
         savedEntry.event_at < viewportEnd;
       if (!inCurrentViewport) {
-        const targetDayStart = clampToCurrentPeriod(
-          'day',
-          toUnixSeconds(startOfLocalDay(new Date(savedEntry.event_at * 1000))),
-        );
         toast(
           t('timeline.manualEntry.savedOutsideViewport', {
             defaultValue: '已保存至 {{date}}',
@@ -590,16 +492,14 @@ export const TimelinePage: React.FC = () => {
               label: t('timeline.manualEntry.jumpToEntry', { defaultValue: '查看当天' }),
               onClick: () => {
                 setTrail([]);
-                pendingScroll.current = { top: 0 };
-                setScale('day');
-                setViewportStart(targetDayStart);
+                jump('day', savedEntry.event_at, {eventId: savedEntry.l1_event_id ?? undefined});
               },
             },
           },
         );
       }
     }
-  }, [loadManualEntries, loadViewport, loadSidebar, scale, viewportStart, viewportEnd, t]);
+  }, [jump, loadManualEntries, loadViewport, loadSidebar, scale, viewportStart, viewportEnd, t]);
 
   const handleEditEntry = useCallback((entry: ManualEntry) => {
     setEditingEntry(entry);
@@ -628,15 +528,15 @@ export const TimelinePage: React.FC = () => {
           when the sidebar's secondary panel collapses. With flex-row, children
           size to content, leaving a white strip on the right after the
           sidebar shrinks. */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-stable" aria-busy={loading}>
+      <div ref={scrollRef} className="timeline-review-scroll min-h-0 flex-1 overflow-y-auto scrollbar-gutter-stable" aria-busy={loading}>
         {trail.length > 0 ? <nav aria-label={t('timeline.period.returnTo')} className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center gap-2 px-5 pt-6 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
           {trail.map((entry, index) => <React.Fragment key={`${entry.scale}-${entry.start}`}><button type="button" onClick={() => returnToPeriod(index)} className="rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{formatWindowLabel(entry.scale, entry.start, getPeriodEnd(entry.scale, entry.start), timelineLocale)}</button><ChevronRight className="h-3 w-3" aria-hidden="true" /></React.Fragment>)}
         </nav> : null}
-        {fromExperience && <Link className="inline-flex px-5 pt-5 text-sm text-primary" to={experiencePath(fromExperience)} state={{hidden}}>{t('timeline.find.openExperience')}</Link>}
+        {fromExperience && <Link className="inline-flex px-5 pt-5 text-sm text-primary" to={experiencePath(fromExperience)} state={{hidden, eventId:origin?.eventId}}>{t('timeline.find.openExperience')}</Link>}
         {unavailable && <p className="px-5 pt-5 text-sm text-muted-foreground" role="alert">{t('timeline.curate.unavailable')}</p>}
         {isCurrentPeriod ? (
           <div className="mx-auto -mb-3 flex w-full max-w-[1180px] items-center gap-2 px-5 pt-5 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500/80" aria-hidden="true" />
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary/75" aria-hidden="true" />
             <span>{t('timeline.period.inProgress', { defaultValue: '进行中' })}</span>
           </div>
         ) : null}
@@ -665,7 +565,13 @@ export const TimelinePage: React.FC = () => {
               pendingAction={pendingAction}
               onSelectPeriod={selectPeriod}
               standoutItems={standoutItems}
-              onSelectStandout={item => selectPeriod({ scale: 'day', start: item.start, end: item.end, target_start: toUnixSeconds(startOfLocalDay(new Date(item.start * 1000))), summary: '', event_count: 0, source_types: [], has_summary: false })}
+              onSelectStandout={item => handleSelectStandoutEpisode(item.episode_id)}
+              onFocusMoment={focusMoment}
+              onOpenHour={timestamp => drill('hour', timestamp, {
+                eventId: getCurrentPeriodStart('hour', new Date(anchor.moment * 1000)) === getCurrentPeriodStart('hour', new Date(timestamp * 1000))
+                  ? anchor.eventId : undefined,
+              })}
+              onOpenMoment={(timestamp, eventId) => drill('day', timestamp, {eventId})}
               selectedTopic={topicSelections[scope] ?? ''}
               onSelectTopic={topic => setTopicSelections(current => ({ ...current, [scope]: topic }))}
               manualEntries={manualEntries}

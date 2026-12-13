@@ -25,8 +25,7 @@ interface PeriodCardProps {
   pendingAction: Record<string, "pin" | "hide" | null>;
   /** Used by the week strip to drill into a single day. ISO date "YYYY-MM-DD". */
   onSelectDay?: (isoDate: string) => void;
-  /** Manual user-authored memory entries for this window. Day-scale renders
-   *  them as a dedicated "你的记录" group at the top of each time bucket. */
+  /** Manual entries are interleaved with activities in occurrence order. */
   manualEntries?: ManualEntry[];
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
@@ -38,6 +37,9 @@ interface PeriodCardProps {
   calendar?: CalendarReturn;
   pendingDraft?: boolean;
   onAround?: (id: string) => void;
+  onFocusMoment?: (timestamp: number, eventId?: string) => void;
+  onOpenHour?: (timestamp: number) => void;
+  onOpenMoment?: (timestamp: number, eventId: string) => void;
   onAddNote?: () => void;
   onSelectPeriod?: (period: TimelineReviewPeriod) => void;
   standoutItems?: TimelineStandoutItem[];
@@ -120,7 +122,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   onChangeCover,
   onUploadCover,
   coverSaving = false,
-  onOpenExperience,
+  onOpenExperience, onOpenMoment, onFocusMoment, onOpenHour,
   calendar, pendingDraft, onAround, onOrganizeExperience,
   onAddNote,
   onSelectPeriod, standoutItems, onSelectStandout, selectedTopic = "", onSelectTopic = () => {},
@@ -150,6 +152,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
           coverUrl={photoUrl}
           manualEntries={manualEntries ?? []}
           pendingDraft={pendingDraft} onAround={onAround}
+          onFocusMoment={onFocusMoment} onOpenHour={onOpenHour}
           onOpenExperience={onOpenExperience}
           onOrganizeExperience={onOrganizeExperience}
           onAddNote={onAddNote}
@@ -172,7 +175,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   }
 
   return <div>
-    <PeriodReviewReader calendar={calendar} scale={scale === 'month' ? 'month' : 'week'} viewport={viewport} dateLabel={dateLabel}
+    <PeriodReviewReader onOpenMoment={onOpenMoment} onOpenExperience={onOpenExperience} calendar={calendar} scale={scale === 'month' ? 'month' : 'week'} viewport={viewport} dateLabel={dateLabel}
       coverUrl={photoUrl} onSelectPeriod={onSelectPeriod} onAddNote={onAddNote} onOpenCover={onChangeCover ? () => setCoverSheetOpen(true) : undefined}
       standoutItems={standoutItems} onSelectStandout={onSelectStandout} selectedTopic={selectedTopic} onSelectTopic={onSelectTopic} />
     {onChangeCover ? <CoverPickerSheet open={coverSheetOpen} cover={coverForPicker} onOpenChange={setCoverSheetOpen}

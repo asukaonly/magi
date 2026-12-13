@@ -654,6 +654,11 @@
       "saved": "Cover updated"
     },
     "nav": {
+      "current": {
+        "day": "Today",
+        "week": "This week",
+        "month": "This month"
+      },
       "previous": "Previous window",
       "next": "Next window",
       "refresh": "Refresh timeline"
