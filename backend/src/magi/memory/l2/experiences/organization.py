@@ -1,0 +1,195 @@
+"""Durable, content-free index of approved timeline object references."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from ....core.sqlite import sqlite_connection_async
+from ...history_governance import governance_revision
+from ...l1.maintenance_contracts import EvidenceBackfillQuery
+from ...personal_history import PersonalHistory
+from .curation import CurationStore, digest, require_version, verify_refs
+
+Row = dict[str, Any]
+
+
+class OrganizationStore(CurationStore):
+    async def state(self) -> Row:
+        async with sqlite_connection_async(self.path) as db:
+            rows = await db.execute_fetchall(
+                "SELECT * FROM timeline_organization WHERE owner_id=?", (self.owner,)
+            )
+        return (
+            dict(rows[0])
+            if rows
+            else dict(
+                enabled=True,
+                model_enabled=False,
+                policy="",
+                sequence=0,
+                through_sequence=0,
+                updated_at=None,
+                failure=None,
+                revision=1,
+            )
+        )
+
+    async def configure(
+        self, *, enabled: bool | None = None, model_enabled: bool | None = None
+    ) -> None:
+        async with self.transaction() as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO timeline_organization(owner_id) VALUES(?)", (self.owner,)
+            )
+            await db.execute(
+                """UPDATE timeline_organization SET enabled=coalesce(?,enabled),
+                model_enabled=coalesce(?,model_enabled),revision=revision+1 WHERE owner_id=?""",
+                (enabled, model_enabled, self.owner),
+            )
+            if enabled is False or model_enabled is False:
+                await db.execute(
+                    """DELETE FROM experience_review_previews WHERE experience_id IN
+                    (SELECT experience_id FROM experiences WHERE owner_id=?)""",
+                    (self.owner,),
+                )
+
+    async def failure(self, expected: int) -> None:
+        async with self.transaction() as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO timeline_organization(owner_id) VALUES(?)", (self.owner,)
+            )
+            await db.execute(
+                """UPDATE timeline_organization SET failure='history_unavailable' WHERE owner_id=?
+                             AND revision=?""",
+                (self.owner, expected),
+            )
+
+    async def scan(
+        self,
+        history: PersonalHistory,
+        policy_version: str,
+        sources: tuple[str, ...],
+        limit: int = 250,
+    ) -> tuple[Row, list[Row]]:
+        state = await self.state()
+        generation, through = await history.memory.l1.history_watermark()
+        revision = await governance_revision(history.memory)
+        policy = digest([generation, revision[2:], policy_version])
+        reset = state["policy"] != policy or state["sequence"] > through
+        after = 0 if reset else state["sequence"]
+        items = await history.memory.l1.event_repository.scan_evidence_backfill(
+            EvidenceBackfillQuery(user_id=self.owner, source_filters=sources),
+            after=after,
+            through=through,
+            limit=limit,
+        )
+        if any(item.record is None for item in items):
+            raise ValueError("Unreadable original event")
+        ids = [item.event_id for item in items]
+        rows = await history.originals(ids) if ids else []
+        require_version(revision, await governance_revision(history.memory))
+        return {
+            "policy": policy,
+            "reset": reset,
+            "after": after,
+            "revision": state["revision"],
+            "ids": ids,
+            "through": through,
+            "next": items[-1].sequence if len(items) == limit else through,
+        }, rows
+
+    async def publish(self, batch: Row, index: list[tuple[str, str, float]]) -> None:
+        async with self.transaction() as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO timeline_organization(owner_id) VALUES(?)", (self.owner,)
+            )
+            row = (
+                await db.execute_fetchall(
+                    "SELECT revision,enabled,sequence FROM timeline_organization WHERE owner_id=?",
+                    (self.owner,),
+                )
+            )[0]
+            require_version(batch["revision"], row["revision"])
+            require_version(True, bool(row["enabled"]))
+            if batch["reset"]:
+                await db.execute(
+                    "DELETE FROM timeline_object_events WHERE owner_id=?", (self.owner,)
+                )
+            else:
+                require_version(batch["after"], row["sequence"])
+                await db.execute(
+                    """DELETE FROM timeline_object_events WHERE owner_id=?
+                    AND event_id IN (SELECT value FROM json_each(?))""",
+                    (self.owner, json.dumps(batch["ids"])),
+                )
+            if index:
+                await verify_refs(db, [ref for ref, _, _ in index])
+                await db.executemany(
+                    "INSERT INTO timeline_object_events(owner_id,event_id,anchor,occurred_at) VALUES(?,?,?,?)",
+                    [(self.owner, *values) for values in index],
+                )
+            await db.execute(
+                """UPDATE timeline_organization SET policy=?,sequence=?,through_sequence=?,
+                failure=NULL,revision=revision+1,updated_at=CASE WHEN ? THEN ? ELSE updated_at END WHERE owner_id=?""",
+                (
+                    batch["policy"],
+                    batch["next"],
+                    batch["through"],
+                    batch["next"] == batch["through"],
+                    time.time(),
+                    self.owner,
+                ),
+            )
+
+    async def anchors(
+        self,
+        start: float | None,
+        end: float | None,
+        offset: int,
+        limit: int,
+        *,
+        reset: bool,
+        pending: list[tuple[str, str, float]],
+    ) -> dict[str, list[Row]]:
+        async with sqlite_connection_async(self.path) as db:
+            rows = await db.execute_fetchall(
+                """
+                WITH indexed AS (
+                    SELECT * FROM timeline_object_events WHERE owner_id=? AND NOT ?
+                    UNION
+                    SELECT ?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]')
+                        FROM json_each(?)
+                ), selected AS (
+                    SELECT anchor, max(occurred_at) AS last_seen FROM indexed
+                    WHERE owner_id=? AND (? IS NULL OR occurred_at>=?) AND (? IS NULL OR occurred_at<?)
+                    GROUP BY anchor ORDER BY last_seen DESC,anchor LIMIT ? OFFSET ?
+                )
+                SELECT t.event_id,t.anchor,t.occurred_at,f.kind,m.experience_id,m.role,
+                    e.status,e.progress,e.structure_revision,e.decision_revision
+                FROM selected JOIN indexed t USING(anchor)
+                LEFT JOIN experience_feedback f ON f.owner_id=t.owner_id AND f.event_id=t.event_id
+                LEFT JOIN experience_members m ON m.member_id=t.event_id AND m.member_type='event'
+                LEFT JOIN experiences e ON e.experience_id=m.experience_id AND e.owner_id=t.owner_id
+                WHERE t.owner_id=? ORDER BY selected.last_seen DESC,t.anchor,t.occurred_at,t.event_id
+                """,
+                (
+                    self.owner,
+                    reset,
+                    self.owner,
+                    json.dumps(pending),
+                    self.owner,
+                    start,
+                    start,
+                    end,
+                    end,
+                    limit,
+                    offset,
+                    self.owner,
+                ),
+            )
+        result: dict[str, list[Row]] = {}
+        for row in rows:
+            result.setdefault(row["anchor"], []).append(dict(row))
+        return result

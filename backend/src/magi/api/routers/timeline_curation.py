@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...memory.l2.experiences.curation import require_version
+from ...timeline.experiences import suggestions as organizer
 from ...timeline.experiences.application import Curation
 from .memory import dependencies
 from .memory.asset_uploads import store_uploaded_image_asset
@@ -171,3 +172,50 @@ async def experience_cover(
     current = await _result(workflow.reader.detail(experience_id))
     cover = await _result(_cover(file, expected_revision, current["annotation_revision"]))
     return await _result(workflow.annotate(experience_id, expected_revision, cover))
+
+
+class Feedback(Command):
+    event_ids: Selection
+    action: Literal["dismiss", "less", "undo"]
+
+
+class OrganizationEdit(Command):
+    enabled: bool | None = None
+    model_enabled: bool | None = None
+    refresh: bool = False
+
+
+@timeline_curation_router.get("/suggestions")
+async def suggestions(
+    request: Request,
+    limit: int = Query(3, ge=1, le=3),
+    start: float | None = None,
+    end: float | None = None,
+    dismissed: bool = False,
+) -> dict[str, Any]:
+    if start is not None and end is not None and start >= end:
+        raise HTTPException(422, "Invalid time range")
+    items = await _result(
+        organizer.suggestions(
+            _history(request), limit=limit, start=start, end=end, dismissed=dismissed
+        )
+    )
+    return {"items": items}
+
+
+@timeline_curation_router.post("/revisit-feedback")
+async def revisit_feedback(request: Request, body: Feedback) -> dict[str, Any]:
+    return await _result(organizer.feedback(_history(request), body.action, body.event_ids))
+
+
+@timeline_curation_router.get("/organization")
+async def organization(request: Request) -> dict[str, Any]:
+    return await _result(organizer.organization(_history(request)))
+
+
+@timeline_curation_router.post("/organization")
+async def configure(request: Request, body: OrganizationEdit) -> dict[str, Any]:
+    history = _history(request)
+    if history.client_id != "local-owner":
+        raise HTTPException(403, "Only the local owner can configure organization")
+    return await _result(organizer.organization(history, body.model_dump(exclude_none=True)))

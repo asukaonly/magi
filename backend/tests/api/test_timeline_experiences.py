@@ -181,3 +181,88 @@ async def test_query_draft_is_private_and_discardable(timeline):
         await client.request("DELETE", path, json={"expected_revision": draft["revision"]})
     ).status_code == 200
     assert (await client.get("drafts")).json()["items"] == []
+
+
+async def add_visit(memory, day, index):
+    await memory.l1.store(
+        replace(
+            _event(f"visit-{day}-{index}", content=f"Resource {index}"),
+            timestamp=1704103200 + day * 86400 + index,
+            user_id=CANONICAL_LOCAL_USER,
+            source="chrome_history",
+            metadata_json={
+                "source_connection_id": "default",
+                "activity_snapshot": {
+                    "provenance": {
+                        "profile": "main",
+                        "canonical_url": "https://example.org/research",
+                        "visit_id": f"{day}-{index}",
+                    }
+                },
+            },
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_organization_is_reversible_and_requires_confirmation(timeline):
+    client, memory = timeline
+    assert not (await client.get("organization")).json()["model_enabled"]
+    for day in (1, 0):
+        for index in range(9):
+            await add_visit(memory, day, index)
+    response = await client.get("suggestions")
+    assert response.status_code == 200, response.text
+    card = response.json()["items"][0]
+    status = (await client.get("organization")).json()
+    assert status["updated_at"] is None
+    assert (await client.post("organization", json={"refresh": True})).json()["status"] == "ready"
+    assert (await client.get("suggestions")).json()["items"] == [card]
+    assert card["reason"] == "url" and len(card["event_ids"]) == 18
+    assert (await client.get("experiences")).json()["items"] == []
+    assert (
+        await client.post(
+            "revisit-feedback", json={"event_ids": card["event_ids"], "action": "less"}
+        )
+    ).status_code == 200
+    assert not (await client.get("suggestions")).json()["items"]
+    assert (await client.get("suggestions?dismissed=true")).json()["items"] == [card]
+    await client.post("revisit-feedback", json={"event_ids": card["event_ids"], "action": "undo"})
+
+    def choose(card, request_id):
+        return {
+            **{
+                k: card[k]
+                for k in ("event_ids", "input_fingerprint", "target_experience_id", "suggestion_id")
+            },
+            "idempotency_key": request_id,
+        }
+
+    async def save(card, request_id):
+        draft = (await client.post("drafts", json=choose(card, request_id))).json()
+        return (
+            await client.post(
+                f"drafts/{draft['draft_id']}/commit",
+                json={
+                    "expected_revision": draft["revision"],
+                    "idempotency_key": request_id + "-save",
+                },
+            )
+        ).json()
+
+    item = await save(card, "open")
+    assert item["source_event_count"] == 18
+    for index in range(9):
+        await add_visit(memory, 2, index)
+    assert (await client.post("drafts", json=choose(card, "stale"))).status_code == 409
+    delta = (await client.get("suggestions")).json()["items"][0]
+    assert delta["target_experience_id"] == item["experience_id"] and len(delta["event_ids"]) == 9
+    final = await save(delta, "join")
+    assert final["experience_id"] == item["experience_id"] and final["source_event_count"] == 27
+    assert not (await client.get("suggestions")).json()["items"]
+    assert (await client.post("organization", json={"enabled": False})).json()[
+        "status"
+    ] == "disabled"
+    assert not (await client.get("suggestions")).json()["items"]
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.post("organization", json={"model_enabled": True})).status_code == 403

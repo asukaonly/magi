@@ -27,6 +27,7 @@ class ScheduledTargetType(str, Enum):
     ATTENTION_WATCH = "attention_watch"
     PERSONAL_TASK_REMINDER = "personal_task_reminder"
     PERSONAL_TASK_RECONCILE = "personal_task_reconcile"
+    TIMELINE_ORGANIZATION = "timeline_organization"
     TIMELINE_DIARY_NARRATIVE = "timeline_diary_narrative"
     TIMELINE_STANDOUT_RESCORE = "timeline_standout_rescore"
     TIMELINE_MOOD_AGGREGATE = "timeline_mood_aggregate"

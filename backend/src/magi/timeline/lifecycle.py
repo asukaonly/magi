@@ -125,6 +125,11 @@ class TimelineSchedulersModule(LifecycleModule):
             )
             return
 
+        from .experiences.scheduler import OrganizationSchedule
+
+        organization = OrganizationSchedule(self._context.memory.unified_memory)
+        await organization.register_schedules(deps.scheduler_service)
+        self._contribs.append(organization)
         await self._register_diary_narrative(deps)
         await self._register_standout_rescoring(deps)
         await self._register_mood_aggregate(deps)

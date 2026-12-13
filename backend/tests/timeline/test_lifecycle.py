@@ -32,7 +32,7 @@ async def test_init_registers_all_contributors_when_deps_present(tmp_path):
     await module.init()
 
     registered_targets = {call.args[0] for call in scheduler.register_handler.call_args_list}
-    # Four timeline schedulers...
+    assert ScheduledTargetType.TIMELINE_ORGANIZATION in registered_targets
     assert ScheduledTargetType.TIMELINE_DIARY_NARRATIVE in registered_targets
     assert ScheduledTargetType.TIMELINE_STANDOUT_RESCORE in registered_targets
     assert ScheduledTargetType.TIMELINE_MOOD_AGGREGATE in registered_targets
@@ -41,7 +41,7 @@ async def test_init_registers_all_contributors_when_deps_present(tmp_path):
     assert ScheduledTargetType.LOCATION_IPGEO_POLL in registered_targets
     assert not hasattr(ScheduledTargetType, "LOCATION_WIFI_POLL")
 
-    assert scheduler.schedule_interval.await_count == 5
+    assert scheduler.schedule_interval.await_count == 6
 
 
 @pytest.mark.asyncio
@@ -98,16 +98,17 @@ async def test_shutdown_unregisters_all_contributors(tmp_path):
         for call in scheduler.schedule_interval.await_args_list
     }
     assert set(registered) == {
+        "timeline_organization",
         "timeline_diary_narrative",
         "timeline_standout_rescore",
         "timeline_mood_aggregate",
         "timeline_representative_asset",
         "location_ipgeo_poll",
     }
-    assert scheduler.schedule_interval.await_count == 5
+    assert scheduler.schedule_interval.await_count == 6
     await module.shutdown()
 
-    assert scheduler.unschedule.await_count == 5
+    assert scheduler.unschedule.await_count == 6
     removed = {
         call.args[0]: (call.kwargs["target_type"], call.kwargs["target_key"])
         for call in scheduler.unschedule.await_args_list

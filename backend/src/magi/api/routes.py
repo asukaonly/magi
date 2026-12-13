@@ -189,6 +189,9 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/api/hooks/": {"GET"},
     },
     "timeline": {
+        "/suggestions": {"GET"},
+        "/revisit-feedback": {"POST"},
+        "/organization": {"GET", "POST"},
         "/experiences": {"GET"},
         "/experiences/{experience_id}": {"GET", "PATCH"},
         "/experiences/apply": {"POST"},

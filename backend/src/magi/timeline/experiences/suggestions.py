@@ -1,0 +1,293 @@
+"""Explainable cross-day suggestions, never automatic experience writes."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+from ...events.source_activity_snapshot import activity_snapshot_from_metadata
+from ...identity import CANONICAL_LOCAL_USER
+from ...memory.application_errors import MemoryApplicationError
+from ...memory.l2.experiences.authority import evidence
+from ...memory.l2.experiences.curation import digest, require_version, unavailable
+from ...memory.l2.experiences.curation_reader import ExperienceReader
+from ...memory.l2.experiences.organization import OrganizationStore
+from ...memory.personal_history import PersonalHistory
+
+Row = dict[str, Any]
+BROWSERS = ("chrome_history", "edge_history", "firefox_history", "safari_history")
+SOURCES = (*BROWSERS, "github_activity", "netease_music")
+POLICY = "objects-v1"
+
+
+def object_ref(event: Row) -> tuple[str, str] | None:
+    """Identify a stable object only from structured, connection-scoped observations."""
+    source = event["source"]
+    metadata = event.get("metadata_json") or {}
+    connection = metadata.get("source_connection_id")
+    props = activity_snapshot_from_metadata(metadata).get("provenance")
+    if (
+        not connection
+        or not isinstance(props, dict)
+        or event.get("correction_status") != "uncorrected"
+    ):
+        return None
+    scope = [source, connection]
+    if source in BROWSERS:
+        url = props.get("canonical_url")
+        if not isinstance(url, str) or not props.get("profile") or not props.get("visit_id"):
+            return None
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return None
+        if (
+            parsed.scheme not in ("https", "http")
+            or not parsed.hostname
+            or parsed.username
+            or not parsed.path.strip("/")
+        ):
+            return None
+        return "url", digest([*scope, props["profile"], url])
+    if (
+        source == "netease_music"
+        and props.get("evidence_type") == "latest_track_update"
+        and props.get("track_id")
+    ):
+        return "track", digest([*scope, str(props["track_id"])])
+    if source == "github_activity" and props.get("repository") and props.get("number"):
+        kind = props.get("event_kind")
+        if kind in ("pull_request", "pull_request_review", "issue"):
+            return "github", digest(
+                [
+                    *scope,
+                    props["repository"],
+                    "issue" if kind == "issue" else "pr",
+                    str(props["number"]),
+                ]
+            )
+    return None
+
+
+def partition(events: list[Row]) -> list[list[Row]]:
+    """Use the service's local civil date, independent of the calendar viewport."""
+    groups: list[list[Row]] = []
+    first = last = 0
+    for event in sorted(
+        {event["event_id"]: event for event in events}.values(),
+        key=lambda e: (e["timestamp"], e["event_id"]),
+    ):
+        day = datetime.fromtimestamp(event["timestamp"]).date().toordinal()
+        if not groups or day - last > 14 or day - first > 90:
+            groups.append([])
+            first = day
+        groups[-1].append(event)
+        last = day
+    return groups
+
+
+def store_for(history: PersonalHistory) -> OrganizationStore:
+    return OrganizationStore(history.memory.l2.db_path, history.user_id)
+
+
+async def refresh(history: PersonalHistory, *, batches: int = 1) -> None:
+    store = store_for(history)
+    state = await store.state()
+    if not state["enabled"]:
+        return
+    local = PersonalHistory(history.memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
+    for _ in range(batches):
+        try:
+            batch, events = await store.scan(local, POLICY, SOURCES)
+            if not batch["reset"] and batch["after"] == batch["through"] and not state["failure"]:
+                return
+            index = [
+                (event["event_id"], key[1], event["timestamp"])
+                for event in events
+                if (key := object_ref(event))
+            ]
+            await store.publish(batch, index)
+            if batch["next"] == batch["through"]:
+                return
+            state = await store.state()
+            if not state["enabled"]:
+                return
+        except MemoryApplicationError:
+            raise
+        except Exception as exc:
+            await store.failure(state["revision"])
+            raise MemoryApplicationError(
+                reason="unavailable", detail="History organization is paused"
+            ) from exc
+
+
+async def organization(history: PersonalHistory, edits: Row | None = None) -> Row:
+    store = store_for(history)
+    if edits is not None:
+        if "enabled" in edits or "model_enabled" in edits:
+            await store.configure(
+                enabled=edits.get("enabled"), model_enabled=edits.get("model_enabled")
+            )
+        if edits.get("refresh") or edits.get("enabled"):
+            await refresh(history, batches=4)
+    state = await store.state()
+    status = "ready"
+    if not state["enabled"]:
+        status = "disabled"
+    elif state["failure"]:
+        status = "failed"
+    elif not state["updated_at"] or state["sequence"] < state["through_sequence"]:
+        status = "running"
+    return {
+        "enabled": bool(state["enabled"]),
+        "model_enabled": bool(state["model_enabled"]),
+        "status": status,
+        "updated_at": state["updated_at"],
+        "pending": max(0, state["through_sequence"] - state["sequence"]),
+        "failure": state["failure"],
+    }
+
+
+async def _card(
+    history: PersonalHistory,
+    group: list[Row],
+    links: list[Row],
+    dismissed: bool,
+    start: float | None,
+    end: float | None,
+) -> Row | None:
+    if len({datetime.fromtimestamp(event["timestamp"]).date() for event in group}) < 2:
+        return None
+    ids = {e["event_id"] for e in group}
+    matching = [link for link in links if link["event_id"] in ids]
+    blocked = {
+        link["event_id"] for link in matching if link["experience_id"] or link["kind"] == "deleted"
+    }
+    suppressed = {link["event_id"] for link in matching if link["kind"] in ("dismiss", "less")}
+    targets = {
+        link["experience_id"]
+        for link in matching
+        if link["status"] == "active"
+        and link["progress"] == "ongoing"
+        and link["role"] != "excluded"
+    }
+    if len(targets) > 1:
+        return None
+    target = next(iter(targets), None)
+    target_version = None
+    if target:
+        try:
+            item = await ExperienceReader(history).detail(target)
+        except MemoryApplicationError:
+            return None
+        target_version = item["version"]
+    selected = [
+        e
+        for e in group
+        if e["event_id"] not in blocked and (e["event_id"] in suppressed) == dismissed
+    ]
+    if not selected or (
+        not target and len({datetime.fromtimestamp(e["timestamp"]).date() for e in selected}) < 2
+    ):
+        return None
+    if not any(
+        (start is None or event["timestamp"] >= start) and (end is None or event["timestamp"] < end)
+        for event in selected
+    ):
+        return None
+    refs = [event["event_id"] for event in selected]
+    reason, anchor = object_ref(selected[0]) or ("", "")
+    identity = digest([history.user_id, anchor, target, refs])
+    fingerprint = digest(
+        [
+            POLICY,
+            identity,
+            target_version,
+            [
+                (
+                    e["event_id"],
+                    e["timestamp"],
+                    e["content"],
+                    e.get("source_item_id"),
+                    e.get("correction_status"),
+                )
+                for e in group
+            ],
+        ]
+    )
+    return {
+        "suggestion_id": identity,
+        "input_fingerprint": fingerprint,
+        "event_ids": refs,
+        "reason": "continuation" if target else reason,
+        "target_experience_id": target,
+        "time_start": selected[0]["timestamp"],
+        "time_end": selected[-1]["timestamp"],
+        "title": evidence(selected[-1])["content_preview"],
+        "evidence": [evidence(e) for e in selected],
+    }
+
+
+async def suggestions(
+    history: PersonalHistory,
+    *,
+    limit: int = 3,
+    start: float | None = None,
+    end: float | None = None,
+    dismissed: bool = False,
+) -> list[Row]:
+    store = store_for(history)
+    if not (await store.state())["enabled"]:
+        return []
+    # Overlay the latest committed originals without any writes on the read path.
+    batch, events = await store.scan(history, POLICY, SOURCES)
+    if batch["next"] < batch["through"]:
+        return []
+    pending = [
+        (event["event_id"], key[1], event["timestamp"])
+        for event in events
+        if (key := object_ref(event))
+    ]
+    result = []
+    for offset in range(0, 512, 64):
+        anchors = await store.anchors(start, end, offset, 64, reset=batch["reset"], pending=pending)
+        if not anchors:
+            break
+        keys = list(dict.fromkeys(row["event_id"] for rows in anchors.values() for row in rows))
+        events = await history.originals(keys)
+        by_anchor: dict[str, list[Row]] = defaultdict(list)
+        for event in events:
+            key = object_ref(event)
+            if key and key[1] in anchors:
+                by_anchor[key[1]].append(event)
+        for anchor, rows in by_anchor.items():
+            for group in partition(rows):
+                card = await _card(history, group, anchors[anchor], dismissed, start, end)
+                if card:
+                    result.append(card)
+        if len(result) >= limit or len(anchors) < 64:
+            break
+    return sorted(result, key=lambda item: (-item["time_end"], item["suggestion_id"]))[:limit]
+
+
+async def verify_suggestion(history: PersonalHistory, body: Row) -> None:
+    cards = await suggestions(history, start=body.get("time_start"), end=body.get("time_end"))
+    for card in cards:
+        if card["suggestion_id"] == body.get("suggestion_id"):
+            for field in ("input_fingerprint", "event_ids", "target_experience_id"):
+                require_version([body.get(field)], [card.get(field)])
+            return
+    raise MemoryApplicationError(
+        reason="conflict", detail="Suggestion changed. Refresh before organizing."
+    )
+
+
+async def feedback(history: PersonalHistory, action: str, event_ids: list[str]) -> Row:
+    store = store_for(history)
+    if set(event_ids) != {e["event_id"] for e in await history.originals(event_ids)}:
+        raise unavailable()
+    async with store.transaction() as db:
+        await store.remember_feedback(db, action, event_ids, 0)
+    return {"ok": True}

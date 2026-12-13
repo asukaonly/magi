@@ -21,6 +21,7 @@ _TARGET_MODULES = {
     ScheduledTargetType.RUNTIME_OPERATIONAL_GC: "runtime_operational_gc_scheduler",
     ScheduledTargetType.BACKGROUND_TASK_RETENTION: "runtime_agent_core",
     **{target: "runtime_timeline_schedulers" for target in (
+        ScheduledTargetType.TIMELINE_ORGANIZATION,
         ScheduledTargetType.TIMELINE_DIARY_NARRATIVE, ScheduledTargetType.TIMELINE_STANDOUT_RESCORE,
         ScheduledTargetType.TIMELINE_MOOD_AGGREGATE, ScheduledTargetType.TIMELINE_REPRESENTATIVE_ASSET,
         ScheduledTargetType.LOCATION_IPGEO_POLL,
