@@ -97,16 +97,31 @@ class TimelineClusterBuilder:
         *,
         scale: str,
         episodes: list[dict[str, Any]] | None = None,
+        episode_members: dict[str, set[str]] | None = None,
     ) -> list[dict[str, Any]]:
         # For day/week scales, prefer durable episodes when available
         if scale in self._EPISODE_SCALES and episodes:
-            # Bucket events per episode so _episode_to_cluster can fall
-            # back to event-derived labels when the episode itself
-            # carries only the default "activity" placeholder. Without
-            # this the cluster row reads "—" / "activity" for every
-            # Chrome/screen-time episode whose formation pass didn't
-            # write a label.
-            events_by_episode = self._partition_events_by_episode(events, episodes)
+            if episode_members is None:
+                events_by_episode = self._partition_events_by_episode(events, episodes)
+                uncovered = self._uncovered_events(events, episodes)
+            else:
+                # Overlapping time spans cannot establish membership. Leave unrelated
+                # events visible, including events explicitly excluded from an episode.
+                by_id = {row["event_id"]: row for row in events if row.get("event_id")}
+                events_by_episode = {
+                    key: sorted(
+                        (by_id[ref] for ref in refs if ref in by_id),
+                        key=lambda row: (row["timestamp"], row["event_id"]),
+                    )
+                    for key, refs in episode_members.items()
+                }
+                covered = {ref for refs in episode_members.values() for ref in refs}
+                uncovered = [row for row in events if row.get("event_id") not in covered]
+                # A standalone narrative can exist without any L1 membership.
+                episodes = [
+                    ep for ep in episodes
+                    if not ep.get("source_event_count") or events_by_episode.get(ep.get("episode_id", ""))
+                ]
             clusters = [
                 self._episode_to_cluster(
                     ep,
@@ -115,8 +130,11 @@ class TimelineClusterBuilder:
                 )
                 for index, ep in enumerate(episodes)
             ]
-            # Fall back: events not covered by any episode get transient clusters
-            uncovered = self._uncovered_events(events, episodes)
+            if episode_members is not None:
+                for cluster in clusters:
+                    cluster["source_event_ids"] = [
+                        row["event_id"] for row in events_by_episode.get(cluster["episode_id"], [])
+                    ]
             if uncovered:
                 transient = self._cluster_events(uncovered, scale=scale, start_index=len(clusters))
                 clusters.extend(transient)

@@ -132,9 +132,12 @@ class TimelineClusterPresentationBuilder:
         counts: Counter[str] = Counter()
         attachments: list[str] = []
         mood: str | None = None
+        members = set(cluster["source_event_ids"]) if "source_event_ids" in cluster else None
         for event in events:
-            event_time = float(event.get("timestamp") or 0.0)
-            if not (time_start <= event_time <= time_end):
+            if members is not None:
+                if event.get("event_id") not in members:
+                    continue
+            elif not time_start <= float(event.get("timestamp") or 0.0) <= time_end:
                 continue
             source = str(event.get("source") or "").strip()
             if source:

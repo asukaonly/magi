@@ -180,11 +180,28 @@ async def test_day_viewport_exposes_existing_experience_and_chapter_links(histor
     viewport = await builder.build_viewport(scale="day", start=0, end=300, history=history)
 
     cluster = viewport["clusters"][0]
+    assert cluster["source_event_ids"] == ["event-1"]
     assert cluster["experience_id"] == "trip"
     assert cluster["experience_title"] == "My Shanghai Trip"
     assert cluster["experience_chapter_id"] == "stage"
     assert cluster["experience_chapter_title"] == "Arrival"
     assert len(cluster["experiences"]) == 2
+
+
+async def test_simultaneous_nonmember_keeps_a_separate_return_target(history):
+    await _trip(history)
+    await history.memory.l1.store(_event("song", timestamp=150))
+    events = await _FakeL1Store().query_events()
+    events.append({"event_id": "song", "timestamp": 150.0, "source": "music", "content": "Evening"})
+    l1 = _FakeL1Store()
+    l1.query_events = AsyncMock(return_value=events)
+    builder = TimelineViewportBuilder(l1_store=l1, l2_store=_ExperienceAwareL2Store())
+    viewport = await builder.build_viewport(scale="day", start=0, end=300, history=history)
+    episode, song = viewport["clusters"]
+    assert episode["source_event_ids"] == ["event-1"]
+    assert episode["source_types"] == ["chat"]
+    assert song["source_event_ids"] == ["song"]
+    assert "experiences" not in song
 
 
 async def test_day_viewport_still_renders_when_experience_lookup_fails(history, monkeypatch):

@@ -13,6 +13,7 @@ from magi.identity.defaults import CANONICAL_LOCAL_USER
 
 from ..core.logger import get_logger
 from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from ..memory.l2.experiences.authority import intersect_episode_members
 from ..memory.personal_history import PersonalHistory
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
@@ -49,6 +50,7 @@ class ViewportSourceData:
     restricted: bool = False
     events_truncated: bool = False
     hybrid_matched_event_ids: frozenset[str] = field(default_factory=frozenset)
+    episode_members: dict[str, set[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +153,18 @@ class TimelineViewportBuilder:
         if restricted:
             sources = await readable_sources(restricted, sources)
         sources = self._filter_viewport_sources(sources, interpreted_query)
+        if scale == "day" and history is not None and sources.episodes and history.memory.l2 is not None:
+            try:
+                async with history.memory.memory_operation_guard():
+                    members = await intersect_episode_members(
+                        history,
+                        episode_ids=[ep["episode_id"] for ep in sources.episodes if ep.get("episode_id")],
+                        event_ids=[row["event_id"] for row in sources.events if row.get("event_id")],
+                    )
+                sources = replace(sources, episode_members=members)
+            except Exception as exc:
+                logger.warning("Episode membership unavailable; showing originals", error_type=type(exc).__name__)
+                sources = replace(sources, episodes=[])
         derived = await self._derive_viewport_data(
             scale=scale,
             query=interpreted_query,
@@ -161,6 +175,7 @@ class TimelineViewportBuilder:
             try:
                 linked = await TimelineExperienceLinker.decorate(
                     derived.clusters, history=history,
+                    episode_members=sources.episode_members,
                     event_ids=[event["event_id"] for event in sources.events if event.get("event_id")],
                 )
                 derived = replace(derived, clusters=linked)
@@ -402,6 +417,7 @@ class TimelineViewportBuilder:
             sources.events,
             scale=scale,
             episodes=sources.episodes,
+            episode_members=sources.episode_members,
         )
         return self._cluster_presentation_builder.prepare(
             clusters,

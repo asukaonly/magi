@@ -22,19 +22,20 @@ class TimelineExperienceLinker:
     @staticmethod
     async def decorate(
         clusters: list[dict[str, Any]], *, history: PersonalHistory, event_ids: list[str],
+        episode_members: dict[str, set[str]] | None = None,
     ) -> list[dict[str, Any]]:
         decorated = [dict(cluster) for cluster in clusters]
         if not clusters or not event_ids or history.memory.l2 is None:
             return decorated
 
         async with history.memory.memory_operation_guard():
-            episodes = await intersect_episode_members(
+            episodes = episode_members if episode_members is not None else await intersect_episode_members(
                 history, episode_ids=[cluster["episode_id"] for cluster in clusters if cluster.get("episode_id")],
                 event_ids=event_ids,
             )
             visible = set(event_ids)
             groups = [
-                episodes.get(cluster["episode_id"], set()) if cluster.get("episode_id")
+                visible.intersection(episodes.get(cluster["episode_id"], ())) if cluster.get("episode_id")
                 else visible.intersection(cluster.get("source_event_ids") or cluster.get("representative_event_ids") or [])
                 for cluster in clusters
             ]
