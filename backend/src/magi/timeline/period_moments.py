@@ -14,7 +14,7 @@ from ..memory.l2.experiences.authority import experience_cards
 from ..memory.l2.experiences.curation import require_version
 from ..memory.l2.experiences.organization import OrganizationStore
 from ..memory.personal_history import PersonalHistory
-from .presentation_text import display_text, readable_label
+from .period_text import moment_title
 
 
 @dataclass(frozen=True)
@@ -39,11 +39,6 @@ class Reading:
     detail: Moment | None
 
 
-def _title(title: str, source: str) -> str:
-    text = readable_label(display_text(title, source))
-    return " ".join(text.split())[:120]
-
-
 async def pick_moments(
     history: PersonalHistory,
     facts: EventOverview,
@@ -55,7 +50,7 @@ async def pick_moments(
     previews = {
         row.event_id: row
         for row in facts.previews
-        if row.timestamp < cutoff and _title(row.title, row.source)
+        if row.timestamp < cutoff and moment_title(row.title, row.source, row.summary)
     }
     if not previews:
         return Reading([], None)
@@ -70,7 +65,9 @@ async def pick_moments(
         and row["timestamp"] == previews[row["event_id"]].timestamp
     }
     moments = {
-        key: Moment(key, row.timestamp, row.source, _title(row.title, row.source))
+        key: Moment(
+            key, row.timestamp, row.source, moment_title(row.title, row.source, row.summary)
+        )
         for key, row in previews.items()
         if key in events
     }
@@ -107,6 +104,39 @@ async def pick_moments(
     return Reading(stories[: 2 if monthly else 1], detail)
 
 
+async def _comparison_window(
+    history: PersonalHistory,
+    anchor: dict[str, Any],
+    start: float,
+    end: float,
+    zone: ZoneInfo,
+) -> dict[str, Any] | None:
+    key = anchor["event_id"]
+    page = await history.around(key, limit=2)
+    if not page or page["anchor"]["timestamp"] != anchor["timestamp"]:
+        return None
+    day = datetime.fromtimestamp(anchor["timestamp"], zone).date()
+    rows = []
+    for record in [*page["before"], page["anchor"], *page["after"]]:
+        stamp = record["timestamp"]
+        if not start <= stamp < end or datetime.fromtimestamp(stamp, zone).date() != day:
+            continue
+        title = moment_title(record["title"], record["source_type"], record.get("summary", ""))
+        if not title or record["correction_status"] != "uncorrected":
+            continue
+        rows.append(
+            {
+                "event_id": record["event_id"],
+                "timestamp": stamp,
+                "title": title,
+                "source": record["source_type"],
+            }
+        )
+    if not any(row["event_id"] == key for row in rows):
+        return None
+    return {"anchor_id": key, "records": rows}
+
+
 async def add_comparison(
     history: PersonalHistory,
     items: list[dict[str, Any]],
@@ -115,9 +145,11 @@ async def add_comparison(
     end: float,
     zone: ZoneInfo,
 ) -> None:
-    """Show two dates for one exact object. Only offered originals can enter a draft."""
+    """Prefer an exact object with a distinctive neighborhood on both dates."""
     revision = await governance_revision(history.memory)
     store = OrganizationStore(history.memory.l2.db_path, history.user_id)
+    best = -1
+    winner = None
     for item in items:
         if item["reason"] == "continuation":
             continue
@@ -130,37 +162,37 @@ async def add_comparison(
             == datetime.fromtimestamp(last["timestamp"], zone).date()
         ):
             continue
-        comparison: list[dict[str, Any]] = []
+        comparison = []
         for anchor in (first, last):
-            key = anchor["event_id"]
-            page = await history.around(key, limit=2)
-            if not page or page["anchor"]["correction_status"] != "uncorrected":
-                return
-            rows = []
-            day = datetime.fromtimestamp(anchor["timestamp"], zone).date()
-            for record in [*page["before"], page["anchor"], *page["after"]]:
-                stamp = record["timestamp"]
-                if not start <= stamp < end or datetime.fromtimestamp(stamp, zone).date() != day:
-                    continue
-                title = _title(record["title"], record["source_type"])
-                if not title or record["correction_status"] != "uncorrected":
-                    continue
-                rows.append(
-                    {
-                        "event_id": record["event_id"],
-                        "timestamp": stamp,
-                        "title": title,
-                        "source": record["source_type"],
-                    }
-                )
-            comparison.append({"anchor_id": key, "records": rows})
+            window = await _comparison_window(history, anchor, start, end, zone)
+            if not window:
+                break
+            comparison.append(window)
+        if len(comparison) != 2:
+            continue
         ignored = await store.omitted_previews(
             [m["event_id"] for window in comparison for m in window["records"]]
         )
+        if any(window["anchor_id"] in ignored for window in comparison):
+            continue
         for window in comparison:
-            window["records"] = [m for m in window["records"] if m["event_id"] not in ignored]
-            if not any(m["event_id"] == window["anchor_id"] for m in window["records"]):
-                return
-        require_version(revision, await governance_revision(history.memory))
+            anchor_key = window["anchor_id"]
+            records = window["records"]
+            anchor_title = next(row["title"] for row in records if row["event_id"] == anchor_key)
+            # Repeated reloads add no information to the two-date comparison.
+            window["records"] = [
+                row
+                for row in records
+                if row["event_id"] not in ignored
+                and (row["event_id"] == anchor_key or row["title"] != anchor_title)
+            ]
+        score = sum(len(window["records"]) > 1 for window in comparison)
+        if score > best:
+            best = score
+            winner = item, comparison
+        if score == 2:
+            break
+    require_version(revision, await governance_revision(history.memory))
+    if winner:
+        item, comparison = winner
         item["comparison"] = comparison
-        return
