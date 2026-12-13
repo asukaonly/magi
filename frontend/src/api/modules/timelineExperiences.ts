@@ -33,6 +33,7 @@ const draft = draftSummary.extend({
   target_experience_id: id.nullish(),
 });
 const suggestion = z.object({
+  feedback_kind: z.enum(['less', 'dismiss']).optional(),
   suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation']),
   title: z.string(), time_start: z.number(), time_end: z.number(), event_ids: z.array(id),
   target_experience_id: id.nullish(), evidence: z.array(evidence),
@@ -144,10 +145,16 @@ export const experienceApi = {
   },
   async suggestions(dismissed = false, range?: {start: number; end: number}) {
     const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range}});
-    return z.object({ items: z.array(suggestion) }).parse(unwrapGatewayPayload(response)).items;
+    const item = dismissed ? suggestion.required({feedback_kind:true}) : suggestion;
+    return z.object({ items: z.array(item) }).parse(unwrapGatewayPayload(response)).items;
   },
   async feedback(item: Suggestion, action: 'undo' | 'dismiss' | 'less') {
-    return ok.parse(unwrapGatewayPayload(await api.post('/timeline/revisit-feedback', { action, event_ids: item.event_ids })));
+    if (action === 'undo' && !item.feedback_kind) throw new Error('Missing feedback scope');
+    const payload = {
+      action, event_ids: item.event_ids,
+      ...(action === 'undo' && item.feedback_kind ? {feedback_kind: item.feedback_kind} : {}),
+    };
+    return ok.parse(unwrapGatewayPayload(await api.post('/timeline/revisit-feedback', payload)));
   },
   async organization(changes?: {enabled?: boolean; model_enabled?: boolean; refresh?: boolean}) {
     const url = '/timeline/organization';

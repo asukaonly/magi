@@ -78,7 +78,7 @@ Expected product behavior:
 
 Timeline has two views. The calendar at `/timeline` opens first. Experiences
 at `/timeline/experiences` lists current and completed experiences, drafts,
-organization suggestions, hidden results and dismissed suggestions. Individual
+organization suggestions, hidden results and suggestion feedback. Individual
 experiences and drafts open at `/timeline/experiences/:id` and
 `/timeline/drafts/:id`. There is no Memory route for managing experiences.
 
@@ -101,6 +101,10 @@ experiences and drafts open at `/timeline/experiences/:id` and
   complete and reopen an experience. Hidden experiences can be restored in
   the hidden list. Confirming deletion removes the organization and keeps the
   originals. Forgetting originals remains a separate Memory operation.
+- Show less on calendar affects calendar recommendations only. Dismiss
+  suggestion applies to both the calendar and organization suggestions.
+  Undo either decision from the immediate notification or the Suggestion
+  feedback filter. Undoing one decision leaves the other in effect.
 - Organization settings control automatic discovery and model assistance
   separately. Model assistance starts off. Review requests use permitted
   original excerpts and require confirmation before the result is adopted.

@@ -23,14 +23,14 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
     return {items, next_cursor: null};
   });
   const respond = async (item: Suggestion, action: 'dismiss' | 'undo' | 'less') => {
-    const current = begin('feedback');
+    const current = begin(JSON.stringify([item.input_fingerprint, action === 'undo' ? item.feedback_kind : action]));
     setPending(true);
     try {
       await experienceApi.feedback(item, action);
       if (!current()) return;
       page.reload();
-      if (action !== 'undo') toast(t('timeline.curate.dismissed'), {action: {
-        label: t('timeline.curate.undo'), onClick: () => {if (current()) void respond(item, 'undo');},
+      if (action !== 'undo') toast(t(`timeline.curate.feedback.${action}`), {action: {
+        label: t('timeline.curate.undo'), onClick: () => {if (current()) void respond({...item, feedback_kind: action}, 'undo');},
       }});
     } catch {
       if (current()) toast.error(t('timeline.curate.failed'));
@@ -42,11 +42,13 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
   if (range && !items.length) return null;
   return <section className="space-y-2">
     {range && <h2 className="text-sm font-medium text-muted-foreground">{t('timeline.period.highlights')}</h2>}
-    {items.map(item => <details key={item.input_fingerprint} className="group border-b py-3">
+    {items.map(item => <details key={JSON.stringify([item.input_fingerprint, item.feedback_kind])} className="group border-b py-3">
       <summary className="cursor-pointer text-sm font-medium">
         <span className="wrap-anywhere">{item.title}</span>
         <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end, i18n.language)}</span>
-        <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}</span>
+        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+          {dismissed ? t(`timeline.curate.feedback.${item.feedback_kind}`) : t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}
+        </span>
       </summary>
       <div className="divide-y">{item.evidence.map(record => <EvidenceLine key={record.event_id} item={record}/>)}</div>
       <div className="flex flex-wrap gap-2 pt-2">
@@ -56,8 +58,11 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
             target_experience_id: item.target_experience_id, event_ids: item.event_ids,
             time_start:range?.start, time_end:range?.end,
           }, calendar)}>{t(item.target_experience_id ? 'timeline.curate.continue' : 'timeline.curate.review')}</Button>
-          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => void respond(item, range ? 'less' : 'dismiss')}>
-            {t(range ? 'timeline.curate.less' : 'timeline.curate.dismiss')}
+          {range && <Button variant="ghost" size="sm" disabled={disabled} onClick={() => void respond(item, 'less')}>
+            {t('timeline.curate.less')}
+          </Button>}
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => void respond(item, 'dismiss')}>
+            {t('timeline.curate.dismiss')}
           </Button>
         </>}
       </div>

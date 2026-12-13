@@ -961,7 +961,7 @@
         "drafts": "草稿",
         "suggestions": "整理建议",
         "hidden": "已隐藏",
-        "dismissed": "已忽略"
+        "dismissed": "少看与忽略"
       },
       "start": "查找与整理",
       "discover": "自动发现关联",
@@ -986,8 +986,11 @@
         "continuation": "上次整理后有 {{count}} 条新记录可核对"
       },
       "dismiss": "忽略建议",
-      "dismissed": "已忽略",
-      "less": "少看这条",
+      "feedback": {
+        "less": "已减少日历中的推荐",
+        "dismiss": "已在日历和整理建议中忽略"
+      },
+      "less": "在日历中少看这条",
       "undo": "撤销",
       "continue": "核对新增记录",
       "review": "查看草稿",

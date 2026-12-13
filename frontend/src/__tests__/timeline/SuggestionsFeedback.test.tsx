@@ -1,0 +1,80 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Suggestions } from '@/components/timeline/experiences/Suggestions';
+import i18n from '@/i18n';
+import en from '@/i18n/locales/en/app.json';
+import zh from '@/i18n/locales/zh-CN/app.json';
+
+const transport = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const notify = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: Object.assign(notify, { error: vi.fn() }) }));
+vi.mock('@/api/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/client')>(), api: transport,
+}));
+
+const t = en.timeline.curate;
+const candidate = {
+  suggestion_id:'card', input_fingerprint:'fingerprint', title:'Itinerary', reason:'url',
+  time_start:1783130000, time_end:1783216400, event_ids:['original'], evidence:[
+    {event_id:'original', timestamp:1783130000, source:'manual_entry', content_preview:'Note from Kyoto'},
+  ],
+};
+const result = (items: unknown[]) => ({success:true, data:{items}});
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  await i18n.changeLanguage('en');
+  transport.post.mockResolvedValue({success:true, data:{ok:true}});
+});
+
+describe('suggestion feedback', () => {
+  it.each(['less','dismiss'] as const)('undoes the exact %s action from its calendar notification', async kind => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValueOnce(result([candidate])).mockResolvedValue(result([]));
+    render(<MemoryRouter><Suggestions range={{start:1783130000, end:1783216400}}/></MemoryRouter>);
+    await user.click(await screen.findByText(candidate.title));
+    await user.click(screen.getByRole('button', {name:t[kind]}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/revisit-feedback', {action:kind, event_ids:['original']});
+    expect(notify).toHaveBeenCalledWith(t.feedback[kind], expect.objectContaining({
+      action:{label:t.undo, onClick:expect.any(Function)},
+    }));
+    await act(async () => { notify.mock.calls[0][1].action.onClick(); });
+    await waitFor(() => expect(transport.post).toHaveBeenLastCalledWith('/timeline/revisit-feedback', {
+      action:'undo', event_ids:['original'], feedback_kind:kind,
+    }));
+  });
+
+  it('only offers dismissal on organization suggestions', async () => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValue(result([candidate]));
+    render(<MemoryRouter><Suggestions/></MemoryRouter>);
+    await user.click(await screen.findByText(candidate.title));
+    expect(screen.getByRole('button',{name:t.dismiss})).toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:t.less})).toBeNull();
+  });
+
+  it.each(['less','dismiss'] as const)('labels managed %s feedback for a single remaining original and restores only that scope', async kind => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage('zh-CN');
+    const copy = zh.timeline.curate;
+    transport.get.mockResolvedValueOnce(result([{...candidate, feedback_kind:kind}])).mockResolvedValue(result([]));
+    render(<MemoryRouter><Suggestions dismissed/></MemoryRouter>);
+    await user.click(await screen.findByText(copy.feedback[kind]));
+    expect(screen.queryByText(/不同日期/)).toBeNull();
+    expect(screen.getByText('Note from Kyoto')).toBeInTheDocument();
+    await user.click(screen.getByRole('button',{name:copy.undo}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/revisit-feedback', {
+      action:'undo', event_ids:['original'], feedback_kind:kind,
+    });
+  });
+
+  it('rejects a management row without a feedback scope', async () => {
+    transport.get.mockResolvedValue(result([candidate]));
+    render(<MemoryRouter><Suggestions dismissed/></MemoryRouter>);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button',{name:t.undo})).toBeNull();
+    expect(transport.post).not.toHaveBeenCalled();
+  });
+});

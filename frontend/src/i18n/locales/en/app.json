@@ -961,7 +961,7 @@
         "drafts": "Drafts",
         "suggestions": "Suggestions",
         "hidden": "Hidden",
-        "dismissed": "Dismissed"
+        "dismissed": "Suggestion feedback"
       },
       "start": "Find and organize",
       "discover": "Discover related records",
@@ -986,8 +986,11 @@
         "continuation": "Review {{count}} new records since the last update"
       },
       "dismiss": "Dismiss suggestion",
-      "dismissed": "Dismissed",
-      "less": "Show less like this",
+      "feedback": {
+        "less": "Showing less on the calendar",
+        "dismiss": "Dismissed from the calendar and suggestions"
+      },
+      "less": "Show less on calendar",
       "undo": "Undo",
       "continue": "Review new records",
       "review": "Review draft",
