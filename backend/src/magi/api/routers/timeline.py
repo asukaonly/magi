@@ -6,7 +6,7 @@ from typing import Literal, Optional
 import math
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from ... import i18n as core_i18n
@@ -15,6 +15,7 @@ from ...timeline.cover_preferences import TimelineCoverAssetSource
 from ...timeline.service import TimelineService
 from ...timeline.period_review import calendar_boundaries
 
+from .memory.operation_boundary import memory_operation_boundary
 from .timeline_curation import timeline_curation_router
 from .timeline_experiences import timeline_experience_router
 from .timeline_history import timeline_history_router
@@ -165,11 +166,14 @@ async def get_mood_calendar_endpoint(
     return await service.list_mood_calendar(month=month)
 
 
-@timeline_router.get("/asset/{asset_ref:path}")
-async def get_timeline_asset(asset_ref: str):
+@timeline_router.get("/asset/{asset_ref:path}", dependencies=[Depends(memory_operation_boundary)])
+async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
     """Serve a timeline asset (e.g. a photo from photo-library://...) as binary."""
     service = get_timeline_service()
-    result = await service.serve_asset(asset_ref=asset_ref)
+    client_id = request.headers.get("x-magi-client-id", "").strip()
+    if not client_id or "x-magi-collector-source" in request.headers:
+        raise HTTPException(403, "An authenticated owner device is required")
+    result = await service.serve_asset(asset_ref=asset_ref, client_id=client_id)
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

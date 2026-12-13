@@ -376,3 +376,49 @@ async def test_model_preview_is_budgeted_private_and_revision_bound(timeline, mo
     final = (await client.get(url)).json()
     assert final["review_status"] == "idle" and not final.get("review_preview")
     assert final["user_note"] == "Actually a work trip"
+
+
+@pytest.fixture
+def cover_store(timeline, tmp_path, monkeypatch):
+    from magi.memory.assets.sqlite_references import SqliteAssetReferenceRepository
+    from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
+    from magi.timeline.service import TimelineService
+
+    _, memory = timeline
+    media = tmp_path / "media"
+    assets = ManualEntryAssetStore(media_root=media)
+    memory.asset_references = SqliteAssetReferenceRepository(memory.memory_db_path, media_root=media)
+    service = TimelineService(memory, manual_entry_asset_store=assets)
+    monkeypatch.setattr(dependencies, "_resolve_manual_entry_asset_store", lambda: assets)
+    monkeypatch.setattr("magi.api.routers.timeline.get_timeline_service", lambda: service)
+    return assets
+
+
+@pytest.mark.asyncio
+async def test_cover_rechecks_device_access_to_all_possible_owners(timeline, cover_store):
+    from urllib.parse import quote
+
+    client, memory = timeline
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    private = {"one": 10.0, "two": 20.0}
+    ref = cover_store.store_bytes(b"private", content_type="image/png")
+    path = "asset/" + quote(ref, safe="")
+    changes = {"user_cover_asset_ref": ref}
+    remote = {"x-magi-client-id": "paired"}
+    key = await store.create_draft("new", {}, private)
+    draft = await store.read_draft(key)
+    await store.edit(key, draft["revision"], changes, private)
+    assert (await client.get(path)).content == b"private"
+    assert (await client.get(path, headers=remote)).status_code == 404
+    draft = await store.read_draft(key)
+    await store.confirm(key, draft["revision"], "confirm", private)
+    assert (await client.get(path)).content == b"private"
+    assert (await client.get(path, headers=remote)).status_code == 404
+    shared = await store.create_draft("shared", {}, {"one": 10.0})
+    draft = await store.read_draft(shared)
+    await store.edit(shared, draft["revision"], changes, {"one": 10.0})
+    assert (await client.get(path, headers=remote)).content == b"private"
+    await store.discard(shared, (await store.read_draft(shared))["revision"])
+    assert (await client.get(path, headers=remote)).status_code == 404
+    client.headers.clear()
+    assert (await client.get(path)).status_code == 403

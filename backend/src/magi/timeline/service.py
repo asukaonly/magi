@@ -356,7 +356,7 @@ class TimelineService:
             ],
         }
 
-    async def serve_asset(self, *, asset_ref: str) -> Optional[tuple[bytes, str]]:
+    async def serve_asset(self, *, asset_ref: str, client_id: str = "") -> Optional[tuple[bytes, str]]:
         """Resolve an asset_ref and read its bytes from disk.
 
         Returns (bytes, content_type) on success, None when the ref is empty,
@@ -376,7 +376,8 @@ class TimelineService:
             if self._manual_entry_asset_store is None:
                 return None
             references = getattr(self._unified_memory, "asset_references", None)
-            memory_owned = references is not None and await references.is_visible_reference(asset_ref)
+            history = PersonalHistory(self._unified_memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id)
+            memory_owned = references is not None and await references.is_visible_reference(asset_ref, history=history)
             timeline_owned = not memory_owned and self._cover_store is not None and await self._cover_store.references_asset(asset_ref)
             if not memory_owned and not timeline_owned:
                 return None

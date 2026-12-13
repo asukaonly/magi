@@ -152,13 +152,13 @@ async def test_serve_asset_requires_a_live_reference(unified_memory_for_tests, t
         manual_entry_asset_store=asset_store,
     )
     await _delete_manual_entry(entry_store, "entry-deleted")
-    assert await service.serve_asset(asset_ref=asset_ref) == (
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) == (
         b"shared-bytes",
         "image/png",
     )
 
     await _delete_manual_entry(entry_store, "entry-shared")
-    assert await service.serve_asset(asset_ref=asset_ref) is None
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) is None
 
 
 @pytest.mark.asyncio
@@ -182,7 +182,7 @@ async def test_serve_asset_rejects_a_delete_gated_manual_entry(
         unified_memory_for_tests,
         manual_entry_asset_store=asset_store,
     )
-    assert await service.serve_asset(asset_ref=asset_ref) == (
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) == (
         b"private-bytes",
         "image/png",
     )
@@ -192,7 +192,7 @@ async def test_serve_asset_rejects_a_delete_gated_manual_entry(
         requested_at=time.time(),
     )
 
-    assert await service.serve_asset(asset_ref=asset_ref) is None
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) is None
 
 
 @pytest.mark.asyncio
@@ -217,7 +217,7 @@ async def test_serve_asset_rejects_an_incomplete_manual_entry_replacement(
         unified_memory_for_tests,
         manual_entry_asset_store=asset_store,
     )
-    assert await service.serve_asset(asset_ref=old_asset_ref) == (
+    assert await service.serve_asset(client_id="local-owner", asset_ref=old_asset_ref) == (
         b"old-bytes",
         "image/png",
     )
@@ -230,12 +230,12 @@ async def test_serve_asset_rejects_an_incomplete_manual_entry_replacement(
         expected_previous_event_id="event-old",
     )
 
-    assert await service.serve_asset(asset_ref=old_asset_ref) is None
-    assert await service.serve_asset(asset_ref=new_asset_ref) is None
+    assert await service.serve_asset(client_id="local-owner", asset_ref=old_asset_ref) is None
+    assert await service.serve_asset(client_id="local-owner", asset_ref=new_asset_ref) is None
 
 
 @pytest.mark.asyncio
-async def test_serve_asset_honors_other_user_visible_owners(
+async def test_serve_asset_rejects_unowned_covers_and_honors_visible_period_owners(
     unified_memory_for_tests,
     tmp_path,
 ):
@@ -257,10 +257,7 @@ async def test_serve_asset_honors_other_user_visible_owners(
             """,
             (asset_ref,),
         )
-    assert await service.serve_asset(asset_ref=asset_ref) == (
-        b"cover-owner",
-        "image/webp",
-    )
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) is None
 
     with sqlite3.connect(db_path) as db:
         db.execute(
@@ -275,10 +272,7 @@ async def test_serve_asset_honors_other_user_visible_owners(
             """,
             (asset_ref,),
         )
-    assert await service.serve_asset(asset_ref=asset_ref) == (
-        b"cover-owner",
-        "image/webp",
-    )
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) is None
 
     with sqlite3.connect(db_path) as db:
         db.execute("DELETE FROM experience_drafts WHERE draft_id = 'draft-cover'")
@@ -290,13 +284,13 @@ async def test_serve_asset_honors_other_user_visible_owners(
         mode="asset",
         asset_ref=asset_ref,
     )
-    assert await service.serve_asset(asset_ref=asset_ref) == (
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) == (
         b"cover-owner",
         "image/webp",
     )
 
     await cover_store.clear_preference(scale="month", period_start=1, period_end=2)
-    assert await service.serve_asset(asset_ref=asset_ref) is None
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) is None
 
 
 @pytest.mark.asyncio
@@ -307,7 +301,6 @@ async def test_serve_asset_ignores_legacy_cover_with_unknown_source(
     asset_store = ManualEntryAssetStore(media_root=tmp_path / "media")
     asset_ref = asset_store.store_bytes(b"private upload", content_type="image/png")
     db_path = unified_memory_for_tests.memory_db_path
-    cover_store = SqliteTimelineCoverRepository(db_path=db_path)
     with sqlite3.connect(db_path) as db:
         db.execute(
             """
@@ -324,7 +317,7 @@ async def test_serve_asset_ignores_legacy_cover_with_unknown_source(
         manual_entry_asset_store=asset_store,
     )
 
-    assert await service.serve_asset(asset_ref=asset_ref) is None
+    assert await service.serve_asset(client_id="local-owner", asset_ref=asset_ref) is None
 
 
 def test_public_timeline_asset_route_streams_manual_entry_asset(
@@ -360,7 +353,8 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
         )),
     )
 
-    response = TestClient(app).get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
+    client = TestClient(app, headers={"x-magi-client-id": "local-owner"})
+    response = client.get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
 
     assert response.status_code == 200
     assert response.content == b"cover-route-bytes"
@@ -372,7 +366,7 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
             requested_at=time.time(),
         )
     )
-    hidden = TestClient(app).get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
+    hidden = client.get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
     assert hidden.status_code == 404
     assert asyncio.run(
         entry_store.finalize_delete(
@@ -396,6 +390,6 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
         )
     )
 
-    forged = TestClient(app).get(f"/api/timeline/asset/{quote(forged_ref, safe='')}")
+    forged = client.get(f"/api/timeline/asset/{quote(forged_ref, safe='')}")
     assert forged.status_code == 404
     assert outside.read_bytes() == b"private-file"

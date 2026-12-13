@@ -16,6 +16,11 @@ performs the same cleanup in the source transaction even when it creates
 no permanent tombstone.
 
 A hidden owner cannot grant a cover read. It can still retain the file.
+Each image request rechecks the ticket issuer's current access to all original
+events and field dependencies. A draft includes all offered events and its
+target experience. A linked manual entry can grant a paired device access
+only through an original it can read. If one owner is unavailable, another
+independently authorized owner of the same bytes can still grant access.
 Changes queue the displaced reference in the shared database. Source cleanup
 and runtime maintenance recheck experience, draft, episode, period-cover and
 manual-entry ownership under a SQLite writer lock before unlinking a managed

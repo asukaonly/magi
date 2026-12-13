@@ -1493,6 +1493,8 @@ async def test_episode_change_preserves_independent_curated_events_until_withdra
 async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_user_note(
     store: L2CognitionStore, tmp_path,
 ) -> None:
+    from types import SimpleNamespace
+    from magi.memory.personal_history import PersonalHistory
     from magi.memory.assets.sqlite_references import SqliteAssetReferenceRepository
     from magi.memory.l2.experiences.curation_drafts import DraftStore
     from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
@@ -1528,18 +1530,20 @@ async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_u
         )
         assert protected == {"retained", "former", "draft-only"}
         await db.commit()
-    assert await owners.is_visible_reference(private)
+    history = PersonalHistory(SimpleNamespace(l2=store), user_id="owner", client_id="local-owner")
+    # A dependency outside the selection blocks the asset until the affected field is dropped.
+    assert not await owners.is_visible_reference(private, history=history)
     async with sqlite_connection_async(store.db_path) as db:
         await db.execute("UPDATE experiences SET status='hidden'")
         await db.commit()
-    assert not await owners.is_visible_reference(private)
+    assert not await owners.is_visible_reference(private, history=history)
     await store.forget_source_events(["former", "draft-only"], reason="withdraw")
     await owners.reclaim_displaced_covers()
     current = await drafts.read(experience_id, hidden=True)
     assert current["status"] == "hidden" and current["user_note"] == "my note"
     assert current["user_cover_asset_ref"] is None and current["user_label"] is None
     assert not images.has_asset(private) and images.has_asset(shared)
-    assert await owners.is_visible_reference(shared)
+    assert await owners.is_visible_reference(shared, history=history)
 
 
 @pytest.mark.asyncio
