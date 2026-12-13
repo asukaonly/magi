@@ -19,8 +19,10 @@ interface DaySceneReaderProps {
   placeLine?: string;
   coverUrl?: string | null;
   manualEntries: ManualEntry[];
-  onOpenExperience?: (experienceId: string) => void;
-  onOrganizeExperience?: () => void;
+  onOpenExperience?: (experienceId: string, focusId?: string, top?: number) => void;
+  onOrganizeExperience?: (ids: string[], top?: number) => void;
+  pendingDraft?: boolean;
+  onAround?: (id: string) => void;
   onAddNote?: () => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
@@ -31,7 +33,7 @@ const MOOD_EMOJI: Record<MoodValence, string> = { warm: "😌", bright: "😊", 
 
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   viewport, dateLabel, placeLine, coverUrl, manualEntries, onOpenExperience,
-  onOrganizeExperience, onAddNote, onEditManualEntry, onDeleteManualEntry, onOpenCover,
+  pendingDraft, onAround, onOrganizeExperience, onAddNote, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
   const { t } = useTranslation("app");
   const orderedClusters = useMemo(() => [...(viewport.clusters ?? [])]
@@ -66,7 +68,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
     return () => { requestIdRef.current += 1; };
   }, [closeContext, viewport.viewport.start, viewport.viewport.end, viewport.viewport.query, viewport.viewport.locale]);
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape" && selectedCluster) closeContext(); };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape" && selectedCluster && !document.querySelector('[role="dialog"]')) closeContext(); };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [closeContext, selectedCluster]);
@@ -120,10 +122,12 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
               selected={selectedCluster?.block_id === cluster.block_id && selectedCluster !== null}
               onOpen={trigger => openContext(cluster, trigger)} />)}
           </div>
-          <ManualNotes entries={manualEntries} hasScenes={hasScenes} onAdd={hasScenes ? undefined : onAddNote} onEdit={onEditManualEntry} onDelete={onDeleteManualEntry} />
+          <ManualNotes entries={manualEntries} onAround={onAround} onOrganizeExperience={onOrganizeExperience} pendingDraft={pendingDraft} hasScenes={hasScenes} onAdd={hasScenes ? undefined : onAddNote} onEdit={onEditManualEntry} onDelete={onDeleteManualEntry} />
         </div>
         {selectedCluster ? <EvidenceReader key={selectedCluster.block_id || selectedCluster.episode_id} cluster={selectedCluster} context={context} loading={contextLoading} failed={contextError}
-          onClose={() => closeContext()} onRetry={() => void loadContext(selectedCluster)} onOpenExperience={onOpenExperience} onOrganizeExperience={onOrganizeExperience} /> : null}
+          onClose={() => closeContext()} onRetry={() => void loadContext(selectedCluster)} pendingDraft={pendingDraft} onAround={onAround}
+          onOpenExperience={onOpenExperience && (id => onOpenExperience(id, selectedCluster.source_event_ids?.[0] ?? selectedCluster.representative_event_ids[0], scrollSnapshot.current?.top))}
+          onOrganizeExperience={onOrganizeExperience && (ids => onOrganizeExperience(ids, scrollSnapshot.current?.top))} /> : null}
       </div>
     </div>
   </div>;
@@ -135,7 +139,7 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
   const title = sceneTitle(cluster, labelForSource(source, t));
   const body = sceneBody(cluster, title);
   const imageUrl = resolveTimelineAssetUrl(cluster.representative_asset_ref || null);
-  return <button type="button" onClick={event => onOpen(event.currentTarget)} aria-expanded={selected}
+  return <button type="button" id={`scene-${cluster.block_id}`} onClick={event => onOpen(event.currentTarget)} aria-expanded={selected}
     aria-controls={selected ? 'timeline-evidence-reader' : undefined} aria-label={t('timeline.review.openRecord', { title })}
     className={cn('grid w-full grid-cols-[42px_28px_minmax(0,1fr)_14px] items-start gap-3 rounded-md px-2 py-4 text-left transition-colors hover:bg-muted/45 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[52px_28px_minmax(0,1fr)_14px]', selected && 'bg-primary/6 ring-1 ring-inset ring-primary/20')}>
     <time className="mt-0.5 text-[12px] tabular-nums text-muted-foreground">{formatClock(cluster.time_start)}</time>
@@ -153,13 +157,15 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
   </button>;
 }
 
-const ManualNotes: React.FC<{
+type ManualActions = Pick<DaySceneReaderProps, 'pendingDraft' | 'onAround' | 'onOrganizeExperience'>;
+
+const ManualNotes: React.FC<ManualActions & {
   entries: ManualEntry[];
   hasScenes: boolean;
   onAdd?: () => void;
   onEdit?: (entry: ManualEntry) => void;
   onDelete?: (entryId: string) => void;
-}> = ({ entries, hasScenes, onAdd, onEdit, onDelete }) => {
+}> = ({ entries, hasScenes, onAdd, onEdit, onDelete, ...actions }) => {
   const { t } = useTranslation("app");
   const visibleEntries = entries
     .filter((entry) => !entry.deleted_at)
@@ -188,7 +194,7 @@ const ManualNotes: React.FC<{
             {visibleEntries.map((entry) => (
               <ManualNoteRow
                 key={entry.entry_id}
-                entry={entry}
+                entry={entry} {...actions}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
@@ -227,13 +233,14 @@ const ManualNotes: React.FC<{
   );
 };
 
-const ManualNoteRow: React.FC<{
+const ManualNoteRow: React.FC<ManualActions & {
   entry: ManualEntry;
   onEdit?: (entry: ManualEntry) => void;
   onDelete?: (entryId: string) => void;
-}> = ({ entry, onEdit, onDelete }) => {
+}> = ({ entry, onEdit, onDelete, pendingDraft, onAround, onOrganizeExperience }) => {
   const { t } = useTranslation("app");
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const eventId = entry.l1_event_id;
   const weather = entry.weather ? weatherEmoji(entry.weather.code) : null;
 
   useEffect(() => {
@@ -246,7 +253,7 @@ const ManualNoteRow: React.FC<{
   }, [previewIndex]);
 
   return (
-    <article className="group rounded-lg bg-muted/46 px-5 py-4 wrap-anywhere">
+    <article id={eventId ? `manual-${eventId}` : undefined} tabIndex={-1} className="group rounded-lg bg-muted/46 px-5 py-4 wrap-anywhere">
       <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
         <Feather className="h-3.5 w-3.5 text-primary" />
         <span className="tabular-nums">{formatClock(entry.event_at)}</span>
@@ -315,6 +322,12 @@ const ManualNoteRow: React.FC<{
           {entry.body}
         </p>
       )}
+      {eventId && <div className="mt-3 flex gap-4 text-xs text-primary">
+        {onAround && <button type="button" onClick={() => onAround(eventId)}>{t('timeline.find.around')}</button>}
+        {onOrganizeExperience && <button type="button" disabled={pendingDraft} onClick={() => onOrganizeExperience([eventId])}>
+          {t('timeline.immersive.scene.relation.organize')}
+        </button>}
+      </div>}
       {entry.attachments.length > 0 ? (
         <div className="mt-4 flex flex-wrap gap-2">
           {entry.attachments.slice(0, 4).map((assetRef, index) => {

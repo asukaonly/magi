@@ -17,10 +17,15 @@ const memoryLinks: Destination[] = [
   { label: 'memory.nav.overview', path: '/memory/overview', related: ['/memory'] },
   { label: 'memory.nav.portrait', path: '/memory/portrait' },
   { label: 'memory.nav.pending', path: '/memory/pending' },
-  { label: 'memory.nav.memories', path: '/memory/stories', related: ['/memory/episodes', '/memory/episode-drafts'] },
+  { label: 'memory.nav.memories', path: '/memory/stories' },
   { label: 'memory.nav.recall', path: '/memory/recall' },
   { label: 'memory.nav.sources', path: '/memory/sources' },
   { label: 'memory.nav.governance', path: '/memory/governance', operator: true, related: ['/memory/events', '/memory/knowledge', '/memory/skills'] },
+];
+
+const timelineLinks: Destination[] = [
+  { label: 'timeline.curate.calendar', path: '/timeline' },
+  { label: 'timeline.curate.title', path: '/timeline/experiences' },
 ];
 
 const taskLinks: Destination[] = [
@@ -31,7 +36,7 @@ const taskLinks: Destination[] = [
   { label: 'shell.tasks.activity', path: '/tasks/schedules/activity', operator: true },
 ];
 
-export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' }) {
+export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 'timeline' }) {
   const { t } = useTranslation('app');
   const { pathname } = useLocation();
   const path = pathname.replace(/\/$/, '');
@@ -42,14 +47,14 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' }) {
   const counts: Record<string, number | null> = {
     '/memory/pending': pending, '/tasks/background': background, '/tasks/schedules/activity': running,
   };
-  const links = section === 'memory' ? memoryLinks : taskLinks;
+  const links = section === 'memory' ? memoryLinks : section === 'timeline' ? timelineLinks : taskLinks;
   return (
-    <nav aria-label={t(section === 'memory' ? 'shell.memory' : 'shell.tasks.label')}
+    <nav aria-label={t(section === 'memory' ? 'shell.memory' : section === 'timeline' ? 'shell.timeline' : 'shell.tasks.label')}
       className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto px-1">
       {links.filter((link) => !link.operator || developer).map((link) => {
         const active = path === link.path || link.related?.includes(path)
           || (link.path === '/memory/sources' && path.startsWith('/memory/sources/'))
-          || (link.path === '/memory/stories' && (path.startsWith('/memory/episodes/') || path.startsWith('/memory/episode-drafts/')));
+          || (link.path === '/timeline/experiences' && (path.startsWith('/timeline/experiences/') || path.startsWith('/timeline/drafts/')));
         const count = counts[link.path] ?? 0;
         return (
           <Link key={link.path} to={link.path} aria-current={active ? 'page' : undefined} aria-label={t(link.label)}

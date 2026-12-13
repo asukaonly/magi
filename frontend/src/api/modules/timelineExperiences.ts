@@ -1,0 +1,156 @@
+import { z } from 'zod';
+import { api, unwrapGatewayPayload } from '../client';
+
+const id = z.string().min(1);
+const revision = z.number().nonnegative();
+const evidence = z.object({
+  event_id: id, timestamp: z.number(), source: z.string(), content_preview: z.string(),
+  correction_status: z.enum(['unknown','uncorrected','later_corrected']).optional(),
+});
+const chapter = z.object({
+  chapter_id: id, title: z.string(), event_ids: z.array(id).min(1), summary: z.string().optional(),
+});
+const experience = z.object({
+  experience_id: id, status: z.enum(['active', 'hidden']), progress: z.enum(['ongoing', 'completed']),
+  title: z.string().nullish(), display_title: z.string().nullish(), user_label: z.string().nullish(),
+  user_note: z.string().nullish(), user_pinned: z.boolean(), user_cover_asset_ref: id.nullish(),
+  time_start: z.number(), time_end: z.number(), source_event_count: z.number().int().nonnegative(),
+});
+const detail = experience.extend({
+  version: id, annotation_revision: z.string().regex(/^[0-9a-f]{64}$/),
+  decision_revision: revision, structure_revision: revision, chapters: z.array(chapter),
+  review_rejected: z.boolean(), excluded_event_ids: z.array(id), excluded_evidence: z.array(evidence),
+  experience_review: z.object({ content: z.string() }).nullish(),
+  review_status: z.enum(['idle','queued','ready','failed']).optional(),
+  review_preview: z.object({ preview_id: id, content: z.string() }).nullish(),
+});
+const draftSummary = z.object({
+  draft_id: id, title: z.string(), time_start: z.number(), time_end: z.number(),
+  user_cover_asset_ref: id.nullish(),
+});
+const draft = draftSummary.extend({
+  user_note: z.string(), revision, event_ids: z.array(id), evidence: z.array(evidence),
+  target_experience_id: id.nullish(),
+});
+const suggestion = z.object({
+  suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation']),
+  title: z.string(), time_start: z.number(), time_end: z.number(), event_ids: z.array(id),
+  target_experience_id: id.nullish(), evidence: z.array(evidence),
+});
+const organization = z.object({
+  enabled: z.boolean(), model_enabled: z.boolean(),
+  status: z.enum(['ready', 'disabled', 'running', 'failed']), updated_at: z.number().nullable(),
+});
+const ok = z.object({ ok: z.literal(true) });
+const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), next_cursor: id.nullable() });
+export type Experience = z.infer<typeof experience>;
+export type ExperienceDetail = z.infer<typeof detail>;
+export type Evidence = z.infer<typeof evidence>;
+export type Chapter = z.infer<typeof chapter>;
+export type DraftSummary = z.infer<typeof draftSummary>;
+export type Draft = z.infer<typeof draft>;
+export type Suggestion = z.infer<typeof suggestion>;
+export type Organization = z.infer<typeof organization>;
+export type ExperienceFilter = 'all' | 'ongoing' | 'completed' | 'hidden';
+export type ExperienceAction =
+  | {action: 'remove' | 'restore' | 'add'; event_ids: string[]}
+  | {action: 'chapters'; chapters: Chapter[]}
+  | {action: 'complete' | 'reopen' | 'hide' | 'unhide'}
+  | {action: 'delete'; confirmed: true};
+export type DraftInput = {
+  event_ids?: string[]; query_text?: string; time_start?: number; time_end?: number;
+  target_experience_id?: string | null; suggestion_id?: string; input_fingerprint?: string;
+};
+export type DraftEdits = Partial<Pick<Draft, 'title' | 'user_note' | 'event_ids' | 'target_experience_id'>> & {clear_cover?: boolean};
+export type Annotations = Partial<Pick<Experience, 'user_label' | 'user_note' | 'user_pinned'>> & {clear_cover?: boolean};
+
+const path = (value: string) => `/timeline/experiences/${encodeURIComponent(value)}`;
+const draftPath = (value: string) => `/timeline/drafts/${encodeURIComponent(value)}`;
+const readDetail = (key: string, data: unknown) => {
+  const result = detail.parse(data);
+  if (result.experience_id !== key) throw new Error('Unexpected experience identity');
+  return result;
+};
+const readDraft = (key: string, data: unknown) => {
+  const result = draft.parse(data);
+  if (result.draft_id !== key) throw new Error('Unexpected draft identity');
+  return result;
+};
+async function cover(url: string, file: File, version: number | string) {
+  const form = new FormData();
+  form.append('expected_revision', String(version));
+  form.append('file', file);
+  return unwrapGatewayPayload(await api.post(`${url}/cover`, form, { headers: { 'Content-Type': 'multipart/form-data' } }));
+}
+const versions = (item: ExperienceDetail) => ({
+  expected_structure_revision: item.structure_revision, expected_decision_revision: item.decision_revision,
+});
+
+export const experienceApi = {
+  async list(filter: ExperienceFilter, cursor?: string) {
+    const params = {
+      limit: 30, cursor, status: filter === 'hidden' ? 'hidden' : 'active',
+      progress: filter === 'ongoing' || filter === 'completed' ? filter : undefined,
+    };
+    return page(experience).parse(unwrapGatewayPayload(await api.get('/timeline/experiences', { params })));
+  },
+  async get(key: string, hidden: boolean) {
+    return readDetail(key, unwrapGatewayPayload(await api.get(path(key), {params: {include_hidden: hidden}})));
+  },
+  async evidence(key: string, expectedVersion: string, hidden: boolean, cursor?: string) {
+    const params = { limit: 50, cursor, include_hidden: hidden };
+    const result = page(evidence).extend({version:id}).parse(unwrapGatewayPayload(await api.get(`${path(key)}/evidence`, { params })));
+    if (result.version !== expectedVersion) throw new Error('Experience evidence changed');
+    return result;
+  },
+  async annotate(item: ExperienceDetail, changes: Annotations) {
+    const result = await api.patch(path(item.experience_id), { ...changes, expected_revision: item.annotation_revision });
+    return readDetail(item.experience_id, unwrapGatewayPayload(result));
+  },
+  async upload(item: ExperienceDetail, file: File) {
+    return readDetail(item.experience_id, await cover(path(item.experience_id), file, item.annotation_revision));
+  },
+  async apply(item: ExperienceDetail, change: ExperienceAction, key: string) {
+    const payload = { ...versions(item), ...change, experience_id: item.experience_id, idempotency_key: key };
+    return ok.parse(unwrapGatewayPayload(await api.post('/timeline/experiences/apply', payload)));
+  },
+  async review(item: ExperienceDetail, action: 'request' | 'accept' | 'reject', key: string) {
+    const payload = { ...versions(item), action, idempotency_key: key, preview_id: action === 'accept' ? item.review_preview?.preview_id : undefined };
+    return ok.extend({ task_id: id.nullish() }).parse(unwrapGatewayPayload(await api.post(`${path(item.experience_id)}/review`, payload)));
+  },
+  async drafts(cursor?: string) {
+    return page(draftSummary).parse(unwrapGatewayPayload(await api.get('/timeline/drafts', { params: { limit: 30, cursor } })));
+  },
+  async createDraft(input: DraftInput, key: string) {
+    return draft.parse(unwrapGatewayPayload(await api.post('/timeline/drafts', { ...input, idempotency_key: key })));
+  },
+  async draft(key: string) {
+    return readDraft(key, unwrapGatewayPayload(await api.get(draftPath(key))));
+  },
+  async editDraft(item: Draft, edits: DraftEdits, key: string) {
+    const payload = { ...edits, expected_revision: item.revision, idempotency_key: key };
+    return readDraft(item.draft_id, unwrapGatewayPayload(await api.patch(draftPath(item.draft_id), payload)));
+  },
+  async draftCover(item: Draft, file: File) {
+    return readDraft(item.draft_id, await cover(draftPath(item.draft_id), file, item.revision));
+  },
+  async commit(item: Draft, key: string) {
+    const result = await api.post(`${draftPath(item.draft_id)}/commit`, { expected_revision: item.revision, idempotency_key: key });
+    return detail.parse(unwrapGatewayPayload(result));
+  },
+  async discard(item: Draft) {
+    const result = await api.delete(draftPath(item.draft_id), { data: { expected_revision: item.revision } });
+    return ok.parse(unwrapGatewayPayload(result));
+  },
+  async suggestions(dismissed = false, range?: {start: number; end: number}) {
+    const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range}});
+    return z.object({ items: z.array(suggestion) }).parse(unwrapGatewayPayload(response)).items;
+  },
+  async feedback(item: Suggestion, action: 'undo' | 'dismiss' | 'less') {
+    return ok.parse(unwrapGatewayPayload(await api.post('/timeline/revisit-feedback', { action, event_ids: item.event_ids })));
+  },
+  async organization(changes?: {enabled?: boolean; model_enabled?: boolean; refresh?: boolean}) {
+    const url = '/timeline/organization';
+    return organization.parse(unwrapGatewayPayload(changes ? await api.post(url, changes) : await api.get(url)));
+  },
+};

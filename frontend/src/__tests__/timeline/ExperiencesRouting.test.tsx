@@ -1,0 +1,302 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import en from '@/i18n/locales/en/app.json';
+import zh from '@/i18n/locales/zh-CN/app.json';
+
+const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn(), patch:vi.fn(), delete:vi.fn()}));
+vi.mock('@/api/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/client')>(), api: transport,
+}));
+vi.mock('@/api/modules/config', () => ({ configApi: {getOnboardingStatus: async () => ({data:{completed:true}})} }));
+vi.mock('@/api/modules/sources', () => ({sourcesApi:{getStatus:async () => ({sources:[]})}}));
+vi.mock('@/api/modules/manualEntries', () => ({manualEntriesApi:{list:async () => []}}));
+vi.mock('@/components/layout/MainLayout', async () => {
+  const {Outlet} = await import('react-router');
+  return {default: Outlet};
+});
+
+const t = en.timeline.curate;
+const stamp = Math.floor(new Date(2026, 10, 7, 22, 50).getTime()/1000);
+const original = {event_id:'song', timestamp:stamp, source:'system_media', content_preview:'Piano nocturne'};
+const other = {...original, event_id:'directions', timestamp:stamp - 300, content_preview:'Route to Kyoto'};
+const draft = {
+  draft_id:'draft-1', revision:1.125, title:'My private title', user_note:'', time_start:stamp, time_end:stamp,
+  event_ids:['song'], evidence:[original], target_experience_id:null,
+};
+const detail = {
+  experience_id:'trip', progress:'ongoing', status:'active', version:'version-1', annotation_revision:'b'.repeat(64),
+  structure_revision:3, decision_revision:4, review_rejected:false, chapters:[], excluded_event_ids:[], excluded_evidence:[],
+  user_label:'Summer / 2026', user_note:'A business trip', user_pinned:false,
+  time_start:stamp, time_end:stamp, source_event_count:2,
+};
+const page = <T,>(items:T[], next_cursor:string|null = null) => ({items, next_cursor});
+const viewport = {
+  viewport:{start:stamp-80000,end:stamp+6400,scale:'day'}, overview:{}, summary:{event_count:2},
+  clusters:[{block_id:'night', label:'An evening', time_start:stamp-300, time_end:stamp, dominant_mode:'activity',
+    source_types:['system_media'], event_count:2, source_event_ids:['directions','song'], representative_event_ids:['directions']}],
+  source_mix:[], raw_events:[], theme_cards:[], reflections:[],
+};
+const bundle = {
+  anchor:{anchor_id:'night',anchor_type:'cluster',title:'',summary:''},
+  l1_events:[other, original].map(record => ({...record,source_type:record.source,title:record.content_preview,summary:''})),
+  l2_state_evidence:[], l3_reflections:[], l4_related_procedures:[], chat_excerpts:[], runtime_trace:[],
+};
+const ok = (data:unknown) => ({success:true,message:'ok',data});
+async function open(path:string, state:unknown = null) {
+  window.history.replaceState({usr:state},'',path);
+  vi.resetModules();
+  const {default:i18n} = await import('@/i18n');
+  await i18n.changeLanguage('en');
+  const {default:AppRouter} = await import('@/router');
+  await act(async () => {render(<AppRouter/>);});
+  return {i18n};
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  transport.get.mockImplementation(async (path:string) => {
+    if (path === '/timeline/viewport') return ok(viewport);
+    if (path === '/timeline/drafts/draft-1') return ok(draft);
+    if (path === '/timeline/experiences') return ok(page([detail]));
+    if (path === '/timeline/experiences/trip') return ok(detail);
+    if (path === '/timeline/experiences/trip/evidence') return ok({...page([original,other]),version:detail.version});
+    throw new Error('Unexpected read');
+  });
+  transport.post.mockImplementation(async (path:string) => {
+    if (path === '/timeline/context') return ok(bundle);
+    if (path === '/timeline/drafts') return ok(draft);
+    if (path === '/timeline/drafts/draft-1/commit') return ok(detail);
+    if (path === '/timeline/experiences/apply') return ok({ok:true});
+    throw new Error('Unexpected write');
+  });
+  transport.patch.mockImplementation(async (_:string, edits:unknown) => ok({...draft, ...(edits as object), revision:2.5}));
+});
+
+describe('production timeline routes and HTTP boundaries', () => {
+  it('takes only the checked original to a draft and returns to that activity after adding it', {timeout: 15000}, async () => {
+    const user = userEvent.setup();
+    const origin = {scale:'day', start:stamp - 82200, scrollTop:42, timezone:'Asia/Shanghai',
+      trail:[{scale:'month', start:stamp-12*86400, scrollTop:20}, {scale:'week',start:stamp-86400,scrollTop:10}]};
+    await open('/timeline',{calendar:origin});
+    const row = await screen.findByRole('button',{name:/An evening/}, {timeout:5000});
+    await user.click(row);
+    await user.click(await screen.findByRole('checkbox',{name:original.content_preview}));
+    await user.click(screen.getByRole('button',{name:/Organize as experience/}));
+    await screen.findByRole('heading',{name:t.draft});
+    expect(transport.post).toHaveBeenCalledWith('/timeline/drafts',{event_ids:['song'],idempotency_key:expect.any(String)});
+    expect(window.location.pathname).toBe('/timeline/drafts/draft-1');
+    expect(window.location.search).toBe('');
+    expect(JSON.stringify(window.history.state)).not.toContain('private title');
+    await user.selectOptions(await screen.findByRole('combobox'),'trip');
+    await user.click(screen.getByRole('button',{name:t.add}));
+    const returned = await screen.findByRole('button',{name:/An evening/});
+    await waitFor(() => expect(returned).toHaveFocus());
+    expect(transport.patch).toHaveBeenCalledWith('/timeline/drafts/draft-1',expect.objectContaining({
+      expected_revision:draft.revision,target_experience_id:'trip',
+    }));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/drafts/draft-1/commit',expect.objectContaining({expected_revision:2.5}));
+    expect(transport.get).toHaveBeenLastCalledWith('/timeline/viewport',expect.objectContaining({params:expect.objectContaining({start:origin.start,timezone:origin.timezone})}));
+    expect(screen.getByRole('navigation').querySelectorAll('button')).toHaveLength(2);
+  });
+
+  it('keeps unsaved text on conflict, blocks confirmation and reloads only on request', async () => {
+    const user = userEvent.setup();
+    transport.patch.mockRejectedValueOnce({status:409});
+    await open('/timeline/drafts/draft-1');
+    const name = await screen.findByLabelText(t.name);
+    fireEvent.change(name,{target:{value:'My edit'}});
+    await user.click(screen.getByRole('button',{name:t.create}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.conflict);
+    expect(name).toHaveValue('My edit');
+    expect(screen.getByRole('button',{name:t.create})).toBeDisabled();
+    expect(transport.post).not.toHaveBeenCalled();
+    transport.get.mockResolvedValueOnce(ok({...draft,revision:3,title:'Edited elsewhere'}));
+    await user.click(screen.getByRole('button',{name:t.reload}));
+    await waitFor(() => expect(name).toHaveValue('Edited elsewhere'));
+  });
+
+  it('serializes a cover and newer text, waiting for both before committing', async () => {
+    const user = userEvent.setup();
+    let release!: (value:unknown) => void;
+    transport.post.mockImplementationOnce(() => new Promise(resolve => {release=resolve;}));
+    await open('/timeline/drafts/draft-1');
+    const name = await screen.findByLabelText(t.name);
+    fireEvent.change(document.querySelector('input[type=file]')!, {target:{files:[new File(['x'],'test.png')]}});
+    await waitFor(() => expect(transport.post).toHaveBeenCalledOnce());
+    const form = transport.post.mock.calls[0][1] as FormData;
+    expect(form.get('expected_revision')).toBe(String(draft.revision));
+    fireEvent.change(name,{target:{value:'After upload'}});
+    await user.click(screen.getByRole('button',{name:t.create}));
+    expect(transport.patch).not.toHaveBeenCalled();
+    await act(async () => release(ok({...draft, revision:2})));
+    await screen.findByRole('heading',{name:detail.user_label});
+    expect(transport.patch).toHaveBeenCalledWith('/timeline/drafts/draft-1',expect.objectContaining({expected_revision:2,title:'After upload'}));
+    expect(transport.post).toHaveBeenLastCalledWith('/timeline/drafts/draft-1/commit',expect.objectContaining({expected_revision:2.5}));
+  });
+
+  it('renders on a direct visit, preserves user titles across languages and confirms removal separately from deletion', async () => {
+    const user = userEvent.setup();
+    const {i18n} = await open('/timeline/experiences/trip');
+    await screen.findByText(original.content_preview);
+    await act(async () => {await i18n.changeLanguage('zh-CN');});
+    const c = zh.timeline.curate;
+    expect(screen.getByRole('heading',{name:detail.user_label})).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button',{name:c.remove})[0]);
+    expect(transport.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button',{name:c.exclude}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/experiences/apply',expect.objectContaining({
+      experience_id:'trip',action:'remove',event_ids:['song'],expected_structure_revision:3,expected_decision_revision:4,
+    }));
+    await user.click(await screen.findByRole('button',{name:c.delete}));
+    const confirmation = screen.getByRole('alert');
+    expect(confirmation).toHaveTextContent('保留 2 条原件');
+    expect(transport.post).toHaveBeenCalledOnce();
+    await user.click(within(confirmation).getByRole('button',{name:c.confirmDelete}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/experiences/apply',expect.objectContaining({action:'delete',confirmed:true}));
+  });
+
+  it('preserves all other assignments when moving records across manual chapters', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences/trip');
+    await user.click(await screen.findByRole('button',{name:t.editChapters}));
+    await user.click(screen.getByRole('button',{name:t.newChapter}));
+    const heading = screen.getByRole('textbox');
+    await user.type(heading,'Train ride');
+    const select = screen.getAllByRole('combobox')[0];
+    await user.selectOptions(select,'Train ride');
+    await user.click(screen.getByRole('button',{name:en.common.save}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/experiences/apply',expect.objectContaining({
+      action:'chapters',chapters:[{title:'Train ride', chapter_id:expect.any(String), event_ids:['song']}],
+    }));
+  });
+
+  it('uses explicit hidden management and rechecks identity on every fetched snapshot', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences');
+    await screen.findByRole('link',{name:/Summer/});
+    await user.click(screen.getByRole('button',{name:t.filters.hidden}));
+    const link = await screen.findByRole('link',{name:/Summer/});
+    expect(transport.get).toHaveBeenCalledWith('/timeline/experiences',{params:expect.objectContaining({status:'hidden',limit:30})});
+    transport.get.mockResolvedValueOnce(ok({...detail,experience_id:'other',user_label:'Wrong private title'}));
+    await user.click(link);
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.failed);
+    expect(screen.queryByText('Wrong private title')).toBeNull();
+    expect(transport.get).toHaveBeenLastCalledWith('/timeline/experiences/trip',{params:{include_hidden:true}});
+  });
+
+  it('keeps suggestions out of the saved list and requires a reviewed draft for continuation', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences');
+    await screen.findByRole('link',{name:/Summer/});
+    const candidate = {suggestion_id:'group', input_fingerprint:'snapshot', evidence:[original],
+      reason:'continuation', event_ids:['song'],target_experience_id:'trip',title:'More from this trip',time_start:stamp,time_end:stamp};
+    transport.get.mockResolvedValueOnce(ok({items:[candidate]}));
+    await user.click(screen.getByRole('button',{name:t.filters.suggestions}));
+    await user.click(await screen.findByText(candidate.title));
+    expect(transport.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button',{name:t.continue}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/drafts',expect.objectContaining({
+      suggestion_id:'group',input_fingerprint:'snapshot',target_experience_id:'trip',event_ids:['song'],
+    }));
+  });
+});
+
+describe('timeline history and confirmation boundaries', () => {
+  const find = en.timeline.find;
+  const record = {
+    event_id:'entry', timestamp:stamp, title:'Itinerary', summary:'', source_type:'manual_entry', content:'Kyoto',
+    match:'content', correction_status:'later_corrected', correction_event_id:'correction', archived:false,
+  };
+  const nearby = {anchor:record,before:[],after:[],before_cursor:'earlier',after_cursor:'later',coverage:'complete'};
+
+  it('uses POST for private text, carries archive and source choices through both directions and clears stale pages', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences');
+    await user.click(await screen.findByRole('button',{name:t.start}));
+    await user.type(screen.getByRole('searchbox'),record.content);
+    await user.selectOptions(screen.getByLabelText(find.source),record.source_type);
+    await user.click(screen.getByLabelText(find.includeArchive));
+    transport.post.mockResolvedValueOnce(ok({
+      events:[record], experiences:[], next_cursor:'more', coverage:'partial',
+    }));
+    await user.click(screen.getByRole('button',{name:find.search}));
+    await screen.findByText(find.partial);
+    expect(transport.post).toHaveBeenCalledWith('/timeline/find',{
+      query:'Kyoto', source_type:'manual_entry', include_archived:true, limit:50, cursor:undefined,
+    });
+    expect(window.location.href).not.toContain('Kyoto');
+    expect(screen.getByText(find.correction)).toBeInTheDocument();
+    transport.get.mockResolvedValueOnce(ok(nearby));
+    await user.click(screen.getByRole('button',{name:find.around}));
+    transport.get.mockResolvedValueOnce(ok({...nearby, before_cursor:null, after_cursor:null,
+      before:[{...record, event_id:'archive', title:'Old itinerary',archived:true}]}));
+    await user.click(await screen.findByRole('button',{name:find.before}));
+    await screen.findByText('Old itinerary');
+    expect(screen.queryByRole('checkbox',{name:'Old itinerary'})).toBeNull();
+    expect(transport.get).toHaveBeenLastCalledWith('/timeline/events/entry/around',{
+      params:{source_type:'manual_entry', include_archived:true, limit:50, before_cursor:'earlier'},
+    });
+    transport.get.mockResolvedValueOnce(ok({...nearby, before_cursor:null, after_cursor:null,
+      after:[{...record, event_id:'new', title:'New itinerary'}]}));
+    await user.click(screen.getByRole('button',{name:find.after}));
+    await screen.findByText('New itinerary');
+    expect(screen.getByText('Old itinerary')).toBeInTheDocument();
+    expect(transport.get).toHaveBeenLastCalledWith('/timeline/events/entry/around',{
+      params:{source_type:'manual_entry', include_archived:true, limit:50, after_cursor:'later'},
+    });
+    await user.click(screen.getByRole('button',{name:find.results}));
+    transport.post.mockRejectedValueOnce({status:409});
+    await user.click(screen.getByRole('button',{name:find.more}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(find.failed);
+    expect(screen.queryByText(record.title)).toBeNull();
+  });
+
+  it('includes the entire last local date for a description and keeps its text out of navigation state', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences');
+    await user.click(await screen.findByText(t.describe));
+    await user.type(screen.getByLabelText(t.description),'Private clue');
+    fireEvent.change(screen.getByLabelText(find.from),{target:{value:'2026-11-04'}});
+    fireEvent.change(screen.getByLabelText(find.until),{target:{value:'2026-11-06'}});
+    await user.click(screen.getByRole('button',{name:t.startDraft}));
+    await screen.findByRole('heading',{name:t.draft});
+    expect(transport.post).toHaveBeenCalledWith('/timeline/drafts',{
+      query_text:'Private clue', time_start:new Date(2026,10,4).getTime()/1000, time_end:new Date(2026,10,7).getTime()/1000,
+      idempotency_key:expect.any(String),
+    });
+    expect(JSON.stringify(window.history.state)).not.toContain('Private clue');
+    expect(screen.getByLabelText(original.content_preview)).toBeChecked();
+    expect(screen.getByLabelText(original.content_preview)).toBeDisabled();
+  });
+
+  it('keeps model requests opt-in and opens the organization controls when assistance is off', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences/trip');
+    await screen.findByText(original.content_preview);
+    const settings = ok({enabled:true,model_enabled:false,status:'ready',updated_at:null});
+    transport.get.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings);
+    await user.click(screen.getByRole('button',{name:t.request}));
+    await user.click(await screen.findByRole('link',{name:t.enableModel}));
+    expect(screen.getByRole('button',{name:t.settings})).toHaveAttribute('aria-expanded','true');
+    expect(transport.post).not.toHaveBeenCalled();
+  });
+
+  it('requires confirming the configured model scope and version before queueing a preview', async () => {
+    const user = userEvent.setup();
+    await open('/timeline/experiences/trip');
+    await screen.findByText(original.content_preview);
+    transport.get.mockResolvedValueOnce(ok({enabled:true,model_enabled:true,status:'ready',updated_at:null}));
+    await user.click(screen.getByRole('button',{name:t.request}));
+    await screen.findByText(t.modelHint);
+    expect(transport.post).not.toHaveBeenCalled();
+    transport.post.mockResolvedValueOnce(ok({ok:true,task_id:'task'}));
+    transport.get.mockResolvedValueOnce(ok({...detail,review_status:'queued'}));
+    await user.click(screen.getByRole('button',{name:t.generate}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/experiences/trip/review',{
+      action:'request', expected_structure_revision:3, expected_decision_revision:4, idempotency_key:expect.any(String),
+    });
+    expect(await screen.findByText(t.queued)).toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:t.request})).toBeNull();
+  });
+});

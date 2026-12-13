@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Loader2, Play, RefreshCw } from 'lucide-react';
 import { memoryApi, type MemoryMaintenanceTask, type EpisodeReconsolidateResult } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
@@ -46,7 +46,7 @@ export function TaskMaintenancePanel({
   const rows = [
     ['events', label('tasks.eventsTitle', '原始事件清理'), label('tasks.eventsBody', '压缩可清理事件、清除过期负载')],
     ['structure', label('tasks.structureTitle', '结构维护'), label('tasks.structureBody', '维护实体、断言、关系和纠错派生任务')],
-    ['chapter', label('tasks.chapterTitle', '章节整理'), label('tasks.chapterBody', '升级章节、经历和缺失总结')],
+    ['chapter', label('tasks.chapterTitle', '活动片段整理'), label('tasks.chapterBody', '检查活动片段并补充缺失的总结。')],
     ['summary', label('tasks.summaryTitle', '总结维护'), label('tasks.summaryBody', '生成时段总结并清理过期内容')],
     ['skills', label('tasks.skillsTitle', '工具记忆维护'), label('tasks.skillsBody', '维护工具技能和失败保护状态')],
   ];
@@ -133,9 +133,9 @@ export function ManualMaintenancePanel({
   return (
     <section className="rounded-xl bg-[hsl(var(--memory-panel-elevated)/0.74)] p-2">
       <ActionRow
-        title={label('reconsolidateTitle', '整理章节')}
-        description={label('reconsolidateBody', '让 Magi 把最近形成的活动片段升级成章节，并给它们起标题。')}
-        buttonLabel={label('reconsolidateRunSpecific', '立即整理章节')}
+        title={label('reconsolidateTitle', '整理活动片段')}
+        description={label('reconsolidateBody', '检查最近的活动片段并生成标题。')}
+        buttonLabel={label('reconsolidateRunSpecific', '立即整理片段')}
         busy={reconsolidating}
         onClick={() => void onReconsolidate()}
       />
@@ -148,7 +148,7 @@ export function ManualMaintenancePanel({
       />
       {reconsolidateResult ? (
         <div className="mx-1 mb-1 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.54)] px-4 py-3 text-sm leading-6 text-[hsl(var(--memory-body))]">
-          {label('reconsolidateResult', '升级 {{promoted}} 条 · 标志 {{standouts}} 条 · 新章节 {{summaries}} 条', {
+          {label('reconsolidateResult', '升级 {{promoted}} 条 · 标志 {{standouts}} 条 · 新总结 {{summaries}} 条', {
             promoted: reconsolidateResult.promoted,
             standouts: reconsolidateResult.standouts,
             summaries: reconsolidateResult.summaries_generated,
@@ -204,7 +204,6 @@ export function ForgetMaintenancePanel({
       <div className="space-y-1 rounded-xl bg-[hsl(var(--memory-panel-elevated)/0.74)] p-2">
         <ObjectPanel onClick={() => onOpenObjects('events')} title={label('forgetBySource', '按来源/事件清理')} body={label('forgetBySourceBody', '在对象明细中按来源、时间和内容筛选原始事件。')} />
         <ObjectPanel onClick={() => onOpenObjects('entities')} title={label('forgetByEntity', '按实体处理')} body={label('forgetByEntityBody', '在对象明细中选择实体并查看遗忘影响。')} />
-        <LinkPanel to="/memory/episodes" title={label('forgetByEpisode', '按经历处理')} body={label('forgetByEpisodeBody', '进入经历详情后处理章节边界和可见性。')} />
       </div>
     </section>
   );
@@ -223,21 +222,6 @@ function ObjectPanel({ onClick, title, body }: { onClick: () => void; title: str
       </div>
       <ArrowUpRight className="h-4 w-4 shrink-0 text-[hsl(var(--memory-accent))]" />
     </button>
-  );
-}
-
-function LinkPanel({ to, title, body }: { to: string; title: string; body: string }) {
-  return (
-    <Link
-      to={to}
-      className="flex items-center justify-between gap-5 rounded-lg px-4 py-4 transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.56)]"
-    >
-      <div className="min-w-0">
-        <h2 className="text-base font-semibold text-[hsl(var(--memory-title))]">{title}</h2>
-        <p className="mt-1.5 text-sm leading-6 text-[hsl(var(--memory-body))]">{body}</p>
-      </div>
-      <ArrowUpRight className="h-4 w-4 shrink-0 text-[hsl(var(--memory-accent))]" />
-    </Link>
   );
 }
 

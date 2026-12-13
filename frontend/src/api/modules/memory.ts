@@ -28,23 +28,14 @@ import type {
 } from './memory/knowledge';
 import type {
   L2Episode,
-  L2ExperienceWithReview,
-  L2ExperienceSeed,
-  ExperienceSeedPromotionResponse,
-  ExperienceSeedCreatePayload,
-  ExperienceDraft,
-  ExperienceDraftOrganizeResponse,
-  ExperienceDraftUpdatePayload,
   L2EpisodeReviewDetail,
-  L2ExperienceReviewDetail,
   EpisodeReconsolidateResult,
   EpisodeAnnotationPayload,
-  ExperienceAnnotationPayload,
-} from './memory/experiences';
+} from './memory/episodes';
 
 export * from './memory/attention';
 export type * from './memory/knowledge';
-export type * from './memory/experiences';
+export type * from './memory/episodes';
 
 export interface ModelDownloadStatus {
   model: string;
@@ -101,7 +92,6 @@ export interface MemoryConsolidationStatus {
   pending_events: number;
   last_run_at?: number | null;
   last_success_at?: number | null;
-  model_selection?: 'enabled' | 'disabled' | 'unavailable';
   stats: Record<string, unknown>;
 }
 
@@ -472,19 +462,6 @@ type L3SummariesParams = MemoryListQueryParams & { summary_type?: string; summar
 
 const unwrapMemoryResponse = <T>(response: GatewayResponse<T>): T => unwrapGatewayPayload<T>(response);
 
-const requireExperienceDraft = (draft: ExperienceDraft, draftId: string): ExperienceDraft => {
-  if (draft.draft_id !== draftId || !Number.isFinite(draft.updated_at) || draft.updated_at < 0) {
-    throw new Error('Invalid experience draft snapshot');
-  }
-  return draft;
-};
-
-const requireExperience = (experience: L2ExperienceReviewDetail, experienceId: string): L2ExperienceReviewDetail => {
-  if (experience.experience_id !== experienceId || typeof experience.annotation_revision !== 'string'
-    || !/^[a-f0-9]{64}$/.test(experience.annotation_revision)) throw new Error('Invalid experience annotation snapshot');
-  return experience;
-};
-
 // Memory API client
 export interface MemoryMaintenanceTask {
   id: 'events' | 'structure' | 'chapter' | 'summary' | 'skills';
@@ -624,71 +601,6 @@ export const memoryApi = {
     unwrapMemoryResponse(await api.get<MemoryConsolidationStatus>('/memory/l2/consolidation')),
   requestConsolidation: async (): Promise<{ scheduled: boolean }> =>
     unwrapMemoryResponse(await api.post<{ scheduled: boolean }>('/memory/l2/consolidation')),
-  listExperiences: async (params?: PaginationParams & {
-    status?: string;
-    time_start?: number;
-    time_end?: number;
-  }): Promise<PaginatedResponse<L2ExperienceWithReview>> =>
-    unwrapMemoryResponse(await api.get<PaginatedResponse<L2ExperienceWithReview>>('/memory/l2/experiences', { params })),
-  listExperienceSeeds: async (params?: PaginationParams & {
-    status?: string;
-  }): Promise<PaginatedResponse<L2ExperienceSeed>> =>
-    unwrapMemoryResponse(await api.get<PaginatedResponse<L2ExperienceSeed>>('/memory/l2/experience-seeds', { params })),
-  createExperienceSeed: async (payload: ExperienceSeedCreatePayload): Promise<ExperienceSeedPromotionResponse> =>
-    unwrapMemoryResponse(await api.post<ExperienceSeedPromotionResponse>('/memory/l2/experience-seeds', {
-      episode_ids: payload.episode_ids ?? [],
-      event_ids: payload.event_ids ?? [],
-      title_hint: payload.title_hint ?? null,
-      promote_now: payload.promote_now ?? false,
-    })),
-  listExperienceDrafts: async (params?: PaginationParams & { status?: string }): Promise<PaginatedResponse<ExperienceDraft>> =>
-    unwrapMemoryResponse(await api.get<PaginatedResponse<ExperienceDraft>>('/memory/l2/experience-drafts', { params })),
-  organizeExperienceDraft: async (payload: {
-    query_text: string;
-    time_start?: number;
-    time_end?: number;
-  }): Promise<ExperienceDraftOrganizeResponse> =>
-    unwrapMemoryResponse(await api.post<ExperienceDraftOrganizeResponse>('/memory/l2/experience-drafts/organize', payload)),
-  getExperienceDraft: async (draftId: string): Promise<ExperienceDraft> =>
-    requireExperienceDraft(unwrapMemoryResponse(await api.get<ExperienceDraft>(`/memory/l2/experience-drafts/${draftId}`)), draftId),
-  updateExperienceDraft: async (draftId: string, payload: ExperienceDraftUpdatePayload): Promise<ExperienceDraft> =>
-    requireExperienceDraft(unwrapMemoryResponse(await api.patch<ExperienceDraft>(`/memory/l2/experience-drafts/${draftId}`, payload)), draftId),
-  uploadExperienceDraftCover: async (draftId: string, file: File, expectedUpdatedAt: number): Promise<ExperienceDraft> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return requireExperienceDraft(unwrapMemoryResponse(await api.post<ExperienceDraft>(
-      `/memory/l2/experience-drafts/${draftId}/cover`,
-      formData,
-      { headers: { 'Content-Type': 'multipart/form-data' }, params: { expected_updated_at: expectedUpdatedAt } },
-    )), draftId);
-  },
-  createExperienceFromDraft: async (draftId: string, expectedUpdatedAt: number): Promise<{
-    draft_id: string;
-    experience_id: string;
-    experience?: L2ExperienceReviewDetail | null;
-  }> => unwrapMemoryResponse(await api.post(`/memory/l2/experience-drafts/${draftId}/create`, undefined, { params: { expected_updated_at: expectedUpdatedAt } })),
-  promoteExperienceSeed: async (seedId: string): Promise<ExperienceSeedPromotionResponse> =>
-    unwrapMemoryResponse(await api.post<ExperienceSeedPromotionResponse>(`/memory/l2/experience-seeds/${seedId}/promote`)),
-  rejectExperienceSeed: async (seedId: string): Promise<{ seed_id: string; seed?: L2ExperienceSeed | null }> =>
-    unwrapMemoryResponse(await api.post<{ seed_id: string; seed?: L2ExperienceSeed | null }>(`/memory/l2/experience-seeds/${seedId}/reject`)),
-  getExperience: async (experienceId: string): Promise<L2ExperienceReviewDetail> =>
-    requireExperience(unwrapMemoryResponse(await api.get<L2ExperienceReviewDetail>(`/memory/l2/experiences/${experienceId}`)), experienceId),
-  annotateExperience: async (experienceId: string, payload: ExperienceAnnotationPayload): Promise<L2ExperienceReviewDetail> =>
-    requireExperience(unwrapMemoryResponse(await api.patch<L2ExperienceReviewDetail>(`/memory/l2/experiences/${experienceId}`, payload)), experienceId),
-  uploadExperienceCover: async (experienceId: string, file: File, expectedRevision: string): Promise<L2ExperienceReviewDetail> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('expected_revision', expectedRevision);
-    return requireExperience(unwrapMemoryResponse(await api.post<L2ExperienceReviewDetail>(
-      `/memory/l2/experiences/${experienceId}/cover`,
-      formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } },
-    )), experienceId);
-  },
-  regenerateExperienceReview: async (experienceId: string): Promise<L2ExperienceReviewDetail> =>
-    requireExperience(unwrapMemoryResponse(await api.post<L2ExperienceReviewDetail>(`/memory/l2/experiences/${experienceId}/regenerate`)), experienceId),
-  hideExperience: async (experienceId: string): Promise<L2ExperienceReviewDetail> =>
-    requireExperience(unwrapMemoryResponse(await api.post<L2ExperienceReviewDetail>(`/memory/l2/experiences/${experienceId}/hide`)), experienceId),
   getEpisode: async (episodeId: string): Promise<L2EpisodeReviewDetail> =>
     unwrapMemoryResponse(await api.get<L2EpisodeReviewDetail>(`/memory/l2/episodes/${episodeId}`)),
   reconsolidateEpisodes: async (): Promise<EpisodeReconsolidateResult> =>

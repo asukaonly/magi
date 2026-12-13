@@ -198,8 +198,11 @@ describe("DaySceneReader", () => {
     expect(screen.queryByText("尚未形成经历")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /整理为经历/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /查看.*的记录/ }));
-    await user.click(screen.getByRole("button", { name: /整理为经历/ }));
-    expect(onOrganize).toHaveBeenCalledOnce();
+    const organize = await screen.findByRole("button", { name: /整理为经历/ });
+    expect(organize).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', {name:'对话'}));
+    await user.click(organize);
+    expect(onOrganize).toHaveBeenCalledWith(['event-a'], undefined);
   });
 
   it("keeps evidence collapsed until a scene is opened, then closes it again", async () => {

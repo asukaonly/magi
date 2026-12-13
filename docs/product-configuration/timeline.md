@@ -74,6 +74,44 @@ Expected product behavior:
   experience status banner to be a useful record
 - the product may add more source types over time, but the timeline surface should stay source-agnostic at the page-structure level
 
+## Experiences and original records
+
+Timeline has two views. The calendar at `/timeline` opens first. Experiences
+at `/timeline/experiences` lists current and completed experiences, drafts,
+organization suggestions, hidden results and dismissed suggestions. Individual
+experiences and drafts open at `/timeline/experiences/:id` and
+`/timeline/drafts/:id`. There is no Memory route for managing experiences.
+
+- Find searches titles and content across authorized history by default. A
+  reader can narrow the time range and source, include archives explicitly,
+  page through results and open the records before and after a match. Partial
+  coverage and later corrections have distinct labels. The surrounding
+  records provide context. Proximity alone does not join them to an experience.
+- Check individual originals in activity details or Find. A draft starts with
+  exactly that selection. Starting from a description and optional dates
+  requires a bounded, complete match. Narrow an overly broad search or use
+  the explicit selection. Draft text and original content stay out of URLs.
+- Review the original records before committing. A draft can create an
+  experience or add records to an ongoing one. Adding preserves the existing
+  title, note, cover and chapters. Unfinished drafts remain available in
+  Experiences. A stale edit stops and requires checking the local changes
+  before reloading. Source access changes invalidate private reads.
+- Detail separates the user's words from system reviews. Edit chapters,
+  remove or restore individual records, save a selection separately, or
+  complete and reopen an experience. Hidden experiences can be restored in
+  the hidden list. Confirming deletion removes the organization and keeps the
+  originals. Forgetting originals remains a separate Memory operation.
+- Organization settings control automatic discovery and model assistance
+  separately. Model assistance starts off. Review requests use permitted
+  original excerpts and require confirmation before the result is adopted.
+  Manual organization and Find remain available without a model.
+
+Calendar links preserve the selected period, navigation trail and focus in
+navigation state. Returning reads authorized data again. A missing original
+is never replaced with another item just because its timestamp is close.
+See [ADR-0006](../timeline-experience-adr.md) for the ownership and revision
+rules.
+
 ## Explicit attention watches
 
 Tasks → Watching (`/tasks/watches`) holds explicit “keep an eye on this” requests.

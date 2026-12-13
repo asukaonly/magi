@@ -86,9 +86,6 @@ vi.mock('../pages/memory-pages/MemorySkillsPage', () => ({
 vi.mock('../pages/memory-pages/MemoryStoryPage', () => ({
   MemoryStoryPage: () => <div data-testid="memory-story-page">memory-story-page</div>,
 }));
-vi.mock('../pages/memory-pages/MemoryEpisodesPage', () => ({
-  MemoryEpisodesPage: () => <div data-testid="memory-episodes-page">memory-episodes-page</div>,
-}));
 vi.mock('../pages/memory-pages/MemoryPortraitPage', () => ({
   MemoryPortraitPage: () => <div data-testid="memory-portrait-page">memory-portrait-page</div>,
 }));

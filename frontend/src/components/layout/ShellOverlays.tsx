@@ -34,7 +34,7 @@ const ShellOverlays = () => {
       setActivePanel('memory');
     } else if (path.startsWith('/tasks')) {
       setActivePanel('tasks');
-    } else if (path === '/timeline') {
+    } else if (path === '/timeline' || path.startsWith('/timeline/')) {
       setActivePanel('timeline');
     } else {
       setActivePanel('none');

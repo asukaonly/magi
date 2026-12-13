@@ -49,7 +49,6 @@ const stagesByScenario: Record<string, Record<string, string>> = {
     'memory:l2_contradiction_hint': 'contradictionHint',
     'memory:l2_entity_reconcile': 'entityReconcile',
     'memory:l2_self_report_review': 'selfReportReview',
-    'memory:l2_experience_seed_selection': 'experienceSelection',
   },
   'settings.tabs.memoryReflection': {
     'memory:l3_temporal_summary': 'temporalSummary',

@@ -37,8 +37,10 @@ restart, expiry or a change to any selected event ID requires a new preview
 and another user confirmation, even if the total count stays the same.
 Cleanup retries stay limited to the IDs the user confirmed.
 
-The standard memory pages share a 960 px reading column. Stories and Experiences
-place their view switch and actions in a sticky toolbar above that column.
+The standard memory pages share a 960 px reading column. Stories show memory
+updates. [Timeline](timeline.md#experiences-and-original-records) owns experiences,
+their drafts and organization suggestions. Experience evidence in chat and
+Recall opens its Timeline detail.
 Pending uses the toolbar when multiple categories have items. Recall uses it to
 switch between current memory and archived history.
 
@@ -294,7 +296,9 @@ Current storage implementation notes:
 - Vector table identity is strict for incompatible embeddings. Remote vectors are keyed by model, dimension, and text-builder version; local vectors are keyed by model file hash, dimension, and text-builder version. Provider provenance changes are surfaced as warnings but do not invalidate the hard identity by themselves.
 - L2 projection batching timing and host conflict policy remain internal runtime behavior rather than ordinary user-facing settings.
 - `agent.memory.l2.portrait_projection_refresh_delay_seconds` controls the debounced About You portrait refresh after L2 assertion changes. The default is 120 seconds, and repeated changes for the same user during that window are merged into one refresh.
-- `agent.memory.l2.experience_seed_llm_selection_max_per_run` bounds automatic experience-seed LLM selection during each consolidation run; seeds beyond the cap use local selection so background maintenance remains bounded.
+- L2 consolidation produces activity segments. It no longer promotes them to
+  experiences. Timeline discovery and the optional model assistance have
+  separate controls under Timeline → Experiences → Organization settings.
 - Profile-memory conflict notifications should be routed through the Pending memory page so users can either accept the newer inferred memory or keep the existing user-authoritative memory.
 - Memory facts use the same host-owned description in management, pending review,
   overview, About You, recall, and correction surfaces. An unresolved object or
@@ -357,7 +361,7 @@ A collection cleared during a search or vector read yields no matches once the
 client confirms the configured database still exists. Database and service
 errors propagate to the caller.
 
-The [memory API client](../../frontend/src/api/modules/memory.ts) exposes the endpoints and their typed results. The response models for [working memory](../../frontend/src/api/modules/memory/attention.ts), [knowledge](../../frontend/src/api/modules/memory/knowledge.ts) and [experiences](../../frontend/src/api/modules/memory/experiences.ts) live with their respective domains.
+The [memory API client](../../frontend/src/api/modules/memory.ts) exposes the endpoints and their typed results. The response models for [working memory](../../frontend/src/api/modules/memory/attention.ts), [knowledge](../../frontend/src/api/modules/memory/knowledge.ts) and [activity segments](../../frontend/src/api/modules/memory/episodes.ts) live with their respective domains. The [Timeline client](../../frontend/src/api/modules/timelineExperiences.ts) owns experience reads, drafts and edits.
 
 ### Source privacy and removal in the client
 

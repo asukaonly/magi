@@ -1357,7 +1357,7 @@ describe('MemoryGovernancePage', () => {
     renderPage();
 
     await user.click(screen.getByRole('tab', { name: '手动整理' }));
-    await user.click(await screen.findByRole('button', { name: '立即整理章节' }));
+    await user.click(await screen.findByRole('button', { name: '立即整理片段' }));
 
     await waitFor(() => {
       expect(screen.getByText(/升级 3 条/)).toBeInTheDocument();

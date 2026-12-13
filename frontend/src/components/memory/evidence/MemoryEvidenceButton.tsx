@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { experiencePath } from '@/components/timeline/experiences/navigation';
 import { Info, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { memoryApi } from '@/api/modules/memory';
@@ -20,6 +22,10 @@ export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, comp
   const { t } = useTranslation('app');
   const [open, setOpen] = useState(false);
   const actionLabel = label || t('memory.evidence.open');
+  if (target.experienceId) return <div className="flex items-center gap-2">
+    <Link to={experiencePath(target.experienceId)} className="text-xs text-primary hover:underline">{t('timeline.find.openExperience')}</Link>
+    {target.eventIds?.length ? <MemoryEvidenceButton target={{title:target.title, eventIds:target.eventIds}} onChanged={onChanged} label={t('timeline.find.original')}/> : null}
+  </div>;
   return <>
     <Button
       type="button"

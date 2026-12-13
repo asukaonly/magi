@@ -15,7 +15,9 @@ interface Props {
   onClose: () => void;
   onRetry: () => void;
   onOpenExperience?: (id: string) => void;
-  onOrganizeExperience?: () => void;
+  onOrganizeExperience?: (ids: string[]) => void;
+  onAround?: (id: string) => void;
+  pendingDraft?: boolean;
 }
 
 interface EvidenceItem {
@@ -30,7 +32,7 @@ interface EvidenceItem {
   visitCount: number | null;
 }
 
-function evidenceItems(context: TimelineContextBundle | null): EvidenceItem[] {
+function evidenceItems(context: TimelineContextBundle | null, individual: boolean): EvidenceItem[] {
   const records = context?.l1_events ?? [];
   const byId = new Map(records.map(item => [cleanText(item.event_id), item]));
   for (const excerpt of context?.chat_excerpts ?? []) {
@@ -52,7 +54,7 @@ function evidenceItems(context: TimelineContextBundle | null): EvidenceItem[] {
       url, prompts, count: 1,
       visitCount: typeof record.visit_count === 'number' && record.visit_count > 0 ? record.visit_count : null,
     };
-    const key = url && !isCalendarSource(source) ? `${source}:${url}` : '';
+    const key = !individual && url && !isCalendarSource(source) ? `${source}:${url}` : '';
     const existing = key ? pages.get(key) : undefined;
     if (existing) {
       existing.count += 1;
@@ -65,11 +67,14 @@ function evidenceItems(context: TimelineContextBundle | null): EvidenceItem[] {
   return items.sort((left, right) => left.timestamp - right.timestamp);
 }
 
-export function EvidenceReader({ cluster, context, loading, failed, onClose, onRetry, onOpenExperience, onOrganizeExperience }: Props) {
+export function EvidenceReader({ cluster, context, loading, failed, onClose, onRetry, onOpenExperience, onOrganizeExperience, pendingDraft, onAround }: Props) {
   const { t } = useTranslation('app');
   const readerRef = useRef<HTMLElement>(null);
   const [visibleCount, setVisibleCount] = useState(30);
-  const items = useMemo(() => evidenceItems(context), [context]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const individual = Boolean(onOrganizeExperience || onAround);
+  const items = useMemo(() => evidenceItems(context, individual), [context, individual]);
+  const choices = selected.filter(key => items.some(item => item.id === key));
   const source = cluster.source_types?.[0] || 'memory';
   const title = sceneTitle(cluster, labelForSource(source, t));
   const body = sceneBody(cluster, title);
@@ -97,16 +102,26 @@ export function EvidenceReader({ cluster, context, loading, failed, onClose, onR
         disabled={!onOpenExperience} className="mt-3 text-[12px] text-primary hover:underline disabled:text-muted-foreground">
         {cluster.experience_title || t('timeline.immersive.scene.relation.openExperience')}
         {cluster.experience_chapter_id ? ` · ${t('timeline.immersive.scene.kind.chapter')}` : ''}
-      </button> : onOrganizeExperience ? <button type="button" onClick={onOrganizeExperience} className="mt-3 text-[12px] text-muted-foreground hover:text-foreground">
-        {t('timeline.immersive.scene.relation.organize')}
       </button> : null}
+      {cluster.experiences?.filter(item => item.experience_id !== cluster.experience_id).map(item =>
+        <button key={item.experience_id} className="mt-2 block text-xs text-primary hover:underline" disabled={!onOpenExperience}
+          onClick={() => onOpenExperience?.(item.experience_id)}>{item.title || t('timeline.find.openExperience')}</button>)}
+      {onOrganizeExperience && items.length > 0 && <div className="mt-4 flex items-center gap-2">
+        <button type="button" onClick={() => onOrganizeExperience(choices)} disabled={pendingDraft || !choices.length}
+          className="rounded-md bg-primary px-3 py-2 text-xs text-primary-foreground disabled:opacity-50">
+          {t('timeline.immersive.scene.relation.organize')} · {choices.length}
+        </button>
+        <span className="text-xs text-muted-foreground">{t('timeline.curate.onlySelected')}</span>
+      </div>}
     </header>
     {loading ? <p role="status" className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('timeline.immersive.scene.drawer.loading')}</p>
       : failed ? <div role="alert" className="py-6 text-sm text-muted-foreground"><p>{t('timeline.immersive.scene.drawer.failed')}</p><button type="button" onClick={onRetry} className="mt-3 text-primary hover:underline">{t('timeline.review.retry')}</button></div>
       : items.length === 0 ? <p className="border-t border-border/60 py-6 text-sm text-muted-foreground">{t('timeline.immersive.scene.drawer.empty')}</p>
       : <><p className="mb-2 text-[12px] text-muted-foreground">{t('timeline.review.records', { count: context?.l1_events.length || items.length })}</p>
         <div className="divide-y divide-border/55 border-t border-border/55">
-          {items.slice(0, visibleCount).map(item => <EvidenceRecord key={item.id} item={item} />)}
+          {items.slice(0, visibleCount).map(item => <EvidenceRecord key={item.id} item={item} onAround={onAround}
+            selected={choices.includes(item.id)} toggle={onOrganizeExperience && (() => setSelected(choices.includes(item.id)
+              ? choices.filter(id => id !== item.id) : [...choices, item.id]))} />)}
         </div>
         {items.length > visibleCount ? <button type="button" onClick={() => setVisibleCount(count => count + 30)} className="my-4 rounded-md px-3 py-2 text-[13px] text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
           {t('timeline.review.loadMore', { count: items.length - visibleCount })}
@@ -115,7 +130,7 @@ export function EvidenceReader({ cluster, context, loading, failed, onClose, onR
   </section>;
 }
 
-function EvidenceRecord({ item }: { item: EvidenceItem }) {
+function EvidenceRecord({ item, selected, toggle, onAround }: { item: EvidenceItem; selected: boolean; toggle?: () => void; onAround?: (id: string) => void }) {
   const { t } = useTranslation('app');
   const [opening, setOpening] = useState(false);
   const agent = item.source.endsWith('_agent_history');
@@ -131,6 +146,7 @@ function EvidenceRecord({ item }: { item: EvidenceItem }) {
   };
   return <article className="py-4 wrap-anywhere">
     <div className="flex items-start gap-2.5">
+      {toggle && item.id && <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" aria-label={title} checked={selected} onChange={toggle}/>}
       <SourceIcon sourceType={item.source} className="mt-0.5 h-[18px] w-[18px] shrink-0" />
       <div className="min-w-0 flex-1">
         {item.url ? <button type="button" onClick={() => void open()} disabled={opening} className="inline-flex items-start gap-1.5 rounded-sm text-left text-[14px] font-medium leading-6 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring">
@@ -143,6 +159,7 @@ function EvidenceRecord({ item }: { item: EvidenceItem }) {
           {item.visitCount !== null && item.visitCount > 1 ? <span>{t('timeline.review.visits', { count: item.visitCount })}</span>
             : item.count > 1 ? <span>{t('timeline.review.mergedRecords', { count: item.count })}</span> : null}
         </p>
+        {onAround && item.id && <button type="button" onClick={() => onAround(item.id)} className="mt-2 text-xs text-primary hover:underline">{t('timeline.find.around')}</button>}
         {item.prompts.length > 0 ? <div className="mt-4 space-y-4">
           <p className="text-[12px] text-muted-foreground">{t('timeline.review.yourRequests')}</p>
           {item.prompts.map((prompt, index) => <p key={index} className="whitespace-pre-wrap text-[14px] leading-7 text-foreground/85">{prompt}</p>)}

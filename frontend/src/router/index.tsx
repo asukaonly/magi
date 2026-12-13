@@ -31,15 +31,9 @@ const MemorySourceDetailPage = React.lazy(() =>
 const MemoryStoryPage = React.lazy(() =>
   import('../pages/memory-pages/MemoryStoryPage').then((m) => ({ default: m.MemoryStoryPage }))
 );
-const MemoryEpisodesPage = React.lazy(() =>
-  import('../pages/memory-pages/MemoryEpisodesPage').then((m) => ({ default: m.MemoryEpisodesPage }))
-);
-const MemoryExperienceDetailPage = React.lazy(() =>
-  import('../pages/memory-pages/MemoryEpisodesPage').then((m) => ({ default: m.MemoryExperienceDetailPage }))
-);
-const MemoryExperienceDraftPage = React.lazy(() =>
-  import('../pages/memory-pages/MemoryEpisodesPage').then((m) => ({ default: m.MemoryExperienceDraftPage }))
-);
+const ExperiencesPage = React.lazy(() => import('../pages/timeline/ExperiencesPage'));
+const ExperienceDetailPage = React.lazy(() => import('../pages/timeline/ExperienceDetailPage'));
+const ExperienceDraftPage = React.lazy(() => import('../pages/timeline/ExperienceDraftPage'));
 const MemoryPortraitPage = React.lazy(() =>
   import('../pages/memory-pages/MemoryPortraitPage').then((m) => ({ default: m.MemoryPortraitPage }))
 );
@@ -300,30 +294,6 @@ const router = createBrowserRouter([
             ),
           },
           {
-            path: 'episodes',
-            element: (
-              <React.Suspense fallback={<LoadingFallback />}>
-                <MemoryEpisodesPage />
-              </React.Suspense>
-            ),
-          },
-          {
-            path: 'episode-drafts/:draftId',
-            element: (
-              <React.Suspense fallback={<LoadingFallback />}>
-                <MemoryExperienceDraftPage />
-              </React.Suspense>
-            ),
-          },
-          {
-            path: 'episodes/:experienceId',
-            element: (
-              <React.Suspense fallback={<LoadingFallback />}>
-                <MemoryExperienceDetailPage />
-              </React.Suspense>
-            ),
-          },
-          {
             path: 'portrait',
             element: (
               <React.Suspense fallback={<LoadingFallback />}>
@@ -375,11 +345,12 @@ const router = createBrowserRouter([
       },
       {
         path: 'timeline',
-        element: (
-          <React.Suspense fallback={<LoadingFallback />}>
-            <TimelinePage />
-          </React.Suspense>
-        ),
+        children: [
+          {index: true, element: <React.Suspense fallback={<LoadingFallback />}><TimelinePage /></React.Suspense>},
+          {path: 'experiences', element: <React.Suspense fallback={<LoadingFallback />}><ExperiencesPage /></React.Suspense>},
+          {path: 'experiences/:id', element: <React.Suspense fallback={<LoadingFallback />}><ExperienceDetailPage /></React.Suspense>},
+          {path: 'drafts/:id', element: <React.Suspense fallback={<LoadingFallback />}><ExperienceDraftPage /></React.Suspense>},
+        ],
       },
       {
         path: 'tasks',

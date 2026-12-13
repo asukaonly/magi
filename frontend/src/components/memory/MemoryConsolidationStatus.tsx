@@ -53,7 +53,6 @@ export const MemoryConsolidationStatus = ({ onCompleted }: { onCompleted: () => 
     <div>
       <p>{error ? t('memory.consolidation.loadFailed') : t(`memory.consolidation.reasons.${status?.reason_code ?? 'loading'}`)}</p>
       {status?.last_run_at ? <p className="mt-1 text-xs text-muted-foreground">{t('memory.consolidation.lastRun', { time: new Date(status.last_run_at * 1000).toLocaleString(i18n.language) })}</p> : null}
-      {status?.model_selection === 'unavailable' ? <p className="mt-1 text-xs text-muted-foreground">{t('memory.consolidation.modelUnavailable')}</p> : null}
     </div>
     {error ? <Button variant="outline" size="sm" onClick={() => void refresh()}>{t('memory.pending.retry')}</Button> : status && !['disabled', 'unavailable', 'queued', 'running'].includes(status.state) ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void request()}>{t('memory.consolidation.request')}</Button> : null}
   </section>;

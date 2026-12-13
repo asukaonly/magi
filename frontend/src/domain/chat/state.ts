@@ -154,6 +154,7 @@ export interface RecalledMemory {
   feedbackRef?: string | null;
   recordRef?: { kind: 'event' | 'assertion' | 'relationship'; id: string };
   evidenceEventIds?: string[];
+  experienceId?: string;
   source?: string | null;
 }
 

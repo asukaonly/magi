@@ -13,7 +13,6 @@ import {
 import StoryCard from '@/components/memory/story/StoryCard';
 import StoryDetailRail from '@/components/memory/story/StoryDetailRail';
 import { formatOverviewStoryPeriod } from './overview/overviewModel';
-import { MemoriesModeTabs } from './MemoriesModeTabs';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { cn } from '@/lib/utils';
@@ -185,8 +184,6 @@ export const MemoryStoryPage = () => {
       description={t('memory.stories.subtitle')}
       hideHeader
       subToolbar={(
-        <>
-          <MemoriesModeTabs active="stories" />
           <div role="group" aria-label={t('memory.stories.filters.label')} className="flex flex-wrap items-center gap-1">
             {FILTERS.map(({ id, labelKey }) => {
               const count = id === 'all' ? 0 : stats[id];
@@ -202,7 +199,6 @@ export const MemoryStoryPage = () => {
               );
             })}
           </div>
-        </>
       )}
       contentClassName="pb-6"
     >

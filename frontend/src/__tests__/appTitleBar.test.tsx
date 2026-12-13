@@ -49,7 +49,9 @@ describe('AppTitleBar', () => {
   });
 
   it.each([
-    ['/memory/episodes/day-one', '/memory/stories'],
+    ['/timeline/experiences/day-one', '/timeline/experiences'],
+    ['/timeline/drafts/a', '/timeline/experiences'],
+    ['/memory/stories', '/memory/stories'],
     ['/tasks/personal?item=task-one', '/tasks/personal'],
   ])('keeps module navigation in the title bar for %s with the sidebar hidden', (route, destination) => {
     useChatShellStore.setState({ sidebarCollapsed: true });

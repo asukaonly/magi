@@ -303,7 +303,6 @@ describe('chat retry lifecycle', () => {
       updated_at: 1,
     }], 1, useBackgroundTaskStore.getState().mutationVersion);
     useChatShellStore.getState().setTimelinePanel({
-      draftQuery: 'private timeline draft',
       moodDays: [{
         date: '2026-07-01',
         dominant_valence: 'warm',
@@ -359,7 +358,7 @@ describe('chat retry lifecycle', () => {
     expect(window.localStorage.getItem('magi-theme-mode')).toBe('dark');
     expect(window.localStorage.getItem('magi_onboarding_completed')).toBe('true');
     expect(useBackgroundTaskStore.getState().orderedIds).toEqual([]);
-    expect(useChatShellStore.getState().timelinePanel.draftQuery).toBe('');
+    expect(useChatShellStore.getState().timelinePanel.standoutItems).toEqual([]);
     expect(useChatShellStore.getState().timelinePanel.moodDays).toEqual([]);
     expect(useNotificationStore.getState().items).toEqual([]);
     expect(useNotificationStore.getState().unreadCount).toBe(0);

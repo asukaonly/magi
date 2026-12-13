@@ -13,7 +13,7 @@ import type {
 } from '@/domain/chat/state';
 import { normalizeTraceSummary } from '@/domain/chat/state.trace';
 import { normalizeChatTimestamp } from '@/domain/chat/timestamps';
-import { memoryEvidenceIds, parseMemoryRecordRef } from '@/domain/memory/evidence';
+import { memoryEvidenceIds, parseMemoryRecordRef, recalledExperienceId } from '@/domain/memory/evidence';
 
 export const normalizeRecalledMemories = (raw: unknown): RecalledMemory[] | undefined => {
   if (!Array.isArray(raw)) {
@@ -43,7 +43,8 @@ export const normalizeRecalledMemories = (raw: unknown): RecalledMemory[] | unde
     const feedbackRef = typeof record.feedback_ref === 'string'
       ? record.feedback_ref.trim() || null
       : null;
-    const recordRef = parseMemoryRecordRef(record.record_ref);
+    const experienceId = recalledExperienceId(record);
+    const recordRef = experienceId ? undefined : parseMemoryRecordRef(record.record_ref);
     const evidenceEventIds = memoryEvidenceIds(record.evidence_event_ids);
     items.push({
       kind: String(record.kind || 'event'),
@@ -54,6 +55,7 @@ export const normalizeRecalledMemories = (raw: unknown): RecalledMemory[] | unde
       occurredAt,
       evidenceText,
       feedbackRef,
+      ...(experienceId ? { experienceId } : {}),
       ...(recordRef ? { recordRef } : {}),
       ...(evidenceEventIds.length ? { evidenceEventIds } : {}),
       ...(typeof record.source === 'string' ? { source: record.source } : {}),

@@ -1,4 +1,8 @@
-import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
+import { Link } from 'react-router';
+import { HistoryReader } from '@/components/timeline/HistoryReader';
+import { experiencePath, useTimelineState, type CalendarReturn } from '@/components/timeline/experiences/navigation';
+import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
+import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { SourceIconProvider } from '@/components/timeline/immersive/SourceIconProvider';
 import { asEventHandler } from '@/utils/as-event-handler';
@@ -128,10 +132,6 @@ function isoDateForTimestamp(timestampSec: number): string {
   return `${d.getFullYear()}-${padNumber(d.getMonth() + 1)}-${padNumber(d.getDate())}`;
 }
 
-const manualSnapshotCache = createPageSnapshots<{ scope: string; entries: ManualEntry[] } | null>(null);
-const viewportSnapshotCache = createPageSnapshots<{ scope: string; data: TimelineViewportResponse } | null>(null);
-const sidebarSnapshotCache = createPageSnapshots<{ scope: string; mood: TimelineMoodCalendarDay[]; standout: TimelineStandoutItem[] } | null>(null);
-
 export const TimelinePage: React.FC = () => {
   const { t, i18n } = useTranslation("app");
   const navigate = useNavigate();
@@ -139,25 +139,31 @@ export const TimelinePage: React.FC = () => {
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const setTimelinePanel = useChatShellStore((state) => state.setTimelinePanel);
 
-  const [scale, setScale] = useState<TimelineScale>("day");
+  const {calendar: location, fromExperience, hidden} = useTimelineState();
+  const [origin] = useState(location);
+  const [scale, setScale] = useState<TimelineScale>(origin?.scale ?? 'day');
+  const [history, setHistory] = useState<{eventId?: string}>();
+  const [unavailable, setUnavailable] = useState(false);
+  const timezone = origin?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [viewportStart, setViewportStart] = useState<number>(
-    () => getCurrentPeriodStart("day"),
+    () => origin?.start ?? getCurrentPeriodStart("day"),
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportRequest = useRef<AbortController | null>(null);
-  const pendingScroll = useRef<{ top: number; focusId?: string } | null>(null);
-  const [trail, setTrail] = useState<ReviewLocation[]>([]);
-  const [topicSelections, setTopicSelections] = useState<Record<string, string>>({});
+  const pendingScroll = useRef<{ top: number; focusId?: string; eventId?: string } | null>(
+    origin ? {top: origin.scrollTop, eventId: origin.focusId} : null
+  );
+  const [trail, setTrail] = useState<ReviewLocation[]>(origin?.trail ?? []);
+  const [topicSelections, setTopicSelections] = useState<Record<string, string>>(origin?.topics ?? {});
   const [viewportError, setViewportError] = useState(false);
-  const [draftQuery, setDraftQuery] = useState("");
-  const [query, setQuery] = useState("");
-  const scope = JSON.stringify([scale, viewportStart, query, timelineLocale]);
+  const scope = JSON.stringify([scale, viewportStart, timezone, timelineLocale]);
   const beginRequest = useRequestOwner(scope);
+  const draft = useStartDraft(scope);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ManualEntry | null>(null);
-  const [manualSnapshot, setManualSnapshot] = usePageSnapshot(manualSnapshotCache, scope);
-  const [viewportSnapshot, setViewportSnapshot] = usePageSnapshot(viewportSnapshotCache, scope);
-  const [sidebarSnapshot, setSidebarSnapshot] = usePageSnapshot(sidebarSnapshotCache, scope);
+  const [manualSnapshot, setManualSnapshot] = useState<{scope:string; entries:ManualEntry[]} | null>(null);
+  const [viewportSnapshot, setViewportSnapshot] = useState<{scope: string; data: TimelineViewportResponse} | null>(null);
+  const [sidebarSnapshot, setSidebarSnapshot] = useState<{scope:string; mood:TimelineMoodCalendarDay[]; standout:TimelineStandoutItem[]} | null>(null);
   const manualEntries = manualSnapshot?.scope === scope ? manualSnapshot.entries : NO_ENTRIES;
   const viewport = viewportSnapshot?.scope === scope ? viewportSnapshot.data : null;
   const moodDays = sidebarSnapshot?.scope === scope ? sidebarSnapshot.mood : NO_MOOD_DAYS;
@@ -185,15 +191,15 @@ export const TimelinePage: React.FC = () => {
         scale,
         start: viewportStart,
         end: viewportEnd,
-        query: query || undefined,
         locale: timelineLocale,
         focus: "self",
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timezone,
         signal: controller.signal,
       });
       if (isCurrent()) setViewportSnapshot({ scope, data: response });
     } catch (error) {
-      if (!isCurrent() || silent || controller.signal.aborted) return;
+      if (!isCurrent() || controller.signal.aborted) return;
+      setViewportSnapshot(null);
       setViewportError(true);
       toast.error(
         t("timeline.errors.loadFailed", {
@@ -204,7 +210,7 @@ export const TimelinePage: React.FC = () => {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [beginRequest, scope, scale, viewportStart, viewportEnd, query, timelineLocale, t, setViewportSnapshot]);
+  }, [beginRequest, scope, scale, viewportStart, viewportEnd, timezone, timelineLocale, t, setViewportSnapshot]);
 
   const loadManualEntries = useCallback(async () => {
     const isCurrent = beginRequest('entries');
@@ -217,14 +223,14 @@ export const TimelinePage: React.FC = () => {
       });
       if (isCurrent()) setManualSnapshot({ scope, entries });
     } catch {
-      /* best-effort — clusters still render even if entries fetch fails */
+      if (isCurrent()) setManualSnapshot({ scope, entries: NO_ENTRIES });
     }
   }, [beginRequest, scope, scale, viewportStart, viewportEnd, setManualSnapshot]);
 
   const loadSidebar = useCallback(async () => {
     const isCurrent = beginRequest('sidebar');
     if (!isCurrent()) return;
-    if (scale === 'day' || scale === 'hour' || query) {
+    if (scale === 'day' || scale === 'hour') {
       setSidebarSnapshot({ scope, mood: NO_MOOD_DAYS, standout: NO_STANDOUT_ITEMS });
       return;
     }
@@ -234,13 +240,13 @@ export const TimelinePage: React.FC = () => {
         periodEnd: viewportEnd,
         limit: 3,
         locale: timelineLocale,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timezone,
       });
       if (isCurrent()) setSidebarSnapshot({ scope, mood: NO_MOOD_DAYS, standout: standout.items ?? [] });
     } catch {
       /* sidebar is best-effort; failures don't block the main pane */
     }
-  }, [beginRequest, scope, scale, query, viewportStart, viewportEnd, timelineLocale, setSidebarSnapshot]);
+  }, [beginRequest, scope, scale, timezone, viewportStart, viewportEnd, timelineLocale, setSidebarSnapshot]);
 
   useEffect(() => {
     setActivePanel("timeline");
@@ -252,20 +258,30 @@ export const TimelinePage: React.FC = () => {
   }, [scope]);
 
   useEffect(() => {
-    void loadViewport(!!viewportSnapshotCache.cache.get(scope));
+    setUnavailable(false);
+    void loadViewport();
     return () => viewportRequest.current?.abort();
   }, [loadViewport, scope]);
 
   useEffect(() => {
     if (!viewport || !pendingScroll.current) return;
+    if (pendingScroll.current.eventId && manualSnapshot?.scope !== scope) return;
     const restore = pendingScroll.current;
     const frame = requestAnimationFrame(() => {
       if (scrollRef.current) scrollRef.current.scrollTop = restore.top;
-      document.getElementById(restore.focusId ?? 'timeline-review-date')?.focus({ preventScroll: true });
+      const eventId = restore.eventId;
+      const cluster = eventId && viewport.clusters.find(row =>
+        row.source_event_ids?.includes(eventId) || row.representative_event_ids.includes(eventId));
+      const key = cluster ? `scene-${cluster.block_id}` : eventId ? `hour-${eventId}` : restore.focusId;
+      const manual = eventId ? document.getElementById(`manual-${eventId}`) : null;
+      const trigger = manual ?? (key ? document.getElementById(key) : null);
+      if (eventId && !trigger) setUnavailable(true);
+      (trigger ?? document.getElementById('timeline-review-date'))?.focus({ preventScroll: true });
+      if (eventId && trigger) trigger.scrollIntoView?.({block:'nearest'});
       pendingScroll.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [viewport]);
+  }, [viewport, manualSnapshot, scope]);
 
   useEffect(() => {
     void loadSidebar();
@@ -275,7 +291,13 @@ export const TimelinePage: React.FC = () => {
     void loadManualEntries();
   }, [loadManualEntries]);
 
-  useCenterRefresh(() => Promise.all([loadViewport(true), loadManualEntries(), loadSidebar()]), ["timeline","memory","sources"]);
+  useTimelineInvalidation(() => {
+    beginRequest('viewport'); beginRequest('entries'); beginRequest('sidebar');
+    viewportRequest.current?.abort();
+    setViewportSnapshot(null); setSidebarSnapshot(null); setManualSnapshot(null);
+    setLoading(true);
+  });
+  useCenterRefresh(() => Promise.all([loadViewport(true), loadManualEntries(), loadSidebar()]), ["timeline","memory","sources", 'chat']);
 
   const handleTogglePinned = async (episodeId: string, nextPinned: boolean) => {
     const isCurrent = beginRequest(`feedback:${episodeId}`);
@@ -432,14 +454,6 @@ export const TimelinePage: React.FC = () => {
     setViewportStart(value => clampToCurrentPeriod(scale, shiftPeriodStart(scale, value, 1)));
   }, [scale]);
 
-  const handleDraftQueryChange = useCallback((next: string) => {
-    setDraftQuery(next);
-  }, []);
-
-  const handleSubmitQuery = useCallback(() => {
-    setTrail([]); pendingScroll.current = { top: 0 };
-    setQuery(draftQuery.trim());
-  }, [draftQuery]);
 
   /**
    * Click a "值得回来的" item → jump to its day. Switches scale to "day"
@@ -461,21 +475,24 @@ export const TimelinePage: React.FC = () => {
     setTrail([]); pendingScroll.current = { top: 0 };
     setViewportStart(clampToCurrentPeriod(scale, parsed));
   }, [scale]);
+  const position = (focusId?: string, top?: number): CalendarReturn => ({
+    scale, start: viewportStart, scrollTop: top ?? scrollRef.current?.scrollTop ?? 0,
+    trail, timezone, topics: topicSelections, focusId,
+  });
+  const remember = (focusId?: string, top?: number) => {
+    const calendar = position(focusId, top);
+    navigate('/timeline', {replace:true, state:{calendar, fromExperience, hidden}});
+    return calendar;
+  };
+  const handleOpenExperience = (id: string, focusId?: string, top?: number) => {
+    const calendar = remember(focusId, top);
+    navigate(experiencePath(id), {state:{calendar}});
+  };
+  const handleOrganizeExperience = (ids: string[], top?: number) => {
+    if (ids.length) void draft.start({event_ids: ids}, remember(ids[0], top));
+  };
+  const handleSubmitQuery = useCallback(() => setHistory({}), []);
 
-  const handleOpenExperience = useCallback(
-    (experienceId: string) => {
-      navigate(`/memory/episodes/${encodeURIComponent(experienceId)}`);
-    },
-    [navigate],
-  );
-
-  const handleOrganizeExperience = useCallback(() => {
-    navigate("/memory/episodes");
-  }, [navigate]);
-
-  // Selection range covered by the current viewport — used by the sidebar
-  // calendar to highlight one cell (day/hour), a 7-cell band (week), or the
-  // full month (month scale).
   const { selectedRangeStart, selectedRangeEnd } = (() => {
     const end = new Date(viewportEnd * 1000);
     // viewportEnd is exclusive (next-period start) — step back one second to
@@ -501,13 +518,11 @@ export const TimelinePage: React.FC = () => {
       scale,
       dateLabel,
       viewportStart,
-      draftQuery,
       canGoNext,
       onScaleChange: handleScaleChange,
       onPrevious: handlePrevious,
       onNext: handleNext,
-      onDraftQueryChange: handleDraftQueryChange,
-      onSubmitQuery: handleSubmitQuery,
+      onOpenHistory: handleSubmitQuery,
       onSelectFromDateInput: handleSelectFromDateInput,
     });
   }, [
@@ -518,14 +533,12 @@ export const TimelinePage: React.FC = () => {
     standoutItems,
     scale,
     dateLabel,
-    draftQuery,
     canGoNext,
     handleSelectDate,
     handleSelectStandoutEpisode,
     handleScaleChange,
     handlePrevious,
     handleNext,
-    handleDraftQueryChange,
     handleSubmitQuery,
     handleSelectFromDateInput,
     setTimelinePanel,
@@ -619,11 +632,9 @@ export const TimelinePage: React.FC = () => {
         {trail.length > 0 ? <nav aria-label={t('timeline.period.returnTo')} className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center gap-2 px-5 pt-6 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
           {trail.map((entry, index) => <React.Fragment key={`${entry.scale}-${entry.start}`}><button type="button" onClick={() => returnToPeriod(index)} className="rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{formatWindowLabel(entry.scale, entry.start, getPeriodEnd(entry.scale, entry.start), timelineLocale)}</button><ChevronRight className="h-3 w-3" aria-hidden="true" /></React.Fragment>)}
         </nav> : null}
-        {query ? <div className="mx-auto flex w-full max-w-[1180px] items-center gap-3 px-5 pt-4 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
-          <span>{t('timeline.period.filter', { query })}</span>
-          <button type="button" onClick={() => { setDraftQuery(''); setQuery(''); setTrail([]); }} className="shrink-0 underline underline-offset-4">{t('timeline.period.clearFilter')}</button>
-        </div> : null}
-        {isCurrentPeriod && !query ? (
+        {fromExperience && <Link className="inline-flex px-5 pt-5 text-sm text-primary" to={experiencePath(fromExperience)} state={{hidden}}>{t('timeline.find.openExperience')}</Link>}
+        {unavailable && <p className="px-5 pt-5 text-sm text-muted-foreground" role="alert">{t('timeline.curate.unavailable')}</p>}
+        {isCurrentPeriod ? (
           <div className="mx-auto -mb-3 flex w-full max-w-[1180px] items-center gap-2 px-5 pt-5 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500/80" aria-hidden="true" />
             <span>{t('timeline.period.inProgress', { defaultValue: '进行中' })}</span>
@@ -637,6 +648,8 @@ export const TimelinePage: React.FC = () => {
         ) : viewport ? (
           scale === "hour" ? (
             <HourDetail
+              onAround={id => setHistory({eventId:id})}
+              onOrganize={id => handleOrganizeExperience([id])}
               viewport={viewport}
               manualEntries={manualEntries}
               onEditManualEntry={handleEditEntry}
@@ -661,6 +674,9 @@ export const TimelinePage: React.FC = () => {
               onChangeCover={handleChangeCover}
               onUploadCover={handleUploadCover}
               coverSaving={coverSaving}
+              calendar={position()}
+              pendingDraft={draft.busy}
+              onAround={eventId => setHistory({eventId})}
               onOpenExperience={handleOpenExperience}
               onOrganizeExperience={handleOrganizeExperience}
               onAddNote={() => setEntrySheetOpen(true)}
@@ -675,6 +691,9 @@ export const TimelinePage: React.FC = () => {
         <Feather className="h-5 w-5" />
       </button> : null}
 
+      {history && <HistoryReader range={{start:viewportStart, end:viewportEnd}} sources={viewport?.source_mix?.map(item => item.source_type)}
+        initialAnchor={history.eventId} calendar={position()} onClose={() => setHistory(undefined)} busy={draft.busy}
+        onChoose={ids => void draft.start({event_ids:ids}, remember())}/>}
       <QuickEntrySheet
         open={entrySheetOpen}
         existingEntry={editingEntry}

@@ -584,7 +584,7 @@ export default function Sidebar() {
       <PersonaHeader onCreateChat={() => { void handleCreateSession(); }} />
       <nav className="mx-3 mb-4 mt-2 space-y-0.5 border-b border-border/50 pb-3">
         {navButton(t('shell.conversation'), <MessageCircle size={16} />, isConversationRoute, openConversation, totalConversationUnread)}
-        {navButton(t('shell.timeline'), <Activity size={16} />, location.pathname === '/timeline', () => openModule('timeline', '/timeline'))}
+        {navButton(t('shell.timeline'), <Activity size={16} />, location.pathname === '/timeline' || location.pathname.startsWith('/timeline/'), () => openModule('timeline', '/timeline'))}
         {navButton(t('shell.memory'), <Brain size={16} />, isMemoryRoute, () => openModule('memory', '/memory/overview'), pendingMemoryCount ?? 0)}
         {navButton(t('shell.tasks.label'), <ListChecks size={16} />, location.pathname.startsWith('/tasks'), () => openModule('tasks', '/tasks/personal'), tasksActiveCount + runningSchedulesCount)}
       </nav>

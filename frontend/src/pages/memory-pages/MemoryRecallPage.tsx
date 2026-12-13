@@ -427,7 +427,7 @@ export const MemoryRecallPage = () => {
                     const body = assertion ? null : getSearchItemBody(item, title);
                     const meta = getSearchItemMeta(item, t);
                     if (item.archived === true) meta.unshift(t('memory.recall.archived'));
-                    const occurredAt = item.timestamp ?? item.occurred_at ?? item.period_start;
+                    const occurredAt = item.timestamp ?? item.occurred_at ?? item.time_start ?? item.period_start;
                     if (typeof occurredAt === 'number' && Number.isFinite(occurredAt) && Math.abs(occurredAt) <= 8.64e12) {
                       meta.unshift(new Date(occurredAt * 1000).toLocaleString(i18n.language));
                     }

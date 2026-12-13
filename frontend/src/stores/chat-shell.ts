@@ -34,13 +34,11 @@ export interface TimelinePanelState {
   scale: 'month' | 'week' | 'day' | 'hour';
   dateLabel: string;
   viewportStart: number; // unix seconds
-  draftQuery: string;
   canGoNext: boolean;
   onScaleChange: ((next: 'month' | 'week' | 'day' | 'hour') => void) | null;
   onPrevious: (() => void) | null;
   onNext: (() => void) | null;
-  onDraftQueryChange: ((next: string) => void) | null;
-  onSubmitQuery: (() => void) | null;
+  onOpenHistory: (() => void) | null;
   onSelectFromDateInput: ((value: string) => void) | null;
 }
 
@@ -97,13 +95,11 @@ export const createDefaultTimelinePanel = (): TimelinePanelState => {
     scale: 'day',
     dateLabel: '',
     viewportStart: toUnixSeconds(date),
-    draftQuery: '',
     canGoNext: false,
     onScaleChange: null,
     onPrevious: null,
     onNext: null,
-    onDraftQueryChange: null,
-    onSubmitQuery: null,
+    onOpenHistory: null,
     onSelectFromDateInput: null,
   };
 };

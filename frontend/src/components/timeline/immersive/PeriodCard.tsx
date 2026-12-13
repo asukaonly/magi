@@ -1,3 +1,4 @@
+import type { CalendarReturn } from "../experiences/navigation";
 import React, { useMemo, useState } from "react";
 
 import type {
@@ -32,8 +33,11 @@ interface PeriodCardProps {
   onChangeCover?: (payload: TimelineCoverChangeRequest) => void | Promise<void>;
   onUploadCover?: (file: File) => Promise<string>;
   coverSaving?: boolean;
-  onOpenExperience?: (experienceId: string) => void;
-  onOrganizeExperience?: () => void;
+  onOpenExperience?: (experienceId: string, focusId?: string, top?: number) => void;
+  onOrganizeExperience?: (ids: string[], top?: number) => void;
+  calendar?: CalendarReturn;
+  pendingDraft?: boolean;
+  onAround?: (id: string) => void;
   onAddNote?: () => void;
   onSelectPeriod?: (period: TimelineReviewPeriod) => void;
   standoutItems?: TimelineStandoutItem[];
@@ -117,7 +121,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   onUploadCover,
   coverSaving = false,
   onOpenExperience,
-  onOrganizeExperience,
+  calendar, pendingDraft, onAround, onOrganizeExperience,
   onAddNote,
   onSelectPeriod, standoutItems, onSelectStandout, selectedTopic = "", onSelectTopic = () => {},
 }) => {
@@ -145,6 +149,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
           placeLine={resolvedPlaceLine}
           coverUrl={photoUrl}
           manualEntries={manualEntries ?? []}
+          pendingDraft={pendingDraft} onAround={onAround}
           onOpenExperience={onOpenExperience}
           onOrganizeExperience={onOrganizeExperience}
           onAddNote={onAddNote}
@@ -167,7 +172,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   }
 
   return <div>
-    <PeriodReviewReader scale={scale === 'month' ? 'month' : 'week'} viewport={viewport} dateLabel={dateLabel}
+    <PeriodReviewReader calendar={calendar} scale={scale === 'month' ? 'month' : 'week'} viewport={viewport} dateLabel={dateLabel}
       coverUrl={photoUrl} onSelectPeriod={onSelectPeriod} onAddNote={onAddNote} onOpenCover={onChangeCover ? () => setCoverSheetOpen(true) : undefined}
       standoutItems={standoutItems} onSelectStandout={onSelectStandout} selectedTopic={selectedTopic} onSelectTopic={onSelectTopic} />
     {onChangeCover ? <CoverPickerSheet open={coverSheetOpen} cover={coverForPicker} onOpenChange={setCoverSheetOpen}

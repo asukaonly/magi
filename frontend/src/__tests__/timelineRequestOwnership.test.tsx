@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ getViewport: vi.fn(), setPanel: vi.fn(), setActivePanel: vi.fn(), entries: vi.fn(), mood: vi.fn(), standout: vi.fn(), cover: vi.fn(), card: vi.fn(), t: (key: string) => key }));
@@ -17,13 +18,13 @@ const card = () => m.card.mock.calls.at(-1)![0];
 beforeEach(() => { vi.resetAllMocks(); m.getViewport.mockResolvedValue({ marker: 'Initial' }); m.entries.mockResolvedValue([]); m.mood.mockResolvedValue({ days: [] }); m.standout.mockResolvedValue({ items: [] }); });
 
 it('loads the initial viewport once', async () => {
-  render(<TimelinePage />);
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await waitFor(() => expect(m.getViewport).toHaveBeenCalledTimes(1));
   expect(await screen.findByTestId('viewport')).toHaveTextContent('Initial');
 });
 
 it('retains the current period when an older response finishes last', async () => {
-  render(<TimelinePage />);
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await waitFor(() => expect(m.getViewport).toHaveBeenCalledTimes(1));
   let finishA: (value: unknown) => void = () => {};
   let finishB: (value: unknown) => void = () => {};
@@ -43,7 +44,7 @@ it('retains the current period when an older response finishes last', async () =
 });
 
 it('drills from month to week to day and returns to the original month', async () => {
-  render(<TimelinePage />);
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await screen.findByTestId('viewport');
   act(() => panel().onScaleChange('month'));
   await waitFor(() => expect(m.getViewport.mock.calls.at(-1)?.[0].scale).toBe('month'));
@@ -67,7 +68,7 @@ it('keeps manual entries owned by the current day without loading sidebar data',
   let finishMood: (value: unknown) => void = () => {};
   m.entries.mockImplementationOnce(() => new Promise(resolve => { finishEntries = resolve; }));
   m.mood.mockImplementationOnce(() => new Promise(resolve => { finishMood = resolve; }));
-  render(<TimelinePage />);
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await screen.findByTestId('viewport');
   m.entries.mockResolvedValue([{ entry_id: 'new' }]);
   m.mood.mockResolvedValue({ days: [{ date: 'new' }] });
@@ -85,7 +86,7 @@ it('keeps manual entries owned by the current day without loading sidebar data',
 it('does not apply a cover response to a different period or retain its pending state', async () => {
   let finish: (value: unknown) => void = () => {};
   m.cover.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  render(<TimelinePage />);
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await screen.findByTestId('viewport');
   let pending = Promise.resolve();
   act(() => { pending = card().onChangeCover({ mode: 'auto' }); });
@@ -97,14 +98,12 @@ it('does not apply a cover response to a different period or retain its pending 
   expect(card().coverSaving).toBe(false);
 });
 
-it('renders the saved viewport synchronously on remount while a fresh read is pending', async () => {
-  const first = render(<TimelinePage />);
+it('withholds the old viewport on remount until its private records are reauthorized', async () => {
+  const first = render(<MemoryRouter><TimelinePage /></MemoryRouter>);
   await screen.findByTestId('viewport');
-  const original = card().viewport;
   first.unmount();
   m.getViewport.mockImplementationOnce(() => new Promise(() => {}));
-  render(<TimelinePage />);
-  expect(screen.getByTestId('viewport')).toBeInTheDocument();
-  expect(card().viewport).toBe(original);
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
+  expect(screen.queryByTestId('viewport')).toBeNull();
   expect(m.getViewport).toHaveBeenCalledTimes(2);
 });

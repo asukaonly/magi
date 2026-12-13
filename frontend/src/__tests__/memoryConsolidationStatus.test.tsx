@@ -15,7 +15,7 @@ async function setup(onCompleted = vi.fn()) {
   return onCompleted;
 }
 beforeEach(() => { vi.resetAllMocks(); });
-describe('experience consolidation status', () => {
+describe('activity consolidation status', () => {
   it('retries a failed status read and schedules one bounded request', async () => {
     vi.mocked(memoryApi.getConsolidationStatus).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(status('waiting', 'not_run'));
     vi.mocked(memoryApi.requestConsolidation).mockResolvedValue({ scheduled: true });

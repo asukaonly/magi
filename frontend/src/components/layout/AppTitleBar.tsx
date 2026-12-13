@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { useChatShellStore, useConversationStore } from '@/stores';
 import { isMacPlatform } from '@/lib/platform';
@@ -19,11 +19,10 @@ const SCALE_OPTIONS = ['day', 'week', 'month', 'hour'] as const;
 const TimelineTitleBarSlot: React.FC = () => {
   const { t } = useTranslation('app');
   const panel = useChatShellStore((s) => s.timelinePanel);
-  const [searchOpen, setSearchOpen] = useState(false);
 
   return (
-    <div className="flex h-full flex-1 items-center gap-3 px-3 text-xs">
-      <span className="min-w-0 flex-1 text-[13px] font-medium">{t('shell.timeline')}</span>
+    <div className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto px-2 text-xs">
+      <ModuleNavigation section="timeline" />
       {/* Scale tab group */}
       <div className="flex rounded-md bg-foreground/5 p-0.5">
         {SCALE_OPTIONS.map((s) => (
@@ -145,17 +144,8 @@ const TimelineTitleBarSlot: React.FC = () => {
         </button>
       </div>
       </> : null}
-      <Popover open={searchOpen} onOpenChange={setSearchOpen}>
-        <PopoverTrigger asChild><button type="button" aria-label={t('timeline.filters.queryInWindow')} onMouseDown={event => event.stopPropagation()}
-          className={cn('rounded-md p-2 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring', panel.draftQuery && 'text-primary')}><Search className="h-4 w-4" /></button></PopoverTrigger>
-        <PopoverContent align="end" className="w-72 p-3" onMouseDown={event => event.stopPropagation()}>
-          <form onSubmit={event => { event.preventDefault(); panel.onSubmitQuery?.(); setSearchOpen(false); }}>
-            <input type="search" value={panel.draftQuery} onChange={event => panel.onDraftQueryChange?.(event.target.value)}
-              placeholder={t('timeline.filters.queryInWindow')} aria-label={t('timeline.filters.queryInWindow')}
-              className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm" />
-          </form>
-        </PopoverContent>
-      </Popover>
+      <button type="button" aria-label={t('timeline.find.title')} onMouseDown={event => event.stopPropagation()}
+        onClick={() => panel.onOpenHistory?.()} className="rounded-md p-2 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><Search className="h-4 w-4" /></button>
     </div>
   );
 };
@@ -206,7 +196,7 @@ export const AppTitleBar = () => {
         <PanelLeft size={16} />
       </button>
       {section === 'timeline' ? (
-        <TimelineTitleBarSlot />
+        location.pathname.replace(/\/$/, '') === '/timeline' ? <TimelineTitleBarSlot /> : <ModuleNavigation section="timeline" />
       ) : section === 'memory' || section === 'tasks' ? (
         <ModuleNavigation section={section} />
       ) : (

@@ -40,6 +40,7 @@ const KIND_LABEL_KEY: Record<string, string> = {
   relationship: 'chat.recalledMemories.kinds.relationship',
   assertion: 'chat.recalledMemories.kinds.assertion',
   event: 'chat.recalledMemories.kinds.event',
+  experience: 'timeline.curate.kind',
   reflection: 'chat.recalledMemories.kinds.reflection',
   procedure: 'chat.recalledMemories.kinds.procedure',
 };
@@ -177,7 +178,7 @@ export const RecalledMemoriesRow = ({
                     {memory.evidenceText}
                   </div>
                 ) : null}
-                <MemoryEvidenceButton target={{ title: memory.statement, recordRef: memory.recordRef, eventIds: memory.evidenceEventIds, source: memory.source, occurredAt: memory.occurredAt }} />
+                <MemoryEvidenceButton target={{ title: memory.statement, recordRef: memory.recordRef, experienceId: memory.experienceId, eventIds: memory.evidenceEventIds, source: memory.source, occurredAt: memory.occurredAt }} />
               </div>
             );
           })}

@@ -10,6 +10,8 @@ import { labelForSource } from './SourceIcon';
 interface HourDetailProps {
   viewport: TimelineViewportResponse;
   manualEntries?: ManualEntry[];
+  onAround?: (eventId: string) => void;
+  onOrganize?: (eventId: string) => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
 }
@@ -29,7 +31,7 @@ function formatHourMinute(sec: number): string {
  */
 export const HourDetail: React.FC<HourDetailProps> = ({
   viewport,
-  manualEntries = [],
+  manualEntries = [], onAround, onOrganize,
   onEditManualEntry,
   onDeleteManualEntry,
 }) => {
@@ -50,7 +52,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
       {manualEntries.map((entry) => (
         <div
           key={`manual-${entry.entry_id}`}
-          data-testid="hour-manual-entry"
+          data-testid="hour-manual-entry" id={entry.l1_event_id ? `manual-${entry.l1_event_id}` : undefined} tabIndex={-1}
           className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 py-3"
         >
           <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
@@ -82,6 +84,10 @@ export const HourDetail: React.FC<HourDetailProps> = ({
                 </div>
               ) : null}
             </div>
+            {entry.l1_event_id && <div className="my-1 flex flex-wrap gap-3 text-xs text-primary">
+              {onAround && <button type="button" onClick={() => onAround(entry.l1_event_id!)}>{t('timeline.find.around')}</button>}
+              {onOrganize && <button type="button" onClick={() => onOrganize(entry.l1_event_id!)}>{t('timeline.immersive.scene.relation.organize')}</button>}
+            </div>}
             {entry.location_label ? (
               <div className="mt-1 text-xs text-muted-foreground">{entry.location_label}</div>
             ) : null}
@@ -91,7 +97,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
       {rawEvents.length > 0
         ? rawEvents.map((ev) => (
             <div
-              key={ev.event_id}
+              key={ev.event_id} id={`hour-${ev.event_id}`} tabIndex={-1}
               className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 py-3"
             >
               <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
@@ -99,6 +105,10 @@ export const HourDetail: React.FC<HourDetailProps> = ({
               </div>
               <div>
                 <div className="text-sm text-foreground">{ev.title}</div>
+                <div className="my-1 flex gap-3 text-xs text-primary">
+                  {onAround && <button onClick={() => onAround(ev.event_id)}>{t('timeline.find.around')}</button>}
+                  {onOrganize && <button onClick={() => onOrganize(ev.event_id)}>{t('timeline.immersive.scene.relation.organize')}</button>}
+                </div>
                 {ev.summary && ev.summary !== ev.title && (
                   <div className="mt-1 text-xs text-muted-foreground">{ev.summary}</div>
                 )}

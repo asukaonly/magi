@@ -1,0 +1,40 @@
+import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { experienceApi, type DraftInput } from '@/api/modules/timelineExperiences';
+import { useAppNavigate } from '@/hooks/useAppNavigate';
+import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
+import { draftPath, type CalendarReturn } from './navigation';
+
+export function writeError(error: unknown) {
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
+  if (status === 409 || status === 428) return 'conflict';
+  if (status === 403 || status === 404 || status === 410 || status === 401) return 'unavailable';
+  return 'failed';
+}
+
+export function useStartDraft(scope = '') {
+  const { t } = useTranslation('app');
+  const navigate = useAppNavigate();
+  const begin = useRequestOwner(scope);
+  const [busy, setBusy] = useState(false);
+  const last = useRef<{ input: string; key: string }>();
+  useTimelineInvalidation(() => { begin('create'); last.current = undefined; setBusy(false); });
+  const start = async (input: DraftInput, calendar?: CalendarReturn) => {
+    if (busy) return;
+    const current = begin('create');
+    const serialized = JSON.stringify(input);
+    if (last.current?.input !== serialized) last.current = {input: serialized, key: crypto.randomUUID()};
+    setBusy(true);
+    try {
+      const next = await experienceApi.createDraft(input, last.current.key);
+      if (current()) navigate(draftPath(next.draft_id), {state: { calendar }});
+    } catch (error) {
+      if (current()) toast.error(t(input.query_text ? 'timeline.curate.previewFailed' : `timeline.curate.${writeError(error)}`));
+    } finally {
+      if (current()) setBusy(false);
+    }
+  };
+  return { busy, start };
+}
