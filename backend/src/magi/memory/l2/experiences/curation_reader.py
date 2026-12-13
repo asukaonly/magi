@@ -14,6 +14,7 @@ from .curation import digest, require_version, unavailable
 from .curation_drafts import DraftStore, target_revision
 
 Row = dict[str, Any]
+SHORT_SECTION_SIZE = 8
 
 
 def version(item: Row) -> str:
@@ -41,6 +42,13 @@ def start_offset(scope: object, cursor: str | None) -> int:
     return int(value)
 
 
+def _title(label: str | None, first: Row) -> Row:
+    return {
+        "display_title": label or evidence(first)["content_preview"],
+        "title_correction_status": "uncorrected" if label else first["correction_status"],
+    }
+
+
 def _summary(item: Row, first: Row) -> Row:
     return {
         **{
@@ -58,13 +66,17 @@ def _summary(item: Row, first: Row) -> Row:
                 "status",
             )
         },
-        "display_title": item["user_label"] or evidence(first)["content_preview"],
+        **_title(item["user_label"], first),
     }
 
 
-def _draft_summary(item: Row) -> Row:
+def _draft_summary(item: Row, first: Row) -> Row:
     return {
-        k: item[k] for k in ("draft_id", "time_start", "time_end", "title", "user_cover_asset_ref")
+        **{
+            k: item[k]
+            for k in ("draft_id", "time_start", "time_end", "title", "user_cover_asset_ref")
+        },
+        **_title(item["title"], first),
     }
 
 
@@ -84,12 +96,15 @@ def _sections(item: Row) -> dict[str | None, list[str]]:
 
 
 def _reading_sections(item: Row, originals: dict[str, Row], focus: str | None) -> list[Row]:
-    """Include a requested member alongside the first and last records, without another read."""
+    """Read short sections in full. Sample long sections in order, retaining the requested member."""
     result = []
     for chapter, refs in _sections(item).items():
         if not refs:
             continue
-        selected = {refs[0], refs[-1], focus}
+        if len(refs) <= SHORT_SECTION_SIZE:
+            selected = set(refs)
+        else:
+            selected = {refs[0], refs[len(refs) // 3], refs[2 * len(refs) // 3], refs[-1], focus}
         result.append(
             {
                 "chapter_id": chapter,
@@ -151,7 +166,7 @@ class ExperienceReader:
             ]
             keys = list(dict.fromkeys(k for group in refs for k in group))
             originals = (
-                {row["event_id"] for row in await self.history.originals(keys)} if keys else set()
+                {row["event_id"]: row for row in await self.history.originals(keys)} if keys else {}
             )
             targets = list(
                 {row["target_experience_id"] for row in rows if row["target_experience_id"]}
@@ -162,13 +177,15 @@ class ExperienceReader:
                     self.history, event_ids=[], experience_ids=targets
                 )
             }
-            items = [
-                _draft_summary(dict(row))
-                for row, group in zip(rows, refs, strict=True)
-                if group
-                and set(group) <= originals
-                and (not row["target_experience_id"] or row["target_experience_id"] in readable)
-            ]
+            items = []
+            for row, group in zip(rows, refs, strict=True):
+                if row["target_experience_id"] and row["target_experience_id"] not in readable:
+                    continue
+                selected = set(json.loads(row["selection_json"]))
+                if not selected or not selected <= set(group) <= originals.keys():
+                    continue
+                first = next(ref for ref in group if ref in selected)
+                items.append(_draft_summary(dict(row), originals[first]))
         else:
             matches = await authorized_experiences(
                 self.history,
@@ -207,6 +224,7 @@ class ExperienceReader:
             review = None
         return {
             **_summary(item, originals[refs[0]]),
+            "source_event_ids": refs,
             "reading_sections": _reading_sections(item, originals, focus_event_id),
             **{
                 k: item[k]
@@ -233,6 +251,7 @@ class ExperienceReader:
         cursor: str | None,
         chapter_id: str | None = None,
         unassigned: bool = False,
+        focus_event_id: str | None = None,
     ) -> Row:
         item = await self.store.read(key, hidden=hidden)
         revision = version(item)
@@ -253,10 +272,15 @@ class ExperienceReader:
             if chapter_id not in sections:
                 raise unavailable()
             refs = sections[chapter_id]
+        if focus_event_id is not None:
+            if focus_event_id not in refs:
+                raise unavailable()
+            offset = refs.index(focus_event_id) // limit * limit
         page = [evidence(originals[k]) for k in refs[offset : offset + limit]]
         return {
             "items": page,
             "version": revision,
+            "previous_cursor": continuation(scope, offset - limit) if offset >= limit else None,
             "next_cursor": continuation(scope, offset + limit)
             if offset + limit < len(refs)
             else None,
@@ -267,19 +291,28 @@ class ExperienceReader:
         if item["detached"] and self.history.client_id != "local-owner":
             raise unavailable()
         item["target_changed"] = False
+        item["target_members"] = {"existing": [], "excluded": []}
         if item["target_experience_id"]:
             target = await self.detail(item["target_experience_id"])
             item["target_changed"] = item["target_revision"] != target_revision(target)
+            offered = set(item["offered"])
+            item["target_members"] = {
+                "existing": [ref for ref in target["source_event_ids"] if ref in offered],
+                "excluded": [ref for ref in target["excluded_event_ids"] if ref in offered],
+            }
         originals = await authorized(self.history, item["offered"])
         require_version(item["revision"], (await self.store.read_draft(key))["revision"])
         return item, originals
 
     async def draft(self, key: str) -> Row:
         item, originals = await self.draft_inputs(key)
+        selected = set(item["event_ids"])
+        first = next(ref for ref in item["offered"] if ref in selected)
         return {
-            **_draft_summary(item),
+            **_draft_summary(item, originals[first]),
             "suggestion": bool(item["input_fingerprint"]),
             "target_changed": item["target_changed"],
+            "target_members": item["target_members"],
             **{k: item[k] for k in ("target_experience_id", "event_ids", "user_note", "revision")},
             "evidence": [evidence(originals[k]) for k in item["offered"]],
         }

@@ -45,6 +45,7 @@ class ExperienceEvidence(ClientModel):
 class ExperienceEvidencePage(ClientModel):
     items: list[ExperienceEvidence]
     next_cursor: str | None
+    previous_cursor: str | None
     version: str
 
 
@@ -90,11 +91,14 @@ async def experience_evidence(
     include_hidden: bool = False,
     chapter_id: str | None = Query(None, min_length=1, max_length=512),
     unassigned: bool = False,
+    focus_event_id: str | None = Query(None, min_length=1, max_length=512),
     limit: int = Query(50, ge=1, le=100),
     cursor: str | None = Query(None, max_length=128),
 ) -> dict[str, Any]:
     if unassigned and chapter_id is not None:
         raise HTTPException(422, "Choose a chapter or unassigned records")
+    if cursor is not None and focus_event_id is not None:
+        raise HTTPException(422, "Choose a cursor or a focus record")
     return await _result(
         ExperienceReader(_history(request)).members(
             experience_id,
@@ -103,6 +107,7 @@ async def experience_evidence(
             cursor=cursor,
             chapter_id=chapter_id,
             unassigned=unassigned,
+            focus_event_id=focus_event_id,
         )
     )
 

@@ -3,16 +3,18 @@ import { api, unwrapGatewayPayload } from '../client';
 
 const id = z.string().min(1);
 const revision = z.number().nonnegative();
+const correction = z.enum(['unknown','uncorrected','later_corrected']);
 const evidence = z.object({
   event_id: id, timestamp: z.number(), source: z.string(), content_preview: z.string(),
-  correction_status: z.enum(['unknown','uncorrected','later_corrected']).optional(),
+  correction_status: correction.optional(),
 });
 const chapter = z.object({
   chapter_id: id, title: z.string(), event_ids: z.array(id).min(1), summary: z.string().optional(),
 });
 const experience = z.object({
   experience_id: id, status: z.enum(['active', 'hidden']), progress: z.enum(['ongoing', 'completed']),
-  title: z.string().nullish(), display_title: z.string().nullish(), user_label: z.string().nullish(),
+  title: z.string().nullish(), display_title: z.string(), title_correction_status: correction,
+  user_label: z.string().nullish(),
   user_note: z.string().nullish(), user_pinned: z.boolean(), user_cover_asset_ref: id.nullish(),
   time_start: z.number(), time_end: z.number(), source_event_count: z.number().int().nonnegative(),
 });
@@ -20,10 +22,10 @@ const listEntry = experience.extend({
   latest_evidence: evidence, chapter_titles: z.array(z.string()),
 });
 const section = z.object({
-  chapter_id: id.nullable(), count: z.number().int().positive(), records: z.array(evidence).min(1).max(3),
+  chapter_id: id.nullable(), count: z.number().int().positive(), records: z.array(evidence).min(1).max(8),
 });
 const detail = experience.extend({
-  reading_sections: z.array(section).min(1),
+  reading_sections: z.array(section).min(1), source_event_ids: z.array(id).min(1),
   version: id, annotation_revision: z.string().regex(/^[0-9a-f]{64}$/),
   decision_revision: revision, structure_revision: revision, chapters: z.array(chapter),
   review_rejected: z.boolean(), excluded_event_ids: z.array(id), excluded_evidence: z.array(evidence),
@@ -33,10 +35,12 @@ const detail = experience.extend({
 });
 const draftSummary = z.object({
   draft_id: id, title: z.string(), time_start: z.number(), time_end: z.number(),
+  display_title: z.string(), title_correction_status: correction,
   user_cover_asset_ref: id.nullish(),
 });
 const draft = draftSummary.extend({
   suggestion: z.boolean(), target_changed: z.boolean(),
+  target_members: z.object({existing: z.array(id), excluded: z.array(id)}),
   user_note: z.string(), revision, event_ids: z.array(id), evidence: z.array(evidence),
   target_experience_id: id.nullish(),
 });
@@ -114,12 +118,14 @@ export const experienceApi = {
   async get(key: string, hidden: boolean, eventId?: string) {
     return readDetail(key, unwrapGatewayPayload(await api.get(path(key), {params: {include_hidden: hidden, focus_event_id: eventId}})));
   },
-  async evidence(key: string, expectedVersion: string, hidden: boolean, cursor?: string, chapter?: string | null) {
+  async evidence(key: string, expectedVersion: string, hidden: boolean, cursor?: string, chapter?: string | null, focus?: string) {
     const params = {
       limit: 50, cursor, include_hidden: hidden,
+      ...(focus ? {focus_event_id: focus} : {}),
       ...(chapter === null ? {unassigned: true} : {chapter_id: chapter}),
     };
-    const result = page(evidence).extend({version:id}).parse(unwrapGatewayPayload(await api.get(`${path(key)}/evidence`, { params })));
+    const result = page(evidence).extend({version:id, previous_cursor: id.nullable()})
+      .parse(unwrapGatewayPayload(await api.get(`${path(key)}/evidence`, { params })));
     if (result.version !== expectedVersion) throw new Error('Experience evidence changed');
     return result;
   },

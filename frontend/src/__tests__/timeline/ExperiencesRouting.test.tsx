@@ -23,17 +23,20 @@ const stamp = Math.floor(new Date(2026, 10, 7, 22, 50).getTime()/1000);
 const original = {event_id:'song', timestamp:stamp, source:'system_media', content_preview:'Piano nocturne'};
 const other = {...original, event_id:'directions', timestamp:stamp - 300, content_preview:'Route to Kyoto'};
 const draft = {
+  display_title:'My private title', title_correction_status:'uncorrected',
+  target_members:{existing:[], excluded:[]},
   draft_id:'draft-1', suggestion:false, target_changed:false, revision:1.125, title:'My private title', user_note:'', time_start:stamp, time_end:stamp,
   event_ids:['song'], evidence:[original], target_experience_id:null,
 };
 const detail = {
+  source_event_ids:['directions','song'], display_title:'Summer / 2026', title_correction_status:'uncorrected',
   reading_sections:[{chapter_id:null, count:2, records:[other,original]}],
   experience_id:'trip', progress:'ongoing', status:'active', version:'version-1', annotation_revision:'b'.repeat(64),
   structure_revision:3, decision_revision:4, review_rejected:false, chapters:[], excluded_event_ids:[], excluded_evidence:[],
   user_label:'Summer / 2026', user_note:'A business trip', user_pinned:false,
   time_start:stamp, time_end:stamp, source_event_count:2, latest_evidence:original, chapter_titles:[],
 };
-const page = <T,>(items:T[], next_cursor:string|null = null) => ({items, next_cursor});
+const page = <T,>(items:T[], next_cursor:string|null = null) => ({items, next_cursor, previous_cursor:null});
 const viewport = {
   viewport:{start:stamp-80000,end:stamp+6400,scale:'day'}, overview:{}, summary:{event_count:2},
   clusters:[{block_id:'night', label:'An evening', time_start:stamp-300, time_end:stamp, dominant_mode:'activity',
@@ -184,7 +187,7 @@ describe('production timeline routes and HTTP boundaries', () => {
     const chapter = {chapter_id:'kyoto', title:'An evening in Kyoto', summary:'Leave time for the river', event_ids:['song','sunset']};
     const read = transport.get.getMockImplementation()!;
     transport.get.mockImplementation(async (path:string) => {
-      if (path === '/timeline/experiences/trip') return ok({...detail, chapters:[chapter],
+      if (path === '/timeline/experiences/trip') return ok({...detail, source_event_ids:['song','sunset'], chapters:[chapter],
         reading_sections:[{chapter_id:'kyoto',count:2,records:[original,focus]}]});
       if (path === '/timeline/viewport') return ok({...viewport, clusters:[
         {...viewport.clusters[0], episode_id:'kyoto', source_event_ids:['song','sunset'], representative_event_ids:['song']},

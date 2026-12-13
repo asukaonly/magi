@@ -897,7 +897,10 @@ async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeli
     detail = (await client.get(path, params={"focus_event_id": refs[102]})).json()
     sections = detail["reading_sections"]
     assert [s["count"] for s in sections] == [51, 56, 1]
-    assert [r["event_id"] for r in sections[1]["records"]] == [refs[51], refs[102], refs[-2]]
+    assert detail["source_event_ids"] == refs
+    assert [r["event_id"] for r in sections[1]["records"]] == [
+        refs[51], refs[69], refs[88], refs[102], refs[-2]
+    ]
     assert sections[-1]["chapter_id"] is None
     assert "work other" not in (await client.get(path, params={"focus_event_id": "other"})).text
 
@@ -908,6 +911,13 @@ async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeli
     second = (await client.get(url, params={"chapter_id": "end", "cursor": cursor})).json()
     assert [r["event_id"] for r in second["items"]] == refs[101:-1]
     assert second["next_cursor"] is None
+    focused = await client.get(url, params={"chapter_id": "end", "focus_event_id": refs[102]})
+    assert focused.json() == second
+    assert first["previous_cursor"] is None
+    previous = await client.get(url, params={"chapter_id": "end", "cursor": second["previous_cursor"]})
+    assert previous.json() == first
+    assert (await client.get(url, params={"chapter_id": "start", "focus_event_id": refs[102]})).status_code == 404
+    assert (await client.get(url, params={"cursor": cursor, "focus_event_id": refs[102]})).status_code == 422
     assert (await client.get(url, params={"cursor": cursor})).status_code == 409
     assert (
         await client.get(url, params={"chapter_id": "start", "cursor": cursor})
@@ -1017,3 +1027,98 @@ async def test_period_story_requires_full_authority_and_uses_real_chapters(timel
     client.headers["x-magi-client-id"] = "paired"
     review = (await client.get("viewport", params=params)).json()["period_review"]["reading"]
     assert review["stories"] == []
+
+
+@pytest.mark.asyncio
+async def test_draft_titles_follow_selection_and_target_members_are_scoped(timeline):
+    client, memory = timeline
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    times = {"one": 10, "two": 11}
+    seed = await store.create_draft("create", {}, times)
+    key = await store.confirm(seed, (await store.read_draft(seed))["revision"], "save", times)
+    item = (await client.get(f"experiences/{key}")).json()
+    assert (
+        await client.post(
+            "experiences/apply",
+            json={
+                "action": "remove",
+                "experience_id": key,
+                "event_ids": ["two"],
+                "expected_structure_revision": item["structure_revision"],
+                "expected_decision_revision": item["decision_revision"],
+                "idempotency_key": "remove",
+            },
+        )
+    ).status_code == 200
+    draft = (
+        await client.post(
+            "drafts",
+            json={
+                "event_ids": ["one", "two", "other"],
+                "idempotency_key": "edit",
+            },
+        )
+    ).json()
+    path = f"drafts/{draft['draft_id']}"
+    assert draft["target_members"] == {"existing": [], "excluded": []}
+    assert (
+        draft["title"] == "" and draft["display_title"] == draft["evidence"][0]["content_preview"]
+    )
+    updated = (
+        await client.patch(
+            path,
+            json={
+                "event_ids": ["other"],
+                "target_experience_id": key,
+                "expected_revision": draft["revision"],
+                "idempotency_key": "target",
+            },
+        )
+    ).json()
+    assert updated["target_members"] == {"existing": ["one"], "excluded": ["two"]}
+    assert updated["title"] == "" and updated["display_title"] == "work other"
+    assert (await client.get("drafts")).json()["items"][0]["display_title"] == updated[
+        "display_title"
+    ]
+    assert (await client.get("drafts", headers={"x-magi-client-id": "paired"})).json()[
+        "items"
+    ] == []
+    committed = (
+        await client.post(
+            path + "/commit",
+            json={
+                "expected_revision": updated["revision"],
+                "idempotency_key": "add",
+            },
+        )
+    ).json()
+    assert set(committed["source_event_ids"]) == {"one", "other"}
+    assert set(committed["excluded_event_ids"]) == {"two"}
+
+
+@pytest.mark.asyncio
+async def test_short_experience_returns_all_originals_without_title_rewrite(timeline):
+    client, _ = timeline
+    draft = (
+        await client.post(
+            "drafts",
+            json={
+                "event_ids": ["one", "two", "other"],
+                "idempotency_key": "short",
+            },
+        )
+    ).json()
+    detail = (
+        await client.post(
+            f"drafts/{draft['draft_id']}/commit",
+            json={
+                "expected_revision": draft["revision"],
+                "idempotency_key": "save",
+            },
+        )
+    ).json()
+    assert detail["title_correction_status"] == "uncorrected"
+    assert detail["display_title"] == draft["display_title"]
+    assert [row["event_id"] for row in detail["reading_sections"][0]["records"]] == detail[
+        "source_event_ids"
+    ]
