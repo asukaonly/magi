@@ -236,11 +236,13 @@ async def test_runtime_timeline_handler_persists_photo_library_entry_and_user_gr
     assert provenance["source_id"] == "timeline.photo_library"
     assert provenance["source_connection_id"] == "photos-main"
     assert stored.source == "photo_library"
-    # build_source_projection composes content as "<activity display prefix>
-    # <narration body>", so the persisted L1 content carries the activity
-    # prefix in front of the narration body.
-    assert stored.content == "Photo Library Captured I still like Asuka best."
-    assert "I still like Asuka best." in stored.content
+    # Personal history can find a photo by the source title even when the
+    # narration omits it. Preserve the activity prefix and the full body.
+    assert stored.content.splitlines() == [
+        "Photo Library Captured I still like Asuka best.",
+        "Asuka photo",
+    ]
+    assert metadata["projection"]["source_details"] == ["Asuka photo"]
     # Relation candidates are routed into L2 structured_graph_hints rather than bypassed via KGSubscriber.
     assert len(memory.edges) == 0
     hints = metadata.get("structured_graph_hints") or []

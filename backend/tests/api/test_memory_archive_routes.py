@@ -72,6 +72,7 @@ def test_archive_search_reachable_through_public_router_and_typed_response(monke
             "accept_l1": None,
             "match_l1_text": None,
             "scan": None,
+            "owner_history": None,
         }
         return ArchiveSearchResult(items=[], total=0, limit=2, offset=1)
 

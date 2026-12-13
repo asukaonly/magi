@@ -34,5 +34,6 @@ async def test_memory_coordinator_uses_injected_owners(tmp_path):
         accept_l1=visible_to_caller,
         match_l1_text=None,
         scan=None,
+        owner_history=None,
     )
     assert not list(tmp_path.rglob("*.db"))
