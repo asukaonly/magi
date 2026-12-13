@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Any
 
 from ..bootstrap.lifecycle import LifecycleModule
@@ -14,6 +13,7 @@ from ..llm import get_llm_usage_store
 from ..config import get_config
 from ..config.models import LLMScenario
 from ..llm.provider_bridge import LLMProviderBridge
+from ..utils.runtime import memory_archive_dir
 from . import MemoryStoreTuning, UnifiedMemoryStore
 from .embedding.embedding_service import MemoryEmbeddingService
 from .embedding.factory import build_vector_index_factory
@@ -121,8 +121,7 @@ class MemoryStoreModule(LifecycleModule):
             ),
             daily_mood=DailyMoodAggregateStore(str(runtime_paths.memory_db_path)),
             archive_repository=ArchiveReader(
-                archive_dir=(Path(memory_config.archive_path).expanduser()
-                    if memory_config.archive_path else runtime_paths.memory_dir / "archive"),
+                archive_dir=memory_archive_dir(runtime_paths.memory_dir, memory_config.archive_path),
                 memory_db_path=str(runtime_paths.memory_db_path),
             ),
             storage_usage=compose_memory_storage_usage(
