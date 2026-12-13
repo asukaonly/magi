@@ -14,14 +14,16 @@ from .curation import CurationStore, invalid, require_version, unavailable, veri
 
 
 def _target_revision(item: dict[str, Any]) -> int:
-    return item["structure_revision"] << 32 | item["decision_revision"]
+    return int(item["structure_revision"]) << 32 | int(item["decision_revision"])
 
 
 class DraftStore(CurationStore):
     async def _draft(self, db: aiosqlite.Connection, key: str) -> dict[str, Any]:
-        rows = await db.execute_fetchall(
-            "SELECT * FROM experience_drafts WHERE draft_id=? AND owner_id=? AND status='editing'",
-            (key, self.owner),
+        rows = list(
+            await db.execute_fetchall(
+                "SELECT * FROM experience_drafts WHERE draft_id=? AND owner_id=? AND status='editing'",
+                (key, self.owner),
+            )
         )
         if not rows:
             raise unavailable()

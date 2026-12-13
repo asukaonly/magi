@@ -61,10 +61,12 @@ async def withdraw_generated(db: aiosqlite.Connection, key: str) -> None:
 
 async def restrict_structure(db: aiosqlite.Connection, key: str, now: float) -> None:
     """Recompute a committed selection after a member or source withdrawal."""
-    rows = await db.execute_fetchall(
-        """SELECT member_id,occurred_at FROM experience_members
+    rows = list(
+        await db.execute_fetchall(
+            """SELECT member_id,occurred_at FROM experience_members
            WHERE experience_id=? AND member_type='event' AND role!='excluded'""",
-        (key,),
+            (key,),
+        )
     )
     refs = {str(row[0]) for row in rows}
     await withdraw_generated(db, key)
@@ -113,9 +115,11 @@ class CurationStore:
     ) -> str | None:
         """Reserve a request in the mutation transaction or return its committed identity."""
         fingerprint = digest(payload)
-        previous = await db.execute_fetchall(
-            "SELECT digest,experience_id FROM experience_receipts WHERE owner_id=? AND request_id=?",
-            (self.owner, request_id),
+        previous = list(
+            await db.execute_fetchall(
+                "SELECT digest,experience_id FROM experience_receipts WHERE owner_id=? AND request_id=?",
+                (self.owner, request_id),
+            )
         )
         if previous:
             require_version(fingerprint, previous[0][0])
@@ -130,9 +134,11 @@ class CurationStore:
 
     async def replayed(self, request_id: str, payload: object) -> str | None:
         async with sqlite_connection_async(self.path) as db:
-            rows = await db.execute_fetchall(
-                "SELECT digest,experience_id FROM experience_receipts WHERE owner_id=? AND request_id=?",
-                (self.owner, request_id),
+            rows = list(
+                await db.execute_fetchall(
+                    "SELECT digest,experience_id FROM experience_receipts WHERE owner_id=? AND request_id=?",
+                    (self.owner, request_id),
+                )
             )
             if not rows:
                 return None
@@ -148,10 +154,12 @@ class CurationStore:
         *,
         hidden: bool = False,
     ) -> dict[str, Any]:
-        rows = await db.execute_fetchall(
-            """SELECT * FROM experiences WHERE experience_id=? AND owner_id=?
+        rows = list(
+            await db.execute_fetchall(
+                """SELECT * FROM experiences WHERE experience_id=? AND owner_id=?
                AND (status='active' OR (? AND status='hidden'))""",
-            (key, self.owner, hidden),
+                (key, self.owner, hidden),
+            )
         )
         if not rows:
             raise unavailable()
@@ -227,9 +235,11 @@ class CurationStore:
                 if action == "accept_review" and not review:
                     raise invalid("Missing review")
                 if action == "accept_review":
-                    rows = await db.execute_fetchall(
-                        "SELECT content FROM experience_review_previews WHERE experience_id=? AND preview_id=?",
-                        (key, command.get("preview_id")),
+                    rows = list(
+                        await db.execute_fetchall(
+                            "SELECT content FROM experience_review_previews WHERE experience_id=? AND preview_id=?",
+                            (key, command.get("preview_id")),
+                        )
                     )
                     if not rows or json.loads(rows[0][0]).get("content") != review:
                         raise unavailable()

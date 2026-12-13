@@ -77,7 +77,7 @@ async def _material(
     )
     if not allowed:
         raise unavailable()
-    excerpts = []
+    excerpts: list[Row] = []
     for ref in ids:
         event = originals[ref]
         metadata = event.get("metadata_json") or {}
@@ -193,15 +193,17 @@ class ReviewStore(CurationStore):
                 (self.owner,),
             ):
                 raise invalid("Model enhancement is disabled")
-            previous = await db.execute_fetchall(
-                "SELECT * FROM experience_review_previews WHERE experience_id=?", (key,)
+            previous = list(
+                await db.execute_fetchall(
+                    "SELECT * FROM experience_review_previews WHERE experience_id=?", (key,)
+                )
             )
             if (
                 previous
                 and previous[0]["fingerprint"] == fingerprint
                 and json.loads(previous[0]["content"])["status"] != "failed"
             ):
-                task_id = previous[0]["preview_id"]
+                task_id = str(previous[0]["preview_id"])
                 await db.execute(
                     "UPDATE experience_receipts SET experience_id=? WHERE owner_id=? AND request_id=?",
                     (task_id, self.owner, request_id),
@@ -217,11 +219,13 @@ class ReviewStore(CurationStore):
 
     async def preview(self, history: PersonalHistory, key: str) -> Row:
         async with sqlite_connection_async(self.path) as db:
-            rows = await db.execute_fetchall(
-                """SELECT p.* FROM experience_review_previews p JOIN experiences e USING(experience_id)
+            rows = list(
+                await db.execute_fetchall(
+                    """SELECT p.* FROM experience_review_previews p JOIN experiences e USING(experience_id)
                 JOIN timeline_organization o ON o.owner_id=e.owner_id WHERE e.owner_id=? AND p.experience_id=? AND
                 o.enabled AND o.model_enabled AND e.status='active'""",
-                (self.owner, key),
+                    (self.owner, key),
+                )
             )
         if not rows:
             return {"review_status": "idle"}
@@ -243,14 +247,16 @@ class ReviewStore(CurationStore):
 
     async def claim(self) -> Row | None:
         async with self.transaction() as db:
-            rows = await db.execute_fetchall(
-                """SELECT p.* FROM experience_review_previews p JOIN experiences e USING(experience_id)
+            rows = list(
+                await db.execute_fetchall(
+                    """SELECT p.* FROM experience_review_previews p JOIN experiences e USING(experience_id)
                 JOIN timeline_organization o ON o.owner_id=e.owner_id
                 WHERE e.status='active' AND e.owner_id=? AND o.enabled AND o.model_enabled
                 AND (json_extract(p.content,'$.status')='queued' OR
                     (json_extract(p.content,'$.status')='running' AND p.created_at<?))
                 ORDER BY p.created_at LIMIT 1""",
-                (self.owner, time.time() - 90),
+                    (self.owner, time.time() - 90),
+                )
             )
             if not rows:
                 return None

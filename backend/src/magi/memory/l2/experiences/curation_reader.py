@@ -92,8 +92,10 @@ class ExperienceReader:
                 where += " AND progress=?"
                 params.append(progress)
             count, latest = (
-                await db.execute_fetchall(
-                    f"SELECT count(*),max(updated_at) FROM {base} WHERE {where}", params
+                list(
+                    await db.execute_fetchall(
+                        f"SELECT count(*),max(updated_at) FROM {base} WHERE {where}", params
+                    )
                 )
             )[0]
             scope = [self.history.client_id, revision, base, params, count, latest]
@@ -103,9 +105,11 @@ class ExperienceReader:
                 if drafts
                 else "user_pinned DESC,time_end DESC,experience_id"
             )
-            rows = await db.execute_fetchall(
-                f"SELECT * FROM {base} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
-                (*params, limit, offset),
+            rows = list(
+                await db.execute_fetchall(
+                    f"SELECT * FROM {base} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                    (*params, limit, offset),
+                )
             )
         if drafts:
             refs = [

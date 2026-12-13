@@ -18,8 +18,10 @@ Row = dict[str, Any]
 class OrganizationStore(CurationStore):
     async def state(self) -> Row:
         async with sqlite_connection_async(self.path) as db:
-            rows = await db.execute_fetchall(
-                "SELECT * FROM timeline_organization WHERE owner_id=?", (self.owner,)
+            rows = list(
+                await db.execute_fetchall(
+                    "SELECT * FROM timeline_organization WHERE owner_id=?", (self.owner,)
+                )
             )
         return (
             dict(rows[0])
@@ -106,9 +108,11 @@ class OrganizationStore(CurationStore):
                 "INSERT OR IGNORE INTO timeline_organization(owner_id) VALUES(?)", (self.owner,)
             )
             row = (
-                await db.execute_fetchall(
-                    "SELECT revision,enabled,sequence FROM timeline_organization WHERE owner_id=?",
-                    (self.owner,),
+                list(
+                    await db.execute_fetchall(
+                        "SELECT revision,enabled,sequence FROM timeline_organization WHERE owner_id=?",
+                        (self.owner,),
+                    )
                 )
             )[0]
             require_version(batch["revision"], row["revision"])
@@ -154,8 +158,9 @@ class OrganizationStore(CurationStore):
         pending: list[tuple[str, str, float]],
     ) -> dict[str, list[Row]]:
         async with sqlite_connection_async(self.path) as db:
-            rows = await db.execute_fetchall(
-                """
+            rows = list(
+                await db.execute_fetchall(
+                    """
                 WITH indexed AS (
                     SELECT * FROM timeline_object_events WHERE owner_id=? AND NOT ?
                     UNION
@@ -174,20 +179,21 @@ class OrganizationStore(CurationStore):
                 LEFT JOIN experiences e ON e.experience_id=m.experience_id AND e.owner_id=t.owner_id
                 WHERE t.owner_id=? ORDER BY selected.last_seen DESC,t.anchor,t.occurred_at,t.event_id
                 """,
-                (
-                    self.owner,
-                    reset,
-                    self.owner,
-                    json.dumps(pending),
-                    self.owner,
-                    start,
-                    start,
-                    end,
-                    end,
-                    limit,
-                    offset,
-                    self.owner,
-                ),
+                    (
+                        self.owner,
+                        reset,
+                        self.owner,
+                        json.dumps(pending),
+                        self.owner,
+                        start,
+                        start,
+                        end,
+                        end,
+                        limit,
+                        offset,
+                        self.owner,
+                    ),
+                )
             )
         result: dict[str, list[Row]] = {}
         for row in rows:
