@@ -23,7 +23,7 @@ export function getBackendHealthMessageKey(
   return null;
 }
 
-const BackendHealthBanner: React.FC = () => {
+const BackendHealthBanner: React.FC<{modelOptional?: boolean}> = ({modelOptional}) => {
   const { t } = useTranslation('app');
   const health = useBackendHealthStore((s) => ({
     status: s.status,
@@ -32,7 +32,7 @@ const BackendHealthBanner: React.FC = () => {
   }));
 
   const i18nKey = getBackendHealthMessageKey(health);
-  if (!i18nKey) return null;
+  if (!i18nKey || (modelOptional && i18nKey === 'desktop.health.degradedDeferredSelectionPending')) return null;
 
   return (
     <div

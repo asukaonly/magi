@@ -43,6 +43,20 @@ describe('BackendHealthBanner', () => {
     expect(screen.getByText('desktop.health.degradedDeferredSelectionPending')).toBeInTheDocument();
   });
 
+  it('keeps reading quiet when no model was selected but still reports an invalid configuration', () => {
+    useBackendHealthStore.getState().setHealth('degraded', {
+      startupState: 'deferred', deferredReason: 'llm_selection_pending',
+    });
+    const { unmount } = render(<BackendHealthBanner modelOptional />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    unmount();
+    useBackendHealthStore.getState().setHealth('degraded', {
+      startupState: 'deferred', deferredReason: 'llm_configuration_invalid',
+    });
+    render(<BackendHealthBanner modelOptional />);
+    expect(screen.getByRole('status')).toHaveTextContent('desktop.health.degradedDeferredInvalid');
+  });
+
   it('keeps invalid model configuration visible until readiness recovers', () => {
     useBackendHealthStore.getState().setHealth('degraded', {
       startupState: 'deferred', deferredReason: 'llm_configuration_invalid',

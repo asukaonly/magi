@@ -130,6 +130,7 @@ const MainLayout: React.FC = () => {
   // Portrait rail is chat-shell scoped. Hide it whenever the user navigates
   // to timeline, memory, settings, or any other non-chat route.
   const isChatRoute = shouldRenderChatWorkspace(location.pathname);
+  const isTimelineRoute = panelByPathname(location.pathname) === 'timeline';
   const railVisible = isChatRoute && portraitRailOpen;
   const railColumnVisible = railVisible && !viewportIsNarrow;
 
@@ -147,8 +148,8 @@ const MainLayout: React.FC = () => {
               sidebarCollapsed && 'ml-2',
             )}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <BackendHealthBanner />
-                <main className="min-h-0 flex-1 overflow-hidden">
+                <BackendHealthBanner modelOptional={isTimelineRoute} />
+                <main className={cn('min-h-0 flex-1 overflow-hidden', isTimelineRoute && 'timeline-reading-surface')}>
                   <div key={memoryClearEpoch} className="page-enter h-full overflow-hidden">
                     <ErrorBoundary resetKey={`${location.pathname}:${memoryClearEpoch}`} fallback={<PageContentErrorFallback />}>
                       <Outlet />

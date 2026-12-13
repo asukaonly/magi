@@ -115,6 +115,13 @@
 }
 
 @layer base {
+  .light .timeline-reading-surface {
+    --primary: var(--sidebar-active-foreground);
+    --ring: var(--primary);
+    --memory-accent: var(--primary);
+    --memory-muted: 30 12% 40%;
+  }
+
   :root,
   .light {
     --background: 40 48% 98.4%;

@@ -161,7 +161,7 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
     </article>;
   };
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
+    <DialogContent className="timeline-reading-surface flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
       <DialogHeader className="pr-12">
         <DialogTitle>{t(nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
         <DialogDescription>{t(nearby || initialAnchor ? 'timeline.find.nearHint' : 'timeline.find.hint')}</DialogDescription>
