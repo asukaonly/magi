@@ -50,13 +50,28 @@ function dayRows(clusters: TimelineClusterBlock[], entries: ManualEntry[]) {
   return [...observations, ...notes].sort((a, b) => a.time - b.time);
 }
 
+function sameActivity(row: TimelineClusterBlock, previous: TimelineClusterBlock) {
+  if (row === previous) return true;
+  if (row.block_id !== previous.block_id || row.episode_id !== previous.episode_id) return false;
+  const ids = row.source_event_ids ?? [];
+  const before = previous.source_event_ids ?? [];
+  // Transient block IDs are positional and can be reused after an insertion.
+  return Boolean(row.episode_id || ids.length) && ids.length === before.length
+    && ids.every((id, index) => id === before[index]);
+}
+
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   viewport, dateLabel, placeLine, coverUrl, manualEntries, onOpenExperience,
   pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
   const { t } = useTranslation("app");
   const rows = useMemo(() => dayRows(viewport.clusters ?? [], manualEntries), [viewport.clusters, manualEntries]);
-  const [selectedCluster, setSelectedCluster] = useState<TimelineClusterBlock | null>(null);
+  const {start, end, query} = viewport.viewport;
+  const scope = JSON.stringify([start, end, query]);
+  const [selection, setSelection] = useState<{scope: string; row: TimelineClusterBlock} | null>(null);
+  const selectedCluster = selection?.scope === scope
+    ? viewport.clusters.find(row => sameActivity(row, selection.row))
+    : undefined;
   const [context, setContext] = useState<TimelineContextBundle | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [contextError, setContextError] = useState(false);
@@ -73,7 +88,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
 
   const closeContext = useCallback((restoreFocus = true) => {
     requestIdRef.current += 1;
-    setSelectedCluster(null); setContext(null); setContextLoading(false); setContextError(false);
+    setSelection(null); setContext(null); setContextLoading(false); setContextError(false);
     if (restoreFocus) {
       requestAnimationFrame(() => {
         const snapshot = scrollSnapshot.current;
@@ -83,10 +98,12 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
     }
   }, []);
   useEffect(() => {
-    closeContext(false);
+    if (selection && !selectedCluster) closeContext(false);
+  }, [selection, selectedCluster, closeContext]);
+  useEffect(() => {
     setSummaryExpanded(false);
     return () => { requestIdRef.current += 1; };
-  }, [closeContext, viewport]);
+  }, [scope]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape" && selectedCluster && !document.querySelector('[role="dialog"]')) closeContext(); };
     window.addEventListener("keydown", onKeyDown);
@@ -123,7 +140,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
     contextTriggerRef.current = trigger;
     const scrollParent = rootRef.current?.closest<HTMLElement>('.overflow-y-auto');
     if (!selectedCluster && scrollParent) scrollSnapshot.current = { element: scrollParent, top: scrollParent.scrollTop };
-    setSelectedCluster(cluster);
+    setSelection({scope, row:cluster});
     onFocusMoment?.(cluster.time_start, cluster.source_event_ids?.[0] ?? cluster.representative_event_ids?.[0] ?? cluster.experiences?.[0]?.event_id);
     if (scrollParent) scrollParent.scrollTop = 0;
     void loadContext(cluster);

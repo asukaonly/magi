@@ -295,6 +295,21 @@ describe("DaySceneReader", () => {
     });
   });
 
+  it('keeps reading across a background refresh but drops a reused block with different members', async () => {
+    const page = (id: string) => <DaySceneReader
+      viewport={makeViewport({source_event_ids:[id]})} dateLabel="7月23日" manualEntries={[]} />;
+    const {rerender} = render(page('event-a'));
+    await userEvent.click(screen.getByRole('button', {name:/查看.*的记录/}));
+    expect(await screen.findByText('我最近在听 DIIV，挺好听。')).toBeInTheDocument();
+    rerender(page('event-a'));
+    expect(screen.getByText('我最近在听 DIIV，挺好听。')).toBeInTheDocument();
+    expect(timelineApi.getContext).toHaveBeenCalledTimes(1);
+    rerender(page('event-b'));
+    expect(screen.queryByTestId('timeline-context-drawer')).not.toBeInTheDocument();
+    rerender(page('event-a'));
+    expect(screen.queryByTestId('timeline-context-drawer')).not.toBeInTheDocument();
+  });
+
   it("closes the old evidence drawer when the selected day changes", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
