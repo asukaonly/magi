@@ -803,86 +803,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/memory/l2/experience-drafts",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experience-drafts/organize",
-      "surface": "management"
-    },
-    {
-      "method": "GET",
-      "path": "/api/memory/l2/experience-drafts/{draft_id}",
-      "surface": "management"
-    },
-    {
-      "method": "PATCH",
-      "path": "/api/memory/l2/experience-drafts/{draft_id}",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experience-drafts/{draft_id}/cover",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experience-drafts/{draft_id}/create",
-      "surface": "management"
-    },
-    {
-      "method": "GET",
-      "path": "/api/memory/l2/experience-seeds",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experience-seeds",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experience-seeds/{seed_id}/promote",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experience-seeds/{seed_id}/reject",
-      "surface": "management"
-    },
-    {
-      "method": "GET",
-      "path": "/api/memory/l2/experiences",
-      "surface": "management"
-    },
-    {
-      "method": "GET",
-      "path": "/api/memory/l2/experiences/{experience_id}",
-      "surface": "management"
-    },
-    {
-      "method": "PATCH",
-      "path": "/api/memory/l2/experiences/{experience_id}",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experiences/{experience_id}/cover",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experiences/{experience_id}/hide",
-      "surface": "management"
-    },
-    {
-      "method": "POST",
-      "path": "/api/memory/l2/experiences/{experience_id}/regenerate",
-      "surface": "management"
-    },
-    {
-      "method": "GET",
       "path": "/api/memory/l2/failures",
       "surface": "management"
     },
@@ -1917,8 +1837,33 @@
       "surface": "product"
     },
     {
+      "method": "POST",
+      "path": "/api/timeline/drafts",
+      "surface": "product"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/timeline/drafts/{draft_id}",
+      "surface": "product"
+    },
+    {
       "method": "GET",
       "path": "/api/timeline/drafts/{draft_id}",
+      "surface": "product"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/timeline/drafts/{draft_id}",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/drafts/{draft_id}/commit",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/drafts/{draft_id}/cover",
       "surface": "product"
     },
     {
@@ -1932,13 +1877,33 @@
       "surface": "product"
     },
     {
+      "method": "POST",
+      "path": "/api/timeline/experiences/apply",
+      "surface": "product"
+    },
+    {
       "method": "GET",
       "path": "/api/timeline/experiences/{experience_id}",
       "surface": "product"
     },
     {
+      "method": "PATCH",
+      "path": "/api/timeline/experiences/{experience_id}",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/experiences/{experience_id}/cover",
+      "surface": "product"
+    },
+    {
       "method": "GET",
       "path": "/api/timeline/experiences/{experience_id}/evidence",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/experiences/{experience_id}/review",
       "surface": "product"
     },
     {
@@ -1953,7 +1918,27 @@
     },
     {
       "method": "GET",
+      "path": "/api/timeline/organization",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/organization",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/revisit-feedback",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
       "path": "/api/timeline/standout",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
+      "path": "/api/timeline/suggestions",
       "surface": "product"
     },
     {
