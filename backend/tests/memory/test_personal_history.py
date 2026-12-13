@@ -150,6 +150,7 @@ async def test_find_keeps_active_experiences_across_archive_and_checks_one_membe
                                       source_connection_id="A", include_archived=include_archived)
             assert page["experience_search"] == "available"
             assert [item["experience_id"] for item in page["experiences"]] == ["trip"]
+            assert page["experiences"][0]["focus_event_id"] == ("train" if query == "Train" else None)
     for options in (dict(start=1001, end=3000), dict(start=3000, source_type="browser"),
                     dict(source_type="browser", source_connection_id="B"), dict(source_type="music", end=3000)):
         assert not (await history.find(query="Kyoto", **options))["experiences"]

@@ -85,3 +85,43 @@ it('distinguishes no results from unavailable experience search and rejects inva
   await find('Something');
   expect(await screen.findByRole('alert')).toBeVisible();
 });
+
+it('widens nearby records without losing the original search, source or selection', async () => {
+  const {user, find} = setup();
+  const page = result('Song');
+  transport.post.mockResolvedValue(page);
+  transport.get.mockResolvedValue({success:true,data:{anchor:page.data.events[0],before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  await find('Song');
+  const source = screen.getByRole('combobox',{name:'Source'});
+  await user.selectOptions(source, 'music');
+  await user.click(screen.getByRole('button',{name:'Search'}));
+  await user.click(await screen.findByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Song'}));
+  await user.click(screen.getByRole('button',{name:'Around this time'}));
+  await user.click(await screen.findByRole('button',{name:'Clear source filter'}));
+  expect(transport.get.mock.calls.at(-1)?.[1].params.source_type).toBeUndefined();
+  await user.click(screen.getByRole('button',{name:'Back to results'}));
+  expect(screen.getByRole('combobox',{name:'Source'})).toHaveValue('music');
+  expect(screen.getByRole('checkbox',{name:'Song'})).toBeChecked();
+  expect(screen.getByRole('searchbox')).toHaveValue('Song');
+});
+
+it('separates mentions and prevents adding existing and removed originals again', async () => {
+  const user = userEvent.setup();
+  render(<MemoryRouter><HistoryReader onChoose={vi.fn()} disabledEventIds={['Song']}
+    excludedEventIds={['River']} onClose={vi.fn()}/></MemoryRouter>);
+  const data = result('Song').data;
+  transport.post.mockResolvedValue({success:true,data:{...data,events:[
+    {...data.events[0], event_id:'chat', source_type:'chat', content:'Song from yesterday'},
+    ...data.events, ...result('River').data.events,
+  ]}});
+  await user.type(screen.getByRole('searchbox'),'Song{Enter}');
+  expect(await screen.findByText('Original activity')).toBeVisible();
+  expect(screen.getAllByRole('article')[0]).toHaveTextContent('Already included');
+  await user.click(screen.getByRole('button',{name:'Select records'}));
+  expect(screen.getAllByRole('checkbox',{name:'Song'})[0]).toBeDisabled();
+  expect(screen.getByRole('checkbox',{name:'River'})).toBeDisabled();
+  await user.click(screen.getByRole('button',{name:'Sort by time'}));
+  expect(screen.getAllByRole('article')[0]).toHaveTextContent('Song from yesterday');
+});

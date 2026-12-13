@@ -12,9 +12,12 @@ const coverage = z.enum(['complete', 'partial']);
 const results = z.object({
   experience_search: z.enum(['available', 'unavailable']),
   events: z.array(historyEvent),
-  experiences: z.array(z.object({ experience_id: id, title: z.string(), time_start: z.number(), time_end: z.number() })),
+  experiences: z.array(z.object({
+    experience_id: id, focus_event_id: id.nullable(), title: z.string(), time_start: z.number(), time_end: z.number(),
+  })),
   next_cursor: id.nullable(), coverage,
-});
+}).refine(page => page.experiences.every(item => !item.focus_event_id ||
+  page.events.some(row => !row.archived && row.event_id === item.focus_event_id)), 'Missing matched original');
 const windowSchema = z.object({
   anchor: historyEvent, before: z.array(historyEvent), after: z.array(historyEvent),
   before_cursor: id.nullable(), after_cursor: id.nullable(), coverage,

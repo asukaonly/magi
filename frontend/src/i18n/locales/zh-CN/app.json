@@ -917,6 +917,12 @@
       "visits": "访问 {{count}} 次"
     },
     "find": {
+      "alreadyIn": "已在这段经历中",
+      "excluded": "曾从这段经历移出",
+      "direct": "当时的记录",
+      "mentioned": "对话中提到",
+      "chronological": "按时间排序",
+      "group": "按记录类型分组",
       "title": "查找记录与经历",
       "query": "输入当时的线索",
       "hint": "按标题和正文查找。可以分几次搜索，选好后一起整理。",

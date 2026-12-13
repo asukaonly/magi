@@ -162,10 +162,17 @@ async def search_experiences(
     if limit <= 0:
         return []
     cards = await experience_cards(history, event_ids=event_ids, query=query, limit=limit, member_filter=member_filter)
-    return [
-        {key: card[key] for key in ("experience_id", "title", "time_start", "time_end")}
-        for card in cards
-    ]
+    matches = []
+    for card in cards:
+        members = set(card["source_event_ids"])
+        # Only link to an original already visible on this page. A match on
+        # the user's label or note alone should open the overview.
+        focus = next((ref for ref in event_ids if ref in members), None)
+        matches.append({
+            **{key: card[key] for key in ("experience_id", "title", "time_start", "time_end")},
+            "focus_event_id": focus,
+        })
+    return matches
 
 
 async def intersect_episode_members(

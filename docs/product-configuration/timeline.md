@@ -107,7 +107,12 @@ experiences and drafts open at `/timeline/experiences/:id` and
   page through results and open the records before and after a match. Partial
   coverage and later corrections have distinct labels. The surrounding
   records provide context. Proximity alone does not join them to an experience.
-  Experience matches and records are grouped separately. Including archives
+  Keyword matches separate activity from conversation mentions when both are
+  present in the loaded results. Time order remains available. Source options
+  include types found in results even if the plugin is no longer installed.
+  Widening the nearby window does not reset the search or its selection.
+  A matching active original opens its experience at that record. Matches
+  on experience text alone open the overview. Including archives
   expands the record search without dropping active experience matches. Date
   and source filters must match the same original in an experience. The
   reader explicitly reports when experience lookup is unavailable.

@@ -917,6 +917,12 @@
       "visits": "{{count}} visits"
     },
     "find": {
+      "alreadyIn": "Already included",
+      "excluded": "Previously removed",
+      "direct": "Original activity",
+      "mentioned": "Mentions in conversations",
+      "chronological": "Sort by time",
+      "group": "Group by record type",
       "title": "Find records and experiences",
       "query": "Enter a detail you remember",
       "hint": "Search by title or text. You can select records across searches.",

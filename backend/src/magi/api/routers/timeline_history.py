@@ -48,6 +48,7 @@ class HistoryEvent(BaseModel):
 
 class HistoryExperience(BaseModel):
     experience_id: str
+    focus_event_id: str | None
     title: str
     time_start: float
     time_end: float

@@ -31,12 +31,21 @@ interface Props {
   calendar?: CalendarReturn;
   onChoose?: (ids: string[]) => void;
   busy?: boolean;
+  disabledEventIds?: string[];
+  excludedEventIds?: string[];
 }
 
-export function HistoryReader({ onClose, initialAnchor, range, sources, calendar, onChoose, busy }: Props) {
+const isConversation = (row: HistoryEvent) => ['chat', 'conversation', 'chat_message', 'chat_projector'].includes(row.source_type);
+
+export function HistoryReader({ onClose, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
-  const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources]);
+  const [foundSources, setFoundSources] = useState<string[]>([]);
+  const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources, ...foundSources]);
+  const members = new Set(disabledEventIds);
+  const excluded = new Set(excludedEventIds);
+  const [chronological, setChronological] = useState(false);
+  const widenNearby = useRef(false);
   const begin = useRequestOwner();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('all');
@@ -49,6 +58,7 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
   const [nearby, setNearby] = useState<HistoryWindow | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Pick<HistoryEvent, 'event_id' | 'title' | 'timestamp'>[]>([]);
+  const eligible = selected.filter(item => !members.has(item.event_id) && !excluded.has(item.event_id));
   const [expanded, setExpanded] = useState(false);
   const remove = (id: string) => setSelected(rows => rows.filter(item => item.event_id !== id));
   const activeRow = useRef<HTMLElement>(null);
@@ -68,11 +78,12 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
   const [failed, setFailed] = useState(false);
   const clear = () => {
     begin('read');
+    widenNearby.current = false;
     filter.current = null;
     savedScroll.current = 0; setResults(null); setNearby(null); setLoading(false); setFailed(false);
   };
   const invalidate = () => {
-    clear(); setSelected([]); setSelecting(false); setExpanded(false); setFailed(true);
+    clear(); setFoundSources([]); setSource(''); setSelected([]); setSelecting(false); setExpanded(false); setFailed(true);
   };
   useTimelineInvalidation(invalidate);
   const find = async (cursor?: string) => {
@@ -89,6 +100,7 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
     try {
       const page = await historyApi.find(filter.current, cursor);
       if (!current()) return;
+      setFoundSources(prev => [...new Set([...prev, ...page.events.map(row => row.source_type)])]);
       setResults(prev => prev && cursor ? {
         ...page,
         coverage: prev.coverage === 'partial' ? 'partial' : page.coverage,
@@ -101,7 +113,7 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
   };
   const around = useCallback(async (key: string, direction?: 'before' | 'after', cursor?: string) => {
     const current = begin('read');
-    const controls: HistoryFilter = {source_type: filter.current?.source_type, include_archived: filter.current?.include_archived};
+    const controls: HistoryFilter = {source_type: widenNearby.current ? undefined : filter.current?.source_type, include_archived: filter.current?.include_archived};
     setLoading(true);
     setFailed(false);
     if (!direction && !activeRow.current) savedScroll.current = scrollArea.current?.scrollTop ?? 0;
@@ -132,11 +144,13 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
   const renderRecord = (record: HistoryEvent) => {
     const active = record.event_id === nearby?.anchor.event_id;
     const title = record.title || record.summary || labelForSource(record.source_type, t);
-    const checked = selected.some(row => row.event_id === record.event_id);
+    const inExperience = members.has(record.event_id);
+    const removed = excluded.has(record.event_id);
+    const checked = eligible.some(row => row.event_id === record.event_id);
     return <article key={record.event_id} ref={active ? activeRow : undefined} tabIndex={active ? -1 : undefined}
       className={cn('flex gap-3 rounded-lg p-3 text-sm outline-none', active && 'bg-primary/5 ring-1 ring-inset ring-primary/20')}>
       {selecting && onChoose && !record.archived && <input type="checkbox" aria-label={title}
-        className="mt-1 h-4 w-4 shrink-0 accent-primary" disabled={busy || (!checked && selected.length >= 5000)}
+        className="mt-1 h-4 w-4 shrink-0 accent-primary" disabled={busy || inExperience || removed || (!checked && eligible.length >= 5000)}
         checked={checked} onChange={event => {
           if (!event.target.checked) remove(record.event_id);
           else setSelected(rows => [...rows, {event_id:record.event_id, title, timestamp:record.timestamp}]);
@@ -145,12 +159,18 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <SourceIcon sourceType={record.source_type}/><span>{observationLabel(record.source_type, record.timestamp, t)}</span>
           <time>{dateLabel(record.timestamp)}</time>
+          {inExperience && <span>{t('timeline.find.alreadyIn')}</span>}
+          {removed && <span>{t('timeline.find.excluded')}</span>}
           {active && <span className="font-medium text-primary">{t('timeline.find.focus')}</span>}
           {record.archived && <span>{t('timeline.find.archived')}</span>}
           {!nearby && <span>{t(`timeline.find.match.${record.match}`)}</span>}
         </div>
-        <h3 className="font-medium">{title}</h3>
-        {record.content && record.content !== title && <p className="whitespace-pre-wrap text-foreground/80">{record.content}</p>}
+        {isConversation(record) && record.content.startsWith(title) ?
+          <p className="whitespace-pre-wrap">{record.content.replace(/\*\*([^*\n]+)\*\*/g, '$1')}</p> :
+          <>
+            <h3 className="font-medium">{title}</h3>
+            {record.content && record.content !== title && <p className="whitespace-pre-wrap text-foreground/80">{record.content}</p>}
+          </>}
         {record.correction_status !== 'uncorrected' && <p className="text-xs text-muted-foreground">
           {t(`timeline.find.${record.correction_status}`)} {record.correction_event_id &&
             <button className="underline" onClick={() => void around(record.correction_event_id!)}>{t('timeline.find.correction')}</button>}
@@ -160,6 +180,8 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
       </div>
     </article>;
   };
+  const events = results?.events ?? [];
+  const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="timeline-reading-surface flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
       <DialogHeader className="pr-12">
@@ -199,10 +221,10 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
         {failed && <p role="alert" className="p-3 text-sm">{t('timeline.find.failed')}</p>}
         {(nearby ?? results)?.coverage === 'partial' && <p role="status" className="p-3 text-sm">{t('timeline.find.partial')}</p>}
         {nearby ? <>
-          {results && <Button size="sm" variant="ghost" onClick={() => {begin('read'); setLoading(false); setNearby(null);}}>{t('timeline.find.results')}</Button>}
-          {filter.current?.source_type && <Button variant="ghost" size="sm" onClick={() => {
-            if (filter.current) filter.current = {...filter.current, source_type: undefined};
-            setSource(''); setResults(null); void around(nearby.anchor.event_id);
+          {results && <Button size="sm" variant="ghost" onClick={() => {begin('read'); widenNearby.current = false; setLoading(false); setNearby(null);}}>{t('timeline.find.results')}</Button>}
+          {filter.current?.source_type && !widenNearby.current && <Button variant="ghost" size="sm" disabled={loading} onClick={() => {
+            widenNearby.current = true;
+            void around(nearby.anchor.event_id);
           }}>{t('timeline.find.clearSource')}</Button>}
           {nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
           {nearby.before.map(renderRecord)}
@@ -213,32 +235,41 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
           {results.experience_search === 'unavailable' && <p role="status" className="px-3 text-sm text-muted-foreground">{t('timeline.find.notSearched')}</p>}
           {results.experiences.length > 0 && <h2 className="px-3 pt-2 text-sm font-medium">{t('timeline.find.availableExperiences')}</h2>}
           {results.experiences.map(item => <Link className="block p-3 text-sm text-primary" key={item.experience_id}
-            to={experiencePath(item.experience_id)} state={{calendar}}>{t('timeline.find.openExperience')} · {item.title}</Link>)}
-          {results.events.length > 0 && <h2 className="mx-3 border-b pb-2 pt-2 text-sm font-medium">{t('timeline.find.originals')}</h2>}
-          {results.events.map(renderRecord)}
+            to={experiencePath(item.experience_id)} state={{calendar, eventId: item.focus_event_id ?? undefined}}>{t('timeline.find.openExperience')} · {item.title}</Link>)}
+          {events.length > 0 && <div className="mx-3 flex items-center justify-between border-b pb-2 pt-2 text-sm">
+            <h2 className="font-medium">{t(separate && !chronological ? 'timeline.find.direct' : 'timeline.find.originals')}</h2>
+            {separate && <button className="text-xs text-primary hover:underline" onClick={() => setChronological(value => !value)}>
+              {t(chronological ? 'timeline.find.group' : 'timeline.find.chronological')}
+            </button>}
+          </div>}
+          {separate && !chronological ? <>
+            {events.filter(row => !isConversation(row)).map(renderRecord)}
+            <h2 className="mx-3 border-b py-2 text-sm font-medium">{t('timeline.find.mentioned')}</h2>
+            {events.filter(isConversation).map(renderRecord)}
+          </> : events.map(renderRecord)}
           {!results.events.length && !results.experiences.length && results.coverage === 'complete' && <p className="p-3 text-sm">{t(results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords')}</p>}
           {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => void find(results.next_cursor ?? undefined)}>{t('timeline.find.more')}</Button>}
         </>}
       </div>
-      {onChoose && selected.length > 0 && <div className="border-t px-5 py-3">
+      {onChoose && eligible.length > 0 && <div className="border-t px-5 py-3">
         {expanded && <ul className="mb-2 max-h-[18vh] overflow-auto text-sm">
-          {selected.map(item => <li key={item.event_id} className="flex items-center gap-2 py-1">
+          {eligible.map(item => <li key={item.event_id} className="flex items-center gap-2 py-1">
             <time className="text-xs text-muted-foreground">{dateLabel(item.timestamp)}</time>
             <span className="min-w-0 grow truncate">{item.title}</span>
             <Button variant="ghost" size="sm" aria-label={t('timeline.find.removeSelected',{title:item.title})}
               disabled={busy} onClick={() => remove(item.event_id)}><X size={16}/></Button>
           </li>)}
         </ul>}
-        {selected.length >= 5000 && <p role="status">{t('timeline.find.limit')}</p>}
+        {eligible.length >= 5000 && <p role="status">{t('timeline.find.limit')}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="outline" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-            {t('timeline.find.selected', {count:selected.length})}
+            {t('timeline.find.selected', {count:eligible.length})}
           </Button>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => {setSelected([]); setExpanded(false);}}>
             {t('timeline.find.clearSelected')}
           </Button>
-          <Button className="ml-auto" disabled={busy || loading} onClick={() => onChoose(selected.map(item => item.event_id))}>
-            {t('timeline.find.choose', {count:selected.length})}
+          <Button className="ml-auto" disabled={busy || loading} onClick={() => onChoose(eligible.map(item => item.event_id))}>
+            {t('timeline.find.choose', {count:eligible.length})}
           </Button>
         </div>
       </div>}
