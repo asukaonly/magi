@@ -22,17 +22,21 @@ class _MaintenanceHarness(UnifiedMemoryMaintenanceMixin):
         self.l0 = None
         self.l1 = None
         self.l2 = l2
+        self.memory_db_path = l2.db_path
         self.l3 = None
         self.l4 = None
         self._archive_dir = archive_dir
 
 
 @pytest.mark.asyncio
-async def test_l2_referenced_l1_event_ids_collects_active_l2_sources(tmp_path) -> None:
+@pytest.mark.parametrize("paused", [False, True])
+async def test_l2_referenced_l1_event_ids_collects_active_l2_sources(tmp_path, paused: bool) -> None:
     db_path = tmp_path / "memory.db"
     await _seed_l2_reference_db(db_path)
     l2 = _DummyL2(db_path)
     harness = _MaintenanceHarness(l2, tmp_path / "archive")
+    if paused:
+        harness.l2 = None
 
     protected = await harness._l2_referenced_l1_event_ids(
         [
@@ -60,11 +64,12 @@ async def test_l2_referenced_l1_event_ids_collects_active_l2_sources(tmp_path) -
         ]
     )
 
-    assert l2.initialized is True
+    assert l2.initialized is not paused
     assert protected == {
         "episode-active",
         "experience-event",
         "experience-episode",
+        "experience-excluded",
         "key-event",
         "seed-event",
         "seed-episode",
