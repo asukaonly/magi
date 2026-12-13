@@ -14,6 +14,7 @@ from ..memory.l2.experiences.period import period_experiences
 from ..memory.l2.experiences.curation import require_version
 from ..memory.l2.experiences.organization import OrganizationStore
 from ..memory.personal_history import PersonalHistory, history_event
+from ..memory.privacy_filter import is_excluded_from_llm
 from .period_text import moment_title, preview_text
 
 
@@ -32,6 +33,25 @@ def _personal_record(event: dict[str, Any]) -> bool:
         and event.get("content_type") not in {"runtime_derivation", "tool_result"}
         and event.get("evidence_class")
         not in {"assistant_freeform", "assistant_runtime_derivation"}
+    )
+
+
+async def latest_record_preview(history: PersonalHistory, event: dict[str, Any]) -> str:
+    """Use only the original already authorized by the empty day's history lookup."""
+    if not _personal_record(event) or is_excluded_from_llm(event):
+        return ""
+    metadata = event.get("metadata_json") or {}
+    snapshot = metadata.get("activity_snapshot") or {}
+    if event.get("privacy_labels") or metadata.get("privacy_labels") or snapshot.get("privacy_labels"):
+        return ""
+    path = getattr(history.memory.l2, "db_path", None)
+    if not path or await OrganizationStore(path, history.user_id).omitted_previews([event["event_id"]]):
+        return ""
+    # A missing title must not fall back to the raw transcript or capture.
+    title, summary = snapshot.get("title"), snapshot.get("summary")
+    return moment_title(
+        title if isinstance(title, str) else "", event["source"],
+        summary if isinstance(summary, str) else "",
     )
 
 

@@ -775,3 +775,39 @@ async def test_hour_uses_readable_source_titles_instead_of_machine_keys():
     assert view["summary"] == "当地小吃（访问 2 次）"
     missing = builder._to_raw_event({"source": "chrome_history", "event_id": "not-a-title"}, locale="en")
     assert missing["title"] == "Chrome history"
+
+
+async def test_empty_day_preview_uses_one_permitted_record_and_respects_omissions(monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi.timeline.period_moments import OrganizationStore
+    from magi.timeline.viewport_builder import TimelineViewportBuilder
+
+    omitted = AsyncMock(return_value=set())
+    monkeypatch.setattr(OrganizationStore, "omitted_previews", omitted)
+    page = AsyncMock()
+    history = SimpleNamespace(
+        client_id="local-owner", user_id="owner", memory=SimpleNamespace(l2=SimpleNamespace(db_path=":memory:")), page=page,
+    )
+    builder = TimelineViewportBuilder(l1_store=None)
+    record = {"timestamp": 7200, "source": "chrome_history", "event_id": "visit",
+              "correction_status": "uncorrected", "content": "Private raw content",
+              "metadata_json": {"activity_snapshot": {"title": "Chrome 浏览 · 京都旅行笔记"}}}
+
+    async def read(**changes):
+        page.return_value = ([{**record, **changes}], None, False)
+        result = await builder.build_viewport(scale="day", start=86400, end=172800, history=history)
+        assert result["latest_record_at"] == 7200 and "Private raw content" not in str(result)
+        return result.get("latest_record_preview")
+
+    assert await read() == "京都旅行笔记"
+    assert page.await_count == 1
+    assert not await read(author_type="assistant")
+    assert not await read(correction_status="later_corrected")
+    assert not await read(metadata_json={"privacy_level":"private"})
+    assert not await read(metadata_json={"activity_snapshot":{"privacy_labels":["sensitive"]}})
+    assert not await read(metadata_json={})
+    assert not await read(metadata_json={"activity_snapshot":{"title":"邮箱 xyz@example.com"}})
+    omitted.return_value = {"visit"}
+    assert not await read()
+    omitted.side_effect = RuntimeError("Unavailable")
+    assert not await read()

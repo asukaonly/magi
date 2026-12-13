@@ -601,6 +601,7 @@ export const TimelinePage: React.FC = () => {
               onOpenExperience={handleOpenExperience}
               onOrganizeExperience={handleOrganizeExperience}
               onFindOriginals={query => setHistory({initialSearch:{query, start:viewportStart, end:viewportEnd}})}
+              onOpenSources={() => navigate('/memory/sources')}
               onLatestDay={timestamp => { setTrail([]); jump('day', timestamp); }}
               onAddNote={() => setEntrySheetOpen(true)}
             />

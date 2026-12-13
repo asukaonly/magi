@@ -30,6 +30,7 @@ interface DaySceneReaderProps {
   onOpenHour?: (timestamp: number) => void;
   onAddNote?: () => void;
   onFindOriginals?: (query: string) => void;
+  onOpenSources?: () => void;
   onLatestDay?: (timestamp:number) => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
@@ -65,7 +66,7 @@ function sameActivity(row: TimelineClusterBlock, previous: TimelineClusterBlock)
 
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   viewport, dateLabel, anchorId, anchorTime, placeLine, coverUrl, manualEntries, notesReady = true, onOpenExperience,
-  pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onFindOriginals, onLatestDay, onEditManualEntry, onDeleteManualEntry, onOpenCover,
+  pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onFindOriginals, onOpenSources, onLatestDay, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
   const { t, i18n } = useTranslation("app");
   const rows = useMemo(() => dayRows(viewport.clusters ?? [], manualEntries), [viewport.clusters, manualEntries]);
@@ -193,11 +194,17 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
           {notesReady && !rows.length && <div className="border-t border-border/60 py-7">
             <p className="text-sm text-muted-foreground">{t('timeline.immersive.scene.emptyDayTitle')}</p>
             {onLatestDay && latest !== undefined && <button type="button" onClick={() => onLatestDay(latest)}
-              className="me-5 mt-3 text-sm text-primary hover:underline">
+              className="mt-4 block max-w-xl text-left text-sm text-primary hover:underline">
               {t('timeline.readDay.latest', {date:new Date(latest * 1000).toLocaleDateString(i18n.language, {year:'numeric', month:'short', day:'numeric'})})}
+              {viewport.latest_record_preview && <span className="mt-1 line-clamp-2 leading-6 text-foreground/85 wrap-anywhere">
+                {viewport.latest_record_preview}
+              </span>}
             </button>}
             {onAddNote && <button type="button" onClick={onAddNote} className="mt-3 text-sm text-primary hover:underline">
               {t('timeline.immersive.scene.notes.add')}
+            </button>}
+            {onOpenSources && <button type="button" onClick={onOpenSources} className="ms-5 mt-3 text-sm text-muted-foreground hover:underline">
+              {t('timeline.readDay.sources')}
             </button>}
           </div>}
           {rows.map((row, index) => {

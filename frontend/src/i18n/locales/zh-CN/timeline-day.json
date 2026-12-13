@@ -22,5 +22,6 @@
   "notesFailed": "这段时间的手记暂时无法读取。",
   "latest": "查看最近有记录的一天 · {{date}}",
   "findOriginals": "查找当天原件",
-  "findHint": "选中摘要里的文字，按选中的内容查找。"
+  "findHint": "选中摘要里的文字，按选中的内容查找。",
+  "sources": "查看来源状态"
 }

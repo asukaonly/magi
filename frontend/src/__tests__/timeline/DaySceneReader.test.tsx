@@ -392,12 +392,16 @@ it('links an empty day to the latest authorized record day only after notes are 
   const viewport = makeViewport();
   viewport.clusters = [];
   viewport.latest_record_at = 1700000000;
+  viewport.latest_record_preview = '去植物园看樱花';
   const go = vi.fn();
-  const props = {viewport, dateLabel:'今天', manualEntries:[], onLatestDay:go};
+  const sources = vi.fn();
+  const props = {viewport, dateLabel:'今天', manualEntries:[], onLatestDay:go, onOpenSources:sources};
   const ui = render(<DaySceneReader {...props} notesReady={false}/>);
   expect(screen.queryByText(/最近有记录/)).toBeNull();
   ui.rerender(<DaySceneReader {...props} notesReady/>);
-  await userEvent.click(screen.getByRole('button', {name:/最近有记录/}));
+  await userEvent.click(screen.getByRole('button', {name:'查看来源状态'}));
+  expect(sources).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole('button', {name:/最近有记录.*去植物园看樱花/}));
   expect(go).toHaveBeenCalledWith(1700000000);
 });
 

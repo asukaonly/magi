@@ -227,6 +227,7 @@ export interface TimelineViewportResponse {
   cover?: TimelineCoverState;
   period_review?: TimelinePeriodReview;
   latest_record_at?: number;
+  latest_record_preview?: string;
   /** Top labels for the period from LocationResolver (city/region/POI),
    *  ordered by aggregate time-weighted contribution. Index 0 is the
    *  primary chip; subsequent entries can be rendered as secondary chips. */
@@ -280,6 +281,9 @@ export const timelineApi = {
     const viewport = unwrapGatewayPayload(response);
     if (options.scale === 'week' || options.scale === 'month') {
       return { ...viewport, period_review: periodReviewSchema.parse(viewport.period_review) };
+    }
+    if (viewport.latest_record_preview !== undefined) {
+      z.string().trim().min(1).max(240).parse(viewport.latest_record_preview);
     }
     if (viewport.latest_record_at !== undefined) {
       z.number().finite().min(-8.64e12).max(8.64e12).parse(viewport.latest_record_at);

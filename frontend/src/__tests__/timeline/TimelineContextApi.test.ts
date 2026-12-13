@@ -34,3 +34,9 @@ it('rejects invalid navigation timestamps for empty days', async () => {
   transport.get.mockResolvedValue({latest_record_at: 'last day'});
   await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
 });
+
+
+it('rejects invalid latest record previews', async () => {
+  transport.get.mockResolvedValue({latest_record_at: 1200, latest_record_preview: {title:'oops'}});
+  await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
+});

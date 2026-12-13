@@ -28,6 +28,7 @@ from .viewport_i18n import normalize_locale, source_label, timeline_t
 from .viewport_overview import TimelineOverviewBuilder
 from .viewport_state_summary import TimelineStateSummaryBuilder
 from .viewport_themes import ThemeCardBuilder
+from .period_moments import latest_record_preview
 from .period_review import TimelinePeriodReviewBuilder
 
 logger = get_logger("magi.timeline.viewport_builder")
@@ -198,13 +199,15 @@ class TimelineViewportBuilder:
         )
 
         if scale == "day" and history and not query and not sources.events and not derived.clusters:
-            # Only expose a date hint, never a second day of original records.
+            # Preview only the single latest authorized record and respect hidden activity.
             try:
                 rows, _, partial = await history.page(end=time.time(), limit=1)
                 if rows and not partial:
                     timestamp = float(rows[0]["timestamp"])
                     if not start <= timestamp < end:
                         response["latest_record_at"] = timestamp
+                        if preview := await latest_record_preview(history, rows[0]):
+                            response["latest_record_preview"] = preview
             except Exception as exc:
                 logger.debug("Latest visible timeline day unavailable", error_type=type(exc).__name__)
         return response
