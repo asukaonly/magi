@@ -182,10 +182,13 @@ describe('production timeline routes and HTTP boundaries', () => {
     const active = {event_id:focus.event_id, timestamp:stamp, title:focus.content_preview, source_type:'browser', content:'', summary:'',
       match:'time', correction_status:'uncorrected', correction_event_id:null, archived:false};
     const chapter = {chapter_id:'kyoto', title:'An evening in Kyoto', summary:'Leave time for the river', event_ids:['song','sunset']};
-    transport.get.mockResolvedValueOnce(ok({...detail, chapters:[chapter],
-      reading_sections:[{chapter_id:'kyoto',count:2,records:[original,focus]}]}));
     const read = transport.get.getMockImplementation()!;
     transport.get.mockImplementation(async (path:string) => {
+      if (path === '/timeline/experiences/trip') return ok({...detail, chapters:[chapter],
+        reading_sections:[{chapter_id:'kyoto',count:2,records:[original,focus]}]});
+      if (path === '/timeline/viewport') return ok({...viewport, clusters:[
+        {...viewport.clusters[0], episode_id:'kyoto', source_event_ids:['song','sunset'], representative_event_ids:['song']},
+      ]});
       if (path === '/timeline/events/sunset/around') return ok({
         anchor:active, before:[{...active,event_id:'shop',title:'Sweet shop'}], after:[],
         coverage:'complete', before_cursor:null, after_cursor:null,
@@ -204,6 +207,8 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(transport.post).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole('article',{current:true})).getByRole('link',{name:t.day}));
     expect(window.history.state.usr).toMatchObject({fromExperience:'trip',calendar:{eventId:'sunset',moment:stamp}});
+    const row = await screen.findByRole('button',{name:/An evening/}, {timeout:5000});
+    await waitFor(() => expect(row).toHaveFocus());
   });
 
   it('expands only the chosen chapter and keeps unassigned records visible', async () => {
