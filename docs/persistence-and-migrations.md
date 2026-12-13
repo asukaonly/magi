@@ -1070,6 +1070,13 @@ summaries lose their prose and descriptive fields during the upgrade. Stale
 insight metadata remains available to the correction worker. A downgrade
 cannot restore erased data.
 
+## Chapter restoration at v70
+
+`v70_chapter_restore` adds one nullable chapter ID to the existing member
+row. Only an explicit exclusion from a surviving manual chapter sets it.
+Restoring the member, deleting the chapter or forgetting the source clears
+the association. Downgrade refuses to discard a pending restoration.
+
 ## Experience cutover at v68
 
 `v68_experience_curation` replaces the seven experience tables at an empty

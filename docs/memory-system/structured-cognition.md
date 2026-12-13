@@ -172,8 +172,11 @@ Structure and user decisions carry distinct revisions. Annotations use a digest
 of identity, visibility, label, note, cover and pin. A missing precondition
 returns 428 and a stale one returns 409. Hiding and completion are independent.
 Explicit exclusions require restoration before the record can rejoin. Removing
-a member retracts the generated review and dependent phases. Independent
-handwritten fields remain until the last legal original is lost.
+a member retracts the generated review. A hand-written phase keeps its
+identity, title and remaining members. Empty phases disappear. Restoring a
+member returns it to the same phase if it still exists. Forgetting removes
+the link permanently. Independent handwritten fields remain until the last
+legal original is lost.
 
 `experience_recall` can cite a confirmed, active experience when its complete
 evidence is authorized. Personal history and model access have different

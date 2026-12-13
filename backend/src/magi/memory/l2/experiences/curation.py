@@ -14,6 +14,7 @@ import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async, sqlite_transaction_async
 from ...application_errors import MemoryApplicationError
+from .chapter_membership import clear_missing_chapter_links, reconcile_chapters
 from .codec import experience_chapter_row_to_dict, experience_row_to_dict
 from .experience_rows import _write_experience_chapters
 from .experience_sources import _event_references_are_active
@@ -65,18 +66,13 @@ async def restrict_structure(db: aiosqlite.Connection, key: str, now: float) -> 
     rows = list(
         await db.execute_fetchall(
             """SELECT member_id,occurred_at FROM experience_members
-           WHERE experience_id=? AND member_type='event' AND role!='excluded'""",
+           WHERE experience_id=? AND member_type='event' AND role!='excluded' ORDER BY occurred_at,member_id""",
             (key,),
         )
     )
     refs_json = json.dumps(sorted({str(row[0]) for row in rows}))
     await withdraw_generated(db, key)
-    await db.execute(
-        """DELETE FROM experience_chapters WHERE experience_id=? AND
-           (json_array_length(event_ids_json)=0 OR EXISTS (
-             SELECT 1 FROM json_each(event_ids_json) WHERE value NOT IN (SELECT value FROM json_each(?))))""",
-        (key, refs_json),
-    )
+    await reconcile_chapters(db, key, (row[0] for row in rows), now)
     if not rows:
         await db.execute("DELETE FROM experience_dependencies WHERE experience_id=?", (key,))
         await db.execute("DELETE FROM experience_members WHERE experience_id=?", (key,))
@@ -283,9 +279,15 @@ class CurationStore:
         if action == "remove":
             if not set(ids) <= active or not active.difference(ids):
                 raise invalid("Removal requires a remaining event")
+            prior = {
+                ref: chapter["chapter_id"]
+                for chapter in item["chapters"]
+                for ref in chapter["event_ids"]
+            }
             await db.executemany(
-                "UPDATE experience_members SET role='excluded' WHERE experience_id=? AND member_id=?",
-                [(key, ref) for ref in ids],
+                """UPDATE experience_members SET role='excluded',excluded_chapter_id=?
+                   WHERE experience_id=? AND member_type='event' AND member_id=?""",
+                [(prior.get(ref), key, ref) for ref in ids],
             )
         else:
             if action == "restore" and not set(ids) <= excluded:
@@ -316,6 +318,7 @@ class CurationStore:
             raise invalid("Duplicate chapter")
         key = item["experience_id"]
         await _write_experience_chapters(db, experience_id=key, chapters=chapters, now=now)
+        await clear_missing_chapter_links(db, key)
         await withdraw_generated(db, key)
         await db.execute(
             "UPDATE experiences SET updated_at=?, structure_revision=structure_revision+1 WHERE experience_id=?",

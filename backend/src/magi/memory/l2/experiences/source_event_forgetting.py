@@ -371,11 +371,9 @@ async def _remove_forgotten_chapter_refs(
         for row in rows:
             chapter_event_ids = decode_stored_ids(row[1])
             chapter_episode_ids = decode_stored_ids(row[2])
-            if row[3] and event_ids.intersection(chapter_event_ids):
-                await db.execute(
-                    "DELETE FROM experience_chapters WHERE experience_id=? AND chapter_id=?",
-                    (experience_id, row[0]),
-                )
+            if row[3]:
+                # Curated chapters are hand-written. restrict_structure intersects their
+                # membership with surviving originals later in this same transaction.
                 continue
             await db.execute(
                 """

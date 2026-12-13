@@ -141,3 +141,37 @@ async def test_draft_revision_survives_json_round_trip_and_clock_stalls(
         current = (await store.read_draft(key))["revision"]
         assert current == previous + 1
         previous = current
+
+
+async def test_manual_chapter_survives_exclude_restart_restore_and_forget(l2_store_with_schema):
+    store = DraftStore(l2_store_with_schema.db_path, "user")
+    key = await create(store, {"a": 1, "b": 2})
+    chapter = {"chapter_id": "walk", "title": "My walk", "event_ids": ["a", "b"]}
+    await change(store, key, "group", "chapters", chapters=[chapter])
+    await change(store, key, "exclude", "remove", event_ids=["a"])
+    reopened = DraftStore(store.path, store.owner)
+    remaining, = (await reopened.read(key))["chapters"]
+    assert remaining["title"] == "My walk" and remaining["event_ids"] == ["b"]
+    await change(reopened, key, "restore", "restore", event_ids=["a"])
+    restored, = (await reopened.read(key))["chapters"]
+    assert restored["chapter_id"] == "walk" and restored["event_ids"] == ["a", "b"]
+    await l2_store_with_schema.forget_source_events(["a"], reason="withdraw")
+    kept, = (await reopened.read(key))["chapters"]
+    assert kept["event_ids"] == ["b"] and kept["title"] == "My walk"
+    with pytest.raises(MemoryApplicationError):
+        await change(reopened, key, "stale", "restore", event_ids=["a"])
+
+
+async def test_restore_cannot_recreate_a_removed_chapter(l2_store_with_schema):
+    store = DraftStore(l2_store_with_schema.db_path, "user")
+    key = await create(store, {"a": 1, "b": 2})
+    chapter = {"chapter_id": "walk", "title": "My walk", "event_ids": ["a", "b"]}
+    await change(store, key, "group", "chapters", chapters=[chapter])
+    await change(store, key, "exclude", "remove", event_ids=["b"])
+    await change(store, key, "clear", "chapters", chapters=[])
+    await change(store, key, "replace", "chapters", chapters=[dict(chapter, event_ids=["a"])])
+    await change(store, key, "restore", "restore", event_ids=["b"])
+    kept, = (await store.read(key))["chapters"]
+    assert kept["event_ids"] == ["a"]
+    await change(store, key, "last", "remove", event_ids=["a"])
+    assert (await store.read(key))["chapters"] == []
