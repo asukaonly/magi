@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Link } from 'react-router';
-import { experienceApi, type Evidence, type ExperienceAction, type ExperienceDetail } from '@/api/modules/timelineExperiences';
+import { experienceApi, type Chapter, type Evidence, type ExperienceAction, type ExperienceDetail } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EvidenceLine, PageFooter } from '@/components/timeline/experiences/Common';
@@ -16,13 +16,16 @@ interface Props {
   item: ExperienceDetail;
   apply: (change: ExperienceAction) => void;
   disabled: boolean;
+  conflict: boolean;
+  chapterEdits?: Chapter[];
+  onEditChapters: (rows?: Chapter[]) => void;
 }
 
-export function Members({item, apply, disabled}: Props) {
+export function Members({item, apply, disabled, conflict, chapterEdits, onEditChapters: setChapters}: Props) {
   const {t} = useTranslation('app');
   const {calendar} = useTimelineState();
-  const [editing, setEditing] = useState(false);
-  const [chapters, setChapters] = useState(item.chapters);
+  const editing = chapterEdits !== undefined;
+  const chapters = chapterEdits ?? item.chapters;
   const [chapter, setChapter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [removing, setRemoving] = useState<Evidence>();
@@ -46,7 +49,7 @@ export function Members({item, apply, disabled}: Props) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">{t('timeline.curate.records', {count: item.source_event_count})}</h2>
       <div className="flex flex-wrap gap-2">
-        {!editing && item.status === 'active' && <Button variant="outline" size="sm" onClick={() => {setEditing(true); setChapter(''); setSelected([]); setRemoving(undefined);}}>{t('timeline.curate.editChapters')}</Button>}
+        {!editing && item.status === 'active' && <Button variant="outline" size="sm" onClick={() => {setChapters(item.chapters); setChapter(''); setSelected([]); setRemoving(undefined);}}>{t('timeline.curate.editChapters')}</Button>}
         {!editing && item.progress === 'ongoing' && item.status !== 'hidden' &&
           <Button size="sm" onClick={() => setFinding(true)}>{t('timeline.curate.append')}</Button>}
       </div>
@@ -65,8 +68,8 @@ export function Members({item, apply, disabled}: Props) {
         <Button variant="outline" size="sm" className="mr-auto" onClick={() => setChapters([...chapters, {
           chapter_id: crypto.randomUUID(), title: '', event_ids: [],
         }])}>{t('timeline.curate.newChapter')}</Button>
-        <Button size="sm" variant="ghost" onClick={() => {setChapters(item.chapters); setEditing(false);}}>{t('common.cancel')}</Button>
-        <Button size="sm" disabled={chapters.some(c => !c.title.trim() || !c.event_ids.length)}
+        <Button size="sm" variant="ghost" onClick={() => setChapters()}>{t('common.cancel')}</Button>
+        <Button size="sm" disabled={conflict || chapters.some(c => !c.title.trim() || !c.event_ids.length)}
           onClick={() => apply({action: 'chapters', chapters})}>{t('common.save')}</Button>
       </div>
     </div> : chapters.length > 0 && <div className="flex flex-wrap gap-2">
@@ -102,6 +105,8 @@ export function Members({item, apply, disabled}: Props) {
           </EvidenceLine>
           {removing?.event_id === record.event_id && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
             <p className="mr-auto">{item.source_event_count > 1 ? t('timeline.curate.removeHint', {count: item.source_event_count - 1}) : t('timeline.curate.last')}</p>
+            {item.source_event_count > 1 && assigned?.event_ids.length === 1 &&
+              <p>{t('timeline.curate.emptyChapterWarning', {title: assigned.title})}</p>}
             <Button size="sm" variant="ghost" onClick={() => setRemoving(undefined)}>{t('common.cancel')}</Button>
             {item.source_event_count > 1 && <Button size="sm" variant="outline" onClick={() => apply({action:'remove', event_ids:[record.event_id]})}>{t('timeline.curate.exclude')}</Button>}
           </div>}
@@ -109,7 +114,7 @@ export function Members({item, apply, disabled}: Props) {
       })}
       <PageFooter page={page}/>
     </div>
-    {item.status === 'active' && item.excluded_evidence.length > 0 && <details>
+    {!editing && item.status === 'active' && item.excluded_evidence.length > 0 && <details>
       <summary className="cursor-pointer text-sm text-muted-foreground">{t('timeline.curate.excluded')} · {item.excluded_evidence.length}</summary>
       {item.excluded_evidence.map(record => <EvidenceLine key={record.event_id} item={record}>
         <Button variant="outline" size="sm" onClick={() => apply({action: 'restore', event_ids: [record.event_id]})}>{t('timeline.curate.restore')}</Button>

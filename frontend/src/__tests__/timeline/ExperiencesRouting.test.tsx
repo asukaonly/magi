@@ -392,3 +392,136 @@ describe('draft save and navigation boundaries', () => {
     expect(transport.post).not.toHaveBeenCalled();
   });
 });
+
+describe('experience edits across refresh, conflicts and failed writes', () => {
+  const detailPath = '/timeline/experiences/trip';
+  const chapter = {chapter_id:'rail', title:'Train ride', event_ids:[original.event_id]};
+
+  it('keeps edits after a failed refresh and permits a read retry without saving', async () => {
+    const user = userEvent.setup();
+    await open(detailPath);
+    await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:t.edit}));
+    fireEvent.change(screen.getByLabelText(t.name), {target:{value:'Unsaved title'}});
+    const read = transport.get.getMockImplementation()!;
+    transport.get.mockImplementation(async (path:string) => {
+      if (path === detailPath) throw {status:503};
+      return read(path);
+    });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(await screen.findByText(t.editInterrupted,{}, {timeout:3000})).toBeInTheDocument();
+    expect(screen.getByLabelText(t.name)).toHaveValue('Unsaved title');
+    transport.get.mockImplementation(read);
+    await user.click(screen.getByRole('button',{name:en.timeline.review.retry}));
+    await waitFor(() => expect(screen.queryByText(t.editInterrupted)).toBeNull());
+    expect(screen.getByLabelText(t.name)).toHaveValue('Unsaved title');
+    expect(transport.patch).not.toHaveBeenCalled();
+  });
+
+  it('hides pending text until reauthorization, then clears it if access is lost', async () => {
+    const user = userEvent.setup();
+    await open(detailPath);
+    const {APP_EVENTS} = await import('@/constants/events');
+    const recheck = () => act(() => {
+      window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail:{resource:'sources'}}));
+    });
+    await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:t.edit}));
+    fireEvent.change(screen.getByLabelText(t.name), {target:{value:'Local private edit'}});
+    let authorize!: (value:unknown) => void;
+    transport.get.mockImplementationOnce(() => new Promise(resolve => {authorize = resolve;}));
+    recheck();
+    expect(screen.queryByDisplayValue('Local private edit')).toBeNull();
+    expect(screen.queryByText(detail.user_note)).toBeNull();
+    await act(async () => authorize(ok(detail)));
+    expect(await screen.findByLabelText(t.name)).toHaveValue('Local private edit');
+    await screen.findByText(original.content_preview);
+    transport.get.mockRejectedValueOnce({status:403});
+    recheck();
+    await screen.findByText(t.unavailable);
+    expect(screen.queryByDisplayValue('Local private edit')).toBeNull();
+    expect(screen.queryByText(original.content_preview)).toBeNull();
+    await user.click(screen.getByRole('button',{name:en.timeline.review.retry}));
+    await screen.findByText(original.content_preview);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps only changed annotation fields on explicit conflict recovery', async () => {
+    const user = userEvent.setup();
+    await open(detailPath);
+    await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:t.edit}));
+    const save = screen.getByRole('button',{name:en.common.save});
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(t.name), {target:{value:'My title'}});
+    const updated = {...detail, annotation_revision:'c'.repeat(64), user_note:'Another device'};
+    transport.patch.mockRejectedValueOnce({status:409}).mockResolvedValueOnce(ok({...updated, user_label:'My title'}));
+    transport.get.mockResolvedValueOnce(ok(updated));
+    await user.click(save);
+    await screen.findByText(t.conflict);
+    expect(screen.getByLabelText(t.name)).toHaveValue('My title');
+    expect(screen.getByLabelText(t.note)).toHaveValue(updated.user_note);
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('button',{name:t.continueEditing}));
+    await user.click(save);
+    await screen.findByRole('heading',{name:'My title'});
+    expect(transport.patch).toHaveBeenLastCalledWith(detailPath,{user_label:'My title',expected_revision:updated.annotation_revision});
+  });
+
+  it('guards chapter edits against other actions, navigation and remote structure changes', async () => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValueOnce(ok({...detail,chapters:[chapter]}));
+    await open(detailPath);
+    await screen.findByText(original.content_preview);
+    await user.click(screen.getByRole('button',{name:t.editChapters}));
+    fireEvent.change(screen.getByRole('textbox'), {target:{value:'New chapter name'}});
+    for (const name of [t.edit, t.complete, t.hide, t.delete, t.pin]) {
+      expect(screen.getByRole('button',{name})).toBeDisabled();
+    }
+    const ask = vi.spyOn(window,'confirm').mockReturnValue(false);
+    try {
+      await user.click(screen.getByText('Test navigation'));
+      expect(ask).toHaveBeenCalledWith(t.leaveUnsaved);
+      expect(window.location.pathname).toBe(detailPath);
+    } finally { ask.mockRestore(); }
+    transport.post.mockRejectedValueOnce({status:409});
+    transport.get.mockResolvedValueOnce(ok({...detail,structure_revision:4}));
+    await user.click(screen.getByRole('button',{name:en.common.save}));
+    await screen.findByText(t.chapterConflict);
+    expect(screen.getByRole('textbox')).toHaveValue('New chapter name');
+    expect(screen.getByRole('button',{name:en.common.save})).toBeDisabled();
+    await user.click(screen.getByRole('button',{name:t.continueEditing}));
+    await user.click(screen.getByRole('button',{name:en.common.save}));
+    expect(transport.post).toHaveBeenLastCalledWith('/timeline/experiences/apply',expect.objectContaining({
+      action:'chapters', chapters:[{...chapter,title:'New chapter name'}], expected_structure_revision:4,
+    }));
+  });
+
+  it('locks the detail during mutation and retries the same decision with the same key', async () => {
+    const user = userEvent.setup();
+    await open(detailPath);
+    await screen.findByText(original.content_preview);
+    let fail!: () => void;
+    transport.post.mockImplementationOnce(() => new Promise((_, reject) => {fail=() => reject({status:503});}));
+    await user.click(screen.getByRole('button',{name:t.complete}));
+    expect(screen.getByRole('button',{name:t.edit})).toBeDisabled();
+    expect(screen.getByRole('button',{name:t.editChapters})).toBeDisabled();
+    await user.click(screen.getByText('Test navigation'));
+    expect(window.location.pathname).toBe(detailPath);
+    await act(async () => fail());
+    await user.click(await screen.findByRole('button',{name:en.timeline.review.retry}));
+    await screen.findByText(original.content_preview);
+    expect(transport.post).toHaveBeenCalledTimes(2);
+    expect(transport.post.mock.calls[1]).toEqual(transport.post.mock.calls[0]);
+  });
+
+  it('warns before removing the only record in a chapter', async () => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValueOnce(ok({...detail,chapters:[chapter]}));
+    await open(detailPath);
+    await screen.findByText(original.content_preview);
+    await user.click(screen.getAllByRole('button',{name:t.remove})[0]);
+    expect(screen.getByText(t.emptyChapterWarning.replace('{{title}}',chapter.title))).toBeInTheDocument();
+    expect(transport.post).not.toHaveBeenCalled();
+  });
+});

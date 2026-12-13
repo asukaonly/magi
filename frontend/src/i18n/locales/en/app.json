@@ -1063,7 +1063,9 @@
       "targetChanged": "The destination has changed. Keep these records in a manual draft, then review your selection and choose a destination again.",
       "invalid": "The change could not be saved. Check the title, note, selection or cover and try again.",
       "editInterrupted": "Could not refresh this experience. Your edits are still here.",
-      "chapterConflict": "The records or chapters changed while you were editing. Review your changes before reloading.",
+      "continueEditing": "Keep my edits on the latest version",
+      "emptyChapterWarning": "Removing the last record in “{{title}}” will also remove that chapter.",
+      "chapterConflict": "The records or chapters changed. Check your edits before saving them over the latest chapters. Reloading discards your edits.",
       "previewFailed": "Could not create a draft. Check the range or select records directly."
     }
   },
