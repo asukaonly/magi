@@ -1168,3 +1168,61 @@ async def test_portals_do_not_displace_readable_revisits(timeline):
             ))
     cards = (await client.get("suggestions")).json()["items"]
     assert [card["event_ids"] for card in cards] == [["visit-0-0", "visit-1-0"]]
+
+
+@pytest.mark.asyncio
+async def test_default_titles_follow_corrections_without_copying_private_replacements(timeline):
+    import aiosqlite
+
+    client, memory = timeline
+    draft = (
+        await client.post("drafts", json={"event_ids": ["one"], "idempotency_key": "open"})
+    ).json()
+    path = f"drafts/{draft['draft_id']}"
+    assert draft["title_correction_status"] == "uncorrected"
+    async with aiosqlite.connect(memory.memory_db_path) as db:
+        await db.execute(
+            """INSERT INTO memory_corrections(
+            correction_id,request_id,actor_id,target_kind,target_id,slot_key,claim_fingerprint,
+            correction_kind,before_json,source_event_id,created_at
+        ) VALUES('fix','request',?,'assertion','target','slot','finger','record_error','{}','two',1)""",
+            (CANONICAL_LOCAL_USER,),
+        )
+        await db.execute("""INSERT INTO memory_correction_evidence_events(correction_id,event_id,target_kind,created_at)
+            VALUES('fix','one','assertion',1)""")
+        await db.commit()
+
+    paired = {"x-magi-client-id": "paired"}
+    draft_row = (await client.get("drafts", headers=paired)).json()["items"][0]
+    assert draft_row["display_title"] == "work one"
+    assert draft_row["title_correction_status"] == "later_corrected"
+    assert (await client.get(path, headers=paired)).json()[
+        "title_correction_status"
+    ] == "later_corrected"
+    item = (
+        await client.post(
+            path + "/commit",
+            json={
+                "expected_revision": draft["revision"],
+                "idempotency_key": "save",
+            },
+        )
+    ).json()
+    detail_path = f"experiences/{item['experience_id']}"
+    for response in (
+        await client.get("experiences", headers=paired),
+        await client.get(detail_path, headers=paired),
+    ):
+        assert "work two" not in response.text
+        value = response.json()
+        card = value["items"][0] if "items" in value else value
+        assert card["display_title"] == "work one"
+        assert card["title_correction_status"] == "later_corrected"
+    renamed = (
+        await client.patch(
+            detail_path,
+            json={"user_label": "My own title", "expected_revision": item["annotation_revision"]},
+        )
+    ).json()
+    assert renamed["title_correction_status"] == "uncorrected"
+    assert renamed["reading_sections"][0]["records"][0]["correction_status"] == "later_corrected"

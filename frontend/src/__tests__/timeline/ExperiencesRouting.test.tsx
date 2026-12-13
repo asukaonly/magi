@@ -5,6 +5,7 @@ import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
 import reading from '@/i18n/locales/en/timeline-experience.json';
 import readingZh from '@/i18n/locales/zh-CN/timeline-experience.json';
+import day from '@/i18n/locales/en/timeline-day.json';
 
 const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn(), patch:vi.fn(), delete:vi.fn()}));
 vi.mock('@/api/client', async importOriginal => ({
@@ -215,6 +216,36 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(window.history.state.usr).toMatchObject({fromExperience:'trip',calendar:{eventId:'sunset',moment:stamp}});
     const row = await screen.findByRole('button',{name:/An evening/}, {timeout:5000});
     await waitFor(() => expect(row).toHaveFocus());
+  });
+
+  it('marks corrected default titles and protects existing and excluded originals in the nearby picker', async () => {
+    const corrected = {...original, correction_status:'later_corrected'};
+    const current = {event_id:original.event_id, timestamp:stamp, title:original.content_preview, source_type:'system_media',
+      content:'',summary:'',match:'time', correction_status:'later_corrected', correction_event_id:null, archived:false};
+    const read = transport.get.getMockImplementation()!;
+    transport.get.mockImplementation(async (path:string) => {
+      if (path === '/timeline/experiences/trip') return ok({...detail,
+        user_label:null, display_title:corrected.content_preview, title_correction_status:corrected.correction_status,
+        source_event_count:1, source_event_ids:[corrected.event_id], excluded_event_ids:[other.event_id], excluded_evidence:[other],
+        reading_sections:[{chapter_id:null,count:1,records:[corrected]}]});
+      if (path === '/timeline/events/song/around') return ok({
+        anchor:current,
+        before:[{...current,event_id:other.event_id,title:other.content_preview}],
+        after:[{...current,event_id:'new',title:'New visit'}],
+        coverage:'complete',before_cursor:null,after_cursor:null,
+      });
+      return read(path);
+    });
+    await open('/timeline/experiences/trip',{eventId:original.event_id});
+    const header = await screen.findByTestId('experience-cover-hero');
+    expect(within(header).getByText(en.timeline.find.later_corrected)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button',{name:day.more}));
+    const picker = within(await screen.findByRole('dialog'));
+    await userEvent.click(await picker.findByRole('button',{name:en.timeline.find.select}));
+    expect(picker.getByRole('checkbox',{name:original.content_preview})).toBeDisabled();
+    expect(picker.getByRole('checkbox',{name:other.content_preview})).toBeDisabled();
+    expect(picker.getByRole('checkbox',{name:'New visit'})).toBeEnabled();
+    expect(transport.post).not.toHaveBeenCalled();
   });
 
   it('keeps the linked member after pinning, expands its own page and reads in both directions', async () => {
