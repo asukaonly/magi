@@ -71,6 +71,7 @@ export interface TimelineClusterBlock {
   duration_seconds: number;
   label: string;
   label_is_themeable?: boolean;
+  record_title?: string;
   summary: string;
   dominant_mode: string;
   source_types: string[];

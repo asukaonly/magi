@@ -65,6 +65,21 @@ async def test_cluster_builder_groups_adjacent_events_into_activity_blocks(metad
     assert clusters[0]["representative_event_ids"] == ["evt-1", "evt-2"]
     assert clusters[0]["source_types"] == ["chat", "manual_journal"]
     assert clusters[0]["dominant_mode"] == "timeline"
+    assert clusters[0]["record_title"] == ""
+    assert clusters[1]["record_title"] == "Browser research"
+    assert clusters[1]["label"] == "Research"
+
+
+async def test_transient_titles_suppress_source_ids_and_agent_envelopes() -> None:
+    clusters = TimelineClusterBuilder().build([
+        {"source": source, "timestamp": index * 600, "metadata": {"activity_snapshot": {"title": title}}}
+        for index, (source, title) in enumerate([
+            ("codex_agent_history", "Codex conversed <environment_context>"),
+            ("netease_music", "Netease Music"),
+            ("chrome_history", "Chrome Browsing · " + "Page" * 100),
+        ])
+    ], scale="day")
+    assert [item["record_title"] for item in clusters] == ["", "", "Page" * 50]
 
 
 async def test_cluster_builder_groups_events_at_month_scale() -> None:

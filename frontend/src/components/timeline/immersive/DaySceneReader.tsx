@@ -67,7 +67,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   const overview = readableText(viewport.overview?.essence_prose) || readableText(viewport.overview?.summary);
   const summary = overview && !rows.some(row => 'entry' in row
     ? row.entry.body.trim() === overview
-    : [row.cluster.summary, row.cluster.slice_narrative, row.cluster.user_label, row.cluster.label]
+    : [row.cluster.summary, row.cluster.slice_narrative, row.cluster.user_label, row.cluster.label, row.cluster.record_title]
       .some(value => value?.trim() === overview)) ? overview : '';
   const [summaryExpanded, setSummaryExpanded] = useState(false);
 

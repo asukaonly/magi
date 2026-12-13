@@ -16,6 +16,8 @@ export function readableText(value: unknown): string {
 export function sceneTitle(cluster: TimelineClusterBlock, fallback: string): string {
   const customTitle = cleanText(cluster.user_label);
   if (customTitle) return customTitle;
+  const recordTitle = readableText(cluster.record_title);
+  if (recordTitle && recordTitle !== fallback) return recordTitle;
   const label = readableText(cluster.label);
   const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, '_');
   const key = normalize(label);

@@ -323,6 +323,12 @@ class TimelineClusterBuilder:
         source_types = list(dict.fromkeys(str(event.get("source") or "memory") for event in events))
         label = self._resolve_label(tags, source_types)
         keywords = list(tags.keys())[:4]
+        # Preserve source-projected titles independently from the tags used
+        # to group activity. One page title cannot name an entire session.
+        original = self._activity_snapshot(first).get("title") if len(events) == 1 else ""
+        title = readable_label(display_text(original, source_types[0]))
+        if title.casefold().replace(" ", "_") == source_types[0].casefold().replace("-", "_"):
+            title = ""
         return {
             "block_id": f"cluster:{index}",
             "time_start": float(first.get("timestamp") or 0.0),
@@ -331,6 +337,7 @@ class TimelineClusterBuilder:
                 0.0, float(last.get("timestamp") or 0.0) - float(first.get("timestamp") or 0.0)
             ),
             "label": label.replace("_", " ").title(),
+            "record_title": title[:200],
             # See `_episode_to_cluster` for the rationale. Only a label
             # backed by real signal (here, event tags) is themeable. A label
             # synthesized from a source id or the "activity" placeholder is

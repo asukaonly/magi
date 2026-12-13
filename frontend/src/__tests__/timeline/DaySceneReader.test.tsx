@@ -96,6 +96,17 @@ describe("DaySceneReader", () => {
     expect(screen.queryByText(/entity:|environment_context/)).not.toBeInTheDocument();
   });
 
+  it('prefers the actual page title over domain tags and keeps an authored label first', () => {
+    const viewport = makeViewport({
+      label: 'example.org', label_is_themeable: true, record_title: '京都站到鞍马的换乘路线',
+      summary: '从出町柳换车', slice_narrative: '', source_types: ['chrome_history'], event_count: 1,
+    });
+    viewport.clusters.push({...viewport.clusters[0], block_id:'labelled', user_label:'我的周末路线'});
+    render(<DaySceneReader viewport={viewport} dateLabel="11月5日" manualEntries={[]} />);
+    expect(screen.getByRole('button', {name:/查看“京都站到鞍马的换乘路线”/})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name:/查看“我的周末路线”/})).toBeInTheDocument();
+  });
+
   it("loads the complete transient selection and reveals more than thirty records", async () => {
     const entries = Array.from({ length: 35 }, (_, i) => ({event_id: String(i), timestamp: i + 1, title: `Page ${i}`, summary: '', source_type: 'chrome_history'}));
     vi.mocked(timelineApi.getEventContext).mockResolvedValue({anchor: {anchor_id:'selection',anchor_type:'cluster',title:'',summary:''},l1_events:entries,l2_state_evidence:[],l3_reflections:[],l4_related_procedures:[],chat_excerpts:[],runtime_trace:[]});
