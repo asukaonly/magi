@@ -12,8 +12,8 @@ vi.mock('@/api/modules/config', () => ({ configApi: {getOnboardingStatus: async 
 vi.mock('@/api/modules/sources', () => ({sourcesApi:{getStatus:async () => ({sources:[]})}}));
 vi.mock('@/api/modules/manualEntries', () => ({manualEntriesApi:{list:async () => []}}));
 vi.mock('@/components/layout/MainLayout', async () => {
-  const {Outlet} = await import('react-router');
-  return {default: Outlet};
+  const {Outlet, Link} = await import('react-router');
+  return {default: () => <><Link to="/timeline/experiences">Test navigation</Link><Outlet/></>};
 });
 
 const t = en.timeline.curate;
@@ -21,7 +21,7 @@ const stamp = Math.floor(new Date(2026, 10, 7, 22, 50).getTime()/1000);
 const original = {event_id:'song', timestamp:stamp, source:'system_media', content_preview:'Piano nocturne'};
 const other = {...original, event_id:'directions', timestamp:stamp - 300, content_preview:'Route to Kyoto'};
 const draft = {
-  draft_id:'draft-1', revision:1.125, title:'My private title', user_note:'', time_start:stamp, time_end:stamp,
+  draft_id:'draft-1', suggestion:false, target_changed:false, revision:1.125, title:'My private title', user_note:'', time_start:stamp, time_end:stamp,
   event_ids:['song'], evidence:[original], target_experience_id:null,
 };
 const detail = {
@@ -300,5 +300,95 @@ describe('timeline history and confirmation boundaries', () => {
     });
     expect(await screen.findByText(t.queued)).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:t.request})).toBeNull();
+  });
+});
+
+describe('draft save and navigation boundaries', () => {
+  it('flushes the last debounced edit before allowing shell navigation', async () => {
+    let acknowledge!: (value:unknown) => void;
+    transport.patch.mockImplementationOnce(() => new Promise(resolve => {acknowledge=resolve;}));
+    await open('/timeline/drafts/draft-1');
+    const field = await screen.findByLabelText(t.name);
+    expect(field).toHaveAttribute('maxlength','200');
+    expect(screen.getByLabelText(t.note)).toHaveAttribute('maxlength','10000');
+    fireEvent.change(field,{target:{value:'Last edit'}});
+    fireEvent.click(screen.getByText('Test navigation'));
+    await waitFor(() => expect(transport.patch).toHaveBeenCalledWith('/timeline/drafts/draft-1',expect.objectContaining({title:'Last edit'})));
+    expect(window.location.pathname).toBe('/timeline/drafts/draft-1');
+    await act(async () => acknowledge(ok({...draft,revision:2,title:'Last edit'})));
+    await screen.findByRole('link',{name:/Summer/});
+    expect(window.location.pathname).toBe('/timeline/experiences');
+  });
+
+  it('allows correction after validation errors and retries a transport failure with its original key', async () => {
+    const user = userEvent.setup();
+    transport.patch.mockRejectedValueOnce({status:422}).mockRejectedValueOnce({status:503});
+    await open('/timeline/drafts/draft-1');
+    const field = await screen.findByLabelText(t.name);
+    fireEvent.change(field,{target:{value:'Rejected input'}});
+    await user.click(screen.getByRole('button',{name:t.saveDraft}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.invalid);
+    expect(field).toBeEnabled();
+    fireEvent.change(field,{target:{value:'Valid input'}});
+    await user.click(screen.getByRole('button',{name:t.saveDraft}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.failed);
+    await user.click(screen.getByRole('button',{name:en.timeline.review.retry}));
+    await screen.findByRole('link',{name:/Summer/});
+    expect(transport.patch).toHaveBeenCalledTimes(3);
+    expect(transport.patch.mock.calls[2]).toEqual(transport.patch.mock.calls[1]);
+  });
+
+  it('retries the original cover file and the commit itself', async () => {
+    const user = userEvent.setup();
+    const file = new File(['demo'],'cover.png',{type:'image/png'});
+    transport.post.mockRejectedValueOnce({status:500}).mockResolvedValueOnce(ok({...draft, revision:2}))
+      .mockRejectedValueOnce({status:500}).mockResolvedValueOnce(ok(detail));
+    await open('/timeline/drafts/draft-1');
+    await screen.findByLabelText(t.name);
+    fireEvent.change(document.querySelector('input[type=file]')!, {target:{files:[file]}});
+    await user.click(await screen.findByRole('button',{name:en.timeline.review.retry}));
+    await waitFor(() => expect(transport.post).toHaveBeenCalledTimes(2));
+    expect((transport.post.mock.calls[1][1] as FormData).get('file')).toBe(file);
+    await user.click(screen.getByRole('button',{name:t.create}));
+    await user.click(await screen.findByRole('button',{name:en.timeline.review.retry}));
+    await screen.findByRole('heading',{name:detail.user_label});
+    expect(transport.post.mock.calls[3]).toEqual(transport.post.mock.calls[2]);
+  });
+
+  it('retries the confirmed discard instead of merely clearing the error', async () => {
+    const user = userEvent.setup();
+    transport.delete.mockRejectedValueOnce({status:500}).mockResolvedValueOnce(ok({ok:true}));
+    await open('/timeline/drafts/draft-1');
+    await user.click(await screen.findByRole('button',{name:t.discard}));
+    await user.click(screen.getByRole('button',{name:t.discard}));
+    await user.click(await screen.findByRole('button',{name:en.timeline.review.retry}));
+    await screen.findByRole('link',{name:/Summer/});
+    expect(transport.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains selected originals after a suggestion conflict and asks for a new destination', async () => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValueOnce(ok({...draft, suggestion:true, target_experience_id:'trip'}));
+    transport.post.mockRejectedValueOnce({status:409});
+    await open('/timeline/drafts/draft-1');
+    await user.click(await screen.findByRole('button',{name:t.add}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(t.conflict);
+    await user.click(screen.getByRole('button',{name:t.makeManual}));
+    expect(transport.patch).toHaveBeenCalledWith('/timeline/drafts/draft-1',expect.objectContaining({
+      manual:true, target_experience_id:null, event_ids:['song'], expected_revision:draft.revision,
+    }));
+    expect(await screen.findByLabelText(t.name)).toHaveValue(draft.title);
+    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(transport.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents silently joining a stale target and permits manual reassessment', async () => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValueOnce(ok({...draft, target_changed:true, target_experience_id:'trip'}));
+    await open('/timeline/drafts/draft-1');
+    expect(await screen.findByRole('button',{name:t.add})).toBeDisabled();
+    await user.click(screen.getByRole('button',{name:t.makeManual}));
+    expect(await screen.findByLabelText(t.name)).toHaveValue(draft.title);
+    expect(transport.post).not.toHaveBeenCalled();
   });
 });

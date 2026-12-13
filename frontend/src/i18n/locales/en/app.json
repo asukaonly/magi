@@ -1057,6 +1057,13 @@
       "describe": "Draft from a description",
       "description": "What do you remember?",
       "startDraft": "Start draft",
+      "leaveUnsaved": "Leave without saving your changes?",
+      "manualHint": "To review this selection independently of the suggestion, switch to a manual draft. Choose the destination again before confirming.",
+      "makeManual": "Keep selection as a manual draft",
+      "targetChanged": "The destination has changed. Keep these records in a manual draft, then review your selection and choose a destination again.",
+      "invalid": "The change could not be saved. Check the title, note, selection or cover and try again.",
+      "editInterrupted": "Could not refresh this experience. Your edits are still here.",
+      "chapterConflict": "The records or chapters changed while you were editing. Review your changes before reloading.",
       "previewFailed": "Could not create a draft. Check the range or select records directly."
     }
   },

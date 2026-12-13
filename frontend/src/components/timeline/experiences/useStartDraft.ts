@@ -9,6 +9,7 @@ import { draftPath, type CalendarReturn } from './navigation';
 
 export function writeError(error: unknown) {
   const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
+  if (status === 400 || status === 413 || status === 415 || status === 422) return 'invalid';
   if (status === 409 || status === 428) return 'conflict';
   if (status === 403 || status === 404 || status === 410 || status === 401) return 'unavailable';
   return 'failed';

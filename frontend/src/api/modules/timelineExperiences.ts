@@ -29,6 +29,7 @@ const draftSummary = z.object({
   user_cover_asset_ref: id.nullish(),
 });
 const draft = draftSummary.extend({
+  suggestion: z.boolean(), target_changed: z.boolean(),
   user_note: z.string(), revision, event_ids: z.array(id), evidence: z.array(evidence),
   target_experience_id: id.nullish(),
 });
@@ -62,7 +63,7 @@ export type DraftInput = {
   event_ids?: string[]; query_text?: string; time_start?: number; time_end?: number;
   target_experience_id?: string | null; suggestion_id?: string; input_fingerprint?: string;
 };
-export type DraftEdits = Partial<Pick<Draft, 'title' | 'user_note' | 'event_ids' | 'target_experience_id'>> & {clear_cover?: boolean};
+export type DraftEdits = Partial<Pick<Draft, 'title' | 'user_note' | 'event_ids' | 'target_experience_id'>> & {clear_cover?: boolean; manual?: true};
 export type Annotations = Partial<Pick<Experience, 'user_label' | 'user_note' | 'user_pinned'>> & {clear_cover?: boolean};
 
 const path = (value: string) => `/timeline/experiences/${encodeURIComponent(value)}`;
