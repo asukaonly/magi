@@ -116,7 +116,9 @@ class MemoryStoreModule(LifecycleModule):
     ) -> UnifiedMemoryStore:
         embedding_service = self._build_embedding_service(scenario_llm_pool)
         return UnifiedMemoryStore(
-            asset_references=SqliteAssetReferenceRepository(str(runtime_paths.memory_db_path)),
+            asset_references=SqliteAssetReferenceRepository(
+                str(runtime_paths.memory_db_path), media_root=runtime_paths.memory_dir.parent / "media",
+            ),
             daily_mood=DailyMoodAggregateStore(str(runtime_paths.memory_db_path)),
             archive_repository=ArchiveReader(
                 archive_dir=(Path(memory_config.archive_path).expanduser()

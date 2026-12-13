@@ -64,6 +64,9 @@ async def forget_experience_evidence(
         SELECT DISTINCT experience_id FROM experience_key_events
         WHERE event_id IN (SELECT CAST(value AS TEXT) FROM json_each(?))
         UNION
+        SELECT DISTINCT experience_id FROM experience_dependencies
+        WHERE event_id IN (SELECT CAST(value AS TEXT) FROM json_each(?))
+        UNION
         SELECT DISTINCT experience_id FROM experience_chapters AS chapter
         WHERE EXISTS (
             SELECT 1
@@ -87,8 +90,18 @@ async def forget_experience_evidence(
             )
         )
         """,
-        (event_json, episode_json, event_json, event_json, episode_json),
+        (event_json, episode_json, event_json, event_json, event_json, episode_json),
     )
+    # A review may carry only an experience link and still depend on its lost field.
+    affected_summaries.extend(await _select_ids(
+        db,
+        """
+        SELECT summary_id FROM summaries
+        WHERE json_valid(insight_metadata) AND json_extract(insight_metadata, '$.source_experience_id')
+          IN (SELECT value FROM json_each(?))
+        """,
+        (json.dumps(affected_experiences),),
+    ))
     summary_json = json.dumps(affected_summaries)
     affected_seeds = await _select_ids(
         db,
@@ -161,6 +174,7 @@ async def forget_experience_evidence(
         """,
         (event_json,),
     )
+    await _revoke_field_sources(db, event_json, affected_experiences)
     await _remove_forgotten_chapter_refs(
         db,
         experience_ids=affected_experiences,
@@ -293,6 +307,37 @@ async def _episode_ids_for_events(db: aiosqlite.Connection, event_json: str) -> 
     )
 
 
+async def _revoke_field_sources(
+    db: aiosqlite.Connection, event_json: str, experience_ids: list[str],
+) -> None:
+    """Remove source-derived edits even after the event left the member list."""
+    await db.execute(
+        "DELETE FROM experience_feedback WHERE event_id IN (SELECT value FROM json_each(?))",
+        (event_json,),
+    )
+    await db.execute(
+        "UPDATE experience_receipts SET experience_id='' WHERE experience_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(experience_ids),),
+    )
+    for column in ("user_label", "user_note", "user_cover_asset_ref"):
+        await db.execute(
+            f"""UPDATE experiences SET {column}=NULL, decision_revision=decision_revision+1
+                WHERE experience_id IN (
+                    SELECT experience_id FROM experience_dependencies
+                    WHERE field=? AND event_id IN (SELECT value FROM json_each(?))
+                )""",
+            (column, event_json),
+        )
+    await db.execute(
+        """DELETE FROM experience_dependencies
+           WHERE (experience_id, field) IN (
+               SELECT experience_id, field FROM experience_dependencies
+               WHERE event_id IN (SELECT value FROM json_each(?))
+           )""",
+        (event_json,),
+    )
+
+
 async def _remove_forgotten_chapter_refs(
     db: aiosqlite.Connection,
     *,
@@ -304,8 +349,8 @@ async def _remove_forgotten_chapter_refs(
     for experience_id in experience_ids:
         async with db.execute(
             """
-            SELECT chapter_id, event_ids_json, episode_ids_json
-            FROM experience_chapters WHERE experience_id = ?
+            SELECT chapter_id, event_ids_json, episode_ids_json, owner_id
+            FROM experience_chapters JOIN experiences USING(experience_id) WHERE experience_id = ?
             """,
             (experience_id,),
         ) as cursor:
@@ -313,10 +358,18 @@ async def _remove_forgotten_chapter_refs(
         for row in rows:
             chapter_event_ids = decode_stored_ids(row[1])
             chapter_episode_ids = decode_stored_ids(row[2])
+            if row[3] and event_ids.intersection(chapter_event_ids):
+                await db.execute(
+                    "DELETE FROM experience_chapters WHERE experience_id=? AND chapter_id=?",
+                    (experience_id, row[0]),
+                )
+                continue
             await db.execute(
                 """
                 UPDATE experience_chapters
-                SET event_ids_json = ?, episode_ids_json = ?, updated_at = ?
+                SET event_ids_json = ?, episode_ids_json = ?, updated_at = ?,
+                    title = CASE WHEN ? THEN '' ELSE title END,
+                    summary = CASE WHEN ? THEN '' ELSE summary END
                 WHERE experience_id = ? AND chapter_id = ?
                 """,
                 (
@@ -333,6 +386,8 @@ async def _remove_forgotten_chapter_refs(
                         ensure_ascii=False,
                     ),
                     now,
+                    bool(event_ids.intersection(chapter_event_ids)),
+                    bool(event_ids.intersection(chapter_event_ids)),
                     experience_id,
                     str(row[0]),
                 ),
@@ -346,7 +401,16 @@ async def invalidate_experiences_after_member_removal(
     now: float,
 ) -> None:
     """Hide outdated recaps and recount the remaining members in the same transaction."""
+    from .curation import restrict_structure
+
     for experience_id in experience_ids:
+        owners = await db.execute_fetchall(
+            "SELECT owner_id FROM experiences WHERE experience_id=?", (experience_id,)
+        )
+        if owners and owners[0][0]:
+            # Explicit L1 selections survive a change to an auxiliary episode.
+            await restrict_structure(db, experience_id, now)
+            continue
         source_episode_count, source_event_count = await _experience_source_counts(
             db,
             experience_id=experience_id,
@@ -445,7 +509,7 @@ async def _delete_drafts_for_known_references(
         return 0
     async with db.execute("""
         SELECT draft_id, chapters_json, possible_evidence_json,
-               excluded_evidence_json
+               excluded_evidence_json, selection_json
         FROM experience_drafts
         """) as cursor:
         rows = await cursor.fetchall()
@@ -455,8 +519,11 @@ async def _delete_drafts_for_known_references(
         draft_id = str(row[0])
         referenced_event_ids: set[str] = set()
         referenced_episode_ids: set[str] = set()
-        valid = True
-        for raw_value in row[1:]:
+        selected, valid = _decode_reference_field(row[4])
+        if valid:
+            valid = all(isinstance(item, str) and item.strip() for item in selected)
+            referenced_event_ids.update(_reference_ids(selected))
+        for raw_value in row[1:4]:
             decoded, field_valid = _decode_reference_field(raw_value)
             valid = valid and field_valid
             if field_valid:
@@ -474,6 +541,10 @@ async def _delete_drafts_for_known_references(
 
     if not affected_draft_ids:
         return 0
+    await db.execute(
+        "UPDATE experience_receipts SET experience_id='' WHERE experience_id IN (SELECT value FROM json_each(?))",
+        (json.dumps(affected_draft_ids),),
+    )
     await db.executemany(
         "DELETE FROM experience_drafts WHERE draft_id = ?",
         [(draft_id,) for draft_id in affected_draft_ids],

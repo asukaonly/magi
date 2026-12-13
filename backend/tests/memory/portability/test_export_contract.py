@@ -196,7 +196,7 @@ def _seed_public_memory_contract(paths: RuntimePaths) -> None:
                 primary_topic_keys, source_episode_count, source_event_count,
                 created_at, updated_at, source_seed_id
             ) VALUES (
-                'experience-1', 'confirmed', 'Tea at home', 10, 20,
+                'experience-1', 'active', 'Tea at home', 10, 20,
                 'moment', 'relax', 'rested', 'A quiet break', 0.8,
                 '["entity-1"]', '["place-1"]', '["tea"]', 0, 1,
                 18, 19, 'seed-1'
@@ -683,7 +683,7 @@ def _seed_retracted_narratives(paths: RuntimePaths, old_text: str) -> str:
         db.execute("""INSERT INTO experience_seeds(seed_id,seed_type,status,title,created_by,created_at,updated_at)
                       VALUES ('kept-seed','manual','accepted','User-authored seed','user',10,20)""")
         db.execute("""INSERT INTO experiences(experience_id,status,title,time_start,time_end,created_at,updated_at)
-                      VALUES ('kept-experience','confirmed','User-edited title',10,20,10,20)""")
+                      VALUES ('kept-experience','active','User-edited title',10,20,10,20)""")
         db.executemany(
             """INSERT INTO summaries(summary_id,summary_type,summary_category,period_start,period_end,content,
                        source_event_ids,source_event_count,derivation_state,review_state,created_at,updated_at)
@@ -701,6 +701,10 @@ def _seed_retracted_narratives(paths: RuntimePaths, old_text: str) -> str:
         )
         db.execute("""INSERT INTO summary_event_links(link_id,summary_id,event_id,link_role,created_at)
                       SELECT summary_id,summary_id,'event-1','source',20 FROM summaries""")
+        db.execute("""INSERT INTO experiences(experience_id,status,title,time_start,time_end,created_at,updated_at)
+                      VALUES ('private','hidden','hidden text must stay private',10,20,10,20)""")
+        db.execute("""INSERT INTO experience_dependencies VALUES ('private','review','private-event')""")
+        db.execute("""INSERT INTO experience_dependencies VALUES ('kept-experience','review','event-1')""")
         # The snapshot includes draft covers. An unexported draft cannot grant ZIP access.
         db.execute(
             """INSERT INTO experience_drafts(draft_id,query_text,title,one_sentence_review,time_start,
@@ -772,6 +776,7 @@ async def test_readable_zip_omits_retracted_narratives_and_owned_evidence(tmp_pa
                 ("l2/episode_evidence", "episode_id", ["independent"]),
                 ("l2/experiences", "experience_id", ["kept-experience"]),
                 ("l2/experience_members", "experience_id", []),
+                ("l2/experience_dependencies", "experience_id", ["kept-experience"]),
                 ("l2/experience_evidence", "experience_id", []),
                 ("l2/experience_chapters", "experience_id", []),
                 ("l2/experience_seeds", "seed_id", ["kept-seed"]),

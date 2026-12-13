@@ -1427,3 +1427,116 @@ async def test_forgotten_episode_excluded_from_fts(store: L2CognitionStore):
 
     after = await store.search_episodes_fts(query="hiking")
     assert after == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdraw_original", [False, True])
+async def test_episode_change_preserves_independent_curated_events_until_withdrawal(
+    store: L2CognitionStore, withdraw_original: bool,
+) -> None:
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+
+    await store.create_episode(episode_id="ep", status="active", time_start=1, time_end=2)
+    await store.add_episode_events(episode_id="ep", event_ids=["first"])
+    drafts = DraftStore(store.db_path, "owner")
+    times = {"first": 10.0, "last": 20.0}
+    draft_id = await drafts.create_draft("new", {}, times)
+    draft = await drafts.read_draft(draft_id)
+    key = await drafts.confirm(draft_id, draft["revision"], "confirmed", times)
+    pending = await drafts.create_draft("pending", {}, times)
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute(
+            """UPDATE experiences SET user_label='independent',user_note='my note',
+               magi_interpretation='withdraw this interpretation' WHERE experience_id=?""", (key,),
+        )
+        await db.execute(
+            """INSERT INTO experience_chapters(
+                   experience_id,chapter_id,position,title,summary,event_ids_json,episode_ids_json,created_at,updated_at
+               ) VALUES (?, 'chapter', 1, 'dependent', 'old text', '["first","last"]','["ep"]',1,1)""",
+            (key,),
+        )
+        await db.execute("INSERT INTO experience_feedback VALUES ('owner','dismiss','first')")
+        await db.execute("INSERT INTO experience_dependencies VALUES (?, 'review', 'first')", (key,))
+        await db.commit()
+    result = await store.forget_episode(episode_id="ep", delete_events=withdraw_original)
+    assert result is not None
+    if withdraw_original:
+        # The L2 episode operation returns the exact selection to the durable forget runner.
+        await store.forget_source_events(result["event_ids"], reason="withdraw")
+    current = await drafts.read(key)
+    assert current["user_label"] == "independent" and current["user_note"] == "my note"
+    assert current["magi_interpretation"] is None
+    async with sqlite_connection_async(store.db_path) as db:
+        assert not await store.summary_sources_are_active(db=db, experience_id=key, episode_ids=[])
+        feedback = await db.execute_fetchall("SELECT event_id FROM experience_feedback")
+        pending_rows = await db.execute_fetchall("SELECT 1 FROM experience_drafts WHERE draft_id=?", (pending,))
+        receipt = (await db.execute_fetchall(
+            "SELECT experience_id FROM experience_receipts WHERE request_id='confirmed'"
+        ))[0][0]
+    if withdraw_original:
+        assert current["source_event_ids"] == ["last"]
+        assert current["time_start"] == current["time_end"] == 20.0
+        assert current["chapters"] == []
+        assert not feedback and not pending_rows and receipt == ""
+        await store.forget_source_events(["last"], reason="withdraw")
+        async with sqlite_connection_async(store.db_path) as db:
+            row = (await db.execute_fetchall("SELECT status,user_label,user_note FROM experiences"))[0]
+            assert tuple(row) == ("invalidated", None, None)
+    else:
+        assert current["source_event_ids"] == ["first", "last"]
+        assert current["chapters"][0]["episode_ids"] == []
+        assert current["chapters"][0]["title"] == "dependent"
+        assert feedback and pending_rows and receipt == key
+
+
+@pytest.mark.asyncio
+async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_user_note(
+    store: L2CognitionStore, tmp_path,
+) -> None:
+    from magi.memory.assets.sqlite_references import SqliteAssetReferenceRepository
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+    from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
+    from magi.memory.store_maintenance import _collect_l2_referenced_event_ids, _sqlite_table_names
+
+    images = ManualEntryAssetStore(media_root=tmp_path / "media")
+    shared = images.store_bytes(b"shared", content_type="image/png")
+    private = images.store_bytes(b"private", content_type="image/png")
+    owners = SqliteAssetReferenceRepository(store.db_path, media_root=tmp_path / "media")
+    drafts = DraftStore(store.db_path, "owner")
+    times = {"retained": 1.0}
+    key = await drafts.create_draft("new", {}, times)
+    draft = await drafts.read_draft(key)
+    experience_id = await drafts.confirm(key, draft["revision"], "confirmed", times)
+    pending = await drafts.create_draft("pending", {}, {"draft-only": 3.0})
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute(
+            "UPDATE experiences SET user_cover_asset_ref=?,user_note='my note',user_label='copied'",
+            (private,),
+        )
+        await db.execute("UPDATE experience_drafts SET user_cover_asset_ref=? WHERE draft_id=?", (shared, pending))
+        await db.execute(
+            """INSERT INTO manual_entries(entry_id,created_at,event_at,body,attachments_json)
+               VALUES ('manual', 1,1,'manual',?)""", (json.dumps([shared]),)
+        )
+        await db.executemany(
+            "INSERT INTO experience_dependencies VALUES (?,?,?)",
+            [(experience_id, field, "former") for field in ("user_label", "user_cover_asset_ref")],
+        )
+        protected = set()
+        await _collect_l2_referenced_event_ids(
+            db, await _sqlite_table_names(db), ["retained", "former", "draft-only"], protected,
+        )
+        assert protected == {"retained", "former", "draft-only"}
+        await db.commit()
+    assert await owners.is_visible_reference(private)
+    async with sqlite_connection_async(store.db_path) as db:
+        await db.execute("UPDATE experiences SET status='hidden'")
+        await db.commit()
+    assert not await owners.is_visible_reference(private)
+    await store.forget_source_events(["former", "draft-only"], reason="withdraw")
+    await owners.reclaim_displaced_covers()
+    current = await drafts.read(experience_id, hidden=True)
+    assert current["status"] == "hidden" and current["user_note"] == "my note"
+    assert current["user_cover_asset_ref"] is None and current["user_label"] is None
+    assert not images.has_asset(private) and images.has_asset(shared)
+    assert await owners.is_visible_reference(shared)

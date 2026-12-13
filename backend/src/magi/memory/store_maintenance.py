@@ -148,6 +148,22 @@ async def _collect_l2_referenced_event_ids(
     await _collect_l2_experience_event_refs(db, tables, event_ids, protected)
     await _collect_l2_experience_episode_refs(db, tables, event_ids, protected)
     await _collect_l2_experience_key_event_refs(db, tables, event_ids, protected)
+    if {"experiences", "experience_dependencies"}.issubset(tables):
+        await _collect_first_column(
+            db, protected,
+            f"""SELECT DISTINCT d.event_id FROM experience_dependencies AS d
+                JOIN experiences AS e USING(experience_id)
+                WHERE e.status IN ('active','hidden') AND d.event_id IN ({_placeholders(len(event_ids))})""",
+            tuple(event_ids),
+        )
+    if "experience_drafts" in tables:
+        await _collect_first_column(
+            db, protected,
+            f"""SELECT DISTINCT selected.value FROM experience_drafts d,
+                json_each({_json_array_expr("d.selection_json")}) selected
+                WHERE d.status='editing' AND selected.value IN ({_placeholders(len(event_ids))})""",
+            tuple(event_ids),
+        )
     await _collect_l2_seed_event_refs(db, tables, event_ids, protected)
     await _collect_l2_seed_episode_refs(db, tables, event_ids, protected)
     await _collect_l2_json_event_refs(
@@ -542,6 +558,9 @@ class UnifiedMemoryMaintenanceMixin:
     async def cleanup_runtime_data(self) -> Dict[str, int]:
         """Run global runtime maintenance that is not owned by a memory layer."""
         removed = _empty_maintenance_counts()
+        references = getattr(self, "asset_references", None)
+        if references is not None:
+            await references.reclaim_displaced_covers()
         if self.l0 is not None:
             removed["expired_sessions"] = len(await self.l0.expire_idle_sessions())
             await self.l0.checkpoint_all()

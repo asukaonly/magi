@@ -88,6 +88,16 @@ class ManualEntryAssetStore:
         """Return whether a canonical ref points to a stored file owned by this store."""
         return self.resolve(asset_ref) is not None
 
+    def remove(self, asset_ref: str) -> None:
+        """Remove one unowned canonical file after a serialized reference check."""
+        parsed = self._parse_asset_ref(asset_ref)
+        if parsed is None:
+            return
+        path = self._safe_path_for(*parsed)
+        if path is None:
+            raise RuntimeError("The asset is outside its owned directory")
+        path.unlink(missing_ok=True)
+
     def clear(self) -> int:
         """Delete every manual-entry asset while preserving the owned root directory."""
         if self._root.is_symlink() or self._root.parent.is_symlink():

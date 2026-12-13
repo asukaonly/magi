@@ -2,6 +2,22 @@
 
 [Memory System Design](../memory-system-design.md)
 
+## Experience evidence and cover ownership
+
+An episode change removes auxiliary links. A confirmed event selection
+survives while its original events remain available. Actual event withdrawal
+also follows field dependencies, including events removed from the current
+selection. It withdraws generated prose and dependent chapters, invalidates
+request results, drops affected drafts and feedback, and recomputes the bounds
+of the remaining events. Independent notes and hidden status survive until the
+last event is withdrawn.
+
+A hidden owner cannot grant a cover read. It can still retain the file.
+Changes queue the displaced reference in the shared database. Source cleanup
+and runtime maintenance recheck experience, draft, episode, period-cover and
+manual-entry ownership under a SQLite writer lock before unlinking a managed
+file. A failed unlink leaves the queue entry available for retry.
+
 ## Canonical Source Deletion
 
 Bulk source deletion takes the union of active and archived event IDs in the

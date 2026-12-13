@@ -64,8 +64,13 @@ field requires an explicit export contract and version decision.
   assets observe pending deletion, replacement and time-range barriers.
   Deleted archived L1 records are omitted. Governance files retain content-free
   forgetting markers.
-- An invalidated L2 episode or experience loses its exported membership,
-  evidence, chapters and cover. Stale seeds and their evidence are omitted,
+- An invalidated L2 episode loses its exported membership and evidence.
+  Only visible, active experiences whose members and field dependencies pass
+  the withdrawal checks are exported. The experience record distinguishes
+  user labels and notes from generated interpretation, records progress and
+  rejection, and links to field sources in `l2/experience_dependencies.jsonl`.
+  Hidden and invalidated experiences, their linked reviews, chapters and
+  unshared covers stay out of the readable export. Stale seeds and their evidence are omitted,
   including user-created seeds with titles derived from an episode.
   L3 summaries and their evidence must pass source governance. Independent
   summaries retain their review decisions. Archived stale or retired summaries
@@ -76,6 +81,12 @@ field requires an explicit export contract and version decision.
   state. Readable export applies current visibility even to older rows and
   reserves space for JSONL expansion, reporting `insufficient_space` if the
   destination fills.
+
+The complete vault retains active and hidden experiences, drafts, manual
+decisions and their owned assets. Before the v68 boundary, empty experience
+domains can upgrade. Restoring a nonempty earlier format requires the
+corresponding old application in an isolated directory. See the
+[experience cutover](persistence-and-migrations.md#experience-cutover-at-v68).
 
 ## Storage bindings and snapshots
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..l2.experiences.experience_sources import _active_experience_predicate
 from ..l3.source_event_governance import active_summary_predicate
 from ..source_event_governance import source_occurrence_visible_predicate
 from .export_fields import (
@@ -13,13 +14,20 @@ from .export_fields import (
     _status_from_success,
 )
 
+_EXPORTED_EXPERIENCE = f"status='active' AND {_active_experience_predicate('experiences')}"
 _EXPORTED_EXPERIENCE_LINK = (
-    "experience_id IN (SELECT experience_id FROM experiences WHERE status != 'invalidated')"
+    f"experience_id IN (SELECT experience_id FROM experiences WHERE {_EXPORTED_EXPERIENCE})"
 )
+_EXPORTED_SEED = f"""status != 'stale' AND (promoted_experience_id IS NULL OR
+    promoted_experience_id IN (SELECT experience_id FROM experiences WHERE {_EXPORTED_EXPERIENCE}))"""
 
 
 # A user's review decision is part of the export. Source governance still applies.
-_EXPORTED_SUMMARY = active_summary_predicate(include_rejected=True)
+_EXPORTED_SUMMARY = f"""{active_summary_predicate(include_rejected=True)}
+    AND (json_extract(insight_metadata, '$.source_experience_id') IS NULL
+        OR json_extract(insight_metadata, '$.source_experience_id') IN (
+            SELECT experience_id FROM experiences WHERE {_EXPORTED_EXPERIENCE} AND review_rejected=0
+        ))"""
 
 
 EXPERIENCE_RECORDS = (
@@ -116,12 +124,15 @@ EXPERIENCE_RECORDS = (
         database="memory",
         archive_path="l2/experiences.jsonl",
         table="experiences",
-        visibility_sql="status != 'invalidated'",
+        visibility_sql=_EXPORTED_EXPERIENCE,
         record_type="l2_experience",
         layer="L2",
-        description="User-facing experiences assembled from episodes and events.",
+        description="Visible experiences with user labels and notes separate from generated interpretations.",
         fields=(
             _field("experience_id", "string"),
+            _field("owner_id", "string"),
+            _field("progress", "string"),
+            _field("review_rejected", "boolean", decoder=_as_bool),
             _field("category", "string|null", "experience_type"),
             _field("status", "string"),
             _field("title", "string|null"),
@@ -160,11 +171,27 @@ EXPERIENCE_RECORDS = (
             _field("experience_id", "string"),
             _field("category", "string", "member_type"),
             _field("member_id", "string"),
+            _field("occurred_at", "number|null"),
             _field("role", "string"),
             _field("confidence", "number"),
             _field("created_at", "number", "added_at"),
         ),
         order_by=("experience_id", "member_type", "member_id"),
+    ),
+    _ExportSpec(
+        database="memory",
+        archive_path="l2/experience_dependencies.jsonl",
+        table="experience_dependencies",
+        visibility_sql=_EXPORTED_EXPERIENCE_LINK,
+        record_type="l2_experience_dependency",
+        layer="L2",
+        description="Source events used to produce a specific experience field.",
+        fields=(
+            _field("experience_id", "string"),
+            _field("field", "string"),
+            _field("source_event_id", "string", "event_id"),
+        ),
+        order_by=("experience_id", "field", "event_id"),
     ),
     _ExportSpec(
         database="memory",
@@ -188,7 +215,7 @@ EXPERIENCE_RECORDS = (
         database="memory",
         archive_path="l2/experience_seeds.jsonl",
         table="experience_seeds",
-        visibility_sql="status != 'stale'",
+        visibility_sql=_EXPORTED_SEED,
         record_type="l2_experience_seed",
         layer="L2",
         description="Candidate experience seeds, anchors, source, and promotion status.",
@@ -218,7 +245,7 @@ EXPERIENCE_RECORDS = (
         database="memory",
         archive_path="l2/experience_seed_evidence.jsonl",
         table="experience_seed_evidence",
-        visibility_sql="seed_id IN (SELECT seed_id FROM experience_seeds WHERE status != 'stale')",
+        visibility_sql=f"seed_id IN (SELECT seed_id FROM experience_seeds WHERE {_EXPORTED_SEED})",
         record_type="l2_experience_seed_evidence",
         layer="L2",
         description="Evidence references supporting an experience seed.",

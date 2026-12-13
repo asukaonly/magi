@@ -119,7 +119,7 @@ def _active_experience_predicate(alias: str) -> str:
     """Hide an experience while any included source is governed."""
     return f"""
         (
-        {alias}.status NOT IN ('candidate', 'active')
+        {alias}.status NOT IN ('candidate', 'active', 'hidden')
         OR (
         NOT EXISTS (
             SELECT 1
@@ -127,6 +127,11 @@ def _active_experience_predicate(alias: str) -> str:
             WHERE governed_member.experience_id = {alias}.experience_id
               AND governed_member.role != 'excluded'
               AND NOT ({_active_member_predicate("governed_member")})
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM experience_dependencies AS dependency
+            WHERE dependency.experience_id = {alias}.experience_id
+              AND NOT ({_active_event_reference_predicate("dependency.event_id")})
         )
         AND NOT EXISTS (
             SELECT 1
@@ -195,6 +200,10 @@ async def _draft_row_is_active(db: aiosqlite.Connection, row: aiosqlite.Row) -> 
             possible_evidence=possible_evidence,
             excluded_evidence=excluded_evidence,
         )
+        selected = json.loads(row["selection_json"])
+        if not isinstance(selected, list) or not all(isinstance(item, str) and item.strip() for item in selected):
+            return False
+        event_ids.update(selected)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         return False
     return await _event_references_are_active(

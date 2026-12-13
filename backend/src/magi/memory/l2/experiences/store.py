@@ -76,6 +76,7 @@ class ExperienceRepository:
                 f"""
                 SELECT 1 FROM experiences AS experience
                 WHERE experience.experience_id = ? AND experience.status = 'active'
+                  AND experience.review_rejected = 0 AND experience.owner_id = ''
                   AND {_active_experience_predicate("experience")}
                 """,
                 (normalized_experience_id,),
