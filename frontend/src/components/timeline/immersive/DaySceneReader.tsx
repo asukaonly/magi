@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { resolveTimelineAssetUrl } from "@/utils/timelineAssetUrl";
 import { SourceIcon, labelForSource, observationLabel } from "./SourceIcon";
 import { EvidenceReader } from "./EvidenceReader";
-import { formatClock, hasOriginal, readableText, sceneBody, sceneChapter, sceneTitle } from "./scene-presentation";
+import { formatClock, hasOriginal, isMediaSource, readableText, sceneBody, sceneChapter, sceneTitle } from "./scene-presentation";
 import './day-scene-reader.css';
 import { ReviewDatePicker } from './ReviewDatePicker';
 
@@ -243,7 +243,7 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
   const chapter = sceneChapter(cluster);
   const time = formatClock(cluster.time_start);
   const until = formatClock(cluster.time_end);
-  const media = ['music', 'netease_music', 'system_media'].includes(source);
+  const media = isMediaSource(source);
   return <button type="button" id={`scene-${cluster.block_id}`} onClick={event => onOpen(event.currentTarget)} aria-expanded={selected}
     aria-controls={selected ? 'timeline-evidence-reader' : undefined} aria-label={`${time} ${t('timeline.review.openRecord', { title })}`}
     className={cn('group grid w-full grid-cols-[40px_minmax(0,1fr)_14px] items-start gap-2 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:grid-cols-[50px_minmax(0,1fr)_14px] sm:gap-3',

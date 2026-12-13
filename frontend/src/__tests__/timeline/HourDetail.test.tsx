@@ -107,3 +107,12 @@ describe("HourDetail", () => {
     expect(remove).toHaveBeenCalledWith('me-1');
   });
 });
+
+
+it("renders a page once without dropping the recorded visit count", () => {
+  const viewport = makeViewport();
+  viewport.raw_events = [{event_id:'page', title:'当地小吃', timestamp:100, summary:'当地小吃（访问 2 次）', source_type:'chrome_history'}];
+  render(<HourDetail viewport={viewport}/>);
+  expect(screen.getAllByText(/当地小吃/)).toHaveLength(1);
+  expect(screen.getByText('访问 2 次')).toBeVisible();
+});

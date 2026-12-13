@@ -447,3 +447,14 @@ it('searches only a bounded selection made inside the current day summary', asyn
   expect(find).toHaveBeenLastCalledWith('');
   window.getSelection()?.removeAllRanges();
 });
+
+
+it('shows track names rather than group tags or duplicate generated narration', () => {
+  const viewport = makeViewport({
+    label:'Netease Music、Music', source_types:['netease_music'], event_count:5,
+    record_title:'春风 - 甲 · 小雨 - 乙', slice_narrative:'', summary:'在网易云音乐听了甲的《春风》。',
+  });
+  render(<DaySceneReader viewport={viewport} dateLabel="今天" manualEntries={[]}/>);
+  expect(screen.getByRole('button',{name:/春风 - 甲 · 小雨 - 乙/})).toBeVisible();
+  expect(screen.queryByText(/Netease Music、Music|在网易云音乐听了/)).toBeNull();
+});

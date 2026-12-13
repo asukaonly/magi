@@ -49,6 +49,8 @@ def display_text(value: Any, source: str = "") -> str:
     text = str(value or "").strip()
     if source in AGENT_SOURCES or source == "chrome_history":
         text = _PREFIX.sub("", text)
+    if source == "netease_music":
+        text = text.removeprefix("网易云音乐 听歌 ").removeprefix("· ").strip()
     return authored_excerpt(text) if source in AGENT_SOURCES else text
 
 

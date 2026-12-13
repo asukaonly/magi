@@ -761,3 +761,17 @@ async def test_empty_day_suggests_only_the_latest_readable_time():
     assert "latest_record_at" not in await builder.build_viewport(scale="day", start=86400, end=172800, history=history)
     await builder.build_viewport(scale="hour", start=86400, end=90000, history=history)
     assert lookup.await_count == 2
+
+
+async def test_hour_uses_readable_source_titles_instead_of_machine_keys():
+    from magi.timeline.viewport_builder import TimelineViewportBuilder
+    builder = TimelineViewportBuilder(l1_store=None)
+    view = builder._to_raw_event({
+        "event_id": "one", "source": "chrome_history", "metadata_json": {"activity_snapshot": {
+            "title": "Chrome 浏览 · 当地小吃", "summary": "Chrome 浏览 当地小吃（访问 2 次）",
+        }},
+    }, locale="zh-CN")
+    assert view["title"] == "当地小吃"
+    assert view["summary"] == "当地小吃（访问 2 次）"
+    missing = builder._to_raw_event({"source": "chrome_history", "event_id": "not-a-title"}, locale="en")
+    assert missing["title"] == "Chrome history"

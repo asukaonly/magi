@@ -19,6 +19,7 @@ from ..memory.personal_history import PersonalHistory
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
 from .device_reads import readable_sources
+from .presentation_text import display_text, readable_label
 from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpreter
 from .state_band_builder import TimelineStateBandBuilder
 from .viewport_clusters import TimelineClusterPresentationBuilder
@@ -864,19 +865,15 @@ class TimelineViewportBuilder:
     def _to_raw_event(self, event: dict[str, Any], *, locale: str) -> dict[str, Any]:
         metadata = self._event_metadata(event)
         activity_snapshot = activity_snapshot_from_metadata(metadata)
+        source = str(activity_snapshot.get("source_type") or event.get("source") or "memory")
+        title = readable_label(display_text(activity_snapshot.get("title"), source))
+        summary = display_text(activity_snapshot.get("summary") or event.get("content"), source)
         return {
             "event_id": str(event.get("event_id")),
             "timestamp": float(event.get("timestamp") or 0.0),
-            "title": str(
-                activity_snapshot.get("title")
-                or event.get("event_type")
-                or event.get("event_id")
-                or timeline_t("raw_event.title", locale, fallback="Event")
-            ),
-            "summary": str(activity_snapshot.get("summary") or event.get("content") or ""),
-            "source_type": str(
-                activity_snapshot.get("source_type") or event.get("source") or "memory"
-            ),
+            "title": title or summary or source_label(source, locale),
+            "summary": summary,
+            "source_type": source,
             "source_item_id": str(
                 activity_snapshot.get("source_item_id")
                 or event.get("source_item_id")

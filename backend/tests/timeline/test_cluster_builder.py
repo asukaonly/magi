@@ -331,3 +331,19 @@ async def test_cluster_builder_marks_placeholder_episode_label_non_themeable() -
     )
     assert derived[0]["label"] == "openai.com"
     assert derived[0]["label_is_themeable"] is True
+
+
+@pytest.mark.parametrize("episode", [False, True])
+async def test_music_activity_previews_contain_distinct_track_names(episode: bool) -> None:
+    events = [
+        {"event_id": str(index), "source": "netease_music", "timestamp": 100 + index,
+         "metadata_json": {"activity_snapshot": {"title": f"网易云音乐 听歌 · {name}", "tags": ["music"]}}}
+        for index, name in enumerate(["春风 - 甲", "春风 - 甲", "小雨 - 乙", "夏夜 - 丙", "回声 - 丁"])
+    ]
+    episodes = [{"episode_id": "songs", "time_start": 100, "time_end": 104, "source_event_count": 5}]
+    cluster, = TimelineClusterBuilder().build(
+        events, scale="day", episodes=episodes if episode else [],
+        episode_members={"songs": [row["event_id"] for row in events]} if episode else None,
+    )
+    assert cluster["record_title"] == "春风 - 甲 · 小雨 - 乙 · 夏夜 - 丙"
+    assert cluster["source_event_ids"] == ["0", "1", "2", "3", "4"]

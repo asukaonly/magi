@@ -5,7 +5,7 @@ import type { ManualEntry } from "@/api/modules/manualEntries";
 import type { TimelineViewportResponse } from "@/api/modules/timeline";
 
 import { ManualNoteRow } from './ManualNoteRow';
-import { sceneTitle } from './scene-presentation';
+import { formatClock, readableText, recordDetail, sceneBody, sceneTitle } from './scene-presentation';
 import { labelForSource, observationLabel, SourceIcon } from './SourceIcon';
 
 interface HourDetailProps {
@@ -17,11 +17,6 @@ interface HourDetailProps {
   onOrganize?: (eventId: string) => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
-}
-
-function formatHourMinute(sec: number): string {
-  const d = new Date(sec * 1000);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 /** At hour scale, show each accessible observation at its own local time. */
@@ -59,48 +54,55 @@ export const HourDetail: React.FC<HourDetailProps> = ({
             onAround={onAround && (id => { onFocusMoment?.(entry.event_at, id); onAround(id); })} onOrganizeExperience={onOrganize && (ids => onOrganize(ids[0]))} />;
         }
         const {ev} = row;
+        const source = observationLabel(ev.source_type, ev.timestamp, t);
+        const title = readableText(ev.title) || readableText(ev.summary) || source;
+        const detail = recordDetail(title, ev.summary, ev.source_type);
         return (
           <div
             key={ev.event_id} id={`hour-${ev.event_id}`} tabIndex={-1}
             className="grid grid-cols-[3rem_minmax(0,1fr)] gap-3 px-2 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]"
           >
             <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
-              {formatHourMinute(ev.timestamp)}
+              {formatClock(ev.timestamp)}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-start gap-2 text-[15px] font-medium leading-6">
+                <SourceIcon sourceType={ev.source_type} className="mt-1 shrink-0"/>
+                <span className="min-w-0 wrap-anywhere">{title}</span>
+              </div>
+              {detail && <p className="mt-1 text-sm leading-6 wrap-anywhere text-foreground/80">{detail}</p>}
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+                {title !== source && <span>{source}</span>}
+                {onAround && <button type="button" className="py-1 text-primary hover:underline"
+                  onClick={() => { onFocusMoment?.(ev.timestamp, ev.event_id); onAround(ev.event_id); }}>{t('timeline.find.around')}</button>}
+                {onOrganize && <button type="button" className="py-1 hover:text-foreground hover:underline"
+                  onClick={() => onOrganize(ev.event_id)}>{t('timeline.immersive.scene.relation.organize')}</button>}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      {!viewport.raw_events?.length && clusters.map((c) => {
+        const title = sceneTitle(c, labelForSource(c.source_types?.[0] || 'memory', t));
+        const detail = sceneBody(c, title);
+        return (
+          <div
+            key={c.block_id}
+            className="grid grid-cols-[3rem_minmax(0,1fr)] gap-3 px-2 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]"
+          >
+            <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
+              {formatClock(c.time_start)}
+              <span className="opacity-60"> – {formatClock(c.time_end)}</span>
             </div>
             <div>
-              <div className="flex items-start gap-2 text-sm font-medium text-foreground">
-                <SourceIcon sourceType={ev.source_type} className="mt-0.5 shrink-0"/>
-                <span className="wrap-anywhere">{ev.title || ev.summary}</span>
-              </div>
-              <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{observationLabel(ev.source_type, ev.timestamp, t)}</p>
-              <div className="my-1 flex gap-3 text-xs text-primary">
-                {onAround && <button onClick={() => { onFocusMoment?.(ev.timestamp, ev.event_id); onAround(ev.event_id); }}>{t('timeline.find.around')}</button>}
-                {onOrganize && <button onClick={() => onOrganize(ev.event_id)}>{t('timeline.immersive.scene.relation.organize')}</button>}
-              </div>
-              {ev.title && ev.summary && ev.summary !== ev.title && (
-                <div className="mt-1 wrap-anywhere text-xs text-muted-foreground">{ev.summary}</div>
+              <div className="text-sm text-foreground">{title}</div>
+              {detail && (
+                <div className="mt-1 wrap-anywhere text-xs text-muted-foreground">{detail}</div>
               )}
             </div>
           </div>
         );
       })}
-      {!viewport.raw_events?.length && clusters.map((c) => (
-        <div
-          key={c.block_id}
-          className="grid grid-cols-[3rem_minmax(0,1fr)] gap-3 px-2 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)]"
-        >
-          <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
-            {formatHourMinute(c.time_start)}
-            <span className="opacity-60"> – {formatHourMinute(c.time_end)}</span>
-          </div>
-          <div>
-            <div className="text-sm text-foreground">{sceneTitle(c, labelForSource(c.source_types?.[0] || 'memory', t))}</div>
-            {c.summary && (
-              <div className="mt-1 wrap-anywhere text-xs text-muted-foreground">{c.summary}</div>
-            )}
-          </div>
-        </div>
-      ))}
     </div>
   );
 };

@@ -251,6 +251,7 @@ class TimelineClusterBuilder:
             "time_end": time_end,
             "duration_seconds": max(0.0, time_end - time_start),
             "label": label.display,
+            "record_title": self._record_title(episode_events),
             "label_is_themeable": label.is_themeable,
             "summary": summary,
             "dominant_mode": str(episode.get("dominant_mode") or label.raw),
@@ -341,12 +342,6 @@ class TimelineClusterBuilder:
         source_types = list(dict.fromkeys(str(event.get("source") or "memory") for event in events))
         label = self._resolve_label(tags, source_types)
         keywords = list(tags.keys())[:4]
-        # Preserve source-projected titles independently from the tags used
-        # to group activity. One page title cannot name an entire session.
-        original = self._activity_snapshot(first).get("title") if len(events) == 1 else ""
-        title = readable_label(display_text(original, source_types[0]))
-        if title.casefold().replace(" ", "_") == source_types[0].casefold().replace("-", "_"):
-            title = ""
         return {
             "block_id": f"cluster:{index}",
             "time_start": float(first.get("timestamp") or 0.0),
@@ -355,7 +350,7 @@ class TimelineClusterBuilder:
                 0.0, float(last.get("timestamp") or 0.0) - float(first.get("timestamp") or 0.0)
             ),
             "label": label.replace("_", " ").title(),
-            "record_title": title[:200],
+            "record_title": self._record_title(events),
             # See `_episode_to_cluster` for the rationale. Only a label
             # backed by real signal (here, event tags) is themeable. A label
             # synthesized from a source id or the "activity" placeholder is
@@ -406,6 +401,25 @@ class TimelineClusterBuilder:
         if source_types:
             return source_types[0]
         return "activity"
+
+    def _record_title(self, events: list[dict[str, Any]]) -> str:
+        """Name a single-source activity using up to three distinct visible titles."""
+        sources = {str(event.get("source") or "memory") for event in events}
+        if len(sources) != 1:
+            return ""
+        source = sources.pop()
+        titles: list[str] = []
+        for event in events:
+            title = readable_label(display_text(self._activity_snapshot(event).get("title"), source))
+            key = title.casefold().replace(" ", "_").replace("-", "_")
+            if not title or key == source.casefold().replace("-", "_") or title in titles:
+                continue
+            titles.append(title)
+            if len(titles) == 3:
+                break
+        if len(titles) < 2:
+            return titles[0][:200] if titles else ""
+        return " · ".join(title[:60].rstrip() + ("…" if len(title) > 60 else "") for title in titles)
 
     def _resolve_summary(self, events: list[dict[str, Any]]) -> str:
         snippets: list[str] = []
