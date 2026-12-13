@@ -12,6 +12,7 @@ from magi.core.chat_assets.io import open_managed_chat_derived_file
 from ..config import get_user_preference
 from ..config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
 from ..personality.turn_planner import PersonaTurnPlan
+from .personal_recall import personal_recall_guidance
 from .recent_life_brief import RECENT_LIFE_BRIEF_HEADER_LINES
 from .schema import (
     ProfileMemoryContext,
@@ -151,24 +152,7 @@ class PromptContextRenderer:
         # Style describes the reply after verification, including casual recall.
         working_lines.extend(self._render_persona_turn_steer(plan, cjk=cjk))
         if plan and register not in {"emotional", "crisis"} and "memory_query" in selected:
-            working_lines.extend([
-                "",
-                (
-                    "# 本轮先决定是否查记录\n"
-                    "若用户在追问自己过去的经历、接触的内容或说过的话，即使是在闲聊或要找某个模糊细节，"
-                    "第一步也先调用 memory_query，用 query 传完整原话。除用户指定的范围外不要添加筛选条件。"
-                    "背景摘要和角色示例不是查证结果。等记录返回后再按角色口吻回应。一般知识、普通闲聊、用户拒绝时不查。"
-                    "本轮已查过就直接使用结果。回忆具体事实时用提问的语言简短作答，保留原名、单位和条件。"
-                    "不要补充个人经历、猜测原因、常识建议或闲聊。事实不明时直接说明，最多追问一个必要线索。"
-                ) if cjk else (
-                    "# Recall this turn\n"
-                    "For personal history, even a casual question, check memory_query before replying in character. "
-                    "Use the original question and only explicit restrictions. Background and style examples cannot "
-                    "verify personal details. Skip general chat, general knowledge and opted-out requests. "
-                    "Use an existing result from this turn. Answer factual recall briefly in the language of the "
-                    "question, preserving names, units and conditions. Avoid advice, anecdotes or speculative explanations."
-                ),
-            ])
+            working_lines.extend(["", personal_recall_guidance(cjk=cjk)])
 
         return RenderedPromptLayers(
             system_prompt="\n".join(system_lines).strip(),
@@ -888,8 +872,6 @@ class PromptContextRenderer:
 
     @staticmethod
     def _json_dump(payload: Any) -> str:
-        import json
-
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
 

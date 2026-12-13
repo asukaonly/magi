@@ -55,7 +55,19 @@ class FunctionCallingToolBatchJournal:
         response: dict[str, Any],
         ctx: StepExecutionContext,
         iteration: int,
+        host_fact_check: bool = False,
     ) -> None:
+        # Host recall must not log the user's question or replay assistant text.
+        if host_fact_check:
+            if state.journal:
+                call = tool_calls[0]
+                await state.journal.append(
+                    AgentRunEventType.TOOL_CALL_REQUESTED, step_index=iteration,
+                    payload={"origin": "personal_fact_check", "tool_calls": [
+                        {"id": call.id, "name": call.name, "arguments": {"retrieval_policy": "memory_only"}},
+                    ]},
+                )
+            return
         status_text = _normalize_runtime_status_text(response.get("content"))
         if status_text:
             await emit_stream_event(
