@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from sqlite3 import Error as SQLiteError
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -16,6 +17,8 @@ from ...memory.l2.experiences.curation import digest, require_version, unavailab
 from ...memory.l2.experiences.curation_reader import ExperienceReader
 from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.personal_history import PersonalHistory
+from ...scheduler.contracts import ScheduledTargetType
+from ...scheduler.provider import require_scheduler_service
 
 Row = dict[str, Any]
 BROWSERS = ("chrome_history", "edge_history", "firefox_history", "safari_history")
@@ -125,6 +128,21 @@ async def refresh(history: PersonalHistory, *, batches: int = 1) -> None:
             ) from exc
 
 
+async def _organization_scheduled() -> bool:
+    """Check the live job and its owning capability before reporting progress."""
+    target = ScheduledTargetType.TIMELINE_ORGANIZATION
+    try:
+        scheduler = require_scheduler_service()
+        schedule = await scheduler.get_schedule(target.value)
+        return (
+            schedule is not None
+            and schedule.target_type == target
+            and await scheduler.get_schedule_availability(schedule) == "enabled"
+        )
+    except (RuntimeError, SQLiteError, PersistenceUnavailableError):
+        return False
+
+
 async def organization(history: PersonalHistory, edits: Row | None = None) -> Row:
     store = store_for(history)
     if edits is not None:
@@ -150,7 +168,10 @@ async def organization(history: PersonalHistory, edits: Row | None = None) -> Ro
         else:
             pending = checkpoint["through"] - checkpoint["after"]
             if not state["updated_at"] or checkpoint["reset"] or pending:
-                status = "running"
+                if await _organization_scheduled():
+                    status = "running"
+                else:
+                    status, failure = "failed", "scheduler_unavailable"
     return {
         "enabled": bool(state["enabled"]),
         "model_enabled": bool(state["model_enabled"]),

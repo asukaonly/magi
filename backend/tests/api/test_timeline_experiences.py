@@ -668,12 +668,25 @@ async def test_calendar_draft_keeps_its_feedback_scope_at_confirmation(timeline)
 
 @pytest.mark.asyncio
 async def test_discovery_checks_the_live_watermark_without_advancing_it(timeline, monkeypatch):
+    from unittest.mock import AsyncMock
+
     from magi.core.persistence_errors import PersistenceUnavailableError
+    from magi.scheduler.contracts import ScheduledTargetType
+    from magi.timeline.experiences import suggestions
 
     client, memory = timeline
     ready = (await client.post("organization", json={"refresh": True})).json()
     assert ready["status"] == "ready" and ready["pending"] == 0
     await add_visit(memory, 0, 0)
+    scheduler = AsyncMock()
+    scheduler.get_schedule.return_value.target_type = ScheduledTargetType.TIMELINE_ORGANIZATION
+    monkeypatch.setattr(suggestions, "require_scheduler_service", lambda: scheduler)
+    for availability in ("paused", "unavailable"):
+        scheduler.get_schedule_availability.return_value = availability
+        stalled = (await client.get("organization")).json()
+        assert stalled["status"] == "failed" and stalled["pending"] == 1
+        assert stalled["failure"] == "scheduler_unavailable"
+    scheduler.get_schedule_availability.return_value = "enabled"
     running = (await client.get("organization")).json()
     assert running["status"] == "running" and running["pending"] == 1
     assert running["updated_at"] == ready["updated_at"]
@@ -681,6 +694,8 @@ async def test_discovery_checks_the_live_watermark_without_advancing_it(timeline
     client.headers["x-magi-client-id"] = "paired"
     assert (await client.get("organization")).json()["pending"] == 0
     client.headers["x-magi-client-id"] = "local-owner"
+    scheduler.get_schedule.return_value = None
+    assert (await client.get("organization")).json()["status"] == "failed"
     assert (await client.post("organization", json={"refresh": True})).json()["status"] == "ready"
 
     async def offline():

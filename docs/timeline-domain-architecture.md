@@ -222,6 +222,10 @@ committed sequence. The index holds original IDs, occurrence times and
 digested object identities. Progress and the batch commit together. A changed
 governance fingerprint rebuilds the index. Status compares the last committed
 sequence and policy with live history, including changes since the last tick.
+When work remains, `running` also requires an enabled job, a registered
+handler and a ready scheduler target. A missing, paused or unavailable
+schedule returns `failed` with `scheduler_unavailable`. A manual refresh can
+still complete the scan and restore `ready` without waiting for a tick.
 The local owner's pending count is a sequence gap across all sources, not a
 count of suggestions. Paired clients never receive that count. Browsing overlays one outstanding
 page without writing and waits for catch-up when that page cannot cover the
