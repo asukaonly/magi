@@ -24,7 +24,12 @@ async def read_event_overview(db_path: str, query: EventOverviewQuery) -> EventO
         if group:
             where += " AND (" + " OR ".join("LOWER(content || ' ' || source) LIKE ? ESCAPE '\\'" for _ in group) + ")"
             args.extend('%' + term.lower().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%' for term in group)
-    scoped = f"SELECT event_id, timestamp, source, importance_score, {bucket} AS bucket FROM fact_events WHERE {where}"
+    # The retrieval-scope index places user_id before timestamp. With no user
+    # predicate it scans all years of history again for every calendar window.
+    scoped = (
+        f"SELECT event_id, timestamp, source, importance_score, {bucket} AS bucket "
+        f"FROM fact_events INDEXED BY idx_fact_events_timestamp WHERE {where}"
+    )
     async with event_connection(db_path, profile="hot_write") as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
