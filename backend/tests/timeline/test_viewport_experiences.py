@@ -216,3 +216,19 @@ async def test_day_viewport_still_renders_when_experience_lookup_fails(history, 
     assert len(viewport["clusters"]) == 1
     assert "experience_id" not in viewport["clusters"][0]
     assert "experiences" not in viewport["clusters"][0]
+
+
+async def test_discard_only_generated_zero_count_text_before_projecting_day(history):
+    await _trip(history)
+    l2 = _ExperienceAwareL2Store()
+    episode, = await l2.list_episodes()
+    placeholder = "持续 0 个事件的活动片段"
+    episode.update(summary=placeholder, user_note=f"Note about {placeholder}")
+    l2.list_episodes = AsyncMock(return_value=[episode])
+    builder = TimelineViewportBuilder(l1_store=_FakeL1Store(), l2_store=l2)
+    viewport = await builder.build_viewport(scale="day", start=0, end=300, history=history)
+    cluster, = viewport["clusters"]
+    assert cluster["summary"] == viewport["episodes"][0]["summary"] == ""
+    assert cluster["record_title"] == "Trip planning"
+    assert cluster["user_note"] == f"Note about {placeholder}"
+    assert episode["summary"] == placeholder

@@ -2008,3 +2008,28 @@ async def test_temporal_summary_tracks_plugin_and_context_dependencies(tmp_path,
     assert reloaded["insight_metadata"]["dependency_summary_ids"] == [previous["summary_id"]]
     assert await store.forget_source_events(["feature-private"]) == 1
     assert await store.get_summary_by_id(summary["summary_id"]) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("language", "label"), [("en", "Browsing history · 2"), ("zh", "浏览记录 · 2 条")]
+)
+async def test_fully_folded_episode_counts_sources_without_repeating_page_titles(
+    tmp_path, monkeypatch, language, label
+):
+    from magi.memory.l3.summary_store import L3SummaryStore
+
+    monkeypatch.setattr("magi.memory.l3.summary_store.target_language_code", lambda: language)
+    store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
+    rows = [
+        {"event_id": key, "source": "chrome_history", "timestamp": stamp, "content": "Private page"}
+        for key, stamp in [("a", 10), ("b", 20)]
+    ]
+    summary = await store.generate_episodic_summary(
+        l1_store=_FetchOnlyL1Stub(rows),
+        l2_store=_EpisodeSummaryL2Stub(["a", "b"]),
+        episode={"episode_id": "folded", "time_start": 10, "time_end": 20},
+        episode_event_ids=["a", "b"],
+    )
+    assert summary["content"] == label
+    assert summary["source_event_ids"] == ["a", "b"]

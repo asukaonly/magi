@@ -28,6 +28,7 @@ from .episodic_service import EpisodicSummaryLLMService
 from .topic_llm_service import TopicSummaryLLMService
 from .model_recipient import prepare_derived_record
 from .temporal_history import TemporalSummaryHistory
+from .temporal_language import target_language_code
 from .temporal_llm_service import TemporalSummaryLLMService
 from .validator import validate_candidate
 from .models import (
@@ -696,7 +697,19 @@ class L3SummaryStore(
             fallback_label = primary_entity_label[:16]
             snippets = [e.content for e in pack.events[:2] if e.content]
             joined = "；".join(snippets)
-            fallback_content = (joined or f"持续 {len(pack.events)} 个事件的活动片段")[:200]
+            # Folded browsing and app activity can leave no verbatim items.
+            # Count the eligible source rows without copying private page titles.
+            if not joined:
+                zh = target_language_code() == "zh"
+                sources = {event.get("source") for event in events}
+                label = "活动记录" if zh else "Activity records"
+                if sources == {"chrome_history"}:
+                    label = "浏览记录" if zh else "Browsing history"
+                elif sources == {"screen_time"}:
+                    label = "应用使用记录" if zh else "App usage"
+                count = pack.source_event_count
+                joined = f"{label} · {count} 条" if zh else f"{label} · {count}"
+            fallback_content = joined[:200]
 
             generation = await self._episodic_llm_service.generate_episodic_candidate(
                 pack,

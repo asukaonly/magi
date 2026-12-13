@@ -749,12 +749,20 @@ class TimelineViewportBuilder:
         """
         if self._l2 is None or not hasattr(self._l2, "list_episodes"):
             return []
-        return await self._l2.list_episodes(
+        episodes = await self._l2.list_episodes(
             statuses=["active", "candidate", "user_pinned"],
             time_start=start,
             time_end=end,
             limit=200,
         )
+        # The generated zero-count placeholder says nothing about the visible
+        # members. Leave the activity title to the authorized record projection.
+        return [
+            {**row, "summary": ""}
+            if str(row.get("summary") or "").strip() == "持续 0 个事件的活动片段"
+            else row
+            for row in episodes
+        ]
 
     def _build_state_transitions(self, assertions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Extract state transitions from superseded assertion chains."""

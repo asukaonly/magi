@@ -127,6 +127,10 @@ when the provider returned invalid JSON. Rule-backed summaries remain an interna
 retry/debug lower bound; they are not normal Summary-page content unless a
 UI-specific quality gate explicitly allows them.
 
+For episodic fallback, the eligible source count includes folded observations.
+When no verbatim excerpt remains, a browsing or app activity count can still
+describe the segment without copying folded page titles into the fallback.
+
 Thematic topic summaries generate prose before optional structure. Episodic summaries request prose and metadata together in one JSON response. A valid body survives absent optional fields with the evidence-based fallback label. Temporal summaries additionally require the evidence review described
 above. L3 insight renderers apply a display-quality gate: incomplete host fact
 descriptions and text that still looks like a raw machine signal are skipped.
