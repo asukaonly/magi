@@ -418,7 +418,7 @@ async def invalidate_experiences_after_member_removal(
         owners = await db.execute_fetchall(
             "SELECT owner_id FROM experiences WHERE experience_id=?", (experience_id,)
         )
-        if owners and owners[0][0]:
+        if any(row[0] for row in owners):
             # Explicit L1 selections survive a change to an auxiliary episode.
             await restrict_structure(db, experience_id, now)
             continue

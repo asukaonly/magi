@@ -192,12 +192,13 @@ BOUNDARY_TARGETS=(
   magi/api/routers/code_agent.py magi/api/routers/config_schemas.py magi/api/routers/files.py
   magi/api/routers/hooks.py magi/api/routers/llm.py magi/api/routers/memory/asset_uploads.py
   magi/api/routers/memory/clear.py magi/api/routers/memory/dashboard_routes.py
+  magi/api/routers/memory/device_access.py
   magi/api/routers/memory/dependencies.py magi/api/routers/memory/embedding_routes.py
   magi/api/routers/memory/forget_workflow.py magi/api/routers/memory/helpers.py
   magi/api/routers/memory/history_import_routes.py magi/api/routers/memory/l0
   magi/api/routers/memory/l1 magi/api/routers/memory/l2/consolidation_routes.py
   magi/api/routers/memory/l2/context_routes.py magi/api/routers/memory/l2/correction_routes.py
-  magi/api/routers/memory/l2/episodes_routes.py magi/api/routers/memory/l2/experiences_routes.py
+  magi/api/routers/memory/l2/episodes_routes.py
   magi/api/routers/memory/l2/forget_routes.py magi/api/routers/memory/l2/knowledge_routes.py
   magi/api/routers/memory/l2/operations_routes.py magi/api/routers/memory/l2/review_routes.py
   magi/api/routers/memory/l2/status.py magi/api/routers/memory/l2/status_routes.py
@@ -217,6 +218,7 @@ BOUNDARY_TARGETS=(
   magi/api/routers/schedules.py magi/api/routers/skills.py
   magi/api/routers/source_status_projection.py magi/api/routers/sources.py
   magi/api/routers/system_suggestions_schemas.py magi/api/routers/tts.py magi/api/routes.py
+  magi/api/routers/timeline_curation.py magi/api/routers/timeline_experiences.py
   magi/api/runtime_dependencies.py magi/api/services/center_files.py
   magi/api/services/config_secrets.py magi/api/services/file_transfers.py
   magi/api/services/llm_plugin_providers.py magi/api/services/memory_application.py
@@ -295,13 +297,19 @@ BOUNDARY_TARGETS=(
   # memory
   magi/memory/answering magi/memory/context_scope magi/memory/eval_support/contracts.py
   magi/memory/evidence/models.py magi/memory/forgetting/models.py
+  magi/memory/experience_evidence.py magi/memory/forgetting/cleanup.py
+  magi/memory/personal_history.py magi/memory/privacy_filter.py
   magi/memory/history_imports/models.py magi/memory/hybrid_retrieval/evidence
   magi/memory/hybrid_retrieval/models.py magi/memory/hybrid_retrieval/protocols.py
   magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
   magi/memory/l1/embedding_contracts.py magi/memory/l1/maintenance_contracts.py
   magi/memory/l1/overview_contracts.py magi/memory/l2/corrections/models.py
   magi/memory/l2/corrections/ports.py magi/memory/l2/experiences/models.py
-  magi/memory/l2/experiences/seed_models.py magi/memory/l2/models.py
+  magi/memory/l2/experiences/chapter_membership.py magi/memory/l2/experiences/curation.py
+  magi/memory/l2/experiences/curation_drafts.py magi/memory/l2/experiences/curation_reader.py
+  magi/memory/l2/experiences/organization.py magi/memory/l2/experiences/store.py
+  magi/memory/l2/experiences/source_event_forgetting.py
+  magi/memory/l2/models.py
   magi/memory/l2/pipeline/extraction_contracts.py magi/memory/l2/reviews magi/memory/l3/models.py
   magi/memory/layers magi/memory/portability/models.py magi/memory/portrait
   magi/memory/post_turn_contracts.py
@@ -320,6 +328,8 @@ BOUNDARY_TARGETS=(
   magi/scheduler/contracts.py
   # timeline
   magi/timeline/contracts.py magi/timeline/standout
+  magi/timeline/device_reads.py magi/timeline/context_bundle_builder.py
+  magi/timeline/experiences/suggestions.py magi/timeline/lifecycle.py
   # tools
   magi/tools/capabilities.py magi/tools/code_agent/adapters magi/tools/code_agent/contracts.py
   magi/tools/core_tools.py magi/tools/discovery_index.py magi/tools/platform_tools.py

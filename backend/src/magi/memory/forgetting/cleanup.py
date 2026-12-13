@@ -32,8 +32,9 @@ class ForgetLayerCleanup:
     def _governance_store(self) -> L2CognitionStore:
         """Keep the same transactional withdrawal rules when processing is paused."""
         host = self._host
-        if host.l2 is not None:
-            return host.l2
+        active: L2CognitionStore | None = host.l2
+        if active is not None:
+            return active
         if self._paused_governance is None:
             self._paused_governance = L2CognitionStore(
                 db_path=host.memory_db_path,
