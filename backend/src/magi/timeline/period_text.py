@@ -11,6 +11,8 @@ _WEB = frozenset({"chrome_history", "edge_history", "firefox_history", "safari_h
 _CONTACT = re.compile(r"[\w.+%'-]+@[\w.-]+", re.I)
 _LINK = re.compile(r"(?:https?://|www\.)[^\s<>，。！？、]+", re.I)
 _BARE_ADDRESS = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*)?", re.I)
+# A bare profile heading with a handle does not identify a specific post.
+_PROFILE = re.compile(r"[^\n]{0,90}[（(]@[\w.-]+[）)](?:\s*[/|｜·–—-]\s*[\w. ]+)?")
 # Only exact browser UI labels, optionally followed by a service name, qualify.
 # A document discussing one of these terms remains eligible.
 _NAVIGATION = re.compile(
@@ -42,7 +44,7 @@ def moment_title(title: str, source: str, summary: str = "") -> str:
     if not label:
         label = readable_label(display_text(summary, source))
     # A mailbox subject is private even after the account address is removed.
-    if source in _WEB and _CONTACT.search(label):
+    if source in _WEB and (_CONTACT.search(label) or _PROFILE.fullmatch(label)):
         return ""
     label = preview_text(label)
     if source in _WEB and _NAVIGATION.fullmatch(label):
