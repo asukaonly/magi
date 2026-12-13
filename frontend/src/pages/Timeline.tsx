@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { HistoryReader } from '@/components/timeline/HistoryReader';
+import { HistoryReader, type HistorySearch } from '@/components/timeline/HistoryReader';
 import { experiencePath, useTimelineState, type CalendarReturn } from '@/components/timeline/experiences/navigation';
 import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
@@ -53,7 +53,7 @@ export const TimelinePage: React.FC = () => {
   const {calendar: location, fromExperience, hidden} = useTimelineState();
   const [origin] = useState(location);
   const [scale, setScale] = useState<TimelineScale>(origin?.scale ?? 'day');
-  const [history, setHistory] = useState<{eventId?: string}>();
+  const [history, setHistory] = useState<{eventId?: string; initialSearch?: HistorySearch}>();
   const timezone = origin?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [viewportStart, setViewportStart] = useState<number>(
     () => origin?.start ?? getCurrentPeriodStart("day"),
@@ -600,6 +600,7 @@ export const TimelinePage: React.FC = () => {
               onAround={eventId => setHistory({eventId})}
               onOpenExperience={handleOpenExperience}
               onOrganizeExperience={handleOrganizeExperience}
+              onFindOriginals={query => setHistory({initialSearch:{query, start:viewportStart, end:viewportEnd}})}
               onLatestDay={timestamp => { setTrail([]); jump('day', timestamp); }}
               onAddNote={() => setEntrySheetOpen(true)}
             />
@@ -614,7 +615,7 @@ export const TimelinePage: React.FC = () => {
       </button> : null}
 
       {history && <HistoryReader range={{start:viewportStart, end:viewportEnd}} sources={viewport?.source_mix?.map(item => item.source_type)}
-        initialAnchor={history.eventId} calendar={position()} onClose={() => setHistory(undefined)} busy={draft.busy}
+        initialSearch={history.initialSearch} initialAnchor={history.eventId} calendar={position()} onClose={() => setHistory(undefined)} busy={draft.busy}
         onChoose={ids => void draft.start({event_ids:ids}, remember())}/>}
       <QuickEntrySheet
         open={entrySheetOpen}

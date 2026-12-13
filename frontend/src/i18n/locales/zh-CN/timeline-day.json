@@ -20,5 +20,7 @@
   "noteNow": "改为记录现在",
   "invalidTime": "请选择当天有效的本地时间。",
   "notesFailed": "这段时间的手记暂时无法读取。",
-  "latest": "查看最近有记录的一天 · {{date}}"
+  "latest": "查看最近有记录的一天 · {{date}}",
+  "findOriginals": "查找当天原件",
+  "findHint": "选中摘要里的文字，按选中的内容查找。"
 }

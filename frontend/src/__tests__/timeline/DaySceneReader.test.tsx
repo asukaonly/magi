@@ -425,3 +425,25 @@ it('opens the original visit after the thirtieth record at its own hour, includi
   await userEvent.click(screen.getByRole('button',{name:'查看这一小时'}));
   expect(openHour).toHaveBeenCalledWith(target.timestamp);
 });
+
+
+it('searches only a bounded selection made inside the current day summary', async () => {
+  const viewport = makeViewport();
+  const find = vi.fn();
+  viewport.overview.essence_prose = '散步'.repeat(150);
+  render(<DaySceneReader viewport={viewport} dateLabel="今天" manualEntries={[]} onFindOriginals={find}/>);
+  const search = screen.getByRole('button',{name:'查找当天原件'});
+  const select = (element:HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  };
+  select(screen.getByText(viewport.overview.essence_prose));
+  await userEvent.click(search);
+  expect(find).toHaveBeenLastCalledWith('散步'.repeat(128));
+  select(screen.getByRole('button',{name:/查看.*的记录/}));
+  await userEvent.click(search);
+  expect(find).toHaveBeenLastCalledWith('');
+  window.getSelection()?.removeAllRanges();
+});

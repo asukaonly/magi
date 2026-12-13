@@ -29,6 +29,7 @@ interface DaySceneReaderProps {
   onFocusMoment?: (timestamp: number, eventId?: string) => void;
   onOpenHour?: (timestamp: number) => void;
   onAddNote?: () => void;
+  onFindOriginals?: (query: string) => void;
   onLatestDay?: (timestamp:number) => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
@@ -64,7 +65,7 @@ function sameActivity(row: TimelineClusterBlock, previous: TimelineClusterBlock)
 
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   viewport, dateLabel, anchorId, anchorTime, placeLine, coverUrl, manualEntries, notesReady = true, onOpenExperience,
-  pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onLatestDay, onEditManualEntry, onDeleteManualEntry, onOpenCover,
+  pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onFindOriginals, onLatestDay, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
   const { t, i18n } = useTranslation("app");
   const rows = useMemo(() => dayRows(viewport.clusters ?? [], manualEntries), [viewport.clusters, manualEntries]);
@@ -87,7 +88,15 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
     ? row.entry.body.trim() === overview
     : [row.cluster.summary, row.cluster.slice_narrative, row.cluster.user_label, row.cluster.label, row.cluster.record_title]
       .some(value => value?.trim() === overview)) ? overview : '';
+  const summaryRef = useRef<HTMLParagraphElement>(null);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+
+  const findOriginals = () => {
+    const selection = window.getSelection();
+    const paragraph = summaryRef.current;
+    const within = paragraph && selection && paragraph.contains(selection.anchorNode) && paragraph.contains(selection.focusNode);
+    onFindOriginals?.(within ? Array.from(selection.toString().trim()).slice(0, 256).join('') : '');
+  };
 
   const closeContext = useCallback((restoreFocus = true) => {
     requestIdRef.current += 1;
@@ -163,9 +172,20 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
             </button> : null}
           </div>
         </div>
-        {summary ? <div className="mt-3 max-w-[860px]"><p className={cn('text-[14px] leading-6 text-muted-foreground', !summaryExpanded && 'line-clamp-2')}>{summary}</p>
-          {summary.length > 95 ? <button type="button" onClick={() => setSummaryExpanded(value => !value)} aria-expanded={summaryExpanded} className="mt-1 text-[12px] text-muted-foreground hover:text-foreground">{t(summaryExpanded ? 'timeline.review.less' : 'timeline.review.more')}</button> : null}
-        </div> : null}
+        {summary && <div className="mt-3 max-w-[860px]">
+          <p ref={summaryRef} className={cn('select-text text-[15px] leading-7 text-foreground/80 wrap-anywhere',
+            summary.length > 95 && !summaryExpanded && 'line-clamp-2')}>{summary}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-4 text-[13px] text-muted-foreground">
+            {summary.length > 95 && <button type="button" onClick={() => setSummaryExpanded(value => !value)}
+              aria-expanded={summaryExpanded} className="py-1 hover:text-foreground">
+              {t(summaryExpanded ? 'timeline.review.less' : 'timeline.review.more')}
+            </button>}
+            {onFindOriginals && <button type="button" onMouseDown={event => event.preventDefault()} onClick={findOriginals}
+              title={t('timeline.readDay.findHint')} className="py-1 hover:text-foreground hover:underline">
+              {t('timeline.readDay.findOriginals')}
+            </button>}
+          </div>
+        </div>}
         {placeLine && <p className="mt-2 text-[13px] text-muted-foreground">{placeLine}</p>}
       </header>
       <div className="timeline-reader-layout">

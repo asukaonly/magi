@@ -20,5 +20,7 @@
   "noteNow": "Use current time",
   "invalidTime": "Choose a valid local time.",
   "notesFailed": "Could not load your notes for this period.",
-  "latest": "View the last day with records · {{date}}"
+  "latest": "View the last day with records · {{date}}",
+  "findOriginals": "Find records from this day",
+  "findHint": "Select a phrase in the summary to search for it."
 }
