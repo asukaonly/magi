@@ -14,6 +14,15 @@ import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenc
 import { cn } from '@/lib/utils';
 
 type Section = ExperienceDetail['reading_sections'][number];
+
+// scrollIntoView can also move the desktop grid and hide the sticky return link.
+function positionInReader(target: HTMLElement, kind: 'chapter' | 'record') {
+  const panel = target.closest('main');
+  if (!panel) return;
+  const inset = kind === 'chapter' ? 64 : Math.min(192, panel.clientHeight * 0.26);
+  panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - inset;
+}
+
 interface Reader {
   item: ExperienceDetail;
   active?: string;
@@ -45,13 +54,15 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
     {sections.length >= 4 && <nav aria-label={t('timeline.readExperience.contents')} className="flex flex-wrap gap-x-5 gap-y-1 py-3">
       {sections.map(({group, title}, index) => <button key={JSON.stringify(group.chapter_id)} className="py-1 text-sm text-primary hover:underline wrap-anywhere"
         onClick={() => {
-          positions.current[index]?.focus({preventScroll:true});
-          positions.current[index]?.scrollIntoView?.({block:'start'});
+          const section = positions.current[index];
+          if (!section) return;
+          section.focus({preventScroll:true});
+          positionInReader(section, 'chapter');
         }}>{title}</button>)}
     </nav>}
     {sections.map(({group, chapter, title}, index) =>
       <section key={JSON.stringify(group.chapter_id)} tabIndex={-1} aria-label={title} ref={element => {positions.current[index] = element;}}
-        className="scroll-mt-16 pt-5 pb-3 outline-hidden">
+        className="pt-5 pb-3 outline-hidden">
         <ChapterSection group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>
       </section>)}
     {around && <HistoryReader initialAnchor={around} onClose={() => setAround(undefined)} busy={draft.busy}
@@ -104,21 +115,21 @@ function ReadingRow({reader, record}: {reader: Reader; record: Evidence}) {
     const row = focus.current;
     if (!row || reader.linked !== record.event_id || !active) return;
     row.focus({preventScroll:true});
-    row.scrollIntoView?.({block:'start'});
+    positionInReader(row, 'record');
     // The last linked row can only scroll far enough once its nearby records arrive.
     if (typeof ResizeObserver === 'undefined') return;
     const height = row.offsetHeight;
     const observer = new ResizeObserver(() => {
       if (row.offsetHeight <= height) return;
       observer.disconnect();
-      if (document.activeElement === row) row.scrollIntoView?.({block:'start'});
+      if (document.activeElement === row) positionInReader(row, 'record');
     });
     observer.observe(row);
     return () => observer.disconnect();
   }, [active, reader.linked, record.event_id]);
 
   return <article ref={focus} tabIndex={-1} aria-current={active || undefined}
-    className={cn('group -mx-2 scroll-mt-[min(12rem,26vh)] rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
+    className={cn('group -mx-2 rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
       <div className="min-w-0 flex-1 basis-56">
         <button type="button" className="flex max-w-full items-start gap-2.5 rounded-sm text-left hover:text-primary"
