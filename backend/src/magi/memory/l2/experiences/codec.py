@@ -25,6 +25,11 @@ def experience_row_to_dict(row: aiosqlite.Row) -> dict[str, Any]:
     experience = {
         "experience_id": str(row["experience_id"]),
         "status": str(row["status"]),
+        "owner_id": str(row["owner_id"]),
+        "progress": str(row["progress"]),
+        "structure_revision": int(row["structure_revision"]),
+        "decision_revision": int(row["decision_revision"]),
+        "review_rejected": bool(row["review_rejected"]),
         "title": str(row["title"]) if row["title"] else None,
         "time_start": float(row["time_start"]),
         "time_end": float(row["time_end"]),
