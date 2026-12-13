@@ -214,6 +214,55 @@ describe('production timeline routes and HTTP boundaries', () => {
     await waitFor(() => expect(row).toHaveFocus());
   });
 
+  it('keeps the linked member after pinning, expands its own page and reads in both directions', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({length: 104}, (_,index) => ({
+      ...original, event_id:'e' + index, timestamp:stamp + index * 3600, content_preview:'Track ' + index,
+    }));
+    const linked = rows[51];
+    const item = {...detail, source_event_ids:rows.map(record => record.event_id), source_event_count:rows.length,
+      reading_sections:[{chapter_id:null, count:rows.length, records:[rows[0], rows[34], linked, rows[69], rows[103]]}]};
+    let pinned = false;
+    transport.get.mockImplementation(async (path:string, options?:{params?:{cursor?:string}}) => {
+      if (path === '/timeline/experiences/trip') return ok({...item,user_pinned:pinned,version:pinned ? 'pinned' : item.version});
+      if (path === '/timeline/experiences/trip/evidence') {
+        const cursor = options?.params?.cursor;
+        const start = cursor === 'earlier' ? 0 : cursor === 'later' ? 100 : 50;
+        return ok({version:'pinned',items:rows.slice(start,start + 50),previous_cursor:start ? 'earlier' : null,
+          next_cursor:start < 100 ? 'later' : null});
+      }
+      if (path === '/timeline/events/e51/around') return ok({
+        anchor:{...linked, source_type:linked.source, title:linked.content_preview, content:'',summary:'',
+          match:'time', correction_status:'uncorrected', correction_event_id:null,archived:false},
+        before:[],after:[],coverage:'complete',before_cursor:null,after_cursor:null,
+      });
+      return ok(page([]));
+    });
+    transport.patch.mockImplementationOnce(async () => {
+      pinned = true;
+      return ok({...item,user_pinned:true,version:'pinned',
+        reading_sections:[{chapter_id:null,count:rows.length,records:[rows[0],rows[34],rows[69],rows[103]]}]});
+    });
+    await open('/timeline/experiences/trip',{eventId:linked.event_id});
+    await screen.findByText(linked.content_preview);
+    await user.click(screen.getByRole('button',{name:reading.settings}));
+    await user.click(await screen.findByRole('menuitem',{name:t.pin}));
+    await waitFor(() => expect(transport.get.mock.calls.filter(([path]) => path === '/timeline/experiences/trip')).toHaveLength(2));
+    expect(screen.queryByText(reading.missing)).toBeNull();
+    await user.click(screen.getByRole('button',{name:reading.show.replace('{{count}}','104')}));
+    await screen.findByText(rows[50].content_preview);
+    expect(transport.get).toHaveBeenCalledWith('/timeline/experiences/trip/evidence',
+      {params:expect.objectContaining({focus_event_id:linked.event_id, unassigned:true})});
+    expect(screen.getByRole('article',{current:true})).toHaveFocus();
+    await user.click(screen.getByRole('button',{name:en.timeline.find.before}));
+    await screen.findByText(rows[1].content_preview);
+    await user.click(screen.getByRole('button',{name:en.timeline.find.after}));
+    await screen.findByText(rows[102].content_preview);
+    expect(screen.getAllByRole('article')).toHaveLength(rows.length);
+    expect(screen.getAllByRole('heading',{level:3}).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(linked.content_preview)).toHaveLength(1);
+  });
+
   it('expands only the chosen chapter and keeps unassigned records visible', async () => {
     const third = {...original,event_id:'cafe',content_preview:'Cafe'};
     const chapter = {chapter_id:'return', title:'Return train', event_ids:[other.event_id,third.event_id,original.event_id]};

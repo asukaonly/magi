@@ -17,6 +17,8 @@ export function ExperienceHero({item}: {item: ExperienceDetail}) {
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <time>{experienceDates(item.time_start, item.time_end, i18n.language)}</time>
         <span className="text-primary">{t(`timeline.curate.filters.${progress}`)}</span>
+        {item.title_correction_status !== 'uncorrected' &&
+          <span>{t(`timeline.find.${item.title_correction_status}`)}</span>}
       </div>
       {item.user_note && <blockquote className="mt-5 whitespace-pre-wrap border-l-2 border-primary/40 pl-4 text-base leading-7 wrap-anywhere">
         <span className="mb-1 block text-xs text-muted-foreground">{t('timeline.curate.note')}</span>

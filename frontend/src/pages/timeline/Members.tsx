@@ -115,7 +115,8 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
         <Button variant="outline" size="sm" onClick={() => apply({action: 'restore', event_ids: [record.event_id]})}>{t('timeline.curate.restore')}</Button>
       </EvidenceLine>)}
     </details>}
-    {finding && <HistoryReader onClose={() => setFinding(false)} busy={draft.busy} onChoose={ids =>
+    {finding && <HistoryReader onClose={() => setFinding(false)} busy={draft.busy}
+      disabledEventIds={item.source_event_ids} excludedEventIds={item.excluded_event_ids} onChoose={ids =>
       void draft.start({event_ids: ids, target_experience_id:item.experience_id}, calendar, item.experience_id)}/>}
   </fieldset>;
 }

@@ -112,7 +112,14 @@ export function useExperienceEditor(id: string, hidden: boolean) {
         if (next === 'queued') toast.success(t('timeline.curate.queued'));
         setItem(undefined); setLoading(true); writing.current = false;
         await load();
-      } else if (!redacted.current) setItem(next);
+      } else if (!redacted.current) {
+        // Annotation responses have no linked record or review preview. Keep the
+        // current reader mounted until its complete projection is available.
+        if (eventId || item?.review_preview || item?.review_status === 'queued') {
+          writing.current = false;
+          await load();
+        } else setItem(next);
+      }
     } catch (err) {
       if (!current()) return;
       const kind = writeError(err);

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
-import { experienceApi, type Evidence, type ExperienceDetail } from '@/api/modules/timelineExperiences';
-import { OriginalDayLink, PageFooter } from '@/components/timeline/experiences/Common';
+import type { Evidence, ExperienceDetail } from '@/api/modules/timelineExperiences';
+import { OriginalDayLink } from '@/components/timeline/experiences/Common';
+import { Button } from '@/components/ui/button';
 import { experienceDates } from '@/components/timeline/experiences/dates';
-import { usePages } from '@/components/timeline/experiences/usePages';
+import { useChapterWindow } from './useChapterWindow';
 import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
 import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { SourceIcon, observationLabel } from '@/components/timeline/immersive/SourceIcon';
@@ -43,7 +44,7 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
     toggle: id => setActive(current => id === current ? undefined : id),
   };
   const positions = useRef<(HTMLElement | null)[]>([]);
-  const missing = eventId && !item.reading_sections.some(group => group.records.some(record => record.event_id === eventId));
+  const missing = eventId && !item.source_event_ids.includes(eventId);
   const sections = item.reading_sections.map(group => {
     const chapter = group.chapter_id ? chapters.get(group.chapter_id) : undefined;
     const title = chapter?.title ?? (chapters.size ? t('timeline.readExperience.other') : t('timeline.curate.records', {count:group.count}));
@@ -51,14 +52,14 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
   });
   return <div className="divide-y divide-border/60 border-t border-border/60">
     {missing && <p role="status" className="py-3 text-sm text-muted-foreground">{t('timeline.readExperience.missing')}</p>}
-    {sections.length >= 4 && <nav aria-label={t('timeline.readExperience.contents')} className="flex flex-wrap gap-x-5 gap-y-1 py-3">
+    {sections.length >= 3 && <nav aria-label={t('timeline.readExperience.contents')} className="flex flex-wrap gap-x-5 gap-y-1 py-3">
       {sections.map(({group, title}, index) => <button key={JSON.stringify(group.chapter_id)} className="py-1 text-sm text-primary hover:underline wrap-anywhere"
         onClick={() => {
           const section = positions.current[index];
           if (!section) return;
           section.focus({preventScroll:true});
           positionInReader(section, 'chapter');
-        }}>{title}</button>)}
+        }}>{title}<span className="ml-1.5 text-xs tabular-nums text-muted-foreground">{group.count}</span></button>)}
     </nav>}
     {sections.map(({group, chapter, title}, index) =>
       <section key={JSON.stringify(group.chapter_id)} tabIndex={-1} aria-label={title} ref={element => {positions.current[index] = element;}}
@@ -66,6 +67,7 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
         <ChapterSection group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>
       </section>)}
     {around && <HistoryReader initialAnchor={around} onClose={() => setAround(undefined)} busy={draft.busy}
+      disabledEventIds={item.source_event_ids} excludedEventIds={item.excluded_event_ids}
       onChoose={item.progress === 'ongoing' && item.status === 'active' ? ids =>
         void draft.start({event_ids: ids, target_experience_id:item.experience_id}, calendar, item.experience_id) : undefined}/>}
   </div>;
@@ -75,37 +77,45 @@ function ChapterSection({group, title, index, summary, reader}: {
   group: Section; title: string; index?: number; summary?: string; reader: Reader;
 }) {
   const {t, i18n} = useTranslation('app');
-  const [expanded, setExpanded] = useState(false);
-  const {records, count} = group;
+  const {page, loading, failed, close, load} = useChapterWindow(reader.item, group, reader.active);
+  const {count} = group;
+  const expanded = !!(page || loading || failed);
+  const records = page?.items ?? group.records;
+  const dates = records.map(record => experienceDates(record.timestamp, record.timestamp, i18n.language));
+  const byDay = dates[0] !== dates[dates.length - 1];
+  const retry = failed && <div role="alert" className="py-2 text-sm text-muted-foreground">
+    {t('timeline.find.failed')}
+    <Button size="sm" variant="ghost" onClick={() => void load(failed)}>{t('timeline.review.retry')}</Button>
+  </div>;
   return <>
     <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
       {index && <span className="text-sm tabular-nums text-primary">{String(index).padStart(2, '0')}</span>}
       <h2 className="text-lg font-medium wrap-anywhere">{title}</h2>
-      {index && <time className="text-xs text-muted-foreground">{experienceDates(records[0].timestamp, records[records.length-1].timestamp, i18n.language)}</time>}
-      {count > records.length && <button type="button" aria-expanded={expanded}
+      {index && <time className="text-xs text-muted-foreground">{experienceDates(group.records[0].timestamp, group.records[group.records.length-1].timestamp, i18n.language)}</time>}
+      {count > group.records.length && <button type="button" aria-expanded={expanded}
         className="inline-flex items-center gap-1 py-1 text-sm text-primary hover:underline sm:ml-auto"
-        onClick={() => setExpanded(value => !value)}>
+        onClick={() => {if (expanded) close(); else void load('start');}}>
         {t(expanded ? 'timeline.readExperience.collapse' : 'timeline.readExperience.show', {count})}
         <ChevronDown aria-hidden className={cn('size-4', expanded && 'rotate-180')}/>
       </button>}
     </header>
     {summary && <p className="mb-3 whitespace-pre-wrap text-sm leading-6 wrap-anywhere">{summary}</p>}
-    {expanded ? <FullChapter reader={reader} chapter={group.chapter_id}/> :
-      records.map(record => <ReadingRow key={record.event_id} record={record} reader={reader}/>)}
+    {failed !== 'later' && retry}
+    {loading && <p role="status" className="py-2 text-sm text-muted-foreground">{t('common.loading')}</p>}
+    {page?.previous_cursor && failed !== 'earlier' && <Button variant="outline" size="sm" disabled={loading}
+      onClick={() => void load('earlier')}>{t('timeline.find.before')}</Button>}
+    {records.map((record, position) => <Fragment key={record.event_id}>
+      {byDay && dates[position] !== dates[position - 1] &&
+        <h3 className="mt-4 border-b border-border/50 pb-1 text-sm font-medium text-muted-foreground">{dates[position]}</h3>}
+      <ReadingRow record={record} reader={reader} byDay={byDay} expanded={!!page}/>
+    </Fragment>)}
+    {failed === 'later' && retry}
+    {page?.next_cursor && failed !== 'later' && <Button variant="outline" size="sm" disabled={loading}
+      onClick={() => void load('later')}>{t('timeline.find.after')}</Button>}
   </>;
 }
 
-function FullChapter({reader, chapter}: {reader: Reader; chapter: string | null}) {
-  const {item} = reader;
-  const page = usePages(JSON.stringify([item.version, chapter]), next =>
-    experienceApi.evidence(item.experience_id, item.version, item.status === 'hidden', next, chapter));
-  return <>
-    {page.items.map(record => <ReadingRow key={record.event_id} record={record} reader={reader}/>)}
-    <PageFooter page={page}/>
-  </>;
-}
-
-function ReadingRow({reader, record}: {reader: Reader; record: Evidence}) {
+function ReadingRow({reader, record, byDay, expanded}: {reader: Reader; record: Evidence; byDay: boolean; expanded: boolean}) {
   const {t, i18n} = useTranslation('app');
   const focus = useRef<HTMLElement>(null);
   const active = reader.active === record.event_id;
@@ -126,7 +136,7 @@ function ReadingRow({reader, record}: {reader: Reader; record: Evidence}) {
     });
     observer.observe(row);
     return () => observer.disconnect();
-  }, [active, reader.linked, record.event_id]);
+  }, [active, reader.linked, record.event_id, expanded]);
 
   return <article ref={focus} tabIndex={-1} aria-current={active || undefined}
     className={cn('group -mx-2 rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
@@ -138,7 +148,7 @@ function ReadingRow({reader, record}: {reader: Reader; record: Evidence}) {
           <span className="whitespace-pre-wrap leading-6 wrap-anywhere">{record.content_preview || source}</span>
         </button>
         <div className="mt-1 ml-[26px] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
-          <time>{date.toLocaleString(i18n.language, {dateStyle:'medium', timeStyle:'short'})}</time>
+          <time dateTime={date.toISOString()}>{date.toLocaleString(i18n.language, {dateStyle:byDay ? undefined : 'medium', timeStyle:'short'})}</time>
           <span>{source}</span>
           {record.correction_status && record.correction_status !== 'uncorrected' && <span>{t(`timeline.find.${record.correction_status}`)}</span>}
         </div>
