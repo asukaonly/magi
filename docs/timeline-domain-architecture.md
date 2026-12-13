@@ -209,7 +209,11 @@ Shared directories, location and generic media titles remain available for
 manual selection. Groups span at least two service-local dates with at most
 14 days between adjacent observations and a total span of at most 90 days.
 A unique ongoing target receives only the unsaved difference. Overlapping
-targets require manual choice. Dismissed, excluded and retired material
+targets require manual choice. Asking to see less suppresses the selected
+observations in calendar suggestions. Dismissing them suppresses them in
+both the calendar and the organizer. These choices can be undone separately.
+A draft keeps its original feedback scope when it is checked again on save.
+Dismissed, excluded and retired material
 cannot be reintroduced by the organizer.
 
 The `timeline_organization` target runs every 30 seconds under the memory

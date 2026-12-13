@@ -632,3 +632,35 @@ async def test_dismissed_continuation_can_be_restored_after_completion(timeline)
         "revisit-feedback", json={**feedback, "action": "undo", "feedback_kind": "dismiss"}
     )
     assert not (await client.get("suggestions?dismissed=true")).json()["items"]
+
+
+@pytest.mark.asyncio
+async def test_calendar_draft_keeps_its_feedback_scope_at_confirmation(timeline):
+    client, memory = timeline
+    for day in (0, 1):
+        await add_visit(memory, day, 0)
+    first = (await client.get("suggestions")).json()["items"][0]
+    start = first["time_start"]
+    await client.post("revisit-feedback", json={"action": "less", "event_ids": first["event_ids"]})
+    for day in (2, 3):
+        await add_visit(memory, day, 0)
+    card = (await client.get("suggestions", params={"start": start})).json()["items"][0]
+    assert card["event_ids"] == ["visit-2-0", "visit-3-0"]
+    assert len((await client.get("suggestions")).json()["items"][0]["event_ids"]) == 4
+    selection = {k: card[k] for k in ("event_ids", "suggestion_id", "input_fingerprint")}
+    draft = (
+        await client.post(
+            "drafts", json={**selection, "time_start": start, "idempotency_key": "open"}
+        )
+    ).json()
+    url = f"drafts/{draft['draft_id']}/commit"
+    confirm = {"expected_revision": draft["revision"], "idempotency_key": "confirm"}
+    feedback = {"action": "less", "event_ids": card["event_ids"]}
+    await client.post("revisit-feedback", json=feedback)
+    assert (await client.post(url, json=confirm)).status_code == 409
+    await client.post(
+        "revisit-feedback", json={**feedback, "action": "undo", "feedback_kind": "less"}
+    )
+    saved = await client.post(url, json=confirm)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["source_event_count"] == 2

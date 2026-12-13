@@ -29,6 +29,8 @@ class DraftStore(CurationStore):
         if not rows:
             raise unavailable()
         item = dict(rows[0])
+        item["calendar_offer"] = item["input_fingerprint"].startswith("calendar/")
+        item["input_fingerprint"] = item["input_fingerprint"].removeprefix("calendar/")
         item["offered"] = [
             ref["event_id"] for ref in json.loads(item.pop("possible_evidence_json"))
         ]
@@ -67,6 +69,12 @@ class DraftStore(CurationStore):
             await verify_refs(db, refs)
             target = body.get("target_experience_id")
             version = await self._target(db, target)
+            fingerprint = body.get("input_fingerprint") or ""
+            # Calendar offers honor "less" on confirmation even after leaving the original viewport.
+            if fingerprint and (
+                body.get("time_start") is not None or body.get("time_end") is not None
+            ):
+                fingerprint = f"calendar/{fingerprint}"
             await db.execute(
                 """
                 INSERT INTO experience_drafts(draft_id,owner_id,query_text,title,one_sentence_review,
@@ -82,7 +90,7 @@ class DraftStore(CurationStore):
                     json.dumps([{"event_id": ref} for ref in refs]),
                     target,
                     version,
-                    body.get("input_fingerprint") or "",
+                    fingerprint,
                     now,
                     now,
                 ),
@@ -175,12 +183,19 @@ class DraftStore(CurationStore):
                 blocked = await db.execute_fetchall(
                     """
                     SELECT 1 FROM timeline_organization WHERE owner_id=? AND NOT enabled
-                    UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=? AND kind NOT GLOB 'less/*'
+                    UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=? AND (? OR kind NOT GLOB 'less/*')
                         AND event_id IN (SELECT value FROM json_each(?))
                     UNION ALL SELECT 1 FROM experience_members m JOIN experiences e USING(experience_id)
                         WHERE e.owner_id=? AND m.member_type='event' AND m.member_id IN (SELECT value FROM json_each(?))
                     LIMIT 1""",
-                    (self.owner, self.owner, refs_json, self.owner, refs_json),
+                    (
+                        self.owner,
+                        self.owner,
+                        draft["calendar_offer"],
+                        refs_json,
+                        self.owner,
+                        refs_json,
+                    ),
                 )
                 if blocked:
                     raise MemoryApplicationError(

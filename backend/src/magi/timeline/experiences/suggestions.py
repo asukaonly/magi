@@ -310,7 +310,8 @@ async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str
         return ""
     first = object_ref(originals[draft["offered"][0]])
     if first:
-        cards = await suggestions(history, only_anchor=first[1])
+        start = originals[draft["offered"][0]]["timestamp"] if draft["calendar_offer"] else None
+        cards = await suggestions(history, only_anchor=first[1], start=start)
         if any(
             card["input_fingerprint"] == fingerprint and card["event_ids"] == draft["offered"]
             for card in cards
