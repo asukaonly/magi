@@ -6,6 +6,8 @@ import json
 import time
 import pytest
 
+from _shared.experience_records import ExperienceRecords
+
 from magi.core.sqlite import sqlite_connection_async
 from magi.memory.l2.governance import forgetting as forgetting_module
 from magi.memory.l2.graph.versions import append_knowledge_graph_version
@@ -1227,7 +1229,7 @@ async def test_forget_episode_invalidates_all_dependent_memory(store: L2Cognitio
         time_end=now,
     )
     await store.add_episode_events(episode_id="ep-private", event_ids=["evt-private"])
-    seed_id = await store.create_experience_seed(
+    seed_id = await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-private",
         seed_type="manual",
         status="accepted",
@@ -1236,11 +1238,11 @@ async def test_forget_episode_invalidates_all_dependent_memory(store: L2Cognitio
         source_ref_type="episode",
         source_ref_id="ep-private",
     )
-    await store.add_experience_seed_evidence(
+    await ExperienceRecords(store).seeds.add_experience_seed_evidence(
         seed_id=seed_id,
         evidence=[{"ref_type": "episode", "ref_id": "ep-private", "role": "trigger"}],
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="exp-private",
         status="active",
         title="Private experience",
@@ -1248,11 +1250,11 @@ async def test_forget_episode_invalidates_all_dependent_memory(store: L2Cognitio
         time_end=now,
         source_seed_id=seed_id,
     )
-    await store.add_experience_members(
+    await ExperienceRecords(store).add_experience_members(
         experience_id="exp-private",
         members=[{"member_type": "episode", "member_id": "ep-private"}],
     )
-    await store.create_experience_draft(
+    await ExperienceRecords(store).drafts.create_experience_draft(
         draft_id="draft-private",
         query_text="Private trip",
         title="Private trip",
@@ -1283,11 +1285,11 @@ async def test_forget_episode_invalidates_all_dependent_memory(store: L2Cognitio
     assert result["experience_drafts"] == 1
     assert result["summaries"] == 1
     experience = await store.get_experience(experience_id="exp-private")
-    seed = await store.get_experience_seed(seed_id=seed_id)
+    seed = await ExperienceRecords(store).seeds.get_experience_seed(seed_id=seed_id)
     assert experience is not None and experience["status"] == "invalidated"
     assert seed is not None and seed["status"] == "stale"
     assert seed["promoted_experience_id"] is None
-    assert await store.get_experience_draft(draft_id="draft-private") is None
+    assert await ExperienceRecords(store).drafts.get_experience_draft(draft_id="draft-private") is None
     async with sqlite_connection_async(store.db_path) as db:
         async with db.execute(
             "SELECT derivation_state FROM summaries WHERE summary_id = ?",

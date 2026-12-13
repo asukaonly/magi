@@ -6,6 +6,8 @@ import warnings
 import aiosqlite
 import pytest
 
+from _shared.experience_records import ExperienceRecords
+
 from magi.memory.l2.corrections.models import CorrectionKind
 from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
 from magi.memory.l2.entities.catalog import L2EntityCatalog
@@ -550,7 +552,7 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
         episode_id="episode-source",
         event_ids=["evt-remove", "evt-keep"],
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="experience-source",
         status="active",
         title="Generated experience title",
@@ -564,14 +566,14 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
         source_episode_count=1,
         source_event_count=2,
     )
-    await store.add_experience_members(
+    await ExperienceRecords(store).add_experience_members(
         experience_id="experience-source",
         members=[
             {"member_type": "episode", "member_id": "episode-source"},
             {"member_type": "event", "member_id": "evt-remove"},
         ],
     )
-    await store.replace_experience_chapters(
+    await ExperienceRecords(store).drafts.replace_experience_chapters(
         experience_id="experience-source",
         chapters=[
             {
@@ -606,7 +608,7 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
             insight_key="summary-source",
         )
     )
-    await store.create_experience_seed(
+    await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-system",
         seed_type="project",
         status="candidate",
@@ -616,11 +618,11 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
         source_ref_type="summary",
         source_ref_id=summary["summary_id"],
     )
-    await store.add_experience_seed_evidence(
+    await ExperienceRecords(store).seeds.add_experience_seed_evidence(
         seed_id="seed-system",
         evidence=[{"ref_type": "summary", "ref_id": summary["summary_id"]}],
     )
-    await store.create_experience_seed(
+    await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-user",
         seed_type="manual",
         status="accepted",
@@ -630,7 +632,7 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
         source_ref_type="episode",
         source_ref_id="episode-source",
     )
-    await store.add_experience_seed_evidence(
+    await ExperienceRecords(store).seeds.add_experience_seed_evidence(
         seed_id="seed-user",
         evidence=[{"ref_type": "episode", "ref_id": "episode-source"}],
     )
@@ -661,8 +663,8 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
     assert experience["chapters"][0]["episode_ids"] == []
     assert experience["chapters"][0]["event_ids"] == ["evt-keep"]
 
-    system_seed = await store.get_experience_seed(seed_id="seed-system")
-    user_seed = await store.get_experience_seed(seed_id="seed-user")
+    system_seed = await ExperienceRecords(store).seeds.get_experience_seed(seed_id="seed-system")
+    user_seed = await ExperienceRecords(store).seeds.get_experience_seed(seed_id="seed-user")
     assert system_seed is not None and user_seed is not None
     assert system_seed["status"] == "stale"
     assert system_seed["title"] is None
@@ -672,8 +674,8 @@ async def test_source_event_forget_invalidates_explicit_derivations_and_keeps_us
     assert user_seed["title"] == "My seed title"
     assert user_seed["description"] is None
     assert user_seed["source_ref_id"] is None
-    assert await store.list_experience_seed_evidence(seed_id="seed-system") == []
-    assert await store.list_experience_seed_evidence(seed_id="seed-user") == []
+    assert await ExperienceRecords(store).seeds.list_experience_seed_evidence(seed_id="seed-system") == []
+    assert await ExperienceRecords(store).seeds.list_experience_seed_evidence(seed_id="seed-user") == []
     async with aiosqlite.connect(store.db_path) as db:
         async with db.execute(
             "SELECT derivation_state FROM summaries WHERE summary_id = ?",
@@ -1304,18 +1306,18 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
         episode_id="episode-time-source",
         event_ids=["evt-time-experience"],
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="experience-before-time-block",
         status="active",
         title="Existing experience",
         time_start=100.0,
         time_end=200.0,
     )
-    await store.add_experience_members(
+    await ExperienceRecords(store).add_experience_members(
         experience_id="experience-before-time-block",
         members=[{"member_type": "episode", "member_id": "episode-time-source"}],
     )
-    await store.replace_experience_chapters(
+    await ExperienceRecords(store).drafts.replace_experience_chapters(
         experience_id="experience-before-time-block",
         chapters=[
             {
@@ -1325,7 +1327,7 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
             }
         ],
     )
-    await store.create_experience_draft(
+    await ExperienceRecords(store).drafts.create_experience_draft(
         draft_id="draft-before-time-block",
         query_text="Existing draft",
         title="Existing draft",
@@ -1340,7 +1342,7 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
         ],
         possible_evidence=[],
     )
-    await store.create_experience_seed(
+    await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-before-time-block",
         seed_type="manual",
         status="accepted",
@@ -1348,11 +1350,11 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
         source_ref_type="episode",
         source_ref_id="episode-time-source",
     )
-    await store.add_experience_seed_evidence(
+    await ExperienceRecords(store).seeds.add_experience_seed_evidence(
         seed_id="seed-before-time-block",
         evidence=[{"ref_type": "event", "ref_id": "evt-time-experience"}],
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="experience-from-time-seed",
         status="active",
         title="Existing seeded experience",
@@ -1360,21 +1362,21 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
         time_end=200.0,
         source_seed_id="seed-before-time-block",
     )
-    await store.add_experience_members(
+    await ExperienceRecords(store).add_experience_members(
         experience_id="experience-from-time-seed",
         members=[{"member_type": "event", "member_id": "evt-safe-experience"}],
     )
-    await store.replace_experience_chapters(
+    await ExperienceRecords(store).drafts.replace_experience_chapters(
         experience_id="experience-from-time-seed",
         chapters=[{"episode_ids": [], "event_ids": ["evt-safe-experience"]}],
     )
-    await store.create_experience_seed(
+    await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-active-target",
         seed_type="manual",
         status="accepted",
         title="Active target seed",
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="experience-active-target",
         status="active",
         title="Active target experience",
@@ -1394,36 +1396,36 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
     assert await store.list_experience_chapters(experience_id="experience-from-time-seed") == []
     assert await store.list_experience_members(experience_id="experience-before-time-block") == []
     assert await store.count_experience_members(experience_id="experience-before-time-block") == 0
-    assert await store.get_experience_draft(draft_id="draft-before-time-block") is None
-    assert await store.list_experience_drafts() == []
-    assert await store.get_experience_seed(seed_id="seed-before-time-block") is None
-    assert [seed["seed_id"] for seed in await store.list_experience_seeds()] == [
+    assert await ExperienceRecords(store).drafts.get_experience_draft(draft_id="draft-before-time-block") is None
+    assert await ExperienceRecords(store).drafts.list_experience_drafts() == []
+    assert await ExperienceRecords(store).seeds.get_experience_seed(seed_id="seed-before-time-block") is None
+    assert [seed["seed_id"] for seed in await ExperienceRecords(store).seeds.list_experience_seeds()] == [
         "seed-active-target"
     ]
-    assert await store.list_experience_seed_evidence(seed_id="seed-before-time-block") == []
+    assert await ExperienceRecords(store).seeds.list_experience_seed_evidence(seed_id="seed-before-time-block") == []
 
     with pytest.raises(ValueError, match="not active"):
-        await store.update_experience_draft(
+        await ExperienceRecords(store).drafts.update_experience_draft(
             draft_id="draft-before-time-block",
             title="Late draft update",
         )
     with pytest.raises(ValueError, match="no longer active"):
-        await store.update_experience_seed(
+        await ExperienceRecords(store).seeds.update_experience_seed(
             seed_id="seed-before-time-block",
             title="Late seed update",
         )
     with pytest.raises(ValueError, match="forgotten"):
-        await store.add_experience_seed_evidence(
+        await ExperienceRecords(store).seeds.add_experience_seed_evidence(
             seed_id="seed-active-target",
             evidence=[{"ref_type": "event", "ref_id": "evt-time-experience"}],
         )
     with pytest.raises(ValueError, match="forgotten"):
-        await store.add_experience_members(
+        await ExperienceRecords(store).add_experience_members(
             experience_id="experience-active-target",
             members=[{"member_type": "event", "member_id": "evt-time-experience"}],
         )
     with pytest.raises(ValueError, match="not active"):
-        await store.create_experience(
+        await ExperienceRecords(store).create_experience(
             experience_id="experience-after-time-seed",
             status="active",
             title="Late seeded experience",
@@ -1432,17 +1434,17 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
             source_seed_id="seed-before-time-block",
         )
     with pytest.raises(ValueError, match="not active"):
-        await store.update_experience(
+        await ExperienceRecords(store).update_experience(
             experience_id="experience-active-target",
             source_seed_id="seed-before-time-block",
         )
     with pytest.raises(ValueError, match="forgotten"):
-        await store.replace_experience_chapters(
+        await ExperienceRecords(store).drafts.replace_experience_chapters(
             experience_id="experience-active-target",
             chapters=[{"episode_ids": [], "event_ids": ["evt-time-experience"]}],
         )
     with pytest.raises(ValueError, match="forgotten"):
-        await store.create_experience_draft(
+        await ExperienceRecords(store).drafts.create_experience_draft(
             draft_id="draft-after-time-block",
             query_text="Late draft",
             title="Late draft",
@@ -1453,7 +1455,7 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
             possible_evidence=[],
         )
     with pytest.raises(ValueError, match="forgotten"):
-        await store.create_experience_seed(
+        await ExperienceRecords(store).seeds.create_experience_seed(
             seed_id="seed-after-time-block",
             seed_type="manual",
             title="Late seed",
@@ -1476,7 +1478,7 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
         event_id="evt-ordinary-experience",
         target_id="episode-ordinary-target",
     )
-    await store.create_experience_seed(
+    await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-ordinary-event",
         seed_type="manual",
         status="accepted",
@@ -1484,16 +1486,16 @@ async def test_time_range_projection_block_fail_closes_experience_sources(
         source_ref_type="event",
         source_ref_id="evt-ordinary-experience",
     )
-    assert await store.get_experience_seed(seed_id="seed-ordinary-event") is not None
+    assert await ExperienceRecords(store).seeds.get_experience_seed(seed_id="seed-ordinary-event") is not None
     assert (
-        await store.add_experience_members(
+        await ExperienceRecords(store).add_experience_members(
             experience_id="experience-active-target",
             members=[{"member_type": "event", "member_id": "evt-ordinary-experience"}],
         )
         == 1
     )
     with pytest.raises(ValueError, match="not active"):
-        await store.create_experience_seed(
+        await ExperienceRecords(store).seeds.create_experience_seed(
             seed_id="seed-ordinary-episode",
             seed_type="manual",
             title="Blocked episode",

@@ -1,8 +1,10 @@
-"""Tests for L2 experience seed persistence."""
+"""Exercise raw seed and evidence relationships used in withdrawal fixtures."""
 
 from __future__ import annotations
 
 import pytest
+
+from _shared.experience_records import ExperienceRecords
 
 
 @pytest.mark.asyncio
@@ -23,7 +25,7 @@ async def test_create_list_update_seed_and_attach_to_experience(l2_store_with_sc
             time_end=500.0,
         )
 
-    seed_id = await store.create_experience_seed(
+    seed_id = await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-japan-trip",
         seed_type="manual",
         status="candidate",
@@ -36,7 +38,7 @@ async def test_create_list_update_seed_and_attach_to_experience(l2_store_with_sc
         confidence=0.7,
         created_by="user",
     )
-    await store.add_experience_seed_evidence(
+    await ExperienceRecords(store).seeds.add_experience_seed_evidence(
         seed_id=seed_id,
         evidence=[
             {
@@ -55,7 +57,7 @@ async def test_create_list_update_seed_and_attach_to_experience(l2_store_with_sc
             },
         ],
     )
-    duplicate_count = await store.add_experience_seed_evidence(
+    duplicate_count = await ExperienceRecords(store).seeds.add_experience_seed_evidence(
         seed_id=seed_id,
         evidence=[
             {
@@ -68,9 +70,9 @@ async def test_create_list_update_seed_and_attach_to_experience(l2_store_with_sc
     )
 
     assert duplicate_count == 0
-    seeds = await store.list_experience_seeds(status="candidate")
+    seeds = await ExperienceRecords(store).seeds.list_experience_seeds(status="candidate")
     assert [seed["seed_id"] for seed in seeds] == [seed_id]
-    seed = await store.get_experience_seed(seed_id=seed_id)
+    seed = await ExperienceRecords(store).seeds.get_experience_seed(seed_id=seed_id)
     assert seed is not None
     assert seed["seed_type"] == "manual"
     assert seed["title"] == "Japan trip"
@@ -79,22 +81,22 @@ async def test_create_list_update_seed_and_attach_to_experience(l2_store_with_sc
     assert seed["confidence"] == 0.7
     assert seed["created_by"] == "user"
 
-    evidence = await store.list_experience_seed_evidence(seed_id=seed_id)
+    evidence = await ExperienceRecords(store).seeds.list_experience_seed_evidence(seed_id=seed_id)
     assert [(item["ref_type"], item["ref_id"], item["role"]) for item in evidence] == [
         ("episode", "ep-train-ticket", "trigger"),
         ("episode", "ep-google-map", "support"),
     ]
 
-    updated = await store.update_experience_seed(
+    updated = await ExperienceRecords(store).seeds.update_experience_seed(
         seed_id=seed_id, status="accepted", confidence=0.82
     )
     assert updated is True
-    updated_seed = await store.get_experience_seed(seed_id=seed_id)
+    updated_seed = await ExperienceRecords(store).seeds.get_experience_seed(seed_id=seed_id)
     assert updated_seed is not None
     assert updated_seed["status"] == "accepted"
     assert updated_seed["confidence"] == 0.82
 
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="exp-japan-trip",
         source_seed_id=seed_id,
         status="active",

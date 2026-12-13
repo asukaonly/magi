@@ -181,6 +181,10 @@ permissions. See [retrieval](retrieval.md#experience-evidence-and-user-correctio
 and [governance](corrections.md#experience-and-correction-application-boundaries).
 Episodes remain available for explicit activity-window lookup. Ordinary
 consolidation only maintains episodes. It cannot create experiences.
+The general L2 facade and its experience repository expose reads and source
+governance. They expose no raw seed, draft, membership or annotation writers.
+Tests construct exceptional source graphs under `backend/tests/_shared/`
+without installing a second write path in the service.
 
 **Semantic Memory** stores durable entities, relations, and preferences:
 

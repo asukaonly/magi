@@ -2,34 +2,76 @@
 
 from __future__ import annotations
 
-import json
 import asyncio
+import json
 import time
 
 import pytest
 
+from _shared.experience_records import ExperienceRecords
+
+
+def test_l2_has_no_independent_experience_writer(tmp_path):
+    from magi.memory.l2.store import L2CognitionStore
+
+    store = L2CognitionStore(db_path=str(tmp_path / "memory.db"))
+    for owner in (store, store.experiences):
+        assert not {
+            name
+            for name in dir(owner)
+            if "experience" in name
+            and name.startswith(
+                ("create_", "add_", "update_", "replace_", "annotate_", "edit_", "recompute_")
+            )
+        }
+    assert not hasattr(store.experiences, "drafts")
+    assert not hasattr(store.experiences, "seeds")
+
 
 @pytest.mark.asyncio
-async def test_annotation_versions_ignore_generated_updates_and_arbitrate_concurrent_edits(l2_store_with_schema):
-    store = l2_store_with_schema
-    await store.create_experience(experience_id="annotation-test", status="active", title="Generated", time_start=1, time_end=2)
-    original = await store.get_experience(experience_id="annotation-test")
-    revision = original["annotation_revision"]
-    await store.update_experience(experience_id="annotation-test", title="New generated recap", source_event_count=10)
-    assert (await store.get_experience(experience_id="annotation-test"))["annotation_revision"] == revision
-    receipts = await asyncio.gather(*[
-        store.annotate_experience(experience_id="annotation-test", expected_revision=revision, user_label=title)
-        for title in ("First device", "Second device")
-    ])
-    saved = [receipt for receipt in receipts if receipt is not None]
-    assert len(saved) == 1
-    assert saved[0]["annotation_revision"] != revision
-    current = await store.get_experience(experience_id="annotation-test")
-    assert current["user_label"] == saved[0]["user_label"]
-    assert current["title"] == "New generated recap"
-    assert await store.annotate_experience(experience_id="annotation-test", expected_revision=revision, user_cover_asset_ref="stale-cover") is None
-    await store.update_experience(experience_id="annotation-test", status="invalidated")
-    assert await store.annotate_experience(experience_id="annotation-test", expected_revision=saved[0]["annotation_revision"], user_note="stale") is None
+async def test_annotation_versions_ignore_generated_updates_and_arbitrate_concurrent_edits(
+    l2_store_with_schema,
+):
+    from magi.core.sqlite import sqlite_connection_async
+    from magi.memory.application_errors import MemoryApplicationError
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+
+    store = DraftStore(l2_store_with_schema.db_path, "owner")
+    draft_id = await store.create_draft("open", {}, {"a": 1})
+    revision = (await store.read_draft(draft_id))["revision"]
+    key = await store.confirm(draft_id, revision, "confirm", {"a": 1})
+    original = await store.read(key)
+    version = original["annotation_revision"]
+    async with sqlite_connection_async(store.path) as db:
+        await db.execute(
+            "UPDATE experiences SET title='New generated recap' WHERE experience_id=?", (key,)
+        )
+        await db.commit()
+    generated = await store.read(key)
+    assert generated["annotation_revision"] == version
+    assert generated["title"] == "New generated recap"
+    edits = await asyncio.gather(
+        *(
+            store.annotate(key, version, {"user_label": title})
+            for title in ("First device", "Second device")
+        ),
+        return_exceptions=True,
+    )
+    assert edits.count(None) == 1
+    assert [err.reason for err in edits if isinstance(err, MemoryApplicationError)] == ["conflict"]
+    current = await store.read(key)
+    assert current["annotation_revision"] != version
+    assert current["user_label"] in {"First device", "Second device"}
+    assert current["title"] is None
+    with pytest.raises(MemoryApplicationError, match="changed"):
+        await store.annotate(key, version, {"user_cover_asset_ref": "stale-cover"})
+    async with sqlite_connection_async(store.path) as db:
+        await db.execute(
+            "UPDATE experiences SET status='invalidated' WHERE experience_id=?", (key,)
+        )
+        await db.commit()
+    with pytest.raises(MemoryApplicationError):
+        await store.annotate(key, current["annotation_revision"], {"user_note": "stale"})
 
 
 async def _insert_episodic_summary(
@@ -89,7 +131,7 @@ async def test_create_list_and_get_experience(l2_store_with_schema):
     from magi.memory.l2.store import L2CognitionStore
 
     store: L2CognitionStore = l2_store_with_schema
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="exp-ai-tools",
         status="active",
         title="Evaluate AI coding tools",
@@ -105,7 +147,7 @@ async def test_create_list_and_get_experience(l2_store_with_schema):
         source_episode_count=2,
         source_event_count=5,
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="exp-old",
         status="hidden",
         title="Hidden older memory",
@@ -135,7 +177,7 @@ async def test_create_list_and_get_experience(l2_store_with_schema):
     assert experience["source_event_count"] == 5
     before = dict(experience)
     assert (
-        await store.update_experience(
+        await ExperienceRecords(store).update_experience(
             experience_id="exp-ai-tools", user_cover_asset_ref="manual-entry-asset://cover.jpg"
         )
         is True
@@ -174,7 +216,7 @@ async def test_experience_memberships_recompute_counts_from_source_episodes(l2_s
     )
     await store.add_episode_events(episode_id="ep-a", event_ids=["evt-1", "evt-2"])
     await store.add_episode_events(episode_id="ep-b", event_ids=["evt-2", "evt-3", "evt-4"])
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="exp",
         status="active",
         title="Debug project",
@@ -182,7 +224,7 @@ async def test_experience_memberships_recompute_counts_from_source_episodes(l2_s
         time_end=50.0,
     )
 
-    added = await store.add_experience_members(
+    added = await ExperienceRecords(store).add_experience_members(
         experience_id="exp",
         members=[
             {"member_type": "episode", "member_id": "ep-a", "role": "core", "confidence": 0.9},
@@ -194,7 +236,7 @@ async def test_experience_memberships_recompute_counts_from_source_episodes(l2_s
             },
         ],
     )
-    counts = await store.recompute_experience_counts(experience_id="exp")
+    counts = await ExperienceRecords(store).recompute_experience_counts(experience_id="exp")
 
     assert added == 2
     assert await store.count_experience_members(experience_id="exp") == 2
@@ -216,14 +258,14 @@ async def test_list_experiences_orders_newest_first(l2_store_with_schema):
     from magi.memory.l2.store import L2CognitionStore
 
     store: L2CognitionStore = l2_store_with_schema
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="older",
         status="active",
         title="Older",
         time_start=100.0,
         time_end=150.0,
     )
-    await store.create_experience(
+    await ExperienceRecords(store).create_experience(
         experience_id="newer",
         status="active",
         title="Newer",
@@ -252,7 +294,7 @@ async def test_forgotten_event_cannot_be_added_to_experience_seed(l2_store_with_
 
     store: L2CognitionStore = l2_store_with_schema
     await store.forget_source_events(["evt-private"], reason="user_delete_event")
-    seed_id = await store.create_experience_seed(
+    seed_id = await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-private-event",
         seed_type="manual",
         status="accepted",
@@ -261,11 +303,11 @@ async def test_forgotten_event_cannot_be_added_to_experience_seed(l2_store_with_
     )
 
     with pytest.raises(ValueError, match="forgotten"):
-        await store.add_experience_seed_evidence(
+        await ExperienceRecords(store).seeds.add_experience_seed_evidence(
             seed_id=seed_id,
             evidence=[{"ref_type": "event", "ref_id": "evt-private"}],
         )
-    assert await store.list_experience_seed_evidence(seed_id=seed_id) == []
+    assert await ExperienceRecords(store).seeds.list_experience_seed_evidence(seed_id=seed_id) == []
 
 
 
@@ -282,7 +324,7 @@ async def test_forget_episode_stales_legacy_spaced_episode_group(l2_store_with_s
             time_start=100.0,
             time_end=200.0,
         )
-    seed_id = await store.create_experience_seed(
+    seed_id = await ExperienceRecords(store).seeds.create_experience_seed(
         seed_id="seed-spaced-group",
         seed_type="repeated_goal",
         status="candidate",
@@ -302,7 +344,7 @@ async def test_forget_episode_stales_legacy_spaced_episode_group(l2_store_with_s
 
     await store.forget_episode(episode_id="ep-group-private")
 
-    seed = await store.get_experience_seed(seed_id=seed_id)
+    seed = await ExperienceRecords(store).seeds.get_experience_seed(seed_id=seed_id)
     assert seed is not None
     assert seed["status"] == "stale"
     assert seed["title"] is None

@@ -1,10 +1,10 @@
-"""Tests for guided experience draft persistence and promotion."""
+"""Exercise raw draft references and their source validation in governance fixtures."""
 
 from __future__ import annotations
 
 import pytest
 
-
+from _shared.experience_records import ExperienceRecords
 
 
 @pytest.mark.asyncio
@@ -17,7 +17,7 @@ async def test_experience_draft_round_trip_and_update(l2_store_with_schema):
             time_start=100.0,
             time_end=500.0,
         )
-    draft_id = await store.create_experience_draft(
+    draft_id = await ExperienceRecords(store).drafts.create_experience_draft(
         draft_id="draft-japan",
         query_text="2026年5月1日到10日 日本旅行",
         title="日本旅行",
@@ -48,21 +48,21 @@ async def test_experience_draft_round_trip_and_update(l2_store_with_schema):
     )
 
     assert draft_id == "draft-japan"
-    draft = await store.get_experience_draft(draft_id=draft_id)
+    draft = await ExperienceRecords(store).drafts.get_experience_draft(draft_id=draft_id)
     assert draft is not None
     assert draft["status"] == "editing"
     assert draft["user_cover_asset_ref"] is None
     assert draft["chapters"][0]["episode_ids"] == ["ep-train"]
     assert draft["possible_evidence"][0]["ref_id"] == "ep-camera"
 
-    updated = await store.update_experience_draft(
+    updated = await ExperienceRecords(store).drafts.update_experience_draft(
         draft_id=draft_id,
         title="第一次日本旅行",
         one_sentence_review="一段从出发准备到返程都完整留下来的旅行。",
         user_cover_asset_ref="manual-entry-asset://draft-cover.jpg",
     )
     assert updated is True
-    drafts = await store.list_experience_drafts(status="editing")
+    drafts = await ExperienceRecords(store).drafts.list_experience_drafts(status="editing")
     assert [item["draft_id"] for item in drafts] == [draft_id]
     assert drafts[0]["title"] == "第一次日本旅行"
     assert drafts[0]["user_cover_asset_ref"] == "manual-entry-asset://draft-cover.jpg"
@@ -84,7 +84,7 @@ async def test_experience_draft_rejects_inactive_episode_references(l2_store_wit
         time_end=200.0,
     )
 
-    await store.create_experience_draft(
+    await ExperienceRecords(store).drafts.create_experience_draft(
         draft_id="draft-active",
         query_text="Active draft",
         title="Active draft",
@@ -96,16 +96,16 @@ async def test_experience_draft_rejects_inactive_episode_references(l2_store_wit
     )
 
     with pytest.raises(ValueError, match="not active"):
-        await store.update_experience_draft(
+        await ExperienceRecords(store).drafts.update_experience_draft(
             draft_id="draft-active",
             chapters=[{"episode_ids": ["ep-private"], "event_ids": []}],
         )
-    draft = await store.get_experience_draft(draft_id="draft-active")
+    draft = await ExperienceRecords(store).drafts.get_experience_draft(draft_id="draft-active")
     assert draft is not None
     assert draft["chapters"][0]["episode_ids"] == ["ep-active"]
 
     with pytest.raises(ValueError, match="not active"):
-        await store.create_experience_draft(
+        await ExperienceRecords(store).drafts.create_experience_draft(
             draft_id="draft-private",
             query_text="Private draft",
             title="Private draft",
@@ -115,4 +115,4 @@ async def test_experience_draft_rejects_inactive_episode_references(l2_store_wit
             chapters=[{"episode_ids": ["ep-private"], "event_ids": []}],
             possible_evidence=[],
         )
-    assert await store.get_experience_draft(draft_id="draft-private") is None
+    assert await ExperienceRecords(store).drafts.get_experience_draft(draft_id="draft-private") is None

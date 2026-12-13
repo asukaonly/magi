@@ -1,65 +1,36 @@
-"""Draft and chapter persistence for L2 experiences."""
+"""Test records for exercising source withdrawal and invalidation with arbitrary evidence."""
 
 from __future__ import annotations
 
 import json
 import math
 import time
-from typing import Any, Iterable
+from typing import Any
 
 import aiosqlite
 
-from ....core.sqlite import sqlite_connection_async, sqlite_transaction_async
-from ...source_event_governance import (
-    normalize_source_event_ids,
-)
-from ..storage.database import CognitionDatabase
-from .codec import (
-    experience_chapter_row_to_dict,
+from magi.core.sqlite import sqlite_connection_async, sqlite_transaction_async
+from magi.memory.l2.experiences.codec import (
     experience_draft_row_to_dict,
 )
-from .experience_rows import (
+from magi.memory.l2.experiences.experience_rows import (
     _DRAFT_JSON_FIELDS,
     _DRAFT_STATUSES,
     _write_experience_chapters,
 )
-from .experience_sources import (
+from magi.memory.l2.experiences.experience_sources import (
     _assert_draft_sources_are_active,
     _draft_row_is_active,
     _experience_row_is_active,
 )
-from .source_event_forgetting import (
-    delete_experience_drafts_for_source_events,
-)
+from magi.memory.l2.storage.database import CognitionDatabase
 
 
-class ExperienceDraftRepository:
-    """Draft and chapter persistence for L2 experiences."""
+class DraftRows:
+    """Build and inspect raw test rows outside the product command path."""
 
     def __init__(self, database: CognitionDatabase) -> None:
         self._database = database
-
-    async def forget_experience_drafts_for_source_events(
-        self,
-        event_ids: Iterable[str],
-    ) -> int:
-        """Delete drafts whose copied evidence includes deleted source events."""
-        normalized = normalize_source_event_ids(event_ids)
-        if not normalized:
-            return 0
-        await self._database.initialize()
-        async with sqlite_connection_async(self._database.db_path) as db:
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                deleted = await delete_experience_drafts_for_source_events(
-                    db,
-                    event_ids=normalized,
-                )
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                raise
-        return deleted
 
     async def create_experience_draft(
         self,
@@ -175,15 +146,6 @@ class ExperienceDraftRepository:
             expected_status=expected_status, **updates,
         ) is not None
 
-    async def edit_experience_draft(
-        self, *, draft_id: str, expected_updated_at: float, **updates: Any,
-    ) -> dict[str, Any] | None:
-        """Return an atomic receipt for a conditional user edit."""
-        return await self._write_experience_draft(
-            draft_id=draft_id, expected_updated_at=expected_updated_at,
-            expected_status="editing", **updates,
-        )
-
     async def _write_experience_draft(
         self, *, draft_id: str, expected_updated_at: float | None,
         expected_status: str | None, **updates: Any,
@@ -293,21 +255,3 @@ class ExperienceDraftRepository:
             )
             await _write_experience_chapters(db, experience_id=experience_id, chapters=chapters, now=now)
         return True
-
-    async def list_experience_chapters(self, *, experience_id: str) -> list[dict[str, Any]]:
-        """List the durable chapter structure for an experience."""
-        await self._database.initialize()
-        async with sqlite_connection_async(self._database.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            if not await _experience_row_is_active(db, experience_id=experience_id):
-                return []
-            async with db.execute(
-                """
-                SELECT * FROM experience_chapters AS chapter
-                WHERE chapter.experience_id = ?
-                ORDER BY position ASC
-                """,
-                (experience_id,),
-            ) as cursor:
-                rows = await cursor.fetchall()
-        return [experience_chapter_row_to_dict(row) for row in rows]

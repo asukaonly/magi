@@ -1,4 +1,4 @@
-"""Candidate seed and evidence persistence for L2 experiences."""
+"""Test records for exercising source withdrawal and invalidation with arbitrary evidence."""
 
 from __future__ import annotations
 
@@ -7,13 +7,12 @@ from typing import Any, Iterable
 
 import aiosqlite
 
-from ....core.sqlite import sqlite_connection_async
-from ..storage.database import CognitionDatabase
-from .codec import (
+from magi.core.sqlite import sqlite_connection_async
+from magi.memory.l2.experiences.codec import (
     experience_seed_evidence_row_to_dict,
     experience_seed_row_to_dict,
 )
-from .experience_rows import (
+from magi.memory.l2.experiences.experience_rows import (
     _ALLOWED_SEED_UPDATE_FIELDS,
     _SEED_EVIDENCE_REF_TYPES,
     _SEED_EVIDENCE_ROLES,
@@ -23,18 +22,19 @@ from .experience_rows import (
     _json_list,
     _seed_evidence_value,
 )
-from .experience_sources import (
+from magi.memory.l2.experiences.experience_sources import (
     _DERIVABLE_SEED_STATUSES,
     _active_seed_evidence_predicate,
     _assert_episode_group_is_active,
     _assert_source_reference_is_active,
     _seed_row_is_active,
 )
-from .models import ExperienceSeedEvidenceWrite
+from magi.memory.l2.experiences.models import ExperienceSeedEvidenceWrite
+from magi.memory.l2.storage.database import CognitionDatabase
 
 
-class ExperienceSeedRepository:
-    """Candidate seed and evidence persistence for L2 experiences."""
+class SeedRows:
+    """Build and inspect raw test rows outside the product command path."""
 
     def __init__(self, database: CognitionDatabase) -> None:
         self._database = database
