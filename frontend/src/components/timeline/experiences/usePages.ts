@@ -6,7 +6,7 @@ import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 type Page<T> = { items: T[]; next_cursor: string | null };
 type Snapshot<T> = Page<T> & { scope: string; depth: number };
 
-export function usePages<T>(scope: string, fetch: (cursor?: string) => Promise<Page<T>>) {
+export function usePages<T>(scope: string, fetch: (cursor?: string) => Promise<Page<T>>, initialDepth = 1) {
   const [result, setResult] = useState<Snapshot<T> | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -34,12 +34,12 @@ export function usePages<T>(scope: string, fetch: (cursor?: string) => Promise<P
       if (current()) {setFailed(true); setResult(null);}
     } finally {if (current()) setLoading(false);}
   }, [begin, scope]);
-  useEffect(() => {void load();}, [load]);
+  useEffect(() => {void load(undefined, initialDepth);}, [load, initialDepth]);
   useTimelineInvalidation(() => {begin('page'); setResult(null); setLoading(true);});
   const visible = result?.scope === scope ? result : null;
   useCenterRefresh(() => load(undefined, visible?.depth), ['memory', 'sources', 'timeline', 'chat']);
   return {
-    items: visible?.items ?? [], depth:visible?.depth ?? 0, loading, failed,
+    items: visible?.items ?? [], depth: visible?.depth ?? 0, loading, failed,
     more: visible?.next_cursor ? () => void load(visible) : undefined,
     reload: () => void load(),
   };

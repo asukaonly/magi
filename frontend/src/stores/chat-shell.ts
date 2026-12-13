@@ -23,6 +23,7 @@ export interface SettingsNavigationIntent {
 export interface TimelinePanelState {
   /** Route state only. This never stores note text, evidence or viewport responses. */
   resume?: CalendarReturn;
+  shelf?: {filter: 'all' | 'ongoing' | 'completed' | 'drafts'; depth: number; top: number};
   rememberPosition?: () => void;
   monthForCalendar: string;
   selectedDate: string;

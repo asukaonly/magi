@@ -404,6 +404,31 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(transport.get).toHaveBeenCalledTimes(2);
   });
 
+  it('rebuilds the saved filter with fresh cursors and restores scroll after returning', async () => {
+    const user = userEvent.setup();
+    let opens = 0;
+    const read = transport.get.getMockImplementation()!;
+    transport.get.mockImplementation(async (path:string, options?:{params?:{cursor?:string;progress?:string}}) => {
+      if (path === '/timeline/experiences' && options?.params?.progress === 'ongoing') {
+        if (!options.params.cursor) return ok(page([{...detail,experience_id:'one',user_label:'First'}], 'page-'+(++opens)));
+        return ok(page([{...detail,user_note:'Refreshed '+options.params.cursor}]));
+      }
+      return read(path,options);
+    });
+    await open('/timeline/experiences');
+    await user.click(await screen.findByRole('button',{name:t.filters.ongoing}));
+    await user.click(await screen.findByRole('button',{name:en.timeline.find.more}));
+    const target = await screen.findByText('Refreshed page-1');
+    screen.getByRole('main').scrollTop = 428;
+    await user.click(target);
+    await waitFor(() => expect(window.location.pathname).toBe('/timeline/experiences/trip'));
+    await screen.findByRole('button',{name:reading.settings});
+    await user.click(screen.getByRole('link',{name:t.back}));
+    await screen.findByText('Refreshed page-2');
+    expect(screen.getByRole('main').scrollTop).toBe(428);
+    expect(screen.getByRole('button',{name:t.filters.ongoing})).toHaveAttribute('aria-pressed','true');
+  });
+
   it('uses explicit hidden management and rechecks identity on every fetched snapshot', async () => {
     const user = userEvent.setup();
     await open('/timeline/experiences');

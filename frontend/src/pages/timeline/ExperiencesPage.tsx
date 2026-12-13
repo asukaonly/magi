@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, Pin, Search, Settings2, NotebookPen } from 'lucide-react';
@@ -21,6 +21,7 @@ import { getRuntimeConfig } from '@/runtime/config';
 import { experienceDates } from '@/components/timeline/experiences/dates';
 import { SourceIcon, observationLabel } from '@/components/timeline/immersive/SourceIcon';
 import { resolveTimelineAssetUrl } from '@/utils/timelineAssetUrl';
+import { useChatShellStore, type TimelinePanelState } from '@/stores/chat-shell';
 import { cn } from '@/lib/utils';
 
 const views = {
@@ -31,15 +32,47 @@ const views = {
 type View = keyof typeof views;
 type Filter = (typeof views)[View][number];
 
+type Shelf = TimelinePanelState['shelf'];
+
+// Only the filter and geometry survive navigation. Rebuild pages with fresh cursors.
+function useShelfPosition(filter: ExperienceFilter | 'drafts', depth: number, resume: Shelf) {
+  const list = useRef<HTMLDivElement>(null);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    const main = list.current?.closest('main');
+    if (!main || filter === 'hidden' || !depth) return;
+    if (!restored.current) {
+      main.scrollTop = resume?.filter === filter ? resume.top : 0;
+      restored.current = true;
+    }
+    const { setTimelinePanel } = useChatShellStore.getState();
+    const shelf = { filter, depth, top: main.scrollTop };
+    setTimelinePanel({ shelf });
+    return () => {
+      if (useChatShellStore.getState().timelinePanel.shelf === shelf) {
+        setTimelinePanel({ shelf: { ...shelf, top: main.scrollTop } });
+      }
+    };
+  }, [depth, filter, resume]);
+  return list;
+}
+
 export default function ExperiencesPage() {
   const {t} = useTranslation('app');
   const {hidden, settings: openSettings} = useTimelineState();
-  const [filter, setFilter] = useState<Filter | 'settings'>(hidden ? 'hidden' : openSettings ? 'settings' : 'all');
+  const [resume, setResume] = useState(() => hidden || openSettings ? undefined : useChatShellStore.getState().timelinePanel.shelf);
+  const [filter, select] = useState<Filter | 'settings'>(hidden ? 'hidden' : openSettings ? 'settings' : resume?.filter ?? 'all');
+  const setFilter = (next: Filter | 'settings') => {
+    if (next === filter) return;
+    setResume(undefined);
+    select(next);
+  };
   const [finding, setFinding] = useState<HistorySearch | 'empty'>();
   const view: View = filter === 'drafts' || filter === 'suggestions' ? 'organize'
     : filter === 'hidden' || filter === 'dismissed' || filter === 'settings' ? 'manage' : 'library';
   const draft = useStartDraft(filter);
-  const drafts = usePages('drafts', experienceApi.drafts);
+  const [draftDepth] = useState(() => resume?.filter === 'drafts' ? resume.depth : 1);
+  const drafts = usePages('drafts', experienceApi.drafts, draftDepth);
   const controls = (
       <div className="flex flex-wrap gap-1" role="group" aria-label={t('timeline.curate.filter')}>
         {view !== 'library' && <Button size="sm" variant="ghost" onClick={() => setFilter('all')}>{t('timeline.curate.back')}</Button>}
@@ -74,8 +107,8 @@ export default function ExperiencesPage() {
       </header>
       {view !== 'library' && controls}
       {filter === 'suggestions' && <Description draft={draft} find={setFinding}/>}
-      {filter === 'settings' ? <Settings/> : filter === 'drafts' ? <Drafts page={drafts}/> : filter === 'suggestions' || filter === 'dismissed'
-        ? <Suggestions key={filter} dismissed={filter === 'dismissed'}/> : <Experiences key={filter} filter={filter}
+      {filter === 'settings' ? <Settings/> : filter === 'drafts' ? <Drafts page={drafts} resume={resume}/> : filter === 'suggestions' || filter === 'dismissed'
+        ? <Suggestions key={filter} dismissed={filter === 'dismissed'}/> : <Experiences key={filter} filter={filter} resume={resume}
             controls={view === 'library' && controls} find={() => setFinding('empty')}/>}
     </div>
     {finding && <HistoryReader initialSearch={finding === 'empty' ? undefined : finding} onClose={() => setFinding(undefined)} busy={draft.busy} onChoose={ids => void draft.start({event_ids: ids})}/>}
@@ -155,18 +188,19 @@ function Settings() {
   </fieldset>;
 }
 
-function Experiences({filter, controls, find}: {
-  filter: ExperienceFilter; controls: ReactNode; find: () => void;
+function Experiences({filter, controls, find, resume}: {
+  filter: ExperienceFilter; resume: Shelf; controls: ReactNode; find: () => void;
 }) {
   const {t} = useTranslation('app');
-  const page = usePages(filter, cursor => experienceApi.list(filter, cursor));
+  const page = usePages(filter, cursor => experienceApi.list(filter, cursor), resume?.depth);
+  const list = useShelfPosition(filter, page.depth, resume);
   const empty = !page.loading && !page.failed && !page.more && !page.items.length;
-  if (empty && filter === 'all') return <section>
+  if (empty && filter === 'all') return <div ref={list}>
     <p className="mb-4 max-w-prose text-sm leading-6 text-muted-foreground">{t('timeline.readExperience.emptyLibrary')}</p>
     <Button onClick={find}><Search size={16}/>{t('timeline.readExperience.firstSearch')}</Button>
     <Suggestions preview/>
-  </section>;
-  return <>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div className="divide-y border-t">
+  </div>;
+  return <>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div ref={list} className="divide-y border-t">
     {page.items.map(item => <Row key={item.experience_id} to={experiencePath(item.experience_id)} hidden={filter === 'hidden'}
       title={titleOf(item, t('timeline.curate.untitled'))} pinned={item.user_pinned} note={item.user_note}
       cover={item.user_cover_asset_ref} start={item.time_start} end={item.time_end}
@@ -177,13 +211,14 @@ function Experiences({filter, controls, find}: {
   </div></>;
 }
 
-function Drafts({page}: {page: ReturnType<typeof usePages<DraftSummary>>}) {
+function Drafts({page, resume}: {page: ReturnType<typeof usePages<DraftSummary>>; resume: Shelf}) {
+  const list = useShelfPosition('drafts', page.depth, resume);
   const {t} = useTranslation('app');
-  return <div className="divide-y border-t">
+  return <div ref={list} className="divide-y border-t">
     {page.items.map(item => <Row key={item.draft_id} to={draftPath(item.draft_id)} title={item.title || item.display_title || t('timeline.curate.untitled')}
       titleStatus={item.title_correction_status} meta={t('timeline.readExperience.toAdd', {count:item.source_event_count})}
       cover={item.user_cover_asset_ref} start={item.time_start} end={item.time_end}/>)}
-    {!page.loading && !page.failed && !page.items.length && <p className="py-8 text-sm text-muted-foreground">{t('timeline.curate.noDrafts')}</p>}
+    {!page.loading && !page.failed && !page.more && !page.items.length && <p className="py-8 text-sm text-muted-foreground">{t('timeline.curate.noDrafts')}</p>}
     <PageFooter page={page}/>
   </div>;
 }
