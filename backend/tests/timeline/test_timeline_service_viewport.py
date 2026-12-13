@@ -726,3 +726,21 @@ async def test_theme_cards_skip_non_themeable_cluster_labels() -> None:
     titles = [c["title"] for c in cards]
     assert "Chat Projector" not in titles
     assert "Zhihu" in titles
+
+
+async def test_day_overview_uses_only_same_day_text() -> None:
+    class Summaries:
+        async def list_summaries(self, **kwargs):
+            return [
+                {"period_start": 940000, "period_end": 959999, "summary_category": "week", "content": "Week"},
+                {"period_start": 940000, "period_end": 960001, "summary_category": "day", "content": "Another day"},
+                {"period_start": 940000, "period_end": 960000, "summary_category": "day",
+                 "content": "这个时间窗口里已有活动记录，但还没有足够的摘要上下文。"},
+            ]
+
+    service = build_timeline_service(
+        SimpleNamespace(l1=_FakeL1Store(), l2=_FakeL2Store(), l3=Summaries(), l4=_FakeL4Store())
+    )
+    view = await service.get_viewport(scale="day", start=940000, end=960000)
+    assert view["clusters"]
+    assert not view["overview"]["summary"] and not view["overview"]["essence_prose"]

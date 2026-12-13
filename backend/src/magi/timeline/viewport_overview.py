@@ -2,25 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
+from .presentation_text import readable_label
 from .viewport_i18n import is_zh_locale, source_label, timeline_t
 
 
 class TimelineOverviewBuilder:
     """Build the viewport overview block from already-derived viewport data."""
 
-    def __init__(self, *, l3_store: Any | None = None) -> None:
-        self._l3 = l3_store
-
-    async def build(
+    def build(
         self,
         *,
         scale: str,
         period_start: float,
         period_end: float,
         events: list[dict[str, Any]],
+        summaries: list[dict[str, Any]],
         clusters: list[dict[str, Any]],
         reflections: list[dict[str, Any]],
         raw_events: list[dict[str, Any]],
@@ -51,10 +49,11 @@ class TimelineOverviewBuilder:
             top_event=top_event,
             state_markers=state_markers,
         )
-        essence_prose = await self._lookup_essence_prose(
-            scale=scale,
-            period_start=period_start,
-        )
+        essence_prose = ""
+        if scale == "day":
+            # An overlapping week or a single activity cannot describe the day.
+            # Use only the authorized rows for the requested local time window.
+            summary, essence_prose = self._day_text(summaries, period_start, period_end)
         return {
             "title": title_by_scale.get(scale, title_by_scale["month"]),
             "summary": summary,
@@ -180,21 +179,26 @@ class TimelineOverviewBuilder:
             confidence += 0.1
         return min(0.95, confidence)
 
-    async def _lookup_essence_prose(self, *, scale: str, period_start: float) -> str:
-        """Look up the L3 diary essence for this period, if Plan 2 has produced one."""
-        if self._l3 is None:
-            return ""
+    @staticmethod
+    def _day_text(
+        summaries: list[dict[str, Any]], start: float, end: float,
+    ) -> tuple[str, str]:
+        def usable(value: Any) -> str:
+            text = readable_label(value)
+            if text in {
+                "这个时间窗口里已有活动记录，但还没有足够的摘要上下文。",
+                "Magi has activity in this window, but there is not enough summarized context yet.",
+            }:
+                return ""
+            return text
 
-        period_date = datetime.fromtimestamp(period_start).date().isoformat()
-        insight_key = f"diary-{scale}-{period_date}"
-
-        try:
-            summary = await self._l3._find_summary_by_insight_key(insight_key)
-        except Exception:
-            return ""
-
-        if not summary:
-            return ""
-        if summary.get("narrative_style") != "diary_2p":
-            return ""
-        return str(summary.get("essence_prose") or "")
+        for row in sorted(summaries, key=lambda row: float(row.get("updated_at") or 0), reverse=True):
+            if row.get("summary_category") != "day":
+                continue
+            left, right = row.get("period_start"), row.get("period_end")
+            if left is None or right is None or not start <= float(left) < float(right) <= end:
+                continue
+            content, preview = usable(row.get("content")), usable(row.get("essence_prose"))
+            if content or preview:
+                return content, preview
+        return "", ""

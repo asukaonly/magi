@@ -127,7 +127,7 @@ class TimelineViewportBuilder:
         # cluster labels). Stateless across calls; constructed once with
         # the catalog reference.
         self._theme_card_builder = ThemeCardBuilder(entity_catalog=entity_catalog)
-        self._overview_builder = TimelineOverviewBuilder(l3_store=l3_store)
+        self._overview_builder = TimelineOverviewBuilder()
 
     async def build_viewport(
         self,
@@ -341,19 +341,19 @@ class TimelineViewportBuilder:
             clusters=clusters,
             locale=locale,
         )
-        theme_cards, overview = await asyncio.gather(
-            self._build_theme_cards(reflections, clusters, locale),
-            self._build_activity_overview(
-                scale=scale,
-                query=query,
-                sources=sources,
-                reflections=reflections,
-                clusters=clusters,
-                raw_events=raw_events,
-                state_markers=state_markers,
-                source_mix=source_mix,
-                locale=locale,
-            ),
+        theme_cards = await self._build_theme_cards(reflections, clusters, locale)
+        overview = self._overview_builder.build(
+            scale=scale,
+            period_start=query.start,
+            period_end=query.end,
+            events=sources.events,
+            summaries=[] if query.has_filters else sources.summaries,
+            clusters=clusters,
+            reflections=reflections,
+            raw_events=raw_events,
+            state_markers=state_markers,
+            source_mix=source_mix,
+            locale=locale,
         )
         return ViewportActivityData(
             reflections=reflections,
@@ -362,33 +362,6 @@ class TimelineViewportBuilder:
             source_mix=source_mix,
             theme_cards=theme_cards,
             overview=overview,
-        )
-
-    async def _build_activity_overview(
-        self,
-        *,
-        scale: str,
-        query: TimelineQueryInterpretation,
-        sources: ViewportSourceData,
-        reflections: list[dict[str, Any]],
-        clusters: list[dict[str, Any]],
-        raw_events: list[dict[str, Any]],
-        state_markers: list[dict[str, Any]],
-        source_mix: list[dict[str, Any]],
-        locale: str,
-    ) -> dict[str, Any]:
-        overview = TimelineOverviewBuilder() if sources.restricted else self._overview_builder
-        return await overview.build(
-            scale=scale,
-            period_start=query.start,
-            period_end=query.end,
-            events=sources.events,
-            clusters=clusters,
-            reflections=reflections,
-            raw_events=raw_events,
-            state_markers=state_markers,
-            source_mix=source_mix,
-            locale=locale,
         )
 
     async def _build_theme_cards(
