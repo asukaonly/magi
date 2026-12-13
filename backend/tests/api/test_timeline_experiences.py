@@ -225,9 +225,27 @@ async def test_organization_is_reversible_and_requires_confirmation(timeline):
             "revisit-feedback", json={"event_ids": card["event_ids"], "action": "less"}
         )
     ).status_code == 200
-    assert not (await client.get("suggestions")).json()["items"]
-    assert (await client.get("suggestions?dismissed=true")).json()["items"] == [card]
-    await client.post("revisit-feedback", json={"event_ids": card["event_ids"], "action": "undo"})
+    assert (await client.get("suggestions")).json()["items"] == [card]
+    calendar = {"start": card["time_start"], "end": card["time_end"] + 1}
+    assert not (await client.get("suggestions", params=calendar)).json()["items"]
+    decisions = (await client.get("suggestions?dismissed=true")).json()["items"]
+    assert (
+        decisions[0]["feedback_kind"] == "less" and decisions[0]["event_ids"] == card["event_ids"]
+    )
+    await client.post(
+        "revisit-feedback", json={"event_ids": card["event_ids"], "action": "dismiss"}
+    )
+    await client.post(
+        "revisit-feedback",
+        json={"event_ids": card["event_ids"], "action": "undo", "feedback_kind": "dismiss"},
+    )
+    assert (await client.get("suggestions")).json()["items"] == [card]
+    assert not (await client.get("suggestions", params=calendar)).json()["items"]
+    await client.post(
+        "revisit-feedback",
+        json={"event_ids": card["event_ids"], "action": "undo", "feedback_kind": "less"},
+    )
+    assert (await client.get("suggestions", params=calendar)).json()["items"] == [card]
 
     def choose(card, request_id):
         return {
@@ -561,8 +579,56 @@ async def test_suggestion_must_still_match_at_confirmation(timeline):
         "revisit-feedback", json={"event_ids": card["event_ids"], "action": "dismiss"}
     )
     assert (await client.post(url, json=confirm)).status_code == 409
-    await client.post("revisit-feedback", json={"event_ids": card["event_ids"], "action": "undo"})
+    await client.post(
+        "revisit-feedback",
+        json={"event_ids": card["event_ids"], "action": "undo", "feedback_kind": "dismiss"},
+    )
     await add_visit(memory, 2, 0)
     assert (await client.post(url, json=confirm)).status_code == 409
     assert (await client.get("experiences")).json()["items"] == []
     assert (await client.get("drafts")).json()["items"][0]["draft_id"] == draft["draft_id"]
+
+
+@pytest.mark.asyncio
+async def test_dismissed_continuation_can_be_restored_after_completion(timeline):
+    client, memory = timeline
+    for day in (0, 1):
+        await add_visit(memory, day, 0)
+    card = (await client.get("suggestions")).json()["items"][0]
+    draft = (
+        await client.post(
+            "drafts", json={"event_ids": card["event_ids"], "idempotency_key": "open"}
+        )
+    ).json()
+    item = (
+        await client.post(
+            f"drafts/{draft['draft_id']}/commit",
+            json={"expected_revision": draft["revision"], "idempotency_key": "create"},
+        )
+    ).json()
+    await add_visit(memory, 2, 0)
+    delta = (await client.get("suggestions")).json()["items"][0]
+    assert delta["reason"] == "continuation" and len(delta["event_ids"]) == 1
+    feedback = {"action": "dismiss", "event_ids": delta["event_ids"]}
+    assert (await client.post("revisit-feedback", json=feedback)).status_code == 200
+    await client.post(
+        "experiences/apply",
+        json={
+            "experience_id": item["experience_id"],
+            "action": "complete",
+            "expected_structure_revision": item["structure_revision"],
+            "expected_decision_revision": item["decision_revision"],
+            "idempotency_key": "done",
+        },
+    )
+    decisions = (await client.get("suggestions?dismissed=true")).json()["items"]
+    assert [(d["event_ids"], d["feedback_kind"]) for d in decisions] == [
+        (delta["event_ids"], "dismiss")
+    ]
+    assert (
+        await client.post("revisit-feedback", json={**feedback, "action": "undo"})
+    ).status_code == 400
+    await client.post(
+        "revisit-feedback", json={**feedback, "action": "undo", "feedback_kind": "dismiss"}
+    )
+    assert not (await client.get("suggestions?dismissed=true")).json()["items"]

@@ -154,7 +154,6 @@ async def _card(
     history: PersonalHistory,
     group: list[Row],
     links: list[Row],
-    dismissed: bool,
     start: float | None,
     end: float | None,
 ) -> Row | None:
@@ -165,7 +164,11 @@ async def _card(
     blocked = {
         link["event_id"] for link in matching if link["experience_id"] or link["kind"] == "deleted"
     }
-    suppressed = {link["event_id"] for link in matching if link["kind"] in ("dismiss", "less")}
+    calendar = start is not None or end is not None
+    for link in matching:
+        decision = (link["kind"] or "").partition("/")[0]
+        if decision == "dismiss" or (calendar and decision == "less"):
+            blocked.add(link["event_id"])
     targets = {
         link["experience_id"]
         for link in matching
@@ -183,11 +186,7 @@ async def _card(
         except MemoryApplicationError:
             return None
         target_version = item["version"]
-    selected = [
-        e
-        for e in group
-        if e["event_id"] not in blocked and (e["event_id"] in suppressed) == dismissed
-    ]
+    selected = [e for e in group if e["event_id"] not in blocked]
     if not selected or (
         not target and len({datetime.fromtimestamp(e["timestamp"]).date() for e in selected}) < 2
     ):
@@ -240,6 +239,8 @@ async def suggestions(
     only_anchor: str | None = None,
 ) -> list[Row]:
     store = store_for(history)
+    if dismissed:
+        return await _dismissed(history, store, limit)
     if not (await store.state())["enabled"]:
         return []
     # Overlay the latest committed originals without any writes on the read path.
@@ -267,7 +268,7 @@ async def suggestions(
                 by_anchor[key[1]].append(event)
         for anchor, rows in by_anchor.items():
             for group in partition(rows):
-                card = await _card(history, group, anchors[anchor], dismissed, start, end)
+                card = await _card(history, group, anchors[anchor], start, end)
                 if card:
                     result.append(card)
         if len(result) >= limit or len(anchors) < 64:
@@ -291,7 +292,7 @@ async def verify_suggestion(history: PersonalHistory, body: Row) -> None:
 
 async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str, Row]) -> str:
     """Recompute the original offer even when newer cards have displaced it."""
-    fingerprint = draft["input_fingerprint"]
+    fingerprint: str | None = draft["input_fingerprint"]
     if not fingerprint:
         return ""
     first = object_ref(originals[draft["offered"][0]])
@@ -307,10 +308,43 @@ async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str
     )
 
 
-async def feedback(history: PersonalHistory, action: str, event_ids: list[str]) -> Row:
-    store = store_for(history)
+async def _dismissed(history: PersonalHistory, store: OrganizationStore, limit: int) -> list[Row]:
+    """Allow reversal after a target completes or a group no longer spans two days."""
+    cards: list[Row] = []
+    offset = 0
+    while len(cards) < limit:
+        decisions = await store.decisions(offset, limit)
+        if not decisions:
+            break
+        offset += len(decisions)
+        for kind, refs in decisions:
+            events = sorted(
+                await history.originals(refs), key=lambda e: (e["timestamp"], e["event_id"])
+            )
+            if not events:
+                continue
+            ids = [event["event_id"] for event in events]
+            identity = digest([kind, ids])
+            cards.append(
+                {
+                    "suggestion_id": identity,
+                    "feedback_kind": kind,
+                    "input_fingerprint": identity,
+                    "event_ids": ids,
+                    "reason": (object_ref(events[0]) or ("continuation", ""))[0],
+                    "time_start": events[0]["timestamp"],
+                    "time_end": events[-1]["timestamp"],
+                    "title": evidence(events[-1])["content_preview"],
+                    "evidence": [evidence(e) for e in events],
+                }
+            )
+    return cards[:limit]
+
+
+async def feedback(
+    history: PersonalHistory, action: str, event_ids: list[str], feedback_kind: str | None = None
+) -> Row:
     if set(event_ids) != {e["event_id"] for e in await history.originals(event_ids)}:
         raise unavailable()
-    async with store.transaction() as db:
-        await store.remember_feedback(db, action, event_ids, 0)
+    await store_for(history).respond(action, event_ids, feedback_kind)
     return {"ok": True}

@@ -235,7 +235,10 @@ class CurationStore:
                     (progress, status, now, key),
                 )
             elif action == "delete" and command.get("confirmed") is True:
-                await self.remember_feedback(db, "deleted", item["source_event_ids"], now)
+                await db.executemany(
+                    "INSERT OR IGNORE INTO experience_feedback(owner_id,kind,event_id) VALUES(?,'deleted',?)",
+                    [(self.owner, ref) for ref in item["source_event_ids"]],
+                )
                 await db.execute("DELETE FROM experience_members WHERE experience_id=?", (key,))
                 await restrict_structure(db, key, now)
             elif action in {"reject_review", "accept_review"}:
@@ -318,25 +321,6 @@ class CurationStore:
             "UPDATE experiences SET updated_at=?, structure_revision=structure_revision+1 WHERE experience_id=?",
             (now, key),
         )
-
-    async def remember_feedback(
-        self,
-        db: aiosqlite.Connection,
-        kind: str,
-        ids: list[str],
-        now: float,
-    ) -> None:
-        await verify_refs(db, ids)
-        if kind == "undo":
-            await db.executemany(
-                "DELETE FROM experience_feedback WHERE owner_id=? AND kind IN ('less','dismiss') AND event_id=?",
-                [(self.owner, ref) for ref in ids],
-            )
-        else:
-            await db.executemany(
-                "INSERT OR IGNORE INTO experience_feedback(owner_id,kind,event_id) VALUES(?,?,?)",
-                [(self.owner, kind, ref) for ref in ids],
-            )
 
     async def annotate(self, key: str, expected: str | None, edits: dict[str, Any]) -> None:
         async with self.transaction() as db:

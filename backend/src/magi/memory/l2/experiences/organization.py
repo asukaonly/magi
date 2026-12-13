@@ -10,7 +10,7 @@ from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...l1.maintenance_contracts import EvidenceBackfillQuery
 from ...personal_history import PersonalHistory
-from .curation import CurationStore, digest, require_version, verify_refs
+from .curation import CurationStore, digest, invalid, require_version, verify_refs
 
 Row = dict[str, Any]
 
@@ -146,6 +146,42 @@ class OrganizationStore(CurationStore):
                     self.owner,
                 ),
             )
+
+    async def respond(self, action: str, ids: list[str], feedback_kind: str | None) -> None:
+        """Scope each decision to one unordered evidence set. Keep no source text."""
+        ids = sorted(set(ids))
+        async with self.transaction() as db:
+            await verify_refs(db, ids)
+            if action == "undo":
+                if feedback_kind not in {"less", "dismiss"}:
+                    raise invalid("Choose the decision to undo")
+                await db.executemany(
+                    "DELETE FROM experience_feedback WHERE owner_id=? AND kind GLOB ? AND event_id=?",
+                    [(self.owner, feedback_kind + "/*", key) for key in ids],
+                )
+            elif action in {"less", "dismiss"}:
+                # The prefix selects the surface. The digest keeps distinct decisions
+                # separate when late arrivals cause formerly separate groups to join.
+                token = f"{action}/{digest(ids)}"
+                await db.executemany(
+                    """INSERT OR IGNORE INTO experience_feedback(owner_id,kind,event_id)
+                    SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM experience_feedback
+                        WHERE owner_id=? AND kind GLOB ? AND event_id=?)""",
+                    [(self.owner, token, key, self.owner, action + "/*", key) for key in ids],
+                )
+            else:
+                raise invalid("Unknown feedback action")
+
+    async def decisions(self, offset: int, limit: int) -> list[tuple[str, list[str]]]:
+        async with sqlite_connection_async(self.path) as db:
+            rows = await db.execute_fetchall(
+                """
+                SELECT kind,json_group_array(event_id) FROM experience_feedback
+                WHERE owner_id=? AND (kind GLOB 'less/*' OR kind GLOB 'dismiss/*')
+                GROUP BY kind ORDER BY MAX(rowid) DESC LIMIT ? OFFSET ?""",
+                (self.owner, limit, offset),
+            )
+        return [(row[0].partition("/")[0], json.loads(row[1])) for row in rows]
 
     async def anchors(
         self,

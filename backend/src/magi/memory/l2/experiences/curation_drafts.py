@@ -175,7 +175,7 @@ class DraftStore(CurationStore):
                 blocked = await db.execute_fetchall(
                     """
                     SELECT 1 FROM timeline_organization WHERE owner_id=? AND NOT enabled
-                    UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=?
+                    UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=? AND kind NOT GLOB 'less/*'
                         AND event_id IN (SELECT value FROM json_each(?))
                     UNION ALL SELECT 1 FROM experience_members m JOIN experiences e USING(experience_id)
                         WHERE e.owner_id=? AND m.member_type='event' AND m.member_id IN (SELECT value FROM json_each(?))

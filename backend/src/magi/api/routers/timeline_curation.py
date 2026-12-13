@@ -160,10 +160,15 @@ async def draft_cover(
 ) -> dict[str, Any]:
     workflow = Curation(_history(request))
     current = await _result(workflow.reader.draft(draft_id))
-    return await _result(_cover(
-        workflow, file, expected_revision, current["revision"],
-        lambda cover: workflow.edit(draft_id, expected_revision, cover),
-    ))
+    return await _result(
+        _cover(
+            workflow,
+            file,
+            expected_revision,
+            current["revision"],
+            lambda cover: workflow.edit(draft_id, expected_revision, cover),
+        )
+    )
 
 
 @timeline_curation_router.post("/experiences/{experience_id}/cover")
@@ -175,15 +180,21 @@ async def experience_cover(
 ) -> dict[str, Any]:
     workflow = Curation(_history(request))
     current = await _result(workflow.reader.detail(experience_id))
-    return await _result(_cover(
-        workflow, file, expected_revision, current["annotation_revision"],
-        lambda cover: workflow.annotate(experience_id, expected_revision, cover),
-    ))
+    return await _result(
+        _cover(
+            workflow,
+            file,
+            expected_revision,
+            current["annotation_revision"],
+            lambda cover: workflow.annotate(experience_id, expected_revision, cover),
+        )
+    )
 
 
 class Feedback(Command):
     event_ids: Selection
     action: Literal["dismiss", "less", "undo"]
+    feedback_kind: Literal["less", "dismiss"] | None = None
 
 
 class OrganizationEdit(Command):
@@ -212,7 +223,9 @@ async def suggestions(
 
 @timeline_curation_router.post("/revisit-feedback")
 async def revisit_feedback(request: Request, body: Feedback) -> dict[str, Any]:
-    return await _result(organizer.feedback(_history(request), body.action, body.event_ids))
+    return await _result(
+        organizer.feedback(_history(request), body.action, body.event_ids, body.feedback_kind)
+    )
 
 
 @timeline_curation_router.get("/organization")
