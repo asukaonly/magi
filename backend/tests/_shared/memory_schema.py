@@ -89,6 +89,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v66_promotion_counter.py",
     "v67_source_redactions.py",
     "v68_experience_curation.py",
+    "v69_timeline_organization.py",
 )
 
 
