@@ -440,9 +440,13 @@ Plugin discovery/metadata and activation have separate owners. The lazy LLM pool
 exists before a core model selection; activation registers plugin providers
 before core model validation. Storage opens independently of that validation.
 Raw source ingestion can persist events and durable L2 projection intents while
-core model selection is pending. L2 extraction and model-assisted retrieval
-start only through `runtime_memory_processing`; embedding workers retain their
-separate embedding configuration and do not imply core-model readiness.
+core model selection is pending. `runtime_memory_exports` publishes the active
+retrieval service for each request. Its initial service supports keyword search
+with rule-based routing and no language model bridge, including with L2 disabled.
+`runtime_memory_processing` starts L2 extraction and enables model-assisted
+retrieval when the core model becomes available. Withdrawing that capability
+restores the original search service on the same stores. Embedding workers
+retain their separate embedding configuration.
 
 The scheduler may run independently of Agent initialization. Every production
 scheduled target is mapped to its lifecycle contributor in

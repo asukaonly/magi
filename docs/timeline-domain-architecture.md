@@ -203,6 +203,10 @@ Adjacent records are never added to a selection by proximity alone.
 With L2 disabled, authenticated experience, draft, organization, feedback
 and suggestion requests return HTTP 503. History search and adjacent
 originals remain available through L1, without experience previews.
+The separate `POST /api/memory/search` endpoint also supports keyword
+queries before core model selection. It keeps its own retrieval scopes
+and ranking rules. Timeline uses the personal history reader for exact
+originals and selection.
 
 [Suggestions](../backend/src/magi/timeline/experiences/suggestions.py)
 use a connection-scoped canonical URL and browser profile with a visit ID,

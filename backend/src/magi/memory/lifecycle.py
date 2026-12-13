@@ -20,7 +20,7 @@ from .embedding.factory import build_vector_index_factory
 from .assets.sqlite_references import SqliteAssetReferenceRepository
 from .archives.reader import ArchiveReader
 from .l3.daily_mood.store import DailyMoodAggregateStore
-from .hybrid_retrieval import HybridRetrievalService
+from .hybrid_retrieval import HybridRetrievalService, RetrievalConfig
 from .hybrid_retrieval.service import build_retrieval_config_from_app_config
 from .integration import MemoryIntegrationModule
 
@@ -105,6 +105,17 @@ class MemoryStoreModule(LifecycleModule):
             message_bus,
             start=not recovery_pending,
         )
+        if not recovery_pending:
+            self._context.memory.hybrid_retrieval_service = HybridRetrievalService(
+                self._context.memory.unified_memory,
+                llm_provider_bridge=None,
+                config=RetrievalConfig(
+                    intent_decider_llm_enabled=False,
+                    intent_shadow_eval_enabled=False,
+                    grounding_filter_enabled=False,
+                    query_expansion_enabled=False,
+                ),
+            )
 
     def _build_unified_memory_store(
         self,
@@ -227,21 +238,26 @@ class MemoryProcessingModule(LifecycleModule):
             name="runtime_memory_processing", dependencies=("runtime_memory", "runtime_llm")
         )
         self._context = context
+        self._local_search: HybridRetrievalService | None = None
 
     async def init(self) -> None:
         if self._context.runtime_commands.full_clear_recovery_pending:
             return
         store = require_initialized(self._context.memory.unified_memory, "unified memory")
         pool = require_initialized(self._context.llm.scenario_llm_pool, "scenario llm pool")
-        self._context.memory.hybrid_retrieval_service = self._build_hybrid_retrieval_service(pool)
+        assisted = self._build_hybrid_retrieval_service(pool)
         if store.l2_pipeline is not None:
             await store.l2_pipeline.start()
+        self._local_search = self._context.memory.hybrid_retrieval_service
+        self._context.memory.hybrid_retrieval_service = assisted
 
     async def shutdown(self) -> None:
+        if self._local_search is not None:
+            self._context.memory.hybrid_retrieval_service = self._local_search
+            self._local_search = None
         store = self._context.memory.unified_memory
         if store is not None and store.l2_pipeline is not None:
             await store.l2_pipeline.shutdown()
-        self._context.memory.hybrid_retrieval_service = None
 
     def _build_hybrid_retrieval_service(self, scenario_llm_pool: Any) -> HybridRetrievalService:
         unified_memory = require_initialized(

@@ -275,6 +275,12 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
 
     integration = integration_state["instance"]
     assert integration.started is (not recovery_pending)
+    search = context.memory.hybrid_retrieval_service
+    if recovery_pending:
+        assert search is None
+    else:
+        assert search is not None and search.llm_provider_bridge is None
+        assert not search.kwargs["config"].intent_decider_llm_enabled
     assert context.memory.unified_memory.initialize_options == {
         "start_workers": not recovery_pending,
         "start_projection_workers": False,
@@ -286,6 +292,7 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
     await module.shutdown()
 
     assert integration.stopped is True
+    assert context.memory.hybrid_retrieval_service is None
     assert bus.bound_epoch_getters[-1] is None
 
 

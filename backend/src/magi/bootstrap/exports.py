@@ -28,7 +28,8 @@ class CapabilityExportsModule(LifecycleModule):
         for name, instance in self._bindings().items():
             if instance is None:
                 continue
-            getattr(container, name).override(providers.Object(instance))
+            provider = instance if isinstance(instance, providers.Provider) else providers.Object(instance)
+            getattr(container, name).override(provider)
             self._exported.append(name)
 
     async def shutdown(self) -> None:
@@ -75,6 +76,10 @@ def build_capability_exports(context: RuntimeBootstrapContext) -> list[Lifecycle
             bindings=lambda: {
                 "unified_memory": context.memory.unified_memory,
                 "memory_integration": context.memory.memory_integration,
+                # Resolve once per request so core-model transitions leave storage reads available.
+                "hybrid_retrieval_service": providers.Callable(
+                    lambda: context.memory.hybrid_retrieval_service
+                ),
             },
         ),
         CapabilityExportsModule(
@@ -110,7 +115,6 @@ class RuntimeExportsModule(CapabilityExportsModule):
         return {
             "agent_runtime": require_initialized(self._context.agent_runtime.agent_runtime, "agent runtime"),
             "background_task_manager": self._context.agent_runtime.background_task_manager,
-            "hybrid_retrieval_service": self._context.memory.hybrid_retrieval_service,
             "skill_runner": self._context.skills.skill_runner,
             "user_message_dispatcher": dispatch_user_message,
         }
