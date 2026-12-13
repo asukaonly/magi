@@ -27,6 +27,14 @@ def evidence(event: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def experience_title(label: str | None, first: dict[str, Any]) -> dict[str, str]:
+    """Only an automatically borrowed title inherits the original's correction marker."""
+    return {
+        "display_title": label or evidence(first)["content_preview"],
+        "title_correction_status": "uncorrected" if label else first["correction_status"],
+    }
+
+
 async def authorized(history: PersonalHistory, refs: list[str]) -> dict[str, dict[str, Any]]:
     if not refs:
         raise unavailable()
@@ -65,12 +73,12 @@ async def experience_cards(
     for match in matches:
         item = match.item
         key = item["experience_id"]
-        first = evidence(match.first)["content_preview"]
-        title = item["user_label"] or first
+        title = experience_title(item["user_label"], match.first)
         note = item["user_note"]
         cards.append({
-            "experience_id": key, "title": title, "time_start": item["time_start"], "time_end": item["time_end"],
-            "text": (note or item["user_label"] or first)[:400],
+            "experience_id": key, "title": title["display_title"], "time_start": item["time_start"], "time_end": item["time_end"],
+            "title_correction_status": title["title_correction_status"],
+            "text": (note or title["display_title"])[:400],
             "attribution": "user" if note or item["user_label"] else "record",
             "version": digest([key, item["structure_revision"], item["decision_revision"], item["annotation_revision"]]),
             "source_event_ids": match.event_ids,
@@ -177,7 +185,7 @@ async def search_experiences(
         # the user's label or note alone should open the overview.
         focus = next((ref for ref in event_ids if ref in members), None)
         matches.append({
-            **{key: card[key] for key in ("experience_id", "title", "time_start", "time_end")},
+            **{key: card[key] for key in ("experience_id", "title", "title_correction_status", "time_start", "time_end")},
             "focus_event_id": focus,
         })
     return matches

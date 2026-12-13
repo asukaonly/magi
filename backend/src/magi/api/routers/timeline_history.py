@@ -50,6 +50,7 @@ class HistoryExperience(BaseModel):
     experience_id: str
     focus_event_id: str | None
     title: str
+    title_correction_status: Literal["later_corrected", "uncorrected", "unknown"]
     time_start: float
     time_end: float
 

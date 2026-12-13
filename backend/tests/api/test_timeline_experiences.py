@@ -1209,6 +1209,10 @@ async def test_default_titles_follow_corrections_without_copying_private_replace
         )
     ).json()
     detail_path = f"experiences/{item['experience_id']}"
+    search = await client.post("find", headers=paired, json={"query": "work one"})
+    assert "work two" not in search.text
+    hit, = search.json()["experiences"]
+    assert hit["focus_event_id"] == "one" and hit["title_correction_status"] == "later_corrected"
     for response in (
         await client.get("experiences", headers=paired),
         await client.get(detail_path, headers=paired),
@@ -1226,3 +1230,6 @@ async def test_default_titles_follow_corrections_without_copying_private_replace
     ).json()
     assert renamed["title_correction_status"] == "uncorrected"
     assert renamed["reading_sections"][0]["records"][0]["correction_status"] == "later_corrected"
+    search = await client.post("find", headers=paired, json={"query": "My own title"})
+    hit, = search.json()["experiences"]
+    assert hit["focus_event_id"] is None and hit["title_correction_status"] == "uncorrected"

@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { api, unwrapGatewayPayload } from '../client';
 
 const id = z.string().trim().min(1);
+const correction = z.enum(['later_corrected', 'uncorrected', 'unknown']);
 const historyEvent = z.object({
   event_id: id, timestamp: z.number(), title: z.string(), summary: z.string(), source_type: z.string(),
   content: z.string(), match: z.enum(['title', 'content', 'time']),
-  correction_status: z.enum(['later_corrected', 'uncorrected', 'unknown']),
+  correction_status: correction,
   correction_event_id: id.nullable(), archived: z.boolean(),
 });
 const coverage = z.enum(['complete', 'partial']);
@@ -13,7 +14,8 @@ const results = z.object({
   experience_search: z.enum(['available', 'unavailable']),
   events: z.array(historyEvent),
   experiences: z.array(z.object({
-    experience_id: id, focus_event_id: id.nullable(), title: z.string(), time_start: z.number(), time_end: z.number(),
+    experience_id: id, focus_event_id: id.nullable(), title: z.string(), title_correction_status: correction,
+    time_start: z.number(), time_end: z.number(),
   })),
   next_cursor: id.nullable(), coverage,
 }).refine(page => page.experiences.every(item => !item.focus_event_id ||

@@ -8,7 +8,7 @@ from typing import Any
 from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...personal_history import PersonalHistory
-from .authority import authorized, authorized_experiences, evidence, experience_cards
+from .authority import authorized, authorized_experiences, evidence, experience_cards, experience_title
 from .codec import experience_row_to_dict
 from .curation import digest, require_version, unavailable
 from .curation_drafts import DraftStore, target_revision
@@ -42,13 +42,6 @@ def start_offset(scope: object, cursor: str | None) -> int:
     return int(value)
 
 
-def _title(label: str | None, first: Row) -> Row:
-    return {
-        "display_title": label or evidence(first)["content_preview"],
-        "title_correction_status": "uncorrected" if label else first["correction_status"],
-    }
-
-
 def _summary(item: Row, first: Row) -> Row:
     return {
         **{
@@ -66,7 +59,7 @@ def _summary(item: Row, first: Row) -> Row:
                 "status",
             )
         },
-        **_title(item["user_label"], first),
+        **experience_title(item["user_label"], first),
     }
 
 
@@ -76,7 +69,7 @@ def _draft_summary(item: Row, first: Row) -> Row:
             k: item[k]
             for k in ("draft_id", "time_start", "time_end", "title", "user_cover_asset_ref")
         },
-        **_title(item["title"], first),
+        **experience_title(item["title"], first),
     }
 
 

@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { APP_EVENTS } from '@/constants/events';
@@ -34,6 +34,47 @@ function setup() {
   };
   return {user, choose, find};
 }
+
+function Destination() {
+  const location = useLocation();
+  return <output>{JSON.stringify(location.state)}</output>;
+}
+
+it.each([null, 'Recent'])('keeps the first linked hit as more matches arrive after %s', async first => {
+  const user = userEvent.setup();
+  const response = (title:string, focus:string|null, next:string|null) => ({
+    success:true, data:{
+      ...result(title).data, next_cursor:next,
+      experiences:[{experience_id:'trip', title:'Kyoto visit', title_correction_status:'later_corrected',
+        time_start:100, time_end:500, focus_event_id:focus}],
+    },
+  });
+  transport.post.mockResolvedValueOnce(response('Recent',first,'more'))
+    .mockResolvedValueOnce(response('Earlier','Earlier','last'))
+    .mockResolvedValueOnce(response('Oldest','Oldest',null));
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<HistoryReader initialSearch={{query:'Kyoto'}} onClose={vi.fn()}/>}/>
+    <Route path="/timeline/experiences/trip" element={<Destination/>}/>
+  </Routes></MemoryRouter>);
+  await user.click(await screen.findByRole('button',{name:'Load more'}));
+  await user.click(await screen.findByRole('button',{name:'Load more'}));
+  await screen.findByText('Oldest');
+  const link = screen.getByRole('link',{name:/Kyoto visit/});
+  expect(link).toHaveTextContent('Corrected later');
+  await user.click(link);
+  expect(await screen.findByRole('status')).toHaveTextContent(JSON.stringify({eventId:first ?? 'Earlier'}));
+});
+
+it('rejects a history title without a correction decision', async () => {
+  const {find} = setup();
+  transport.post.mockResolvedValueOnce({success:true,data:{
+    ...result('River').data, experiences:[{experience_id:'trip', title:'Unverified title',
+      time_start:100, time_end:500, focus_event_id:'River'}],
+  }});
+  await find('River');
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByRole('link',{name:/Unverified title/})).toBeNull();
+});
 
 it('keeps an inspectable selection across queries, scope changes and archive results', async () => {
   const {user,choose,find} = setup();

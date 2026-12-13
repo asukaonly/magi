@@ -47,6 +47,18 @@ interface Props {
 
 const isConversation = (row: HistoryEvent) => ['chat', 'conversation', 'chat_message', 'chat_projector'].includes(row.source_type);
 
+function mergeExperiences(previous: HistoryResults, page: HistoryResults) {
+  if (page.experience_search === 'unavailable') return [];
+  const encounters = new Map(previous.experiences.map(item => [item.experience_id, item]));
+  for (const item of page.experiences) {
+    const first = encounters.get(item.experience_id);
+    // Refresh the title but retain the earliest search hit. A title-only
+    // encounter has no anchor until a later page includes a matching record.
+    encounters.set(item.experience_id, {...item, focus_event_id:first?.focus_event_id ?? item.focus_event_id});
+  }
+  return [...encounters.values()];
+}
+
 export function HistoryReader({ onClose, initialSearch, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
@@ -113,7 +125,7 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
         ...page,
         coverage: prev.coverage === 'partial' ? 'partial' : page.coverage,
         events: [...prev.events, ...page.events],
-        experiences: page.experience_search === 'unavailable' ? [] : [...new Map([...prev.experiences, ...page.experiences].map(item => [item.experience_id, item])).values()],
+        experiences: mergeExperiences(prev, page),
       } : page);
     } catch {
       if (current()) invalidate();
@@ -251,8 +263,12 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
         </> : results && <>
           {results.experience_search === 'unavailable' && <p role="status" className="px-3 text-sm text-muted-foreground">{t('timeline.find.notSearched')}</p>}
           {results.experiences.length > 0 && <h2 className="px-3 pt-2 text-sm font-medium">{t('timeline.find.availableExperiences')}</h2>}
-          {results.experiences.map(item => <Link className="block p-3 text-sm text-primary" key={item.experience_id}
-            to={experiencePath(item.experience_id)} state={{calendar, eventId: item.focus_event_id ?? undefined}}>{t('timeline.find.openExperience')} · {item.title}</Link>)}
+          {results.experiences.map(item => <Link className="block p-3 text-sm text-primary wrap-anywhere" key={item.experience_id}
+            to={experiencePath(item.experience_id)} state={{calendar, eventId: item.focus_event_id ?? undefined}}>
+            {t('timeline.find.openExperience')} · {item.title}
+            {item.title_correction_status !== 'uncorrected' &&
+              <span className="ml-2 text-xs text-muted-foreground">{t(`timeline.find.${item.title_correction_status}`)}</span>}
+          </Link>)}
           {events.length > 0 && <div className="mx-3 flex items-center justify-between border-b pb-2 pt-2 text-sm">
             <h2 className="font-medium">{t(separate && !chronological ? 'timeline.find.direct' : 'timeline.find.originals')}</h2>
             {separate && <button className="text-xs text-primary hover:underline" onClick={() => setChronological(value => !value)}>
