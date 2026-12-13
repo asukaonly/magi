@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
+import reading from '@/i18n/locales/en/timeline-experience.json';
 
 const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn(), patch:vi.fn(), delete:vi.fn()}));
 vi.mock('@/api/client', async importOriginal => ({
@@ -209,10 +210,24 @@ describe('production timeline routes and HTTP boundaries', () => {
     }));
   });
 
+  it('reads the latest record and user-authored sequence without opening the organizer', async () => {
+    transport.get.mockResolvedValueOnce(ok(page([{...detail, chapter_titles:['Train ride','Sunset']} ])));
+    await open('/timeline/experiences');
+    const row = await screen.findByRole('link', {name:/Summer/});
+    expect(row).toHaveTextContent('Train ride → Sunset');
+    expect(row).toHaveTextContent(original.content_preview);
+    expect(row).toHaveTextContent(detail.user_note);
+    expect(screen.queryByRole('button', {name:t.filters.drafts})).toBeNull();
+    expect(transport.get).toHaveBeenCalledTimes(1);
+  });
+
   it('uses explicit hidden management and rechecks identity on every fetched snapshot', async () => {
     const user = userEvent.setup();
     await open('/timeline/experiences');
     await screen.findByRole('link',{name:/Summer/});
+    expect(screen.queryByRole('button',{name:t.filters.hidden})).toBeNull();
+    transport.get.mockResolvedValueOnce(ok({enabled:true,model_enabled:false,status:'ready',updated_at:null}));
+    await user.click(screen.getByRole('button',{name:t.settings}));
     await user.click(screen.getByRole('button',{name:t.filters.hidden}));
     const link = await screen.findByRole('link',{name:/Summer/});
     expect(transport.get).toHaveBeenCalledWith('/timeline/experiences',{params:expect.objectContaining({status:'hidden',limit:30})});
@@ -230,7 +245,8 @@ describe('production timeline routes and HTTP boundaries', () => {
     const candidate = {suggestion_id:'group', input_fingerprint:'snapshot', evidence:[original],
       reason:'continuation', event_ids:['song'],target_experience_id:'trip',title:'More from this trip',time_start:stamp,time_end:stamp};
     transport.get.mockResolvedValueOnce(ok({items:[candidate], next_cursor:null}));
-    await user.click(screen.getByRole('button',{name:t.filters.suggestions}));
+    expect(screen.queryByRole('button',{name:t.filters.suggestions})).toBeNull();
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(await screen.findByText(candidate.title));
     expect(transport.post).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button',{name:t.continue}));
@@ -251,14 +267,14 @@ describe('timeline history and confirmation boundaries', () => {
   it('uses POST for private text, carries archive and source choices through both directions and clears stale pages', async () => {
     const user = userEvent.setup();
     await open('/timeline/experiences');
-    await user.click(await screen.findByRole('button',{name:t.start}));
+    await user.click(await screen.findByRole('button',{name:find.search}));
     await user.type(screen.getByRole('searchbox'),record.content);
     await user.selectOptions(screen.getByLabelText(find.source),record.source_type);
     await user.click(screen.getByLabelText(find.includeArchive));
     transport.post.mockResolvedValueOnce(ok({
-      events:[record], experiences:[], next_cursor:'more', coverage:'partial',
+      events:[record], experiences:[], experience_search:'available', next_cursor:'more', coverage:'partial',
     }));
-    await user.click(screen.getByRole('button',{name:find.search}));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:find.search}));
     await screen.findByText(find.partial);
     expect(transport.post).toHaveBeenCalledWith('/timeline/find',{
       query:'Kyoto', source_type:'manual_entry', include_archived:true, limit:50, cursor:undefined,
@@ -293,6 +309,9 @@ describe('timeline history and confirmation boundaries', () => {
   it('includes the entire last local date for a description and keeps its text out of navigation state', async () => {
     const user = userEvent.setup();
     await open('/timeline/experiences');
+    await screen.findByRole('link',{name:/Summer/});
+    transport.get.mockResolvedValueOnce(ok(page([])));
+    await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(await screen.findByText(t.describe));
     await user.type(screen.getByLabelText(t.description),'Private clue');
     fireEvent.change(screen.getByLabelText(find.from),{target:{value:'2026-11-04'}});
