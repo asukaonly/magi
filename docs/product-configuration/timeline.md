@@ -43,12 +43,16 @@ The main timeline page is a semantic-zoom review surface for the user's own acti
 
 Expected product behavior:
 
-- the day page prioritizes a compact date/overview, chronological activity rows,
-  and readable evidence; source icons use installed plugin artwork when available
-- the primary timeline experience should support `month`, `week`, `day`, and `hour` scales without compatibility views for the older feed-style layout
-- `month` shows up to three recurring themes, four to six intersecting week
-  summaries, and up to three moments worth revisiting. `week` shows ongoing
-  themes and seven daily summaries. `day` shows chronological activities
+- Day, week and month are the primary views. The clock opens an hour.
+  Day and hour interleave personal notes with activities in local time.
+  Original titles take precedence over generic grouping labels. A chapter
+  name describes the link to an experience. It does not replace the title.
+  Source icons use installed plugin artwork when available.
+- A week can open with two dates for the same object and the records near
+  each sighting. A month leads with progress in saved experiences. Reviews
+  can also show a separate moment, up to three highlights and a calendar
+  of elapsed days or weeks. Topics narrow the calendar only when the
+  corresponding daily or weekly summaries support that choice.
 - day/week/month share a compact date picker, typography, source artwork, and
   reading width. The calendar opens from the date heading; it does not occupy a
   permanent sidebar. Switching scales keeps the local reading moment separate
@@ -62,11 +66,15 @@ Expected product behavior:
   Day-to-experience links carry the verified member to its chapter. Returning
   resolves it against the refreshed authorized rows, with an unavailable
   message if the member is gone.
-- week/month first reads contain aggregates and bounded short previews, never
-  a complete event list or raw captured metadata. Existing L3 summaries provide
-  the overview and themes; missing summaries leave a usable calendar outline
-  with available previews and an explicit pending-overview label. Opening the
-  page does not synchronously invoke a model
+- Week/month reviews draw from bounded previews and existing summaries.
+  The calendar remains usable without summaries or suggestions. Reading
+  requires no model. Timeline omits the initial model-selection reminder
+  and still reports invalid configuration. Light and dark modes follow
+  the desktop appearance preference.
+- Comparisons describe repeated observations. A track update does not
+  establish a play count. Nearby records may describe unrelated activities.
+  Suggestions to save a group or continue an experience stay separate
+  from reading. Opening a comparison never adds its context to a draft.
 - A calendar entry describes a plan. Day rows and evidence distinguish
   upcoming plans from entries whose attendance is unconfirmed. Recurring
   events sharing the same meeting link remain separate occurrences.
@@ -75,6 +83,9 @@ Expected product behavior:
   view in narrower windows, backed by the shared context bundle. Back/Escape
   restore the list position and focus. Source links and captured requests are
   available within details, with a load-more action for long groups
+- From a record, read the surrounding half hour on each side, move the
+  center to another record, return to the starting point or open the full
+  reader. Changing the center leaves the original selection intact.
 - internal IDs, source keys, and injected runtime envelopes are not activity
   titles or user requests; missing source content is reported without fabrication
 - experience organization is an optional detail action. A day does not need an
@@ -84,8 +95,10 @@ Expected product behavior:
 ## Experiences and original records
 
 Timeline has two views. The calendar at `/timeline` opens first. Experiences
-at `/timeline/experiences` lists current and completed experiences, drafts,
-organization suggestions, hidden results and suggestion feedback. Individual
+at `/timeline/experiences` opens to a collection with All, Ongoing and
+Completed filters. Rows show the user's note, chapter progression and
+latest authorized record when available. Organize opens suggestions and
+drafts. Settings groups hidden experiences and suggestion feedback. Individual
 experiences and drafts open at `/timeline/experiences/:id` and
 `/timeline/drafts/:id`. There is no Memory route for managing experiences.
 
@@ -106,12 +119,18 @@ experiences and drafts open at `/timeline/experiences/:id` and
   exactly that selection. Starting from a description and optional dates
   requires a bounded, complete match. Narrow an overly broad search or use
   the explicit selection. Draft text and original content stay out of URLs.
-- Review the original records before committing. A draft can create an
+- Review the selected originals before committing. A draft can create an
   experience or add records to an ongoing one. Adding preserves the existing
-  title, note, cover and chapters. Unfinished drafts remain available in
+  title, note, cover and chapters. For a new experience, the first selected
+  record can supply the display title. Adding a title, note or cover is
+  optional. Unfinished drafts remain available in
   Experiences. A stale edit stops and requires checking the local changes
   before reloading. Source access changes invalidate private reads.
-- Detail separates the user's words from system reviews. Edit chapters,
+- Detail opens for reading. Each chapter shows its first and last record
+  and the linked original, if any. Expand a chapter independently. Records
+  outside chapters remain accessible. Follow a record to its day or read
+  adjacent records in place. Detail separates the user's words from
+  system reviews. Edit chapters,
   remove or restore individual records, save a selection separately, or
   complete and reopen an experience. Hidden experiences can be restored in
   the hidden list. Confirming deletion removes the organization and keeps the

@@ -101,8 +101,8 @@ Assembled by `TimelineViewportBuilder`. Contains:
 - `source_mix` — source contribution aggregate for UI distribution panels
 - `theme_cards` — prioritized review cards with source counts and evidence anchors
 - `clusters` — grouped event blocks (transient or episode-backed)
-- `period_review` — week/month topics, calendar period rows, summary availability,
-  and active-day coverage; bounded independently of source event volume
+- `period_review` — week/month topics, calendar rows, summary availability,
+  active-day coverage and bounded `reading` previews
 - `reflections` — empty in viewport reads; full L3 evidence belongs in details
 - `raw_events` — individual events (hour scale)
 
@@ -120,24 +120,24 @@ period distinctive, and what interpretation is directly supported by evidence.
 Decorative sensory detail and reusable literary phrasing should be avoided
 unless the underlying evidence supports it.
 
-The frontend should request calendar-aligned complete periods by default rather
-than rolling windows. Month, week, day, and hour views open on the latest complete
-period and let the user jump to a specific earlier period; adjacent navigation
-steps by the active scale and should not advance beyond the latest complete
-period.
+The calendar opens on the current local day. Each scale requests a
+calendar-aligned interval, including the current period while it is in
+progress. Adjacent navigation steps by the active scale and stops at the
+current period. Future calendar rows are omitted from week/month reviews.
 
 ### Cluster Block
 
 Produced by `TimelineClusterBuilder`:
 
 - `block_id`, `time_start`, `time_end`, `duration_seconds`
-- `label`, `summary`, `dominant_mode`
+- `label`, `summary`, `dominant_mode`, optional original `record_title`
 - `source_types`, `event_count`, `keywords`
 - `state_snapshot` — optional valence/stress/engagement at cluster time
 - `episode_id`, `user_label`, `user_note` — present when backed by a durable L2 episode
-- `experiences` — ordered pairs of `experience_id` and `title` for all authorized
-  active experiences sharing original event IDs with this cluster. Pinned entries
-  come first, followed by most recent end time and stable ID.
+- `experiences` — each authorized match includes `experience_id`, `title`
+  and an exact shared `event_id`. The selected member prefers an assigned
+  chapter, then original order. Pinned experiences come first, followed by
+  most recent end time and stable ID.
 - `experience_id`, `experience_title` — the primary entry in this list
 - `experience_chapter_id`, `experience_chapter_title` — present only when the same
   cluster also matches that experience's existing durable chapter structure
@@ -177,7 +177,9 @@ Assembled by `TimelineContextBundleBuilder` for UI detail panels:
 - `chat_excerpts` — related chat turns
 
 Transient clusters carry complete `source_event_ids` separately from their small
-representative preview list. Detail reads use complete membership. Agent-history
+representative preview list. Episode rows expose only the matching original
+IDs in the visible day. Standalone narratives can have no original IDs.
+Detail reads use the corresponding context endpoint. Agent-history
 previews can include `user_prompts` recovered from visible events' pinned source
 snapshots; these are user-authored requests, not a reconstructed assistant
 transcript. Leading runtime envelopes are excluded from presentation. Browser
@@ -207,6 +209,15 @@ from disabled experience storage independently of L1 coverage.
 `GET /api/timeline/events/{event_id}/around` locates the original and pages
 through adjacent records. A scene can link to multiple verified experiences.
 Adjacent records are never added to a selection by proximity alone.
+The list projects `latest_evidence` and ordered `chapter_titles` from
+authorized members. Detail accepts `focus_event_id`. Each nonempty
+`reading_sections` entry has a count, its first and last originals, and
+the focus if it belongs to that section. Unassigned originals have a
+separate section. Evidence pages accept either `chapter_id` or
+`unassigned=true`. A continuation is bound to that selection and revision.
+The reader can therefore open a record beyond the first evidence page
+without fetching all earlier pages or inferring its chapter from time.
+
 With L2 disabled, authenticated experience, draft, organization, feedback
 and suggestion requests return HTTP 503. History search and adjacent
 originals remain available through L1, without experience previews.
@@ -229,6 +240,14 @@ both the calendar and the organizer. These choices can be undone separately.
 The three-card cap applies to recommendations. Feedback history is paged
 by decision in reverse order with a device-scoped continuation, so older
 decisions remain independently reversible.
+Supplying start, end and timezone on the suggestions read permits one
+cross-day comparison. The anchors are the first and last offered sightings
+of the same object in that window, on different local dates. A continuation
+offer is ineligible. Each side can include up to two originals before and
+two after the anchor, within thirty minutes, the same local day and the
+requested period. Suppressed and corrected originals are excluded. The
+comparison is omitted if either anchor is unavailable. Only the offer's
+own evidence can enter a draft. Reading nearby records changes no membership.
 A draft keeps its original feedback scope when it is checked again on save.
 Suppressed observations and members of hidden or completed experiences
 are removed before computing date gaps. They cannot bridge separate groups.
@@ -298,7 +317,11 @@ Episode-backed review periods expose durable user label, note, and pin metadata
 from L2 episodes; transient clusters remain read-only until they are promoted to
 durable episodes.
 For day navigation, Memory intersects current episode memberships with visible
-original event IDs, then looks up matching experiences and chapters in batches.
+original event IDs before clustering. The day uses this same intersection for
+source icons, activity labels, record navigation and experience lookup. An
+unrelated event inside the episode's time range retains its own transient
+group. If membership cannot be read, show the originals in transient groups.
+The experience and chapter lookup runs in batches.
 Transient groups use their visible source events directly. A shared date or
 time window never creates a link. Memory rechecks the full membership of each
 match against the owner, requesting device, retained source scope and deletion
@@ -351,12 +374,24 @@ Service facade coordinating the domain:
 Day/hour reads load events from L1, summaries from L3, and assertions/episodes
 from L2. These reads and the cover lookup run concurrently. Overlapping SELECTs
 on the same local memory database share a connection within the viewport request.
-Each request reads fresh rows. Week/month reads dispatch directly to `period_review.py` and do not
-load full events, assertions, snapshots, episodes, or raw reflections. The L1
+Each request reads fresh rows. Week/month reads dispatch directly to
+`period_review.py` without hydrating a complete period of raw events,
+assertions, snapshots, episodes or reflections. The L1
 owner aggregates exact visible-event counts per local-calendar day and source,
 then projects at most three short previews per day. SQLite and MySQL implement
 the same storage-neutral `EventOverviewQuery` contract. Boundaries are exclusive
 at the end and respect the requested IANA timezone, including DST changes.
+
+For unfiltered period reads with L2, `period_moments.py` checks the
+authorized previews against current originals and verifies full experience
+access before projecting `period_review.reading`. The first and last matched
+previews show progress in up to one experience per week or two per month.
+One other original with a distinct preview title may appear separately.
+These are samples from the preview set. They cannot establish frequency,
+importance or the absence of other records. Future, suppressed and corrected
+originals cannot serve as these anchors. The separately loaded comparison
+and highlights never block the period calendar. A topic enables a date
+filter only for child periods with supporting summaries.
 
 L3 reads use category and time-window filters in storage. Monthly reviews use
 available contained week/day summaries when a month summary is missing; partial
@@ -476,10 +511,13 @@ Key components:
 - `TimelinePage` — request ownership, scale dispatch, and drill-down history
 - `AppTitleBar` — scale and search controls
 - `ReviewDatePicker` — date heading, calendar selection, and previous/next navigation
-- `PeriodReviewReader` — bounded week/month themes and calendar rows
+- `PeriodReviewReader` and `PeriodMoments` — calendar, comparisons and saved experiences
 - `DaySceneReader` — chronological activities with readable labels and source artwork
 - `EvidenceReader` — wide activity/evidence reading surface
 - `HourDetail` — individual evidence with timestamps
+- `NearbyMoments` — recenterable local context for an original
+- `HistoryReader` — search, coverage and explicit multi-query selection
+- `ExperienceReading` — chapter previews, selected original and independent expansion
 - `SourceIconProvider` — installed plugin artwork shared across the review surface
 
 The main viewport must not render one row per state band as primary content.
@@ -491,9 +529,11 @@ The permanent calendar sidebar is removed. Date selection lives in the heading;
 month/week/day share a compact reading surface and source artwork. Monthly rows
 show date ranges, weekly rows show weekday/date, and daily activities show times.
 Month → week → day navigation retains breadcrumbs, scroll position, and focus.
-Changing scale retains the historical anchor while respecting the latest
-complete-period limit. Manual-entry bodies are fetched only for day views;
-week/month highlights are a separate bounded read. Superseded viewport requests
+Changing scale keeps the reading moment separate from the period start.
+Return navigation resolves an original or episode by identity against fresh
+authorized data. If the target disappeared, the reader reports it. Manual
+entry bodies are fetched for day and hour views only. Week/month
+highlights are a separate bounded read. Superseded viewport requests
 are aborted, and stale responses cannot replace the active period.
 
 ## Dependency Rules
