@@ -10,6 +10,7 @@ from uuid import uuid4
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ...application_errors import MemoryApplicationError
 from .curation import CurationStore, invalid, require_version, unavailable, verify_refs
 
 
@@ -151,7 +152,13 @@ class DraftStore(CurationStore):
         return await self.replayed(request_id, ["confirm", key, expected])
 
     async def confirm(
-        self, key: str, expected: float | None, request_id: str, times: dict[str, float]
+        self,
+        key: str,
+        expected: float | None,
+        request_id: str,
+        times: dict[str, float],
+        *,
+        verified_fingerprint: str = "",
     ) -> str:
         async with self.transaction() as db:
             target = str(uuid4())
@@ -161,6 +168,25 @@ class DraftStore(CurationStore):
                 return existing
             draft = await self._draft(db, key)
             require_version(expected, draft["revision"])
+            require_version(verified_fingerprint, draft["input_fingerprint"])
+            if verified_fingerprint:
+                # Recheck local decisions under the same lock that writes the new membership.
+                refs_json = json.dumps(draft["offered"])
+                blocked = await db.execute_fetchall(
+                    """
+                    SELECT 1 FROM timeline_organization WHERE owner_id=? AND NOT enabled
+                    UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=?
+                        AND event_id IN (SELECT value FROM json_each(?))
+                    UNION ALL SELECT 1 FROM experience_members m JOIN experiences e USING(experience_id)
+                        WHERE e.owner_id=? AND m.member_type='event' AND m.member_id IN (SELECT value FROM json_each(?))
+                    LIMIT 1""",
+                    (self.owner, self.owner, refs_json, self.owner, refs_json),
+                )
+                if blocked:
+                    raise MemoryApplicationError(
+                        reason="conflict", detail="Suggestion was already handled"
+                    )
+
             refs = draft["event_ids"]
             if not set(refs) <= times.keys():
                 raise unavailable()

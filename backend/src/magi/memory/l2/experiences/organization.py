@@ -156,13 +156,14 @@ class OrganizationStore(CurationStore):
         *,
         reset: bool,
         pending: list[tuple[str, str, float]],
+        anchor: str | None = None,
     ) -> dict[str, list[Row]]:
         async with sqlite_connection_async(self.path) as db:
             rows = list(
                 await db.execute_fetchall(
                     """
                 WITH indexed AS (
-                    SELECT * FROM timeline_object_events WHERE owner_id=? AND NOT ?
+                    SELECT * FROM timeline_object_events WHERE owner_id=? AND NOT ? AND (? IS NULL OR anchor=?)
                     UNION
                     SELECT ?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]')
                         FROM json_each(?)
@@ -182,8 +183,12 @@ class OrganizationStore(CurationStore):
                     (
                         self.owner,
                         reset,
+                        anchor,
+                        anchor,
                         self.owner,
-                        json.dumps(pending),
+                        json.dumps(
+                            [entry for entry in pending if anchor is None or entry[1] == anchor]
+                        ),
                         self.owner,
                         start,
                         start,

@@ -82,8 +82,15 @@ class Curation:
                 return await self.reader.detail(existing)
             raise
         require_version(expected, draft["revision"])
+        from .suggestions import verify_draft
+
+        verified = await verify_draft(self.history, draft, originals)
         target = await self.store.confirm(
-            key, expected, request_id, {ref: row["timestamp"] for ref, row in originals.items()}
+            key,
+            expected,
+            request_id,
+            {ref: row["timestamp"] for ref, row in originals.items()},
+            verified_fingerprint=verified,
         )
         return await self.reader.detail(target)
 

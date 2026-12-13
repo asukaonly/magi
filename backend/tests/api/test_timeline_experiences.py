@@ -387,7 +387,9 @@ def cover_store(timeline, tmp_path, monkeypatch):
     _, memory = timeline
     media = tmp_path / "media"
     assets = ManualEntryAssetStore(media_root=media)
-    memory.asset_references = SqliteAssetReferenceRepository(memory.memory_db_path, media_root=media)
+    memory.asset_references = SqliteAssetReferenceRepository(
+        memory.memory_db_path, media_root=media
+    )
     service = TimelineService(memory, manual_entry_asset_store=assets)
     monkeypatch.setattr(dependencies, "_resolve_manual_entry_asset_store", lambda: assets)
     monkeypatch.setattr("magi.api.routers.timeline.get_timeline_service", lambda: service)
@@ -427,27 +429,34 @@ async def test_cover_rechecks_device_access_to_all_possible_owners(timeline, cov
 @pytest.mark.asyncio
 @pytest.mark.parametrize("committed", [False, True])
 async def test_conflicting_cover_upload_drops_only_unowned_bytes(
-    timeline, cover_store, monkeypatch, committed,
+    timeline,
+    cover_store,
+    monkeypatch,
+    committed,
 ):
     from magi.timeline.experiences.application import Curation
 
     client, _ = timeline
-    draft = (await client.post(
-        "drafts", json={"event_ids": ["one"], "idempotency_key": "create"}
-    )).json()
+    draft = (
+        await client.post("drafts", json={"event_ids": ["one"], "idempotency_key": "create"})
+    ).json()
     path = f"drafts/{draft['draft_id']}"
     revision_field = "revision"
     if committed:
-        saved = (await client.post(
-            path + "/commit", json={"expected_revision": draft["revision"], "idempotency_key": "save"}
-        )).json()
+        saved = (
+            await client.post(
+                path + "/commit",
+                json={"expected_revision": draft["revision"], "idempotency_key": "save"},
+            )
+        ).json()
         path = f"experiences/{saved['experience_id']}"
         revision_field = "annotation_revision"
 
     async def upload(data):
         revision = (await client.get(path)).json()[revision_field]
         return await client.post(
-            path + "/cover", data={"expected_revision": str(revision)},
+            path + "/cover",
+            data={"expected_revision": str(revision)},
             files={"file": ("cover.png", data, "image/png")},
         )
 
@@ -475,7 +484,9 @@ async def test_conflicting_cover_upload_drops_only_unowned_bytes(
 
 @pytest.mark.asyncio
 async def test_interrupted_cover_upload_retries_failed_reclamation(
-    timeline, cover_store, monkeypatch,
+    timeline,
+    cover_store,
+    monkeypatch,
 ):
     import asyncio
     from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
@@ -495,6 +506,7 @@ async def test_interrupted_cover_upload_retries_failed_reclamation(
     assert cover_store.has_asset(ref)
     await owners.reclaim_displaced_covers()
     assert not cover_store.has_asset(ref)
+
 
 @pytest.mark.asyncio
 async def test_private_target_protects_the_entire_draft_on_a_paired_device(timeline):
@@ -533,3 +545,24 @@ async def test_private_target_protects_the_entire_draft_on_a_paired_device(timel
     assert (await client.request("DELETE", path, json=version)).status_code == 404
     client.headers["x-magi-client-id"] = "local-owner"
     assert (await client.get(path)).json() == saved
+
+
+@pytest.mark.asyncio
+async def test_suggestion_must_still_match_at_confirmation(timeline):
+    client, memory = timeline
+    for day in (0, 1):
+        await add_visit(memory, day, 0)
+    card = (await client.get("suggestions")).json()["items"][0]
+    selection = {k: card[k] for k in ("event_ids", "suggestion_id", "input_fingerprint")}
+    draft = (await client.post("drafts", json={**selection, "idempotency_key": "first"})).json()
+    url = "drafts/" + draft["draft_id"] + "/commit"
+    confirm = {"expected_revision": draft["revision"], "idempotency_key": "save"}
+    await client.post(
+        "revisit-feedback", json={"event_ids": card["event_ids"], "action": "dismiss"}
+    )
+    assert (await client.post(url, json=confirm)).status_code == 409
+    await client.post("revisit-feedback", json={"event_ids": card["event_ids"], "action": "undo"})
+    await add_visit(memory, 2, 0)
+    assert (await client.post(url, json=confirm)).status_code == 409
+    assert (await client.get("experiences")).json()["items"] == []
+    assert (await client.get("drafts")).json()["items"][0]["draft_id"] == draft["draft_id"]

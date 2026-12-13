@@ -237,6 +237,7 @@ async def suggestions(
     start: float | None = None,
     end: float | None = None,
     dismissed: bool = False,
+    only_anchor: str | None = None,
 ) -> list[Row]:
     store = store_for(history)
     if not (await store.state())["enabled"]:
@@ -252,7 +253,9 @@ async def suggestions(
     ]
     result = []
     for offset in range(0, 512, 64):
-        anchors = await store.anchors(start, end, offset, 64, reset=batch["reset"], pending=pending)
+        anchors = await store.anchors(
+            start, end, offset, 64, reset=batch["reset"], pending=pending, anchor=only_anchor
+        )
         if not anchors:
             break
         keys = list(dict.fromkeys(row["event_id"] for rows in anchors.values() for row in rows))
@@ -269,6 +272,8 @@ async def suggestions(
                     result.append(card)
         if len(result) >= limit or len(anchors) < 64:
             break
+    if only_anchor:
+        return result
     return sorted(result, key=lambda item: (-item["time_end"], item["suggestion_id"]))[:limit]
 
 
@@ -281,6 +286,24 @@ async def verify_suggestion(history: PersonalHistory, body: Row) -> None:
             return
     raise MemoryApplicationError(
         reason="conflict", detail="Suggestion changed. Refresh before organizing."
+    )
+
+
+async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str, Row]) -> str:
+    """Recompute the original offer even when newer cards have displaced it."""
+    fingerprint = draft["input_fingerprint"]
+    if not fingerprint:
+        return ""
+    first = object_ref(originals[draft["offered"][0]])
+    if first:
+        cards = await suggestions(history, only_anchor=first[1])
+        if any(
+            card["input_fingerprint"] == fingerprint and card["event_ids"] == draft["offered"]
+            for card in cards
+        ):
+            return fingerprint
+    raise MemoryApplicationError(
+        reason="conflict", detail="Suggestion changed. Recheck the originals."
     )
 
 
