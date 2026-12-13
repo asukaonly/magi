@@ -38,12 +38,20 @@ _STATEMENTS = (
 SCHEMA_SQL = ";\n".join(_STATEMENTS) + ";"
 
 
+def _start_write() -> None:
+    # Python SQLite legacy transaction mode does not begin a transaction for DDL.
+    # Keep trigger creation and the Alembic version update in the same transaction.
+    op.get_bind().exec_driver_sql("UPDATE experiences SET status=status WHERE 0")
+
+
 def upgrade() -> None:
+    _start_write()
     for statement in _STATEMENTS:
         op.get_bind().exec_driver_sql(statement)
 
 
 def downgrade() -> None:
+    _start_write()
     for name in ("timeline_review_delete", "timeline_review_withdraw", "timeline_index_forget"):
         op.get_bind().exec_driver_sql(f"DROP TRIGGER {name}")
     for name in ("experience_review_previews", "timeline_object_events", "timeline_organization"):

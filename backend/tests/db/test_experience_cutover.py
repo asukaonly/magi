@@ -287,3 +287,31 @@ def test_interruption_never_replays_over_a_later_write(
         assert database_revision(paths.memory_db_path) == _V67
         assert legacy_counts(paths.memory_db_path, [archive])["archived_reviews"] == 1
     assert not (paths.memory_dir / STAGING_NAME).exists()
+
+
+def test_organization_index_interruption_retries_from_v68(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.engine import Connection
+    from magi.db.runner import MigrationExecutionError
+
+    path = tmp_path / "timeline.db"
+    run_upgrade_database("memory_shared", path, revision="v68_experience_curation")
+    execute = Connection.exec_driver_sql
+
+    def interrupt(db, sql, *args, **kwargs):
+        if sql.startswith("CREATE TRIGGER timeline_review_delete"):
+            raise OSError(errno.ENOSPC, "Disk full")
+        return execute(db, sql, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Connection, "exec_driver_sql", interrupt)
+        with pytest.raises(MigrationExecutionError):
+            run_upgrade_database("memory_shared", path)
+    assert database_revision(path) == "v68_experience_curation"
+    with closing(sqlite3.connect(path)) as db:
+        assert not db.execute(
+            "SELECT name FROM sqlite_master WHERE name='timeline_object_events'"
+        ).fetchall()
+    run_upgrade_database("memory_shared", path)
+    assert database_revision(path) == migration_head("memory_shared")
