@@ -6,7 +6,7 @@ from dataclasses import fields
 from typing import Any, Dict, List, Literal, Optional, cast
 
 from ...event_contracts import MemoryDomain, MemoryEvent
-from ..ports import EventQuery, EventEvidenceReference, EventSourceIdentity
+from ..ports import EventHistoryQuery, EventQuery, EventEvidenceReference, EventSourceIdentity
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .common import L1EventQueryHostProtocol
 from .idempotency import L1EventIdempotencyMixin
@@ -261,6 +261,18 @@ class L1EventQueryMixin(
         """List the newest events, optionally constrained by event type."""
         return await self.query_events(event_type=event_type, limit=limit)
 
+
+    async def history_watermark(self) -> tuple[int, int]:
+        host = cast(L1EventQueryHostProtocol, self)
+        await host.initialize()
+        return await host.event_repository.history_watermark()
+
+    async def query_event_history(self, query: EventHistoryQuery) -> list[dict[str, Any]]:
+        """Read owner-visible records without resolving models or embedding profiles."""
+        host = cast(L1EventQueryHostProtocol, self)
+        await host.initialize()
+        records = await host.event_repository.query_event_history(query)
+        return [host._record_to_dict(record, include_embedding_fields=False) for record in records]
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview:
         """Read counts and bounded previews without loading raw event payloads."""

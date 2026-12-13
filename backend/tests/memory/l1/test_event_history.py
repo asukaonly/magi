@@ -1,0 +1,89 @@
+"""Owner history contract shared by the two event providers."""
+from dataclasses import replace
+
+import pytest
+
+from magi.memory.evidence import L1RetrievalScope
+from magi.memory.l1.ports import EventHistoryQuery
+from .test_event_repository import command, repository  # noqa: F401
+from .test_mysql_event_repository import mysql_environment  # noqa: F401
+
+
+@pytest.fixture(params=["sqlite", "mysql"])
+def history_repository(request):
+    name = "repository" if request.param == "sqlite" else "mysql_environment"
+    return request.getfixturevalue(name)[0]
+
+
+async def test_history_filters_before_order_and_stable_position(history_repository):
+    repo = history_repository
+    for event_id in ("a", "b", "c", "d", "e", "f", "g", "h"):
+        item = command(event_id)
+        item.event.timestamp = 11.0 if event_id == "h" else 10.0
+        item.event.user_id = "other" if event_id == "e" else "owner"
+        item.event.content = "查路线" if event_id == "a" else "body"
+        metadata = {
+            "activity_snapshot": {"title": "明天的路线" if event_id != "a" else ""},
+            "source_connection_id": "B" if event_id == "c" else "A",
+        }
+        if event_id == "d":
+            item = replace(item, evidence=replace(item.evidence, retrieval_scope=L1RetrievalScope.AUDIT_ONLY))
+        await repo.append(replace(item, metadata=metadata, search_text=item.event.content))
+    await repo.soft_delete_events(["g"], deleted_at=50)
+    generation, mark = await repo.history_watermark()
+    assert generation >= 0
+    query = EventHistoryQuery(
+        user_id="owner", watermark=mark, text="路线", source_connection_id="A",
+        start=10, end=11, limit=2,
+    )
+    late = command("aa")
+    late.event.user_id = "owner"
+    late.event.timestamp = 10
+    late.event.content = "查路线"
+    await repo.append(replace(late, metadata={"source_connection_id": "A"}))
+
+    async def ids(spec):
+        return [record.event.event_id for record in await repo.query_event_history(spec)]
+
+    assert await ids(query) == ["f", "b"]
+    assert await ids(replace(query, seek=(10, "b"))) == ["a"]
+    assert await ids(replace(query, seek=(10, "a"), direction="after")) == ["b", "f"]
+    assert await ids(replace(query, source_type="music")) == []
+    assert await ids(replace(query, source_connection_id="B")) == ["c"]
+    assert await ids(replace(query, text="%_")) == []
+    assert await ids(replace(query, text='"')) == []
+    mark = (await repo.history_watermark())[1]
+    assert await ids(replace(query, seek=(10, "b"), watermark=mark)) == ["aa", "a"]
+
+
+@pytest.mark.parametrize("bad", [{"limit": 102}, {"start": 2, "end": 2}, {"seek": (float("nan"), "id")}])
+def test_history_rejects_invalid_position_and_size(bad):
+    with pytest.raises(ValueError):
+        EventHistoryQuery(user_id="owner", watermark=1, **bad)
+
+
+async def test_mysql_history_emits_strict_key_instead_of_offset():
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from sqlalchemy.dialects import mysql
+    from _shared.mysql_storage_plugin.events.queries import MysqlEventQueries
+
+    class Connection:
+        async def execute(self, statement):
+            sql = str(statement.compile(dialect=mysql.dialect()))
+            assert "(magi_l1_events.timestamp, magi_l1_events.event_id) >" in sql
+            assert "ORDER BY magi_l1_events.timestamp, magi_l1_events.event_id" in sql
+            assert "OFFSET" not in sql and "json_extract" in sql
+            return SimpleNamespace(mappings=lambda: [])
+
+    class Repo(MysqlEventQueries):
+        @asynccontextmanager
+        async def _transaction(self):
+            yield Connection()
+
+    query = EventHistoryQuery(
+        user_id="owner", watermark=4, text="路线", source_connection_id="a",
+        direction="after", seek=(10, "x"),
+    )
+    assert await Repo(None, center_id="test").query_event_history(query) == []

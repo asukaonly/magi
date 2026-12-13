@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Protocol, List, Dict, Optional, Tuple
+from ..storage_models.event_history import EventHistoryQuery
 from ..storage_models.events import MemoryEvent
 from ..storage_models.event_records import EventAppend, EventAppendResult, EventDeletionPlan, EventVisibility, MemoryEventRecord, EventQuery, EventEvidenceReference, EventSourceIdentity
 from ..storage_models.event_maintenance import EvidenceAnnotationUpdate, EvidenceBackfillQuery, EventClearState, EventScanItem
@@ -23,6 +24,14 @@ class EventStorageOperations(Protocol):
     ) -> MemoryEventRecord | None: ...
 
     async def query_events(self, query: EventQuery) -> list[MemoryEventRecord]: ...
+
+    async def history_watermark(self) -> tuple[int, int]:
+        """Return the clear generation and greatest allocated event sequence."""
+        ...
+
+    async def query_event_history(self, query: EventHistoryQuery) -> list[MemoryEventRecord]:
+        """Read visible active rows by occurrence and stable event ID, without ranking."""
+        ...
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview: ...
 

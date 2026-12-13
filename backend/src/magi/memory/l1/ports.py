@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery as EventHistoryQuery
 from magi_plugin_sdk.storage_models.event_records import (
     EventEvidence as EventEvidence,
     EventAppend as EventAppend,

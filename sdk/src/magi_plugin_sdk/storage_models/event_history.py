@@ -1,0 +1,34 @@
+"""Chronological, owner-scoped historical event reads independent of model retrieval."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Literal
+
+
+@dataclass(frozen=True, slots=True)
+class EventHistoryQuery:
+    """Read a half-open interval, strictly beyond a key in occurrence order."""
+
+    user_id: str
+    watermark: int
+    text: str = ""
+    start: float | None = None
+    end: float | None = None
+    source_type: str | None = None
+    source_connection_id: str | None = None
+    seek: tuple[float, str] | None = None
+    direction: Literal["before", "after"] = "before"
+    limit: int = 50
+
+    def __post_init__(self) -> None:
+        if not self.user_id.strip() or self.watermark < 0 or not 1 <= self.limit <= 101:
+            raise ValueError("History reads require an owner, a watermark and a bounded page")
+        if self.direction not in ("before", "after") or len(self.text) > 256 or "\x00" in self.text:
+            raise ValueError("Invalid history direction or text")
+        if any(v is not None and not math.isfinite(v) for v in (self.start, self.end)):
+            raise ValueError("History bounds must be finite")
+        if self.start is not None and self.end is not None and self.start >= self.end:
+            raise ValueError("History interval must increase")
+        if self.seek is not None and (not math.isfinite(self.seek[0]) or not self.seek[1]):
+            raise ValueError("Invalid history position")

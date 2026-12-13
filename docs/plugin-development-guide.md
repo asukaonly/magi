@@ -41,7 +41,7 @@ This keeps plugin code portable when only `magi-plugin-sdk` is installed.
 Import host and worker contracts from `magi_plugin_sdk`. Relational storage
 providers can also import the separately packaged `magi_chat_storage` workflows.
 Both libraries run without the host backend. The current contract is SDK
-`0.2.8`, protocol `2`. The Source naming and host-service
+`0.2.9`, protocol `2`. The Source naming and host-service
 boundaries are part of this unreleased contract. There are no old-name aliases,
 protocol-1 branches or historical data migrations. Both host and worker compare
 `min_sdk_version` numerically and still require exact SDK agreement with each
@@ -1480,7 +1480,7 @@ handler runs. Operations without this policy keep their existing behavior.
 
 The bundled worker includes the independent `magi-chat-storage` package for
 relational providers. Its SQL and transaction logic is shared by SQLite and MySQL.
-Providers using it require SDK `0.2.8` and `contribution_types = ["storage"]`. A package
+Providers using it require SDK `0.2.9` and `contribution_types = ["storage"]`. A package
 returns `(StorageProviderSpec, provider)` pairs from `get_storage_providers()`.
 Each provider declares supported domains, a credential-free stable target identity
 and contract version 1, and implements `open`, `invoke`, `close`. Repository
@@ -1488,6 +1488,13 @@ operations use the finite typed `storage_ports` method catalog; raw SQL and driv
 objects never cross the worker boundary. Use `RepositoryDispatcher` for validation
 and `SnapshotTransport` for complete logical export/import. Own each import in one
 transaction and preserve idempotency, ownership, revision and deletion fences.
+
+L1 providers expose `history_watermark` (clear generation and maximum event
+sequence) and `query_event_history` for owner reads. Apply the owner, active
+visibility, optional source and connection, half-open time bounds and sequence
+watermark before ordering by `(timestamp, event_id)` in the requested direction.
+Use a strict key comparison. Title/body matches must include short literal terms.
+The host rechecks original text and current read permissions on every page.
 
 Early providers cannot contribute tools/sources or depend on other plugin packages.
 They own their database clients and migrations and must work before normal plugin

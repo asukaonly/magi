@@ -10,11 +10,12 @@ import aiosqlite
 from .connection import event_connection
 from ...evidence import L1RetrievalScope
 from ...event_contracts import MemoryDomain, author_type_label
-from ..ports import EventEvidenceReference, EventQuery, EventSourceIdentity, MemoryEventRecord
+from ..ports import EventHistoryQuery, EventEvidenceReference, EventQuery, EventSourceIdentity, MemoryEventRecord
 from .event_filters import L1EventFilterMixin
 from .event_mapping import decode_event_metadata, event_record_from_mapping
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .event_overview import read_event_overview
+from .event_history import history_filter
 
 FACT_EVENTS_TABLE = "fact_events"
 
@@ -38,6 +39,27 @@ def _record(row: aiosqlite.Row, *, include_metadata: bool = True) -> MemoryEvent
 
 class SqliteEventQueries:
     _db_path: str
+
+    async def history_watermark(self) -> tuple[int, int]:
+        async with event_connection(self._db_path, profile="readonly") as db:
+            rows = await db.execute_fetchall(
+                "SELECT clear_generation, COALESCE((SELECT MAX(id) FROM fact_events), 0) "
+                "FROM l1_entity_link_projection_generation WHERE singleton_id = 1"
+            )
+            return int(rows[0][0]), int(rows[0][1])
+
+    async def query_event_history(self, query: EventHistoryQuery) -> list[MemoryEventRecord]:
+        where, args = history_filter(query)
+        order = "DESC" if query.direction == "before" else "ASC"
+        sql = (
+            f"SELECT {select_event_columns()} FROM fact_events "
+            f"LEFT JOIN l1_event_embedding_state USING(event_id) WHERE {where} "
+            f"ORDER BY timestamp {order}, event_id {order} LIMIT ?"
+        )
+        async with event_connection(self._db_path, profile="readonly") as db:
+            db.row_factory = aiosqlite.Row
+            rows = await db.execute_fetchall(sql, (*args, query.limit))
+        return [_record(row) for row in rows]
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview:
         return await read_event_overview(self._db_path, query)

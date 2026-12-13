@@ -115,6 +115,8 @@ EVENT_REPOSITORY_METHODS = {
         'find_by_idempotency',
         'get',
         'query_events',
+        'history_watermark',
+        'query_event_history',
         'read_event_overview',
         'get_event_timestamps',
         'get_evidence_records',
