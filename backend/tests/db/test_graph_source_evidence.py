@@ -187,8 +187,9 @@ async def test_upgrade_indexes_all_three_source_paths_and_backfills_proven_withd
             VALUES ('tombstone-only','early barrier',3)
         """)
 
-    run_upgrade_database("memory_shared", path)
-    # Retry after committed schema/backfill but before the migration revision was recorded.
+    # Interrupt v62 before its revision is recorded. Later, independent schema
+    # cutovers have not run at this point and must never be replayed as v62.
+    run_upgrade_database("memory_shared", path, revision="v62_graph_source_evidence")
     with sqlite3.connect(path) as db:
         db.execute("UPDATE alembic_version SET version_num = 'v61_source_records_forget_selector'")
     run_upgrade_database("memory_shared", path)
