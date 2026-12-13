@@ -1061,9 +1061,28 @@ async def test_draft_titles_follow_selection_and_target_members_are_scoped(timel
     ).json()
     path = f"drafts/{draft['draft_id']}"
     assert draft["target_members"] == {"existing": [], "excluded": []}
+    assert draft["source_event_count"] == 3
+    assert (await client.get("drafts")).json()["items"][0]["source_event_count"] == 3
     assert (
         draft["title"] == "" and draft["display_title"] == draft["evidence"][0]["content_preview"]
     )
+    for index, (selection, count) in enumerate([(["one", "two"], 0), (["two", "other", "one"], 1)]):
+        draft = (
+            await client.patch(
+                path,
+                json={
+                    "event_ids": selection,
+                    "target_experience_id": key,
+                    "expected_revision": draft["revision"],
+                    "idempotency_key": f"mixed-{index}",
+                },
+            )
+        ).json()
+        (summary,) = (await client.get("drafts")).json()["items"]
+        assert draft["source_event_count"] == summary["source_event_count"] == count
+        assert "event_ids" not in summary and "target_members" not in summary
+        if count:
+            assert summary["display_title"] == draft["display_title"] == "work other"
     updated = (
         await client.patch(
             path,

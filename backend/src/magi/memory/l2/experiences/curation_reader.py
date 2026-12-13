@@ -8,7 +8,13 @@ from typing import Any
 from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...personal_history import PersonalHistory
-from .authority import authorized, authorized_experiences, evidence, experience_cards, experience_title
+from .authority import (
+    authorized,
+    authorized_experiences,
+    evidence,
+    experience_cards,
+    experience_title,
+)
 from .codec import experience_row_to_dict
 from .curation import digest, require_version, unavailable
 from .curation_drafts import DraftStore, target_revision
@@ -63,13 +69,20 @@ def _summary(item: Row, first: Row) -> Row:
     }
 
 
-def _draft_summary(item: Row, first: Row) -> Row:
+def _draft_summary(
+    item: Row, offered: list[str], originals: dict[str, Row], selected: set[str], blocked: set[str]
+) -> Row:
+    additions = selected - blocked
+    # An all-blocked draft can still be redirected to another destination.
+    candidates = additions or selected
+    first = next(ref for ref in offered if ref in candidates)
     return {
         **{
             k: item[k]
             for k in ("draft_id", "time_start", "time_end", "title", "user_cover_asset_ref")
         },
-        **experience_title(item["title"], first),
+        "source_event_count": len(additions),
+        **experience_title(item["title"], originals[first]),
     }
 
 
@@ -153,6 +166,19 @@ class ExperienceReader:
                     (*params, limit, offset),
                 )
             )
+            blocked: dict[str, set[str]] = {}
+            if drafts and any(row["target_experience_id"] for row in rows):
+                # Count only the chosen originals that can be added. Existing and
+                # explicitly excluded members must both stay out of that number.
+                for draft_id, ref in await db.execute_fetchall(
+                    """SELECT d.draft_id, m.member_id FROM experience_drafts d
+                       JOIN json_each(d.selection_json) s
+                       JOIN experience_members m ON m.experience_id=d.target_experience_id
+                         AND m.member_type='event' AND m.member_id=s.value
+                       WHERE d.owner_id=? AND d.draft_id IN (SELECT value FROM json_each(?))""",
+                    (self.store.owner, json.dumps([row["draft_id"] for row in rows])),
+                ):
+                    blocked.setdefault(draft_id, set()).add(ref)
         if drafts:
             refs = [
                 [v["event_id"] for v in json.loads(row["possible_evidence_json"])] for row in rows
@@ -177,8 +203,11 @@ class ExperienceReader:
                 selected = set(json.loads(row["selection_json"]))
                 if not selected or not selected <= set(group) <= originals.keys():
                     continue
-                first = next(ref for ref in group if ref in selected)
-                items.append(_draft_summary(dict(row), originals[first]))
+                items.append(
+                    _draft_summary(
+                        dict(row), group, originals, selected, blocked.get(row["draft_id"], set())
+                    )
+                )
         else:
             matches = await authorized_experiences(
                 self.history,
@@ -300,9 +329,9 @@ class ExperienceReader:
     async def draft(self, key: str) -> Row:
         item, originals = await self.draft_inputs(key)
         selected = set(item["event_ids"])
-        first = next(ref for ref in item["offered"] if ref in selected)
+        blocked = set(item["target_members"]["existing"]) | set(item["target_members"]["excluded"])
         return {
-            **_draft_summary(item, originals[first]),
+            **_draft_summary(item, item["offered"], originals, selected, blocked),
             "suggestion": bool(item["input_fingerprint"]),
             "target_changed": item["target_changed"],
             "target_members": item["target_members"],

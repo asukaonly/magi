@@ -36,6 +36,7 @@ const detail = experience.extend({
 const draftSummary = z.object({
   draft_id: id, title: z.string(), time_start: z.number(), time_end: z.number(),
   display_title: z.string(), title_correction_status: correction,
+  source_event_count: z.number().int().nonnegative(),
   user_cover_asset_ref: id.nullish(),
 });
 const draft = draftSummary.extend({
