@@ -33,20 +33,16 @@ vi.mock('react-i18next', () => ({
         'memory.pending.totalCount': '{{count}} 条',
         'memory.pending.filters.all': '全部',
         'memory.pending.filters.memory': '影响记忆',
-        'memory.pending.filters.experiences': '整理经历',
         'memory.pending.filters.observations': '总结复核',
         'memory.pending.groups.memory.title': '影响记忆',
         'memory.pending.groups.memory.description': '这些会直接影响 Magi 之后怎么理解你',
-        'memory.pending.groups.experiences.title': '整理经历',
-        'memory.pending.groups.experiences.description': '确认后会保存成一段经历',
         'memory.pending.groups.observations.title': '总结复核',
         'memory.pending.groups.observations.description': '确认这些阶段总结是否说准了',
         'memory.pending.sections.profile': '关于你的判断',
         'memory.pending.sections.summaries': '待确认记忆',
-        'memory.pending.sections.experiences': '待整理经历',
         'memory.pending.sections.conflicts': '偏好冲突',
         'memory.pending.emptyTitle': '现在没有需要处理的内容',
-        'memory.pending.emptyBody': 'Magi 有新的判断或经历线索时会放到这里。',
+        'memory.pending.emptyBody': 'Magi 有新的判断时会放到这里。',
         'memory.pending.actions.confirm': '确认',
         'memory.pending.actions.confirmReview': '是的',
         'memory.pending.actions.editReview': '修改',
@@ -56,13 +52,10 @@ vi.mock('react-i18next', () => ({
         'memory.pending.actions.rejectObservation': '不太对',
         'memory.pending.actions.acceptConflict': '采用新记忆',
         'memory.pending.actions.keepExisting': '保留旧记忆',
-        'memory.pending.actions.promoteExperience': '保存为经历',
-        'memory.pending.actions.rejectExperience': '忽略',
         'memory.pending.meta.assertion': '关于你的判断',
         'memory.pending.meta.preMaterializationReview': '写入前确认',
         'memory.pending.meta.conflict': '偏好冲突',
         'memory.pending.meta.summary': '总结',
-        'memory.pending.meta.experienceSeed': '经历线索',
         'memory.pending.assertions.tentativeTitle': '我整理出一个关于你的判断：「{{value}}」',
         'memory.pending.assertions.unknownValue': '这条记忆判断',
         'memory.pending.assertions.tentativeBody': '这个判断对吗？',
@@ -76,7 +69,6 @@ vi.mock('react-i18next', () => ({
         'memory.pages.knowledge.readable.assertions.communication_address_preferred': '你希望我称呼你为“{{value}}”。',
         'memory.pending.conflictMeta': '和已有记忆不一致',
         'memory.pending.evidenceCount': '{{count}} 条证据',
-        'memory.pending.fragmentCount': '{{count}} 个片段',
         'memory.pending.claimCount': '{{count}} 条来源判断',
         'memory.pending.reviews.title': '你希望 Magi 记住「{{value}}」吗？',
         'memory.pending.reviews.body': '这条内容可能会影响 Magi 之后对你的理解，需要你先确认。',
@@ -118,9 +110,6 @@ vi.mock('@/api/modules/memory', async () => {
       resolvePendingReview: vi.fn(),
       submitAssertionFeedback: vi.fn(),
       applyCorrection: vi.fn(),
-      listExperienceSeeds: vi.fn(),
-      promoteExperienceSeed: vi.fn(),
-      rejectExperienceSeed: vi.fn(),
     },
   };
 });
@@ -241,28 +230,6 @@ const storyPayload = {
   },
 };
 
-const seedPayload = {
-  items: [
-    {
-      seed_id: 'seed-1',
-      seed_type: 'project',
-      status: 'candidate',
-      display_title: '可能是一段记忆页面改版',
-      display_description: '这些片段都在围绕记忆导航和回顾页调整。',
-      display_tags: ['记忆', '导航'],
-      anchor_entity_ids: ['project:magi'],
-      anchor_topic_keys: ['topic:memory'],
-      time_start: 1710000000,
-      time_end: 1710003600,
-      confidence: 0.78,
-      evidence_count: 3,
-    },
-  ],
-  total: 1,
-  limit: 50,
-  offset: 0,
-};
-
 const notificationPayload = {
   items: [
     {
@@ -297,12 +264,6 @@ function emptyPersonalQueues() {
     ...storyPayload,
     items: [], total: 0,
   } as never);
-  vi.mocked(memoryApi.listExperienceSeeds).mockResolvedValue({
-    items: [],
-    total: 0,
-    limit: 50,
-    offset: 0,
-  } as never);
   vi.mocked(listNotifications).mockResolvedValue({
     items: [],
     total: 0, unread_count: 0,
@@ -330,7 +291,6 @@ describe('MemoryPendingPage', () => {
       return { review_id: id, status: 'confirmed', version: 2, assertion_id: 'assert-review-1' };
     });
     vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: storyPayload.items.filter((item) => item.summary_id === 'story-1'), total: 1 } as never);
-    vi.mocked(memoryApi.listExperienceSeeds).mockResolvedValue(seedPayload as never);
     vi.mocked(listNotifications).mockResolvedValue(notificationPayload as never);
     vi.mocked(memoryApi.submitAssertionFeedback).mockImplementation(async () => {
       vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, pending_assertions: { items: [], total: 0 } } as never);
@@ -354,14 +314,6 @@ describe('MemoryPendingPage', () => {
       vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: [], total: 0 } as never);
       return { ok: true, summary_id: 'story-1', review_state: 'confirmed' };
     });
-    vi.mocked(memoryApi.promoteExperienceSeed).mockImplementation(async () => {
-      vi.mocked(memoryApi.listExperienceSeeds).mockResolvedValue({ ...seedPayload, items: [], total: 0 } as never);
-      return { seed_id: 'seed-1', promoted_experience_id: 'exp-1', experience: null } as never;
-    });
-    vi.mocked(memoryApi.rejectExperienceSeed).mockResolvedValue({
-      seed_id: 'seed-1',
-      seed: { ...seedPayload.items[0], status: 'rejected' },
-    } as never);
   });
 
   it('shows the sole personal category without loading operator classifications', async () => {
@@ -380,7 +332,7 @@ describe('MemoryPendingPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /总结复核/ }));
     await userEvent.click(within(screen.getByTestId('pending-story-story-1')).getByRole('button', { name: '不太对' }));
     expect(await screen.findByRole('heading', { name: '影响记忆' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /全部/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: /全部/ })).toBeNull();
   });
 
   it('collects pending items into grouped confirmation lanes without the old page header', async () => {
@@ -400,13 +352,10 @@ describe('MemoryPendingPage', () => {
     expect(screen.queryByText('趋势观察')).not.toBeInTheDocument();
     expect(screen.queryByText('最近持续关注：Codex、DeepSeek。')).not.toBeInTheDocument();
     expect(screen.queryByText('普通总结')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '整理经历' })).toBeInTheDocument();
-    expect(screen.getByText('可能是一段记忆页面改版')).toBeInTheDocument();
     expect(screen.getByTestId('pending-conflict-42')).toHaveTextContent('已有记录：用户最近不喜欢草莓。 待确认候选：用户最近喜欢草莓。');
     expect(memoryApi.getDashboard).toHaveBeenCalledWith({ pending_limit: 25, pending_offset: 0 });
     expect(memoryApi.listPendingReviews).toHaveBeenCalledWith(25, 0);
     expect(memoryStoriesApi.list).toHaveBeenCalledWith({ limit: 25, offset: 0, surface: 'all', group: 'memory_update', review_state: 'pending_confirmation' });
-    expect(memoryApi.listExperienceSeeds).toHaveBeenCalledWith({ status: 'candidate', limit: 25, offset: 0 });
     expect(listNotifications).toHaveBeenCalled();
   });
 
@@ -693,11 +642,10 @@ describe('MemoryPendingPage', () => {
 
     expect(await screen.findByTestId('pending-assertion-assert-1')).toBeInTheDocument();
     expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
-    expect(screen.getByTestId('pending-experience-seed-1')).toBeInTheDocument();
 
     const pills = within(screen.getByRole('group', { name: '待确认' }));
-    expect(pills.getAllByRole('button')).toHaveLength(4);
-    for (const name of [/全部/, /影响记忆/, /整理经历/, /总结复核/]) {
+    expect(pills.getAllByRole('button')).toHaveLength(3);
+    for (const name of [/全部/, /影响记忆/, /总结复核/]) {
       expect(pills.getByRole('button', { name })).toBeInTheDocument();
     }
     expect(pills.queryByRole('button', { name: /实体分类/ })).not.toBeInTheDocument();
@@ -705,13 +653,8 @@ describe('MemoryPendingPage', () => {
     expect(screen.queryByRole('heading', { name: '总结复核' })).not.toBeInTheDocument();
 
     expect(screen.queryByTestId('pending-assertion-assert-1')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('pending-experience-seed-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /整理经历/ }));
-
-    expect(screen.queryByTestId('pending-story-story-1')).not.toBeInTheDocument();
-    expect(screen.getByTestId('pending-experience-seed-1')).toBeInTheDocument();
   });
 
   it('routes each pending action to its owning API and removes completed cards', async () => {
@@ -730,13 +673,6 @@ describe('MemoryPendingPage', () => {
     expect(memoryStoriesApi.review).toHaveBeenCalledWith('story-1', { review_state: 'rejected' });
     await waitFor(() => {
       expect(screen.queryByTestId('pending-story-story-1')).not.toBeInTheDocument();
-    });
-
-    const seedCard = screen.getByTestId('pending-experience-seed-1');
-    await user.click(within(seedCard).getByRole('button', { name: '保存为经历' }));
-    expect(memoryApi.promoteExperienceSeed).toHaveBeenCalledWith('seed-1');
-    await waitFor(() => {
-      expect(screen.queryByTestId('pending-experience-seed-1')).not.toBeInTheDocument();
     });
 
     const conflictCard = screen.getByTestId('pending-conflict-42');
@@ -789,7 +725,7 @@ describe('MemoryPendingPage', () => {
     expect(await screen.findByText('现在没有需要处理的内容')).toBeInTheDocument();
     expect(screen.queryByTestId('memory-sub-toolbar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pending-filter-pills')).not.toBeInTheDocument();
-    expect(screen.getByText('Magi 有新的判断或经历线索时会放到这里。')).toBeInTheDocument();
+    expect(screen.getByText('Magi 有新的判断时会放到这里。')).toBeInTheDocument();
   });
   it('keeps loaded sections visible and retries only the failed section', async () => {
     vi.mocked(memoryStoriesApi.list).mockRejectedValueOnce(new Error('unavailable'));
@@ -873,18 +809,18 @@ describe('MemoryPendingPage', () => {
   });
 
   it('loads the next page and refills after confirming without losing the total', async () => {
-    let rows = Array.from({ length: 61 }, (_, i) => ({ ...seedPayload.items[0], seed_id: `seed-${i}`, display_title: `Experience ${i}` }));
-    vi.mocked(memoryApi.listExperienceSeeds).mockImplementation(async (params) => ({ items: rows.slice(params?.offset ?? 0, (params?.offset ?? 0) + (params?.limit ?? 25)), total: rows.length, limit: 25, offset: params?.offset ?? 0 } as never));
-    vi.mocked(memoryApi.promoteExperienceSeed).mockImplementation(async (id) => { rows = rows.filter((row) => row.seed_id !== id); return {} as never; });
+    let rows = Array.from({ length: 61 }, (_, i) => ({ ...storyPayload.items[0], summary_id: `story-${i}`, title: `Story ${i}` }));
+    vi.mocked(memoryStoriesApi.list).mockImplementation(async (params) => ({ items: rows.slice(params?.offset ?? 0, (params?.offset ?? 0) + (params?.limit ?? 25)), total: rows.length, limit: 25, offset: params?.offset ?? 0 } as never));
+    vi.mocked(memoryStoriesApi.review).mockImplementation(async (id) => { rows = rows.filter((row) => row.summary_id !== id); return {} as never; });
     const user = userEvent.setup();
     renderPage();
-    expect(await screen.findByText('Experience 24')).toBeInTheDocument();
-    expect(screen.queryByText('Experience 25')).not.toBeInTheDocument();
+    expect(await screen.findByText('Story 24')).toBeInTheDocument();
+    expect(screen.queryByText('Story 25')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'memory.pending.loadMore' }));
-    expect(await screen.findByText('Experience 49')).toBeInTheDocument();
-    await user.click(within(screen.getByTestId('pending-experience-seed-0')).getByRole('button', { name: '保存为经历' }));
-    expect(await screen.findByText('Experience 50')).toBeInTheDocument();
-    expect(screen.queryByText('Experience 0')).not.toBeInTheDocument();
+    expect(await screen.findByText('Story 49')).toBeInTheDocument();
+    await user.click(within(screen.getByTestId('pending-story-story-0')).getByRole('button', { name: '不太对' }));
+    expect(await screen.findByText('Story 50')).toBeInTheDocument();
+    expect(screen.queryByText('Story 0')).not.toBeInTheDocument();
   });
 
 });

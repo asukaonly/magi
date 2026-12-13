@@ -4009,7 +4009,6 @@
         "reviews": "memory reviews",
         "assertions": "judgments",
         "stories": "summaries",
-        "seeds": "experience signals",
         "conflicts": "conflicts"
       },
       "title": "Pending",
@@ -4018,17 +4017,12 @@
       "filters": {
         "all": "All",
         "memory": "Memory judgments",
-        "experiences": "Experiences",
         "observations": "Summaries"
       },
       "groups": {
         "memory": {
           "title": "Memory judgments",
           "description": "These directly shape how Magi understands you later"
-        },
-        "experiences": {
-          "title": "Experiences",
-          "description": "Confirm to save as an experience"
         },
         "observations": {
           "title": "Summary check",
@@ -4038,17 +4032,15 @@
       "sections": {
         "profile": "About-you judgments",
         "conflicts": "Preference conflicts",
-        "summaries": "Memory updates",
-        "experiences": "Experiences to organize"
+        "summaries": "Memory updates"
       },
       "emptyTitle": "Nothing needs review right now",
-      "emptyBody": "New judgments or experience signals will appear here.",
+      "emptyBody": "New memory judgments and summaries will appear here.",
       "meta": {
         "preMaterializationReview": "Confirm before saving",
         "assertion": "About-you judgment",
         "conflict": "Preference conflict",
-        "summary": "Summary",
-        "experienceSeed": "Experience signal"
+        "summary": "Summary"
       },
       "assertions": {
         "tentativeTitle": "I found an about-you judgment: \"{{value}}\"",
@@ -4092,7 +4084,6 @@
       "conflictMeta": "Differs from existing memory",
       "evidenceCount": "{{count}} pieces of evidence",
       "claimCount": "{{count}} source claim(s)",
-      "fragmentCount": "{{count}} fragments",
       "actions": {
         "confirm": "Confirm",
         "confirmReview": "Yes",
@@ -4102,9 +4093,7 @@
         "confirmObservation": "Looks right",
         "rejectObservation": "Not quite",
         "acceptConflict": "Use new memory",
-        "keepExisting": "Keep existing",
-        "promoteExperience": "Save experience",
-        "rejectExperience": "Ignore"
+        "keepExisting": "Keep existing"
       }
     },
     "episodes": {

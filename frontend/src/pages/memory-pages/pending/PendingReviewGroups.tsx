@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { L2Assertion, L2ExperienceSeed, L2PendingReview } from '@/api/modules/memory';
+import type { L2Assertion, L2PendingReview } from '@/api/modules/memory';
 import type { StoryItem } from '@/api/modules/memoryStories';
 import type { NotificationItem } from '@/api/modules/notifications';
 import { Button } from '@/components/ui/button';
@@ -17,8 +17,6 @@ import {
   conflictBody,
   conflictTitle,
   isCurrentPlanReview,
-  seedBody,
-  seedTitle,
   storyTitle,
   type ConflictAction,
   type PendingAction,
@@ -29,15 +27,12 @@ export function PendingReviewGroups({
   reviews,
   assertions,
   stories,
-  seeds,
   conflicts,
   actionId,
   memoryCount,
-  experienceCount,
   observationCount,
   hideHeader,
   showMemory,
-  showExperiences,
   showObservations,
   onReview,
   selectedPlanReviewIds,
@@ -46,22 +41,18 @@ export function PendingReviewGroups({
   onBatchConfirmPlans,
   onAssertion,
   onStory,
-  onSeed,
   onConflict,
   onChanged,
 }: {
   reviews: L2PendingReview[];
   assertions: L2Assertion[];
   stories: StoryItem[];
-  seeds: L2ExperienceSeed[];
   conflicts: NotificationItem[];
   actionId: string | null;
   memoryCount: number;
-  experienceCount: number;
   observationCount: number;
   hideHeader: boolean;
   showMemory: boolean;
-  showExperiences: boolean;
   showObservations: boolean;
   onReview: (review: L2PendingReview, action: PendingReviewAction) => void;
   selectedPlanReviewIds: ReadonlySet<string>;
@@ -70,7 +61,6 @@ export function PendingReviewGroups({
   onBatchConfirmPlans: () => void;
   onAssertion: (assertion: L2Assertion, action: PendingAction) => void;
   onStory: (story: StoryItem, action: PendingAction) => void;
-  onSeed: (seed: L2ExperienceSeed, action: 'promote' | 'reject') => void;
   onConflict: (notification: NotificationItem, action: ConflictAction) => void;
   onChanged?: () => void;
 }) {
@@ -235,55 +225,6 @@ export function PendingReviewGroups({
                     onReject={() => onConflict(conflict, 'reject')}
                   />
                   </>
-                )}
-              />
-            );
-          })}
-        </PendingSection>
-      ) : null}
-
-      {showExperiences ? (
-        <PendingSection
-          hideHeader={hideHeader}
-          title={t('memory.pending.groups.experiences.title')}
-          description={t('memory.pending.groups.experiences.description')}
-          count={experienceCount}
-          tone="green"
-        >
-          {seeds.map((seed) => {
-            const busy = actionId === `seed:${seed.seed_id}`;
-            return (
-              <PendingCard
-                key={seed.seed_id}
-                testId={`pending-experience-${seed.seed_id}`}
-                label={t('memory.pending.meta.experienceSeed')}
-                title={seedTitle(seed, t('memory.episodes.pending.fallbackTitle'))}
-                body={seedBody(seed)}
-                meta={t('memory.pending.fragmentCount', { count: seed.evidence_count ?? 0 })}
-                actions={(
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className={MEMORY_PRIMARY_ACTION_CLASS}
-                      disabled={busy}
-                      onClick={() => onSeed(seed, 'promote')}
-                    >
-                      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                      {t('memory.pending.actions.promoteExperience')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className={MEMORY_GHOST_ACTION_CLASS}
-                      disabled={busy}
-                      onClick={() => onSeed(seed, 'reject')}
-                    >
-                      {t('memory.pending.actions.rejectExperience')}
-                    </Button>
-                  </div>
                 )}
               />
             );

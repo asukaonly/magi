@@ -4007,7 +4007,6 @@
         "reviews": "待确认记忆",
         "assertions": "待确认判断",
         "stories": "总结",
-        "seeds": "经历线索",
         "conflicts": "冲突"
       },
       "title": "待确认",
@@ -4016,17 +4015,12 @@
       "filters": {
         "all": "全部",
         "memory": "记忆判断",
-        "experiences": "经历",
         "observations": "总结"
       },
       "groups": {
         "memory": {
           "title": "记忆判断",
           "description": "这些会直接影响 Magi 之后怎么理解你"
-        },
-        "experiences": {
-          "title": "整理经历",
-          "description": "确认后会保存成一段经历"
         },
         "observations": {
           "title": "总结复核",
@@ -4036,17 +4030,15 @@
       "sections": {
         "profile": "关于你的判断",
         "conflicts": "偏好冲突",
-        "summaries": "待确认记忆",
-        "experiences": "待整理经历"
+        "summaries": "待确认记忆"
       },
       "emptyTitle": "现在没有需要处理的内容",
-      "emptyBody": "Magi 有新的判断或经历线索时会放到这里。",
+      "emptyBody": "有新的记忆判断和总结需要确认时，会显示在这里。",
       "meta": {
         "preMaterializationReview": "写入前确认",
         "assertion": "关于你的判断",
         "conflict": "偏好冲突",
-        "summary": "总结",
-        "experienceSeed": "经历线索"
+        "summary": "总结"
       },
       "assertions": {
         "tentativeTitle": "我整理出一个关于你的判断：「{{value}}」",
@@ -4090,7 +4082,6 @@
       "conflictMeta": "和已有记忆不一致",
       "evidenceCount": "{{count}} 条证据",
       "claimCount": "{{count}} 条来源判断",
-      "fragmentCount": "{{count}} 个片段",
       "actions": {
         "confirm": "确认",
         "confirmReview": "是的",
@@ -4100,9 +4091,7 @@
         "confirmObservation": "说得对",
         "rejectObservation": "不太对",
         "acceptConflict": "采用新记忆",
-        "keepExisting": "保留旧记忆",
-        "promoteExperience": "保存为经历",
-        "rejectExperience": "忽略"
+        "keepExisting": "保留旧记忆"
       }
     },
     "episodes": {

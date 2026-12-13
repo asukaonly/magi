@@ -57,9 +57,9 @@ dimensions show their actual summaries or items. Profile fields and portrait
 items reveal an evidence icon on hover or keyboard focus.
 
 Memory overview leads with pending reviews and recent stories when available.
-The review link opens **Pending** for personal memory decisions. Its three groups
-cover memory judgments (reviews, assertions and conflicts), experience seeds and
-summary checks for memory-update stories. These five sources supply the sidebar
+The review link opens **Pending** for personal memory decisions. Its two groups
+cover memory judgments (reviews, assertions and conflicts) and summary checks
+for memory-update stories. These four sources supply the sidebar
 Memory count and the Pending tab count. When there are outstanding reviews but
 no inline items, the overview shows a single review link. Pending displays
 nonempty groups as compact divided lists. When only one group has items, its

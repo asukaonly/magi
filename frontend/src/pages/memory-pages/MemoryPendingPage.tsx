@@ -10,7 +10,6 @@ import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/me
 import {
   memoryApi,
   type L2Assertion,
-  type L2ExperienceSeed,
   type L2PendingReview,
 } from '@/api/modules/memory';
 import { memoryStoriesApi, type StoryItem } from '@/api/modules/memoryStories';
@@ -43,7 +42,6 @@ export const MemoryPendingPage = () => {
   const [reviews, setReviews] = useState<L2PendingReview[]>([]);
   const [assertions, setAssertions] = useState<L2Assertion[]>([]);
   const [stories, setStories] = useState<StoryItem[]>([]);
-  const [seeds, setSeeds] = useState<L2ExperienceSeed[]>([]);
   const [conflicts, setConflicts] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [failedSections, setFailedSections] = useState<PendingSection[]>([]);
@@ -90,7 +88,6 @@ export const MemoryPendingPage = () => {
       loadSection('reviews', (offset) => memoryApi.listPendingReviews(25, offset), setReviews),
       loadSection('assertions', async (offset) => (await memoryApi.getDashboard({ pending_limit: 25, pending_offset: offset })).pending_assertions, setAssertions),
       loadSection('stories', (offset) => memoryStoriesApi.list({ limit: 25, offset, surface: 'all', group: 'memory_update', review_state: 'pending_confirmation' }), (items) => setStories(items.filter((story) => story.review_state === 'pending_confirmation' && isMemoryUpdateStory(story)))),
-      loadSection('seeds', (offset) => memoryApi.listExperienceSeeds({ status: 'candidate', limit: 25, offset }), setSeeds),
       loadSection('conflicts', (offset) => listNotifications({ limit: 25, offset, profile_conflicts_only: true }), (items) => setConflicts(items.filter(isOpenProfileConflict))),
     ]);
     if (onlySection) setRetryingSection(null);
@@ -117,7 +114,6 @@ export const MemoryPendingPage = () => {
 
   const totalCount = Object.values(totals).reduce((sum, count) => sum + count, 0);
   const memoryCount = (totals.reviews ?? 0) + (totals.assertions ?? 0) + (totals.conflicts ?? 0);
-  const experienceCount = totals.seeds ?? 0;
   const observationCount = totals.stories ?? 0;
 
   const handleAssertion = async (assertion: L2Assertion, action: PendingAction) => {
@@ -261,24 +257,6 @@ export const MemoryPendingPage = () => {
     }
   };
 
-  const handleSeed = async (seed: L2ExperienceSeed, action: 'promote' | 'reject') => {
-    const id = `seed:${seed.seed_id}`;
-    setActionId(id);
-    try {
-      if (action === 'promote') {
-        await memoryApi.promoteExperienceSeed(seed.seed_id);
-      } else {
-        await memoryApi.rejectExperienceSeed(seed.seed_id);
-      }
-      setSeeds((items) => items.filter((item) => item.seed_id !== seed.seed_id));
-      await load('seeds');
-    } catch {
-      toast.error(t('memory.pending.actionFailed'));
-    } finally {
-      setActionId(null);
-    }
-  };
-
   const handleConflict = async (notification: NotificationItem, action: ConflictAction) => {
     const id = `conflict:${notification.id}`;
     setActionId(id);
@@ -296,9 +274,8 @@ export const MemoryPendingPage = () => {
   const filterOptions = useMemo(() => buildPendingFilterOptions({
     totalCount,
     memoryCount,
-    experienceCount,
     observationCount,
-  }), [experienceCount, memoryCount, observationCount, totalCount]);
+  }), [memoryCount, observationCount, totalCount]);
   const visibleFilterOptions = useMemo(() => {
     const categories = filterOptions.filter((option) => option.key !== 'all' && option.count > 0);
     return categories.length >= 2 ? [filterOptions[0], ...categories] : [];
@@ -308,7 +285,6 @@ export const MemoryPendingPage = () => {
     : 'all';
   const showAll = effectiveFilter === 'all';
   const showMemory = showAll || effectiveFilter === 'memory';
-  const showExperiences = showAll || effectiveFilter === 'experiences';
   const showObservations = showAll || effectiveFilter === 'observations';
 
   return (
@@ -347,15 +323,12 @@ export const MemoryPendingPage = () => {
             reviews={reviews}
             assertions={assertions}
             stories={stories}
-            seeds={seeds}
             conflicts={conflicts}
             actionId={actionId}
             memoryCount={memoryCount}
-            experienceCount={experienceCount}
             observationCount={observationCount}
             hideHeader={!showAll}
             showMemory={showMemory}
-            showExperiences={showExperiences}
             showObservations={showObservations}
             onReview={asEventHandler(handleReview)}
             selectedPlanReviewIds={selectedPlanReviewIds}
@@ -364,14 +337,13 @@ export const MemoryPendingPage = () => {
             onBatchConfirmPlans={asEventHandler(handleBatchConfirmPlans)}
             onAssertion={asEventHandler(handleAssertion)}
             onStory={asEventHandler(handleStory)}
-            onSeed={asEventHandler(handleSeed)}
             onConflict={asEventHandler(handleConflict)}
           />
         </div>
       )}
-      {(['reviews', 'assertions', 'conflicts', 'stories', 'seeds'] as const).filter((section) => {
-        const visible = section === 'stories' ? showObservations : section === 'seeds' ? showExperiences : showMemory;
-        const count = { reviews: reviews.length, assertions: assertions.length, stories: stories.length, seeds: seeds.length, conflicts: conflicts.length }[section];
+      {(['reviews', 'assertions', 'conflicts', 'stories'] as const).filter((section) => {
+        const visible = section === 'stories' ? showObservations : showMemory;
+        const count = { reviews: reviews.length, assertions: assertions.length, stories: stories.length, conflicts: conflicts.length }[section];
         return visible && (totals[section] ?? 0) > count;
       }).map((section) => (
         <Button key={section} variant="outline" disabled={loading || retryingSection !== null || actionId !== null} onClick={() => void load(section, true)}>

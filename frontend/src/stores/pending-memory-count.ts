@@ -8,14 +8,12 @@ export type PendingMemorySection =
   | 'reviews'
   | 'assertions'
   | 'stories'
-  | 'seeds'
   | 'conflicts';
 
 const ALL_PENDING_SECTIONS: readonly PendingMemorySection[] = [
   'reviews',
   'assertions',
   'stories',
-  'seeds',
   'conflicts',
 ];
 
@@ -98,10 +96,6 @@ export const usePendingMemoryCountStore = create<PendingMemoryCountState>((set) 
           group: 'memory_update',
           review_state: 'pending_confirmation',
         })).total,
-      ),
-      readSection(
-        'seeds',
-        async () => (await memoryApi.listExperienceSeeds({ status: 'candidate', limit: 1, offset: 0 })).total,
       ),
       readSection(
         'conflicts',

@@ -1,10 +1,10 @@
-import type { L2ExperienceSeed, L2PendingReview } from '@/api/modules/memory';
+import type { L2PendingReview } from '@/api/modules/memory';
 import type { StoryItem } from '@/api/modules/memoryStories';
 import type { NotificationItem } from '@/api/modules/notifications';
 
 export type PendingAction = 'confirmed' | 'rejected';
 export type ConflictAction = 'confirm' | 'reject';
-export type PendingFilter = 'all' | 'memory' | 'experiences' | 'observations';
+export type PendingFilter = 'all' | 'memory' | 'observations';
 export type PendingReviewAction = 'confirm' | 'reject' | 'edit';
 
 export interface PendingFilterOption {
@@ -16,12 +16,10 @@ export interface PendingFilterOption {
 export const buildPendingFilterOptions = ({
   totalCount,
   memoryCount,
-  experienceCount,
   observationCount,
 }: {
   totalCount: number;
   memoryCount: number;
-  experienceCount: number;
   observationCount: number;
 }): PendingFilterOption[] => [
   {
@@ -35,11 +33,6 @@ export const buildPendingFilterOptions = ({
     count: memoryCount,
   },
   {
-    key: 'experiences',
-    labelKey: 'memory.pending.filters.experiences',
-    count: experienceCount,
-  },
-  {
     key: 'observations',
     labelKey: 'memory.pending.filters.observations',
     count: observationCount,
@@ -48,14 +41,6 @@ export const buildPendingFilterOptions = ({
 
 export const storyTitle = (story: StoryItem, fallback: string): string => (
   String(story.title || story.preview_text || '').trim() || fallback
-);
-
-export const seedTitle = (seed: L2ExperienceSeed, fallback: string): string => (
-  String(seed.display_title || seed.title || '').trim() || fallback
-);
-
-export const seedBody = (seed: L2ExperienceSeed): string => (
-  String(seed.display_description || seed.description || '').trim()
 );
 
 export const conflictTitle = (notification: NotificationItem, fallback: string): string => (
