@@ -127,10 +127,23 @@ when the provider returned invalid JSON. Rule-backed summaries remain an interna
 retry/debug lower bound; they are not normal Summary-page content unless a
 UI-specific quality gate explicitly allows them.
 
-Thematic topic summaries generate prose before optional structure. Episodic summaries request prose and metadata together in one JSON response. A valid body survives absent optional fields with the evidence-based fallback label. Experience reviews also use a single structured request. Temporal summaries additionally require the evidence review described
+Thematic topic summaries generate prose before optional structure. Episodic summaries request prose and metadata together in one JSON response. A valid body survives absent optional fields with the evidence-based fallback label. Temporal summaries additionally require the evidence review described
 above. L3 insight renderers apply a display-quality gate: incomplete host fact
 descriptions and text that still looks like a raw machine signal are skipped.
 The renderer never fabricates a replacement from a trait family or enum value.
+
+[Curated experience reviews](../../backend/src/magi/memory/l3/curated_reviews.py)
+require a local owner request, enabled organization and explicit model opt-in.
+The service uses the configured auxiliary adapter with the global background
+budget and a 30-second deadline. One scheduler tick claims at most one review.
+The input is at most 100 authorized originals, each reduced to a short source
+excerpt, occurrence time and a temporary reference. Independent notes, titles
+and chapter text stay out of that prompt. A disallowed original or unresolved
+correction blocks the request. Invalid output references fail the preview.
+A review is stored separately from the user's own writing and published to the
+experience only after acceptance. Structure edits, rejection and withdrawal
+invalidate the preview even if a response arrives late. Restored backups discard
+queued tasks. Failed requests require an explicit retry.
 
 Generation starts from `L1` facts that are eligible for cognition and excludes runtime telemetry and disposable events. The store does not load every matching event into the prompt. Instead, [evidence_selector.py](../../backend/src/magi/memory/l3/evidence_selector.py) performs source-aware compaction:
 

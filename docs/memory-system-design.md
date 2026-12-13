@@ -321,7 +321,7 @@ Inspect pending reviews, identity ambiguity, processing failures and journey eva
 - <a name="profile-worthiness-of-observed-objects"></a>[Profile-worthiness of observed objects](memory-system/quality.md#profile-worthiness-of-observed-objects)
 - <a name="independent-evidence-and-confidence"></a>[Independent evidence and confidence](memory-system/quality.md#independent-evidence-and-confidence)
 - <a name="readable-profile-expressions-and-provenance"></a>[Readable profile expressions and provenance](memory-system/quality.md#readable-profile-expressions-and-provenance)
-- <a name="experience-processing-status-and-bounded-requests"></a>[Experience processing status and bounded requests](memory-system/quality.md#experience-processing-status-and-bounded-requests)
+- <a name="episode-processing-status-and-bounded-requests"></a>[Episode processing status and bounded requests](memory-system/quality.md#episode-processing-status-and-bounded-requests)
 - <a name="memory-quality-diagnostics"></a>[Memory quality diagnostics](memory-system/quality.md#memory-quality-diagnostics)
 - <a name="processing-failures-in-the-overview"></a>[Processing failures in the overview](memory-system/quality.md#processing-failures-in-the-overview)
 - <a name="chinese-journey-regression-and-live-evaluation"></a>[Chinese journey regression and live evaluation](memory-system/quality.md#chinese-journey-regression-and-live-evaluation)
@@ -454,7 +454,7 @@ On this foundation:
 - `L0` keeps a bounded, disposable projection of what still matters for the
   next conversational turn
 - `L1` stores canonical durable facts
-- `L2` provides structured cognition across three subdomains: semantic memory (entities, relations, preferences), state memory (versioned latest-truth with supersession), and episodic memory (episode substrates plus promoted experiences)
+- `L2` provides structured cognition across three subdomains: semantic memory (entities, relations, preferences), state memory (versioned latest-truth with supersession), and episodic memory (activity episodes and explicitly confirmed experiences)
 - `L3` compresses and reflects
 - `L4` distills reusable execution experience
 

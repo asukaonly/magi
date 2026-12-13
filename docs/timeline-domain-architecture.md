@@ -12,6 +12,7 @@ The timeline domain is a downstream consumer of source ingestion. It does not ow
 
 Timeline owns:
 
+- experience discovery, reversible suggestions, selection and confirmation workflows
 - presentation of retained events and the internal `TimelineEvent` model
 - scale-aware viewport assembly (hour, day, week, month)
 - transient event clustering and episode-backed cluster fallback
@@ -186,6 +187,51 @@ Internal entity/site labels cannot become machine-generated display titles.
 These read-side rules also apply to existing records without modifying raw
 evidence, user labels, notes, or durable memory assertions.
 
+## Experience organization
+
+Timeline owns the choice of what to suggest. Memory owns the committed
+originals, the only durable experience and its allowed uses. Personality and
+chat never write the organizer's decisions. A single authorized record can
+always be selected directly, including when it has no Episode.
+
+The authenticated history reader resolves the requesting device on the server.
+`POST /api/timeline/find` uses explicit text, time and source filters and
+returns coverage and a continuation. Archives require opt-in.
+`GET /api/timeline/events/{event_id}/around` locates the original and pages
+through adjacent records. A scene can link to multiple verified experiences.
+Adjacent records are never added to a selection by proximity alone.
+
+[Suggestions](../backend/src/magi/timeline/experiences/suggestions.py)
+use a connection-scoped canonical URL and browser profile with a visit ID,
+a NetEase track update ID or a repository and GitHub issue or pull request
+number. A track update establishes an observation, not a play count.
+Shared directories, location and generic media titles remain available for
+manual selection. Groups span at least two service-local dates with at most
+14 days between adjacent observations and a total span of at most 90 days.
+A unique ongoing target receives only the unsaved difference. Overlapping
+targets require manual choice. Dismissed, excluded and retired material
+cannot be reintroduced by the organizer.
+
+The `timeline_organization` target runs every 30 seconds under the memory
+operation guard. Each tick consumes up to four pages of 250 L1 changes by
+committed sequence. The index holds original IDs, occurrence times and
+digested object identities. Progress and the batch commit together. A changed
+governance fingerprint rebuilds the index. Browsing overlays one outstanding
+page without writing and waits for catch-up when that page cannot cover the
+gap. The initial suggestion scan considers up to 512 recent objects for the
+selected window, in groups of 64. Every release rechecks original access.
+The optional [review worker](memory-system/reflection.md) processes one
+explicit request per tick. No read, save or continuation invokes the model.
+
+The desktop owns `/timeline/experiences`, its detail route and
+`/timeline/drafts/:id`. Draft choices stay private. A blank title displays
+the first authorized record until the user supplies a label. The revision,
+retry and withdrawal contracts are documented in
+[structured cognition](memory-system/structured-cognition.md#confirmed-experiences).
+The reason for retiring prior experience data and the operating procedure
+are in [ADR-0006](timeline-experience-adr.md) and
+[shared database cutover](persistence-and-migrations.md#experience-cutover-at-v68).
+
 ## Review Surface Product Contract
 
 The timeline page is a personal review workspace, not a raw memory-debug panel.
@@ -358,13 +404,22 @@ GET  /timeline/viewport
 GET  /timeline/context/{anchor_id}
      → TimelineContextBundle (or 404)
 
-GET  /timeline/digests
-     ?limit=1-100&category=hour|day|week|month
-     → TimelineDigestSummary[]
-
-POST /timeline/digests/generate
-     {category: "hour|day|week|month"}
-     → triggers L3 temporal summary generation
+POST /timeline/context
+POST /timeline/find
+GET  /timeline/events/{event_id}/around
+GET  /timeline/suggestions
+POST /timeline/revisit-feedback
+GET, POST /timeline/organization
+GET, POST /timeline/drafts
+GET, PATCH, DELETE /timeline/drafts/{draft_id}
+POST /timeline/drafts/{draft_id}/cover
+POST /timeline/drafts/{draft_id}/commit
+GET  /timeline/experiences
+GET, PATCH /timeline/experiences/{experience_id}
+GET  /timeline/experiences/{experience_id}/evidence
+POST /timeline/experiences/apply
+POST /timeline/experiences/{experience_id}/cover
+POST /timeline/experiences/{experience_id}/review
 ```
 
 ## Frontend Components

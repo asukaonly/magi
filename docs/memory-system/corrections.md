@@ -78,11 +78,10 @@ Users can interact with L2 artifacts directly:
   episode review surfaces should default to curated chapter-like episodes and
   keep raw L1 event identifiers in evidence/debug paths rather than primary
   reading views.
-- **Experience review curation**: active experiences can be renamed, annotated,
-  assigned a local media cover, hidden, regenerated, merged, split, and
-  eventually curated at either source episode or direct event granularity.
-  Experience edits update the L2 experience object and its membership; the L3
-  review is regenerated or superseded from the updated evidence boundary.
+- **Experience review curation** takes place in Timeline. The user can edit
+  annotations, upload a cover, change members and phases, complete or reopen,
+  hide or restore, and delete the grouping. Requesting a model review creates a
+  private preview. Only explicit acceptance publishes an interpretation.
 - **Forget entity**: `forget_entity(entity_id)` — cascade soft-delete across KG edges, assertions, facets, episodes, retained relationship history, and dependent projections
 - **Forget time range**: `forget_time_range(start, end)` — invalidates overlapping episodes and removes only assertion/relationship evidence whose original occurrence falls in the range; a claim remains current when independent evidence remains
 - **Forget episode**: `forget_episode(episode_id)` — invalidates the episode, optionally returns member event IDs
@@ -168,9 +167,11 @@ embedding publisher's lock and checks the current edge state before deletion.
 [Experience evidence retraction](../../backend/src/magi/memory/l2/experiences/source_event_forgetting.py)
 uses the same transaction. It resolves event-to-episode links before removing
 dependent drafts, detaches the forgotten members from chapters and seeds, and
-retires outdated recaps. Source-event and episode forgetting share the rule
-that recounts surviving members and marks the affected experience invalid.
-Independent events and drafts backed solely by them remain available.
+retires outdated recaps. A curated selection of direct originals survives
+an episode-only change. Removing an original recomputes the count and range
+and retires fields derived from the removed evidence. The last lost original
+invalidates the experience and its independent annotations. A stale receipt
+cannot replay the withdrawn selection.
 
 Forget governance is stored independently from the mutable assertion or
 relationship row. Claim barriers, forgotten evidence identities, and correction
@@ -500,11 +501,14 @@ it does not override model time fields using phrase matching.
 
 ## Experience and correction application boundaries
 
-`memory/l2/experiences/application.py` owns draft edits, evidence validation, seed
-promotion, annotations, hiding, and summary regeneration. Callers supply memory
-and, for covers, an asynchronous asset writer. HTTP routers validate query/body
-contracts and adapt multipart uploads. The application validates the current
-revision before writing an asset and rechecks it when saving the result.
+[Timeline commands](../../backend/src/magi/timeline/experiences/application.py)
+resolve selected evidence through the authenticated personal history reader.
+Memory rechecks versions, current source barriers and each operation in the
+write transaction. HTTP validates incoming commands and handles multipart
+uploads. Cover requests compare the revision before writing and again before
+linking the asset. Hiding excludes an experience from normal reads. Deleting
+the grouping leaves the originals under their original retention policy.
+Source withdrawal still runs through the governed deletion workflow.
 
 Shared episode presentation and evidence hydration live under
 `memory/l2/episodes/`. Correction-history persistence, forget-barrier checks and

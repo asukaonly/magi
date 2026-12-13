@@ -104,7 +104,7 @@ and rationale, but new temporary plans should still start in local-only
 - [Domain Task Agents ADR](./domain-task-agents-adr.md)
 - [Tool Taxonomy ADR](./tool-taxonomy-adr.md)
 - [Timeline and Experience Ownership ADR](./timeline-experience-adr.md)
-  Proposed for review. Covers experience curation, evidence governance,
+  Accepted design covering experience curation, evidence governance,
   retrieval and acceptance criteria. The current guides remain authoritative.
 
 ## Audience Guide

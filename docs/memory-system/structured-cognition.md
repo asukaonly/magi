@@ -114,8 +114,6 @@ display contract; the frontend must not reconstruct it from controlled or litera
 values. Editor submissions preserve the canonical semantic value independently
 of the text shown to the user.
 
-The [experience repository](../../backend/src/magi/memory/l2/experiences/store.py) delegates draft and chapter changes to the [draft repository](../../backend/src/magi/memory/l2/experiences/experience_drafts.py) and seed evidence to the [seed repository](../../backend/src/magi/memory/l2/experiences/experience_seeds.py). All three share the same source-visibility checks.
-
 **Episodic Memory** stores bounded historical activity, episode, and experience structure:
 
 - Three tables: `episodes`, `episode_events`, `episodes_fts` (FTS5)
@@ -150,99 +148,39 @@ theme segments such as browsing bursts, search sessions, debugging windows, or
 conversation spans. They may be useful evidence even when they are too shallow,
 generic, or source-driven to feel like a meaningful life/work experience.
 Default L2 retrieval must not surface episodes as top-level user results.
-`experience_recall` returns promoted experiences, with source episodes attached
-only as evidence on those experiences. `episode_recall` is reserved for explicit
-activity-span recall, but episodes must not be surfaced or ranked as user-facing
-hits; any episode use in that path should only narrow an evidence window before
-returning L1 events or promoted experiences.
 
-The frontend review routes use the Experience index, draft editor, and detail
-surface. Source episodes remain readable through the episode detail API for
-draft evidence expansion. Timeline pin/hide actions and operator reconsolidation
-keep their episode APIs; no separate episode card, recap editor, or boundary
-curation dialogs are mounted in the product UI.
+### Confirmed experiences
 
-**Experiences** are the product-grade episodic object surfaced in the review
-page and timeline. An experience is promoted only when one or more substrate
-episodes/events form a narratable memory with a clear theme, evidence boundary,
-user involvement, and some change, outcome, decision, discovery, or unresolved
-thread worth revisiting. L2 owns the experience identity, membership, lifecycle,
-curation state, user-selected cover asset reference, and evidence backlinks. L3
-owns the natural-language review and Magi interpretation attached to that
-experience. Timeline and review surfaces consume experiences; they do not define
-or persist them.
+An experience records the original events a user chose to keep together.
+[Timeline](../timeline-domain-architecture.md#experience-organization) owns
+selection, suggestions, continuation and review actions. The
+[Memory write port](../../backend/src/magi/memory/l2/experiences/curation.py)
+checks visibility, owner and revisions and persists the result in
+`memory_shared`. Only direct original IDs are counted. Changing an Episode
+never enlarges a saved experience. Phase membership is a disjoint subset of
+those IDs. Unassigned originals and experiences with no phases are valid.
 
-Experience membership must remain evidence anchored. The durable model should
-allow membership rows to reference source episodes first and direct L1 events
-when finer curation is needed. The source episode remains a supporting segment;
-it does not become a new fact source. Any user/profile claim inferred from an
-experience must enter the normal assertion pipeline with source policy,
-confidence, and evidence links instead of being treated as true because an
-experience summary said it.
+[Draft confirmation](../../backend/src/magi/memory/l2/experiences/curation_drafts.py)
+uses a write transaction to check the selected set, the target state and
+revision, add members, recompute the occurrence range, record the idempotent
+result and remove the private draft. An existing target keeps its own title,
+note, cover and phases. A repeated key with changed input conflicts. A retry
+after deletion cannot recreate the object. A draft uses an integer millisecond
+version with a minimum increment of one, safe across the gateway and webview.
 
-Experience promotion is a second-stage process over active episodes:
+Structure and user decisions carry distinct revisions. Annotations use a digest
+of identity, visibility, label, note, cover and pin. A missing precondition
+returns 428 and a stale one returns 409. Hiding and completion are independent.
+Explicit exclusions require restoration before the record can rejoin. Removing
+a member retracts the generated review and dependent phases. Independent
+handwritten fields remain until the last legal original is lost.
 
-- Build candidates from a single strong episode, adjacent same-theme episodes,
-  or repeated cross-day themes.
-- Score candidates for narrative quality: theme coherence, user involvement,
-  boundary clarity, outcome or turning point, long-term relevance, and duplicate
-  overlap with existing experiences.
-- The V1 promotion gate applies deterministic quality checks before persistence:
-  source/tool-only clusters, technical artifacts, weak boundaries, and candidates
-  without user-action signals are rejected at seed level with a recorded reason,
-  while user-accepted manual seeds remain promotable.
-- Promote only candidates that can be expressed as a concrete natural-language
-  memory, not merely as a source/app cluster.
-- Generate the L3 experience review after promotion so the prose is attached to
-  a stable L2 object with traceable evidence.
-- Experience reviews use an experience-specific review prompt rather than the
-  shorter episode recap prompt. The review stores a longer narrative plus
-  generated intent/outcome metadata; non-fallback reviews refresh generated L2
-  title/body fields so review pages and recall use the same prose, while
-  user-owned labels and notes stay independent.
-- Trigger promotion from both the manual `l2/episodes/reconsolidate` catch-up
-  endpoint and the periodic L2 consolidation job, so the review page can refresh
-  from the same evidence pipeline instead of relying on frontend-only filters.
-
-User-guided creation follows the same evidence boundary without exposing the
-episode substrate as a flat picker. The user starts with a natural-language
-description and optional time range. The first retrieval pass uses that request
-unchanged against L1, resolves matching events to active episode evidence, and
-lets a validated selector include, exclude, or leave candidate evidence as
-possibly related. The result is saved as a resumable draft, not an active
-experience. The default draft surface is selection-first: it previews the
-proposed title and recap, lets the user include or exclude evidence-backed
-memory segments, and reveals their event evidence on demand. Editing generated
-prose and time bounds is a secondary action rather than the primary review
-surface. Draft changes are autosaved. Only explicit user confirmation creates
-the active L2 experience and its durable chapter structure; generated text
-cannot introduce evidence identifiers that were not retrieved from L1/L2. A
-user-selected draft cover is stored in the same local media asset system as an
-active experience cover and is carried into the created experience, including
-retry reconciliation after a partially completed create operation. Draft and
-active review surfaces share the same cover-hero presentation while keeping
-their editing actions and lifecycle behavior separate.
-
-Draft text edits, cover uploads, and final creation require the displayed
-`expected_updated_at` version. Edits return their committed snapshot; missing
-versions return 428 and stale versions return 409. The client serializes text
-and cover writes, advances its baseline only from its own receipts, and pauses
-autosave on conflict while preserving the draft. Explicit reload discards the
-local edits. Read-only center refreshes update pristine drafts; event-count
-hydration is a response projection and does not rewrite draft storage. Creation
-commits the approved draft, experience, memberships, chapters, distinct counts,
-and completion receipt in one SQLite transaction. Failure rolls all of them
-back; concurrent or delayed retries return the deterministic existing experience
-without changing later annotations or recreating a forgotten experience.
-Active experience annotation and cover writes use `annotation_revision`, a
-snapshot of the user label, note, cover, pin, identity and status. Generated recap
-and count updates do not invalidate a user's edit. SQLite checks the original
-revision and returns the saved annotation snapshot in one transaction; missing
-versions return 428 and concurrent changes return 409. Editors capture this
-version when opened, preserve rejected drafts, and require explicit discard and
-reload after a conflict. Background reads started before a successful edit
-cannot replace its receipt. Hide and regenerate remain explicit domain commands;
-regeneration changes generated fields without replacing user overrides.
+`experience_recall` can cite a confirmed, active experience when its complete
+evidence is authorized. Personal history and model access have different
+permissions. See [retrieval](retrieval.md#experience-evidence-and-user-corrections)
+and [governance](corrections.md#experience-and-correction-application-boundaries).
+Episodes remain available for explicit activity-window lookup. Ordinary
+consolidation only maintains episodes. It cannot create experiences.
 
 **Semantic Memory** stores durable entities, relations, and preferences:
 
