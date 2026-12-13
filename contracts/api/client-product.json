@@ -1759,6 +1759,17 @@
             ],
             "title": "Next Cursor"
           },
+          "previous_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Cursor"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -1767,6 +1778,7 @@
         "required": [
           "items",
           "next_cursor",
+          "previous_cursor",
           "version"
         ],
         "title": "ExperienceEvidencePage",
@@ -14386,6 +14398,24 @@
               "default": false,
               "title": "Unassigned",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "focus_event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Focus Event Id"
             }
           },
           {
