@@ -341,7 +341,11 @@ class CurationStore:
             if {"user_label", "user_note"}.intersection(edits):
                 await withdraw_generated(db, key)
             fields = ",".join(f"{field}=?" for field in edits)
+            # Pinning changes annotation concurrency and ordering, not the evidence
+            # or the lifecycle of an existing continuation target.
+            if set(edits) != {"user_pinned"}:
+                fields += ",decision_revision=decision_revision+1"
             await db.execute(
-                f"UPDATE experiences SET {fields},decision_revision=decision_revision+1,updated_at=? WHERE experience_id=?",
+                f"UPDATE experiences SET {fields},updated_at=? WHERE experience_id=?",
                 (*edits.values(), time.time(), key),
             )

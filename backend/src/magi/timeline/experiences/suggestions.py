@@ -217,7 +217,7 @@ async def _card(
             item = await ExperienceReader(history).detail(target)
         except MemoryApplicationError:
             return None
-        target_version = item["version"]
+        target_version = (item["structure_revision"], item["decision_revision"])
     selected = [e for e in group if e["event_id"] not in blocked]
     if not selected or (
         not target and len({datetime.fromtimestamp(e["timestamp"]).date() for e in selected}) < 2

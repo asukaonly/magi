@@ -171,6 +171,11 @@ Deleting a continuation target detaches independent drafts in the same
 transaction. Each becomes a new manual selection with a fresh revision.
 Only the local owner can reopen it and explicitly confirm the new experience.
 Source withdrawal still removes drafts that depend on the forgotten original.
+Pinning changes the annotation digest without changing continuation eligibility.
+An outdated target or changed offer never commits implicitly. The editor can
+explicitly convert a draft to manual mode by resubmitting a selection from
+its authorized originals, clearing the target and preserving independent edits.
+This advances the draft revision and requires a separate confirmation.
 
 Structure and user decisions carry distinct revisions. Annotations use a digest
 of identity, visibility, label, note, cover and pin. A missing precondition

@@ -11,7 +11,7 @@ from ...personal_history import PersonalHistory
 from .authority import authorized, authorized_experiences, evidence, experience_cards
 from .codec import experience_row_to_dict
 from .curation import digest, require_version, unavailable
-from .curation_drafts import DraftStore
+from .curation_drafts import DraftStore, target_revision
 
 Row = dict[str, Any]
 
@@ -207,8 +207,10 @@ class ExperienceReader:
         item = await self.store.read_draft(key)
         if item["detached"] and self.history.client_id != "local-owner":
             raise unavailable()
+        item["target_changed"] = False
         if item["target_experience_id"]:
-            await self.detail(item["target_experience_id"])
+            target = await self.detail(item["target_experience_id"])
+            item["target_changed"] = item["target_revision"] != target_revision(target)
         originals = await authorized(self.history, item["offered"])
         require_version(item["revision"], (await self.store.read_draft(key))["revision"])
         return item, originals
@@ -217,6 +219,8 @@ class ExperienceReader:
         item, originals = await self.draft_inputs(key)
         return {
             **_draft_summary(item),
+            "suggestion": bool(item["input_fingerprint"]),
+            "target_changed": item["target_changed"],
             **{k: item[k] for k in ("target_experience_id", "event_ids", "user_note", "revision")},
             "evidence": [evidence(originals[k]) for k in item["offered"]],
         }

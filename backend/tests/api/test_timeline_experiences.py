@@ -587,6 +587,21 @@ async def test_suggestion_must_still_match_at_confirmation(timeline):
     assert (await client.post(url, json=confirm)).status_code == 409
     assert (await client.get("experiences")).json()["items"] == []
     assert (await client.get("drafts")).json()["items"][0]["draft_id"] == draft["draft_id"]
+    assert draft["suggestion"] and not draft["target_changed"]
+    path = f"drafts/{draft['draft_id']}"
+    recheck = {
+        "idempotency_key": "recheck", "manual": True, "target_experience_id": None,
+        "event_ids": draft["event_ids"], "expected_revision": draft["revision"],
+        "user_note": "Keep my wording",
+    }
+    invalid = await client.patch(path, json={**recheck, "event_ids": ["other"]})
+    assert invalid.status_code in (400, 422)
+    manual = (await client.patch(path, json=recheck)).json()
+    assert not manual["suggestion"] and manual["event_ids"] == draft["event_ids"]
+    assert (await client.patch(path, json=recheck)).json() == manual
+    assert (await client.post(url, json=confirm)).status_code == 409
+    final = (await client.post(url, json={**confirm, "expected_revision": manual["revision"]})).json()
+    assert final["source_event_count"] == 2 and final["user_note"] == "Keep my wording"
 
 
 @pytest.mark.asyncio
@@ -742,3 +757,33 @@ async def test_deleting_private_target_detaches_uncommitted_draft_without_broade
         "expected_revision": saved["revision"], "idempotency_key": "new",
     })).json()
     assert result["experience_id"] != target and result["source_event_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_pin_keeps_continuation_valid_and_eligibility_changes_require_recheck(timeline):
+    client, memory = timeline
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    seed = await store.create_draft("open", {}, {"one": 1})
+    key = await store.confirm(seed, (await store.read_draft(seed))["revision"], "save", {"one": 1})
+    join = {"target_experience_id": key, "event_ids": ["other"], "idempotency_key": "join"}
+    draft = (await client.post("drafts", json=join)).json()
+    path = f"drafts/{draft['draft_id']}"
+    target = await store.read(key)
+    await store.annotate(key, target["annotation_revision"], {"user_pinned": True})
+    assert not (await client.get(path)).json()["target_changed"]
+    item = (await client.post(path + "/commit", json={
+        "expected_revision": draft["revision"], "idempotency_key": "continue",
+    })).json()
+    assert item["user_pinned"] and item["source_event_count"] == 2
+    draft = (await client.post("drafts", json={**join, "idempotency_key": "more", "event_ids": ["two"]})).json()
+    path = f"drafts/{draft['draft_id']}"
+    await store.annotate(key, item["annotation_revision"], {"user_note": "New context"})
+    assert (await client.get(path)).json()["target_changed"]
+    assert (await client.post(path + "/commit", json={
+        "expected_revision": draft["revision"], "idempotency_key": "new",
+    })).status_code == 409
+    updated = (await client.patch(path, json={
+        "expected_revision": draft["revision"], "idempotency_key": "detach", "manual": True,
+        "event_ids": ["two"], "target_experience_id": None,
+    })).json()
+    assert not updated["target_changed"] and updated["target_experience_id"] is None

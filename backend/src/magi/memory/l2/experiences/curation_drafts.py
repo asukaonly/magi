@@ -14,7 +14,7 @@ from ...application_errors import MemoryApplicationError
 from .curation import CurationStore, invalid, require_version, unavailable, verify_refs
 
 
-def _target_revision(item: dict[str, Any]) -> int:
+def target_revision(item: dict[str, Any]) -> int:
     return int(item["structure_revision"]) << 32 | int(item["decision_revision"])
 
 
@@ -53,7 +53,7 @@ class DraftStore(CurationStore):
         item = await self.snapshot(db, target)
         if item["progress"] != "ongoing":
             raise invalid("Reopen this experience before adding events")
-        return _target_revision(item)
+        return target_revision(item)
 
     async def create_draft(
         self, request_id: str, body: dict[str, Any], times: dict[str, float]
@@ -118,8 +118,14 @@ class DraftStore(CurationStore):
                 "user_cover_asset_ref",
                 "event_ids",
                 "target_experience_id",
+                "manual",
             }:
                 raise invalid("Unsupported draft change")
+            if "manual" in edits and (
+                edits["manual"] is not True or not edits.get("event_ids")
+                or "target_experience_id" not in edits or edits["target_experience_id"] is not None
+            ):
+                raise invalid("A manual draft needs an explicit selection and no target")
             item.update(edits)
             refs = list(dict.fromkeys(item["event_ids"]))
             if not refs or not set(refs) <= set(item["offered"]) or not set(refs) <= times.keys():
@@ -134,7 +140,8 @@ class DraftStore(CurationStore):
             await db.execute(
                 """
                 UPDATE experience_drafts SET title=?,one_sentence_review=?,user_cover_asset_ref=?,
-                selection_json=?,time_start=?,time_end=?,target_experience_id=?,target_revision=?,updated_at=?
+                selection_json=?,time_start=?,time_end=?,target_experience_id=?,target_revision=?,updated_at=?,
+                input_fingerprint=CASE WHEN ? THEN '' ELSE input_fingerprint END
                 WHERE draft_id=?""",
                 (
                     item["title"],
@@ -146,6 +153,7 @@ class DraftStore(CurationStore):
                     target,
                     version,
                     revision,
+                    bool(edits.get("manual")),
                     key,
                 ),
             )
@@ -209,7 +217,7 @@ class DraftStore(CurationStore):
             if draft["target_experience_id"]:
                 target = draft["target_experience_id"]
                 item = await self.snapshot(db, target)
-                require_version(draft["target_revision"], _target_revision(item))
+                require_version(draft["target_revision"], target_revision(item))
                 if item["progress"] != "ongoing":
                     raise unavailable()
                 await db.execute(

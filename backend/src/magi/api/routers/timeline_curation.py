@@ -44,6 +44,7 @@ class Confirm(Discard):
 
 
 class Edit(Confirm):
+    manual: bool = False
     event_ids: Selection | None = None
     title: str = Field(default="", max_length=200)
     user_note: str = Field(default="", max_length=10000)
