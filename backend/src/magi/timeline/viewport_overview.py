@@ -50,16 +50,18 @@ class TimelineOverviewBuilder:
             state_markers=state_markers,
         )
         essence_prose = ""
+        day_summary = None
         if scale == "day":
             # An overlapping week or a single activity cannot describe the day.
             # Use only the authorized rows for the requested local time window.
-            summary, essence_prose = self._day_text(summaries, period_start, period_end)
+            summary, essence_prose, day_summary = self._day_text(summaries, period_start, period_end)
         return {
             "title": title_by_scale.get(scale, title_by_scale["month"]),
             "summary": summary,
             "key_takeaways": takeaways[:3],
             "confidence": confidence,
             "essence_prose": essence_prose,
+            **({"day_summary": day_summary} if day_summary else {}),
         }
 
     @staticmethod
@@ -182,7 +184,7 @@ class TimelineOverviewBuilder:
     @staticmethod
     def _day_text(
         summaries: list[dict[str, Any]], start: float, end: float,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, dict[str, Any]]:
         def usable(value: Any) -> str:
             text = readable_label(value)
             if text in {
@@ -200,5 +202,8 @@ class TimelineOverviewBuilder:
                 continue
             content, preview = usable(row.get("content")), usable(row.get("essence_prose"))
             if content or preview:
-                return content, preview
-        return "", ""
+                return content, preview, {
+                    "status": "available", "category": "day",
+                    "start": float(left), "end": float(right),
+                }
+        return "", "", {"status": "unavailable"}

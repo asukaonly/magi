@@ -134,6 +134,9 @@ async def test_timeline_service_returns_day_viewport() -> None:
 
     assert viewport["viewport"]["scale"] == "day"
     assert viewport["overview"]["summary"] == "A low evening centered on games."
+    assert viewport["overview"]["day_summary"] == {
+        "status": "available", "category": "day", "start": 949_000, "end": 951_000,
+    }
     assert viewport["overview"]["key_takeaways"]
     assert viewport["overview"]["key_takeaways"][0] == "Main source: Chrome history"
     assert viewport["state_summary"]["mood_label"] == "Low"
@@ -744,6 +747,7 @@ async def test_day_overview_uses_only_same_day_text() -> None:
     view = await service.get_viewport(scale="day", start=940000, end=960000)
     assert view["clusters"]
     assert not view["overview"]["summary"] and not view["overview"]["essence_prose"]
+    assert view["overview"]["day_summary"] == {"status": "unavailable"}
 
 
 async def test_empty_day_suggests_only_the_latest_readable_time():

@@ -47,3 +47,18 @@ it('rejects malformed extra members on day links', async () => {
   ]}]});
   await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
 });
+
+it('drops unsupported daily prose without losing authorized activities', async () => {
+  const response = {clusters:[{block_id:'piano'}], overview:{summary:'Same day', essence_prose:'Practice'}};
+  const options = {scale:'day' as const,start:86400,end:172800};
+  const origin = {status:'available',category:'day',start:86400,end:172800};
+  for (const value of [undefined,{status:'unavailable'},{...origin,category:'week'},
+    {...origin,start:86000},{...origin,end:172801},{...origin,start:172800}]) {
+    transport.get.mockResolvedValue({...response,overview:{...response.overview,day_summary:value}});
+    const result = await timelineApi.getViewport(options);
+    expect(result.overview).toMatchObject({summary:'',essence_prose:'',day_summary:{status:'unavailable'}});
+    expect(result.clusters).toEqual(response.clusters);
+  }
+  transport.get.mockResolvedValue({...response,overview:{...response.overview,day_summary:origin}});
+  expect((await timelineApi.getViewport(options)).overview.summary).toBe('Same day');
+});

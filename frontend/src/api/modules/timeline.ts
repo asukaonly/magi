@@ -1,6 +1,10 @@
 import { api, unwrapGatewayPayload } from '../client';
 import { z } from 'zod';
 
+const daySummary = z.discriminatedUnion('status', [
+  z.object({status:z.literal('unavailable')}),
+  z.object({status:z.literal('available'), category:z.literal('day'), start:z.number().finite(), end:z.number().finite()}),
+]);
 const sceneLinks = z.array(z.object({
   experience_id: z.string().min(1), title: z.string(), event_id: z.string().min(1),
   other_event_ids: z.array(z.string().min(1)).optional(),
@@ -165,6 +169,7 @@ export interface TimelineSourceMixItem {
 }
 
 export interface TimelineOverview {
+  day_summary?: z.infer<typeof daySummary>;
   title: string;
   summary: string;
   key_takeaways: string[];
@@ -294,6 +299,13 @@ export const timelineApi = {
     }
     if (viewport.latest_record_at !== undefined) {
       z.number().finite().min(-8.64e12).max(8.64e12).parse(viewport.latest_record_at);
+    }
+    if (options.scale === 'day') {
+      // An unusable summary should never take down the underlying activities.
+      const origin = daySummary.safeParse(viewport.overview?.day_summary).data;
+      if (origin?.status !== 'available' || !(options.start <= origin.start && origin.start < origin.end && origin.end <= options.end)) {
+        return {...viewport, overview:{...viewport.overview, day_summary:{status:'unavailable'}, summary:'', essence_prose:''}};
+      }
     }
     return viewport;
   },
