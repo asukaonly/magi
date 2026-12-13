@@ -167,6 +167,10 @@ result and remove the private draft. An existing target keeps its own title,
 note, cover and phases. A repeated key with changed input conflicts. A retry
 after deletion cannot recreate the object. A draft uses an integer millisecond
 version with a minimum increment of one, safe across the gateway and webview.
+Deleting a continuation target detaches independent drafts in the same
+transaction. Each becomes a new manual selection with a fresh revision.
+Only the local owner can reopen it and explicitly confirm the new experience.
+Source withdrawal still removes drafts that depend on the forgotten original.
 
 Structure and user decisions carry distinct revisions. Annotations use a digest
 of identity, visibility, label, note, cover and pin. A missing precondition

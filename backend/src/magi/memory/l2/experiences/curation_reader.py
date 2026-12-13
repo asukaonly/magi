@@ -88,6 +88,8 @@ class ExperienceReader:
             base = "experience_drafts" if drafts else "experiences"
             where = "owner_id=? AND status=?"
             params = [self.store.owner, "editing" if drafts else status]
+            if drafts and self.history.client_id != "local-owner":
+                where += " AND detached=0"
             if progress and not drafts:
                 where += " AND progress=?"
                 params.append(progress)
@@ -203,6 +205,8 @@ class ExperienceReader:
 
     async def draft_inputs(self, key: str) -> tuple[Row, dict[str, Row]]:
         item = await self.store.read_draft(key)
+        if item["detached"] and self.history.client_id != "local-owner":
+            raise unavailable()
         if item["target_experience_id"]:
             await self.detail(item["target_experience_id"])
         originals = await authorized(self.history, item["offered"])

@@ -76,7 +76,13 @@ async def restrict_structure(db: aiosqlite.Connection, key: str, now: float) -> 
     if not rows:
         await db.execute("DELETE FROM experience_dependencies WHERE experience_id=?", (key,))
         await db.execute("DELETE FROM experience_members WHERE experience_id=?", (key,))
-        await db.execute("DELETE FROM experience_drafts WHERE target_experience_id=?", (key,))
+        # No old commit may silently change from joining a target to creating a new one.
+        await db.execute(
+            """UPDATE experience_drafts SET target_experience_id=NULL,target_revision=NULL,
+               detached=1,input_fingerprint='',updated_at=max(?,updated_at+0.001)
+               WHERE target_experience_id=? AND status='editing'""",
+            (now, key),
+        )
         await db.execute(
             """UPDATE experiences SET status='invalidated',user_label=NULL,user_note=NULL,
                user_cover_asset_ref=NULL,user_pinned=0,source_event_count=0,updated_at=?,

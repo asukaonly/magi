@@ -1070,6 +1070,12 @@ summaries lose their prose and descriptive fields during the upgrade. Stale
 insight metadata remains available to the correction worker. A downgrade
 cannot restore erased data.
 
+## Detached drafts at v71
+
+`v71_detached_drafts` marks uncommitted drafts that lost their target.
+They remain local to the owner, since the target's device restrictions
+can no longer be checked. Downgrade refuses to drop this restriction.
+
 ## Chapter restoration at v70
 
 `v70_chapter_restore` adds one nullable chapter ID to the existing member

@@ -705,3 +705,40 @@ async def test_discovery_checks_the_live_watermark_without_advancing_it(timeline
         context.setattr(memory.l1, "history_watermark", offline)
         assert (await client.get("organization")).json()["status"] == "failed"
     assert (await client.get("organization")).json()["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_deleting_private_target_detaches_uncommitted_draft_without_broadening_access(timeline):
+    client, memory = timeline
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    seed = await store.create_draft("seed", {}, {"two": 2})
+    target = await store.confirm(seed, (await store.read_draft(seed))["revision"], "target", {"two": 2})
+    draft = (await client.post("drafts", json={
+        "event_ids": ["one"], "target_experience_id": target, "idempotency_key": "join",
+    })).json()
+    path = "drafts/" + draft["draft_id"]
+    old = (await client.patch(path, json={
+        "title": "Keep my title", "user_note": "My note", "expected_revision": draft["revision"],
+        "idempotency_key": "edit",
+    })).json()
+    item = await store.read(target)
+    response = await client.post("experiences/apply", json={
+        "action": "delete", "confirmed": True, "experience_id": target, "idempotency_key": "delete",
+        "expected_decision_revision": item["decision_revision"],
+        "expected_structure_revision": item["structure_revision"],
+    })
+    assert response.status_code == 200
+    assert (await client.post(path + "/commit", json={
+        "expected_revision": old["revision"], "idempotency_key": "old",
+    })).status_code == 409
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.get(path)).status_code == 404
+    assert not (await client.get("drafts")).json()["items"]
+    client.headers["x-magi-client-id"] = "local-owner"
+    saved = (await client.get(path)).json()
+    assert saved["target_experience_id"] is None and saved["revision"] > old["revision"]
+    assert saved["title"] == "Keep my title" and saved["user_note"] == "My note"
+    result = (await client.post(path + "/commit", json={
+        "expected_revision": saved["revision"], "idempotency_key": "new",
+    })).json()
+    assert result["experience_id"] != target and result["source_event_count"] == 1
