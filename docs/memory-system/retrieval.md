@@ -645,3 +645,8 @@ complete, current review dependencies. Cloud selectors must independently
 qualify to see material destined for a local answer model. When they cannot,
 selection is skipped. Results exclude cover references, editing metadata and
 excluded members.
+
+The evaluation answer window packs complete experience records alongside
+other L2 evidence. Evaluation and tool rendering share the user-note and
+generated-review labels and show up to three original event references.
+Narrative scores stay out of the answer text.

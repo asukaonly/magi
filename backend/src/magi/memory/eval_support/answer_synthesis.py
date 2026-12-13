@@ -16,6 +16,7 @@ from magi.memory.answering.window import memory_window_budget
 from magi.memory.answering import build_answer_prompt_payload
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
+from ..tool_context_rendering import render_memory_context
 from .answer_window import AnswerSources, pack_answer
 from .answer_normalization import normalize_eval_answer
 from .contracts import EvalReflection
@@ -97,7 +98,6 @@ async def synthesize_eval_answer(
     adapter: Any,
     log: Any | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    _ = l2_experiences
     active_logger = log if log is not None else logger
     bridge = LLMProviderBridge(adapter)
     profile = getattr(adapter, "model_context", None)
@@ -106,6 +106,11 @@ async def synthesize_eval_answer(
         hits=hits, bundles=evidence_bundles or [], timeline=timeline_summary or [],
         cards=l2_entity_cards or [], relations=l2_relationships or [], assertions=l2_assertions or [],
         episodes=l2_episodes or [], reflections=l3_reflections or [],
+        experiences=[
+            item for item in l2_experiences or []
+            if item.get("experience_id") and item.get("status") == "active"
+            and item.get("source_event_ids")
+        ],
     )
     system_prompt = _build_eval_answer_system_prompt()
     packed = pack_answer(
@@ -176,6 +181,8 @@ def _render_answer(
         l2_context_text=l2_context_text,
         question_date_line=_build_question_date_line(query_timestamp),
     )
+    if sources.experiences:
+        user_prompt += "\n" + render_memory_context({"l2_experiences": sources.experiences}) + "\n"
     if sources.reflections:
         summaries = "\n".join(
             f"- {item.summary} [original events: {', '.join(item.source_event_ids)}]"

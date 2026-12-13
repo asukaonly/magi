@@ -127,7 +127,7 @@ def _render_experiences(items: list[Any]) -> str | None:
     for item in items:
         title = coalesce_text(item.get("user_label"), item.get("title"), "untitled")
         note = coalesce_text(item.get("user_note"))
-        generated = coalesce_text(item.get("magi_interpretation"))
+        generated = "" if item.get("review_rejected") else coalesce_text(item.get("magi_interpretation"))
         interpretation = f"[user note] {note}" if note else (f"[generated] {generated}" if generated else "")
         line = f"- {title}"
         if interpretation:
@@ -135,6 +135,9 @@ def _render_experiences(items: list[Any]) -> str | None:
         source_event_count = item.get("source_event_count")
         if source_event_count is not None:
             line += f" (events={source_event_count})"
+        refs = item.get("source_event_ids") or []
+        if refs:
+            line += f" [original events: {', '.join(refs[:3])}]"
         rows.append(line)
     return _render_section("Experiences:", rows)
 

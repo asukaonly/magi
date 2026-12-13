@@ -22,6 +22,7 @@ class AnswerSources:
     assertions: list[dict[str, Any]] = field(default_factory=list)
     episodes: list[dict[str, Any]] = field(default_factory=list)
     reflections: list[EvalReflection] = field(default_factory=list)
+    experiences: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ def pack_answer(
         (selected.relations, sources.relations),
         (selected.cards, sources.cards),
         (selected.assertions, sources.assertions),
+        (selected.experiences, sources.experiences),
         (selected.episodes, sources.episodes),
         (selected.reflections, sources.reflections),
     )

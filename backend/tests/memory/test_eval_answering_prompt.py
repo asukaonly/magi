@@ -120,3 +120,38 @@ async def test_synthesis_composes_temporal_evidence_without_claiming_answer_qual
     assert trace["evidence_timeline_count"] == 2
     assert trace["l3_reflection_count"] == 0
     assert "Temporal Memory Summaries:" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_eval_sends_attributed_user_note_and_originals_without_stale_review():
+    from magi.memory.eval_support import answer_synthesis
+
+    captured = []
+
+    class Adapter:
+        model_name = "fixture"
+
+        async def chat(self, messages, **kwargs):
+            captured.extend(messages)
+            return "synthetic answer"
+
+    item = {
+        "experience_id": "trip", "status": "active", "user_label": "京都的那个周末",
+        "user_note": "那次是出差，不是旅游", "magi_interpretation": "一次开心的旅行",
+        "narrative_score": 0.92, "source_event_ids": ["original-1", "original-2"],
+    }
+    _, trace = await answer_synthesis.synthesize_eval_answer(
+        question="What was the purpose of the trip?", hits=[],
+        l2_experiences=[
+            item,
+            {**item, "status": "hidden", "user_note": "hidden note"},
+            {**item, "source_event_ids": [], "user_note": "unattributed note"},
+        ],
+        adapter=Adapter(), show_prompt=True,
+    )
+    prompt = captured[-1]["content"]
+    assert prompt == trace["prompt"]
+    assert "京都的那个周末" in prompt and "[user note] 那次是出差，不是旅游" in prompt
+    assert "original-1, original-2" in prompt
+    for stale in ("一次开心的旅行", "0.92", "hidden note", "unattributed note"):
+        assert stale not in prompt
