@@ -1,3 +1,18 @@
 {
-  "updates": "可能相关的新记录"
+  "updates": "可能相关的新记录",
+  "weekStories": "这周的经历",
+  "monthStories": "这个月的经历",
+  "weekDetails": "这周的一刻",
+  "monthDetails": "这个月的一刻",
+  "adjacent": "按时间列出附近的记录，可能属于不同的事。",
+  "compare": {
+    "url": "两次浏览同一页面的前后",
+    "track": "同一首歌在两天的更新记录",
+    "github": "同一事项在两天的记录",
+    "continuation": "两天的记录"
+  },
+  "open": "回到 {{date}} {{time}}，{{source}}，{{title}}",
+  "story": "查看经历「{{title}}」",
+  "summaryPending": "概览尚未生成",
+  "toToday": "截至今天"
 }

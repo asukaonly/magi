@@ -1,3 +1,18 @@
 {
-  "updates": "Possibly related new records"
+  "updates": "Possibly related new records",
+  "weekStories": "Experiences this week",
+  "monthStories": "Experiences this month",
+  "weekDetails": "A moment this week",
+  "monthDetails": "A moment this month",
+  "adjacent": "Records close in time may belong to different activities.",
+  "compare": {
+    "url": "Around two visits to the same page",
+    "track": "The same track in two days of updates",
+    "github": "The same issue or pull request on two dates",
+    "continuation": "Records on two dates"
+  },
+  "open": "Revisit {{date}} at {{time}}, {{source}}, {{title}}",
+  "story": "View experience “{{title}}”",
+  "summaryPending": "Overview pending",
+  "toToday": "Through today"
 }

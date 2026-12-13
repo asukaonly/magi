@@ -51,7 +51,7 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
       <summary className="cursor-pointer text-sm font-medium">
         {item.target_experience_title && !targetExperienceId && <span className="mr-2 text-primary wrap-anywhere">{item.target_experience_title}</span>}
         <span className="wrap-anywhere">{item.title}</span>
-        <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end, i18n.language)}</span>
+        <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end === item.time_start ? null : item.time_end, i18n.language)}</span>
         <span className="mt-1 block text-xs font-normal text-muted-foreground">
           {dismissed ? t(`timeline.curate.feedback.${item.feedback_kind}`) : t(`timeline.curate.reason.${item.reason}`, {count: item.event_ids.length})}
         </span>
