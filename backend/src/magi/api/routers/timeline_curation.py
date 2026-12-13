@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, UploadFile
@@ -10,8 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ...memory.l2.experiences.curation import require_version
 from ...timeline.experiences import suggestions as organizer
 from ...timeline.experiences.application import Curation
-from .memory import dependencies
-from .memory.asset_uploads import store_uploaded_image_asset
+from .memory.asset_uploads import read_uploaded_image
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_experiences import _result
 from .timeline_history import _history
@@ -141,14 +141,17 @@ async def apply(request: Request, body: Apply) -> dict[str, Any]:
 
 
 async def _cover(
-    file: UploadFile, expected: str | float | None, current: str | float
-) -> dict[str, str]:
+    workflow: Curation,
+    file: UploadFile,
+    expected: str | float | None,
+    current: str | float,
+    save: Callable[[dict[str, str]], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
     require_version(expected, current)
-    store = dependencies._resolve_manual_entry_asset_store()
-    if store is None:
-        raise HTTPException(503, "Image storage is unavailable")
-    asset = await store_uploaded_image_asset(file, store)
-    return {"user_cover_asset_ref": asset["asset_ref"]}
+    data, content_type = await read_uploaded_image(file)
+    references = workflow.history.memory.asset_references
+    async with references.cover_upload(data, content_type=content_type) as ref:
+        return await save({"user_cover_asset_ref": ref})
 
 
 @timeline_curation_router.post("/drafts/{draft_id}/cover")
@@ -157,8 +160,10 @@ async def draft_cover(
 ) -> dict[str, Any]:
     workflow = Curation(_history(request))
     current = await _result(workflow.reader.draft(draft_id))
-    cover = await _result(_cover(file, expected_revision, current["revision"]))
-    return await _result(workflow.edit(draft_id, expected_revision, cover))
+    return await _result(_cover(
+        workflow, file, expected_revision, current["revision"],
+        lambda cover: workflow.edit(draft_id, expected_revision, cover),
+    ))
 
 
 @timeline_curation_router.post("/experiences/{experience_id}/cover")
@@ -170,8 +175,10 @@ async def experience_cover(
 ) -> dict[str, Any]:
     workflow = Curation(_history(request))
     current = await _result(workflow.reader.detail(experience_id))
-    cover = await _result(_cover(file, expected_revision, current["annotation_revision"]))
-    return await _result(workflow.annotate(experience_id, expected_revision, cover))
+    return await _result(_cover(
+        workflow, file, expected_revision, current["annotation_revision"],
+        lambda cover: workflow.annotate(experience_id, expected_revision, cover),
+    ))
 
 
 class Feedback(Command):

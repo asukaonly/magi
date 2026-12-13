@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -10,4 +11,5 @@ if TYPE_CHECKING:
 
 class AssetReferenceRepository(Protocol):
     async def is_visible_reference(self, asset_ref: str, *, history: PersonalHistory) -> bool: ...
+    def cover_upload(self, data: bytes, *, content_type: str) -> AbstractAsyncContextManager[str]: ...
     async def reclaim_displaced_covers(self) -> None: ...

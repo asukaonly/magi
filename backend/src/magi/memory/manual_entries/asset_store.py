@@ -43,26 +43,33 @@ class ManualEntryAssetStore:
     def __init__(self, *, media_root: str | Path) -> None:
         self._root = Path(media_root).expanduser() / "manual_entries"
 
-    def store_bytes(self, data: bytes, *, content_type: str) -> str:
-        """Persist bytes under their sha256 and return an asset_ref.
-
-        Idempotent: writing the same bytes twice resolves to the same
-        file (and ref). Returns the ``manual-entry-asset://...`` ref.
-        """
+    @staticmethod
+    def reference_for(data: bytes, *, content_type: str) -> str:
+        """Compute the durable reference before creating any file."""
         ext = ACCEPTED_CONTENT_TYPES.get(content_type.lower())
         if ext is None:
             raise ValueError(f"Unsupported content type: {content_type}")
         if not data or len(data) > MAX_UPLOAD_BYTES:
             raise ValueError("Asset size is outside the accepted range")
         digest = hashlib.sha256(data).hexdigest()
+        return f"{ASSET_SCHEME}://{digest}.{ext}"
+
+    def store_bytes(self, data: bytes, *, content_type: str) -> str:
+        """Persist bytes under their sha256 and return an asset_ref.
+
+        Idempotent: writing the same bytes twice resolves to the same
+        file (and ref). Returns the ``manual-entry-asset://...`` ref.
+        """
+        ref = self.reference_for(data, content_type=content_type)
+        digest, ext = ref.removeprefix(f"{ASSET_SCHEME}://").split(".")
         path = self._safe_path_for(digest, ext)
         if path is None:
             raise RuntimeError("Asset path resolved outside the owned media directory")
         path.parent.mkdir(parents=True, exist_ok=True)
         # Unique temporary files and fsync make concurrent equal-content uploads safe.
-        if self.resolve(f"{ASSET_SCHEME}://{digest}.{ext}") != (data, EXT_TO_CONTENT_TYPE[ext]):
+        if self.resolve(ref) != (data, EXT_TO_CONTENT_TYPE[ext]):
             atomic_write_managed_bytes(path, data)
-        return f"{ASSET_SCHEME}://{digest}.{ext}"
+        return ref
 
     def resolve(self, asset_ref: str) -> Optional[tuple[bytes, str]]:
         """Resolve an asset_ref to (bytes, content_type), or None if absent."""

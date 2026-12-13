@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+import sqlite3
 
+from ...core.async_cleanup import finish_cleanup
+from ...core.logger import get_logger
 from ...core.sqlite import sqlite_connection_async, sqlite_transaction_async
 from ..application_errors import MemoryApplicationError
 from ..l2.experiences.curation_reader import ExperienceReader
@@ -13,9 +19,13 @@ from ..manual_entries.asset_store import ManualEntryAssetStore
 from ..source_event_governance import source_occurrence_visible_predicate
 
 
+logger = get_logger("magi.memory.assets")
+
+
 class SqliteAssetReferenceRepository:
     def __init__(self, db_path: str, *, media_root: Path | None = None) -> None:
         self._path = db_path
+        self._uploads = asyncio.Lock()
         self._assets = ManualEntryAssetStore(media_root=media_root) if media_root else None
 
     async def is_visible_reference(self, asset_ref: str, *, history: PersonalHistory) -> bool:
@@ -67,7 +77,32 @@ class SqliteAssetReferenceRepository:
             return False
         return False
 
+    @asynccontextmanager
+    async def cover_upload(self, data: bytes, *, content_type: str) -> AsyncIterator[str]:
+        """Reserve cleanup before writing, including cancellation or a conflicting edit."""
+        if self._assets is None:
+            raise MemoryApplicationError(reason="unavailable", detail="Image storage is unavailable")
+        ref = await asset_io(self._assets.reference_for, data, content_type=content_type)
+        async with self._uploads:
+            async with sqlite_transaction_async(self._path) as db:
+                await db.execute(
+                    "INSERT OR IGNORE INTO experience_cover_reclaims(asset_ref) VALUES (?)", (ref,)
+                )
+            try:
+                stored = await asset_io(self._assets.store_bytes, data, content_type=content_type)
+                yield stored
+            finally:
+                try:
+                    await finish_cleanup(self._drain_reclaims())
+                except (OSError, RuntimeError, sqlite3.DatabaseError) as exc:
+                    logger.warning("Deferred cover cleanup", error_type=type(exc).__name__)
+
     async def reclaim_displaced_covers(self) -> None:
+        """Keep maintenance from reclaiming uncommitted equal-content uploads."""
+        async with self._uploads:
+            await self._drain_reclaims()
+
+    async def _drain_reclaims(self) -> None:
         """Drain durable reclaims while serializing each owner recheck with writers."""
         if self._assets is None:
             return

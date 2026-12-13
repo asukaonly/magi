@@ -422,3 +422,76 @@ async def test_cover_rechecks_device_access_to_all_possible_owners(timeline, cov
     assert (await client.get(path, headers=remote)).status_code == 404
     client.headers.clear()
     assert (await client.get(path)).status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("committed", [False, True])
+async def test_conflicting_cover_upload_drops_only_unowned_bytes(
+    timeline, cover_store, monkeypatch, committed,
+):
+    from magi.timeline.experiences.application import Curation
+
+    client, _ = timeline
+    draft = (await client.post(
+        "drafts", json={"event_ids": ["one"], "idempotency_key": "create"}
+    )).json()
+    path = f"drafts/{draft['draft_id']}"
+    revision_field = "revision"
+    if committed:
+        saved = (await client.post(
+            path + "/commit", json={"expected_revision": draft["revision"], "idempotency_key": "save"}
+        )).json()
+        path = f"experiences/{saved['experience_id']}"
+        revision_field = "annotation_revision"
+
+    async def upload(data):
+        revision = (await client.get(path)).json()[revision_field]
+        return await client.post(
+            path + "/cover", data={"expected_revision": str(revision)},
+            files={"file": ("cover.png", data, "image/png")},
+        )
+
+    first = await upload(b"current")
+    assert first.status_code == 200
+    current = first.json()["user_cover_asset_ref"]
+    assert cover_store.has_asset(current)
+    method = "annotate" if committed else "edit"
+    save = getattr(Curation, method)
+
+    async def changed_while_uploading(workflow, key, expected, edits):
+        ref = edits["user_cover_asset_ref"]
+        assert cover_store.has_asset(ref)
+        await save(workflow, key, expected, {"user_note": f"newer decision {ref}"})
+        return await save(workflow, key, expected, edits)
+
+    monkeypatch.setattr(Curation, method, changed_while_uploading)
+    assert (await upload(b"rejected")).status_code == 409
+    rejected = cover_store.reference_for(b"rejected", content_type="image/png")
+    assert not cover_store.has_asset(rejected)
+    assert (await upload(b"current")).status_code == 409
+    assert cover_store.has_asset(current)
+    assert (await client.get(path)).json()["user_cover_asset_ref"] == current
+
+
+@pytest.mark.asyncio
+async def test_interrupted_cover_upload_retries_failed_reclamation(
+    timeline, cover_store, monkeypatch,
+):
+    import asyncio
+    from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
+
+    _, memory = timeline
+    owners = memory.asset_references
+
+    def busy(*args):
+        raise OSError("Temporary storage failure")
+
+    with monkeypatch.context() as context:
+        context.setattr(ManualEntryAssetStore, "remove", busy)
+        with pytest.raises(asyncio.CancelledError):
+            async with owners.cover_upload(b"pending", content_type="image/png") as ref:
+                assert cover_store.has_asset(ref)
+                raise asyncio.CancelledError
+    assert cover_store.has_asset(ref)
+    await owners.reclaim_displaced_covers()
+    assert not cover_store.has_asset(ref)

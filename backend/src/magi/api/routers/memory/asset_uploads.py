@@ -14,8 +14,8 @@ from ....memory.manual_entries.asset_types import (
 )
 
 
-async def store_uploaded_image_asset(file: UploadFile, asset_store: ImageAssetRepository) -> dict[str, Any]:
-    """Validate and store one uploaded image using the memory asset store."""
+async def read_uploaded_image(file: UploadFile) -> tuple[bytes, str]:
+    """Validate one bounded image before its owner writes the bytes."""
     content_type = (file.content_type or "").lower()
     if content_type in KNOWN_UNSUPPORTED_CONTENT_TYPES:
         raise HTTPException(
@@ -40,6 +40,12 @@ async def store_uploaded_image_asset(file: UploadFile, asset_store: ImageAssetRe
             detail="Empty upload",
         )
 
+    return data, content_type
+
+
+async def store_uploaded_image_asset(file: UploadFile, asset_store: ImageAssetRepository) -> dict[str, Any]:
+    """Validate and store one uploaded image using the memory asset store."""
+    data, content_type = await read_uploaded_image(file)
     asset_ref = await asset_io(asset_store.store_bytes, data, content_type=content_type)
     return {
         "asset_ref": asset_ref,

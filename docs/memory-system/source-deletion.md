@@ -21,7 +21,11 @@ events and field dependencies. A draft includes all offered events and its
 target experience. A linked manual entry can grant a paired device access
 only through an original it can read. If one owner is unavailable, another
 independently authorized owner of the same bytes can still grant access.
-Changes queue the displaced reference in the shared database. Source cleanup
+A cover upload queues the content reference before writing bytes. The
+request serializes against cover reclamation until its final ownership check.
+A stale edit, cancellation or process interruption leaves a retryable cleanup
+record, and equal-content uploads retain any independently owned file.
+Changes also queue the displaced reference in the shared database. Source cleanup
 and runtime maintenance recheck experience, draft, episode, period-cover and
 manual-entry ownership under a SQLite writer lock before unlinking a managed
 file. A failed unlink leaves the queue entry available for retry.
@@ -212,10 +216,10 @@ complete.
 
 Correction audit projections derived from the forgotten evidence are governed
 by the same deletion. Default user-facing episode and experience lists do not
-offer invalidated records, and stale or rejected experience seeds cannot be
-promoted into new memories. Public reads of a stale seed expose only lifecycle
-metadata. A later review action cannot change its status or reveal its
-previous title, description or evidence.
+offer invalidated records. Experience withdrawal retires pending reviews,
+the index reference and dependent drafts. The remaining direct originals
+can still support independent annotations. There is no public seed queue.
+
 
 Older databases may not retain complete provenance for names and procedural
 skills created before source governance existed. Upgrade is intentionally
