@@ -72,6 +72,11 @@ barriers always hide the original. Active corrections are marked
 event. Unknown correction status is distinct from an uncorrected original.
 The model recall and archive policies still suppress governed evidence.
 
+History, draft selection and experience evidence use the beginning of a manual
+note as its readable preview. A localized source label is not part of the
+note's searchable text. The original retains its line breaks, and evidence
+previews also carry the current correction status.
+
 ### User-authored Manual Entries
 
 The `manual_entries` row is the product's editable source record; its immutable

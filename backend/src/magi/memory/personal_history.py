@@ -53,6 +53,10 @@ def _key(event: Event) -> Key:
 
 
 def _title(event: Event) -> str:
+    # Manual notes carry a localized source label in the snapshot title.
+    # Their actual text is the only searchable and distinguishing description.
+    if event.get("source") == "manual_entry" and event["content"].strip():
+        return ""
     metadata = event.get("metadata_json") or {}
     title = activity_snapshot_from_metadata(metadata).get("title") or metadata.get("title")
     return title if isinstance(title, str) else ""
@@ -78,9 +82,13 @@ def history_event(event: Event, query: str = "") -> Event:
     content = event["content"]
     snapshot = activity_snapshot_from_metadata(event.get("metadata_json"))
     summary = snapshot.get("summary")
+    if not title and event["source"] == "manual_entry":
+        preview = " ".join(content.strip()[:400].split())[:100]
+    else:
+        preview = title or content[:100]
     return {
         "event_id": event["event_id"], "timestamp": event["timestamp"], "source_type": event["source"],
-        "title": title or content[:100], "summary": summary if isinstance(summary, str) and summary else content[:400],
+        "title": preview, "summary": summary if isinstance(summary, str) and summary else content[:400],
         "content": content, "archived": bool(event.get("archived")),
         "match": "time" if not query else "title" if query.casefold() in title.casefold() else "content",
         "correction_status": event["correction_status"], "correction_event_id": event.get("correction_event_id"),

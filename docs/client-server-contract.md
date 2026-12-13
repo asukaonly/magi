@@ -21,6 +21,12 @@ HTTP product boundary; a desktop's local service launcher is not part of that bo
   `GET /api/timeline/experiences/{experience_id}/evidence` and its continuation.
   Require the same version throughout. Reauthorize before showing an experience
   and discard its evidence when the device, data epoch or access changes.
+  The iOS client keeps experience search results and evidence pages in memory
+  only. Each preview includes the correction status. Opening a preview fetches
+  that original through `GET /api/memory/library/evidence/{event_id}`.
+  Desktop history search and surrounding records use the [personal history
+  routes](memory-system/event-facts.md#reading-personal-history) separately.
+  These routes are outside the native product contract.
 - Management contracts cover server settings, plugin installation/configuration,
   memory maintenance and diagnostics. A client implements only the management
   surfaces it presents. It does not reproduce worker bootstrap or plugin loading.

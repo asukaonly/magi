@@ -6,6 +6,7 @@ import aiosqlite
 import pytest
 
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
+from magi.memory.l2.experiences.authority import evidence
 from magi.memory.personal_history import HistoryChanged, PersonalHistory
 from magi.memory.privacy_filter import should_exclude_event_from_llm
 from .test_durable_forgetting import _build_memory, _event
@@ -47,6 +48,23 @@ async def test_route_to_cross_session_music_and_device_policy(history):
     assert await history.around("outsider") is None
     with bind_retained_scope(RetainedSourceScope(("B",), lambda row: row["metadata_json"].get("source_connection_id") == "B")):
         assert await history.around("route") is None
+
+
+async def test_manual_note_search_and_draft_show_distinguishing_text(history):
+    for key, body in (("train", "Check train schedules\nto Kyoto"), ("map", "Get a map")):
+        await add(history, key, source="manual_entry", content=body, activity_snapshot={
+            "title": "Your note", "source_type": "manual_entry", "summary": body,
+        })
+    page = await history.find(query="Kyoto")
+    assert len(page["events"]) == 1
+    row = page["events"][0]
+    assert row["title"] == "Check train schedules to Kyoto"
+    assert row["match"] == "content" and row["content"] == "Check train schedules\nto Kyoto"
+    assert (await history.find(query="Your note"))["events"] == []
+    previews = {e["event_id"]: evidence(e) for e in await history.originals(["train", "map"])}
+    assert previews["train"]["content_preview"] == row["title"]
+    assert previews["map"]["content_preview"] == "Get a map"
+    assert previews["map"]["correction_status"] == "uncorrected"
 
 
 async def test_tied_history_and_window_continue_without_late_arrivals(history):
