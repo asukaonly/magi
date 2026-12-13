@@ -3,6 +3,8 @@
   "read": "返回阅读",
   "latest": "最近一次 · {{date}}",
   "settings": "管理经历",
+  "firstSearch": "一起找几条记录",
+  "toAdd": "待加入 {{count}} 条",
   "emptyFilter": "这里暂无符合条件的经历。",
   "emptyLibrary": "把几天的记录放在一起，就能回看一件事的来龙去脉。单条记录随时可以按时间回看。",
   "show": "查看全部 {{count}} 条记录",

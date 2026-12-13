@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, Pin, Search, Settings2, NotebookPen } from 'lucide-react';
 import { toast } from 'sonner';
-import { experienceApi, type Evidence, type Organization, type ExperienceFilter } from '@/api/modules/timelineExperiences';
+import { experienceApi, type Evidence, type DraftSummary, type Organization, type ExperienceFilter } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import { Input } from '@/components/ui/input';
@@ -39,12 +39,28 @@ export default function ExperiencesPage() {
   const view: View = filter === 'drafts' || filter === 'suggestions' ? 'organize'
     : filter === 'hidden' || filter === 'dismissed' || filter === 'settings' ? 'manage' : 'library';
   const draft = useStartDraft(filter);
+  const drafts = usePages('drafts', experienceApi.drafts);
+  const controls = (
+      <div className="flex flex-wrap gap-1" role="group" aria-label={t('timeline.curate.filter')}>
+        {view !== 'library' && <Button size="sm" variant="ghost" onClick={() => setFilter('all')}>{t('timeline.curate.back')}</Button>}
+        {view === 'manage' && <Button size="sm" variant={filter === 'settings' ? 'secondary' : 'ghost'}
+          aria-pressed={filter === 'settings'} onClick={() => setFilter('settings')}>{t('timeline.readExperience.settings')}</Button>}
+        {views[view].map(name => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}
+          className={cn('whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-muted', filter === name ? 'bg-muted font-medium' : 'text-muted-foreground')}>
+          {t(`timeline.curate.filters.${name}`)}
+        </button>)}
+      </div>
+  );
   return <SourceIconProvider><main className="memory-theme-surface h-full overflow-y-auto">
     <div className="mx-auto w-full max-w-[960px] space-y-6 px-5 py-7 sm:px-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t('timeline.curate.title')}</h1>
         <div className="flex flex-wrap items-center gap-1">
           <Button size="sm" variant="ghost" onClick={() => setFinding('empty')}><Search size={15}/>{t('timeline.find.search')}</Button>
+          {view === 'library' && drafts.items.length > 0 &&
+            <Button size="sm" variant="outline" onClick={() => setFilter('drafts')}>
+              {t('timeline.curate.filters.drafts')} · {drafts.items.length}{drafts.more && '+'}
+            </Button>}
           <Button size="sm" variant={view === 'organize' ? 'secondary' : 'outline'}
             aria-expanded={view === 'organize'} onClick={() => setFilter(view === 'organize' ? 'all' : 'suggestions')}>
             <NotebookPen size={15}/>{t('timeline.readExperience.organize')}
@@ -56,18 +72,11 @@ export default function ExperiencesPage() {
           </Button>
         </div>
       </header>
-      <div className="flex flex-wrap gap-1" role="group" aria-label={t('timeline.curate.filter')}>
-        {view !== 'library' && <Button size="sm" variant="ghost" onClick={() => setFilter('all')}>{t('timeline.curate.back')}</Button>}
-        {view === 'manage' && <Button size="sm" variant={filter === 'settings' ? 'secondary' : 'ghost'}
-          aria-pressed={filter === 'settings'} onClick={() => setFilter('settings')}>{t('timeline.readExperience.settings')}</Button>}
-        {views[view].map(name => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}
-          className={cn('whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-muted', filter === name ? 'bg-muted font-medium' : 'text-muted-foreground')}>
-          {t(`timeline.curate.filters.${name}`)}
-        </button>)}
-      </div>
+      {view !== 'library' && controls}
       {filter === 'suggestions' && <Description draft={draft} find={setFinding}/>}
-      {filter === 'settings' ? <Settings/> : filter === 'drafts' ? <Drafts/> : filter === 'suggestions' || filter === 'dismissed'
-        ? <Suggestions key={filter} dismissed={filter === 'dismissed'}/> : <Experiences key={filter} filter={filter}/>}
+      {filter === 'settings' ? <Settings/> : filter === 'drafts' ? <Drafts page={drafts}/> : filter === 'suggestions' || filter === 'dismissed'
+        ? <Suggestions key={filter} dismissed={filter === 'dismissed'}/> : <Experiences key={filter} filter={filter}
+            controls={view === 'library' && controls} find={() => setFinding('empty')}/>}
     </div>
     {finding && <HistoryReader initialSearch={finding === 'empty' ? undefined : finding} onClose={() => setFinding(undefined)} busy={draft.busy} onChoose={ids => void draft.start({event_ids: ids})}/>}
   </main></SourceIconProvider>;
@@ -146,35 +155,41 @@ function Settings() {
   </fieldset>;
 }
 
-function Experiences({filter}: {filter: ExperienceFilter}) {
+function Experiences({filter, controls, find}: {
+  filter: ExperienceFilter; controls: ReactNode; find: () => void;
+}) {
   const {t} = useTranslation('app');
   const page = usePages(filter, cursor => experienceApi.list(filter, cursor));
-  return <div className="divide-y border-t">
+  const empty = !page.loading && !page.failed && !page.more && !page.items.length;
+  if (empty && filter === 'all') return <section>
+    <p className="mb-4 max-w-prose text-sm leading-6 text-muted-foreground">{t('timeline.readExperience.emptyLibrary')}</p>
+    <Button onClick={find}><Search size={16}/>{t('timeline.readExperience.firstSearch')}</Button>
+    <Suggestions preview/>
+  </section>;
+  return <>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div className="divide-y border-t">
     {page.items.map(item => <Row key={item.experience_id} to={experiencePath(item.experience_id)} hidden={filter === 'hidden'}
       title={titleOf(item, t('timeline.curate.untitled'))} pinned={item.user_pinned} note={item.user_note}
       cover={item.user_cover_asset_ref} start={item.time_start} end={item.time_end}
-      chapters={item.chapter_titles} latest={item.latest_evidence}
+      chapters={item.chapter_titles} latest={item.latest_evidence} titleStatus={item.title_correction_status}
       meta={t(`timeline.curate.filters.${item.progress}`) + ' · ' + t('timeline.review.records', {count: item.source_event_count})}/>)}
-    {!page.loading && !page.failed && !page.more && !page.items.length &&
-      <p className="py-8 text-sm leading-6 text-muted-foreground">{t(filter === 'all'
-        ? 'timeline.readExperience.emptyLibrary' : 'timeline.readExperience.emptyFilter')}</p>}
+    {empty && <p className="py-8 text-sm leading-6 text-muted-foreground">{t('timeline.readExperience.emptyFilter')}</p>}
     <PageFooter page={page}/>
-  </div>;
+  </div></>;
 }
 
-function Drafts() {
+function Drafts({page}: {page: ReturnType<typeof usePages<DraftSummary>>}) {
   const {t} = useTranslation('app');
-  const page = usePages('drafts', experienceApi.drafts);
   return <div className="divide-y border-t">
-    {page.items.map(item => <Row key={item.draft_id} to={draftPath(item.draft_id)} title={item.title || t('timeline.curate.untitled')}
+    {page.items.map(item => <Row key={item.draft_id} to={draftPath(item.draft_id)} title={item.title || item.display_title || t('timeline.curate.untitled')}
+      titleStatus={item.title_correction_status} meta={t('timeline.readExperience.toAdd', {count:item.source_event_count})}
       cover={item.user_cover_asset_ref} start={item.time_start} end={item.time_end}/>)}
     {!page.loading && !page.failed && !page.items.length && <p className="py-8 text-sm text-muted-foreground">{t('timeline.curate.noDrafts')}</p>}
     <PageFooter page={page}/>
   </div>;
 }
 
-function Row({to, title, pinned, note, cover, start, end, meta, hidden, chapters, latest}: {
-  to: string; title: string; pinned?: boolean; note?: string | null; cover?: string | null;
+function Row({to, title, titleStatus, pinned, note, cover, start, end, meta, hidden, chapters, latest}: {
+  to: string; title: string; titleStatus: DraftSummary['title_correction_status']; pinned?: boolean; note?: string | null; cover?: string | null;
   start: number; end: number; meta?: string; hidden?: boolean; chapters?: string[]; latest?: Evidence;
 }) {
   const {i18n, t} = useTranslation('app');
@@ -185,6 +200,7 @@ function Row({to, title, pinned, note, cover, start, end, meta, hidden, chapters
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
         <time>{experienceDates(start, end, i18n.language)}</time>{meta}
+        {titleStatus !== 'uncorrected' && <span>{t(`timeline.find.${titleStatus}`)}</span>}
       </div>
       <h2 className="mt-2 text-xl font-medium wrap-anywhere">{pinned && <Pin className="mr-2 inline text-primary" size={15}/>}{title}</h2>
       {note && <blockquote aria-label={t('timeline.curate.note')} className="mt-2 line-clamp-2 border-l-2 border-primary/35 pl-3 text-sm leading-6 wrap-anywhere">{note}</blockquote>}
@@ -200,7 +216,7 @@ function Row({to, title, pinned, note, cover, start, end, meta, hidden, chapters
           <span className="sr-only">{observationLabel(recent.source, recent.timestamp, t)}</span>
           <span className="line-clamp-1 wrap-anywhere">{recent.content_preview}</span>
         </span>
-        {recent.correction_status && recent.correction_status !== 'uncorrected' &&
+        {recent.correction_status && recent.correction_status !== 'uncorrected' && recent.correction_status !== titleStatus &&
           <span className="text-xs">{t(`timeline.find.${recent.correction_status}`)}</span>}
       </div>}
     </div>

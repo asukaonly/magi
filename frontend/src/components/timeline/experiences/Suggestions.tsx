@@ -22,8 +22,9 @@ function SuggestionRecords({item}: {item: Suggestion}) {
   </div>;
 }
 
-export function Suggestions({dismissed = false, range, calendar, targetExperienceId, children}: {
+export function Suggestions({dismissed = false, preview = false, range, calendar, targetExperienceId, children}: {
   dismissed?: boolean;
+  preview?: boolean;
   range?: {start: number; end: number; timezone?: string};
   calendar?: CalendarReturn;
   targetExperienceId?: string;
@@ -59,9 +60,9 @@ export function Suggestions({dismissed = false, range, calendar, targetExperienc
     }, calendar, targetExperienceId);
   };
   const disabled = pending || draft.busy;
-  const items = dismissed ? page.items : page.items.slice(0, 3);
+  const items = dismissed ? page.items : page.items.slice(0, preview ? 1 : 3);
   const reading = children?.(items.find(item => item.comparison));
-  const embedded = Boolean(range || targetExperienceId);
+  const embedded = Boolean(range || targetExperienceId || preview);
   if (embedded && !items.length && !page.failed) return <>{reading}</>;
   return <>{reading}<section className={embedded ? 'mt-8 space-y-2 border-t border-border/60 pt-5' : 'space-y-2'}>
     {embedded && <h2 className="text-sm font-medium text-muted-foreground">

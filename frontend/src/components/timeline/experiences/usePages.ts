@@ -39,7 +39,7 @@ export function usePages<T>(scope: string, fetch: (cursor?: string) => Promise<P
   const visible = result?.scope === scope ? result : null;
   useCenterRefresh(() => load(undefined, visible?.depth), ['memory', 'sources', 'timeline', 'chat']);
   return {
-    items: visible?.items ?? [], loading, failed,
+    items: visible?.items ?? [], depth:visible?.depth ?? 0, loading, failed,
     more: visible?.next_cursor ? () => void load(visible) : undefined,
     reload: () => void load(),
   };

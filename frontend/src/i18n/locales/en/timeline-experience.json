@@ -3,6 +3,8 @@
   "read": "Back to reading",
   "latest": "Latest · {{date}}",
   "settings": "Manage experiences",
+  "firstSearch": "Find records to group",
+  "toAdd": "To add · {{count}}",
   "emptyFilter": "No experiences in this view.",
   "emptyLibrary": "Save records together to follow a story across days. You can always revisit individual records on the calendar.",
   "show": "See all {{count}} records",

@@ -24,7 +24,7 @@ const stamp = Math.floor(new Date(2026, 10, 7, 22, 50).getTime()/1000);
 const original = {event_id:'song', timestamp:stamp, source:'system_media', content_preview:'Piano nocturne'};
 const other = {...original, event_id:'directions', timestamp:stamp - 300, content_preview:'Route to Kyoto'};
 const draft = {
-  display_title:'My private title', title_correction_status:'uncorrected',
+  display_title:'My private title', title_correction_status:'uncorrected', source_event_count:1,
   target_members:{existing:[], excluded:[]},
   draft_id:'draft-1', suggestion:false, target_changed:false, revision:1.125, title:'My private title', user_note:'', time_start:stamp, time_end:stamp,
   event_ids:['song'], evidence:[original], target_experience_id:null,
@@ -65,6 +65,7 @@ async function open(path:string, state:unknown = null) {
 beforeEach(() => {
   vi.resetAllMocks();
   transport.get.mockImplementation(async (path:string) => {
+    if (path === '/timeline/drafts') return ok(page([]));
     if (path === '/timeline/suggestions') return ok(page([]));
     if (path === '/timeline/viewport') return ok(viewport);
     if (path === '/timeline/drafts/draft-1') return ok(draft);
@@ -371,7 +372,36 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(row).toHaveTextContent(original.content_preview);
     expect(row).toHaveTextContent(detail.user_note);
     expect(screen.queryByRole('button', {name:t.filters.drafts})).toBeNull();
-    expect(transport.get).toHaveBeenCalledTimes(1);
+    expect(transport.get.mock.calls.map(([path]) => path)).toEqual(['/timeline/experiences', '/timeline/drafts']);
+  });
+
+  it('offers one suggestion and a direct search before there are any saved experiences', async () => {
+    const user = userEvent.setup();
+    const offer = {reason:'track', title:'Piano nocturne', evidence:[original], event_ids:['song'],
+      suggestion_id:'first', input_fingerprint:'snapshot', time_start:stamp-86400, time_end:stamp};
+    transport.get.mockResolvedValueOnce(ok(page([]))).mockResolvedValueOnce(ok(page([])))
+      .mockResolvedValueOnce(ok(page([offer,{...offer, title:'Second song',suggestion_id:'second',input_fingerprint:'two'}])));
+    await open('/timeline/experiences');
+    await screen.findByText('Piano nocturne');
+    expect(screen.queryByText('Second song')).toBeNull();
+    expect(screen.queryByRole('button',{name:t.filters.ongoing})).toBeNull();
+    await user.click(screen.getByRole('button',{name:reading.firstSearch}));
+    await screen.findByRole('searchbox');
+    expect(transport.post).not.toHaveBeenCalled();
+  });
+
+  it('separates resumable drafts from saved stories and warns on corrected titles', async () => {
+    const user = userEvent.setup();
+    transport.get.mockResolvedValueOnce(ok(page([{...detail,title_correction_status:'later_corrected'}])))
+      .mockResolvedValueOnce(ok(page([{...draft,title:'',display_title:'Piano nocturne',title_correction_status:'later_corrected'}])));
+    await open('/timeline/experiences');
+    expect(await screen.findByRole('link',{name:/Summer/})).toHaveTextContent(en.timeline.find.later_corrected);
+    await user.click(await screen.findByRole('button',{name:/Drafts · 1/}));
+    const row = await screen.findByRole('link',{name:/Piano nocturne/});
+    expect(row).toHaveTextContent(en.timeline.find.later_corrected);
+    expect(row).toHaveTextContent(reading.toAdd.replace('{{count}}','1'));
+    expect(screen.queryByRole('link',{name:/Summer/})).toBeNull();
+    expect(transport.get).toHaveBeenCalledTimes(2);
   });
 
   it('uses explicit hidden management and rechecks identity on every fetched snapshot', async () => {
