@@ -1,14 +1,35 @@
 """Complete atomic event storage operation contract."""
 
 from __future__ import annotations
-from typing import Any, Protocol, List, Dict, Optional, Tuple
+
+from typing import Any, Dict, List, Optional, Protocol, Tuple
+
+from ..storage_models.event_embeddings import (
+    EventChunkRecord,
+    EventEmbeddingPublication,
+    EventEmbeddingSource,
+)
 from ..storage_models.event_history import EventHistoryQuery
-from ..storage_models.events import MemoryEvent
-from ..storage_models.event_records import EventAppend, EventAppendResult, EventDeletionPlan, EventVisibility, MemoryEventRecord, EventQuery, EventEvidenceReference, EventSourceIdentity
-from ..storage_models.event_maintenance import EvidenceAnnotationUpdate, EvidenceBackfillQuery, EventClearState, EventScanItem
-from ..storage_models.event_embeddings import EventChunkRecord, EventEmbeddingPublication, EventEmbeddingSource
+from ..storage_models.event_maintenance import (
+    EventClearState,
+    EventScanItem,
+    EvidenceAnnotationUpdate,
+    EvidenceBackfillQuery,
+)
 from ..storage_models.event_overview import EventOverview, EventOverviewQuery
+from ..storage_models.event_records import (
+    EventAppend,
+    EventAppendResult,
+    EventDeletionPlan,
+    EventEvidenceReference,
+    EventQuery,
+    EventSourceIdentity,
+    EventVisibility,
+    MemoryEventRecord,
+)
+from ..storage_models.events import MemoryEvent
 from ..storage_models.source_facets import SourceFacet
+
 
 class EventStorageOperations(Protocol):
     async def append(self, command: EventAppend) -> EventAppendResult:

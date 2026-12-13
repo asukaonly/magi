@@ -1,8 +1,8 @@
 """Chronological, owner-scoped historical event reads independent of model retrieval."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Literal
 
 

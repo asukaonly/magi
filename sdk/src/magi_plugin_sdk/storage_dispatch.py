@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
-import asyncio
 from collections.abc import Callable, Mapping
 from typing import Any, get_type_hints
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError, create_model
 
-from .storage import StorageCall, StorageResult
 from .async_cleanup import finish_cleanup
-from .storage_ports.channels import ChannelSessionRepository, ChannelBindingSettingsRepository, DeliveryReceiptsRepository
-from .storage_ports.outreach import OutreachOutboxRepository, OutreachDeliveryLogRepository
-from .storage_ports.events import EventStorageOperations
+from .storage import StorageCall, StorageResult
+from .storage_errors import DOMAIN_ERRORS, domain_failure
+from .storage_ports.channels import (
+    ChannelBindingSettingsRepository,
+    ChannelSessionRepository,
+    DeliveryReceiptsRepository,
+)
 from .storage_ports.chat import ChatRepository
 from .storage_ports.chat_reads import ChatStorageReads
-from .storage_errors import DOMAIN_ERRORS, domain_failure
+from .storage_ports.events import EventStorageOperations
+from .storage_ports.outreach import (
+    OutreachDeliveryLogRepository,
+    OutreachOutboxRepository,
+)
 
 CHANNEL_REPOSITORY_CONTRACTS = {
     "sessions": ChannelSessionRepository, "receipts": DeliveryReceiptsRepository,
