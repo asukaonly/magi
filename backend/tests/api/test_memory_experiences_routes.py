@@ -12,7 +12,9 @@ def test_experience_routes_have_no_legacy_aliases():
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
     )
-    assert all("/l2/experience" not in route.path for route in app.routes)
+    paths = app.openapi()["paths"]
+    assert "/api/memory/search" in paths
+    assert all("/l2/experience" not in path for path in paths)
     with TestClient(app) as client:
         for path in ("experiences", "experience-seeds", "experience-drafts"):
             assert client.get(f"/api/memory/l2/{path}").status_code == 404
