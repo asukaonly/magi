@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
 from ..awareness.kg_write_queue import KnowledgeGraphWriteQueue
-from ..bootstrap.lifecycle import LifecycleModule
+from ..bootstrap.lifecycle import LifecycleInitDeferred, LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..config import get_user_preference
 from ..core.logger import get_logger
@@ -15,7 +15,7 @@ from .service import TimelineService
 from .persistence.sqlite_cover import SqliteTimelineCoverRepository
 
 if TYPE_CHECKING:
-    pass
+    from .experiences.scheduler import OrganizationSchedule
 
 logger = get_logger(__name__)
 
@@ -73,6 +73,39 @@ class _MemoryGuardedScheduler:
         return await self._scheduler.schedule_interval(**kwargs)
 
 
+class TimelineOrganizationModule(LifecycleModule):
+    """Register local history indexing independently of model-backed services."""
+
+    def __init__(self, context: RuntimeBootstrapContext) -> None:
+        super().__init__(
+            name="runtime_timeline_organization",
+            dependencies=("runtime_scheduler", "runtime_memory"),
+        )
+        self._context = context
+        self._schedule: OrganizationSchedule | None = None
+
+    async def init(self) -> None:
+        from .experiences.scheduler import OrganizationSchedule
+
+        if self._context.runtime_commands.full_clear_recovery_pending:
+            logger_schedulers.warning("Timeline organization held for full-clear recovery")
+            return
+        memory = require_initialized(self._context.memory.unified_memory, "unified memory")
+        if memory.l1 is None or memory.l2 is None:
+            raise LifecycleInitDeferred("timeline_organization_storage_disabled")
+        scheduler = require_initialized(self._context.scheduler.scheduler_service, "scheduler service")
+        self._schedule = OrganizationSchedule(memory)
+        await self._schedule.register_schedules(
+            _MemoryGuardedScheduler(scheduler, memory.memory_operation_guard)
+        )
+
+    async def shutdown(self) -> None:
+        scheduler = self._context.scheduler.scheduler_service
+        if self._schedule is not None and scheduler is not None:
+            await self._schedule.unregister_schedules(scheduler)
+        self._schedule = None
+
+
 @dataclass(frozen=True)
 class TimelineSchedulerDependencies:
     """Resolved collaborators for timeline scheduler registration."""
@@ -88,7 +121,7 @@ class TimelineSchedulerDependencies:
 
 
 class TimelineSchedulersModule(LifecycleModule):
-    """Construct and register the four timeline scheduler contributors.
+    """Register the timeline contributors that depend on full runtime exports.
 
     Depends on:
       - context.scheduler.scheduler_service (SchedulerModule)
@@ -125,11 +158,6 @@ class TimelineSchedulersModule(LifecycleModule):
             )
             return
 
-        from .experiences.scheduler import OrganizationSchedule
-
-        organization = OrganizationSchedule(self._context.memory.unified_memory)
-        await organization.register_schedules(deps.scheduler_service)
-        self._contribs.append(organization)
         await self._register_diary_narrative(deps)
         await self._register_standout_rescoring(deps)
         await self._register_mood_aggregate(deps)

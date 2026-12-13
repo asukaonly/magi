@@ -89,7 +89,7 @@ from ..scheduler.lifecycle import SchedulerActivationModule, SchedulerModule
 from ..hooks.lifecycle import HooksModule
 from ..skills.lifecycle import SkillsModule
 from ..timeline.handler import build_timeline_handler
-from ..timeline.lifecycle import TimelineModule, TimelineSchedulersModule
+from ..timeline.lifecycle import TimelineModule, TimelineOrganizationModule, TimelineSchedulersModule
 from .user_projections import configure_user_projection_runtime
 from ..tools import tool_registry
 from ..tools.lifecycle import ToolsModule
@@ -331,7 +331,8 @@ def _build_exports_and_maintenance_modules(
         L3SummaryScheduleRegistrationModule(context),
         L3MaintenanceScheduleRegistrationModule(context),
         L4MaintenanceScheduleRegistrationModule(context),
-        TimelineSchedulersModule(context),  # NEW
+        TimelineOrganizationModule(context),
+        TimelineSchedulersModule(context),
         RuntimeOperationalGCScheduleRegistrationModule(context),
         OtherDependenciesModule(context),
         ChannelsModule(context, synthesize=synthesize_delivery),

@@ -397,16 +397,17 @@ The current runtime-worker sequence in `bootstrap/runtime_worker_builder.py` is:
 60. `runtime_l3_summary_scheduler`
 61. `runtime_l3_maintenance_scheduler`
 62. `runtime_l4_maintenance_scheduler`
-63. `runtime_timeline_schedulers`
-64. `runtime_operational_gc_scheduler`
-65. `runtime_other_dependencies`
-66. `runtime_channels`
-67. `runtime_outreach`
-68. `runtime_personal_task_reminders`
-69. `runtime_persona_reflection`
-70. `runtime_attention_watches`
-71. `runtime_scheduler_activation`
-72. `runtime_source_sync_executor`
+63. `runtime_timeline_organization`
+64. `runtime_timeline_schedulers`
+65. `runtime_operational_gc_scheduler`
+66. `runtime_other_dependencies`
+67. `runtime_channels`
+68. `runtime_outreach`
+69. `runtime_personal_task_reminders`
+70. `runtime_persona_reflection`
+71. `runtime_attention_watches`
+72. `runtime_scheduler_activation`
+73. `runtime_source_sync_executor`
 
 Important rule: bootstrap order is dependency order, not ownership order. The
 phase lists above group modules for maintainers; they are not a global startup
@@ -445,7 +446,9 @@ separate embedding configuration and do not imply core-model readiness.
 
 The scheduler may run independently of Agent initialization. Every production
 scheduled target is mapped to its lifecycle contributor in
-`bootstrap/schedule_readiness.py`. Unavailable targets keep paused jobs and
+`bootstrap/schedule_readiness.py`. Timeline organization requires the scheduler
+and the L1 and L2 stores. It remains available while model selection is pending
+and through changes of the core model. Unavailable targets keep paused jobs and
 reject manual execution without consuming a persisted one-off task. After
 capabilities resume, the scheduler re-arms those jobs. Source synchronization
 retains its dedicated execution thread. The desktop never decides Python module

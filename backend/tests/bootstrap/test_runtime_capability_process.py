@@ -53,6 +53,19 @@ async def main():
         ingested = await store.ingest_event(event)
         assert ingested["l1_written"]
         assert (await store.l1.get_memory_event(event.event_id)).content == event.content
+        scheduler = context.scheduler.scheduler_service
+        schedule = await scheduler.get_schedule("timeline_organization")
+        assert schedule and await scheduler.get_schedule_availability(schedule) == "enabled"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://isolated",
+            headers={"x-magi-client-id": "local-owner"},
+        ) as client:
+            url = "/api/timeline/organization"
+            pending = (await client.get(url)).json()
+            assert pending["status"] == "running" and pending["pending"] > 0, pending
+            assert (await scheduler.execute_schedule(schedule.schedule_id)).success
+            complete = (await client.get(url)).json()
+            assert complete["status"] == "ready" and complete["updated_at"] and not complete["pending"], complete
         provider = LLMProviderSettings(provider_type='openai', display_name='Isolated')
         provider.api_key = 'test-only'
         provider.services.chat.api_key = 'test-only'
@@ -73,6 +86,7 @@ async def main():
             assert context.memory.unified_memory is store
             assert context.chat.store is chat and context.message_bus.message_bus is bus
             assert store.l2_pipeline.is_running == expected
+            assert await scheduler.get_schedule_availability(schedule) == "enabled"
             assert (await store.l1.get_memory_event(event.event_id)).content == event.content
     finally:
         await shutdown_agent_runtime(strict=True)

@@ -216,8 +216,11 @@ A draft keeps its original feedback scope when it is checked again on save.
 Dismissed, excluded and retired material
 cannot be reintroduced by the organizer.
 
-The `timeline_organization` target runs every 30 seconds under the memory
-operation guard. Each tick consumes up to four pages of 250 L1 changes by
+The independent `runtime_timeline_organization` module registers the
+`timeline_organization` target when L1, L2 and the scheduler are available.
+It runs every 30 seconds under the memory operation guard, including before
+core model selection. Full-clear recovery holds registration.
+Each tick consumes up to four pages of 250 L1 changes by
 committed sequence. The index holds original IDs, occurrence times and
 digested object identities. Progress and the batch commit together. A changed
 governance fingerprint rebuilds the index. Status compares the last committed
