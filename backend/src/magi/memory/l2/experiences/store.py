@@ -202,16 +202,31 @@ class ExperienceRepository:
         statuses: list[str] | None = None,
         time_start: float | None = None,
         time_end: float | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
         offset: int = 0,
+        owner: str | None = None,
+        terms: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """List experiences with optional status and time-window filters."""
+        """Filter the full time window before ranking textual or entity matches."""
         await self._database.initialize()
         query = f"""
             SELECT * FROM experiences AS experience
             WHERE {_active_experience_predicate("experience")}
         """
         args: list[Any] = []
+        if owner is not None:
+            query += " AND owner_id = ?"
+            args.append(owner)
+        if terms:
+            query += """
+                AND EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(lower(
+                    coalesce(user_label,'') || ' ' || coalesce(title,'') || ' ' || coalesce(user_note,'') || ' ' ||
+                    coalesce(magi_interpretation,'') || ' ' || coalesce(intent,'') || ' ' || coalesce(outcome,'') ||
+                    ' ' || coalesce(experience_type,'') || ' ' || coalesce(primary_entity_ids,'') ||
+                    ' ' || coalesce(primary_place_ids,'') || ' ' || coalesce(primary_topic_keys,'')
+                ), term.value))
+            """
+            args.append(json.dumps(terms))
         if status:
             query += " AND status = ?"
             args.append(status)
@@ -237,14 +252,16 @@ class ExperienceRepository:
                 if str(row["status"] or "") not in _DERIVABLE_EXPERIENCE_STATUSES
                 or await _experience_source_seed_is_active(db, row)
             ]
-        page = active_rows[max(0, int(offset)) : max(0, int(offset)) + max(1, int(limit))]
+        start = max(0, int(offset))
+        page = active_rows[start : None if limit is None else start + max(1, int(limit))]
         return [experience_row_to_dict(row) for row in page]
 
     async def linked_experiences(
-        self, *, owner: str, event_ids: list[str], experience_ids: list[str], limit: int,
+        self, *, owner: str, event_ids: list[str], experience_ids: list[str], query: str = "",
+        time_start: float | None = None, time_end: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Resolve selected IDs or visible originals to current, complete event memberships."""
-        if not owner or not (event_ids or experience_ids):
+        """Join actual hits and literal annotations, without truncating before authorization."""
+        if not owner or not (event_ids or experience_ids or query):
             return []
         await self._database.initialize()
         async with sqlite_connection_async(self._database.db_path) as db:
@@ -256,20 +273,27 @@ class ExperienceRepository:
                        AND m.member_type='event') AS ids,
                     (SELECT count(*) FROM experience_dependencies d
                      WHERE d.experience_id=x.experience_id AND d.field='review') AS review_count
-                    FROM experiences x WHERE x.status='active' AND x.owner_id=?
-                    AND (x.experience_id IN (SELECT value FROM json_each(?)) OR x.experience_id IN (
-                        SELECT experience_id FROM experience_members
+                    FROM experiences x WHERE x.status='active' AND x.owner_id=:owner
+                    AND x.merged_into_experience_id IS NULL
+                    AND (:start IS NULL OR x.time_end>=:start) AND (:end IS NULL OR x.time_start<=:end)
+                    AND x.experience_id IN (
+                        SELECT value FROM json_each(:selected)
+                        UNION SELECT experience_id FROM experience_members
                         WHERE member_type='event' AND role!='excluded'
-                          AND member_id IN (SELECT value FROM json_each(?))
-                    )) AND {_active_experience_predicate("x")}
+                          AND member_id IN (SELECT value FROM json_each(:events))
+                        UNION SELECT experience_id FROM experiences
+                        WHERE :query!='' AND owner_id=:owner AND status='active'
+                          AND (instr(lower(user_label),lower(:query)) OR instr(lower(user_note),lower(:query)))
+                    ) AND {_active_experience_predicate("x")}
                     AND NOT EXISTS (SELECT 1 FROM experience_members m WHERE m.experience_id=x.experience_id
                         AND m.role!='excluded' AND m.member_type!='event')
                     AND NOT EXISTS (SELECT 1 FROM experience_dependencies d
                         WHERE d.experience_id=x.experience_id AND NOT EXISTS (
                             SELECT 1 FROM experience_members m WHERE m.experience_id=x.experience_id
                             AND m.member_type='event' AND m.member_id=d.event_id AND m.role!='excluded'))
-                    ORDER BY x.user_pinned DESC, x.time_end DESC, x.experience_id LIMIT ?""",
-                (owner, json.dumps(experience_ids), json.dumps(event_ids), limit),
+                    ORDER BY x.user_pinned DESC, x.time_end DESC, x.experience_id""",
+                {"owner": owner, "selected": json.dumps(experience_ids), "events": json.dumps(event_ids),
+                 "query": query, "start": time_start, "end": time_end},
             )
         items = []
         for row in rows:

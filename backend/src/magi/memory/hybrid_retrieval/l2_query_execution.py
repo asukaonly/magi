@@ -192,6 +192,7 @@ async def _retrieve_l2_channels(
         retrieve_experiences(
             plan,
             host._store,
+            owner=user_id,
             limit=conditions.limit,
         )
         if conditions.include_experiences

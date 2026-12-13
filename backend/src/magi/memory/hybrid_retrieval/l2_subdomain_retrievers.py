@@ -440,6 +440,7 @@ async def retrieve_experiences(
     plan: L2GroundingPlan,
     store: Any,
     *,
+    owner: str | None = None,
     limit: int = 10,
 ) -> list[dict[str, Any]]:
     """Retrieve user-facing experiences that match a recall query.
@@ -452,9 +453,13 @@ async def retrieve_experiences(
         return []
 
     tc = plan.temporal_context
-    experiences = await _query_experiences_by_time(store, tc, limit=max(limit * 4, 20))
     terms = _experience_search_terms(plan)
-    has_query_signal = bool(terms or plan.subject_entity_ids or plan.object_entity_ids)
+    anchors = [*plan.subject_entity_ids, *plan.object_entity_ids]
+    has_query_signal = bool(terms or anchors)
+    experiences = await _query_experiences_by_time(
+        store, tc, owner=owner, terms=list(dict.fromkeys([*terms, *(key.lower() for key in anchors)])),
+        limit=None if has_query_signal else max(limit * 4, 20),
+    )
 
     candidates: list[dict[str, Any]] = []
     for experience in experiences:
@@ -495,9 +500,13 @@ async def _query_experiences_by_time(
     store: Any,
     tc: Any,
     *,
-    limit: int = 20,
+    owner: str | None,
+    terms: list[str],
+    limit: int | None,
 ) -> list[dict[str, Any]]:
-    kwargs: dict[str, Any] = {"limit": limit, "statuses": list(_ACTIVE_EXPERIENCE_STATUSES)}
+    kwargs: dict[str, Any] = {
+        "limit": limit, "statuses": list(_ACTIVE_EXPERIENCE_STATUSES), "terms": terms, "owner": owner,
+    }
     if tc is not None and tc.mode != "none":
         if tc.mode == "current":
             kwargs["time_start"] = time.time() - 86400 * 30

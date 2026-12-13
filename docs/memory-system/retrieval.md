@@ -649,11 +649,15 @@ evidence references and ranking data. Narrative quality never supplies a fact
 confidence. A user note takes priority over the generated interpretation even
 when compacting the tool result. A rejected interpretation is omitted.
 
-Scoped recall searches authorized originals first. A reverse membership lookup
-can recover linked experiences. Before releasing a derived result the caller
-resolves all contributing IDs in batches, applying the principal, retained
-connection, correction and model egress policies. The current page of search
-hits is insufficient to prove or disprove membership in a permitted source.
+Episode and experience recall combine ranked L2 matches, literal user titles
+and notes, and reverse membership links from authorized L1 hits. Text and
+entity matching cover the full requested time range before the result limit.
+One title hit cannot disable the reverse lookup. Each experience appears once,
+with exact titles first. A scoped query may match a title without a matching
+L1 snippet. All contributors must still pass the principal, retained connection,
+correction and model checks, including originals outside the visible page.
+Later checks only revalidate surviving IDs. They cannot repopulate an item
+removed by ranking, model selection or the answer window.
 
 Experience recall resolves the current owner, active membership and field
 dependencies before selection and again after model calls. A contributor that

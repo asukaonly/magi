@@ -29,7 +29,7 @@ class RetainedSourceScope:
         with bind_retained_scope(self):
             from ..experience_evidence import authorize_experiences
 
-            experiences = await authorize_experiences(memory, payload, request) if payload.l2_experiences else []
+            experiences = await authorize_experiences(memory, payload, request, expand=False) if payload.l2_experiences else []
             verified = await govern_summary_evidence(memory, candidates, request, USER_VISIBLE_L1_RETRIEVAL_SCOPES)
         allowed = {ref for item in verified for ref in item["source_event_ids"]}
         restricted = self.restrict(payload, verified=allowed)

@@ -465,7 +465,7 @@ class HybridRetrievalService(
     ) -> RetrievalPayload:
         payload = await measure("grounding", self._grounding_filter.apply(payload, request))
         from ..experience_evidence import authorize_experiences
-        payload.l2_experiences = await authorize_experiences(self._memory, payload, request)
+        payload.l2_experiences = await authorize_experiences(self._memory, payload, request, expand=False)
         payload = await self._apply_structured_recall(
             request=request,
             recall_shape=recall_shape,

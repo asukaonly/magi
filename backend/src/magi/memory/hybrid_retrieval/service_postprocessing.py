@@ -173,10 +173,9 @@ class HybridRetrievalPostProcessingMixin:
         from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
         from ..recall_events import govern_summary_evidence
 
-        if payload.l2_experiences:
-            from ..experience_evidence import authorize_experiences
+        from ..experience_evidence import authorize_experiences
 
-            payload.l2_experiences = await authorize_experiences(host._memory, payload, request)
+        payload.l2_experiences = await authorize_experiences(host._memory, payload, request)
         payload.l3_reflections = await govern_summary_evidence(
             host._memory, payload.l3_reflections, request,
             payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES,
@@ -381,7 +380,7 @@ class HybridRetrievalPostProcessingMixin:
                 from ..experience_evidence import authorize_experiences
 
                 eligible_experiences = await authorize_experiences(
-                    host._memory, payload, replace(request, is_local_llm=False),
+                    host._memory, payload, replace(request, is_local_llm=False), expand=False,
                 )
                 if eligible_experiences != payload.l2_experiences or len(eligible) != len(payload.l3_reflections):
                     payload.trace["manifest_selector"] = "skipped_recipient_privacy"
