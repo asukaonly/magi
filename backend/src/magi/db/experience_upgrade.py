@@ -11,8 +11,8 @@ import re
 import sqlite3
 
 from alembic.script import ScriptDirectory
-import yaml
 
+from ..config.yaml_registry import safe_load_yaml
 from ..utils.runtime import RuntimePaths
 from .migrations.memory_shared.versions.v68_experience_curation import (
     LEGACY_TABLES,
@@ -36,8 +36,11 @@ def read_only(path: Path) -> sqlite3.Connection:
 def archive_files(paths: RuntimePaths) -> tuple[Path, ...]:
     """Resolve the same archive location as the memory lifecycle."""
     config = paths.config_dir / "agent.yaml"
-    settings = (yaml.safe_load(config.read_bytes()) or {}) if config.is_file() else {}
-    directory = (settings.get("memory") or {}).get("archive_path")
+    directory = None
+    if config.is_file():
+        with config.open(encoding="utf-8") as stream:
+            settings = safe_load_yaml(stream) or {}
+        directory = (settings.get("memory") or {}).get("archive_path")
     root = Path(directory).expanduser() if directory else paths.memory_dir / "archive"
     if not root.exists():
         return ()
@@ -58,7 +61,8 @@ def _has_table(db: sqlite3.Connection, name: str) -> bool:
 def archived_reviews(db: sqlite3.Connection) -> int:
     if not _has_table(db, "archived_l3_summaries"):
         return 0
-    return db.execute(f"SELECT COUNT(*) FROM archived_l3_summaries WHERE {_ARCHIVE_REVIEW}").fetchone()[0]
+    row = db.execute(f"SELECT COUNT(*) FROM archived_l3_summaries WHERE {_ARCHIVE_REVIEW}").fetchone()
+    return int(row[0])
 
 
 def legacy_counts(path: Path, archives: Iterable[Path] = ()) -> dict[str, int]:

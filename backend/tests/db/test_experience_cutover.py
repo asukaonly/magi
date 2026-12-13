@@ -155,11 +155,18 @@ def test_legacy_draft_requires_consent_before_any_startup_or_cli_migration(
         cutover.experience_cutover(paths.base_dir)
 
 
-@pytest.mark.parametrize("case", ["archive", "orphan_member", "review"])
+@pytest.mark.parametrize("case", ["archive", "custom_archive", "orphan_member", "review"])
 def test_preflight_does_not_depend_on_a_formal_experience(tmp_path: Path, case: str) -> None:
     paths = _old(tmp_path)
-    if case == "archive":
-        _archive(paths)
+    if case in {"archive", "custom_archive"}:
+        archive = _archive(paths)
+        if case == "custom_archive":
+            target = tmp_path / "offline archive"
+            archive.parent.rename(target)
+            paths.config_dir.mkdir(parents=True, exist_ok=True)
+            (paths.config_dir / "agent.yaml").write_text(
+                f"memory:\n  archive_path: {json.dumps(str(target))}\n", encoding="utf-8"
+            )
     else:
         with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
             if case == "orphan_member":
