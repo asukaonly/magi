@@ -25,6 +25,7 @@ const draft = {
   event_ids:['song'], evidence:[original], target_experience_id:null,
 };
 const detail = {
+  reading_sections:[{chapter_id:null, count:2, records:[other,original]}],
   experience_id:'trip', progress:'ongoing', status:'active', version:'version-1', annotation_revision:'b'.repeat(64),
   structure_revision:3, decision_revision:4, review_rejected:false, chapters:[], excluded_event_ids:[], excluded_evidence:[],
   user_label:'Summer / 2026', user_note:'A business trip', user_pinned:false,

@@ -65,11 +65,16 @@ async def experiences(
 
 @timeline_experience_router.get("/experiences/{experience_id}")
 async def experience(
-    request: Request, experience_id: str, include_hidden: bool = False
+    request: Request,
+    experience_id: str,
+    include_hidden: bool = False,
+    focus_event_id: str | None = Query(None, min_length=1, max_length=512),
 ) -> dict[str, Any]:
     history = _history(request)
     reader = ExperienceReader(history)
-    item = await _result(reader.detail(experience_id, hidden=include_hidden))
+    item = await _result(
+        reader.detail(experience_id, hidden=include_hidden, focus_event_id=focus_event_id)
+    )
     review = await _result(
         ReviewStore(reader.store.path, reader.store.owner).preview(history, experience_id)
     )
@@ -83,12 +88,21 @@ async def experience_evidence(
     request: Request,
     experience_id: str,
     include_hidden: bool = False,
+    chapter_id: str | None = Query(None, min_length=1, max_length=512),
+    unassigned: bool = False,
     limit: int = Query(50, ge=1, le=100),
     cursor: str | None = Query(None, max_length=128),
 ) -> dict[str, Any]:
+    if unassigned and chapter_id is not None:
+        raise HTTPException(422, "Choose a chapter or unassigned records")
     return await _result(
         ExperienceReader(_history(request)).members(
-            experience_id, hidden=include_hidden, limit=limit, cursor=cursor
+            experience_id,
+            hidden=include_hidden,
+            limit=limit,
+            cursor=cursor,
+            chapter_id=chapter_id,
+            unassigned=unassigned,
         )
     )
 

@@ -68,6 +68,38 @@ def _draft_summary(item: Row) -> Row:
     }
 
 
+def _sections(item: Row) -> dict[str | None, list[str]]:
+    """Preserve chapter order and use occurrence order inside each chapter."""
+    sections: dict[str | None, list[str]] = {
+        chapter["chapter_id"]: [] for chapter in item["chapters"]
+    }
+    assignments = {
+        ref: chapter["chapter_id"] for chapter in item["chapters"] for ref in chapter["event_ids"]
+    }
+    if not assignments.keys() <= set(item["source_event_ids"]):
+        raise unavailable()
+    for ref in item["source_event_ids"]:
+        sections.setdefault(assignments.get(ref), []).append(ref)
+    return sections
+
+
+def _reading_sections(item: Row, originals: dict[str, Row], focus: str | None) -> list[Row]:
+    """Include a requested member alongside the first and last records, without another read."""
+    result = []
+    for chapter, refs in _sections(item).items():
+        if not refs:
+            continue
+        selected = {refs[0], refs[-1], focus}
+        result.append(
+            {
+                "chapter_id": chapter,
+                "count": len(refs),
+                "records": [evidence(originals[ref]) for ref in refs if ref in selected],
+            }
+        )
+    return result
+
+
 class ExperienceReader:
     def __init__(self, history: PersonalHistory):
         self.history = history
@@ -158,7 +190,9 @@ class ExperienceReader:
             "next_cursor": continuation(scope, next_offset) if next_offset < count else None,
         }
 
-    async def detail(self, key: str, *, hidden: bool = False) -> Row:
+    async def detail(
+        self, key: str, *, hidden: bool = False, focus_event_id: str | None = None
+    ) -> Row:
         item = await self.store.read(key, hidden=hidden)
         refs = item["source_event_ids"]
         originals = await authorized(self.history, refs)
@@ -173,6 +207,7 @@ class ExperienceReader:
             review = None
         return {
             **_summary(item, originals[refs[0]]),
+            "reading_sections": _reading_sections(item, originals, focus_event_id),
             **{
                 k: item[k]
                 for k in (
@@ -189,19 +224,35 @@ class ExperienceReader:
             "experience_review": {"content": review} if review else None,
         }
 
-    async def members(self, key: str, *, hidden: bool, limit: int, cursor: str | None) -> Row:
+    async def members(
+        self,
+        key: str,
+        *,
+        hidden: bool,
+        limit: int,
+        cursor: str | None,
+        chapter_id: str | None = None,
+        unassigned: bool = False,
+    ) -> Row:
         item = await self.store.read(key, hidden=hidden)
         revision = version(item)
         scope = [
             revision,
             self.history.client_id,
             hidden,
+            chapter_id,
+            unassigned,
             await governance_revision(self.history.memory),
         ]
         offset = start_offset(scope, cursor)
         refs = item["source_event_ids"]
         originals = await authorized(self.history, refs)
         require_version(revision, version(await self.store.read(key, hidden=hidden)))
+        if chapter_id is not None or unassigned:
+            sections = _sections(item)
+            if chapter_id not in sections:
+                raise unavailable()
+            refs = sections[chapter_id]
         page = [evidence(originals[k]) for k in refs[offset : offset + limit]]
         return {
             "items": page,

@@ -848,3 +848,71 @@ async def test_pin_keeps_continuation_valid_and_eligibility_changes_require_rech
         "event_ids": ["two"], "target_experience_id": None,
     })).json()
     assert not updated["target_changed"] and updated["target_experience_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeline):
+    client, memory = timeline
+    times = {"two": 1_720_000_000.0}
+    for i in range(1, 108):
+        ref = f"event-{i}"
+        times[ref] = times["two"] + i
+        await memory.l1.store(
+            replace(
+                _event(ref, timestamp=times[ref], content=f"Record {i}"),
+                user_id=CANONICAL_LOCAL_USER,
+                source="browser",
+            )
+        )
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    draft = await store.create_draft("long", {}, times)
+    key = await store.confirm(draft, (await store.read_draft(draft))["revision"], "commit", times)
+    path = f"experiences/{key}"
+    item = (await client.get(path)).json()
+    refs = list(times)
+    chapters = [
+        {"chapter_id": "start", "title": "Start", "event_ids": refs[:51]},
+        {"chapter_id": "end", "title": "End", "event_ids": refs[51:-1][::-1]},
+    ]
+    result = await client.post(
+        "experiences/apply",
+        json={
+            "action": "chapters",
+            "experience_id": key,
+            "chapters": chapters,
+            "expected_structure_revision": item["structure_revision"],
+            "expected_decision_revision": item["decision_revision"],
+            "idempotency_key": "assign",
+        },
+    )
+    assert result.status_code == 200
+    card = (await client.get("experiences")).json()["items"][0]
+    assert card["chapter_titles"] == ["Start", "End"]
+    assert card["latest_evidence"]["event_id"] == refs[-1]
+    detail = (await client.get(path, params={"focus_event_id": refs[102]})).json()
+    sections = detail["reading_sections"]
+    assert [s["count"] for s in sections] == [51, 56, 1]
+    assert [r["event_id"] for r in sections[1]["records"]] == [refs[51], refs[102], refs[-2]]
+    assert sections[-1]["chapter_id"] is None
+    assert "work other" not in (await client.get(path, params={"focus_event_id": "other"})).text
+
+    url = path + "/evidence"
+    first = (await client.get(url, params={"chapter_id": "end"})).json()
+    assert [r["event_id"] for r in first["items"]] == refs[51:101]
+    cursor = first["next_cursor"]
+    second = (await client.get(url, params={"chapter_id": "end", "cursor": cursor})).json()
+    assert [r["event_id"] for r in second["items"]] == refs[101:-1]
+    assert second["next_cursor"] is None
+    assert (await client.get(url, params={"cursor": cursor})).status_code == 409
+    assert (
+        await client.get(url, params={"chapter_id": "start", "cursor": cursor})
+    ).status_code == 409
+    assert (await client.get(url, params={"chapter_id": "unknown"})).status_code == 404
+    assert (
+        await client.get(url, params={"chapter_id": "end", "unassigned": True})
+    ).status_code == 422
+    unassigned = (await client.get(url, params={"unassigned": True})).json()
+    assert [r["event_id"] for r in unassigned["items"]] == [refs[-1]]
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.get(url, params={"chapter_id": "end"})).status_code == 404
+    assert (await client.get(path, params={"focus_event_id": refs[102]})).status_code == 404

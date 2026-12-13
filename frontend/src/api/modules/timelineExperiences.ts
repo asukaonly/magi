@@ -19,7 +19,11 @@ const experience = z.object({
 const listEntry = experience.extend({
   latest_evidence: evidence, chapter_titles: z.array(z.string()),
 });
+const section = z.object({
+  chapter_id: id.nullable(), count: z.number().int().positive(), records: z.array(evidence).min(1).max(3),
+});
 const detail = experience.extend({
+  reading_sections: z.array(section).min(1),
   version: id, annotation_revision: z.string().regex(/^[0-9a-f]{64}$/),
   decision_revision: revision, structure_revision: revision, chapters: z.array(chapter),
   review_rejected: z.boolean(), excluded_event_ids: z.array(id), excluded_evidence: z.array(evidence),
@@ -99,11 +103,14 @@ export const experienceApi = {
     };
     return page(listEntry).parse(unwrapGatewayPayload(await api.get('/timeline/experiences', { params })));
   },
-  async get(key: string, hidden: boolean) {
-    return readDetail(key, unwrapGatewayPayload(await api.get(path(key), {params: {include_hidden: hidden}})));
+  async get(key: string, hidden: boolean, eventId?: string) {
+    return readDetail(key, unwrapGatewayPayload(await api.get(path(key), {params: {include_hidden: hidden, focus_event_id: eventId}})));
   },
-  async evidence(key: string, expectedVersion: string, hidden: boolean, cursor?: string) {
-    const params = { limit: 50, cursor, include_hidden: hidden };
+  async evidence(key: string, expectedVersion: string, hidden: boolean, cursor?: string, chapter?: string | null) {
+    const params = {
+      limit: 50, cursor, include_hidden: hidden,
+      ...(chapter === null ? {unassigned: true} : {chapter_id: chapter}),
+    };
     const result = page(evidence).extend({version:id}).parse(unwrapGatewayPayload(await api.get(`${path(key)}/evidence`, { params })));
     if (result.version !== expectedVersion) throw new Error('Experience evidence changed');
     return result;
