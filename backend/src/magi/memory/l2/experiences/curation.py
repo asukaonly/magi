@@ -226,6 +226,13 @@ class CurationStore:
             elif action in {"reject_review", "accept_review"}:
                 if action == "accept_review" and not review:
                     raise invalid("Missing review")
+                if action == "accept_review":
+                    rows = await db.execute_fetchall(
+                        "SELECT content FROM experience_review_previews WHERE experience_id=? AND preview_id=?",
+                        (key, command.get("preview_id")),
+                    )
+                    if not rows or json.loads(rows[0][0]).get("content") != review:
+                        raise unavailable()
                 await withdraw_generated(db, key)
                 await db.execute(
                     """UPDATE experiences SET magi_interpretation=?,review_rejected=?,

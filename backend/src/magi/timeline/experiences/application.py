@@ -109,3 +109,28 @@ class Curation:
             key=key, request_id=request_id, command=body, times=await self.times(ids) if ids else {}
         )
         return {"ok": True}
+
+    async def review(self, key: str, request_id: str, body: Row) -> Row:
+        from ...i18n import llm_language_label
+        from ...memory.l3.curated_reviews import ReviewStore
+
+        reviews = ReviewStore(self.store.path, self.store.owner)
+        await self.reader.detail(key)
+        action = body["action"]
+        if action == "request":
+            task = await reviews.request(self.history, key, request_id, body, llm_language_label())
+            return {"ok": True, "task_id": task}
+        command = {**body, "action": action + "_review"}
+        if await self.store.replayed(request_id, ["apply", key, command]):
+            return {"ok": True}
+        content = None
+        if action == "accept":
+            preview = (await reviews.preview(self.history, key)).get("review_preview")
+            if not preview:
+                raise unavailable()
+            require_version(body.get("preview_id"), preview["preview_id"])
+            content = preview["content"]
+        await self.store.apply(
+            key=key, request_id=request_id, command=command, times={}, review=content
+        )
+        return {"ok": True}

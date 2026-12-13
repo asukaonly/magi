@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ...core.client_models import ClientModel
 from ...memory.l2.experiences.curation_reader import ExperienceReader
+from ...memory.l3.curated_reviews import ReviewStore
 from ...memory.personal_history import HistoryChanged
 from ..services.memory_application import memory_application_result
 from .memory.operation_boundary import memory_operation_boundary
@@ -58,9 +59,13 @@ async def experiences(
 async def experience(
     request: Request, experience_id: str, include_hidden: bool = False
 ) -> dict[str, Any]:
-    return await _result(
-        ExperienceReader(_history(request)).detail(experience_id, hidden=include_hidden)
+    history = _history(request)
+    reader = ExperienceReader(history)
+    item = await _result(reader.detail(experience_id, hidden=include_hidden))
+    review = await _result(
+        ReviewStore(reader.store.path, reader.store.owner).preview(history, experience_id)
     )
+    return {**item, **review}
 
 
 @timeline_experience_router.get(

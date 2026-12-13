@@ -219,3 +219,19 @@ async def configure(request: Request, body: OrganizationEdit) -> dict[str, Any]:
     if history.client_id != "local-owner":
         raise HTTPException(403, "Only the local owner can configure organization")
     return await _result(organizer.organization(history, body.model_dump(exclude_none=True)))
+
+
+class Review(Versioned):
+    action: Literal["request", "accept", "reject"]
+    preview_id: Id | None = None
+
+
+@timeline_curation_router.post("/experiences/{experience_id}/review")
+async def review(request: Request, experience_id: str, body: Review) -> dict[str, Any]:
+    return await _result(
+        Curation(_history(request)).review(
+            experience_id,
+            body.idempotency_key,
+            body.model_dump(exclude={"idempotency_key"}, exclude_none=True),
+        )
+    )

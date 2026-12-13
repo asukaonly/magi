@@ -195,6 +195,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/experiences": {"GET"},
         "/experiences/{experience_id}": {"GET", "PATCH"},
         "/experiences/apply": {"POST"},
+        "/experiences/{experience_id}/review": {"POST"},
         "/experiences/{experience_id}/cover": {"POST"},
         "/experiences/{experience_id}/evidence": {"GET"},
         "/drafts": {"GET", "POST"},

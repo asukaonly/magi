@@ -4,6 +4,7 @@ from typing import Any
 
 from ...identity import CANONICAL_LOCAL_USER
 from ...memory.application_errors import MemoryApplicationError
+from ...memory.l3.curated_reviews import ReviewStore
 from ...memory.personal_history import PersonalHistory
 from ...scheduler.contracts import (
     ScheduledExecutionContext,
@@ -38,6 +39,8 @@ class OrganizationSchedule:
         )
         try:
             await refresh(history, batches=4)
+            # Only explicitly requested reviews are queued. Bound each tick to one model request.
+            await ReviewStore(self.memory.l2.db_path, history.user_id).process(history)
         except MemoryApplicationError as exc:
             return ScheduledExecutionResult(success=False, message=exc.reason)
         return ScheduledExecutionResult(success=True)

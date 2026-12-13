@@ -266,3 +266,113 @@ async def test_organization_is_reversible_and_requires_confirmation(timeline):
     assert not (await client.get("suggestions")).json()["items"]
     client.headers["x-magi-client-id"] = "paired"
     assert (await client.post("organization", json={"model_enabled": True})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_model_preview_is_budgeted_private_and_revision_bound(timeline, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from magi.memory.l3 import curated_reviews as review
+    from magi.timeline.experiences.scheduler import OrganizationSchedule
+
+    client, memory = timeline
+    adapter = SimpleNamespace(base_url="https://example.org", model_name="test")
+    memory.scenario_llm_pool = SimpleNamespace(get=lambda scenario: adapter)
+    budget = SimpleNamespace(check=AsyncMock(return_value=SimpleNamespace(allowed=True)))
+    monkeypatch.setattr(review, "get_background_llm_budget_guard", lambda: budget)
+    bridge = SimpleNamespace(
+        chat_response=AsyncMock(
+            return_value=SimpleNamespace(content='{"content":"work", "evidence":["E1"]}')
+        )
+    )
+    monkeypatch.setattr(review, "LLMProviderBridge", lambda adapter: bridge)
+
+    async def create(event):
+        draft = (
+            await client.post("drafts", json={"event_ids": [event], "idempotency_key": event})
+        ).json()
+        return (
+            await client.post(
+                f"drafts/{draft['draft_id']}/commit",
+                json={"expected_revision": draft["revision"], "idempotency_key": event + "-commit"},
+            )
+        ).json()
+
+    def command(item, action, key):
+        return {
+            "action": action,
+            "idempotency_key": key,
+            "expected_structure_revision": item["structure_revision"],
+            "expected_decision_revision": item["decision_revision"],
+        }
+
+    item = await create("one")
+    url = "experiences/" + item["experience_id"]
+    endpoint = url + "/review"
+    request = command(item, "request", "generate")
+    assert (await client.post(endpoint, json=request)).status_code == 400
+    await client.post("organization", json={"model_enabled": True})
+    local = await create("two")
+    assert (
+        await client.post(
+            "experiences/" + local["experience_id"] + "/review",
+            json=command(local, "request", "local"),
+        )
+    ).status_code == 404
+    first = await client.post(endpoint, json=request)
+    assert first.status_code == 200, first.text
+    assert (await client.post(endpoint, json=request)).json() == first.json()
+    assert (await client.get(url)).json()["review_status"] == "queued"
+    bridge.chat_response.assert_not_awaited()
+    scheduler = OrganizationSchedule(memory)
+    await scheduler.handle(None)
+    current = (await client.get(url)).json()
+    assert current["review_status"] == "ready", current
+    assert current["review_preview"]["content"] == "work" and not current["experience_review"]
+    assert current["review_preview"]["preview_id"] == first.json()["task_id"]
+    accept = {**command(current, "accept", "adopt"), "preview_id": first.json()["task_id"]}
+    assert (await client.post(endpoint, json={**accept, "preview_id": "wrong"})).status_code == 409
+    assert (await client.post(endpoint, json=accept)).status_code == 200
+    saved = (await client.get(url)).json()
+    assert saved["experience_review"]["content"] == "work"
+    assert (await client.post(endpoint, json=command(saved, "request", "again"))).status_code == 200
+    assert (await client.post(endpoint, json=command(saved, "reject", "remove"))).status_code == 200
+    await scheduler.handle(None)
+    latest = (await client.get(url)).json()
+    assert (
+        latest["review_rejected"]
+        and not latest["experience_review"]
+        and latest["review_status"] == "idle"
+    )
+    bridge.chat_response.assert_awaited_once()
+    budget.check.return_value = SimpleNamespace(allowed=False)
+    await client.post(endpoint, json=command(latest, "request", "blocked"))
+    await scheduler.handle(None)
+    assert (await client.get(url)).json()["review_status"] == "failed"
+    bridge.chat_response.assert_awaited_once()
+    budget.check.return_value = SimpleNamespace(allowed=True)
+    bridge.chat_response.return_value = SimpleNamespace(
+        content='{"content":"forged","evidence":["E7"]}'
+    )
+    await client.post(endpoint, json=command(latest, "request", "badref"))
+    await scheduler.handle(None)
+    assert (await client.get(url)).json()["review_status"] == "failed"
+    assert bridge.chat_response.await_count == 2
+
+    async def late(**kwargs):
+        response = await client.patch(
+            url,
+            json={
+                "user_note": "Actually a work trip",
+                "expected_revision": latest["annotation_revision"],
+            },
+        )
+        assert response.status_code == 200
+        return SimpleNamespace(content='{"content":"vacation","evidence":["E1"]}')
+
+    bridge.chat_response.side_effect = late
+    await client.post(endpoint, json=command(latest, "request", "late"))
+    await scheduler.handle(None)
+    final = (await client.get(url)).json()
+    assert final["review_status"] == "idle" and not final.get("review_preview")
+    assert final["user_note"] == "Actually a work trip"

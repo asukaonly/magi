@@ -109,18 +109,21 @@ class ExperienceReader:
             )
         if drafts:
             refs = [
-                [v["event_id"] for v in json.loads(row["possible_evidence_json"])]
-                for row in rows
+                [v["event_id"] for v in json.loads(row["possible_evidence_json"])] for row in rows
             ]
             keys = list(dict.fromkeys(k for group in refs for k in group))
-            originals = {row["event_id"] for row in await self.history.originals(keys)} if keys else set()
+            originals = (
+                {row["event_id"] for row in await self.history.originals(keys)} if keys else set()
+            )
             items = [
-                _draft_summary(dict(row)) for row, group in zip(rows, refs, strict=True)
+                _draft_summary(dict(row))
+                for row, group in zip(rows, refs, strict=True)
                 if group and set(group) <= originals
             ]
         else:
             matches = await authorized_experiences(
-                self.history, [experience_row_to_dict(row) for row in rows],
+                self.history,
+                [experience_row_to_dict(row) for row in rows],
             )
             items = [_summary(match.item, match.first) for match in matches]
         require_version(revision, await governance_revision(self.history.memory))
@@ -174,10 +177,7 @@ class ExperienceReader:
         refs = item["source_event_ids"]
         originals = await authorized(self.history, refs)
         require_version(revision, version(await self.store.read(key, hidden=hidden)))
-        page = [
-            {**evidence(originals[k]), "correction_status": originals[k]["correction_status"]}
-            for k in refs[offset : offset + limit]
-        ]
+        page = [evidence(originals[k]) for k in refs[offset : offset + limit]]
         return {
             "items": page,
             "version": revision,
