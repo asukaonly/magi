@@ -605,7 +605,8 @@ export const TimelinePage: React.FC = () => {
         existingEntry={editingEntry}
         onClose={() => { setEntrySheetOpen(false); setEditingEntry(null); }}
         onSaved={handleEntrySaved}
-        initialLocationLabel={viewport?.place_hints?.[0] ?? null}
+        initialDate={!isCurrentPeriod && (scale === 'day' || scale === 'hour') ? selectedRangeStart : undefined}
+        initialLocationLabel={isCurrentPeriod && (scale === 'day' || scale === 'hour') ? viewport?.place_hints?.[0] : null}
       />
     </main></SourceIconProvider>
   );

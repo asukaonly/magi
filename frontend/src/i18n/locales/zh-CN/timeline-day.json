@@ -14,5 +14,9 @@
   "viewSource": "打开原网页",
   "back": "回到原记录",
   "read": "查看这条记录",
-  "aroundFailed": "无法读取前后记录。"
+  "aroundFailed": "无法读取前后记录。",
+  "noteDay": "补记日期",
+  "noteTime": "选择时间",
+  "noteNow": "改为记录现在",
+  "invalidTime": "请选择当天有效的本地时间。"
 }

@@ -966,3 +966,19 @@ describe("QuickEntrySheet", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
+
+
+it('waits for an explicit local time when adding a note to a past day', async () => {
+  const user = userEvent.setup();
+  render(<QuickEntrySheet open onClose={vi.fn()} initialDate="2024-03-18" initialLocationLabel="Old place"/>);
+  await user.type(screen.getByRole('textbox'), 'Trip');
+  const save = screen.getByRole('button', {name:'保存'});
+  expect(save).toBeDisabled();
+  expect(screen.queryByText('Old place')).toBeNull();
+  expect(screen.getByLabelText('timeline.readDay.noteDay')).toHaveValue('2024-03-18');
+  fireEvent.change(screen.getByLabelText('timeline.readDay.noteTime'), {target:{value:'14:30'}});
+  await user.click(save);
+  expect(createMock).toHaveBeenCalledWith(expect.objectContaining({
+    event_at: new Date(2024,2,18,14,30).getTime()/1000, location_label:null,
+  }));
+});

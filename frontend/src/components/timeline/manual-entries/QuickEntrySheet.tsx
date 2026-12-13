@@ -39,6 +39,8 @@ interface QuickEntrySheetProps {
   onSaved?: (entry: ManualEntry) => void;
   /** Auto-attached location chip (from LocationResolver), if available. */
   initialLocationLabel?: string | null;
+  /** Browsing a past date preselects the day but never invents a time or location. */
+  initialDate?: string;
 }
 
 const MOODS: MoodValence[] = ['warm', 'bright', 'neutral', 'cool', 'tense'];
@@ -213,6 +215,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   existingEntry,
   onSaved,
   initialLocationLabel,
+  initialDate,
 }) => {
   const { t } = useTranslation('app');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -235,6 +238,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const [bodyDoc, setBodyDoc] = useState<Record<string, unknown> | null>(null);
   const { attachments, uploadFile, retryUpload, removeAttachment, resetAttachments } = useEntryAttachments(open);
   const [mood, setMood] = useState<MoodValence | null>(null);
+  const [backfill, setBackfill] = useState<{ date: string; time: string } | null>(null);
   const [timeShift, setTimeShift] = useState<TimeShift>({ kind: 'now' });
   /** Single Radix Popover for time selection; Popper handles edge collision
    *  so the calendar can't overflow the sheet boundary. */
@@ -280,6 +284,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setLocation(null);
     setWeather(null);
     setTimeShift({ kind: 'now' });
+    setBackfill(null);
     setSaving(false);
   }, [resetAttachments, beginEditRequest]);
 
@@ -312,12 +317,13 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setEditConflict(false);
     setSaving(false);
 
+    setBackfill(!existingEntry && initialDate ? { date: initialDate, time: '' } : null);
     if (existingEntry) {
       autoLocationLabelRef.current = null;
       applyExistingEntry(existingEntry);
     } else {
       editBaseline.current = null;
-      const initialAutoLocation = normalizeLocationHint(initialLocationLabel);
+      const initialAutoLocation = initialDate ? null : normalizeLocationHint(initialLocationLabel);
       autoLocationLabelRef.current = initialAutoLocation;
       setBody('');
       setBodyDoc(null);
@@ -336,7 +342,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setTimePickerOpen(false);
     setMoodPickerOpen(false);
     setEditingLocation(false);
-  }, [open, existingEntry, initialLocationLabel, applyExistingEntry, resetAttachments]);
+  }, [open, existingEntry, initialDate, initialLocationLabel, applyExistingEntry, resetAttachments]);
 
   // Apply a location that resolves after the sheet opens without touching the
   // rest of the draft. Once the user edits or clears location, their choice
@@ -347,9 +353,15 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     if (
       !open
       || existingEntry
+      || initialDate
       || locationEditedRef.current
       || createAttemptRef.current
     ) {
+      return;
+    }
+    if (timeShift.kind !== 'now') {
+      if (autoLocationLabelRef.current) setLocation(null);
+      autoLocationLabelRef.current = null;
       return;
     }
     const nextAutoLocation = normalizeLocationHint(initialLocationLabel);
@@ -361,10 +373,14 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     }
     autoLocationLabelRef.current = nextAutoLocation;
     setLocation(nextAutoLocation);
-  }, [open, existingEntry, initialLocationLabel]);
+  }, [open, existingEntry, initialDate, timeShift.kind, initialLocationLabel]);
 
   const hasContent = body.trim().length > 0 || attachments.length > 0;
-  const canSave = hasContent && attachments.every((draft) => draft.status === 'ready') && !saving && !editConflict;
+  const localDate = backfill ? new Date(backfill.date + 'T' + backfill.time) : null;
+  const validTime = !backfill || Boolean(backfill.date && backfill.time && localDate
+    && localDate.toTimeString().slice(0, 5) === backfill.time);
+  const backfillAt = localDate ? localDate.getTime() / 1000 : undefined;
+  const canSave = hasContent && validTime && attachments.every((draft) => draft.status === 'ready') && !saving && !editConflict;
   const moodHint = useCallback(
     (value: MoodValence) => {
       const hint = MOOD_HINT[value];
@@ -390,7 +406,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     // would pollute quick-mode saves with an explicit empty document.
     // The backend's reader treats absent and null identically (falls
     // back to plain body), so omitting is the cleaner signal.
-    const requestedEventAt = shiftToEventAt(timeShift);
+    const chosenTime: TimeShift = backfillAt == null ? timeShift : {kind:'custom', eventAt:backfillAt};
+    const requestedEventAt = shiftToEventAt(chosenTime);
     const createAsNew = !existingEntry || editRetryAsNewRef.current;
     let createAttempt: CreateAttempt | null = null;
     if (createAsNew) {
@@ -400,7 +417,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         mood,
         location,
         attachmentRefs: refs,
-        timeShift,
+        timeShift: chosenTime,
       });
       createAttempt = createAttemptRef.current;
       if (!createAttempt || createAttempt.fingerprint !== fingerprint) {
@@ -502,7 +519,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       if (isCurrent()) setSaving(false);
     }
   }, [
-    canSave, attachments, body, bodyDoc, timeShift, mood, location, weather,
+    canSave, attachments, body, bodyDoc, timeShift, backfillAt, mood, location, weather,
     existingEntry, onClose, onSaved, t, beginEditRequest,
   ]);
 
@@ -647,7 +664,20 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       </Popover>
 
       {/* Time chip */}
-      <Popover open={timePickerOpen} onOpenChange={setTimePickerOpen}>
+      {backfill ? <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex items-center gap-1">{t('timeline.readDay.noteDay')}
+          <input type="date" required value={backfill.date} className="rounded-md border bg-background px-2 py-1 text-foreground"
+            onChange={event => setBackfill({...backfill, date:event.target.value})}/>
+        </label>
+        <label className="inline-flex items-center gap-1">{t('timeline.readDay.noteTime')}
+          <input type="time" required value={backfill.time} className="rounded-md border bg-background px-2 py-1 text-foreground"
+            onChange={event => setBackfill({...backfill, time:event.target.value})}/>
+        </label>
+        <button type="button" className="text-primary hover:underline" onClick={() => setBackfill(null)}>
+          {t('timeline.readDay.noteNow')}
+        </button>
+        {backfill.time && !validTime && <span role="alert">{t('timeline.readDay.invalidTime')}</span>}
+      </div> : <Popover open={timePickerOpen} onOpenChange={setTimePickerOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -784,7 +814,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             </>
           ) : null}
         </PopoverContent>
-      </Popover>
+      </Popover>}
 
       {/* Location chip */}
       {editingLocation ? (

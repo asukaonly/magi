@@ -14,5 +14,9 @@
   "viewSource": "Open original page",
   "back": "Back to original record",
   "read": "View record",
-  "aroundFailed": "Could not load nearby records."
+  "aroundFailed": "Could not load nearby records.",
+  "noteDay": "Date",
+  "noteTime": "Choose time",
+  "noteNow": "Use current time",
+  "invalidTime": "Choose a valid local time."
 }
