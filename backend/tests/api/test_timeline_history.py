@@ -82,6 +82,7 @@ async def test_l1_history_survives_disabled_experience_storage(tmp_path, monkeyp
             found = (await client.post("/find", json={"query": "exhibition"})).json()
             assert [row["event_id"] for row in found["events"]] == ["one"]
             assert found["experiences"] == []
+            assert found["experience_search"] == "unavailable"
             assert (await client.get("/events/one/around")).json()["anchor"]["event_id"] == "one"
     finally:
         await memory.shutdown()

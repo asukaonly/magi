@@ -10,6 +10,7 @@ const historyEvent = z.object({
 });
 const coverage = z.enum(['complete', 'partial']);
 const results = z.object({
+  experience_search: z.enum(['available', 'unavailable']),
   events: z.array(historyEvent),
   experiences: z.array(z.object({ experience_id: id, title: z.string(), time_start: z.number(), time_end: z.number() })),
   next_cursor: id.nullable(), coverage,
@@ -37,8 +38,8 @@ export const historyApi = {
     const payload = await api.post('/timeline/find', { ...query, cursor, limit: 50 });
     return results.parse(unwrapGatewayPayload(payload));
   },
-  async around(eventId: string, options: HistoryFilter & {before_cursor?: string; after_cursor?: string}) {
-    const payload = await api.get(`/timeline/events/${encodeURIComponent(eventId)}/around`, { params: { ...options, limit: 50 } });
+  async around(eventId: string, options: HistoryFilter & {before_cursor?: string; after_cursor?: string; limit?: number}) {
+    const payload = await api.get(`/timeline/events/${encodeURIComponent(eventId)}/around`, { params: { ...options, limit: options.limit ?? 50 } });
     const page = windowSchema.parse(unwrapGatewayPayload(payload));
     if (page.anchor.event_id !== eventId) throw new Error('Unexpected history anchor');
     return page;

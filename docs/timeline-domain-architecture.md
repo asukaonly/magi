@@ -196,7 +196,14 @@ always be selected directly, including when it has no Episode.
 
 The authenticated history reader resolves the requesting device on the server.
 `POST /api/timeline/find` uses explicit text, time and source filters and
-returns coverage and a continuation. Archives require opt-in.
+returns coverage and a continuation. Archives require opt-in. Each page can
+link up to five active experiences from the authorized records on that page.
+The first page also matches personal titles and notes independently of the
+record text, including while archives are requested. An experience requires
+authorization of all of its evidence and a single current member satisfying
+all date, source and connection filters together. Archive hits do not grant
+access to an experience. `experience_search` distinguishes available lookup
+from disabled experience storage independently of L1 coverage.
 `GET /api/timeline/events/{event_id}/around` locates the original and pages
 through adjacent records. A scene can link to multiple verified experiences.
 Adjacent records are never added to a selection by proximity alone.

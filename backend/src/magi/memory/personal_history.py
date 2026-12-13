@@ -303,17 +303,24 @@ class PersonalHistory:
             query=query, start=start, end=end, source_type=source_type, source_connection_id=source_connection_id,
             limit=limit, cursor=cursor, include_archived=include_archived,
         )
+        can_search = bool(getattr(getattr(self.memory, "l2", None), "db_path", None))
         experiences = []
-        if query and not partial and not include_archived and all(
-            value is None for value in (start, end, source_type, source_connection_id, cursor)
-        ):
+        if can_search:
             from .l2.experiences.authority import search_experiences
 
+            # Title/note matches are independent of the original text page. Only
+            # active members can link to a readable experience, even in archive mode.
+            scope = EventHistoryQuery(
+                user_id=self.user_id, watermark=0, start=start, end=end,
+                source_type=source_type, source_connection_id=source_connection_id,
+            )
             experiences = await search_experiences(
-                self.memory, query=query, user_id=self.user_id, client_id=self.client_id,
-                event_ids=[row["event_id"] for row in rows], limit=min(limit, 5),
+                self, query=query if cursor is None else "", limit=5,
+                event_ids=[row["event_id"] for row in rows if not row.get("archived")],
+                member_filter=lambda row: _matches(row, scope),
             )
         return {
+            "experience_search": "available" if can_search else "unavailable",
             "events": [history_event(event, query) for event in rows],
             "experiences": experiences, "next_cursor": token, "coverage": "partial" if partial else "complete",
         }

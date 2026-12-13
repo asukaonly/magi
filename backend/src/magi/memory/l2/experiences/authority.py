@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,6 +11,9 @@ from ....core.sqlite import sqlite_connection_async
 from ...personal_history import PersonalHistory, history_event
 from .codec import experience_row_to_dict
 from .curation import digest, unavailable
+
+
+MemberFilter = Callable[[dict[str, Any]], bool]
 
 
 def evidence(event: dict[str, Any]) -> dict[str, Any]:
@@ -35,6 +39,7 @@ async def authorized(history: PersonalHistory, refs: list[str]) -> dict[str, dic
 async def experience_cards(
     history: PersonalHistory, *, event_ids: list[str], query: str = "",
     experience_ids: list[str] | None = None, limit: int | None = None,
+    member_filter: MemberFilter | None = None,
 ) -> list[dict[str, Any]]:
     """Join exact members in bulk and authorize complete lineage before exposing a preview."""
     path = getattr(getattr(history.memory, "l2", None), "db_path", None)
@@ -54,7 +59,7 @@ async def experience_cards(
             selection, (history.user_id, json.dumps(experience_ids or []), query, query, query, json.dumps(event_ids)),
         )
     matches = await authorized_experiences(
-        history, [experience_row_to_dict(row) for row in rows], include_chapters=True,
+        history, [experience_row_to_dict(row) for row in rows], include_chapters=True, member_filter=member_filter,
     )
     cards = []
     for match in matches:
@@ -87,6 +92,7 @@ class AuthorizedExperience:
 
 async def authorized_experiences(
     history: PersonalHistory, items: list[dict[str, Any]], *, include_chapters: bool = False,
+    member_filter: MemberFilter | None = None,
 ) -> list[AuthorizedExperience]:
     """Recheck every member, field dependency and revision for a page of candidates."""
     if not items:
@@ -139,6 +145,9 @@ async def authorized_experiences(
             item["structure_revision"], item["decision_revision"], item["updated_at"], item["status"],
         ):
             continue
+        # A single authorized member must satisfy every scope constraint.
+        if member_filter and not any(member_filter(originals[ref]) for ref in ids):
+            continue
         matches.append(AuthorizedExperience(
             item=item, first=originals[ids[0]], event_ids=ids,
             latest=max((originals[k] for k in ids), key=lambda row: (row["timestamp"], row["event_id"])),
@@ -148,12 +157,11 @@ async def authorized_experiences(
 
 
 async def search_experiences(
-    memory: Any, *, query: str, limit: int, user_id: str, event_ids: list[str], client_id: str
+    history: PersonalHistory, *, query: str, limit: int, event_ids: list[str], member_filter: MemberFilter,
 ) -> list[dict[str, Any]]:
     if limit <= 0:
         return []
-    history = PersonalHistory(memory, user_id=user_id, client_id=client_id)
-    cards = await experience_cards(history, event_ids=event_ids, query=query, limit=limit)
+    cards = await experience_cards(history, event_ids=event_ids, query=query, limit=limit, member_filter=member_filter)
     return [
         {key: card[key] for key in ("experience_id", "title", "time_start", "time_end")}
         for card in cards

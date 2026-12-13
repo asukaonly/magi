@@ -87,6 +87,14 @@ experiences and drafts open at `/timeline/experiences/:id` and
   page through results and open the records before and after a match. Partial
   coverage and later corrections have distinct labels. The surrounding
   records provide context. Proximity alone does not join them to an experience.
+  Experience matches and records are grouped separately. Including archives
+  expands the record search without dropping active experience matches. Date
+  and source filters must match the same original in an experience. The
+  reader explicitly reports when experience lookup is unavailable.
+- Select records to collect a set across keywords, filters and surrounding
+  windows in one open reader. Inspect, remove or clear the selection before
+  continuing. Closing, failed authorization or invalidation drops it. Archived
+  records can be read but cannot be selected. Draft creation checks access again.
 - Check individual originals in activity details or Find. A draft starts with
   exactly that selection. Starting from a description and optional dates
   requires a bounded, complete match. Narrow an overly broad search or use

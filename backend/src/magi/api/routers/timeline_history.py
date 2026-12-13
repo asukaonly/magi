@@ -54,6 +54,7 @@ class HistoryExperience(BaseModel):
 
 
 class HistoryResults(BaseModel):
+    experience_search: Literal["available", "unavailable"]
     events: list[HistoryEvent]
     experiences: list[HistoryExperience]
     next_cursor: str | None

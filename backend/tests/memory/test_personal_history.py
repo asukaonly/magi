@@ -131,3 +131,32 @@ async def test_archive_opt_in_order_and_window(history):
     assert [row["event_id"] for row in nearby["after"]] == ["a3", "a4"]
     next_page = await history.around("a2", include_archived=True, after_cursor=nearby["after_cursor"])
     assert [row["event_id"] for row in next_page["after"]] == ["a5"]
+
+
+async def test_find_keeps_active_experiences_across_archive_and_checks_one_member_against_all_filters(history):
+    await add(history, "train", 1000, source_connection_id="A", content="Train")
+    await add(history, "song", 3000, source="music", source_connection_id="B", content="River", local_only=True)
+    async with aiosqlite.connect(history.memory.memory_db_path) as db:
+        await db.execute("""INSERT INTO experiences(experience_id,status,owner_id,user_label,user_note,
+                      time_start,time_end,source_event_count,created_at,updated_at)
+                      VALUES('trip','active','u1','Next Kyoto visit','Walk at dusk',1000,3000,2,1,1)""")
+        await db.executemany("""INSERT INTO experience_members(experience_id,member_type,member_id,occurred_at,added_at)
+                             VALUES('trip','event',?,?,1)""", [("train", 1000), ("song", 3000)])
+        await db.commit()
+
+    for query in ("Kyoto", "dusk", "Train"):
+        for include_archived in (True, False):
+            page = await history.find(query=query, start=1000, end=1001, source_type="browser",
+                                      source_connection_id="A", include_archived=include_archived)
+            assert page["experience_search"] == "available"
+            assert [item["experience_id"] for item in page["experiences"]] == ["trip"]
+    for options in (dict(start=1001, end=3000), dict(start=3000, source_type="browser"),
+                    dict(source_type="browser", source_connection_id="B"), dict(source_type="music", end=3000)):
+        assert not (await history.find(query="Kyoto", **options))["experiences"]
+    remote = PersonalHistory(history.memory, user_id="u1", client_id="paired")
+    assert not (await remote.find(query="Kyoto", source_type="browser", include_archived=True))["experiences"]
+    await add(history, "newer", 4000, content="Train")
+    first = await history.find(query="Train", limit=1)
+    assert first["next_cursor"] and not first["experiences"]
+    page = await history.find(query="Train", limit=1, cursor=first["next_cursor"])
+    assert [item["experience_id"] for item in page["experiences"]] == ["trip"]
