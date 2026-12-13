@@ -20,7 +20,8 @@ def test_import_edges_resolve_aliases_and_ignore_text(source, package, expected)
 
 @pytest.mark.parametrize("target,forbidden", [
     ("magi/channels/session_mapper.py", ("sqlite3", "aiosqlite", "magi.core.sqlite", "magi.channels.persistence")),
-    ("magi/memory/l2/experiences/application.py", ("magi.api", "fastapi", "magi.core.container")),
+    ("magi/timeline/experiences", ("magi.api", "fastapi", "magi.core.container", "magi.core.sqlite", "aiosqlite")),
+    ("magi/memory/l2/experiences", ("magi.timeline", "magi.api", "fastapi")),
     ("magi/memory/l2/corrections/history.py", ("magi.api", "fastapi")),
     ("magi/memory/manual_entries/application.py", ("magi.api", "fastapi", "magi.core.container")),
     ("magi/memory/portrait", ("magi.chat", "magi.personality", "magi.llm", "magi.config", "magi.api")),

@@ -3836,8 +3836,7 @@ def test_memory_episode_lists_do_not_expose_invalidated_content(monkeypatch):
 
     assert episodes.status_code == 200
     assert episodes.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
-    assert experiences.status_code == 200
-    assert experiences.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
+    assert experiences.status_code == 404
     l2.list_episodes.assert_not_awaited()
     l2.count_episodes.assert_not_awaited()
     l2.list_experiences.assert_not_awaited()

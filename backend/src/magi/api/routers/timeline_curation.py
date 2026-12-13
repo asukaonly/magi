@@ -1,0 +1,173 @@
+"""Strict user commands for Timeline. Identity and asset references are server owned."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
+
+from ...memory.l2.experiences.curation import require_version
+from ...timeline.experiences.application import Curation
+from .memory import dependencies
+from .memory.asset_uploads import store_uploaded_image_asset
+from .memory.operation_boundary import memory_operation_boundary
+from .timeline_experiences import _result
+from .timeline_history import _history
+
+timeline_curation_router = APIRouter(dependencies=[Depends(memory_operation_boundary)])
+Id = Annotated[str, Field(min_length=1, max_length=512)]
+Selection = Annotated[list[Id], Field(min_length=1, max_length=5000)]
+
+
+class Command(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_strip_whitespace=True)
+
+
+class Start(Command):
+    idempotency_key: Id
+    event_ids: Selection | None = None
+    query_text: str | None = Field(None, max_length=256)
+    time_start: float | None = None
+    time_end: float | None = None
+    target_experience_id: Id | None = None
+    suggestion_id: Id | None = None
+    input_fingerprint: Id | None = None
+
+
+class Discard(Command):
+    expected_revision: float | None = None
+
+
+class Confirm(Discard):
+    idempotency_key: Id
+
+
+class Edit(Confirm):
+    event_ids: Selection | None = None
+    title: str = Field(default="", max_length=200)
+    user_note: str = Field(default="", max_length=10000)
+    target_experience_id: Id | None = None
+    clear_cover: bool = False
+
+
+class Annotation(Command):
+    expected_revision: str | None = None
+    user_label: str | None = Field(None, max_length=200)
+    user_note: str | None = Field(None, max_length=10000)
+    user_pinned: bool = False
+    clear_cover: bool = False
+
+
+class Chapter(Command):
+    chapter_id: Id
+    title: str = Field(min_length=1, max_length=200)
+    event_ids: Selection
+    summary: str = Field(default="", max_length=2000)
+
+
+class Versioned(Command):
+    idempotency_key: Id
+    expected_structure_revision: int | None = None
+    expected_decision_revision: int | None = None
+
+
+class Apply(Versioned):
+    experience_id: Id
+    action: Literal[
+        "add", "remove", "restore", "chapters", "complete", "reopen", "hide", "unhide", "delete"
+    ]
+    event_ids: Selection | None = None
+    chapters: list[Chapter] | None = Field(None, max_length=500)
+    confirmed: bool = False
+
+
+def _edits(body: Edit | Annotation) -> dict[str, Any]:
+    edits = body.model_dump(exclude_unset=True, exclude={"idempotency_key", "expected_revision"})
+    if "event_ids" in edits and edits["event_ids"] is None:
+        raise HTTPException(422, "Missing selection")
+    if edits.pop("clear_cover", False):
+        edits["user_cover_asset_ref"] = None
+    return edits
+
+
+@timeline_curation_router.post("/drafts")
+async def start(request: Request, body: Start) -> dict[str, Any]:
+    return await _result(
+        Curation(_history(request)).start(
+            body.idempotency_key, body.model_dump(exclude={"idempotency_key"}, exclude_none=True)
+        )
+    )
+
+
+@timeline_curation_router.patch("/drafts/{draft_id}")
+async def edit(request: Request, draft_id: str, body: Edit) -> dict[str, Any]:
+    return await _result(
+        Curation(_history(request)).edit(
+            draft_id, body.expected_revision, _edits(body), body.idempotency_key
+        )
+    )
+
+
+@timeline_curation_router.post("/drafts/{draft_id}/commit")
+async def confirm(request: Request, draft_id: str, body: Confirm) -> dict[str, Any]:
+    return await _result(
+        Curation(_history(request)).confirm(draft_id, body.expected_revision, body.idempotency_key)
+    )
+
+
+@timeline_curation_router.delete("/drafts/{draft_id}")
+async def discard(request: Request, draft_id: str, body: Discard) -> dict[str, Any]:
+    return await _result(Curation(_history(request)).discard(draft_id, body.expected_revision))
+
+
+@timeline_curation_router.patch("/experiences/{experience_id}")
+async def annotate(request: Request, experience_id: str, body: Annotation) -> dict[str, Any]:
+    return await _result(
+        Curation(_history(request)).annotate(experience_id, body.expected_revision, _edits(body))
+    )
+
+
+@timeline_curation_router.post("/experiences/apply")
+async def apply(request: Request, body: Apply) -> dict[str, Any]:
+    return await _result(
+        Curation(_history(request)).apply(
+            body.experience_id,
+            body.idempotency_key,
+            body.model_dump(exclude={"idempotency_key", "experience_id"}, exclude_none=True),
+        )
+    )
+
+
+async def _cover(
+    file: UploadFile, expected: str | float | None, current: str | float
+) -> dict[str, str]:
+    require_version(expected, current)
+    store = dependencies._resolve_manual_entry_asset_store()
+    if store is None:
+        raise HTTPException(503, "Image storage is unavailable")
+    asset = await store_uploaded_image_asset(file, store)
+    return {"user_cover_asset_ref": asset["asset_ref"]}
+
+
+@timeline_curation_router.post("/drafts/{draft_id}/cover")
+async def draft_cover(
+    request: Request, draft_id: str, file: UploadFile, expected_revision: float | None = Form(None)
+) -> dict[str, Any]:
+    workflow = Curation(_history(request))
+    current = await _result(workflow.reader.draft(draft_id))
+    cover = await _result(_cover(file, expected_revision, current["revision"]))
+    return await _result(workflow.edit(draft_id, expected_revision, cover))
+
+
+@timeline_curation_router.post("/experiences/{experience_id}/cover")
+async def experience_cover(
+    request: Request,
+    experience_id: str,
+    file: UploadFile,
+    expected_revision: str | None = Form(None),
+) -> dict[str, Any]:
+    workflow = Curation(_history(request))
+    current = await _result(workflow.reader.detail(experience_id))
+    cover = await _result(_cover(file, expected_revision, current["annotation_revision"]))
+    return await _result(workflow.annotate(experience_id, expected_revision, cover))

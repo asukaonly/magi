@@ -128,6 +128,19 @@ class CurationStore:
         )
         return None
 
+    async def replayed(self, request_id: str, payload: object) -> str | None:
+        async with sqlite_connection_async(self.path) as db:
+            rows = await db.execute_fetchall(
+                "SELECT digest,experience_id FROM experience_receipts WHERE owner_id=? AND request_id=?",
+                (self.owner, request_id),
+            )
+            if not rows:
+                return None
+            require_version(digest(payload), rows[0][0])
+            if not rows[0][1]:
+                raise unavailable()
+            return str(rows[0][1])
+
     async def snapshot(
         self,
         db: aiosqlite.Connection,

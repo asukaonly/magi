@@ -70,3 +70,114 @@ async def test_read_full_membership_with_page_and_device_scope(timeline):
     assert (await client.get("experiences")).json()["items"] == []
     client.headers.clear()
     assert (await client.get(path)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_explicit_draft_to_confirmed_experience(timeline, monkeypatch):
+    client, _ = timeline
+    assert (
+        await client.post("drafts", json={"query_text": "nonexistent", "idempotency_key": "empty"})
+    ).status_code == 404
+    command = {"event_ids": ["one", "two"], "idempotency_key": "create"}
+    first = (await client.post("drafts", json=command)).json()
+    path = f"drafts/{first['draft_id']}"
+    assert first["title"] == "" and set(first["event_ids"]) == {"one", "two"}
+    assert (await client.post("drafts", json=command)).json() == first
+    assert (
+        await client.post("drafts", json={**command, "event_ids": ["other"]})
+    ).status_code == 409
+    assert (
+        await client.patch(path, json={"title": "A", "idempotency_key": "edit"})
+    ).status_code == 428
+    updated = (
+        await client.patch(
+            path,
+            json={
+                "title": "A",
+                "event_ids": ["one"],
+                "expected_revision": first["revision"],
+                "idempotency_key": "edit",
+            },
+        )
+    ).json()
+    assert (
+        await client.post(
+            path + "/cover",
+            data={"expected_revision": str(first["revision"])},
+            files={"file": ("x.png", b"x", "image/png")},
+        )
+    ).status_code == 409
+    assert (
+        await client.post(
+            path + "/commit",
+            json={"expected_revision": first["revision"], "idempotency_key": "save"},
+        )
+    ).status_code == 409
+    commit = {"expected_revision": updated["revision"], "idempotency_key": "save"}
+    result = (await client.post(path + "/commit", json=commit)).json()
+    assert result["source_event_count"] == 1 and result["display_title"] == "A"
+    assert (await client.post(path + "/commit", json=commit)).json() == result
+    assert (await client.get(path)).status_code == 404
+    key = result["experience_id"]
+    url = f"experiences/{key}"
+    updated = (
+        await client.patch(
+            url, json={"user_note": "Work", "expected_revision": result["annotation_revision"]}
+        )
+    ).json()
+    assert updated["user_note"] == "Work"
+    assert (
+        await client.patch(
+            url, json={"user_note": "old", "expected_revision": result["annotation_revision"]}
+        )
+    ).status_code == 409
+    assert (await client.patch(url, json={"user_cover_asset_ref": "foreign"})).status_code == 422
+
+    def action(item, name):
+        return {
+            "action": name,
+            "experience_id": key,
+            "expected_structure_revision": item["structure_revision"],
+            "expected_decision_revision": item["decision_revision"],
+            "idempotency_key": name,
+        }
+
+    assert (await client.post("experiences/apply", json=action(updated, "hide"))).status_code == 200
+    assert (await client.get(url)).status_code == 404
+    hidden = (await client.get(url, params={"include_hidden": True})).json()
+    assert hidden["status"] == "hidden"
+    assert (await client.post(path + "/commit", json=commit)).status_code == 404
+    assert (
+        await client.post("experiences/apply", json=action(hidden, "unhide"))
+    ).status_code == 200
+    current = (await client.get(url)).json()
+    assert (
+        await client.post("experiences/apply", json=action(current, "delete"))
+    ).status_code == 400
+    for _ in range(2):
+        assert (
+            await client.post(
+                "experiences/apply", json={**action(current, "delete"), "confirmed": True}
+            )
+        ).status_code == 200
+    assert (await client.get(url)).status_code == 404
+    assert (await client.get("events/one/around")).status_code == 200
+    assert (await client.post(path + "/commit", json=commit)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_query_draft_is_private_and_discardable(timeline):
+    client, _ = timeline
+    draft = (
+        await client.post("drafts", json={"query_text": "work", "idempotency_key": "query"})
+    ).json()
+    assert set(draft["event_ids"]) == {"one", "two", "other"}
+    path = f"drafts/{draft['draft_id']}"
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.get(path)).status_code == 404
+    assert (await client.get("drafts")).json()["items"] == []
+    client.headers["x-magi-client-id"] = "local-owner"
+    assert (
+        await client.request("DELETE", path, json={"expected_revision": draft["revision"]})
+    ).status_code == 200
+    assert (await client.get("drafts")).json()["items"] == []

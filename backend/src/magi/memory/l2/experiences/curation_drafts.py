@@ -146,19 +146,7 @@ class DraftStore(CurationStore):
             await db.execute("DELETE FROM experience_drafts WHERE draft_id=?", (key,))
 
     async def completed(self, key: str, expected: float | None, request_id: str) -> str | None:
-        from .curation import digest
-
-        async with sqlite_connection_async(self.path) as db:
-            rows = await db.execute_fetchall(
-                "SELECT digest,experience_id FROM experience_receipts WHERE owner_id=? AND request_id=?",
-                (self.owner, request_id),
-            )
-            if not rows:
-                return None
-            require_version(digest(["confirm", key, expected]), rows[0][0])
-            if not rows[0][1]:
-                raise unavailable()
-            return str(rows[0][1])
+        return await self.replayed(request_id, ["confirm", key, expected])
 
     async def confirm(
         self, key: str, expected: float | None, request_id: str, times: dict[str, float]

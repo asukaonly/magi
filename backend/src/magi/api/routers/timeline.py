@@ -15,11 +15,13 @@ from ...timeline.cover_preferences import TimelineCoverAssetSource
 from ...timeline.service import TimelineService
 from ...timeline.period_review import calendar_boundaries
 
+from .timeline_curation import timeline_curation_router
 from .timeline_experiences import timeline_experience_router
 from .timeline_history import timeline_history_router
 
 timeline_router = APIRouter()
 timeline_router.include_router(timeline_history_router)
+timeline_router.include_router(timeline_curation_router)
 timeline_router.include_router(timeline_experience_router)
 
 
