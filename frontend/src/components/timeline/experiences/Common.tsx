@@ -6,7 +6,7 @@ import type { Evidence, Experience } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
 import { SourceIcon, observationLabel } from '../immersive/SourceIcon';
 import { HistoryReader } from '../HistoryReader';
-import { useTimelineState } from './navigation';
+import { experiencePath, useTimelineState } from './navigation';
 
 export function titleOf(item: Experience, fallback: string) {
   return item.user_label || item.display_title || item.title || fallback;
@@ -14,10 +14,11 @@ export function titleOf(item: Experience, fallback: string) {
 
 export function ReturnLink() {
   const {t} = useTranslation('app');
-  const {calendar, hidden} = useTimelineState();
-  return <Link to={calendar ? '/timeline' : '/timeline/experiences'} state={{calendar, hidden}}
+  const {calendar, hidden, fromExperience} = useTimelineState();
+  const target = fromExperience ? experiencePath(fromExperience) : calendar ? '/timeline' : '/timeline/experiences';
+  return <Link to={target} state={{calendar, hidden, eventId:fromExperience ? calendar?.eventId : undefined}}
     className="inline-flex gap-2 py-2 text-sm text-muted-foreground hover:text-foreground">
-    <ArrowLeft size={18}/>{t(calendar ? 'timeline.curate.backDay' : 'timeline.curate.back')}
+    <ArrowLeft size={18}/>{t(fromExperience ? 'timeline.readExperience.backExperience' : calendar ? 'timeline.curate.backDay' : 'timeline.curate.back')}
   </Link>;
 }
 

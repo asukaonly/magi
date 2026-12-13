@@ -423,6 +423,42 @@ describe('timeline history and confirmation boundaries', () => {
 });
 
 describe('draft save and navigation boundaries', () => {
+  it('confirms selected originals without writing the suggested title or requiring a form', async () => {
+    transport.get.mockResolvedValueOnce(ok({...draft,title:''}));
+    await open('/timeline/drafts/draft-1');
+    await screen.findByText(original.content_preview);
+    expect(screen.queryByLabelText(t.name)).toBeNull();
+    expect(screen.queryByLabelText(t.note)).toBeNull();
+    expect(screen.getByText(reading.suggested)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:reading.optional}));
+    expect(screen.getByLabelText(t.name)).toHaveAttribute('placeholder',original.content_preview);
+    await userEvent.click(screen.getByRole('button',{name:reading.optional}));
+    await userEvent.click(screen.getByRole('button',{name:t.create}));
+    await screen.findByRole('heading',{name:detail.user_label});
+    expect(transport.patch).not.toHaveBeenCalled();
+    expect(transport.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns from a continuation draft to the experience with its calendar origin intact', async () => {
+    transport.get.mockResolvedValueOnce(ok({...draft,target_experience_id:'trip'}));
+    const calendar = {start:stamp,scale:'day',timezone:'Asia/Shanghai',trail:[],scrollTop:25};
+    await open('/timeline/drafts/draft-1',{fromExperience:'trip',calendar});
+    await screen.findByRole('option',{name:detail.user_label});
+    expect(screen.getByRole('link',{name:reading.backExperience})).toHaveAttribute('href','/timeline/experiences/trip');
+    await userEvent.click(screen.getByRole('button',{name:t.add}));
+    await screen.findByRole('heading',{name:detail.user_label});
+    expect(window.location.pathname).toBe('/timeline/experiences/trip');
+    expect(window.history.state.usr.calendar).toEqual(calendar);
+  });
+
+  it('blocks confirmation until a missing destination is authorized', async () => {
+    transport.get.mockResolvedValueOnce(ok({...draft,target_experience_id:'other'}));
+    await open('/timeline/drafts/draft-1');
+    await screen.findByRole('option',{name:t.unavailable});
+    expect(screen.getByRole('button',{name:t.add})).toBeDisabled();
+    expect(transport.post).not.toHaveBeenCalled();
+  });
+
   it('flushes the last debounced edit before allowing shell navigation', async () => {
     let acknowledge!: (value:unknown) => void;
     transport.patch.mockImplementationOnce(() => new Promise(resolve => {acknowledge=resolve;}));

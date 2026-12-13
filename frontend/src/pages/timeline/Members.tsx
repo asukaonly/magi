@@ -79,7 +79,7 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
     </div>}
     {selected.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/60 p-3">
       <p className="text-sm">{t('timeline.curate.copyHint')}</p>
-      <Button size="sm" onClick={() => void draft.start({event_ids: selected}, calendar)}>{t('timeline.curate.copy', {count: selected.length})}</Button>
+      <Button size="sm" onClick={() => void draft.start({event_ids: selected}, calendar, item.experience_id)}>{t('timeline.curate.copy', {count: selected.length})}</Button>
     </div>}
     <div className="divide-y border-t">
       {page.items.map(record => {
@@ -116,6 +116,6 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
       </EvidenceLine>)}
     </details>}
     {finding && <HistoryReader onClose={() => setFinding(false)} busy={draft.busy} onChoose={ids =>
-      void draft.start({event_ids: ids, target_experience_id:item.experience_id}, calendar)}/>}
+      void draft.start({event_ids: ids, target_experience_id:item.experience_id}, calendar, item.experience_id)}/>}
   </fieldset>;
 }

@@ -9,5 +9,8 @@
   "collapse": "收起记录",
   "missing": "这条原件已不在这段经历中。",
   "other": "其他记录",
-  "contents": "阶段目录"
+  "contents": "阶段目录",
+  "optional": "添加标题、补充或封面",
+  "suggested": "暂用第一条所选原件的标题，随时可以改。",
+  "backExperience": "回到这段经历"
 }

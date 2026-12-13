@@ -50,7 +50,7 @@ function recoverableText(owner: Session) {
 }
 
 export function useDraftEditor(id: string) {
-  const {calendar} = useTimelineState();
+  const {calendar, fromExperience} = useTimelineState();
   const navigate = useAppNavigate();
   const begin = useRequestOwner(id);
   const [draft, setDraft] = useState<Draft>();
@@ -248,7 +248,12 @@ export function useDraftEditor(id: string) {
         : undefined;
       if (session.current !== owner) return false;
       session.current = undefined;
-      if (result && !calendar) navigate(experiencePath(result.experience_id), {replace:true});
+      if (fromExperience) {
+        const destination = result?.experience_id ?? fromExperience;
+        navigate(experiencePath(destination), {
+          replace:true, state:{calendar, eventId:destination === fromExperience ? calendar?.eventId : undefined},
+        });
+      } else if (result && !calendar) navigate(experiencePath(result.experience_id), {replace:true});
       else navigate(calendar ? '/timeline' : '/timeline/experiences', {replace:true, state:{calendar}});
       return true;
     } catch (err) {

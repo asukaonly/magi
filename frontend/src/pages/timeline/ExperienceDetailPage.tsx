@@ -26,7 +26,7 @@ export default function ExperienceDetailPage() {
 
 function Detail({id, hidden}: {id: string; hidden: boolean}) {
   const {t} = useTranslation('app');
-  const {eventId} = useTimelineState();
+  const {calendar, eventId} = useTimelineState();
   const [organizing, setOrganizing] = useState(false);
   const {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
@@ -124,7 +124,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
           chapterEdits={chapters?.rows} onEditChapters={editChapters} conflict={conflict}/>
         : <ExperienceReading key={JSON.stringify([item.version, eventId])} item={item}/>}
       {item.status === 'active' && !completed && !organizing && !busy && !confirm &&
-        <Suggestions targetExperienceId={id}/>}
+        <Suggestions targetExperienceId={id} calendar={calendar}/>}
       {item.status === 'active' && (organizing || item.review_preview || item.experience_review ||
         item.review_status === 'queued' || item.review_status === 'failed') &&
         <Review key={item.version} item={item} disabled={disabled || confirm} onAction={review}/>}

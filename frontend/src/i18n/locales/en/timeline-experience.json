@@ -9,5 +9,8 @@
   "collapse": "Show highlights",
   "missing": "The original you opened is no longer in this experience.",
   "other": "Other records",
-  "contents": "Chapters"
+  "contents": "Chapters",
+  "optional": "Add a title, note or cover",
+  "suggested": "Uses the first selected record as the title until you add your own.",
+  "backExperience": "Back to this experience"
 }
