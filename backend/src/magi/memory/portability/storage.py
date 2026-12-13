@@ -33,6 +33,11 @@ from .models import (
     SnapshotBundle,
     SnapshotFile,
 )
+from .operational_state import (
+    PORTABILITY_OPERATIONAL_TABLES,
+    clear_portability_operational_state,
+    clear_snapshot_table,
+)
 from .source_snapshot import require_complete_source_cleanup
 from .vector_snapshot import clear_snapshot_embedding_state
 
@@ -63,24 +68,6 @@ def vault_user_avatar_dir(runtime_paths: RuntimePaths) -> Path:
 _ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.db$")
 _ASSET_NAME = re.compile(r"^[0-9a-f]{64}\.(?:gif|jpg|png|webp)$")
 _BACKUP_EXCLUDED_L1_TABLES = ("chat_sessions",)
-PORTABILITY_OPERATIONAL_TABLES = (
-    "vector_projection_operations",
-    "vector_projection_entries",
-    "vector_projection_collections",
-    "vector_projection_namespaces",
-    "embedding_rebuild_job_layers",
-    "embedding_rebuild_jobs",
-    "l2_event_entity_link_outbox",
-    "l2_projection_jobs",
-    "l2_promotion_seen",
-    "l2_promotion_counter",
-    "memory_derivation_jobs",
-    "memory_retention_scan_cursors",
-    "timeline_object_events",
-    "experience_review_previews",
-    "experience_cover_reclaims",
-    "place_geocode_cache",
-)
 _DISPOSABLE_L0_TABLES = (
     "l0_outcome_receipts",
     "l0_sessions",
@@ -524,7 +511,7 @@ def _sanitize_l1_snapshot(path: Path) -> None:
         _load_sqlite_vec(connection)
         connection.execute("PRAGMA secure_delete = ON")
         for table in _BACKUP_EXCLUDED_L1_TABLES:
-            _delete_table_if_present(connection, table)
+            clear_snapshot_table(connection, table)
         clear_snapshot_embedding_state(connection, target_name="l1")
         connection.commit()
         connection.execute("VACUUM")
@@ -538,38 +525,13 @@ def _sanitize_memory_snapshot(path: Path, *, include_l0: bool) -> None:
         require_complete_source_cleanup(connection)
         if not include_l0:
             for table in _DISPOSABLE_L0_TABLES:
-                _delete_table_if_present(connection, table)
+                clear_snapshot_table(connection, table)
         clear_portability_operational_state(connection)
         clear_snapshot_embedding_state(connection, target_name="memory_shared")
         _redact_history_import_provenance(connection)
         connection.commit()
         connection.execute("VACUUM")
     sqlite_quick_check(path)
-
-
-def _delete_table_if_present(connection: sqlite3.Connection, table: str) -> None:
-    if not re.fullmatch(r"[a-z0-9_]+", table):
-        raise ValueError("Unsafe SQLite table name")
-    row = connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-    ).fetchone()
-    if row is not None:
-        connection.execute(f'DELETE FROM "{table}"')
-
-
-def clear_portability_operational_state(connection: sqlite3.Connection) -> None:
-    """Remove task queues and rebuildable caches excluded from memory backups."""
-
-    for table in PORTABILITY_OPERATIONAL_TABLES:
-        _delete_table_if_present(connection, table)
-    if connection.execute(
-        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='timeline_organization'"
-    ).fetchone():
-        # Retain explicit preferences. A new event store must establish its own watermark.
-        connection.execute(
-            """UPDATE timeline_organization SET policy='', sequence=0, through_sequence=0,
-               updated_at=NULL, failure=NULL"""
-        )
 
 
 def _redact_history_import_provenance(connection: sqlite3.Connection) -> None:
