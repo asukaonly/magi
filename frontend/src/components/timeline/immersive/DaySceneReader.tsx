@@ -9,18 +9,20 @@ import { cn } from "@/lib/utils";
 import { resolveTimelineAssetUrl } from "@/utils/timelineAssetUrl";
 import { SourceIcon, labelForSource, observationLabel } from "./SourceIcon";
 import { EvidenceReader } from "./EvidenceReader";
-import { formatClock, readableText, sceneBody, sceneChapter, sceneTitle } from "./scene-presentation";
+import { formatClock, hasOriginal, readableText, sceneBody, sceneChapter, sceneTitle } from "./scene-presentation";
 import './day-scene-reader.css';
 import { ReviewDatePicker } from './ReviewDatePicker';
 
 interface DaySceneReaderProps {
   viewport: TimelineViewportResponse;
   dateLabel: string;
+  anchorId?: string;
+  anchorTime?: number;
   placeLine?: string;
   coverUrl?: string | null;
   notesReady?: boolean;
   manualEntries: ManualEntry[];
-  onOpenExperience?: (experienceId: string, focusId?: string, top?: number) => void;
+  onOpenExperience?: (experienceId: string, focusId?: string, top?: number, moment?: number) => void;
   onOrganizeExperience?: (ids: string[], top?: number) => void;
   pendingDraft?: boolean;
   onAround?: (id: string) => void;
@@ -61,7 +63,7 @@ function sameActivity(row: TimelineClusterBlock, previous: TimelineClusterBlock)
 }
 
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
-  viewport, dateLabel, placeLine, coverUrl, manualEntries, notesReady = true, onOpenExperience,
+  viewport, dateLabel, anchorId, anchorTime, placeLine, coverUrl, manualEntries, notesReady = true, onOpenExperience,
   pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onLatestDay, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
   const { t, i18n } = useTranslation("app");
@@ -69,7 +71,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   const latest = viewport.latest_record_at;
   const {start, end, query} = viewport.viewport;
   const scope = JSON.stringify([start, end, query]);
-  const [selection, setSelection] = useState<{scope: string; row: TimelineClusterBlock} | null>(null);
+  const [selection, setSelection] = useState<{scope: string; row: TimelineClusterBlock; target?: string; moment: number} | null>(null);
   const selectedCluster = selection?.scope === scope
     ? viewport.clusters.find(row => sameActivity(row, selection.row))
     : undefined;
@@ -141,8 +143,10 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
     contextTriggerRef.current = trigger;
     const scrollParent = rootRef.current?.closest<HTMLElement>('.overflow-y-auto');
     if (!selectedCluster && scrollParent) scrollSnapshot.current = { element: scrollParent, top: scrollParent.scrollTop };
-    setSelection({scope, row:cluster});
-    onFocusMoment?.(cluster.time_start, cluster.source_event_ids?.[0] ?? cluster.representative_event_ids?.[0] ?? cluster.experiences?.[0]?.event_id);
+    const target = anchorId && hasOriginal(cluster, anchorId) ? anchorId : undefined;
+    const moment = target && anchorTime !== undefined ? anchorTime : cluster.time_start;
+    setSelection({scope, row:cluster, target, moment});
+    onFocusMoment?.(moment, target ?? cluster.source_event_ids?.[0] ?? cluster.representative_event_ids?.[0] ?? cluster.experiences?.[0]?.event_id);
     if (scrollParent) scrollParent.scrollTop = 0;
     void loadContext(cluster);
   };
@@ -193,9 +197,16 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
           })}
         </div>
         {selectedCluster ? <EvidenceReader key={selectedCluster.block_id || selectedCluster.episode_id} cluster={selectedCluster} context={context} loading={contextLoading} failed={contextError}
+          targetId={selection?.target} targetTime={selection?.moment}
           onClose={() => closeContext()} onRetry={() => void loadContext(selectedCluster)} pendingDraft={pendingDraft} onAround={onAround}
           onFocusMoment={onFocusMoment} onOpenHour={onOpenHour}
-          onOpenExperience={onOpenExperience && (id => onOpenExperience(id, selectedCluster.experiences?.find(link => link.experience_id === id)?.event_id, scrollSnapshot.current?.top))}
+          onOpenExperience={onOpenExperience && (id => {
+            const eventId = selectedCluster.experiences?.find(link => link.experience_id === id)?.event_id;
+            const record = context?.l1_events.find(item => item.event_id === eventId);
+            if (typeof record?.timestamp === 'number') {
+              onOpenExperience(id, eventId, scrollSnapshot.current?.top, record.timestamp);
+            } else onOpenExperience(id, eventId, scrollSnapshot.current?.top);
+          })}
           onOrganizeExperience={onOrganizeExperience && (ids => onOrganizeExperience(ids, scrollSnapshot.current?.top))} /> : null}
       </div>
     </div>

@@ -400,3 +400,28 @@ it('links an empty day to the latest authorized record day only after notes are 
   await userEvent.click(screen.getByRole('button', {name:/最近有记录/}));
   expect(go).toHaveBeenCalledWith(1700000000);
 });
+
+
+it('opens the original visit after the thirtieth record at its own hour, including repeat URLs', async () => {
+  const records = Array.from({length:63}, (_,index) => ({
+    event_id:'visit-' + index, timestamp:1700000000 + 100*index,
+    source_type:'chrome_history', title:'Visit ' + index, summary:'', url:'https://example.com/page',
+  }));
+  const target = records.at(-1)!;
+  const viewport = makeViewport({episode_id:undefined, source_event_ids:records.map(item => item.event_id)});
+  vi.mocked(timelineApi.getEventContext).mockResolvedValueOnce({
+    anchor:{anchor_id:'group',anchor_type:'cluster',title:'',summary:''}, l1_events:records,
+    l2_state_evidence:[], l3_reflections:[], l4_related_procedures:[], chat_excerpts:[], runtime_trace:[],
+  });
+  const openHour = vi.fn();
+  const focus = vi.fn();
+  render(<DaySceneReader viewport={viewport} dateLabel="今天" manualEntries={[]} anchorId={target.event_id}
+    anchorTime={target.timestamp} onOpenHour={openHour} onFocusMoment={focus}/>);
+  await userEvent.click(screen.getByRole('button', {name:/查看.*的记录/}));
+  await waitFor(() => expect(screen.getByRole('article',{current:true})).toHaveFocus());
+  expect(screen.getByRole('article',{current:true})).toHaveTextContent(target.title);
+  expect(focus).toHaveBeenCalledWith(target.timestamp,target.event_id);
+  expect(screen.queryByText('Visit 0')).toBeNull();
+  await userEvent.click(screen.getByRole('button',{name:'查看这一小时'}));
+  expect(openHour).toHaveBeenCalledWith(target.timestamp);
+});

@@ -46,3 +46,9 @@ export function httpUrl(value: unknown): string | null {
     return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
   } catch { return null; }
 }
+
+
+export function hasOriginal(row: TimelineClusterBlock, id: string): boolean {
+  return Boolean(row.source_event_ids?.includes(id) || row.representative_event_ids?.includes(id)
+    || row.experiences?.some(item => item.event_id === id));
+}

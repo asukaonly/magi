@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { hasOriginal } from '@/components/timeline/immersive/scene-presentation';
 import type { TimelineViewportResponse } from '@/api/modules/timeline';
 import type { CalendarReturn } from '@/components/timeline/experiences/navigation';
 
@@ -18,8 +19,7 @@ function findTarget(viewport: TimelineViewportResponse, target: ReviewTarget) {
   }
   if (eventId || episodeId) {
     const cluster = viewport.clusters.find(row => eventId
-      ? row.source_event_ids?.includes(eventId) || row.representative_event_ids?.includes(eventId)
-        || row.experiences?.some(item => item.event_id === eventId)
+      ? hasOriginal(row, eventId)
       : row.episode_id === episodeId);
     return cluster ? document.getElementById(`scene-${cluster.block_id}`) : null;
   }

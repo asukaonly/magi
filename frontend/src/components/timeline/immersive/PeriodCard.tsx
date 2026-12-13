@@ -33,7 +33,7 @@ interface PeriodCardProps {
   onChangeCover?: (payload: TimelineCoverChangeRequest) => void | Promise<void>;
   onUploadCover?: (file: File) => Promise<string>;
   coverSaving?: boolean;
-  onOpenExperience?: (experienceId: string, focusId?: string, top?: number) => void;
+  onOpenExperience?: (experienceId: string, focusId?: string, top?: number, moment?: number) => void;
   onOrganizeExperience?: (ids: string[], top?: number) => void;
   calendar?: CalendarReturn;
   pendingDraft?: boolean;
@@ -153,6 +153,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
           placeLine={resolvedPlaceLine}
           coverUrl={photoUrl}
           notesReady={notesReady} manualEntries={manualEntries ?? []}
+          anchorId={calendar?.eventId} anchorTime={calendar?.moment}
           pendingDraft={pendingDraft} onAround={onAround}
           onFocusMoment={onFocusMoment} onOpenHour={onOpenHour}
           onOpenExperience={onOpenExperience}

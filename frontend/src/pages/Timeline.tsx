@@ -386,14 +386,15 @@ export const TimelinePage: React.FC = () => {
     eventId: scale === 'day' || scale === 'hour' ? eventId ?? anchor.eventId : anchor.eventId,
     focusId: document.activeElement?.id.startsWith('review-') ? document.activeElement.id : undefined,
   }), [scale, viewportStart, trail, timezone, topicSelections, anchor]);
-  const remember = (eventId?: string, top?: number) => {
+  const remember = (eventId?: string, top?: number, moment?: number) => {
     const calendar = position(eventId, top);
+    if (moment !== undefined) calendar.moment = moment;
     setTimelinePanel({resume:calendar});
     navigate('/timeline', {replace:true, state:{calendar, fromExperience, hidden}});
     return calendar;
   };
-  const handleOpenExperience = (id: string, eventId?: string, top?: number) => {
-    const calendar = remember(eventId, top);
+  const handleOpenExperience = (id: string, eventId?: string, top?: number, moment?: number) => {
+    const calendar = remember(eventId, top, moment);
     navigate(experiencePath(id), {state:{calendar, eventId}});
   };
   const handleOrganizeExperience = (ids: string[], top?: number) => {
@@ -559,6 +560,7 @@ export const TimelinePage: React.FC = () => {
         ) : viewport ? (
           scale === "hour" ? (
             <HourDetail
+              onFocusMoment={focusMoment}
               onAround={id => setHistory({eventId:id})}
               onOrganize={id => handleOrganizeExperience([id])}
               viewport={viewport}

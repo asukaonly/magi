@@ -12,6 +12,7 @@ interface HourDetailProps {
   viewport: TimelineViewportResponse;
   notesReady?: boolean;
   manualEntries?: ManualEntry[];
+  onFocusMoment?: (timestamp:number, eventId:string) => void;
   onAround?: (eventId: string) => void;
   onOrganize?: (eventId: string) => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
@@ -26,7 +27,7 @@ function formatHourMinute(sec: number): string {
 /** At hour scale, show each accessible observation at its own local time. */
 export const HourDetail: React.FC<HourDetailProps> = ({
   viewport,
-  manualEntries = [], notesReady = true, onAround, onOrganize,
+  manualEntries = [], notesReady = true, onFocusMoment, onAround, onOrganize,
   onEditManualEntry,
   onDeleteManualEntry,
 }) => {
@@ -55,7 +56,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
           const {entry} = row;
           return <ManualNoteRow key={entry.entry_id} hour entry={entry}
             onEdit={onEditManualEntry} onDelete={onDeleteManualEntry}
-            onAround={onAround} onOrganizeExperience={onOrganize && (ids => onOrganize(ids[0]))} />;
+            onAround={onAround && (id => { onFocusMoment?.(entry.event_at, id); onAround(id); })} onOrganizeExperience={onOrganize && (ids => onOrganize(ids[0]))} />;
         }
         const {ev} = row;
         return (
@@ -73,7 +74,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
               </div>
               <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{observationLabel(ev.source_type, ev.timestamp, t)}</p>
               <div className="my-1 flex gap-3 text-xs text-primary">
-                {onAround && <button onClick={() => onAround(ev.event_id)}>{t('timeline.find.around')}</button>}
+                {onAround && <button onClick={() => { onFocusMoment?.(ev.timestamp, ev.event_id); onAround(ev.event_id); }}>{t('timeline.find.around')}</button>}
                 {onOrganize && <button onClick={() => onOrganize(ev.event_id)}>{t('timeline.immersive.scene.relation.organize')}</button>}
               </div>
               {ev.title && ev.summary && ev.summary !== ev.title && (

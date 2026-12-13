@@ -26,6 +26,7 @@ describe('nearby moments', () => {
     const openHistory = vi.fn();
     const organize = vi.fn();
     const focus = vi.fn();
+    const hour = vi.fn();
     vi.mocked(historyApi.around).mockImplementation(async id => id === 'song' ? page(song, [shop], [route]) : page(route, [song], []));
     render(<EvidenceReader cluster={{
       block_id:'route', time_start:route.timestamp, time_end:route.timestamp, duration_seconds:0, label:route.title,
@@ -35,7 +36,7 @@ describe('nearby moments', () => {
       anchor:{anchor_id:'route',anchor_type:'cluster',title:'',summary:''}, l1_events:[route],
       l2_state_evidence:[], l3_reflections:[], l4_related_procedures:[], chat_excerpts:[], runtime_trace:[],
     }} loading={false} failed={false} onClose={vi.fn()} onRetry={vi.fn()} onAround={openHistory}
-      onOrganizeExperience={organize} onFocusMoment={focus}/>);
+      onOrganizeExperience={organize} onFocusMoment={focus} onOpenHour={hour}/>);
     const songLink = await screen.findByRole('button', {name:/山与海/});
     expect(historyApi.around).toHaveBeenCalledWith('route', {limit:3});
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
@@ -44,6 +45,8 @@ describe('nearby moments', () => {
     expect(screen.getByRole('button', {name:/山与海/})).toHaveAttribute('aria-current','true');
     expect(focus).toHaveBeenLastCalledWith(song.timestamp, 'song');
     expect(openHistory).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button',{name:'查看这一小时'}));
+    expect(hour).toHaveBeenCalledWith(song.timestamp);
     await userEvent.click(screen.getByRole('button', {name:'查看完整记录'}));
     expect(openHistory).toHaveBeenCalledWith('song');
     await userEvent.click(screen.getByRole('button', {name:'回到原记录'}));
