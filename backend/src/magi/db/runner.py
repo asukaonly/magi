@@ -29,6 +29,7 @@ from alembic.util import CommandError
 
 from ..core.logger import get_logger
 from ..utils.runtime import RuntimePaths
+from .experience_upgrade import require_empty_legacy
 
 logger = get_logger(__name__)
 
@@ -124,6 +125,8 @@ def run_upgrade_head(
     callers omit it to upgrade everything.
     """
     selected = tuple(targets) if targets is not None else MIGRATION_TARGETS
+    if any(target.name == "memory_shared" for target in selected):
+        require_empty_legacy(runtime_paths.memory_db_path, paths=runtime_paths)
     for target in selected:
         db_path = target.db_path(runtime_paths)
         before = _database_file_snapshot(db_path)
@@ -202,6 +205,8 @@ def run_upgrade_database(name: str, db_path: Path, *, revision: str = "head") ->
     try:
         target = get_migration_target(name)
         explicit_path = Path(db_path)
+        if name == "memory_shared" and revision == "head":
+            require_empty_legacy(explicit_path)
         explicit_path.parent.mkdir(parents=True, exist_ok=True)
         run_alembic_command(command.upgrade, _build_config(target, explicit_path), str(revision))
     except Exception as exc:

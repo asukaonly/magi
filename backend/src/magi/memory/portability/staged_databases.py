@@ -11,6 +11,7 @@ import stat
 from typing import Literal
 import uuid
 
+from ...db.experience_upgrade import legacy_counts, precedes_curation
 from ...db.migrations.memory_shared.versions.v66_promotion_counter import legacy_schema_object
 from ...db.runner import (
     MigrationExecutionError,
@@ -86,8 +87,13 @@ def prepare_staged_databases(
     manifest: BackupManifest,
 ) -> Literal["compatible", "upgrade_required"]:
     """Migrate private files and reconcile their records and assets with the manifest."""
-    compatibility = _validate_and_prepare_databases(extracted_root, manifest)
     archive_paths = _validate_archive_databases(extracted_root, manifest)
+    compatibility = _validate_and_prepare_databases(extracted_root, manifest, archive_paths)
+    _validate_manifest_counts(extracted_root, manifest, archive_paths)
+    return compatibility
+
+
+def _validate_manifest_counts(extracted_root: Path, manifest: BackupManifest, archive_paths: list[Path]) -> None:
     asset_count = _validate_manual_assets(extracted_root, manifest)
     _validate_file_record_counts(extracted_root, manifest)
     extra_db_paths: dict[str, Path] = {
@@ -115,12 +121,12 @@ def prepare_staged_databases(
             "backup_counts_invalid",
             "The backup record counts do not match its validated contents.",
         )
-    return compatibility
 
 
 def _validate_and_prepare_databases(
     extracted_root: Path,
     manifest: BackupManifest,
+    archive_paths: list[Path],
 ) -> Literal["compatible", "upgrade_required"]:
     needs_upgrade = False
     core_database_paths: dict[VaultDatabaseTarget, Path] = {
@@ -135,6 +141,7 @@ def _validate_and_prepare_databases(
                 *PurePosixPath(record.path).parts
             )
 
+    heads: dict[VaultDatabaseTarget, str] = {}
     for target_name, database_path in all_database_paths.items():
         _validate_database_integrity(database_path)
         try:
@@ -167,7 +174,22 @@ def _validate_and_prepare_databases(
                 "schema_validation_failed",
                 "The backup database schema could not be validated safely.",
             ) from exc
-        if stamped_revision != head:
+        heads[target_name] = head
+
+    # Validate every original revision first, including any optional databases.
+    if precedes_curation(manifest.schema_revisions["memory_shared"]) and any(
+        legacy_counts(core_database_paths["memory_shared"], archive_paths).values()
+    ):
+        _validate_manifest_counts(extracted_root, manifest, archive_paths)
+        raise MemoryPortabilityError(
+            "legacy_experience_format_unsupported",
+            "This backup contains an earlier experience format. Open it with its original "
+            "version in an isolated directory. The original backup is unchanged.",
+        )
+
+    for target_name, database_path in all_database_paths.items():
+        head = heads[target_name]
+        if manifest.schema_revisions[target_name] != head:
             needs_upgrade = True
             try:
                 run_upgrade_database(target_name, database_path)

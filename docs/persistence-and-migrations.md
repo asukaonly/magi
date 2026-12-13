@@ -1070,6 +1070,57 @@ summaries lose their prose and descriptive fields during the upgrade. Stale
 insight metadata remains available to the correction worker. A downgrade
 cannot restore erased data.
 
+## Experience cutover at v68
+
+`v68_experience_curation` replaces the seven experience tables at an empty
+domain boundary. It installs owner, structure, decision, selected-event and
+occurrence fields, dependency and feedback indexes, and mutation receipts.
+Triggers record displaced managed covers for a later ownership check.
+Fresh databases and empty prior domains upgrade normally. The migration itself
+checks for remaining rows and experience-owned L3 reviews before DDL. It
+refuses a downgrade that would discard decisions. Full clear erases the new
+tables with the other L2 user data.
+
+Keep the old application available and stop the server before replacing any
+installation. Use the new version's Python environment alongside the old one.
+Service startup and the ordinary migration CLI check for prior data before
+upgrading the registered databases. They cannot authorize losing experience
+content. An unattended binary replacement must stay disabled until the
+installer can enforce the same choice before overwriting the old version.
+
+Run the first command to see counts for drafts, annotations, exclusions,
+covers, members, seeds, chapters, reviews and archives. Cancel by stopping
+there. The second command explicitly starts fresh experiences. Substitute the
+fingerprint from the first command and a new directory outside the data root.
+
+```sh
+python -m magi.db experience-cutover --root /path/to/magi
+python -m magi.db experience-cutover --root /path/to/magi --start-fresh FINGERPRINT --backup /private/old-memory
+```
+
+The worker lease excludes other writers. The command validates a private raw
+backup of the local memory databases, binding files, archives and referenced
+managed assets, including drafts, against the old schema. Keep this sensitive
+directory private and use it only for isolated inspection with the original
+version. This operation leaves provider-owned data and configuration in place.
+It does not snapshot an external service or replace a complete system backup.
+A readable export omits drafts. A vault with an earlier, nonempty experience
+domain reports `legacy_experience_format_unsupported` after validating its
+original manifest and schema. Inspect that vault using its corresponding
+version in isolation.
+
+The tool stages retirement on private copies. It follows explicit
+`source_experience_id` provenance for summaries and archives, removes their
+text and vector references and queues remote vector deletion. It checks
+integrity, current schema, empty experience tables, retained data and source
+fingerprints before SQLite publishes the candidate in a transaction. WAL
+pages are included. A durable journal gates startup while affected archives
+and unowned old covers are finalized. On interruption stop the service and run
+`python -m magi.db experience-cutover --root /path/to/magi --resume`. Before
+publication this discards staging and returns a new inspection. After
+publication it completes only the unfinished cleanup and never restores the
+previous database over newer writes or forgetting barriers.
+
 ## How migrations run
 
 `DatabaseMigrationModule.init` (in `backend/src/magi/db/lifecycle.py`)

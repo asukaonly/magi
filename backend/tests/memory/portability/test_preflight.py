@@ -1228,3 +1228,29 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
         staged_by_path["databases/memory.db"]["sha256"]
         != original_by_path["databases/memory.db"].sha256
     )
+
+
+def test_draft_only_legacy_backup_reports_format_without_mutating_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paths, backup = _build_old_revision_backup(tmp_path, promotion_schema="""
+        INSERT INTO experience_drafts(
+            draft_id, query_text, title, one_sentence_review, time_start, time_end, created_at, updated_at
+        ) VALUES('private', 'my question', 'my title', 'my review', 1, 2, 2, 2)
+    """)
+    original = backup.read_bytes()
+    migrate_memory_databases(paths)
+    live = paths.memory_db_path.read_bytes()
+
+    def forbid_upgrade(name: str, path: Path, *, revision: str = "head") -> None:
+        assert path.name != "memory.db"
+        run_upgrade_database(name, path, revision=revision)
+
+    monkeypatch.setattr("magi.memory.portability.staged_databases.run_upgrade_database", forbid_upgrade)
+    with pytest.raises(MemoryPortabilityError) as error:
+        inspect_memory_backup(
+            source_path=backup, runtime_paths=paths, password=None, archive_target=paths.memory_dir / "archive",
+        )
+    assert error.value.code == "legacy_experience_format_unsupported"
+    assert backup.read_bytes() == original
+    assert paths.memory_db_path.read_bytes() == live

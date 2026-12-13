@@ -18,11 +18,14 @@ target in order.
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 import sys
 
 from alembic import command
 
 from .runner import MIGRATION_TARGETS, _build_config, run_alembic_command
+from .experience_upgrade import require_empty_legacy
 from ..utils.runtime import get_runtime_paths
 
 
@@ -69,9 +72,25 @@ def main(argv: list[str] | None = None) -> int:
     p_rev.add_argument("target")
     p_rev.add_argument("-m", "--message", required=True)
 
+    cutover = sub.add_parser("experience-cutover", help="Inspect or explicitly start fresh experiences offline")
+    cutover.add_argument("--root", type=Path, required=True)
+    cutover.add_argument("--backup", type=Path, help="New private directory outside the runtime root")
+    cutover.add_argument("--start-fresh", metavar="FINGERPRINT", help="Confirm the exact inspected database")
+    cutover.add_argument("--resume", action="store_true", help="Finish an interrupted cutover")
     args = parser.parse_args(argv)
+    if args.cmd == "experience-cutover":
+        from ..bootstrap.experience_cutover import experience_cutover
+
+        result = experience_cutover(
+            args.root.expanduser().absolute(), backup=args.backup, start_fresh=args.start_fresh, resume=args.resume,
+        )
+        print(json.dumps(result, sort_keys=True))
+        return 0
 
     if args.cmd == "upgrade":
+        if args.target in {None, "memory_shared"}:
+            paths = get_runtime_paths()
+            require_empty_legacy(paths.memory_db_path, paths=paths)
         for t in _all_or_one(args.target):
             run_alembic_command(command.upgrade, _config_for(t), args.revision)
     elif args.cmd == "downgrade":
