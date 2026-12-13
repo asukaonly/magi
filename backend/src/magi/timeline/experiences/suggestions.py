@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import datetime
 from math import inf, nextafter
 from sqlite3 import Error as SQLiteError
+from time import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -315,6 +316,9 @@ async def suggestions(
         for event in events
         if (key := object_ref(event))
     ]
+    # Filter before partitioning so a future sighting cannot establish a
+    # recurrence or enter the count for an explicitly extended selection.
+    cutoff = time()
     result = []
     for offset in range(0, 512, 64):
         anchors = await store.anchors(
@@ -327,6 +331,8 @@ async def suggestions(
         events = await history.originals(keys)
         by_anchor: dict[str, list[Row]] = defaultdict(list)
         for event in events:
+            if event["timestamp"] >= cutoff:
+                continue
             key = object_ref(event)
             if not key or key[1] not in anchors:
                 continue

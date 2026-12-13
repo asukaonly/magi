@@ -176,6 +176,8 @@ async def test_sixty_revisit_cases(timeline, monkeypatch):
     root = os.environ.get("MAGI_PLUGINS_ROOT")
     if not root:
         pytest.skip("Set MAGI_PLUGINS_ROOT to use the three source packages")
+    # The cases span eighteen synthetic years. Observe them after the last visit.
+    monkeypatch.setattr("magi.timeline.experiences.suggestions.time", lambda: START + 60 * 110 * DAY)
     monkeypatch.syspath_prepend(str(Path(root) / "plugins"))
     browser = import_module("chrome-history.source").ChromeHistoryTimelineSource()
     music = import_module("netease_music.source").NeteaseMusicTimelineSource()

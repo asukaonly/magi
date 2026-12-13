@@ -1252,3 +1252,19 @@ async def test_default_titles_follow_corrections_without_copying_private_replace
     search = await client.post("find", headers=paired, json={"query": "My own title"})
     hit, = search.json()["experiences"]
     assert hit["focus_event_id"] is None and hit["title_correction_status"] == "uncorrected"
+
+
+@pytest.mark.asyncio
+async def test_future_visits_do_not_establish_a_revisit_or_extend_an_offer(timeline, monkeypatch):
+    client, memory = timeline
+    for day in range(3):
+        await add_visit(memory, day, 0)
+    now = 1704103200 + 86400
+    monkeypatch.setattr("magi.timeline.experiences.suggestions.time", lambda: now)
+    params = {"start": now - 86400, "end": now + 2 * 86400}
+    assert (await client.get("suggestions", params=params)).json()["items"] == []
+    now += 1
+    card, = (await client.get("suggestions", params=params)).json()["items"]
+    assert card["event_ids"] == ["visit-0-0", "visit-1-0"]
+    assert "outside_count" not in card
+    assert (await client.get("suggestions")).json()["items"] == [card]
