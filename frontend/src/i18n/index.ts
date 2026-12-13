@@ -1,8 +1,14 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import enTimelineDay from './locales/en/timeline-day.json';
+import enTimelinePeriod from './locales/en/timeline-period.json';
+import enTimelineExperience from './locales/en/timeline-experience.json';
 import enApp from './locales/en/app.json';
 import enOnboarding from './locales/en/onboarding.json';
 import enControl from './locales/en/control.json';
+import zhTimelineDay from './locales/zh-CN/timeline-day.json';
+import zhTimelinePeriod from './locales/zh-CN/timeline-period.json';
+import zhTimelineExperience from './locales/zh-CN/timeline-experience.json';
 import zhApp from './locales/zh-CN/app.json';
 import zhOnboarding from './locales/zh-CN/onboarding.json';
 import zhControl from './locales/zh-CN/control.json';
@@ -19,12 +25,28 @@ i18n.on('languageChanged', (language: string) => {
 void i18n.use(initReactI18next).init({
   resources: {
     'zh-CN': {
-      app: zhApp,
+      app: {
+        ...zhApp,
+        timeline: {
+          ...zhApp.timeline,
+          readDay: zhTimelineDay,
+          readPeriod: zhTimelinePeriod,
+          readExperience: zhTimelineExperience,
+        },
+      },
       onboarding: zhOnboarding,
       control: zhControl,
     },
     en: {
-      app: enApp,
+      app: {
+        ...enApp,
+        timeline: {
+          ...enApp.timeline,
+          readDay: enTimelineDay,
+          readPeriod: enTimelinePeriod,
+          readExperience: enTimelineExperience,
+        },
+      },
       onboarding: enOnboarding,
       control: enControl,
     },
