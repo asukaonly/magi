@@ -204,9 +204,13 @@ class OrganizationStore(CurationStore):
                     SELECT ?,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]')
                         FROM json_each(?)
                 ), selected AS (
-                    SELECT anchor, max(occurred_at) AS last_seen FROM indexed
-                    WHERE owner_id=? AND (? IS NULL OR occurred_at>=?) AND (? IS NULL OR occurred_at<?)
-                    GROUP BY anchor ORDER BY last_seen DESC,anchor LIMIT ? OFFSET ?
+                    SELECT anchor, max(CASE WHEN (? IS NULL OR occurred_at>=?)
+                        AND (? IS NULL OR occurred_at<?) THEN occurred_at END) AS last_seen
+                    FROM indexed WHERE owner_id=? GROUP BY anchor
+                    HAVING last_seen IS NOT NULL AND count(*) > 1
+                        AND date(min(occurred_at),'unixepoch','localtime')
+                            <> date(max(occurred_at),'unixepoch','localtime')
+                    ORDER BY last_seen DESC,anchor LIMIT ? OFFSET ?
                 )
                 SELECT t.event_id,t.anchor,t.occurred_at,f.kind,m.experience_id,m.role,
                     e.status,e.progress,e.structure_revision,e.decision_revision
@@ -225,11 +229,11 @@ class OrganizationStore(CurationStore):
                         json.dumps(
                             [entry for entry in pending if anchor is None or entry[1] == anchor]
                         ),
+                        start,
+                        start,
+                        end,
+                        end,
                         self.owner,
-                        start,
-                        start,
-                        end,
-                        end,
                         limit,
                         offset,
                         self.owner,

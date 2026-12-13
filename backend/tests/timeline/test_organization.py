@@ -1,8 +1,13 @@
 """Object identity and civil-date boundaries are independent of delivery order."""
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
-from magi.timeline.experiences.suggestions import object_ref, partition
+import pytest
+
+from magi.api.routers.timeline_curation import Start
+from magi.memory.l2.experiences.organization import OrganizationStore
+from magi.timeline.experiences.suggestions import MAX_SELECTION, _card, object_ref, partition
 
 
 def _days(*days):
@@ -51,3 +56,41 @@ def test_weak_evidence_never_produces_an_object():
         is None
     )
     assert ref("chrome_history", canonical_url="https://example.org/research", visit_id=1) is None
+
+
+@pytest.mark.asyncio
+async def test_anchors_page_only_cross_day_objects_before_window_filter(l2_store_with_schema):
+    store = OrganizationStore(l2_store_with_schema.db_path, "owner")
+    early, late = (event["timestamp"] for event in _days(0, 1))
+    pending = [("before", "revisited", early), ("now", "revisited", late)]
+    for i in range(520):
+        pending.append((f"new-{i}", f"object-{i}", late + 1))
+        if i % 2:
+            pending.append((f"same-day-{i}", f"object-{i}", late + 2))
+    anchors = await store.anchors(late, late + 3, 0, 64, reset=True, pending=pending)
+    assert list(anchors) == ["revisited"]
+    assert [row["event_id"] for row in anchors["revisited"]] == ["before", "now"]
+    assert not await store.anchors(late + 1, late + 3, 0, 64, reset=True, pending=pending)
+
+
+@pytest.mark.asyncio
+async def test_large_offer_fits_command_and_retains_every_day():
+    early, middle, late = (event["timestamp"] for event in _days(0, 1, 2))
+    group = [
+        {
+            "event_id": str(index),
+            "timestamp": timestamp,
+            "source": "chrome_history",
+            "correction_status": "uncorrected",
+            "metadata_json": {},
+            "content": "Article",
+        }
+        for index, timestamp in enumerate([early, middle, *[late] * MAX_SELECTION])
+    ]
+    card = await _card(SimpleNamespace(user_id="owner"), group, [], middle, late)
+    assert card is not None
+    command = Start(idempotency_key="use-card", event_ids=card["event_ids"])
+    assert len(command.event_ids) == MAX_SELECTION
+    assert command.event_ids == [item["event_id"] for item in card["evidence"]]
+    assert command.event_ids[:2] == ["0", "1"]
+    assert command.event_ids[-1] == group[-1]["event_id"]

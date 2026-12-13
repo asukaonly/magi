@@ -20,6 +20,7 @@ Row = dict[str, Any]
 BROWSERS = ("chrome_history", "edge_history", "firefox_history", "safari_history")
 SOURCES = (*BROWSERS, "github_activity", "netease_music")
 POLICY = "objects-v1"
+MAX_SELECTION = 5000
 
 
 def object_ref(event: Row) -> tuple[str, str] | None:
@@ -191,6 +192,18 @@ async def _card(
         not target and len({datetime.fromtimestamp(e["timestamp"]).date() for e in selected}) < 2
     ):
         return None
+    if len(selected) > MAX_SELECTION:
+        # Keep each civil day represented, then fill with the most recent observations.
+        first_per_day: dict[int, str] = {}
+        for event in selected:
+            day = datetime.fromtimestamp(event["timestamp"]).date().toordinal()
+            first_per_day.setdefault(day, event["event_id"])
+        keep = set(first_per_day.values())
+        for event in reversed(selected):
+            if len(keep) >= MAX_SELECTION:
+                break
+            keep.add(event["event_id"])
+        selected = [event for event in selected if event["event_id"] in keep]
     if not any(
         (start is None or event["timestamp"] >= start) and (end is None or event["timestamp"] < end)
         for event in selected

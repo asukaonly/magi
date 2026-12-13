@@ -218,8 +218,14 @@ committed sequence. The index holds original IDs, occurrence times and
 digested object identities. Progress and the batch commit together. A changed
 governance fingerprint rebuilds the index. Browsing overlays one outstanding
 page without writing and waits for catch-up when that page cannot cover the
-gap. The initial suggestion scan considers up to 512 recent objects for the
-selected window, in groups of 64. Every release rechecks original access.
+gap. The initial scan considers up to 512 recent objects observed on multiple
+local dates, in groups of 64. At least one observation must be in the selected
+window. The index checks dates across the complete object before pagination.
+Each offer contains at most 5,000 records, matching the selection limit. For
+larger groups it retains the first record of each day and fills the remaining
+slots with the newest records. Only the displayed selection can be saved.
+Unselected records remain available for later additions. Every release
+rechecks original access.
 The optional [review worker](memory-system/reflection.md) processes one
 explicit request per tick. No read, save or continuation invokes the model.
 

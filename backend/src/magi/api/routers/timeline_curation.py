@@ -18,7 +18,7 @@ from .timeline_history import _history
 
 timeline_curation_router = APIRouter(dependencies=[Depends(memory_operation_boundary)])
 Id = Annotated[str, Field(min_length=1, max_length=512)]
-Selection = Annotated[list[Id], Field(min_length=1, max_length=5000)]
+Selection = Annotated[list[Id], Field(min_length=1, max_length=organizer.MAX_SELECTION)]
 
 
 class Command(BaseModel):
