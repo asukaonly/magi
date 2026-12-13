@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing
 import hashlib
 import os
 from pathlib import Path
@@ -243,8 +244,8 @@ def sqlite_backup_private(source: Path, destination: Path) -> tuple[int, str]:
         with open_private_exclusive(destination):
             pass
         source_uri = source.resolve(strict=True).as_uri() + "?mode=ro"
-        with sqlite3.connect(source_uri, uri=True, timeout=30.0) as source_db:
-            with sqlite3.connect(destination, timeout=30.0) as destination_db:
+        with closing(sqlite3.connect(source_uri, uri=True, timeout=30.0)) as source_db:
+            with closing(sqlite3.connect(destination, timeout=30.0)) as destination_db:
                 source_db.backup(destination_db, pages=1024)
                 destination_db.commit()
                 integrity_rows = destination_db.execute("PRAGMA integrity_check").fetchall()

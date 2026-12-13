@@ -68,7 +68,7 @@ def _asset(paths: RuntimePaths, payload: bytes) -> Path:
 def _archive(paths: RuntimePaths) -> Path:
     path = paths.memory_dir / "archive" / "2026-11-11.db"
     path.parent.mkdir()
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE archived_l3_summaries(summary_id TEXT PRIMARY KEY, payload_json TEXT)")
         db.executemany(
             "INSERT INTO archived_l3_summaries VALUES (?, ?)",
@@ -78,6 +78,31 @@ def _archive(paths: RuntimePaths) -> Path:
             ],
         )
     return path
+
+
+def test_snapshot_releases_both_sqlite_handles_before_cutover(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source.db"
+    with closing(sqlite3.connect(source)) as writer:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("CREATE TABLE source(value TEXT)")
+        writer.commit()
+
+    handles: list[sqlite3.Connection] = []
+    connect = sqlite3.connect
+
+    def track_connection(*args: object, **kwargs: object) -> sqlite3.Connection:
+        connection = connect(*args, **kwargs)
+        handles.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", track_connection)
+    cutover.sqlite_backup_private(source, tmp_path / "backup.db")
+    assert len(handles) == 2
+    for connection in handles:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
 
 
 @pytest.mark.parametrize("revision", [_V66, _V67])
@@ -90,7 +115,7 @@ def test_empty_domain_upgrades_to_identical_fresh_schema(tmp_path: Path, revisio
     baseline = tmp_path / "baseline.db"
     asyncio.run(apply_memory_shared_schema(str(baseline)))
     assert _domain_schema(paths.memory_db_path) == _domain_schema(fresh) == _domain_schema(baseline)
-    with sqlite3.connect(fresh) as db:
+    with closing(sqlite3.connect(fresh)) as db, db:
         db.execute(_DRAFT_SQL, ("manual-entry-asset://ab.png",))
         db.execute("DELETE FROM experience_drafts")
         assert db.execute("SELECT asset_ref FROM experience_cover_reclaims").fetchone() == ("manual-entry-asset://ab.png",)
@@ -99,7 +124,7 @@ def test_empty_domain_upgrades_to_identical_fresh_schema(tmp_path: Path, revisio
         db.execute("INSERT INTO experience_dependencies VALUES ('exp','title','event')")
     run_upgrade_database("memory_shared", fresh)
     asyncio.run(clear_shared_structured_memory(str(fresh)))
-    with sqlite3.connect(fresh) as db:
+    with closing(sqlite3.connect(fresh)) as db, db:
         for table in ("experience_feedback", "experience_receipts", "experience_dependencies", "experience_cover_reclaims"):
             assert db.execute(f"SELECT * FROM {table}").fetchall() == []
 
@@ -108,7 +133,7 @@ def test_legacy_draft_requires_consent_before_any_startup_or_cli_migration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     paths = _old(tmp_path, _V66)
-    with sqlite3.connect(paths.memory_db_path) as db:
+    with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
         db.execute(_DRAFT_SQL, (None,))
     before = paths.memory_db_path.read_bytes()
     monkeypatch.setattr(cli, "get_runtime_paths", lambda: paths)
@@ -120,7 +145,7 @@ def test_legacy_draft_requires_consent_before_any_startup_or_cli_migration(
     preview = cutover.experience_cutover(paths.base_dir)
     assert preview["impact"]["experience_drafts"] == preview["impact"]["exclusions"] == 1
     assert paths.memory_db_path.read_bytes() == before
-    with sqlite3.connect(paths.memory_db_path) as db:
+    with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
         db.execute("UPDATE experience_drafts SET title='edited after preview'")
     with pytest.raises(ValueError, match="source changed"):
         cutover.experience_cutover(paths.base_dir, backup=tmp_path / "backup", start_fresh=preview["fingerprint"])
@@ -136,7 +161,7 @@ def test_preflight_does_not_depend_on_a_formal_experience(tmp_path: Path, case: 
     if case == "archive":
         _archive(paths)
     else:
-        with sqlite3.connect(paths.memory_db_path) as db:
+        with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
             if case == "orphan_member":
                 db.execute("""
                     INSERT INTO experience_members(experience_id, member_type, member_id, added_at)
@@ -201,13 +226,13 @@ def test_authorized_wal_cutover_preserves_unrelated_content_and_owners(tmp_path:
         assert result["status"] == "completed"
     original = backup / "data" / "memory" / "memory.db"
     assert database_revision(original) == revision
-    with sqlite3.connect(original) as db:
+    with closing(sqlite3.connect(original)) as db, db:
         assert db.execute("SELECT title FROM experience_drafts").fetchone() == ("my own work",)
         assert db.execute("SELECT user_note FROM experiences").fetchone() == ("my note",)
     assert (backup / orphan.relative_to(paths.base_dir)).read_bytes() == b"orphan"
     assert shared.exists() and not orphan.exists()
     assert not any(legacy_counts(paths.memory_db_path, [archive]).values())
-    with sqlite3.connect(paths.memory_db_path) as db:
+    with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
         assert db.execute("SELECT generation FROM memory_clear_state").fetchone() == (123,)
         assert db.execute("SELECT event_id FROM memory_source_event_tombstones").fetchone() == ("gone",)
         assert db.execute("SELECT episode_id FROM episodes").fetchone() == ("ep",)
@@ -217,7 +242,7 @@ def test_authorized_wal_cutover_preserves_unrelated_content_and_owners(tmp_path:
         assert not db.execute("SELECT * FROM l3_summary_chunks").fetchall()
         assert not db.execute("SELECT * FROM vector_projection_entries").fetchall()
         assert db.execute("SELECT kind FROM vector_projection_operations").fetchall() == [("delete",)]
-    with sqlite3.connect(archive) as db:
+    with closing(sqlite3.connect(archive)) as db, db:
         assert db.execute("SELECT summary_id FROM archived_l3_summaries").fetchall() == [("unrelated",)]
     assert cutover.experience_cutover(paths.base_dir, backup=backup, start_fresh=report["fingerprint"]) == {
         "status": "current"
@@ -230,7 +255,7 @@ def test_interruption_never_replays_over_a_later_write(
 ) -> None:
     paths = _old(tmp_path)
     archive = _archive(paths)
-    with sqlite3.connect(paths.memory_db_path) as db:
+    with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
         db.execute(_DRAFT_SQL, (None,))
     preview = cutover.experience_cutover(paths.base_dir)
     before = paths.memory_db_path.read_bytes()
@@ -251,10 +276,10 @@ def test_interruption_never_replays_over_a_later_write(
     if failure == "post_commit":
         with pytest.raises(RuntimeError, match="--resume"):
             run_upgrade_head(paths)
-        with sqlite3.connect(paths.memory_db_path) as db:
+        with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
             db.execute("UPDATE memory_clear_state SET generation=321")
         assert cutover.experience_cutover(paths.base_dir, resume=True)["status"] == "completed"
-        with sqlite3.connect(paths.memory_db_path) as db:
+        with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
             assert db.execute("SELECT generation FROM memory_clear_state").fetchone() == (321,)
         assert not any(legacy_counts(paths.memory_db_path, [archive]).values())
     else:
