@@ -50,14 +50,14 @@ async def test_pinned_progress_uses_exact_member_dates_without_a_sampled_preview
         owner_history = PersonalHistory(memory, user_id=owner, client_id="local-owner")
         paired_history = PersonalHistory(memory, user_id=owner, client_id="paired")
         empty = EventOverview()
-        week = await pick_moments(owner_history, empty, start=10, cutoff=20, monthly=False)
+        _, week = await pick_moments(owner_history, empty, start=10, cutoff=20, monthly=False)
         assert [story.experience_id for story in week.stories] == [pinned]
         assert week.stories[0].title == "Kyoto station"
         assert [row.event_id for row in week.stories[0].moments] == ["Kyoto station"]
-        month = await pick_moments(owner_history, empty, start=10, cutoff=20, monthly=True)
+        _, month = await pick_moments(owner_history, empty, start=10, cutoff=20, monthly=True)
         assert [story.experience_id for story in month.stories] == [pinned, other]
         assert [row.title for row in month.stories[1].moments] == ["River", "Tea"]
-        paired = await pick_moments(paired_history, empty, start=10, cutoff=20, monthly=True)
+        _, paired = await pick_moments(paired_history, empty, start=10, cutoff=20, monthly=True)
         assert [story.experience_id for story in paired.stories] == [other]
         assert "outside" not in str(paired)
     finally:
@@ -87,7 +87,7 @@ async def test_note_beats_repetitive_browsing_and_two_notes_are_distinct(tmp_pat
                 )
             )
         history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
-        actual = await pick_moments(
+        _, actual = await pick_moments(
             history, EventOverview(previews=previews), start=0, cutoff=10, monthly=False
         )
         assert actual.detail.title == "Evening song"

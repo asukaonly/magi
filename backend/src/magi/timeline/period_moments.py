@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -13,7 +13,7 @@ from ..memory.l1.overview_contracts import EventOverview
 from ..memory.l2.experiences.period import period_experiences
 from ..memory.l2.experiences.curation import require_version
 from ..memory.l2.experiences.organization import OrganizationStore
-from ..memory.personal_history import PersonalHistory
+from ..memory.personal_history import PersonalHistory, history_event
 from .period_text import moment_title, preview_text
 
 
@@ -85,22 +85,32 @@ async def pick_moments(
     start: float,
     cutoff: float,
     monthly: bool,
-) -> Reading:
-    """Read confirmed experiences independently of the bounded sample of everyday activity."""
+    filtered: bool = False,
+) -> tuple[EventOverview, Reading]:
+    """Rehydrate calendar labels from current originals and select independent story anchors."""
     version = await governance_revision(history.memory)
+    previews = {row.event_id: row for row in facts.previews if start <= row.timestamp < cutoff}
+    verified = []
+    for event in await history.originals(list(previews)) if previews else ():
+        row = previews[event["event_id"]]
+        if event["correction_status"] != "uncorrected" or event["timestamp"] != row.timestamp:
+            continue
+        original = history_event(event)
+        verified.append(
+            replace(
+                row, source=event["source"], title=original["title"], summary=original["summary"]
+            )
+        )
+    facts = replace(facts, previews=verified)
+    if filtered or not getattr(history.memory, "l2", None):
+        require_version(version, await governance_revision(history.memory))
+        return facts, Reading([], None)
     store = OrganizationStore(history.memory.l2.db_path, history.user_id)
     stories, used = await _stories(history, store, start, cutoff, 2 if monthly else 1)
-    previews = {
-        row.event_id: row
-        for row in facts.previews
-        if start <= row.timestamp < cutoff and row.event_id not in used
-    }
     ignored = await store.omitted_previews(list(previews))
-    candidates = [key for key in previews if key not in ignored]
     moments = []
-    for original in await history.originals(candidates) if candidates else ():
-        row = previews[original["event_id"]]
-        if original["correction_status"] != "uncorrected" or original["timestamp"] != row.timestamp:
+    for row in facts.previews:
+        if row.event_id in ignored or row.event_id in used:
             continue
         title = moment_title(row.title, row.source, row.summary)
         if title:
@@ -114,7 +124,7 @@ async def pick_moments(
         default=None,
     )
     require_version(version, await governance_revision(history.memory))
-    return Reading(stories, detail)
+    return facts, Reading(stories, detail)
 
 
 async def _comparison_window(

@@ -45,7 +45,7 @@ async def readable_sources(history: PersonalHistory, sources: ViewportSourceData
 async def readable_overview(history: PersonalHistory, query: EventOverviewQuery) -> EventOverview:
     """The storage aggregate has no lineage. Count authorized rows and retain bounded previews."""
     counts: Counter[tuple[int, str]] = Counter()
-    previews: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    previews: dict[tuple[int, str], list[dict[str, Any]]] = defaultdict(list)
     cursor = None
     while True:
         rows, cursor, _ = await history.page(
@@ -57,15 +57,21 @@ async def readable_overview(history: PersonalHistory, query: EventOverviewQuery)
                 continue
             bucket = bisect_right(query.boundaries, row["timestamp"]) - 1
             counts[bucket, row["source"]] += 1
-            top = previews[bucket]
+            top = previews[bucket, row["source"]]
             top.append(row)
             top.sort(key=lambda item: (-(item.get("importance_score") or 0), -item["timestamp"], item["event_id"]))
             del top[query.previews_per_bucket:]
         if cursor is None:
             break
     result = EventOverview(counts=[EventOverviewCount(*key, count) for key, count in counts.items()])
-    for bucket, entries in previews.items():
-        for row in entries:
+    ranked: dict[int, list[tuple[int, dict[str, Any]]]] = defaultdict(list)
+    for (bucket, _source), entries in previews.items():
+        ranked[bucket].extend(enumerate(entries))
+    for bucket, candidates in ranked.items():
+        candidates.sort(key=lambda pair: (
+            pair[0], -(pair[1].get("importance_score") or 0), -pair[1]["timestamp"], pair[1]["event_id"]
+        ))
+        for _, row in candidates[:query.previews_per_bucket]:
             snapshot = activity_snapshot_from_metadata(row.get("metadata_json"))
             result.previews.append(EventOverviewPreview(
                 bucket, row["event_id"], row["timestamp"], row["source"],

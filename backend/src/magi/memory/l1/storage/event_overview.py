@@ -32,11 +32,16 @@ async def read_event_overview(db_path: str, query: EventOverviewQuery) -> EventO
             args,
         ) as cursor:
             counts = [EventOverviewCount(**dict(row)) for row in await cursor.fetchall()]
-        # Rank narrow identities first; JSON extraction only touches bounded winners.
-        sql = f"""WITH scoped AS ({scoped}), ranked AS (
+        # Take one representative from each source before returning to the same
+        # source. Only the bounded winners need body and JSON extraction.
+        sql = f"""WITH scoped AS ({scoped}), per_source AS (
             SELECT *, ROW_NUMBER() OVER (
-                PARTITION BY bucket ORDER BY importance_score DESC, timestamp DESC, event_id
-            ) AS rank FROM scoped
+                PARTITION BY bucket, source ORDER BY importance_score DESC, timestamp DESC, event_id
+            ) AS source_rank FROM scoped
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY bucket ORDER BY source_rank, importance_score DESC, timestamp DESC, event_id
+            ) AS rank FROM per_source
         ) SELECT r.bucket, r.event_id, r.timestamp, r.source,
             SUBSTR(COALESCE(json_extract(e.metadata_json, '$.activity_snapshot.title'), ''), 1, 160) AS title,
             SUBSTR(COALESCE(json_extract(e.metadata_json, '$.activity_snapshot.summary'), e.content, ''), 1, 400) AS summary
