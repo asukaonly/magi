@@ -166,21 +166,21 @@ impl GatewaySecurity {
             .any(|allowed| allowed.as_bytes() == origin.as_bytes())
     }
 
-    fn has_valid_resource_ticket(&self, request: &Request) -> bool {
-        if request.method() != Method::GET && request.method() != Method::HEAD {
-            return false;
+    fn resource_ticket_client(&self, request: &Request) -> Option<AuthenticatedClient> {
+        if !matches!(*request.method(), Method::GET | Method::HEAD)
+            || !is_private_resource_path(request.uri().path())
+        {
+            return None;
         }
-        if !is_private_resource_path(request.uri().path()) {
-            return false;
+        let (ticket, target) =
+            resource_ticket_and_target(request.uri().path(), request.uri().query())?;
+        let client_id = self.resource_tickets.client(&ticket, &target)?;
+        if !self.auth.client_is_active(&client_id)
+            || self.auth.collector_scope(&client_id).is_some()
+        {
+            return None;
         }
-        let Some((ticket, target)) =
-            resource_ticket_and_target(request.uri().path(), request.uri().query())
-        else {
-            return false;
-        };
-        self.resource_tickets
-            .client(&ticket, &target)
-            .is_some_and(|id| self.auth.client_is_active(&id))
+        Some(AuthenticatedClient { client_id })
     }
 }
 
@@ -273,8 +273,10 @@ pub async fn enforce_gateway_access(
     let path = request.uri().path();
     let public = is_public_request(request.method(), path);
     let private_resource = is_private_resource_path(path);
-    let resource_ticket = private_resource && security.has_valid_resource_ticket(&request);
-    if !public && !resource_ticket {
+    if let Some(client) = security.resource_ticket_client(&request) {
+        // The resource owner applies the issuing device's current data permissions.
+        request.extensions_mut().insert(client);
+    } else if !public {
         let token = request
             .headers()
             .get(SESSION_TOKEN_HEADER)

@@ -494,8 +494,10 @@ DOM-managed image requests cannot attach the session header. Chat attachments,
 timeline assets, and user-uploaded avatars therefore use short-lived,
 memory-only resource tickets issued from typed resource identities. A ticket
 is bound to one exact resource and may be reused briefly for image loading,
-HEAD, or range reads; it never replaces the existing ownership, deletion, and
-file-identity checks at the content endpoint. The frontend requests tickets
+HEAD, or range reads. The gateway revalidates the issuing device and forwards
+its authenticated identity, stripping the ticket and caller-supplied identity.
+The content endpoint still checks ownership, deletion and file identity against
+current permissions. The frontend requests tickets
 only when an image approaches the viewport and transparently renews an expired
 ticket. Bundled avatars remain public because they contain no user data.
 

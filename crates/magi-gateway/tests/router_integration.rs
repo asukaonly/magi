@@ -1558,6 +1558,16 @@ async fn timeline_resource_ticket_is_removed_before_python_forwarding() {
         "body_base64": "cG5n"
     }))
     .await;
+    let pairing = state.security.auth.create_pairing_grant().unwrap();
+    let paired = state
+        .security
+        .auth
+        .pair(&pairing.pairing_token, "phone")
+        .unwrap();
+    let mobile = state.security.issue_resource_ticket(
+        "/api/timeline/asset/image".to_string(),
+        paired.client_id.clone(),
+    );
     let router = api::build_router(state);
     let (status, grant) = request_json(
         router.clone(),
@@ -1570,10 +1580,12 @@ async fn timeline_resource_ticket_is_removed_before_python_forwarding() {
     let access_url = grant["data"]["access_url"].as_str().unwrap();
 
     let response = router
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(access_url)
                 .header("range", "bytes=0-2")
+                .header("x-magi-client-id", "forged")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -1583,10 +1595,31 @@ async fn timeline_resource_ticket_is_removed_before_python_forwarding() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(body.as_ref(), b"png");
 
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri(mobile.access_path)
+                .header("x-magi-client-id", "local-owner")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+
     let requests = forwarded_requests.lock().unwrap();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1]["params"]["query"], "");
+    assert_eq!(
+        requests[1]["params"]["headers"]["x-magi-client-id"],
+        paired.client_id
+    );
     assert_eq!(requests[0]["params"]["query"], "");
     assert_eq!(requests[0]["params"]["headers"]["range"], "bytes=0-2");
+    assert_eq!(
+        requests[0]["params"]["headers"]["x-magi-client-id"],
+        "local-owner"
+    );
     assert!(requests[0]["params"]["headers"]
         .get(api::security::SESSION_TOKEN_HEADER)
         .is_none());
