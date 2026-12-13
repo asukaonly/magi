@@ -138,3 +138,16 @@ it('clamps month paging to the last day and does not carry old event anchors to 
   expect(card().calendar.eventId).toBeUndefined();
   expect(panel().viewportStart).toBe(new Date(2024,1,29).getTime()/1000);
 });
+
+it('distinguishes an unavailable notes service from an empty day and retries only the notes', async () => {
+  m.entries.mockRejectedValueOnce(new Error('unavailable'));
+  render(<MemoryRouter><TimelinePage /></MemoryRouter>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('timeline.readDay.notesFailed');
+  expect(card().notesReady).toBe(false);
+  m.entries.mockResolvedValueOnce([{entry_id:'returned'}]);
+  act(() => screen.getByRole('button', {name:'timeline.review.retry'}).click());
+  await waitFor(() => expect(card().notesReady).toBe(true));
+  expect(card().manualEntries).toEqual([{entry_id:'returned'}]);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(m.getViewport).toHaveBeenCalledTimes(1);
+});

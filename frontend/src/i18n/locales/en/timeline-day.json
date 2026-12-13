@@ -18,5 +18,6 @@
   "noteDay": "Date",
   "noteTime": "Choose time",
   "noteNow": "Use current time",
-  "invalidTime": "Choose a valid local time."
+  "invalidTime": "Choose a valid local time.",
+  "notesFailed": "Could not load your notes for this period."
 }

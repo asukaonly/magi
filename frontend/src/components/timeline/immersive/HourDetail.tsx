@@ -10,6 +10,7 @@ import { labelForSource, observationLabel, SourceIcon } from './SourceIcon';
 
 interface HourDetailProps {
   viewport: TimelineViewportResponse;
+  notesReady?: boolean;
   manualEntries?: ManualEntry[];
   onAround?: (eventId: string) => void;
   onOrganize?: (eventId: string) => void;
@@ -25,7 +26,7 @@ function formatHourMinute(sec: number): string {
 /** At hour scale, show each accessible observation at its own local time. */
 export const HourDetail: React.FC<HourDetailProps> = ({
   viewport,
-  manualEntries = [], onAround, onOrganize,
+  manualEntries = [], notesReady = true, onAround, onOrganize,
   onEditManualEntry,
   onDeleteManualEntry,
 }) => {
@@ -39,6 +40,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
   ].sort((a,b) => a.time - b.time);
 
   if (clusters.length === 0 && rows.length === 0) {
+    if (!notesReady) return null;
     return (
       <div className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">
         {t("timeline.immersive.hourEmpty", { defaultValue: "这个小时没什么动静。" })}

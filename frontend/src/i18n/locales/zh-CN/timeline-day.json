@@ -18,5 +18,6 @@
   "noteDay": "补记日期",
   "noteTime": "选择时间",
   "noteNow": "改为记录现在",
-  "invalidTime": "请选择当天有效的本地时间。"
+  "invalidTime": "请选择当天有效的本地时间。",
+  "notesFailed": "这段时间的手记暂时无法读取。"
 }

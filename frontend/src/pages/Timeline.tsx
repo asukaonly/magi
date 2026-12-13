@@ -73,10 +73,12 @@ export const TimelinePage: React.FC = () => {
   const draft = useStartDraft(scope);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ManualEntry | null>(null);
-  const [manualSnapshot, setManualSnapshot] = useState<{scope:string; entries:ManualEntry[]} | null>(null);
+  const [manualSnapshot, setManualSnapshot] = useState<{scope:string; entries:ManualEntry[]; failed?:boolean} | null>(null);
   const [viewportSnapshot, setViewportSnapshot] = useState<{scope: string; data: TimelineViewportResponse} | null>(null);
   const [sidebarSnapshot, setSidebarSnapshot] = useState<{scope:string; mood:TimelineMoodCalendarDay[]; standout:TimelineStandoutItem[]} | null>(null);
   const manualEntries = manualSnapshot?.scope === scope ? manualSnapshot.entries : NO_ENTRIES;
+  const notesReady = manualSnapshot?.scope === scope && !manualSnapshot.failed;
+  const notesFailed = manualSnapshot?.scope === scope && manualSnapshot.failed;
   const viewport = viewportSnapshot?.scope === scope ? viewportSnapshot.data : null;
   const moodDays = sidebarSnapshot?.scope === scope ? sidebarSnapshot.mood : NO_MOOD_DAYS;
   const standoutItems = sidebarSnapshot?.scope === scope ? sidebarSnapshot.standout : NO_STANDOUT_ITEMS;
@@ -135,7 +137,7 @@ export const TimelinePage: React.FC = () => {
       });
       if (isCurrent()) setManualSnapshot({ scope, entries });
     } catch {
-      if (isCurrent()) setManualSnapshot({ scope, entries: NO_ENTRIES });
+      if (isCurrent()) setManualSnapshot({ scope, entries: NO_ENTRIES, failed:true });
     }
   }, [beginRequest, scope, scale, viewportStart, viewportEnd, setManualSnapshot]);
 
@@ -175,7 +177,7 @@ export const TimelinePage: React.FC = () => {
   }, [loadViewport, scope]);
 
   const { restore, unavailable } = useReviewFocus({
-    viewport, scrollRef, origin, entriesReady: manualSnapshot?.scope === scope,
+    viewport, scrollRef, origin, entriesReady: notesReady,
   });
 
   useEffect(() => {
@@ -533,6 +535,12 @@ export const TimelinePage: React.FC = () => {
           {trail.map((entry, index) => <React.Fragment key={`${entry.scale}-${entry.start}`}><button type="button" onClick={() => returnToPeriod(index)} className="rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">{formatWindowLabel(entry.scale, entry.start, getPeriodEnd(entry.scale, entry.start), timelineLocale)}</button><ChevronRight className="h-3 w-3" aria-hidden="true" /></React.Fragment>)}
         </nav> : null}
         {fromExperience && <Link className="inline-flex px-5 pt-5 text-sm text-primary" to={experiencePath(fromExperience)} state={{hidden, eventId:origin?.eventId}}>{t('timeline.find.openExperience')}</Link>}
+        {notesFailed && <div role="alert" className="mx-auto flex max-w-[1180px] items-center gap-3 px-5 pt-5 text-sm sm:px-8 lg:px-10">
+          {t('timeline.readDay.notesFailed')}
+          <button type="button" className="text-primary underline" onClick={() => { setManualSnapshot(null); void loadManualEntries(); }}>
+            {t('timeline.review.retry')}
+          </button>
+        </div>}
         {unavailable && <p className="px-5 pt-5 text-sm text-muted-foreground" role="alert">{t('timeline.curate.unavailable')}</p>}
         {isCurrentPeriod ? (
           <div className="mx-auto -mb-3 flex w-full max-w-[1180px] items-center gap-2 px-5 pt-5 text-[12px] text-muted-foreground sm:px-8 lg:px-10">
@@ -551,6 +559,7 @@ export const TimelinePage: React.FC = () => {
               onAround={id => setHistory({eventId:id})}
               onOrganize={id => handleOrganizeExperience([id])}
               viewport={viewport}
+              notesReady={notesReady}
               manualEntries={manualEntries}
               onEditManualEntry={handleEditEntry}
               onDeleteManualEntry={asEventHandler(handleDeleteEntry)}
@@ -574,6 +583,7 @@ export const TimelinePage: React.FC = () => {
               onOpenMoment={(timestamp, eventId) => drill('day', timestamp, {eventId})}
               selectedTopic={topicSelections[scope] ?? ''}
               onSelectTopic={topic => setTopicSelections(current => ({ ...current, [scope]: topic }))}
+              notesReady={notesReady}
               manualEntries={manualEntries}
               onEditManualEntry={handleEditEntry}
               onDeleteManualEntry={asEventHandler(handleDeleteEntry)}

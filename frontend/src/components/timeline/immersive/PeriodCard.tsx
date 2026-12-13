@@ -26,6 +26,7 @@ interface PeriodCardProps {
   /** Used by the week strip to drill into a single day. ISO date "YYYY-MM-DD". */
   onSelectDay?: (isoDate: string) => void;
   /** Manual entries are interleaved with activities in occurrence order. */
+  notesReady?: boolean;
   manualEntries?: ManualEntry[];
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
@@ -116,7 +117,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   viewport,
   dateLabel,
   placeLine,
-  manualEntries,
+  manualEntries, notesReady,
   onEditManualEntry,
   onDeleteManualEntry,
   onChangeCover,
@@ -150,7 +151,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
           dateLabel={dateLabel}
           placeLine={resolvedPlaceLine}
           coverUrl={photoUrl}
-          manualEntries={manualEntries ?? []}
+          notesReady={notesReady} manualEntries={manualEntries ?? []}
           pendingDraft={pendingDraft} onAround={onAround}
           onFocusMoment={onFocusMoment} onOpenHour={onOpenHour}
           onOpenExperience={onOpenExperience}

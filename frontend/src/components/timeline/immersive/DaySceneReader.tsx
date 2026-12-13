@@ -18,6 +18,7 @@ interface DaySceneReaderProps {
   dateLabel: string;
   placeLine?: string;
   coverUrl?: string | null;
+  notesReady?: boolean;
   manualEntries: ManualEntry[];
   onOpenExperience?: (experienceId: string, focusId?: string, top?: number) => void;
   onOrganizeExperience?: (ids: string[], top?: number) => void;
@@ -59,7 +60,7 @@ function sameActivity(row: TimelineClusterBlock, previous: TimelineClusterBlock)
 }
 
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
-  viewport, dateLabel, placeLine, coverUrl, manualEntries, onOpenExperience,
+  viewport, dateLabel, placeLine, coverUrl, manualEntries, notesReady = true, onOpenExperience,
   pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
   const { t } = useTranslation("app");
@@ -163,7 +164,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
       </header>
       <div className="timeline-reader-layout">
         <div className="timeline-records min-w-0">
-          {!rows.length && <div className="border-t border-border/60 py-7">
+          {notesReady && !rows.length && <div className="border-t border-border/60 py-7">
             <p className="text-sm text-muted-foreground">{t('timeline.immersive.scene.emptyDayTitle')}</p>
             {onAddNote && <button type="button" onClick={onAddNote} className="mt-3 text-sm text-primary hover:underline">
               {t('timeline.immersive.scene.notes.add')}
