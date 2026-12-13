@@ -1092,6 +1092,11 @@ Old desktops may report a failed update check. Keep the existing app until
 the offline procedure succeeds. Manually replacing an app or standalone
 binary bypasses the updater, so inspect the data before copying any files.
 
+Preflight, backup and retirement use `agent.memory.archive_path` in the
+selected root's `config/agent.yaml`, defaulting to `data/memory/archive`.
+Reconnect an unavailable custom archive before proceeding. Invalid settings
+or missing external storage stop the check before upgrade.
+
 Run the first command to see counts for drafts, annotations, exclusions,
 covers, members, seeds, chapters, reviews and archives. Cancel by stopping
 there. The second command explicitly starts fresh experiences. Substitute the

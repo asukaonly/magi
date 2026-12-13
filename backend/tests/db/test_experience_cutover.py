@@ -15,6 +15,7 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from magi.bootstrap import experience_cutover as cutover
+from magi.config.models import AppConfig
 from magi.db import __main__ as cli
 from magi.db.experience_upgrade import STAGING_NAME, legacy_counts
 from magi.db.runner import (
@@ -164,8 +165,9 @@ def test_preflight_does_not_depend_on_a_formal_experience(tmp_path: Path, case: 
             target = tmp_path / "offline archive"
             archive.parent.rename(target)
             paths.config_dir.mkdir(parents=True, exist_ok=True)
+            config = AppConfig.model_validate({"agent": {"memory": {"archive_path": str(target)}}})
             (paths.config_dir / "agent.yaml").write_text(
-                f"memory:\n  archive_path: {json.dumps(str(target))}\n", encoding="utf-8"
+                config.model_dump_json(include={"agent": {"memory": {"archive_path"}}}), encoding="utf-8"
             )
     else:
         with closing(sqlite3.connect(paths.memory_db_path)) as db, db:
@@ -180,6 +182,25 @@ def test_preflight_does_not_depend_on_a_formal_experience(tmp_path: Path, case: 
         with pytest.raises(ValueError, match="offline backup"):
             command.upgrade(cfg, "head")
     with pytest.raises(RuntimeError, match="Legacy experiences"):
+        run_upgrade_head(paths)
+    assert database_revision(paths.memory_db_path) == _V67
+    if case == "custom_archive":
+        preview = cutover.experience_cutover(paths.base_dir)
+        assert preview["impact"]["archived_reviews"] == 1
+        backup = tmp_path / "saved"
+        cutover.experience_cutover(paths.base_dir, backup=backup, start_fresh=preview["fingerprint"])
+        with closing(sqlite3.connect(target / archive.name)) as db:
+            assert db.execute("SELECT summary_id FROM archived_l3_summaries").fetchall() == [("unrelated",)]
+        with closing(sqlite3.connect(backup / "data" / "memory" / "archive" / archive.name)) as db:
+            assert db.execute("SELECT COUNT(*) FROM archived_l3_summaries").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("settings", ["memory: []", "memory: {archive_path: 42}", "memory: {archive_path: /missing/offline-drive}"])
+def test_legacy_preflight_stops_when_archive_is_uncertain(tmp_path: Path, settings: str) -> None:
+    paths = _old(tmp_path)
+    paths.config_dir.mkdir(parents=True, exist_ok=True)
+    (paths.config_dir / "agent.yaml").write_text(f"agent:\n  {settings}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="archive"):
         run_upgrade_head(paths)
     assert database_revision(paths.memory_db_path) == _V67
 

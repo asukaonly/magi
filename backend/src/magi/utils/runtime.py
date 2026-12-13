@@ -11,6 +11,11 @@ from .private_data import protect_private_data_tree, protect_private_directory
 logger = logging.getLogger(__name__)
 
 
+def memory_archive_dir(memory_dir: Path, configured: str | None) -> Path:
+    """Resolve one archive root for the live store and offline maintenance."""
+    return Path(configured).expanduser() if configured else memory_dir / "archive"
+
+
 class RuntimePaths:
     """Runtime path management."""
 

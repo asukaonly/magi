@@ -12,7 +12,7 @@ import sqlite3
 
 from alembic.script import ScriptDirectory
 
-from ..utils.runtime import RuntimePaths
+from ..utils.runtime import RuntimePaths, memory_archive_dir
 from ..utils.yaml_loader import safe_load_yaml
 from .migrations.memory_shared.versions.v68_experience_curation import (
     LEGACY_TABLES,
@@ -39,10 +39,20 @@ def archive_files(paths: RuntimePaths) -> tuple[Path, ...]:
     directory = None
     if config.is_file():
         with config.open(encoding="utf-8") as stream:
-            settings = safe_load_yaml(stream) or {}
-        directory = (settings.get("memory") or {}).get("archive_path")
-    root = Path(directory).expanduser() if directory else paths.memory_dir / "archive"
-    if not root.exists():
+            settings = safe_load_yaml(stream)
+        # The offline check cannot initialize config services or read unrelated secrets.
+        section = {} if settings is None else settings
+        for field in ("agent", "memory"):
+            if not isinstance(section, dict) or not isinstance(section.get(field, {}), dict):
+                raise ValueError("Invalid memory archive configuration")
+            section = section.get(field, {})
+        directory = section.get("archive_path", "")
+        if not isinstance(directory, str):
+            raise ValueError("Invalid memory archive path")
+    root = memory_archive_dir(paths.memory_dir, directory)
+    if not root.exists() and not root.is_symlink():
+        if root != paths.memory_dir / "archive":
+            raise ValueError("Configured memory archive is unavailable")
         return ()
     if root.is_symlink() or not root.is_dir():
         raise ValueError("The memory archive must be a real directory")

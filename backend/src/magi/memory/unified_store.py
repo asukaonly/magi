@@ -219,7 +219,7 @@ class UnifiedMemoryStore(
         memory_db_path: Optional[str],
         archive_dir_path: Optional[str],
     ) -> _MemoryStorePaths:
-        from ..utils.runtime import get_runtime_paths
+        from ..utils.runtime import get_runtime_paths, memory_archive_dir
 
         runtime_paths = get_runtime_paths()
         memory_dir = Path(persist_dir).expanduser() if persist_dir else runtime_paths.memory_dir
@@ -232,9 +232,7 @@ class UnifiedMemoryStore(
         shared_memory_db = str(
             Path(memory_db_path).expanduser() if memory_db_path else (memory_dir / "memory.db")
         )
-        archive_dir = (
-            Path(archive_dir_path).expanduser() if archive_dir_path else memory_dir / "archive"
-        )
+        archive_dir = memory_archive_dir(memory_dir, archive_dir_path)
         archive_dir.mkdir(parents=True, exist_ok=True)
         return _MemoryStorePaths(
             memory_dir=memory_dir,
