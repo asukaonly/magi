@@ -214,12 +214,15 @@ async def suggestions(
     end: float | None = None,
     dismissed: bool = False,
     timezone: str | None = None,
+    target_experience_id: str | None = Query(None, min_length=1, max_length=512),
     cursor: str | None = Query(None, min_length=1, max_length=128),
 ) -> dict[str, Any]:
     if start is not None and end is not None and start >= end:
         raise HTTPException(422, "Invalid time range")
     history = _history(request)
     if dismissed:
+        if target_experience_id:
+            raise HTTPException(422, "Feedback is not scoped to an experience")
         return await _result(organizer.feedback_page(history, limit, cursor))
     if cursor is not None:
         raise HTTPException(422, "Only feedback history supports pagination")
@@ -227,7 +230,9 @@ async def suggestions(
         zone = ZoneInfo(timezone) if timezone else None
     except (ValueError, ZoneInfoNotFoundError) as exc:
         raise HTTPException(422, "Invalid timeline timezone") from exc
-    items = await _result(organizer.suggestions(history, limit=limit, start=start, end=end))
+    items = await _result(
+        organizer.suggestions(history, limit=limit, start=start, end=end, target=target_experience_id)
+    )
     if zone and start is not None and end is not None and items:
         await _result(add_comparison(history, items, start=start, end=min(end, time.time()), zone=zone))
     return {"items": items, "next_cursor": None}

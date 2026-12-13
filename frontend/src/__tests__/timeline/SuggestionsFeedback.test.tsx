@@ -107,3 +107,23 @@ describe('suggestion feedback', () => {
     expect(transport.post).not.toHaveBeenCalled();
   });
 });
+
+it('requests only continuations of the open story and keeps drafting explicit', async () => {
+  const row = {...candidate, reason: 'continuation', target_experience_id: 'trip', target_experience_title: 'Kyoto'};
+  transport.get.mockResolvedValue(result([row]));
+  const user = userEvent.setup();
+  render(<MemoryRouter><Suggestions targetExperienceId="trip"/></MemoryRouter>);
+  expect(await screen.findByText('Possibly related new records')).toBeInTheDocument();
+  expect(transport.get).toHaveBeenCalledWith('/timeline/suggestions', {params: expect.objectContaining({target_experience_id: 'trip'})});
+  await user.click(screen.getByText('Itinerary'));
+  expect(transport.post).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', {name: t.continue}));
+  expect(transport.post).toHaveBeenCalledWith('/timeline/drafts', expect.objectContaining({target_experience_id: 'trip', event_ids: ['original']}));
+});
+
+it('rejects a mismatched suggestion target before rendering', async () => {
+  transport.get.mockResolvedValue(result([{...candidate, target_experience_id: 'another'}]));
+  render(<MemoryRouter><Suggestions targetExperienceId="trip"/></MemoryRouter>);
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.queryByText('Itinerary')).toBeNull();
+});

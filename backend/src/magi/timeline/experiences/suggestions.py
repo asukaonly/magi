@@ -285,6 +285,7 @@ async def suggestions(
     start: float | None = None,
     end: float | None = None,
     only_anchor: str | None = None,
+    target: str | None = None,
 ) -> list[Row]:
     store = store_for(history)
     if not (await store.state())["enabled"]:
@@ -301,7 +302,8 @@ async def suggestions(
     result = []
     for offset in range(0, 512, 64):
         anchors = await store.anchors(
-            start, end, offset, 64, reset=batch["reset"], pending=pending, anchor=only_anchor
+            start, end, offset, 64, reset=batch["reset"], pending=pending, anchor=only_anchor,
+            target=target,
         )
         if not anchors:
             break
@@ -318,7 +320,7 @@ async def suggestions(
             )
             for group in partition(eligible):
                 card = await _card(history, group, anchors[anchor], start, end)
-                if card:
+                if card and (target is None or card["target_experience_id"] == target):
                     result.append(card)
         if len(result) >= limit or len(anchors) < 64:
             break
@@ -328,7 +330,10 @@ async def suggestions(
 
 
 async def verify_suggestion(history: PersonalHistory, body: Row) -> None:
-    cards = await suggestions(history, start=body.get("time_start"), end=body.get("time_end"))
+    cards = await suggestions(
+        history, start=body.get("time_start"), end=body.get("time_end"),
+        target=body.get("target_experience_id"),
+    )
     for card in cards:
         if card["suggestion_id"] == body.get("suggestion_id"):
             for field in ("input_fingerprint", "event_ids", "target_experience_id"):

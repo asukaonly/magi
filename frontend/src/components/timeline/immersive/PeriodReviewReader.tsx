@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { CalendarReturn } from '../experiences/navigation';
 import { Suggestions } from '../experiences/Suggestions';
 import { ChevronRight, Feather, Image } from 'lucide-react';
@@ -15,6 +14,8 @@ interface Props {
   calendar?: CalendarReturn;
   scale: 'week' | 'month';
   dateLabel: string;
+  onOpenMoment?: (timestamp: number, eventId: string) => void;
+  onOpenExperience?: (experienceId: string, eventId?: string) => void;
   onSelectPeriod?: (period: TimelineReviewPeriod) => void;
   onAddNote?: () => void;
   onOpenCover?: () => void;
@@ -26,7 +27,6 @@ interface Props {
 }
 
 export function PeriodReviewReader({ viewport, calendar, scale, dateLabel, onSelectPeriod, onAddNote, onOpenCover, coverUrl, standoutItems = [], onSelectStandout, selectedTopic, onSelectTopic }: Props) {
-  const [count, setCount] = useState(0);
   const { t, i18n } = useTranslation('app');
   const locale = i18n.resolvedLanguage || i18n.language;
   const review = viewport.period_review;
@@ -76,10 +76,10 @@ export function PeriodReviewReader({ viewport, calendar, scale, dateLabel, onSel
         </button>)}
       </div>
     </section>
-    {!selected && calendar && <div className="mt-7"><Suggestions calendar={calendar} range={{start:viewport.viewport.start, end:viewport.viewport.end}} onCount={setCount}/></div>}
-    {!selected && count < 3 && standoutItems.length > 0 ? <section className="mt-7" aria-label={t('timeline.period.highlights')}>
+    {!selected && calendar && <div className="mt-7"><Suggestions calendar={calendar} range={{start:viewport.viewport.start, end:viewport.viewport.end}}/></div>}
+    {!selected && standoutItems.length > 0 ? <section className="mt-7" aria-label={t('timeline.period.highlights')}>
       <h2 className="mb-2 text-[13px] font-medium text-muted-foreground">{t('timeline.period.highlights')}</h2>
-      <div className="divide-y divide-border/55 border-y border-border/55">{standoutItems.slice(0, 3 - count).map(item => <button key={item.episode_id} type="button" onClick={() => onSelectStandout?.(item)}
+      <div className="divide-y divide-border/55 border-y border-border/55">{standoutItems.slice(0, 3).map(item => <button key={item.episode_id} type="button" onClick={() => onSelectStandout?.(item)}
         className="flex w-full items-center gap-4 py-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring">
         <span className="w-[90px] shrink-0 text-[12px] tabular-nums text-muted-foreground sm:w-[118px]">{date(item.start)}</span>
         <span className="min-w-0 flex-1 text-[14px] leading-6">{readableText(item.title)}</span><ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />

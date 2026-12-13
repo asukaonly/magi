@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { experienceApi, type Suggestion } from '@/api/modules/timelineExperiences';
@@ -10,15 +10,19 @@ import { EvidenceLine, PageFooter } from './Common';
 import { usePages } from './usePages';
 import type { CalendarReturn } from './navigation';
 
-export function Suggestions({dismissed = false, range, calendar, onCount}: {
-  dismissed?: boolean; range?: {start: number; end: number}; calendar?: CalendarReturn; onCount?: (n: number) => void;
+export function Suggestions({dismissed = false, range, calendar, targetExperienceId, children}: {
+  dismissed?: boolean;
+  range?: {start: number; end: number; timezone?: string};
+  calendar?: CalendarReturn;
+  targetExperienceId?: string;
+  children?: (match: Suggestion | undefined) => ReactNode;
 }) {
   const { t, i18n } = useTranslation('app');
   const [pending, setPending] = useState(false);
-  const scope = JSON.stringify([dismissed, range]);
+  const scope = JSON.stringify([dismissed, range, targetExperienceId]);
   const begin = useRequestOwner(scope);
   const draft = useStartDraft(scope);
-  const page = usePages(scope, cursor => experienceApi.suggestions(dismissed, range, cursor));
+  const page = usePages(scope, cursor => experienceApi.suggestions(dismissed, range, cursor, targetExperienceId));
   useEffect(() => {setPending(false);}, [scope]);
   const respond = async (item: Suggestion, action: 'dismiss' | 'undo' | 'less') => {
     const current = begin(JSON.stringify([item.input_fingerprint, action === 'undo' ? item.feedback_kind : action]));
@@ -36,12 +40,16 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
   };
   const disabled = pending || draft.busy;
   const items = dismissed ? page.items : page.items.slice(0, 3);
-  useEffect(() => {onCount?.(items.length);}, [onCount, items.length]);
-  if (range && !items.length && !page.failed) return null;
-  return <section className="space-y-2">
-    {range && <h2 className="text-sm font-medium text-muted-foreground">{t('timeline.period.highlights')}</h2>}
+  const reading = children?.(items.find(item => item.comparison));
+  const embedded = Boolean(range || targetExperienceId);
+  if (embedded && !items.length && !page.failed) return <>{reading}</>;
+  return <>{reading}<section className={embedded ? 'mt-8 space-y-2 border-t border-border/60 pt-5' : 'space-y-2'}>
+    {embedded && <h2 className="text-sm font-medium text-muted-foreground">
+      {t(targetExperienceId ? 'timeline.readPeriod.updates' : 'timeline.curate.filters.suggestions')}
+    </h2>}
     {items.map(item => <details key={JSON.stringify([item.input_fingerprint, item.feedback_kind])} className="group border-b py-3">
       <summary className="cursor-pointer text-sm font-medium">
+        {item.target_experience_title && !targetExperienceId && <span className="mr-2 text-primary wrap-anywhere">{item.target_experience_title}</span>}
         <span className="wrap-anywhere">{item.title}</span>
         <span className="ml-3 text-xs font-normal text-muted-foreground">{formatMemoryTimeRange(item.time_start, item.time_end, i18n.language)}</span>
         <span className="mt-1 block text-xs font-normal text-muted-foreground">
@@ -55,7 +63,7 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
             suggestion_id: item.suggestion_id, input_fingerprint: item.input_fingerprint,
             target_experience_id: item.target_experience_id, event_ids: item.event_ids,
             time_start:range?.start, time_end:range?.end,
-          }, calendar)}>{t(item.target_experience_id ? 'timeline.curate.continue' : 'timeline.curate.review')}</Button>
+          }, calendar, targetExperienceId)}>{t(item.target_experience_id ? 'timeline.curate.continue' : 'timeline.curate.review')}</Button>
           {range && <Button variant="ghost" size="sm" disabled={disabled} onClick={() => void respond(item, 'less')}>
             {t('timeline.curate.less')}
           </Button>}
@@ -67,5 +75,5 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
     </details>)}
     {!items.length && !page.loading && !page.failed && <p className="py-6 text-sm text-muted-foreground">{t('timeline.curate.noSuggestions')}</p>}
     <PageFooter page={page}/>
-  </section>;
+  </section></>;
 }

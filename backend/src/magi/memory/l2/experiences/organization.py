@@ -220,6 +220,7 @@ class OrganizationStore(CurationStore):
         reset: bool,
         pending: list[tuple[str, str, float]],
         anchor: str | None = None,
+        target: str | None = None,
     ) -> dict[str, list[Row]]:
         async with sqlite_connection_async(self.path) as db:
             rows = list(
@@ -233,7 +234,12 @@ class OrganizationStore(CurationStore):
                 ), selected AS (
                     SELECT anchor, max(CASE WHEN (? IS NULL OR occurred_at>=?)
                         AND (? IS NULL OR occurred_at<?) THEN occurred_at END) AS last_seen
-                    FROM indexed WHERE owner_id=? GROUP BY anchor
+                    FROM indexed WHERE owner_id=? AND (? IS NULL OR anchor IN (
+                        SELECT i.anchor FROM indexed i JOIN experience_members m ON m.member_id=i.event_id
+                        JOIN experiences e USING(experience_id)
+                        WHERE m.member_type='event' AND m.role!='excluded' AND e.owner_id=?
+                          AND e.experience_id=? AND e.status='active' AND e.progress='ongoing'
+                    )) GROUP BY anchor
                     HAVING last_seen IS NOT NULL AND count(*) > 1
                         AND date(min(occurred_at),'unixepoch','localtime')
                             <> date(max(occurred_at),'unixepoch','localtime')
@@ -261,6 +267,9 @@ class OrganizationStore(CurationStore):
                         end,
                         end,
                         self.owner,
+                        target,
+                        self.owner,
+                        target,
                         limit,
                         offset,
                         self.owner,

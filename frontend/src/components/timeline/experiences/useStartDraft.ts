@@ -23,7 +23,7 @@ export function useStartDraft(scope = '') {
   const last = useRef<{ input: string; key: string }>();
   useEffect(() => {last.current = undefined; setBusy(false);}, [scope]);
   useTimelineInvalidation(() => { begin('create'); last.current = undefined; setBusy(false); });
-  const start = async (input: DraftInput, calendar?: CalendarReturn) => {
+  const start = async (input: DraftInput, calendar?: CalendarReturn, fromExperience?: string) => {
     if (busy) return;
     const current = begin('create');
     const serialized = JSON.stringify(input);
@@ -31,7 +31,7 @@ export function useStartDraft(scope = '') {
     setBusy(true);
     try {
       const next = await experienceApi.createDraft(input, last.current.key);
-      if (current()) navigate(draftPath(next.draft_id), {state: { calendar }});
+      if (current()) navigate(draftPath(next.draft_id), {state: { calendar, fromExperience }});
     } catch (error) {
       if (current()) toast.error(t(input.query_text ? 'timeline.curate.previewFailed' : `timeline.curate.${writeError(error)}`));
     } finally {

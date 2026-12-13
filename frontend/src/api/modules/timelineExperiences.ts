@@ -162,13 +162,20 @@ export const experienceApi = {
     const result = await api.delete(draftPath(item.draft_id), { data: { expected_revision: item.revision } });
     return ok.parse(unwrapGatewayPayload(result));
   },
-  async suggestions(dismissed = false, range?: {start: number; end: number; timezone?: string}, cursor?: string) {
-    const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range, cursor}});
-    const item = dismissed ? suggestion.required({feedback_kind:true}) : suggestion;
-    return page(item.refine(row => !row.comparison || (
-      row.comparison[0].anchor_id !== row.comparison[1].anchor_id
-      && row.comparison.every(day => row.event_ids.includes(day.anchor_id))
-    ))).parse(unwrapGatewayPayload(response));
+  async suggestions(dismissed = false, range?: {start: number; end: number; timezone?: string}, cursor?: string, targetExperienceId?: string) {
+    const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range, cursor, target_experience_id: targetExperienceId}});
+    const result = page(suggestion).parse(unwrapGatewayPayload(response));
+    for (const row of result.items) {
+      if (dismissed && !row.feedback_kind) throw new Error('Missing feedback scope');
+      if (targetExperienceId && row.target_experience_id !== targetExperienceId) {
+        throw new Error('Unexpected continuation target');
+      }
+      if (row.comparison && (
+        row.comparison[0].anchor_id === row.comparison[1].anchor_id
+        || row.comparison.some(day => !row.event_ids.includes(day.anchor_id))
+      )) throw new Error('Unexpected comparison evidence');
+    }
+    return result;
   },
   async feedback(item: Suggestion, action: 'undo' | 'dismiss' | 'less') {
     if (action === 'undo' && !item.feedback_kind) throw new Error('Missing feedback scope');

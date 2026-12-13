@@ -659,6 +659,10 @@ async def test_dismissed_continuation_can_be_restored_after_completion(timeline)
     delta = (await client.get("suggestions")).json()["items"][0]
     assert delta["reason"] == "continuation" and len(delta["event_ids"]) == 1
     assert delta["target_experience_title"] == item["display_title"]
+    scoped = await client.get("suggestions", params={"target_experience_id": item["experience_id"]})
+    assert scoped.json()["items"] == [delta]
+    other = await client.get("suggestions", params={"target_experience_id": "other"})
+    assert not other.json()["items"]
     feedback = {"action": "dismiss", "event_ids": delta["event_ids"]}
     assert (await client.post("revisit-feedback", json=feedback)).status_code == 200
     await client.post(
