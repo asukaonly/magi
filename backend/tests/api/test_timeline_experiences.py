@@ -495,3 +495,41 @@ async def test_interrupted_cover_upload_retries_failed_reclamation(
     assert cover_store.has_asset(ref)
     await owners.reclaim_displaced_covers()
     assert not cover_store.has_asset(ref)
+
+@pytest.mark.asyncio
+async def test_private_target_protects_the_entire_draft_on_a_paired_device(timeline):
+    client, memory = timeline
+    store = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    seed = await store.create_draft("seed", {}, {"two": 2})
+    target = await store.confirm(
+        seed, (await store.read_draft(seed))["revision"], "target", {"two": 2}
+    )
+    command = {"event_ids": ["one"], "target_experience_id": target, "idempotency_key": "open"}
+    draft = (await client.post("drafts", json=command)).json()
+    path = "drafts/" + draft["draft_id"]
+    saved = (
+        await client.patch(
+            path,
+            json={
+                "expected_revision": draft["revision"],
+                "idempotency_key": "note",
+                "user_note": "Private",
+            },
+        )
+    ).json()
+    version = {"expected_revision": saved["revision"]}
+    client.headers["x-magi-client-id"] = "paired"
+    assert (await client.get("drafts")).json()["items"] == []
+    assert (await client.get(path)).status_code == 404
+    assert (await client.post("drafts", json=command)).status_code == 404
+    assert (
+        await client.patch(
+            path, json={**version, "target_experience_id": None, "idempotency_key": "detach"}
+        )
+    ).status_code == 404
+    assert (
+        await client.post(path + "/commit", json={**version, "idempotency_key": "commit"})
+    ).status_code == 404
+    assert (await client.request("DELETE", path, json=version)).status_code == 404
+    client.headers["x-magi-client-id"] = "local-owner"
+    assert (await client.get(path)).json() == saved

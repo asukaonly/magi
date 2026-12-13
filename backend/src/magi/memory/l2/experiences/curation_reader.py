@@ -8,7 +8,7 @@ from typing import Any
 from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...personal_history import PersonalHistory
-from .authority import authorized, authorized_experiences, evidence
+from .authority import authorized, authorized_experiences, evidence, experience_cards
 from .codec import experience_row_to_dict
 from .curation import digest, require_version, unavailable
 from .curation_drafts import DraftStore
@@ -119,10 +119,21 @@ class ExperienceReader:
             originals = (
                 {row["event_id"] for row in await self.history.originals(keys)} if keys else set()
             )
+            targets = list(
+                {row["target_experience_id"] for row in rows if row["target_experience_id"]}
+            )
+            readable = {
+                item["experience_id"]
+                for item in await experience_cards(
+                    self.history, event_ids=[], experience_ids=targets
+                )
+            }
             items = [
                 _draft_summary(dict(row))
                 for row, group in zip(rows, refs, strict=True)
-                if group and set(group) <= originals
+                if group
+                and set(group) <= originals
+                and (not row["target_experience_id"] or row["target_experience_id"] in readable)
             ]
         else:
             matches = await authorized_experiences(
@@ -190,10 +201,16 @@ class ExperienceReader:
             else None,
         }
 
-    async def draft(self, key: str) -> Row:
+    async def draft_inputs(self, key: str) -> tuple[Row, dict[str, Row]]:
         item = await self.store.read_draft(key)
+        if item["target_experience_id"]:
+            await self.detail(item["target_experience_id"])
         originals = await authorized(self.history, item["offered"])
         require_version(item["revision"], (await self.store.read_draft(key))["revision"])
+        return item, originals
+
+    async def draft(self, key: str) -> Row:
+        item, originals = await self.draft_inputs(key)
         return {
             **_draft_summary(item),
             **{k: item[k] for k in ("target_experience_id", "event_ids", "user_note", "revision")},

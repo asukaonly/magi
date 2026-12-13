@@ -58,10 +58,16 @@ class Curation:
     async def edit(
         self, key: str, expected: float | None, edits: Row, request_id: str | None = None
     ) -> Row:
-        draft = await self.store.read_draft(key)
+        draft, originals = await self.reader.draft_inputs(key)
         if edits.get("target_experience_id"):
             await self.reader.detail(edits["target_experience_id"])
-        await self.store.edit(key, expected, edits, await self.times(draft["offered"]), request_id)
+        await self.store.edit(
+            key,
+            expected,
+            edits,
+            {ref: row["timestamp"] for ref, row in originals.items()},
+            request_id,
+        )
         return await self.reader.draft(key)
 
     async def confirm(self, key: str, expected: float | None, request_id: str) -> Row:
@@ -69,17 +75,15 @@ class Curation:
         if existing:
             return await self.reader.detail(existing)
         try:
-            draft = await self.store.read_draft(key)
+            draft, originals = await self.reader.draft_inputs(key)
         except MemoryApplicationError:
             existing = await self.store.completed(key, expected, request_id)
             if existing:
                 return await self.reader.detail(existing)
             raise
         require_version(expected, draft["revision"])
-        if draft["target_experience_id"]:
-            await self.reader.detail(draft["target_experience_id"])
         target = await self.store.confirm(
-            key, expected, request_id, await self.times(draft["offered"])
+            key, expected, request_id, {ref: row["timestamp"] for ref, row in originals.items()}
         )
         return await self.reader.detail(target)
 
