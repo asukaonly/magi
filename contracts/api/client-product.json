@@ -1704,6 +1704,74 @@
         "title": "EventReceipt",
         "type": "object"
       },
+      "ExperienceEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "content_preview": {
+            "title": "Content Preview",
+            "type": "string"
+          },
+          "correction_status": {
+            "title": "Correction Status",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "number"
+          }
+        },
+        "required": [
+          "event_id",
+          "timestamp",
+          "source",
+          "content_preview",
+          "correction_status"
+        ],
+        "title": "ExperienceEvidence",
+        "type": "object"
+      },
+      "ExperienceEvidencePage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceEvidence"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "version"
+        ],
+        "title": "ExperienceEvidencePage",
+        "type": "object"
+      },
       "ExtensionFieldOption": {
         "additionalProperties": false,
         "description": "Option for a select-like plugin field.",
@@ -5494,7 +5562,7 @@
             "type": "string"
           },
           "min_sdk_version": {
-            "default": "0.2.8",
+            "default": "0.2.9",
             "maxLength": 32,
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
             "title": "Min Sdk Version",
@@ -14219,6 +14287,87 @@
         "summary": "List Shared Records",
         "tags": [
           "Sources"
+        ]
+      }
+    },
+    "/api/timeline/experiences/{experience_id}/evidence": {
+      "get": {
+        "operationId": "experience_evidence_api_timeline_experiences__experience_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experience_id",
+            "required": true,
+            "schema": {
+              "title": "Experience Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_hidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Hidden",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceEvidencePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experience Evidence",
+        "tags": [
+          "Timeline"
         ]
       }
     }

@@ -1913,6 +1913,41 @@
     },
     {
       "method": "GET",
+      "path": "/api/timeline/drafts",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
+      "path": "/api/timeline/drafts/{draft_id}",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
+      "path": "/api/timeline/events/{event_id}/around",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
+      "path": "/api/timeline/experiences",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
+      "path": "/api/timeline/experiences/{experience_id}",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
+      "path": "/api/timeline/experiences/{experience_id}/evidence",
+      "surface": "product"
+    },
+    {
+      "method": "POST",
+      "path": "/api/timeline/find",
+      "surface": "product"
+    },
+    {
+      "method": "GET",
       "path": "/api/timeline/mood-calendar",
       "surface": "product"
     },

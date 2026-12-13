@@ -784,6 +784,7 @@ def build_product_client_contract() -> dict:
             and "/trace" not in path and "/workspace" not in path)
         or path in {"/api/health", "/api/auth/pair", "/api/auth/session", "/api/server/info", "/api/events",
                     "/api/server/collector-grants", "/api/server/clients", "/api/server/clients/{client_id}",
+                    "/api/timeline/experiences/{experience_id}/evidence",
                     "/api/memory/library", "/api/memory/library/evidence/{event_id}",
                     "/api/memory/l2/corrections", "/api/memory/l1/events/{event_id}",
                     "/api/memory/stories/{summary_id}/evidence", "/api/memory/stories/{summary_id}/review"}
