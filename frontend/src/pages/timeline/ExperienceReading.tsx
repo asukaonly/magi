@@ -17,6 +17,7 @@ type Section = ExperienceDetail['reading_sections'][number];
 interface Reader {
   item: ExperienceDetail;
   active?: string;
+  linked?: string;
   toggle: (id: string) => void;
   open: (id: string) => void;
 }
@@ -29,7 +30,7 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
   const draft = useStartDraft(item.version);
   const chapters = new Map(item.chapters.map(chapter => [chapter.chapter_id, chapter]));
   const reader: Reader = {
-    item, active, open: setAround,
+    item, active, linked:eventId, open: setAround,
     toggle: id => setActive(current => id === current ? undefined : id),
   };
   const positions = useRef<(HTMLElement | null)[]>([]);
@@ -50,7 +51,7 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
     </nav>}
     {sections.map(({group, chapter, title}, index) =>
       <section key={JSON.stringify(group.chapter_id)} tabIndex={-1} aria-label={title} ref={element => {positions.current[index] = element;}}
-        className="scroll-mt-4 pt-5 pb-3 outline-hidden">
+        className="scroll-mt-16 pt-5 pb-3 outline-hidden">
         <ChapterSection group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>
       </section>)}
     {around && <HistoryReader initialAnchor={around} onClose={() => setAround(undefined)} busy={draft.busy}
@@ -79,7 +80,7 @@ function ChapterSection({group, title, index, summary, reader}: {
     </header>
     {summary && <p className="mb-3 whitespace-pre-wrap text-sm leading-6 wrap-anywhere">{summary}</p>}
     {expanded ? <FullChapter reader={reader} chapter={group.chapter_id}/> :
-      records.map(record => <ReadingRow key={record.event_id} record={record} reader={reader} linked={reader.active === record.event_id}/>)}
+      records.map(record => <ReadingRow key={record.event_id} record={record} reader={reader}/>)}
   </>;
 }
 
@@ -93,22 +94,31 @@ function FullChapter({reader, chapter}: {reader: Reader; chapter: string | null}
   </>;
 }
 
-function ReadingRow({reader, record, linked}: {reader: Reader; record: Evidence; linked?: boolean}) {
+function ReadingRow({reader, record}: {reader: Reader; record: Evidence}) {
   const {t, i18n} = useTranslation('app');
-  const {eventId} = useTimelineState();
   const focus = useRef<HTMLElement>(null);
   const active = reader.active === record.event_id;
   const date = new Date(record.timestamp * 1000);
   const source = observationLabel(record.source, record.timestamp, t);
   useEffect(() => {
-    if (linked && eventId === record.event_id) {
-      focus.current?.focus({preventScroll:true});
-      focus.current?.scrollIntoView?.({block:'center'});
-    }
-  }, [eventId, linked, record.event_id]);
+    const row = focus.current;
+    if (!row || reader.linked !== record.event_id || !active) return;
+    row.focus({preventScroll:true});
+    row.scrollIntoView?.({block:'start'});
+    // The last linked row can only scroll far enough once its nearby records arrive.
+    if (typeof ResizeObserver === 'undefined') return;
+    const height = row.offsetHeight;
+    const observer = new ResizeObserver(() => {
+      if (row.offsetHeight <= height) return;
+      observer.disconnect();
+      if (document.activeElement === row) row.scrollIntoView?.({block:'start'});
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [active, reader.linked, record.event_id]);
 
   return <article ref={focus} tabIndex={-1} aria-current={active || undefined}
-    className={cn('group -mx-2 scroll-mt-16 rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
+    className={cn('group -mx-2 scroll-mt-[min(12rem,26vh)] rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
       <div className="min-w-0 flex-1 basis-56">
         <button type="button" className="flex max-w-full items-start gap-2.5 rounded-sm text-left hover:text-primary"

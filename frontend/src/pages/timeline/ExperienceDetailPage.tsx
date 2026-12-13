@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Ellipsis, NotebookPen } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Link, useParams } from 'react-router';
@@ -28,6 +28,12 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   const {t} = useTranslation('app');
   const {calendar, eventId} = useTimelineState();
   const [organizing, setOrganizing] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const scroll = useRef<HTMLElement>(null);
+  const top = () => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+    setCompact(false);
+  };
   const {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
     chapterConflict, confirm, setConfirm, write, retry, reload, cancel, continueEditing,
@@ -58,13 +64,15 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   if (editing?.title !== undefined && editing.title !== (item.user_label ?? '')) changes.user_label = editing.title;
   if (editing?.note !== undefined && editing.note !== (item.user_note ?? '')) changes.user_note = editing.note;
   const completed = item.progress === 'completed';
-  return <main className="memory-theme-surface h-full overflow-y-auto">
-    <div className="mx-auto max-w-[960px] space-y-6 px-5 py-6 sm:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+  return <main ref={scroll} className="memory-theme-surface h-full overflow-y-auto"
+    onScroll={event => setCompact(event.currentTarget.scrollTop > 96)}>
+    <div className="mx-auto max-w-[960px] space-y-6 px-5 pt-2 pb-6 sm:px-8">
+      <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center justify-between gap-2 bg-background px-2 py-2">
         <ReturnLink/>
+        {compact && <span aria-hidden className="hidden min-w-0 flex-1 truncate text-center text-sm font-medium sm:block">{title}</span>}
         {item.status === 'active' ? <div className="flex items-center gap-1">
           <Button size="sm" variant={organizing ? 'secondary' : 'outline'} disabled={disabled || confirm}
-            aria-pressed={organizing} onClick={() => setOrganizing(value => !value)}>
+            aria-pressed={organizing} onClick={() => {top(); setOrganizing(value => !value);}}>
             <NotebookPen size={15}/>{t(organizing ? 'timeline.readExperience.read' : 'timeline.readExperience.organize')}
           </Button>
           <DropdownMenu>
@@ -82,7 +90,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => apply({action:'hide'})}>{t('timeline.curate.hide')}</DropdownMenuItem>
               <DropdownMenuSeparator/>
-              <DropdownMenuItem destructive onSelect={() => setConfirm(true)}>{t('timeline.curate.delete')}</DropdownMenuItem>
+              <DropdownMenuItem destructive onSelect={() => {top(); setConfirm(true);}}>{t('timeline.curate.delete')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div> : <Button size="sm" disabled={disabled} variant="outline" onClick={() => apply({action:'unhide'})}>
