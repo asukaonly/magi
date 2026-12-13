@@ -917,6 +917,7 @@
       "visits": "{{count}} visits"
     },
     "find": {
+      "tryClues": "Try a shorter clue",
       "alreadyIn": "Already included",
       "excluded": "Previously removed",
       "direct": "Original activity",
@@ -1080,8 +1081,14 @@
       "conflict": "The content has changed. Check your local edits before reloading. Reloading discards unsaved changes.",
       "reload": "Reload",
       "unavailable": "This record is no longer available.",
-      "describe": "Draft from a description",
-      "description": "What do you remember?",
+      "describe": "Find by keyword or date",
+      "description": "Exact words from a record",
+      "pickInstead": "Choose records manually",
+      "queryError": {
+        "noMatch": "No record matches the full phrase. Try fewer words or change the dates.",
+        "narrow": "Too many results or incomplete coverage. Narrow the dates or select individual records.",
+        "failed": "Could not load records. Try again."
+      },
       "startDraft": "Start draft",
       "leaveUnsaved": "Leave without saving your changes?",
       "manualHint": "To review this selection independently of the suggestion, switch to a manual draft. Choose the destination again before confirming.",

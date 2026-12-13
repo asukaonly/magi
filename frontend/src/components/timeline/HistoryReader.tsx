@@ -8,6 +8,7 @@ import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { searchClues } from './searchClues';
 import { cn } from '@/lib/utils';
 import { useSourceTypes } from './immersive/SourceIconProvider';
 import { labelForSource, observationLabel, SourceIcon } from './immersive/SourceIcon';
@@ -23,7 +24,16 @@ export function localDateBounds(start: string, end: string) {
   };
 }
 
+export type HistorySearch = Pick<HistoryQuery, 'query' | 'start' | 'end'>;
+
+function dateInput(at?: number) {
+  if (at === undefined) return '';
+  const local = new Date(at * 1000);
+  return new Date(local.getTime() - local.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+}
+
 interface Props {
+  initialSearch?: HistorySearch;
   onClose: () => void;
   initialAnchor?: string;
   range?: {start: number; end: number};
@@ -37,7 +47,7 @@ interface Props {
 
 const isConversation = (row: HistoryEvent) => ['chat', 'conversation', 'chat_message', 'chat_projector'].includes(row.source_type);
 
-export function HistoryReader({ onClose, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
+export function HistoryReader({ onClose, initialSearch, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
   const [foundSources, setFoundSources] = useState<string[]>([]);
@@ -47,12 +57,13 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
   const [chronological, setChronological] = useState(false);
   const widenNearby = useRef(false);
   const begin = useRequestOwner();
-  const [query, setQuery] = useState('');
-  const [scope, setScope] = useState('all');
+  const [initial] = useState(initialSearch);
+  const [query, setQuery] = useState(initial?.query ?? '');
+  const [scope, setScope] = useState(initial?.start !== undefined || initial?.end !== undefined ? 'dates' : 'all');
   const [source, setSource] = useState('');
   const [archived, setArchived] = useState(false);
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [startDate, setStartDate] = useState(() => dateInput(initial?.start));
+  const [endDate, setEndDate] = useState(() => dateInput(initial?.end === undefined ? undefined : initial.end - 1));
   const filter = useRef<HistoryQuery | null>(null);
   const [results, setResults] = useState<HistoryResults | null>(null);
   const [nearby, setNearby] = useState<HistoryWindow | null>(null);
@@ -76,23 +87,20 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
   }, [activeId]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const clear = () => {
+  const clear = useCallback(() => {
     begin('read');
     widenNearby.current = false;
     filter.current = null;
     savedScroll.current = 0; setResults(null); setNearby(null); setLoading(false); setFailed(false);
-  };
-  const invalidate = () => {
+  }, [begin]);
+  const invalidate = useCallback(() => {
     clear(); setFoundSources([]); setSource(''); setSelected([]); setSelecting(false); setExpanded(false); setFailed(true);
-  };
+  }, [clear]);
   useTimelineInvalidation(invalidate);
-  const find = async (cursor?: string) => {
+  const read = useCallback(async (request: HistoryQuery, cursor?: string) => {
     if (!cursor) {
       clear();
-      filter.current = {
-        query: query.trim(), source_type: source || undefined, include_archived: archived,
-        ...(scope === 'current' ? range : scope === 'dates' ? localDateBounds(startDate, endDate) : {}),
-      };
+      filter.current = request;
     }
     if (!filter.current) return;
     const current = begin('read');
@@ -110,7 +118,14 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
     } catch {
       if (current()) invalidate();
     } finally { if (current()) setLoading(false); }
-  };
+  }, [begin, clear, invalidate]);
+  useEffect(() => {
+    if (initial) void read({...initial, include_archived: false});
+  }, [initial, read]);
+  const find = (text = query) => read({
+    query: text.trim(), source_type: source || undefined, include_archived: archived,
+    ...(scope === 'current' ? range : scope === 'dates' ? localDateBounds(startDate, endDate) : {}),
+  });
   const around = useCallback(async (key: string, direction?: 'before' | 'after', cursor?: string) => {
     const current = begin('read');
     const controls: HistoryFilter = {source_type: widenNearby.current ? undefined : filter.current?.source_type, include_archived: filter.current?.include_archived};
@@ -181,6 +196,8 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
     </article>;
   };
   const events = results?.events ?? [];
+  const shorter = results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
+    ? searchClues(query.trim(), i18n.language) : [];
   const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="timeline-reading-surface flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
@@ -248,7 +265,13 @@ export function HistoryReader({ onClose, initialAnchor, range, sources, calendar
             {events.filter(isConversation).map(renderRecord)}
           </> : events.map(renderRecord)}
           {!results.events.length && !results.experiences.length && results.coverage === 'complete' && <p className="p-3 text-sm">{t(results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords')}</p>}
-          {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => void find(results.next_cursor ?? undefined)}>{t('timeline.find.more')}</Button>}
+          {shorter.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 text-sm">
+            <span className="text-muted-foreground">{t('timeline.find.tryClues')}</span>
+            {shorter.map(term => <Button key={term} variant="outline" size="sm" onClick={() => {
+              setQuery(term); void find(term);
+            }}>{term}</Button>)}
+          </div>}
+          {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => {if (filter.current && results.next_cursor) void read(filter.current, results.next_cursor);}}>{t('timeline.find.more')}</Button>}
         </>}
       </div>
       {onChoose && eligible.length > 0 && <div className="border-t px-5 py-3">

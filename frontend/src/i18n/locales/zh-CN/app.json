@@ -917,6 +917,7 @@
       "visits": "访问 {{count}} 次"
     },
     "find": {
+      "tryClues": "试试更短的线索",
       "alreadyIn": "已在这段经历中",
       "excluded": "曾从这段经历移出",
       "direct": "当时的记录",
@@ -1080,8 +1081,14 @@
       "conflict": "内容已有变化，请核对本地编辑。重新载入会放弃尚未保存的更改。",
       "reload": "重新载入",
       "unavailable": "当前记录已不可用。",
-      "describe": "按描述起草",
-      "description": "记得哪些细节？",
+      "describe": "按关键词或日期找记录",
+      "description": "原件中出现过的词句",
+      "pickInstead": "手动选择记录",
+      "queryError": {
+        "noMatch": "没有记录包含这句完整的话。可以缩短关键词或更换日期。",
+        "narrow": "匹配记录过多或结果不完整。请缩小日期范围，或手动选择记录。",
+        "failed": "未能读取记录，请重试。"
+      },
       "startDraft": "开始起草",
       "leaveUnsaved": "还有更改没有保存，放弃更改并离开？",
       "manualHint": "可以保留所选原件，改为手动草稿。请重新核对原件、选择保存位置后再确认。",

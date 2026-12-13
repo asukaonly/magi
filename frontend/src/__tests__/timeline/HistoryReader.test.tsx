@@ -125,3 +125,18 @@ it('separates mentions and prevents adding existing and removed originals again'
   await user.click(screen.getByRole('button',{name:'Sort by time'}));
   expect(screen.getAllByRole('article')[0]).toHaveTextContent('Song from yesterday');
 });
+
+it('keeps the selected day when retrying a sentence with a literal name', async () => {
+  const user = userEvent.setup();
+  const {data} = result('Tae Kim');
+  const start = new Date(2026,11,6).getTime()/1000;
+  const end = new Date(2026,11,7).getTime()/1000;
+  transport.post.mockResolvedValueOnce({success:true,data:{...data,events:[]}})
+    .mockResolvedValueOnce({success:true,data});
+  render(<MemoryRouter><HistoryReader onClose={vi.fn()} initialSearch={{
+    query:'我从听力问题查到 Tae Kim 的日语语法指南',start,end,
+  }}/></MemoryRouter>);
+  await user.click(await screen.findByRole('button',{name:'Tae Kim'}));
+  expect(transport.post).toHaveBeenLastCalledWith('/timeline/find',expect.objectContaining({query:'Tae Kim', start, end}));
+  expect(await screen.findByRole('article')).toHaveTextContent('Tae Kim');
+});

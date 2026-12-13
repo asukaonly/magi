@@ -121,9 +121,11 @@ experiences and drafts open at `/timeline/experiences/:id` and
   continuing. Closing, failed authorization or invalidation drops it. Archived
   records can be read but cannot be selected. Draft creation checks access again.
 - Check individual originals in activity details or Find. A draft starts with
-  exactly that selection. Starting from a description and optional dates
-  requires a bounded, complete match. Narrow an overly broad search or use
-  the explicit selection. Draft text and original content stay out of URLs.
+  exactly that selection. The organizer uses literal title and record text.
+  A keyword draft requires a bounded, complete match. A date range without
+  a keyword opens Find for explicit selection. A phrase with no results offers
+  shorter excerpts to search in the same date range. The user chooses the
+  excerpt and records. Nothing is added on the basis of a partial phrase alone. Draft text and original content stay out of URLs.
 - Review the selected originals before committing. A draft can create an
   experience or add records to an ongoing one. Adding preserves the existing
   title, note, cover and chapters. For a new experience, the first selected
