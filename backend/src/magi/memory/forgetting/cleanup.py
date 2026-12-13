@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ...core.sqlite import sqlite_connection_async
+from ..l2.store import L2CognitionStore
 from ..l3.daily_mood.store import DailyMoodAggregateStore
 from ..source_event_governance import (
     normalize_source_event_ids,
@@ -26,6 +27,20 @@ class ForgetLayerCleanup:
 
     def __init__(self, host: Any) -> None:
         self._host = host
+        self._paused_governance: L2CognitionStore | None = None
+
+    def _governance_store(self) -> L2CognitionStore:
+        """Keep the same transactional withdrawal rules when processing is paused."""
+        host = self._host
+        if host.l2 is not None:
+            return host.l2
+        if self._paused_governance is None:
+            self._paused_governance = L2CognitionStore(
+                db_path=host.memory_db_path,
+                evidence_record_resolver=host.l1.get_evidence_records if host.l1 else None,
+                evidence_timestamp_resolver=host.l1.get_event_timestamps if host.l1 else None,
+            )
+        return self._paused_governance
 
     async def cleanup_references(
         self,
@@ -47,16 +62,15 @@ class ForgetLayerCleanup:
         if cleanup_external is not None:
             await cleanup_external(list(normalized))
 
-        if host.l2 is not None:
-            await host.l2.forget_source_events(
-                normalized,
-                reason=reason,
-                persist_barrier=False,
-                retain_replay_barriers=retain_l2_replay_barriers,
-            )
-            pipeline = getattr(host, "l2_pipeline", None)
-            if pipeline is not None:
-                await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True)
+        await self._governance_store().forget_source_events(
+            normalized,
+            reason=reason,
+            persist_barrier=False,
+            retain_replay_barriers=retain_l2_replay_barriers,
+        )
+        pipeline = getattr(host, "l2_pipeline", None)
+        if pipeline is not None:
+            await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True)
         references_store = getattr(host, "asset_references", None)
         if references_store is not None:
             await references_store.reclaim_displaced_covers()

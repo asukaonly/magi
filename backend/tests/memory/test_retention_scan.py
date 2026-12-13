@@ -21,8 +21,9 @@ from magi.memory.shared_clear import clear_shared_structured_memory
 from magi.memory.unified_store import MemoryStoreTuning, UnifiedMemoryStore
 
 
-def _memory(root: Path) -> UnifiedMemoryStore:
+def _memory(root: Path, *, enable_l2: bool = True) -> UnifiedMemoryStore:
     return build_memory_store(
+        enable_l2=enable_l2,
         persist_dir=str(root / "memory"),
         l1_db_path=str(root / "l1.db"),
         memory_db_path=str(root / "memory.db"),
@@ -230,3 +231,68 @@ async def test_batch_retirement_preserves_changed_summary_and_its_links(memory):
     links, _ = await memory.l3.get_archive_links([changed_id, old_id])
     assert list(links) == [changed_id]
     assert [link["event_id"] for link in links[changed_id]] == event_ids[1:]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("l2_enabled", [True, False])
+async def test_archive_keeps_unchecked_draft_options_until_discard(tmp_path, l2_enabled):
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+
+    memory = _memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        ids = await _seed_events(memory, 2)
+        await _cover_events(memory, ids)
+        drafts = DraftStore(memory.memory_db_path, "owner")
+        times = dict.fromkeys(ids, 1.0)
+        key = await drafts.create_draft("open", {}, times)
+        original = await drafts.read_draft(key)
+        await drafts.edit(key, original["revision"], {"event_ids": ids[:1], "user_note": "Keep this"}, times)
+    finally:
+        await memory.shutdown()
+    reopened = _memory(tmp_path, enable_l2=l2_enabled)
+    await reopened.initialize(start_workers=False)
+    try:
+        assert (await reopened.cleanup_l1_data())["deleted_events"] == 0
+        draft = await drafts.read_draft(key)
+        assert draft["user_note"] == "Keep this" and draft["event_ids"] == ids[:1]
+        assert await reopened.l1.get_active_event(ids[1])
+        await drafts.discard(key, draft["revision"])
+        assert (await reopened.cleanup_l1_data())["deleted_events"] == 2
+    finally:
+        await reopened.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_forget_during_l2_pause_retains_only_independent_annotations(tmp_path):
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+
+    memory = _memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        ids = await _seed_events(memory, 2)
+        times = dict.fromkeys(ids, 1.0)
+        store = DraftStore(memory.memory_db_path, "owner")
+        draft = await store.create_draft("open", {}, times)
+        original = await store.read_draft(draft)
+        await store.edit(draft, original["revision"], {"user_note": "My independent note"}, times)
+        key = await store.confirm(draft, (await store.read_draft(draft))["revision"], "save", times)
+    finally:
+        await memory.shutdown()
+    paused = _memory(tmp_path, enable_l2=False)
+    await paused.initialize(start_workers=False)
+    try:
+        assert paused.l2 is None
+        assert await paused.forget_source_event(ids[1])
+        assert paused.l2 is None
+    finally:
+        await paused.shutdown()
+    ready = _memory(tmp_path)
+    await ready.initialize(start_workers=False)
+    try:
+        item = await DraftStore(ready.l2.db_path, "owner").read(key)
+        assert item["source_event_ids"] == ids[:1] and item["source_event_count"] == 1
+        assert item["user_note"] == "My independent note"
+        assert await ready.l1.get_active_event(ids[1]) is None
+    finally:
+        await ready.shutdown()

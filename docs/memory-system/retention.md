@@ -19,6 +19,10 @@ Retention policies are defined per event type and purpose, not as a global rule.
 - L1 cleanup may only delete compressible events that are already covered by L3
   summaries and are not still referenced by active L2 episodes, experiences,
   pending selections, field dependencies, graph edges, assertions, or entity facets.
+  A draft protects all offered originals until discard or confirmation, even
+  when unchecked. An excluded experience member remains restorable. Pausing
+  L2 processing leaves these protections and transactional source withdrawal
+  active. Explicit forgetting always takes precedence over retention.
 - L3 cleanup may age out ordinary hot-path summaries, but it must preserve
   reviewable/user-confirmed insights and episodic summaries attached to stable
   L2 episode or experience objects.

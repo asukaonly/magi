@@ -159,9 +159,10 @@ async def _collect_l2_referenced_event_ids(
     if "experience_drafts" in tables:
         await _collect_first_column(
             db, protected,
-            f"""SELECT DISTINCT selected.value FROM experience_drafts d,
-                json_each({_json_array_expr("d.selection_json")}) selected
-                WHERE d.status='editing' AND selected.value IN ({_placeholders(len(event_ids))})""",
+            f"""SELECT DISTINCT json_extract(candidate.value,'$.event_id') FROM experience_drafts d,
+                json_each({_json_array_expr("d.possible_evidence_json")}) candidate
+                WHERE d.status='editing' AND json_extract(candidate.value,'$.event_id')
+                  IN ({_placeholders(len(event_ids))})""",
             tuple(event_ids),
         )
     await _collect_l2_seed_event_refs(db, tables, event_ids, protected)
@@ -259,7 +260,6 @@ async def _collect_l2_experience_event_refs(
         JOIN experiences AS x ON x.experience_id = em.experience_id
         WHERE em.member_type = 'event'
           AND em.member_id IN ({event_placeholders})
-          AND em.role != 'excluded'
           AND x.status NOT IN ({status_placeholders})
         """,
         (*event_ids, *_L2_EXPERIENCE_TERMINAL_STATUSES),
@@ -569,11 +569,7 @@ class UnifiedMemoryMaintenanceMixin:
     async def _l2_referenced_l1_event_ids(self, event_ids: list[str]) -> set[str]:
         """Return event ids that remain live evidence for L2 user-facing records."""
         normalized_event_ids = _normalize_event_ids(event_ids)
-        if not normalized_event_ids or self.l2 is None:
-            return set()
-
-        db_path = str(getattr(self.l2, "db_path", "") or "")
-        if not db_path:
+        if not normalized_event_ids:
             return set()
 
         initialize = getattr(self.l2, "initialize", None)
@@ -581,7 +577,7 @@ class UnifiedMemoryMaintenanceMixin:
             await initialize()
 
         protected: set[str] = set()
-        async with sqlite_connection_async(db_path) as db:
+        async with sqlite_connection_async(self.memory_db_path) as db:
             tables = await _sqlite_table_names(db)
             for chunk in _chunked(normalized_event_ids):
                 await _collect_l2_referenced_event_ids(db, tables, chunk, protected)
