@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import time
 from typing import Any
 from uuid import uuid4
@@ -34,7 +33,8 @@ class DraftStore(CurationStore):
         if not set(item["event_ids"]) <= set(item["offered"]):
             raise unavailable()
         await verify_refs(db, item["offered"])
-        item["revision"] = item.pop("updated_at")
+        # Millisecond integers survive the Rust JSON gateway and browser round-trip.
+        item["revision"] = round(item.pop("updated_at") * 1000)
         item["user_note"] = item.pop("one_sentence_review")
         return item
 
@@ -119,7 +119,7 @@ class DraftStore(CurationStore):
                 if "target_experience_id" in edits
                 else item["target_revision"]
             )
-            revision = max(time.time(), math.nextafter(item["revision"], math.inf))
+            revision = max(time.time(), (item["revision"] + 1) / 1000)
             await db.execute(
                 """
                 UPDATE experience_drafts SET title=?,one_sentence_review=?,user_cover_asset_ref=?,

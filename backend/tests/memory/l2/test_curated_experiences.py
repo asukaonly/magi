@@ -122,3 +122,22 @@ async def test_continuation_requires_unchanged_target_and_keeps_annotations(l2_s
     assert await store.confirm(draft, revision, "again", {"b": 2}) == key
     item = await store.read(key)
     assert item["source_event_ids"] == ["a", "b"] and item["user_note"] == "Work"
+
+
+async def test_draft_revision_survives_json_round_trip_and_clock_stalls(
+    l2_store_with_schema, monkeypatch
+):
+    from types import SimpleNamespace
+    import json
+    from magi.memory.l2.experiences import curation_drafts
+
+    store = DraftStore(l2_store_with_schema.db_path, "user")
+    monkeypatch.setattr(curation_drafts, "time", SimpleNamespace(time=lambda: 1701001020.4306827))
+    key = await store.create_draft("open", {}, {"one": 1})
+    previous = (await store.read_draft(key))["revision"]
+    for index in range(4):
+        assert isinstance(previous, int) and previous < 2**53
+        await store.edit(key, json.loads(json.dumps(previous)), {"title": str(index)}, {"one": 1})
+        current = (await store.read_draft(key))["revision"]
+        assert current == previous + 1
+        previous = current
