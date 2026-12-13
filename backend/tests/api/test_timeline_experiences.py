@@ -681,6 +681,33 @@ async def test_dismissed_continuation_can_be_restored_after_completion(timeline)
 
 
 @pytest.mark.asyncio
+async def test_feedback_history_pages_older_decisions_without_shifting_on_insert(timeline):
+    client, memory = timeline
+    for day in range(5):
+        await add_visit(memory, day, 0)
+        response = await client.post(
+            "revisit-feedback", json={"action": "dismiss", "event_ids": [f"visit-{day}-0"]}
+        )
+        assert response.status_code == 200
+    url = "suggestions?dismissed=true"
+    first = (await client.get(url)).json()
+    assert [r["event_ids"] for r in first["items"]] == [[f"visit-{i}-0"] for i in (4, 3, 2)]
+    cursor = first["next_cursor"]
+    assert cursor
+    await client.post("revisit-feedback", json={"action": "less", "event_ids": ["two"]})
+    next_page = f"{url}&cursor={cursor}"
+    paired = {"x-magi-client-id": "paired"}
+    assert (await client.get(next_page, headers=paired)).status_code == 409
+    assert (await client.get(url, headers=paired)).json()["items"] == first["items"]
+    second = (await client.get(next_page)).json()
+    assert [r["event_ids"] for r in second["items"]] == [["visit-1-0"], ["visit-0-0"]]
+    assert second["next_cursor"] is None
+    undo = {"action": "undo", "event_ids": ["visit-0-0"], "feedback_kind": "dismiss"}
+    assert (await client.post("revisit-feedback", json=undo)).status_code == 200
+    assert [r["event_ids"] for r in (await client.get(next_page)).json()["items"]] == [["visit-1-0"]]
+
+
+@pytest.mark.asyncio
 async def test_calendar_draft_keeps_its_feedback_scope_at_confirmation(timeline):
     client, memory = timeline
     for day in (0, 1):

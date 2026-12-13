@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +21,7 @@ const candidate = {
     {event_id:'original', timestamp:1783130000, source:'manual_entry', content_preview:'Note from Kyoto'},
   ],
 };
-const result = (items: unknown[]) => ({success:true, data:{items}});
+const result = (items: unknown[], next_cursor: string | null = null) => ({success:true, data:{items, next_cursor}});
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -68,6 +68,35 @@ describe('suggestion feedback', () => {
     expect(transport.post).toHaveBeenCalledWith('/timeline/revisit-feedback', {
       action:'undo', event_ids:['original'], feedback_kind:kind,
     });
+  });
+
+  it('restores an older choice without undoing the first three', async () => {
+    const user = userEvent.setup();
+    const rows = [5,4,3,2,1].map(i => ({...candidate, feedback_kind:'dismiss', event_ids:[String(i)],
+      input_fingerprint:String(i), title:`Choice ${i}`}));
+    transport.get.mockResolvedValueOnce(result(rows.slice(0,3), 'next'))
+      .mockResolvedValueOnce(result(rows.slice(3))).mockResolvedValue(result([]));
+    render(<MemoryRouter><Suggestions dismissed/></MemoryRouter>);
+    await user.click(await screen.findByRole('button',{name:en.timeline.find.more}));
+    expect(transport.get).toHaveBeenLastCalledWith('/timeline/suggestions',
+      {params: {limit:3, dismissed:true, cursor:'next'}});
+    const oldest = await screen.findByText('Choice 1');
+    await user.click(oldest);
+    expect(screen.getByText('Choice 5')).toBeInTheDocument();
+    await user.click(within(oldest.closest('details')!).getByRole('button',{name:t.undo}));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/revisit-feedback', {
+      action:'undo', event_ids:['1'], feedback_kind:'dismiss',
+    });
+  });
+
+  it('keeps calendar errors retryable and hides an empty successful result', async () => {
+    const user = userEvent.setup();
+    transport.get.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(result([]));
+    render(<MemoryRouter><Suggestions range={{start:1783130000, end:1783216400}}/></MemoryRouter>);
+    await user.click(await screen.findByRole('button',{name:en.timeline.review.retry}));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(transport.get).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(en.timeline.period.highlights)).toBeNull();
   });
 
   it('rejects a management row without a feedback scope', async () => {

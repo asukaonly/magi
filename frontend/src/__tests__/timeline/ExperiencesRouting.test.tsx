@@ -193,7 +193,7 @@ describe('production timeline routes and HTTP boundaries', () => {
     await screen.findByRole('link',{name:/Summer/});
     const candidate = {suggestion_id:'group', input_fingerprint:'snapshot', evidence:[original],
       reason:'continuation', event_ids:['song'],target_experience_id:'trip',title:'More from this trip',time_start:stamp,time_end:stamp};
-    transport.get.mockResolvedValueOnce(ok({items:[candidate]}));
+    transport.get.mockResolvedValueOnce(ok({items:[candidate], next_cursor:null}));
     await user.click(screen.getByRole('button',{name:t.filters.suggestions}));
     await user.click(await screen.findByText(candidate.title));
     expect(transport.post).not.toHaveBeenCalled();

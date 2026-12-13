@@ -18,10 +18,8 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
   const scope = JSON.stringify([dismissed, range]);
   const begin = useRequestOwner(scope);
   const draft = useStartDraft(scope);
-  const page = usePages(scope, async () => {
-    const items = await experienceApi.suggestions(dismissed, range);
-    return {items, next_cursor: null};
-  });
+  const page = usePages(scope, cursor => experienceApi.suggestions(dismissed, range, cursor));
+  useEffect(() => {setPending(false);}, [scope]);
   const respond = async (item: Suggestion, action: 'dismiss' | 'undo' | 'less') => {
     const current = begin(JSON.stringify([item.input_fingerprint, action === 'undo' ? item.feedback_kind : action]));
     setPending(true);
@@ -37,9 +35,9 @@ export function Suggestions({dismissed = false, range, calendar, onCount}: {
     } finally { if (current()) setPending(false); }
   };
   const disabled = pending || draft.busy;
-  const items = page.items.slice(0, 3);
+  const items = dismissed ? page.items : page.items.slice(0, 3);
   useEffect(() => {onCount?.(items.length);}, [onCount, items.length]);
-  if (range && !items.length) return null;
+  if (range && !items.length && !page.failed) return null;
   return <section className="space-y-2">
     {range && <h2 className="text-sm font-medium text-muted-foreground">{t('timeline.period.highlights')}</h2>}
     {items.map(item => <details key={JSON.stringify([item.input_fingerprint, item.feedback_kind])} className="group border-b py-3">

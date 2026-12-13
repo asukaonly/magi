@@ -12,9 +12,10 @@ from ...core.persistence_errors import PersistenceUnavailableError
 from ...events.source_activity_snapshot import activity_snapshot_from_metadata
 from ...identity import CANONICAL_LOCAL_USER
 from ...memory.application_errors import MemoryApplicationError
+from ...memory.history_governance import governance_revision
 from ...memory.l2.experiences.authority import evidence
 from ...memory.l2.experiences.curation import digest, require_version, unavailable
-from ...memory.l2.experiences.curation_reader import ExperienceReader
+from ...memory.l2.experiences.curation_reader import ExperienceReader, continuation, start_offset
 from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.personal_history import PersonalHistory
 from ...scheduler.contracts import ScheduledTargetType
@@ -280,12 +281,9 @@ async def suggestions(
     limit: int = 3,
     start: float | None = None,
     end: float | None = None,
-    dismissed: bool = False,
     only_anchor: str | None = None,
 ) -> list[Row]:
     store = store_for(history)
-    if dismissed:
-        return await _dismissed(history, store, limit)
     if not (await store.state())["enabled"]:
         return []
     # Overlay the latest committed originals without any writes on the read path.
@@ -357,21 +355,28 @@ async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str
     )
 
 
-async def _dismissed(history: PersonalHistory, store: OrganizationStore, limit: int) -> list[Row]:
+async def feedback_page(history: PersonalHistory, limit: int, cursor: str | None) -> Row:
     """Allow reversal after a target completes or a group no longer spans two days."""
+    store = store_for(history)
+    revision = await governance_revision(history.memory)
+    scope = ["feedback", history.user_id, history.client_id, revision]
+    before = start_offset(scope, cursor) if cursor is not None else None
     cards: list[Row] = []
-    offset = 0
-    while len(cards) < limit:
-        decisions = await store.decisions(offset, limit)
+    last = 0
+    while len(cards) <= limit:
+        decisions = await store.decisions(before, limit + 1)
         if not decisions:
             break
-        offset += len(decisions)
-        for kind, refs in decisions:
+        for before, kind, refs in decisions:
             events = sorted(
                 await history.originals(refs), key=lambda e: (e["timestamp"], e["event_id"])
             )
             if not events:
                 continue
+            if len(cards) == limit:
+                require_version(revision, await governance_revision(history.memory))
+                return {"items": cards, "next_cursor": continuation(scope, last)}
+            last = before
             ids = [event["event_id"] for event in events]
             identity = digest([kind, ids])
             cards.append(
@@ -387,7 +392,8 @@ async def _dismissed(history: PersonalHistory, store: OrganizationStore, limit: 
                     "evidence": [evidence(e) for e in events],
                 }
             )
-    return cards[:limit]
+    require_version(revision, await governance_revision(history.memory))
+    return {"items": cards, "next_cursor": None}
 
 
 async def feedback(

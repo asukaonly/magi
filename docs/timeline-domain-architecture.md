@@ -219,6 +219,9 @@ A unique ongoing target receives only the unsaved difference. Overlapping
 targets require manual choice. Asking to see less suppresses the selected
 observations in calendar suggestions. Dismissing them suppresses them in
 both the calendar and the organizer. These choices can be undone separately.
+The three-card cap applies to recommendations. Feedback history is paged
+by decision in reverse order with a device-scoped continuation, so older
+decisions remain independently reversible.
 A draft keeps its original feedback scope when it is checked again on save.
 Suppressed observations and members of hidden or completed experiences
 are removed before computing date gaps. They cannot bridge separate groups.

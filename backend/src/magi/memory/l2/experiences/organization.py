@@ -177,16 +177,19 @@ class OrganizationStore(CurationStore):
             else:
                 raise invalid("Unknown feedback action")
 
-    async def decisions(self, offset: int, limit: int) -> list[tuple[str, list[str]]]:
+    async def decisions(
+        self, before: int | None, limit: int
+    ) -> list[tuple[int, str, list[str]]]:
         async with sqlite_connection_async(self.path) as db:
             rows = await db.execute_fetchall(
                 """
-                SELECT kind,json_group_array(event_id) FROM experience_feedback
+                SELECT MAX(rowid),kind,json_group_array(event_id) FROM experience_feedback
                 WHERE owner_id=? AND (kind GLOB 'less/*' OR kind GLOB 'dismiss/*')
-                GROUP BY kind ORDER BY MAX(rowid) DESC LIMIT ? OFFSET ?""",
-                (self.owner, limit, offset),
+                GROUP BY kind HAVING (? IS NULL OR MAX(rowid) < ?)
+                ORDER BY MAX(rowid) DESC LIMIT ?""",
+                (self.owner, before, before, limit),
             )
-        return [(row[0].partition("/")[0], json.loads(row[1])) for row in rows]
+        return [(row[0], row[1].partition("/")[0], json.loads(row[2])) for row in rows]
 
     async def anchors(
         self,

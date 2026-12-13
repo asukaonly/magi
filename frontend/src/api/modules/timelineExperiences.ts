@@ -144,10 +144,10 @@ export const experienceApi = {
     const result = await api.delete(draftPath(item.draft_id), { data: { expected_revision: item.revision } });
     return ok.parse(unwrapGatewayPayload(result));
   },
-  async suggestions(dismissed = false, range?: {start: number; end: number}) {
-    const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range}});
+  async suggestions(dismissed = false, range?: {start: number; end: number}, cursor?: string) {
+    const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range, cursor}});
     const item = dismissed ? suggestion.required({feedback_kind:true}) : suggestion;
-    return z.object({ items: z.array(item) }).parse(unwrapGatewayPayload(response)).items;
+    return page(item).parse(unwrapGatewayPayload(response));
   },
   async feedback(item: Suggestion, action: 'undo' | 'dismiss' | 'less') {
     if (action === 'undo' && !item.feedback_kind) throw new Error('Missing feedback scope');

@@ -210,15 +210,17 @@ async def suggestions(
     start: float | None = None,
     end: float | None = None,
     dismissed: bool = False,
+    cursor: str | None = Query(None, min_length=1, max_length=128),
 ) -> dict[str, Any]:
     if start is not None and end is not None and start >= end:
         raise HTTPException(422, "Invalid time range")
-    items = await _result(
-        organizer.suggestions(
-            _history(request), limit=limit, start=start, end=end, dismissed=dismissed
-        )
-    )
-    return {"items": items}
+    history = _history(request)
+    if dismissed:
+        return await _result(organizer.feedback_page(history, limit, cursor))
+    if cursor is not None:
+        raise HTTPException(422, "Only feedback history supports pagination")
+    items = await _result(organizer.suggestions(history, limit=limit, start=start, end=end))
+    return {"items": items, "next_cursor": None}
 
 
 @timeline_curation_router.post("/revisit-feedback")
