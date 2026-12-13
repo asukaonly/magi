@@ -78,7 +78,7 @@ agent:
       # Background catalog/graph cleanup (runtime worker only). Skipped when L2 is disabled.
       maintenance_enabled: true
       maintenance_interval_seconds: 86400
-      # Background episode/experience consolidation (runtime worker only). Skipped when L2 is disabled.
+      # Background episode consolidation (runtime worker only). Skipped when L2 is disabled.
       consolidation_enabled: true
       consolidation_interval_seconds: 86400
       maintenance_min_mentions: 2
@@ -114,14 +114,6 @@ agent:
         standout_min_duration_seconds: 2700 # 45 min
         standout_dense_event_count: 20
         standout_min_distinct_entities: 2
-      # Experience promotion gates: quality score, dedup, repeated-goal seeds.
-      experience:
-        min_quality_score: 6
-        duplicate_overlap_ratio: 0.8
-        min_repeated_goal_episodes: 3
-        min_repeated_goal_events: 8
-        max_repeated_goal_window_seconds: 2592000 # 30 days
-        max_repeated_goal_gap_seconds: 604800 # 7 days
       # Assertion confidence curve, graduation gates, and state-family decay TTLs.
       assertion:
         confidence_base: 0.3

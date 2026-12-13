@@ -145,29 +145,16 @@ async def generate(kind, store, rows):
         "time_start": 10,
         "time_end": 80,
     }
-    if kind == "episode":
-        return await store.generate_episodic_summary(
-            l1_store=rows,
-            l2_store=l2,
-            episode_event_ids=ids,
-            episode={"episode_id": "ep", **fields},
-        )
-    members = [{"member_type": "event", "member_id": event_id} for event_id in ids]
-    return await store.generate_experience_summary(
+    return await store.generate_episodic_summary(
         l1_store=rows,
         l2_store=l2,
-        experience_members=members,
-        experience={
-            "experience_id": "experience",
-            "title": L2_LABEL,
-            "user_note": L2_LABEL,
-            **fields,
-        },
+        episode_event_ids=ids,
+        episode={"episode_id": "ep", **fields},
     )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["topic", "episode", "experience"])
+@pytest.mark.parametrize("kind", ["topic", "episode"])
 @pytest.mark.parametrize("local", [False, True])
 async def test_summary_model_wire_and_stored_evidence(tmp_path, kind, local):
     rows = EvidenceRows()
@@ -194,7 +181,7 @@ async def test_summary_model_wire_and_stored_evidence(tmp_path, kind, local):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["temporal", "topic", "episode", "experience"])
+@pytest.mark.parametrize("kind", ["temporal", "topic", "episode"])
 async def test_cloud_skips_all_excluded_summary_evidence(tmp_path, kind):
     rows = EvidenceRows(private_only=True)
     async with summary_transport() as (pool, bodies):

@@ -1,4 +1,4 @@
-"""Public experience processing status and bounded scheduling contract."""
+"""Public episode processing status and bounded scheduling contract."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -47,10 +47,10 @@ def surface(monkeypatch):
     "stats,error,expected",
     [
         ({}, None, "insufficient_evidence"),
-        ({"experience_deferred": 3}, None, "model_budget"),
-        ({"experiences_promoted": 1}, None, "ready"),
-        ({"experiences_promoted": 1}, "consolidation_partial_failure", "partial_failure"),
-        ({"experiences_promoted": 1}, "private failure details", "failed"),
+        ({"summary_deferred": 3}, None, "model_budget"),
+        ({"episodes_promoted": 1}, None, "ready"),
+        ({"episodes_promoted": 1}, "consolidation_partial_failure", "partial_failure"),
+        ({"episodes_promoted": 1}, "private failure details", "failed"),
     ],
 )
 def test_completed_status_exposes_safe_reason(surface, stats, error, expected):

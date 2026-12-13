@@ -171,22 +171,15 @@ The unified store injects an active L1 evidence reader into assertion write and 
 
 Behavior-derived assertions use controlled localized wording (“activity suggests …”) instead of predicate identifiers or claims of an explicit preference. Portrait items carry an evidence-basis enum (`user_confirmed`, `direct_report`, `inferred`, `unknown`), source-event references, source-record count and an optional structured behavior expression. The frontend renders that expression in the active locale, labels provenance alongside the item, and does not equate a stable validation rank with user confirmation. Source-record counts describe traceable records, not independent corroboration or accuracy percentages.
 
-### Experience processing status and bounded requests
+### Episode processing status and bounded requests
 
 History-import completion requests one coalesced L2 consolidation run after a
 30-second settling window. Manual requests use the same durable request schedule
 and target lock as periodic consolidation. Requests preserve the configured
-per-run model budget and existing promotion gates; they do not declare an import
-understood or repair historical records.
-
-For a cloud experience selector, Magi verifies each candidate episode's current
-L1 members before admitting the episode. The model sees short excerpts of
-permitted members and per-request episode references for selection. Magi maps
-the returned references back to stored episode IDs. Stored seed descriptions and
-episode labels can reflect earlier membership, so they stay on the host.
-A manual draft may also supply its directly authored query through the same
-egress rules. If there is insufficient permitted evidence, selection uses the
-local deterministic fallback.
+per-run model budget and episode promotion gates. Timeline owns discovery and
+requires user confirmation before saving an experience. Neither scheduled
+consolidation nor manual catch-up selects experience members, creates an
+experience or writes a review.
 
 `GET /memory/l2/consolidation` exposes waiting, queued, running, disabled,
 unavailable, insufficient-evidence, ready, and failed states. The response uses
@@ -194,9 +187,7 @@ persisted scheduler results plus the current projection backlog. Partial failure
 retain generated output and diagnostic counts. A returned unsuccessful scheduler
 result records a failed execution and preserves its statistics and error detail;
 it does not advance the last-success timestamp, accepted cursor, or watermark.
-Model-budget exhaustion defers unprocessed
-seeds without rejecting them. The experiences page can request another bounded
-check, retry a failed status read, and refresh results after a run completes.
+Reaching the summary budget defers further eligible episodes to a later run.
 
 ### Memory quality diagnostics
 
@@ -213,7 +204,7 @@ check, retry a failed status read, and refresh results after a run completes.
   grouped by disposition and reason. Replay history is excluded. Current portrait
   builders supply visible item/assertion and review-item counts for that user.
 
-Consolidation counts and model-selection diagnostics remain in the persistent
+Episode consolidation counts and summary backfill statistics remain in the persistent
 scheduler result exposed by `/memory/l2/consolidation`. L3/L4 inventories remain
 in the existing statistics response. Confidence remains a support heuristic,
 not an empirically calibrated probability.

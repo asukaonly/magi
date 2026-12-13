@@ -310,9 +310,8 @@ async def test_maintenance_handler_does_not_aggregate_interests(tmp_path):
 
 @pytest.mark.asyncio
 async def test_maintenance_handler_skips_episode_consolidation_and_experience_promotion(tmp_path):
-    """Entity maintenance is cleanup-only; episode/experience consolidation has its own target."""
+    """Entity maintenance only performs cleanup."""
     from magi.memory.l2.entities.maintenance import L2EntityMaintenanceStats
-    from magi.memory.l2.experiences.models import ExperiencePromotionStats
     from magi.memory.l2.maintenance_schedule import handle_l2_entity_maintenance
 
     l2_store = MagicMock()
@@ -321,12 +320,6 @@ async def test_maintenance_handler_skips_episode_consolidation_and_experience_pr
     l3_store.generate_missing_episodic_summaries = AsyncMock(
         return_value={"generated": 2, "errors": ["ep-b: timeout"]}
     )
-    l3_store.get_episodic_summary_by_experience_id = AsyncMock(return_value=None)
-    l3_store.generate_experience_summary = AsyncMock(return_value={
-        "summary_id": "sum-exp-a",
-        "content": "Experience recap",
-    })
-
     catalog_mock = MagicMock()
     catalog_mock.db_path = str(tmp_path / "l2.db")
     catalog_mock.embedding_service = None
@@ -357,28 +350,18 @@ async def test_maintenance_handler_skips_episode_consolidation_and_experience_pr
             self.run_kwargs = dict(kwargs)
             return maintenance_stats
 
-    promote_mock = AsyncMock(return_value=ExperiencePromotionStats(
-        candidates=1,
-        promoted=1,
-        promoted_experience_ids=["exp-a"],
-    ))
-
     with (
         patch("magi.memory.l2.maintenance_schedule.get_unified_memory", return_value=unified_mock),
         patch("magi.memory.l2.maintenance_schedule.get_config", return_value=_build_maintenance_config_mock()),
         patch("magi.memory.l2.maintenance_schedule.L2EntityMaintenance", _FakeMaintenance),
-        patch(
-            "magi.memory.l2.experiences.promotion.promote_experiences_from_episodes",
-            new=promote_mock,
-        ),
     ):
         result = await handle_l2_entity_maintenance(_make_dummy_context())
 
     assert result.success is True
     assert fake_maintenance is not None
     assert fake_maintenance.run_kwargs["consolidate_episodes"] is False
-    promote_mock.assert_not_awaited()
+    l2_store.create_experience.assert_not_called()
     l3_store.generate_missing_episodic_summaries.assert_not_awaited()
-    l3_store.generate_experience_summary.assert_not_awaited()
+    l3_store.generate_experience_summary.assert_not_called()
     assert "episodic_summaries_generated" not in result.stats
     assert "experience_candidates" not in result.stats

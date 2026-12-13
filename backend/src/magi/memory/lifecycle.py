@@ -363,7 +363,7 @@ class L2MaintenanceScheduleRegistrationModule(LifecycleModule):
 
 
 class L2ConsolidationScheduleRegistrationModule(LifecycleModule):
-    """Register L2 episode/experience consolidation with the unified scheduler."""
+    """Register L2 episode consolidation with the unified scheduler."""
 
     def __init__(self, context: RuntimeBootstrapContext):
         super().__init__(

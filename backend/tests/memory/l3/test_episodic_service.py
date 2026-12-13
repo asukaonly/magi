@@ -38,10 +38,9 @@ def _pack() -> EpisodicEvidencePack:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["generate_episodic_candidate", "generate_experience_review"])
 @pytest.mark.parametrize("availability", ["disabled", "missing_pool", "enabled"])
 async def test_generation_availability_preserves_evidence_and_controls_model_calls(
-    monkeypatch, method, availability
+    monkeypatch, availability
 ):
     import json
     from unittest.mock import AsyncMock, MagicMock
@@ -71,7 +70,7 @@ async def test_generation_availability_preserves_evidence_and_controls_model_cal
         enabled=availability != "disabled",
         scenario_llm_pool=None if availability == "missing_pool" else pool,
     )
-    result = await getattr(service, method)(
+    result = await service.generate_episodic_candidate(
         _pack(), fallback_label="Fallback label", fallback_content="Fallback prose"
     )
     fallback = availability != "enabled"
@@ -120,86 +119,6 @@ async def test_keeps_prose_when_optional_metadata_is_missing_or_invalid():
     )
     assert result.candidate.insight_metadata["label"] == "V2EX 与 Kimi"
     assert result.candidate.insight_metadata.get("fallback") is not True
-
-
-def test_parse_experience_review_output_truncates_long_fields():
-    import json
-
-    service = EpisodicSummaryLLMService(enabled=False, scenario_llm_pool=None)
-    parsed = service._parse_experience_review_output(
-        json.dumps(
-            {
-                "label": "日本旅行路线规划和动漫巡礼准备",
-                "narrative": "你围绕日本夏季旅行持续整理路线。" * 40,
-                "intent": "你想把交通、住宿和巡礼地点收束成可执行计划。" * 10,
-                "outcome": "最终保留了更安静的目的地，并把东京到京都的路线先定下来。" * 10,
-                "key_topics": ["travel", "anime"],
-                "key_entities": [{"id": "place:japan", "label": "Japan"}],
-            }
-        )
-    )
-
-    assert parsed is not None
-    assert parsed.label == "日本旅行路线规划和动漫巡礼准备"[:48]
-    assert len(parsed.narrative) == 400
-    assert len(parsed.intent) == 180
-    assert len(parsed.outcome) == 180
-    assert parsed.key_topics == ["travel", "anime"]
-    assert parsed.key_entities == [{"id": "place:japan", "label": "Japan"}]
-
-
-def test_parse_experience_review_output_rejects_missing_required_fields():
-    import json
-
-    service = EpisodicSummaryLLMService(enabled=False, scenario_llm_pool=None)
-
-    assert service._parse_experience_review_output(json.dumps({"label": "日本旅行"})) is None
-    assert (
-        service._parse_experience_review_output(json.dumps({"narrative": "你整理了日本旅行。"}))
-        is None
-    )
-
-
-@pytest.mark.asyncio
-async def test_generate_experience_review_uses_single_json_call():
-    service = EpisodicSummaryLLMService(enabled=True, scenario_llm_pool=object())
-    calls: list[dict[str, object]] = []
-
-    class _FakeBridge:
-        async def chat_response(self, **kwargs: object) -> SimpleNamespace:
-            calls.append(dict(kwargs))
-            return SimpleNamespace(
-                content=(
-                    '{"label":"日本旅行规划","narrative":"你先比较车票和住宿，'
-                    '随后把东京、京都和巡礼地点串成一条更安静的路线。",'
-                    '"intent":"你想把夏季日本旅行整理成可执行计划。",'
-                    '"outcome":"路线初步收束，保留了更适合独处的目的地。",'
-                    '"key_topics":["travel"],'
-                    '"key_entities":[{"id":"place:japan","label":"Japan"}]}'
-                )
-            )
-
-    service._get_llm_target = lambda: (  # type: ignore[method-assign]
-        SimpleNamespace(provider_name="fake", model_name="fake-model"),
-        _FakeBridge(),
-    )
-
-    result = await service.generate_experience_review(
-        _pack(),
-        fallback_label="fallback",
-        fallback_content="fallback content",
-    )
-
-    assert result.used_fallback is False
-    assert len(calls) == 1
-    assert calls[0]["json_mode"] is True
-    assert result.candidate.content.startswith("你先比较车票和住宿")
-    assert result.candidate.insight_metadata["label"] == "日本旅行规划"
-    assert result.candidate.insight_metadata["intent"] == "你想把夏季日本旅行整理成可执行计划。"
-    assert (
-        result.candidate.insight_metadata["outcome"] == "路线初步收束，保留了更适合独处的目的地。"
-    )
-    assert result.candidate.insight_metadata["key_topics"] == ["travel"]
 
 
 def test_evidence_pack_builder_caps_and_sorts():

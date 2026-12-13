@@ -9,7 +9,6 @@ from typing import Any
 
 from fastapi import HTTPException, status
 
-from magi.config import get_config
 from magi.api.routers.memory.helpers import memory_t
 from magi.memory.l2.episodes.presentation import (
     build_episode_display_fields,
@@ -27,10 +26,6 @@ from magi.memory.l2.episodes.read_model import (
 from magi.memory.l2.consolidation_schedule import (
     SCHEDULE_ID_L2_CONSOLIDATE,
     TARGET_KEY_L2_CONSOLIDATE,
-)
-from magi.memory.l2.experiences.seed_selection_llm import (
-    build_experience_seed_selector,
-    scenario_llm_pool_from_unified_memory,
 )
 from magi.scheduler.contracts import ScheduledExecutionResult, ScheduledTargetType
 from magi.scheduler.repository import ScheduleRepository
@@ -659,21 +654,16 @@ class L2EpisodeReviewService:
 
 
 async def reconsolidate_episode_reviews(unified_memory: Any) -> dict[str, Any]:
-    """Run manual L2 episode and experience consolidation for the API surface."""
+    """Run manual L2 episode consolidation for the API surface."""
     lock_repository = await _acquire_l2_consolidation_lock()
     try:
         from magi.memory.l2.episode_formation import consolidate_episodes
-        from magi.memory.l2.experiences.promotion import promote_experiences_from_episodes
-        from magi.memory.l2.experiences.summary_generation import (
-            generate_missing_experience_summaries,
-        )
 
         stats = await consolidate_episodes(unified_memory.l2)
 
         summaries_generated = 0
+        attempted = deferred = 0
         summary_errors: list[str] = []
-        experience_summaries_generated = 0
-        experience_summary_errors: list[str] = []
 
         if unified_memory.l3 is not None and unified_memory.l1 is not None:
             active_episodes = await unified_memory.l2.list_episodes(status="active", limit=500)
@@ -688,27 +678,9 @@ async def reconsolidate_episode_reviews(unified_memory: Any) -> dict[str, Any]:
                 episode_ids=episode_ids,
             )
             summaries_generated = int(result.get("generated") or 0)
+            attempted = int(result.get("attempted") or 0)
+            deferred = int(result.get("deferred") or 0)
             summary_errors = list(result.get("errors") or [])
-
-        l2_cfg = get_config().agent.memory.l2
-        selector = build_experience_seed_selector(
-            scenario_llm_pool=scenario_llm_pool_from_unified_memory(unified_memory),
-            l1_store=unified_memory.l1,
-            l2_store=unified_memory.l2,
-            enabled=bool(l2_cfg.experience_seed_llm_selection_enabled),
-            timeout_seconds=float(l2_cfg.experience_seed_llm_timeout_seconds),
-        )
-        experience_stats = await promote_experiences_from_episodes(
-            unified_memory.l2, selector=selector,
-        )
-        if unified_memory.l3 is not None and unified_memory.l1 is not None:
-            experience_summary_result = await generate_missing_experience_summaries(
-                l1_store=unified_memory.l1,
-                l2_store=unified_memory.l2,
-                l3_store=unified_memory.l3,
-            )
-            experience_summaries_generated = int(experience_summary_result.get("generated") or 0)
-            experience_summary_errors = list(experience_summary_result.get("errors") or [])
 
         response = {
             "promoted": stats.promoted,
@@ -717,12 +689,6 @@ async def reconsolidate_episode_reviews(unified_memory: Any) -> dict[str, Any]:
             "invalidated": stats.invalidated,
             "summaries_generated": summaries_generated,
             "summary_errors": summary_errors,
-            "experience_candidates": experience_stats.candidates,
-            "experiences_promoted": experience_stats.promoted,
-            "experience_duplicates": experience_stats.skipped_duplicates,
-            "experience_rejected": experience_stats.rejected,
-            "experience_summaries_generated": experience_summaries_generated,
-            "experience_summary_errors": experience_summary_errors,
         }
     except asyncio.CancelledError:
         await _record_l2_consolidation_lock_failure(
@@ -734,7 +700,18 @@ async def reconsolidate_episode_reviews(unified_memory: Any) -> dict[str, Any]:
         await _record_l2_consolidation_lock_failure(lock_repository, error=str(exc))
         raise
 
-    await _record_l2_consolidation_lock_success(lock_repository, stats=response)
+    await _record_l2_consolidation_result(
+        lock_repository,
+        stats={
+            "episodes_promoted": stats.promoted,
+            "episodes_merged": stats.merged,
+            "episodes_invalidated": stats.invalidated,
+            "episodic_summaries_generated": summaries_generated,
+            "summary_attempted": attempted,
+            "summary_deferred": deferred,
+        },
+        incomplete=bool(summary_errors),
+    )
     return response
 
 
@@ -766,17 +743,18 @@ async def _acquire_l2_consolidation_lock() -> ScheduleRepository:
     return repository
 
 
-async def _record_l2_consolidation_lock_success(
+async def _record_l2_consolidation_result(
     repository: ScheduleRepository,
     *,
     stats: dict[str, Any],
+    incomplete: bool,
 ) -> None:
     await repository.record_target_result(
         ScheduledTargetType.MEMORY_L2_CONSOLIDATE,
         TARGET_KEY_L2_CONSOLIDATE,
         result=ScheduledExecutionResult(
-            success=True,
-            message="manual_reconsolidate_ok",
+            success=not incomplete,
+            message="consolidation_partial_failure" if incomplete else "manual_reconsolidate_ok",
             stats=stats,
         ),
         scheduler_job_id=SCHEDULE_ID_L2_CONSOLIDATE,

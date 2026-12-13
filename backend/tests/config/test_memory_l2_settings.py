@@ -51,7 +51,6 @@ from magi.memory.l2.storage.utils import (
         "MemoryL2AssertionSettings",
         "MemoryL2ConfidenceSettings",
         "MemoryL2EpisodeSettings",
-        "MemoryL2ExperienceSettings",
         "MemoryL2LifecycleSettings",
         "MemoryL2LimitsSettings",
         "MemoryL2Settings",
@@ -296,24 +295,10 @@ def test_standout_gate_from_config_reads_override(monkeypatch):
     assert _passes_standout_gate(episode, gate) is True
 
 
-def test_l2_experience_config_defaults_match_module_constants():
-    from magi.memory.l2.experiences.promotion import DUPLICATE_OVERLAP_RATIO
-    from magi.memory.l2.experiences.quality import MIN_EXPERIENCE_QUALITY_SCORE
-    from magi.memory.l2.experiences.seed_discovery import (
-        MAX_REPEATED_GOAL_GAP_SECONDS,
-        MAX_REPEATED_GOAL_WINDOW_SECONDS,
-        MIN_REPEATED_GOAL_EPISODES,
-        MIN_REPEATED_GOAL_EVENTS,
-    )
-
-    experience = AppConfig().agent.memory.l2.experience
-
-    assert experience.min_quality_score == MIN_EXPERIENCE_QUALITY_SCORE
-    assert experience.duplicate_overlap_ratio == DUPLICATE_OVERLAP_RATIO
-    assert experience.min_repeated_goal_episodes == MIN_REPEATED_GOAL_EPISODES
-    assert experience.min_repeated_goal_events == MIN_REPEATED_GOAL_EVENTS
-    assert experience.max_repeated_goal_window_seconds == MAX_REPEATED_GOAL_WINDOW_SECONDS
-    assert experience.max_repeated_goal_gap_seconds == MAX_REPEATED_GOAL_GAP_SECONDS
+def test_l2_settings_exclude_automatic_experience_promotion():
+    settings = AppConfig().agent.memory.l2.model_dump()
+    assert "experience" not in settings
+    assert not any(key.startswith("experience_seed_llm") for key in settings)
 
 
 def test_l2_assertion_config_defaults_match_module_constants():

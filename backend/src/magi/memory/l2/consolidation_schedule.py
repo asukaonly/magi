@@ -1,4 +1,4 @@
-"""Scheduler integration for periodic L2 episode/experience consolidation."""
+"""Scheduler integration for periodic L2 episode consolidation."""
 
 from __future__ import annotations
 
@@ -28,7 +28,6 @@ class _L2ConsolidationStores:
     cognition_store: Any
     l1_store: Any | None
     l3_store: Any | None
-    scenario_llm_pool: Any | None = None
 
 
 @dataclass(slots=True)
@@ -39,24 +38,10 @@ class _EpisodicSummaryStats:
     errors: list[str] = field(default_factory=list)
 
 
-@dataclass(slots=True)
-class _ExperienceConsolidationStats:
-    candidates: int = 0
-    promoted: int = 0
-    duplicates: int = 0
-    rejected: int = 0
-    summaries_generated: int = 0
-    summary_attempted: int = 0
-    summary_deferred: int = 0
-    summary_errors: list[str] = field(default_factory=list)
-    deferred: int = 0
-    selector_diagnostics: dict[str, int] = field(default_factory=dict)
-
-
 async def handle_l2_consolidation(
     context: ScheduledExecutionContext,
 ) -> ScheduledExecutionResult:
-    """Promote/merge episodes, promote experiences, and generate missing summaries."""
+    """Promote or merge episodes and generate missing episodic summaries."""
     _ = context
     skip_result = _l2_consolidation_skip_result()
     if skip_result is not None:
@@ -77,11 +62,9 @@ async def handle_l2_consolidation(
             stores=stores,
             promoted_episode_ids=list(getattr(episode_result, "promoted_episode_ids", []) or []),
         )
-        experience_stats = await _promote_experiences_and_summaries(stores)
         result = _l2_consolidation_success_result(
             episode_stats=episode_result,
             episodic_summary_stats=episodic_summary_stats,
-            experience_stats=experience_stats,
         )
         result.stats["duration_seconds"] = round(time.monotonic() - started, 3)
         return result
@@ -129,7 +112,6 @@ def _resolve_l2_consolidation_stores() -> _L2ConsolidationStores | ScheduledExec
         cognition_store=cognition_store,
         l1_store=getattr(unified, "l1", None),
         l3_store=getattr(unified, "l3", None),
-        scenario_llm_pool=vars(unified).get("scenario_llm_pool"),
     )
 
 
@@ -176,71 +158,16 @@ async def _generate_episodic_summaries(
     return stats
 
 
-async def _promote_experiences_and_summaries(
-    stores: _L2ConsolidationStores,
-) -> _ExperienceConsolidationStats:
-    stats = _ExperienceConsolidationStats()
-    try:
-        from .experiences.promotion import promote_experiences_from_episodes
-        from .experiences.seed_selection_llm import build_experience_seed_selector
-        from .experiences.summary_generation import generate_missing_experience_summaries
-
-        l2_cfg = get_config().agent.memory.l2
-        selector = build_experience_seed_selector(
-            scenario_llm_pool=stores.scenario_llm_pool,
-            enabled=bool(l2_cfg.experience_seed_llm_selection_enabled),
-            timeout_seconds=float(l2_cfg.experience_seed_llm_timeout_seconds),
-            diagnostics=stats.selector_diagnostics,
-            l1_store=stores.l1_store,
-            l2_store=stores.cognition_store,
-        )
-        promotion_kwargs: dict[str, Any] = {}
-        if selector is not None:
-            promotion_kwargs["selector"] = selector
-        experience_stats = await promote_experiences_from_episodes(
-            stores.cognition_store,
-            max_selector_calls=int(l2_cfg.experience_seed_llm_selection_max_per_run),
-            **promotion_kwargs,
-        )
-        stats.candidates = int(experience_stats.candidates)
-        stats.promoted = int(experience_stats.promoted)
-        stats.duplicates = int(experience_stats.skipped_duplicates)
-        stats.rejected = int(experience_stats.rejected)
-        stats.deferred = int(getattr(experience_stats, "deferred", 0))
-
-        if stores.l1_store is not None and stores.l3_store is not None:
-            summary_result = await generate_missing_experience_summaries(
-                l1_store=stores.l1_store,
-                l2_store=stores.cognition_store,
-                l3_store=stores.l3_store,
-                experience_ids=None,
-            )
-            stats.summaries_generated = int(summary_result.get("generated") or 0)
-            stats.summary_attempted = int(summary_result.get("attempted") or 0)
-            stats.summary_deferred = int(summary_result.get("deferred") or 0)
-            stats.summary_errors = list(summary_result.get("errors") or [])
-    except Exception as exc:
-        logger.warning("L2 experience promotion failed", error=str(exc))
-        stats.summary_errors.append(str(exc))
-    return stats
-
-
 def _l2_consolidation_success_result(
     *,
     episode_stats: Any,
     episodic_summary_stats: _EpisodicSummaryStats,
-    experience_stats: _ExperienceConsolidationStats,
 ) -> ScheduledExecutionResult:
-    errors = (
-        list(getattr(episode_stats, "errors", []) or [])
-        + episodic_summary_stats.errors
-        + experience_stats.summary_errors
-    )
-    selector_errors = int(experience_stats.selector_diagnostics.get("failures", 0))
+    errors = list(getattr(episode_stats, "errors", []) or []) + episodic_summary_stats.errors
     return ScheduledExecutionResult(
-        success=not errors and not selector_errors,
+        success=not errors,
         message="consolidation_partial_failure"
-        if errors or selector_errors
+        if errors
         else "consolidation_ok",
         stats={
             **asdict(episode_stats),
@@ -249,16 +176,8 @@ def _l2_consolidation_success_result(
             "episodes_invalidated": int(episode_stats.invalidated),
             "episodic_summaries_generated": episodic_summary_stats.generated,
             "episodic_summary_errors": episodic_summary_stats.errors,
-            "summary_attempted": episodic_summary_stats.attempted + experience_stats.summary_attempted,
-            "summary_deferred": episodic_summary_stats.deferred + experience_stats.summary_deferred,
-            "experience_candidates": experience_stats.candidates,
-            "experiences_promoted": experience_stats.promoted,
-            "experience_duplicates": experience_stats.duplicates,
-            "experience_rejected": experience_stats.rejected,
-            "experience_deferred": experience_stats.deferred,
-            "selector_diagnostics": experience_stats.selector_diagnostics,
-            "experience_summaries_generated": experience_stats.summaries_generated,
-            "experience_summary_errors": experience_stats.summary_errors,
+            "summary_attempted": episodic_summary_stats.attempted,
+            "summary_deferred": episodic_summary_stats.deferred,
         },
     )
 

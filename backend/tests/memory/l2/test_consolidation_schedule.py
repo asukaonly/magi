@@ -1,4 +1,4 @@
-"""Tests for the independent L2 episode/experience consolidation schedule."""
+"""Tests for the independent L2 episode consolidation schedule."""
 
 from __future__ import annotations
 
@@ -83,43 +83,18 @@ async def test_l2_consolidation_contrib_registers_handler_and_schedule(interval,
 
 
 @pytest.mark.asyncio
-async def test_consolidation_handler_promotes_episodes_experiences_and_summaries():
-    """The consolidation handler owns episode promotion, experience promotion, and summaries."""
+async def test_consolidation_handler_generates_only_episode_summaries():
+    """Background episode processing leaves curated experiences alone."""
     from magi.memory.l2.episode_formation import EpisodeConsolidationStats
-    from magi.memory.l2.experiences.models import ExperiencePromotionStats
     from magi.memory.l2.consolidation_schedule import handle_l2_consolidation
 
     l2_store = MagicMock()
     l2_store.list_episodes = AsyncMock(return_value=[{"episode_id": "ep-deferred"}])
-    l2_store.list_experiences = AsyncMock(return_value=[{"experience_id": "exp-a"}])
-    l2_store.get_experience = AsyncMock(
-        return_value={
-            "experience_id": "exp-a",
-            "status": "active",
-            "title": "Launch week",
-            "time_start": 1,
-            "time_end": 2,
-        }
-    )
-    l2_store.list_experience_members = AsyncMock(
-        return_value=[
-            {"member_type": "episode", "member_id": "ep-a", "role": "core", "confidence": 0.8}
-        ]
-    )
-    l2_store.update_experience = AsyncMock(return_value=True)
     l1_store = MagicMock()
     l3_store = MagicMock()
     l3_store.generate_missing_episodic_summaries = AsyncMock(
         return_value={"generated": 2, "errors": ["ep-b: timeout"]}
     )
-    l3_store.get_episodic_summary_by_experience_id = AsyncMock(return_value=None)
-    l3_store.generate_experience_summary = AsyncMock(
-        return_value={
-            "summary_id": "sum-exp-a",
-            "content": "Experience recap",
-        }
-    )
-
     pipeline_mock = MagicMock()
     pipeline_mock.cognition_store = l2_store
 
@@ -133,24 +108,12 @@ async def test_consolidation_handler_promotes_episodes_experiences_and_summaries
     consolidation_stats = EpisodeConsolidationStats(promoted=2)
     consolidation_stats.promoted_episode_ids = ["ep-a", "ep-b"]
     consolidate_mock = AsyncMock(return_value=consolidation_stats)
-    promote_mock = AsyncMock(
-        return_value=ExperiencePromotionStats(
-            candidates=1,
-            promoted=1,
-            promoted_experience_ids=["exp-a"],
-        )
-    )
-
     with (
         patch(
             "magi.memory.l2.consolidation_schedule.get_unified_memory", return_value=unified_mock
         ),
         patch("magi.memory.l2.consolidation_schedule.get_config", return_value=_build_config()),
         patch("magi.memory.l2.episode_formation.consolidate_episodes", new=consolidate_mock),
-        patch(
-            "magi.memory.l2.experiences.promotion.promote_experiences_from_episodes",
-            new=promote_mock,
-        ),
     ):
         result = await handle_l2_consolidation(_make_dummy_context())
 
@@ -159,22 +122,17 @@ async def test_consolidation_handler_promotes_episodes_experiences_and_summaries
     assert result.stats["episodic_summary_errors"] == ["ep-b: timeout"]
     assert result.stats["duration_seconds"] >= 0
     consolidate_mock.assert_awaited_once_with(l2_store)
-    promote_mock.assert_awaited_once()
-    promote_kwargs = promote_mock.await_args.kwargs
-    assert promote_mock.await_args.args == (l2_store,)
-    assert callable(promote_kwargs["selector"])
-    assert promote_kwargs["max_selector_calls"] == 4
+    l2_store.list_experiences.assert_not_called()
+    l2_store.create_experience.assert_not_called()
     l3_store.generate_missing_episodic_summaries.assert_awaited_once()
     call_kwargs = l3_store.generate_missing_episodic_summaries.await_args.kwargs
     assert call_kwargs["l1_store"] is l1_store
     assert call_kwargs["l2_store"] is l2_store
     assert call_kwargs["episode_ids"] == ["ep-a", "ep-b", "ep-deferred"]
-    l3_store.generate_experience_summary.assert_awaited_once()
+    l3_store.generate_experience_summary.assert_not_called()
     assert result.stats["episodes_promoted"] == 2
     assert result.stats["episodic_summaries_generated"] == 2
-    assert result.stats["experience_candidates"] == 1
-    assert result.stats["experiences_promoted"] == 1
-    assert result.stats["experience_summaries_generated"] == 1
+    assert not any("experience" in key for key in result.stats)
 
 
 @pytest.mark.asyncio

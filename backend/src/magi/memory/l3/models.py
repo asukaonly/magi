@@ -269,18 +269,6 @@ class EpisodicSummaryLLMOutput:
 
 
 @dataclass(slots=True)
-class ExperienceReviewLLMOutput:
-    """Structured LLM output for experience review."""
-
-    label: str
-    narrative: str
-    intent: str = ""
-    outcome: str = ""
-    key_topics: list[str] = field(default_factory=list)
-    key_entities: list[dict[str, object]] = field(default_factory=list)
-
-
-@dataclass(slots=True)
 class EpisodicGenerationResult:
     """Outcome of episodic summary generation with fallback awareness."""
 

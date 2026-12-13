@@ -20,7 +20,7 @@ def _use_english_temporal_language(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class _ExperienceSummaryL2Stub:
+class _EpisodeSummaryL2Stub:
     def __init__(self, event_ids: list[str] | dict[str, list[str]]) -> None:
         if isinstance(event_ids, dict):
             self._events_by_episode = {key: list(value) for key, value in event_ids.items()}
@@ -120,7 +120,7 @@ class _FetchOnlyL1Stub:
 
 
 @pytest.mark.asyncio
-async def test_load_experience_events_fetches_batch_and_preserves_requested_order(tmp_path):
+async def test_load_events_by_ids_fetches_batch_and_preserves_requested_order(tmp_path):
     from magi.memory.l3.summary_store import L3SummaryStore
 
     l3_store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
@@ -132,7 +132,7 @@ async def test_load_experience_events_fetches_batch_and_preserves_requested_orde
         ]
     )
 
-    events = await l3_store._load_experience_events(
+    events = await l3_store._load_events_by_ids(
         l1_store=l1_store,
         event_ids=["evt-a", "evt-b", "evt-missing", "evt-c"],
     )
@@ -187,7 +187,7 @@ async def test_generate_episodic_summary_fetches_events_in_one_batch(
 
     summary = await l3_store.generate_episodic_summary(
         l1_store=l1_store,
-        l2_store=_ExperienceSummaryL2Stub(["evt-first", "evt-second"]),
+        l2_store=_EpisodeSummaryL2Stub(["evt-first", "evt-second"]),
         episode={
             "episode_id": "ep-batch",
             "episode_type": "activity",
@@ -202,36 +202,6 @@ async def test_generate_episodic_summary_fetches_events_in_one_batch(
     assert summary is not None
     assert l1_store.calls == [["evt-first", "evt-second"]]
     assert summary["source_event_ids"] == ["evt-first", "evt-second"]
-
-
-@pytest.mark.asyncio
-async def test_experience_member_events_are_sampled_across_episode_span(tmp_path):
-    from magi.memory.l3.summary_store import L3SummaryStore
-
-    l3_store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-    l2_store = _ExperienceSummaryL2Stub(
-        {
-            f"ep-{episode_index}": [
-                f"evt-{episode_index}-{event_index}" for event_index in range(20)
-            ]
-            for episode_index in range(8)
-        }
-    )
-
-    episode_ids, event_ids = await l3_store._collect_experience_member_event_ids(
-        l2_store=l2_store,
-        experience_members=[
-            {"member_type": "episode", "member_id": f"ep-{episode_index}", "role": "core"}
-            for episode_index in range(8)
-        ],
-    )
-
-    assert episode_ids == [f"ep-{index}" for index in range(8)]
-    assert len(event_ids) == 60
-    for episode_index in range(8):
-        assert any(event_id.startswith(f"evt-{episode_index}-") for event_id in event_ids)
-    assert "evt-0-0" in event_ids
-    assert "evt-7-19" in event_ids
 
 
 @pytest.mark.asyncio
@@ -288,211 +258,6 @@ async def test_l3_summary_excludes_runtime_telemetry_and_keeps_sources(tmp_path)
     assert len(event_links) == 1
     assert event_links[0]["event_id"] == "evt-1"
     assert await l1_store.count_events() == 2
-
-
-@pytest.mark.asyncio
-async def test_generate_experience_summary_uses_evidence_when_title_is_untitled(tmp_path):
-    from magi.memory.l3.summary_store import L3SummaryStore
-
-    l1_store = build_l1_store(db_path=str(tmp_path / "l1_events.db"), vector_enabled=False)
-    l3_store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-    await l1_store.initialize()
-    await l3_store.initialize()
-
-    gmail_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "在 Gmail 查看 iKuuu VPN 流量重置通知。",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-gmail",
-            timestamp=1710000000.0,
-            event_id="evt-gmail",
-        )
-    )
-    discord_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "随后浏览 Discord announcements 里的 Midjourney 提及。",
-            },
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-discord",
-            timestamp=1710000300.0,
-            event_id="evt-discord",
-        )
-    )
-    await l1_store.store(gmail_event)
-    await l1_store.store(discord_event)
-
-    summary = await l3_store.generate_experience_summary(
-        l1_store=l1_store,
-        l2_store=_ExperienceSummaryL2Stub(["evt-gmail", "evt-discord"]),
-        experience={
-            "experience_id": "exp-untitled",
-            "title": "Untitled experience / Untitled exper",
-            "intent": "Untitled experience / Untitled exper",
-            "magi_interpretation": "Magi grouped related episode evidence into a narratable memory.",
-            "time_start": 1710000000.0,
-            "time_end": 1710000300.0,
-            "primary_entity_ids": ["software:gmail", "software:discord"],
-            "primary_topic_keys": ["midjourney"],
-        },
-        experience_members=[
-            {"member_type": "episode", "member_id": "ep-activity", "role": "core"},
-        ],
-    )
-
-    assert summary is not None
-    assert "Untitled" not in summary["insight_metadata"]["label"]
-    assert summary["insight_metadata"]["source_experience_id"] == "exp-untitled"
-    assert "source_episode_id" not in summary["insight_metadata"]
-    assert "Gmail" in summary["content"] or "Discord" in summary["content"]
-    assert summary["content"] != "Magi grouped related episode evidence into a narratable memory."
-
-
-@pytest.mark.asyncio
-async def test_generate_experience_summary_ignores_machine_entity_ids_in_label(tmp_path):
-    from magi.memory.l3.summary_store import L3SummaryStore
-
-    l1_store = build_l1_store(db_path=str(tmp_path / "l1_events.db"), vector_enabled=False)
-    l3_store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-    await l1_store.initialize()
-    await l3_store.initialize()
-
-    gmail_event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={
-                "user_id": "u1",
-                "session_id": "s1",
-                "content": "Chrome 浏览 Gmail 收件箱，并查看一封产品通知。",
-            },
-            source="chrome_history",
-            level=EventLevel.INFO,
-            correlation_id="evt-gmail-readable",
-            timestamp=1710000000.0,
-            event_id="evt-gmail-readable",
-        )
-    )
-    await l1_store.store(gmail_event)
-
-    summary = await l3_store.generate_experience_summary(
-        l1_store=l1_store,
-        l2_store=_ExperienceSummaryL2Stub(["evt-gmail-readable"]),
-        experience={
-            "experience_id": "exp-machine-ids",
-            "title": "Untitled experience",
-            "intent": "Untitled experience",
-            "time_start": 1710000000.0,
-            "time_end": 1710000300.0,
-            "primary_entity_ids": [
-                "software:7e4eb50fae61",
-                "user:local_user",
-                "software:gmail",
-            ],
-            "primary_topic_keys": ["01KVABCDEF123"],
-        },
-        experience_members=[
-            {"member_type": "episode", "member_id": "ep-machine", "role": "core"},
-        ],
-    )
-
-    assert summary is not None
-    label = summary["insight_metadata"]["label"]
-    assert "gmail" in label.lower()
-    assert "7e4eb50fae61" not in label.lower()
-    assert "local" not in label.lower()
-    assert "01KV" not in label
-
-
-@pytest.mark.asyncio
-async def test_experience_summary_does_not_resurface_after_episode_forget(
-    tmp_path,
-    l3_store_with_schema,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    from magi.memory.l2.store import L2CognitionStore
-
-    l1_store = build_l1_store(db_path=str(tmp_path / "l1-race.db"), vector_enabled=False)
-    await l1_store.initialize()
-    event = normalize_runtime_event(
-        Event(
-            type=EventTypes.USER_MESSAGE,
-            data={"user_id": "u1", "session_id": "s1", "content": "Private trip note"},
-            source="chat",
-            level=EventLevel.INFO,
-            correlation_id="evt-exp-race",
-            timestamp=1710000000.0,
-            event_id="evt-exp-race",
-        )
-    )
-    await l1_store.store(event)
-    l2_store = L2CognitionStore(db_path=l3_store_with_schema.db_path)
-    await l2_store.initialize()
-    await l2_store.create_episode(
-        episode_id="ep-exp-race",
-        status="active",
-        time_start=1710000000.0,
-        time_end=1710000300.0,
-    )
-    await l2_store.add_episode_events(
-        episode_id="ep-exp-race",
-        event_ids=["evt-exp-race"],
-    )
-    await l2_store.create_experience(
-        experience_id="exp-race",
-        status="active",
-        title="Private trip",
-        time_start=1710000000.0,
-        time_end=1710000300.0,
-    )
-    await l2_store.add_experience_members(
-        experience_id="exp-race",
-        members=[{"member_type": "episode", "member_id": "ep-exp-race"}],
-    )
-
-    async def forget_before_write(pack, *, fallback_label, fallback_content):
-        _ = fallback_label, fallback_content
-        await l2_store.forget_episode(episode_id="ep-exp-race")
-        return EpisodicGenerationResult(
-            candidate=L3Candidate(
-                summary_type="thematic",
-                summary_category="episodic",
-                content="Private trip recap must not return.",
-                source_event_ids=list(pack.source_event_ids),
-                insight_metadata={"label": "Private trip"},
-            ),
-            used_fallback=False,
-        )
-
-    monkeypatch.setattr(
-        l3_store_with_schema._episodic_llm_service,
-        "generate_experience_review",
-        forget_before_write,
-    )
-
-    summary = await l3_store_with_schema.generate_experience_summary(
-        l1_store=l1_store,
-        l2_store=l2_store,
-        experience={
-            "experience_id": "exp-race",
-            "title": "Private trip",
-            "time_start": 1710000000.0,
-            "time_end": 1710000300.0,
-        },
-        experience_members=[{"member_type": "episode", "member_id": "ep-exp-race", "role": "core"}],
-    )
-
-    assert summary is None
-    assert await l3_store_with_schema.get_episodic_summary_by_experience_id("exp-race") is None
 
 
 @pytest.mark.asyncio
@@ -563,81 +328,6 @@ async def test_episode_summary_does_not_resurface_after_episode_forget(
 
     assert summary is None
     assert await l3_store_with_schema.get_episodic_summary_by_episode_id("ep-summary-race") is None
-
-
-@pytest.mark.asyncio
-async def test_generate_experience_summary_allows_sixty_verbatim_events(
-    tmp_path,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    from magi.memory.l3.summary_store import L3SummaryStore
-
-    event_ids = [f"evt-long-{index:02d}" for index in range(70)]
-    l1_store = _FetchOnlyL1Stub(
-        [
-            {
-                "event_id": event_id,
-                "timestamp": float(index),
-                "event_type": "USER_MESSAGE",
-                "source": "chat",
-                "content": f"Long experience event {index}",
-            }
-            for index, event_id in enumerate(event_ids)
-        ]
-    )
-    l3_store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-    captured: dict[str, object] = {}
-
-    async def _fake_generate(pack, *, fallback_label, fallback_content):  # type: ignore[no-untyped-def]
-        _ = fallback_label, fallback_content
-        captured["verbatim_count"] = len(pack.events)
-        captured["source_event_count"] = len(pack.source_event_ids)
-        return EpisodicGenerationResult(
-            candidate=L3Candidate(
-                summary_type="thematic",
-                summary_category="episodic",
-                content="你把一段较长的项目经历从开头推进到收尾。",
-                source_event_ids=list(pack.source_event_ids),
-                insight_metadata={
-                    "label": "长项目推进",
-                    "intent": "你想推进这个项目。",
-                    "outcome": "项目推进到了可复查的阶段。",
-                },
-            ),
-            used_fallback=False,
-        )
-
-    monkeypatch.setattr(
-        l3_store._episodic_llm_service, "generate_experience_review", _fake_generate
-    )
-
-    summary = await l3_store.generate_experience_summary(
-        l1_store=l1_store,
-        l2_store=_ExperienceSummaryL2Stub(event_ids),
-        experience={
-            "experience_id": "exp-long",
-            "title": "Long project",
-            "time_start": 0.0,
-            "time_end": 70.0,
-            "primary_entity_ids": ["project:magi"],
-            "primary_topic_keys": ["memory"],
-        },
-        experience_members=[
-            {"member_type": "episode", "member_id": "ep-long", "role": "core"},
-        ],
-    )
-
-    assert summary is not None
-    assert captured == {"verbatim_count": 60, "source_event_count": 60}
-    assert summary["insight_metadata"]["intent"] == "你想推进这个项目。"
-    assert summary["insight_metadata"]["outcome"] == "项目推进到了可复查的阶段。"
-
-    assert summary["generated_by_model"] == "episodic-llm"
-    assert summary["content"] == "你把一段较长的项目经历从开头推进到收尾。"
-    assert summary["insight_metadata"]["source_experience_id"] == "exp-long"
-    persisted = (await l3_store.fetch_by_ids([summary["summary_id"]]))[0]
-    assert persisted["content"] == summary["content"]
-    assert persisted["generated_by_model"] == "episodic-llm"
 
 
 @pytest.mark.asyncio

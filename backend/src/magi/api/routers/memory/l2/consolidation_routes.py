@@ -1,4 +1,4 @@
-"""Experience processing state and coalesced retry requests."""
+"""Episode processing state and coalesced retry requests."""
 
 from typing import Any
 
@@ -48,9 +48,9 @@ async def get_consolidation_status() -> dict[str, Any]:
         state, reason = "waiting", "processing_events"
     elif not target or target.last_run_at is None:
         state, reason = "waiting", "not_run"
-    elif stats.get("experience_deferred", 0):
+    elif stats.get("summary_deferred", 0):
         state, reason = "waiting", "model_budget"
-    elif stats.get("experience_candidates", 0) or stats.get("experiences_promoted", 0):
+    elif any(stats.get(key, 0) for key in ("episodes_promoted", "episodes_merged", "episodic_summaries_generated")):
         state, reason = "ready", "ready"
     else:
         state, reason = "insufficient_evidence", "insufficient_evidence"
@@ -60,24 +60,16 @@ async def get_consolidation_status() -> dict[str, Any]:
         "pending_events": pending,
         "last_run_at": target.last_run_at if target else None,
         "last_success_at": target.last_success_at if target else None,
-        "model_selection": (
-            "disabled"
-            if not config.experience_seed_llm_selection_enabled
-            else "enabled"
-            if vars(unified).get("scenario_llm_pool") is not None
-            else "unavailable"
-        ),
         "stats": {
             key: stats[key]
             for key in (
-                "experience_candidates",
-                "experiences_promoted",
-                "experience_deferred",
-                "experience_rejected",
                 "episodic_summaries_generated",
-                "experience_summaries_generated",
+                "episodes_promoted",
+                "episodes_merged",
+                "episodes_invalidated",
+                "summary_attempted",
+                "summary_deferred",
                 "duration_seconds",
-                "selector_diagnostics",
             )
             if key in stats
         },

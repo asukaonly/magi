@@ -42,7 +42,7 @@ def app_with_mock_memory():
 def _patched_l2_consolidation_lock():
     repository = MagicMock()
     acquire = AsyncMock(return_value=repository)
-    record_success = AsyncMock()
+    record_result = AsyncMock()
     record_failure = AsyncMock()
     with (
         patch(
@@ -50,15 +50,15 @@ def _patched_l2_consolidation_lock():
             new=acquire,
         ),
         patch(
-            "magi.api.services.l2_episode_review_service._record_l2_consolidation_lock_success",
-            new=record_success,
+            "magi.api.services.l2_episode_review_service._record_l2_consolidation_result",
+            new=record_result,
         ),
         patch(
             "magi.api.services.l2_episode_review_service._record_l2_consolidation_lock_failure",
             new=record_failure,
         ),
     ):
-        yield acquire, record_success, record_failure
+        yield acquire, record_result, record_failure
 
 
 @pytest.mark.parametrize("summary_state", ["ready", "disabled", "missing"])
@@ -125,7 +125,7 @@ def test_standout_route_selects_the_standout_reader_and_maps_optional_summary(
 
 
 def test_list_episodes_default_surface_lists_active(app_with_mock_memory):
-    """Without an explicit status, the experience page lists active episodes."""
+    """The episode list defaults to active episodes."""
     app, build_patcher = app_with_mock_memory
     l2 = MagicMock()
     l2.list_episodes = AsyncMock(return_value=[{"episode_id": "ep1"}])
@@ -965,73 +965,6 @@ def test_remove_episode_events_rejects_too_few_remaining_events(app_with_mock_me
     l2.remove_episode_events.assert_not_awaited()
 
 
-def test_upload_experience_cover_stores_asset_and_updates_experience(tmp_path):
-    from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
-
-    app = FastAPI()
-    app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
-    asset_store = ManualEntryAssetStore(media_root=tmp_path)
-    stored_ref: str | None = None
-    l2 = MagicMock()
-
-    async def _update_experience(**kwargs):
-        nonlocal stored_ref
-        stored_ref = kwargs["user_cover_asset_ref"]
-        return await _get_experience(experience_id=kwargs["experience_id"])
-
-    async def _get_experience(*, experience_id: str):
-        return {
-            "experience_id": experience_id,
-            "status": "active",
-            "annotation_revision": "a" * 64,
-            "title": "Japan trip",
-            "time_start": 1.0,
-            "time_end": 2.0,
-            "user_cover_asset_ref": stored_ref,
-            "primary_entity_ids": [],
-            "primary_place_ids": [],
-            "primary_topic_keys": [],
-        }
-
-    l2.annotate_experience = AsyncMock(side_effect=_update_experience)
-    l2.get_experience = AsyncMock(side_effect=_get_experience)
-    l2.list_experience_members = AsyncMock(return_value=[])
-    l3 = MagicMock()
-    l3.get_episodic_summary_by_experience_id = AsyncMock(return_value=None)
-    unified = MemoryApiStub()
-    unified.l2 = l2
-    unified.l3 = l3
-
-    with (
-        patch(
-            "magi.api.routers.memory.dependencies._resolve_unified_memory",
-            return_value=unified,
-        ),
-        patch(
-            "magi.api.routers.memory.dependencies._resolve_manual_entry_asset_store",
-            return_value=asset_store,
-            create=True,
-        ),
-    ):
-        client = TestClient(app)
-        response = client.post(
-            "/api/memory/l2/experiences/exp-cover/cover",
-            data={"expected_revision": "a" * 64},
-            files={"file": ("cover.png", b"\x89PNG\r\n\x1a\ncover", "image/png")},
-        )
-
-    assert response.status_code == 200
-    body = response.json()
-    asset_ref = body["user_cover_asset_ref"]
-    assert asset_ref.startswith("manual-entry-asset://")
-    assert asset_store.resolve(asset_ref) == (b"\x89PNG\r\n\x1a\ncover", "image/png")
-    l2.annotate_experience.assert_awaited_once_with(
-        experience_id="exp-cover",
-        expected_revision="a" * 64,
-        user_cover_asset_ref=asset_ref,
-    )
-
-
 def test_annotate_episode_pin_does_not_change_status(app_with_mock_memory):
     app, build_patcher = app_with_mock_memory
     l2 = MagicMock()
@@ -1096,7 +1029,6 @@ def test_list_episodes_insight_metadata_string_decoded(app_with_mock_memory):
 def test_reconsolidate_generates_summaries_for_active_lacking_summary(app_with_mock_memory):
     """Reconsolidate: consolidate, then generate L3 summary for every active episode
     lacking one (widened from standout-only via l3.generate_missing_episodic_summaries)."""
-    from magi.memory.l2.experiences.models import ExperiencePromotionStats
 
     app, build_patcher = app_with_mock_memory
     l2 = MagicMock()
@@ -1107,41 +1039,8 @@ def test_reconsolidate_generates_summaries_for_active_lacking_summary(app_with_m
             {"episode_id": "ep_need"},
         ]
     )
-    l2.list_experiences = AsyncMock(
-        return_value=[
-            {
-                "experience_id": "exp_need",
-                "title": "Launch week",
-                "time_start": 1,
-                "time_end": 2,
-            }
-        ]
-    )
-    l2.get_experience = AsyncMock(
-        return_value={
-            "experience_id": "exp_need",
-            "status": "active",
-            "title": "Launch week",
-            "time_start": 1,
-            "time_end": 2,
-        }
-    )
-    l2.list_experience_members = AsyncMock(
-        return_value=[
-            {"member_type": "episode", "member_id": "ep_need", "role": "core", "confidence": 0.8}
-        ]
-    )
-    l2.update_experience = AsyncMock(return_value=True)
     l3 = MagicMock()
     l3.generate_missing_episodic_summaries = AsyncMock(return_value={"generated": 1, "errors": []})
-    l3.get_episodic_summary_by_experience_id = AsyncMock(return_value=None)
-    l3.generate_experience_summary = AsyncMock(
-        return_value={
-            "summary_id": "sum-exp",
-            "content": "Experience recap",
-            "insight_metadata": {"source_experience_id": "exp_need"},
-        }
-    )
     l1 = MagicMock()
     unified = MemoryApiStub()
     unified.l2 = l2
@@ -1152,7 +1051,7 @@ def test_reconsolidate_generates_summaries_for_active_lacking_summary(app_with_m
     # consolidate_episodes is invoked from within the route; patch where it's imported.
     with (
         build_patcher(unified),
-        _patched_l2_consolidation_lock(),
+        _patched_l2_consolidation_lock() as lock,
         patch(
             "magi.memory.l2.episode_formation.consolidate_episodes",
             new=AsyncMock(
@@ -1165,16 +1064,6 @@ def test_reconsolidate_generates_summaries_for_active_lacking_summary(app_with_m
                 )
             ),
         ),
-        patch(
-            "magi.memory.l2.experiences.promotion.promote_experiences_from_episodes",
-            new=AsyncMock(
-                return_value=ExperiencePromotionStats(
-                    candidates=1,
-                    promoted=1,
-                    promoted_experience_ids=["exp_need"],
-                )
-            ),
-        ) as promote,
     ):
         client = TestClient(app)
         r = client.post("/api/memory/l2/episodes/reconsolidate")
@@ -1183,14 +1072,12 @@ def test_reconsolidate_generates_summaries_for_active_lacking_summary(app_with_m
     assert body["promoted"] == 2
     assert body["standouts"] == 1
     assert body["summaries_generated"] == 1
+    assert lock[1].await_args.kwargs["stats"]["episodic_summaries_generated"] == 1
+    assert lock[1].await_args.kwargs["incomplete"] is False
     assert body["summary_errors"] == []
-    assert body["experience_candidates"] == 1
-    assert body["experiences_promoted"] == 1
-    assert body["experience_summaries_generated"] == 1
-    assert body["experience_summary_errors"] == []
-    promote.assert_awaited_once()
-    assert promote.await_args.args == (l2,)
-    assert callable(promote.await_args.kwargs["selector"])
+    assert not any("experience" in key for key in body)
+    l2.create_experience.assert_not_called()
+    l2.list_experiences.assert_not_called()
     # Active episodes (not list_standout_episodes) drive the catch-up.
     l2.list_episodes.assert_awaited_once()
     assert l2.list_episodes.await_args.kwargs["status"] == "active"
@@ -1199,107 +1086,15 @@ def test_reconsolidate_generates_summaries_for_active_lacking_summary(app_with_m
     assert gen_kwargs["episode_ids"] == ["ep_has", "ep_need"]
     assert gen_kwargs["l2_store"] is l2
     assert gen_kwargs["l1_store"] is l1
-    l3.generate_experience_summary.assert_awaited_once()
-    exp_kwargs = l3.generate_experience_summary.await_args.kwargs
-    assert exp_kwargs["l1_store"] is l1
-    assert exp_kwargs["l2_store"] is l2
-    assert exp_kwargs["experience"]["experience_id"] == "exp_need"
-
-
-def test_reconsolidate_refreshes_placeholder_experience_reviews(app_with_mock_memory):
-    from magi.memory.l2.experiences.models import ExperiencePromotionStats
-
-    app, build_patcher = app_with_mock_memory
-    l2 = MagicMock()
-    l2.list_episodes = AsyncMock(return_value=[])
-    l2.list_experiences = AsyncMock(
-        return_value=[
-            {
-                "experience_id": "exp-bad",
-                "title": "Untitled experience / Untitled exper",
-                "time_start": 1,
-                "time_end": 2,
-            }
-        ]
-    )
-    l2.get_experience = AsyncMock(
-        return_value={
-            "experience_id": "exp-bad",
-            "status": "active",
-            "title": "Untitled experience / Untitled exper",
-            "time_start": 1,
-            "time_end": 2,
-        }
-    )
-    l2.list_experience_members = AsyncMock(
-        return_value=[
-            {"member_type": "episode", "member_id": "ep-old", "role": "core", "confidence": 0.8}
-        ]
-    )
-    l2.update_experience = AsyncMock(return_value=True)
-    l3 = MagicMock()
-    l3.generate_missing_episodic_summaries = AsyncMock(return_value={"generated": 0, "errors": []})
-    l3.get_episodic_summary_by_experience_id = AsyncMock(
-        return_value={
-            "summary_id": "sum-bad",
-            "content": "Magi grouped related episode evidence into a narratable memory.",
-            "insight_metadata": {"label": "Untitled experience / Untitled exper"},
-        }
-    )
-    l3.generate_experience_summary = AsyncMock(
-        return_value={
-            "summary_id": "sum-fixed",
-            "content": "Reviewed real activity",
-            "insight_metadata": {"source_experience_id": "exp-bad", "label": "Real activity"},
-        }
-    )
-    l1 = MagicMock()
-    unified = MemoryApiStub()
-    unified.l2 = l2
-    unified.l3 = l3
-    unified.l1 = l1
-
-    with (
-        build_patcher(unified),
-        _patched_l2_consolidation_lock(),
-        patch(
-            "magi.memory.l2.episode_formation.consolidate_episodes",
-            new=AsyncMock(
-                return_value=MagicMock(
-                    promoted=0,
-                    standouts=0,
-                    merged=0,
-                    invalidated=0,
-                    promoted_episode_ids=[],
-                )
-            ),
-        ),
-        patch(
-            "magi.memory.l2.experiences.promotion.promote_experiences_from_episodes",
-            new=AsyncMock(return_value=ExperiencePromotionStats()),
-        ),
-    ):
-        client = TestClient(app)
-        r = client.post("/api/memory/l2/episodes/reconsolidate")
-
-    assert r.status_code == 200
-    body = r.json()
-    assert body["experiences_promoted"] == 0
-    assert body["experience_summaries_generated"] == 1
-    l3.generate_experience_summary.assert_awaited_once()
-    assert (
-        l3.generate_experience_summary.await_args.kwargs["experience"]["experience_id"] == "exp-bad"
-    )
+    l3.generate_experience_summary.assert_not_called()
 
 
 def test_reconsolidate_captures_summary_errors(app_with_mock_memory):
     """Summary generation errors surface in summary_errors (from the L3 helper), not raised."""
-    from magi.memory.l2.experiences.models import ExperiencePromotionStats
 
     app, build_patcher = app_with_mock_memory
     l2 = MagicMock()
     l2.list_episodes = AsyncMock(return_value=[{"episode_id": "ep_fail"}])
-    l2.list_experiences = AsyncMock(return_value=[])
     l3 = MagicMock()
     l3.generate_missing_episodic_summaries = AsyncMock(
         return_value={"generated": 0, "errors": ["ep_fail: LLM timeout"]}
@@ -1312,7 +1107,7 @@ def test_reconsolidate_captures_summary_errors(app_with_mock_memory):
 
     with (
         build_patcher(unified),
-        _patched_l2_consolidation_lock(),
+        _patched_l2_consolidation_lock() as lock,
         patch(
             "magi.memory.l2.episode_formation.consolidate_episodes",
             new=AsyncMock(
@@ -1325,10 +1120,6 @@ def test_reconsolidate_captures_summary_errors(app_with_mock_memory):
                 )
             ),
         ),
-        patch(
-            "magi.memory.l2.experiences.promotion.promote_experiences_from_episodes",
-            new=AsyncMock(return_value=ExperiencePromotionStats()),
-        ),
     ):
         client = TestClient(app)
         r = client.post("/api/memory/l2/episodes/reconsolidate")
@@ -1337,13 +1128,11 @@ def test_reconsolidate_captures_summary_errors(app_with_mock_memory):
     assert body["summaries_generated"] == 0
     assert len(body["summary_errors"]) == 1
     assert "ep_fail" in body["summary_errors"][0]
-    assert body["experiences_promoted"] == 0
-    assert body["experience_summaries_generated"] == 0
+    assert lock[1].await_args.kwargs["incomplete"] is True
 
 
 def test_reconsolidate_no_generation_when_l3_missing(app_with_mock_memory):
     """When L3 is unavailable, consolidation still runs and no summaries are generated."""
-    from magi.memory.l2.experiences.models import ExperiencePromotionStats
 
     app, build_patcher = app_with_mock_memory
     l2 = MagicMock()
@@ -1368,16 +1157,6 @@ def test_reconsolidate_no_generation_when_l3_missing(app_with_mock_memory):
                 )
             ),
         ),
-        patch(
-            "magi.memory.l2.experiences.promotion.promote_experiences_from_episodes",
-            new=AsyncMock(
-                return_value=ExperiencePromotionStats(
-                    candidates=1,
-                    promoted=1,
-                    promoted_experience_ids=["exp1"],
-                )
-            ),
-        ),
     ):
         client = TestClient(app)
         r = client.post("/api/memory/l2/episodes/reconsolidate")
@@ -1386,8 +1165,6 @@ def test_reconsolidate_no_generation_when_l3_missing(app_with_mock_memory):
     assert body["promoted"] == 1
     assert body["summaries_generated"] == 0
     assert body["summary_errors"] == []
-    assert body["experiences_promoted"] == 1
-    assert body["experience_summaries_generated"] == 0
 
 
 def test_reconsolidate_returns_409_when_l2_consolidation_running(
