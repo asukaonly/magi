@@ -15,6 +15,7 @@ from ...timeline.cover_preferences import TimelineCoverAssetSource
 from ...timeline.service import TimelineService
 from ...timeline.period_review import calendar_boundaries
 
+from .memory.asset_uploads import require_attachment_access
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_curation import timeline_curation_router
 from .timeline_experiences import timeline_experience_router
@@ -95,8 +96,10 @@ async def get_timeline_viewport(
     )
 
 
-@timeline_router.post("/cover")
-async def set_timeline_cover_preference(payload: TimelineCoverPreferenceRequest):
+@timeline_router.post("/cover", dependencies=[Depends(memory_operation_boundary)])
+async def set_timeline_cover_preference(request: Request, payload: TimelineCoverPreferenceRequest):
+    if payload.mode == "asset" and payload.asset_ref:
+        await require_attachment_access(request, [payload.asset_ref])
     service = get_timeline_service()
     try:
         return await service.set_cover_preference(

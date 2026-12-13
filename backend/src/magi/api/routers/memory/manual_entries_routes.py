@@ -1,7 +1,9 @@
 """HTTP validation and response contracts for manual-entry application services."""
 
 from __future__ import annotations
-from fastapi import HTTPException, Query, UploadFile, status
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Query, Request, UploadFile, status
 from magi.memory.manual_entries import ManualEntryL1Projector
 from magi.memory.manual_entries import application
 from magi.memory.manual_entries.commands import (
@@ -10,7 +12,7 @@ from magi.memory.manual_entries.commands import (
     ManualEntryCreateResponse,
 )
 from magi.api.services.memory_application import memory_application_result
-from .asset_uploads import store_uploaded_image_asset
+from .asset_uploads import require_attachment_access, store_uploaded_image_asset
 from . import dependencies
 from .router import memory_router
 
@@ -59,8 +61,18 @@ async def upload_manual_entry_asset(file: UploadFile):
     )
 
 
+async def _create_command(request: Request, body: ManualEntryCreateBody) -> ManualEntryCreateBody:
+    await require_attachment_access(request, body.attachment_refs)
+    return body
+
+
+async def _update_command(request: Request, body: ManualEntryUpdateBody) -> ManualEntryUpdateBody:
+    await require_attachment_access(request, body.attachment_refs or [])
+    return body
+
+
 @memory_router.post("/manual-entries", response_model=ManualEntryCreateResponse)
-async def create_manual_entry(body: ManualEntryCreateBody):
+async def create_manual_entry(body: Annotated[ManualEntryCreateBody, Depends(_create_command)]):
     return await memory_application_result(
         application.create_manual_entry(body=body, services=_resolve_service())
     )
@@ -87,7 +99,9 @@ async def get_manual_entry(entry_id: str):
 
 
 @memory_router.patch("/manual-entries/{entry_id}")
-async def update_manual_entry(entry_id: str, body: ManualEntryUpdateBody):
+async def update_manual_entry(
+    entry_id: str, body: Annotated[ManualEntryUpdateBody, Depends(_update_command)]
+):
     return await memory_application_result(
         application.update_manual_entry(entry_id=entry_id, body=body, services=_resolve_service())
     )

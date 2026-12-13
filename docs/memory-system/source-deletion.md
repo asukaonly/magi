@@ -21,6 +21,9 @@ events and field dependencies. A draft includes all offered events and its
 target experience. A linked manual entry can grant a paired device access
 only through an original it can read. If one owner is unavailable, another
 independently authorized owner of the same bytes can still grant access.
+Attaching a stored reference to a manual entry or period cover performs
+the same check for protected cover references. A client cannot make a
+private cover readable by reusing its content hash in another record.
 A cover upload queues the content reference before writing bytes. The
 request serializes against cover reclamation until its final ownership check.
 A stale edit, cancellation or process interruption leaves a retryable cleanup

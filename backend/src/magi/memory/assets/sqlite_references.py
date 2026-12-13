@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
 import sqlite3
 
@@ -76,6 +77,27 @@ class SqliteAssetReferenceRepository:
         except HistoryChanged:
             return False
         return False
+
+    async def can_attach(self, asset_refs: list[str], *, history: PersonalHistory) -> bool:
+        """A known file name alone cannot grant a new owner to a restricted cover."""
+        async with sqlite_connection_async(self._path) as db:
+            protected = await db.execute_fetchall(
+                """WITH covers(ref) AS (
+                    SELECT user_cover_asset_ref FROM experiences
+                    UNION SELECT user_cover_asset_ref FROM experience_drafts
+                    UNION SELECT asset_ref FROM experience_cover_reclaims
+                )
+                SELECT ref FROM covers WHERE ref IN (SELECT value FROM json_each(?))
+                    AND NOT EXISTS (
+                        SELECT 1 FROM timeline_cover_preferences
+                        WHERE mode='asset' AND source IN ('current_period','custom_upload') AND asset_ref=ref
+                    )""",
+                (json.dumps(asset_refs),),
+            )
+        for row in protected:
+            if not await self.is_visible_reference(row[0], history=history):
+                return False
+        return True
 
     @asynccontextmanager
     async def cover_upload(self, data: bytes, *, content_type: str) -> AsyncIterator[str]:

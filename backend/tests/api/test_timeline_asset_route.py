@@ -393,3 +393,49 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     forged = client.get(f"/api/timeline/asset/{quote(forged_ref, safe='')}")
     assert forged.status_code == 404
     assert outside.read_bytes() == b"private-file"
+
+
+@pytest.mark.asyncio
+async def test_cannot_claim_a_private_cover_by_reusing_its_hash(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from httpx import ASGITransport, AsyncClient
+
+    from magi.api.routers.memory import dependencies
+    from magi.api.routers.memory.router import memory_router
+    from magi.identity import CANONICAL_LOCAL_USER
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+    from memory.test_durable_forgetting import _build_memory, _event
+
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        await memory.l1.store(replace(
+            _event("restricted", content="private source"),
+            user_id=CANONICAL_LOCAL_USER, metadata_json={"local_only": True},
+        ))
+        ref = ManualEntryAssetStore(media_root=tmp_path).store_bytes(b"image", content_type="image/png")
+        owner = DraftStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+        times = {"restricted": 10.0}
+        key = await owner.create_draft("create", {}, times)
+        draft = await owner.read_draft(key)
+        await owner.edit(key, draft["revision"], {"user_cover_asset_ref": ref}, times)
+        monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
+        app = FastAPI()
+        for name, router in (("timeline", timeline_router), ("memory", memory_router)):
+            app.include_router(_build_public_router(router, _PUBLIC_ROUTE_METHODS[name]), prefix="/api/" + name)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test/api/",
+            headers={"x-magi-client-id": "paired"},
+        ) as client:
+            period = await client.post("timeline/cover", json={
+                "scale": "day", "start": 0, "end": 20, "mode": "asset",
+                "source": "custom_upload", "asset_ref": ref,
+            })
+            assert period.status_code == 404
+            entry = {"body": "claim", "attachment_refs": [ref]}
+            created = await client.post("memory/manual-entries", json={**entry, "entry_id": "me-copy"})
+            assert created.status_code == 404
+            updated = await client.patch("memory/manual-entries/me-copy", json=entry)
+            assert updated.status_code == 404
+    finally:
+        await memory.shutdown()
