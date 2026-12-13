@@ -6,6 +6,7 @@ import type { Evidence, Experience } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
 import { SourceIcon, observationLabel } from '../immersive/SourceIcon';
 import { HistoryReader } from '../HistoryReader';
+import { RecordCaption } from '../RecordCaption';
 import { experiencePath, useTimelineState } from './navigation';
 
 export function titleOf(item: Experience, fallback: string) {
@@ -73,7 +74,9 @@ export function EvidenceLine({item, selected, toggle, disableToggle, children}: 
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <SourceIcon sourceType={item.source}/>{observationLabel(item.source, item.timestamp, t)}<time>{date}</time>
       </div>
-      <p className="whitespace-pre-wrap wrap-anywhere">{item.content_preview}</p>
+      <p className="whitespace-pre-wrap wrap-anywhere">
+        <RecordCaption title={item.content_preview} compact={item.compact_title}/>
+      </p>
       {item.correction_status && item.correction_status !== 'uncorrected' && <p className="text-xs text-muted-foreground">{t(`timeline.find.${item.correction_status}`)}</p>}
       <button type="button" onClick={() => setReading(true)} className="text-xs text-primary hover:underline">{t('timeline.find.around')}</button>
     </div>

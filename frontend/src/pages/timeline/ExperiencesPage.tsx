@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { searchClues } from '@/components/timeline/searchClues';
 import { HistoryReader, localDateBounds, type HistorySearch } from '@/components/timeline/HistoryReader';
 import { PageFooter, titleOf } from '@/components/timeline/experiences/Common';
+import { RecordCaption } from '@/components/timeline/RecordCaption';
 import { Suggestions } from '@/components/timeline/experiences/Suggestions';
 import { usePages } from '@/components/timeline/experiences/usePages';
 import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
@@ -229,7 +230,7 @@ function Row({to, title, titleStatus, pinned, note, cover, start, end, meta, hid
 }) {
   const {i18n, t} = useTranslation('app');
   const url = resolveTimelineAssetUrl(cover);
-  const recent = latest && latest.content_preview !== title ? latest : null;
+  const recent = latest && latest.content_preview !== title && latest.compact_title !== title ? latest : null;
   return <Link to={to} state={{hidden}} className="flex items-center gap-3 rounded-md px-2 py-6 hover:bg-muted/40 focus-visible:ring-2 sm:gap-5">
     {url && <ProtectedImage src={url} className="h-20 w-20 shrink-0 rounded-md object-cover sm:h-28 sm:w-36" alt=""/>}
     <div className="min-w-0 flex-1">
@@ -249,7 +250,9 @@ function Row({to, title, titleStatus, pinned, note, cover, start, end, meta, hid
         <span className="inline-flex min-w-0 items-center gap-2">
           <SourceIcon sourceType={recent.source} className="h-3.5 w-3.5 shrink-0"/>
           <span className="sr-only">{observationLabel(recent.source, recent.timestamp, t)}</span>
-          <span className="line-clamp-1 wrap-anywhere">{recent.content_preview}</span>
+          <span className="line-clamp-1 wrap-anywhere">
+            <RecordCaption title={recent.content_preview} compact={recent.compact_title}/>
+          </span>
         </span>
         {recent.correction_status && recent.correction_status !== 'uncorrected' && recent.correction_status !== titleStatus &&
           <span className="text-xs">{t(`timeline.find.${recent.correction_status}`)}</span>}

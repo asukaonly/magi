@@ -7,6 +7,7 @@ import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { cn } from '@/lib/utils';
 import { isCalendarSource, labelForSource, observationLabel, SourceIcon } from './SourceIcon';
 import { formatClock, readableText } from './scene-presentation';
+import { RecordCaption } from '../RecordCaption';
 
 interface Props {
   original: string;
@@ -74,7 +75,7 @@ export function NearbyMoments({ original, onAround, onFocusMoment }: Props) {
       </time>
       <SourceIcon sourceType={record.source_type} className="relative top-0.5 size-3.5"/>
       <span className="min-w-0 wrap-anywhere">
-        <span className="line-clamp-2 leading-5">{title}</span>
+        <span className="line-clamp-2 leading-5"><RecordCaption title={title} compact={record.compact_title}/></span>
         <span className={isCalendarSource(record.source_type) ? 'text-xs text-muted-foreground' : 'sr-only'}>{source}</span>
         {correction && <span className="block text-xs text-muted-foreground">{correction}</span>}
         <span className="sr-only">{t(active ? 'timeline.readDay.read' : 'timeline.find.around')}</span>

@@ -37,6 +37,7 @@ class HistoryEvent(BaseModel):
     event_id: str
     timestamp: float
     title: str
+    compact_title: str | None = None
     summary: str
     source_type: str
     content: str

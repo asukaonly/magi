@@ -1707,6 +1707,17 @@
       "ExperienceEvidence": {
         "additionalProperties": false,
         "properties": {
+          "compact_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact Title"
+          },
           "content_preview": {
             "title": "Content Preview",
             "type": "string"

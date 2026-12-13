@@ -85,6 +85,50 @@ beforeEach(() => {
 });
 
 describe('production timeline routes and HTTP boundaries', () => {
+  it('shortens provider titles beside their source without changing the accessible or authored name', async () => {
+    const user = userEvent.setup();
+    const raw = '网易云音乐 听歌 · 夜曲';
+    const song = {...original, source:'netease_music', content_preview:raw, compact_title:'夜曲'};
+    const label = '网易云音乐 听歌 · 我的一天';
+    const entry = {...detail, user_label:label, latest_evidence:song,
+      reading_sections:[{chapter_id:null,count:2,records:[other,song]}]};
+    const read = transport.get.getMockImplementation()!;
+    transport.get.mockImplementation(async (path:string) => {
+      if (path === '/timeline/experiences') return ok(page([entry]));
+      if (path === '/timeline/experiences/trip') return ok(entry);
+      if (path === '/timeline/events/song/around') {
+        const anchor = {event_id:'song', source_type:song.source, timestamp:stamp, title:raw, content:raw, summary:'',
+          compact_title:song.compact_title, archived:false, correction_status:'uncorrected', correction_event_id:null, match:'time'};
+        return ok({anchor, before:[{...anchor, event_id:'another'}], after:[],
+          coverage:'complete', before_cursor:null, after_cursor:null});
+      }
+      return read(path);
+    });
+    await open('/timeline/experiences');
+    await user.click(await screen.findByText(song.compact_title));
+    expect(await screen.findByRole('heading',{name:label})).toBeVisible();
+    const button = await screen.findByRole('button',{name:raw}, {timeout:5000});
+    expect(within(button).getByText(song.compact_title)).toBeVisible();
+    expect(within(button).getByText(raw)).toHaveClass('sr-only');
+    await user.click(button);
+    await screen.findByRole('button',{name:day.more});
+    expect(screen.getAllByText(song.compact_title)).toHaveLength(3);
+    await user.click(screen.getByRole('button',{name:day.more}));
+    const picker = within(await screen.findByRole('dialog'));
+    expect(await picker.findAllByRole('heading',{name:raw})).toHaveLength(2);
+    expect(picker.getAllByText(song.compact_title)).toHaveLength(2);
+  });
+
+  it('retains the full source name on a draft checkbox and provisional title', async () => {
+    const raw = 'Chrome 浏览 · River crossing';
+    const event = {...original, source:'chrome_history', content_preview:raw, compact_title:'River crossing'};
+    transport.get.mockResolvedValueOnce(ok({...draft,title:'',display_title:raw,evidence:[event]}));
+    await open('/timeline/drafts/draft-1');
+    expect(await screen.findByRole('checkbox',{name:raw})).toBeChecked();
+    expect(screen.getByText('River crossing')).toBeVisible();
+    expect(screen.getByLabelText(t.name)).toHaveAttribute('placeholder',raw);
+  });
+
   it('shows the confirmed experience and keeps the original activity one step back', {timeout: 15000}, async () => {
     const user = userEvent.setup();
     const origin = {scale:'day', start:stamp - 82200, scrollTop:42, timezone:'Asia/Shanghai',

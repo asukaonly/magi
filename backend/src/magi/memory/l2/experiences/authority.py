@@ -23,6 +23,7 @@ def evidence(event: dict[str, Any]) -> dict[str, Any]:
         "timestamp": event["timestamp"],
         "source": event["source"],
         "content_preview": brief["title"] or brief["summary"],
+        **({"compact_title": brief["compact_title"]} if "compact_title" in brief else {}),
         "correction_status": brief["correction_status"],
     }
 

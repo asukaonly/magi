@@ -6,6 +6,7 @@ const revision = z.number().nonnegative();
 const correction = z.enum(['unknown','uncorrected','later_corrected']);
 const evidence = z.object({
   event_id: id, timestamp: z.number(), source: z.string(), content_preview: z.string(),
+  compact_title: id.nullish(),
   correction_status: correction.optional(),
 });
 const chapter = z.object({

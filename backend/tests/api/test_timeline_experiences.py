@@ -1255,6 +1255,70 @@ async def test_default_titles_follow_corrections_without_copying_private_replace
 
 
 @pytest.mark.asyncio
+async def test_compact_provider_labels_preserve_original_content_and_authored_titles(timeline):
+    client, memory = timeline
+    raw = "网易云音乐 听歌 · 夜曲"
+    for key, source, title in (
+        ("track", "netease_music", raw),
+        ("browser", "chrome_history", "Chrome 浏览 · 夜曲"),
+        ("note", "manual_entry", raw),
+        ("conversation", "chat", raw),
+    ):
+        await memory.l1.store(
+            replace(
+                _event(key, content=title),
+                user_id=CANONICAL_LOCAL_USER,
+                source=source,
+                metadata_json={"activity_snapshot": {"title": title}},
+            )
+        )
+    rows = (await client.post("find", json={"query": "夜曲"})).json()["events"]
+    matched = {row["event_id"]: row for row in rows}
+    assert matched["track"]["title"] == matched["track"]["content"] == raw
+    assert matched["track"]["compact_title"] == matched["browser"]["compact_title"] == "夜曲"
+    for key in ("note", "conversation"):
+        assert matched[key]["title"] == raw and not matched[key].get("compact_title")
+    nearby = (await client.get("events/track/around")).json()["anchor"]
+    assert nearby["compact_title"] == "夜曲" and nearby["title"] == raw
+    draft = (
+        await client.post(
+            "drafts",
+            json={
+                "event_ids": ["track"],
+                "idempotency_key": "new",
+            },
+        )
+    ).json()
+    assert draft["evidence"][0]["compact_title"] == "夜曲"
+    assert draft["display_title"] == raw
+    path = f"drafts/{draft['draft_id']}"
+    renamed = (
+        await client.patch(
+            path,
+            json={
+                "title": raw,
+                "expected_revision": draft["revision"],
+                "idempotency_key": "rename",
+            },
+        )
+    ).json()
+    item = (
+        await client.post(
+            path + "/commit",
+            json={
+                "expected_revision": renamed["revision"],
+                "idempotency_key": "confirm",
+            },
+        )
+    ).json()
+    assert item["display_title"] == item["user_label"] == raw
+    record = item["reading_sections"][0]["records"][0]
+    assert record["content_preview"] == raw and record["compact_title"] == "夜曲"
+    url = f"experiences/{item['experience_id']}/evidence"
+    assert (await client.get(url)).json()["items"][0] == record
+
+
+@pytest.mark.asyncio
 async def test_future_visits_do_not_establish_a_revisit_or_extend_an_offer(timeline, monkeypatch):
     client, memory = timeline
     for day in range(3):

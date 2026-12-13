@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { searchClues } from './searchClues';
+import { RecordCaption } from './RecordCaption';
 import { cn } from '@/lib/utils';
 import { useSourceTypes } from './immersive/SourceIconProvider';
 import { labelForSource, observationLabel, SourceIcon } from './immersive/SourceIcon';
@@ -195,8 +196,9 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
         {isConversation(record) && record.content.startsWith(title) ?
           <p className="whitespace-pre-wrap">{record.content.replace(/\*\*([^*\n]+)\*\*/g, '$1')}</p> :
           <>
-            <h3 className="font-medium">{title}</h3>
-            {record.content && record.content !== title && <p className="whitespace-pre-wrap text-foreground/80">{record.content}</p>}
+            <h3 className="font-medium"><RecordCaption title={title} compact={record.compact_title}/></h3>
+            {record.content && record.content !== title && record.content !== record.compact_title &&
+              <p className="whitespace-pre-wrap text-foreground/80">{record.content}</p>}
           </>}
         {record.correction_status !== 'uncorrected' && <p className="text-xs text-muted-foreground">
           {t(`timeline.find.${record.correction_status}`)} {record.correction_event_id &&

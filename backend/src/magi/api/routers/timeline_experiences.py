@@ -39,6 +39,7 @@ class ExperienceEvidence(ClientModel):
     timestamp: float
     source: str
     content_preview: str
+    compact_title: str | None = None
     correction_status: str
 
 

@@ -11,6 +11,7 @@ import { useTimelineState } from '@/components/timeline/experiences/navigation';
 import { SourceIcon, observationLabel } from '@/components/timeline/immersive/SourceIcon';
 import { NearbyMoments } from '@/components/timeline/immersive/NearbyMoments';
 import { HistoryReader } from '@/components/timeline/HistoryReader';
+import { RecordCaption } from '@/components/timeline/RecordCaption';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
 import { cn } from '@/lib/utils';
 
@@ -145,7 +146,9 @@ function ReadingRow({reader, record, byDay, expanded}: {reader: Reader; record: 
         <button type="button" className="flex max-w-full items-start gap-2.5 rounded-sm text-left hover:text-primary"
           aria-expanded={active} onClick={() => reader.toggle(record.event_id)}>
           <SourceIcon sourceType={record.source} className="mt-1 size-4 shrink-0"/>
-          <span className="whitespace-pre-wrap leading-6 wrap-anywhere">{record.content_preview || source}</span>
+          <span className="whitespace-pre-wrap leading-6 wrap-anywhere">
+            <RecordCaption title={record.content_preview || source} compact={record.compact_title}/>
+          </span>
         </button>
         <div className="mt-1 ml-[26px] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
           <time dateTime={date.toISOString()}>{date.toLocaleString(i18n.language, {dateStyle:byDay ? undefined : 'medium', timeStyle:'short'})}</time>

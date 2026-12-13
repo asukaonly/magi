@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..events.source_activity_snapshot import activity_snapshot_from_metadata
+from ..events.source_titles import compact_source_title
 from .archives.models import ArchivedL1Evidence
 from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint
@@ -87,7 +88,9 @@ def history_event(event: Event, query: str = "") -> Event:
         preview = " ".join(content.strip()[:400].split())[:100]
     else:
         preview = title or content[:100]
+    compact = compact_source_title(preview, event["source"])
     return {
+        **({"compact_title": compact} if compact and compact != preview else {}),
         "event_id": event["event_id"], "timestamp": event["timestamp"], "source_type": event["source"],
         "title": preview, "summary": summary if isinstance(summary, str) and summary else content[:400],
         "content": content, "archived": bool(event.get("archived")),
