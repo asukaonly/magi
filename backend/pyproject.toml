@@ -126,6 +126,8 @@ dev = [
     "black>=24.1.0",
     "ruff==0.16.0",
     "mypy>=1.8.0",
+    # The type gate checks the Python 3.10 imports even on newer interpreters.
+    "tomli>=1.1.0; python_version >= '3.11'",
     "import-linter>=2.11",
     "semantic-version==2.10.0",
 ]
