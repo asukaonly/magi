@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import i18n from '@/i18n';
 import { experienceApi, type Draft, type DraftEdits } from '@/api/modules/timelineExperiences';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
@@ -36,8 +37,19 @@ function preview(owner: Session) {
   return {...result, ...owner.pending};
 }
 
+function recoverableText(owner: Session) {
+  if (owner.error !== 'conflict' || owner.redacted || owner.server.target_experience_id) return;
+  let edits: DraftEdits = {};
+  for (const job of owner.jobs) {
+    if ('file' in job) return;
+    edits = {...edits, ...job.edits};
+  }
+  edits = {...edits, ...owner.pending};
+  const keys = Object.keys(edits);
+  if (keys.length && keys.every(key => key === 'title' || key === 'user_note')) return edits;
+}
+
 export function useDraftEditor(id: string) {
-  const {t} = useTranslation('app');
   const {calendar} = useTimelineState();
   const navigate = useAppNavigate();
   const begin = useRequestOwner(id);
@@ -55,20 +67,35 @@ export function useDraftEditor(id: string) {
     setDraft(undefined); setClosing(false); setSaving(false); setConfirmDiscard(false); setError(undefined);
   }, [begin]);
 
-  const load = useCallback(async (reload = false) => {
+  const load = useCallback(async (mode: 'refresh' | 'reload' | 'recover' = 'refresh') => {
     const previous = session.current;
     if (previous?.writing || previous?.closing) return;
+    const edits = previous && mode === 'recover' ? recoverableText(previous) : undefined;
+    if (mode === 'recover' && !edits) return;
     const current = begin('read');
     try {
       const fresh = await experienceApi.draft(id);
       if (!current() || session.current !== previous) return;
-      if (!reload && previous && (dirty(previous) || previous.error)) {
-        if (previous.redacted) {
-          const readable = new Set(fresh.evidence.map(row => row.event_id));
-          if (previous.server.evidence.some(row => !readable.has(row.event_id))) {
-            reset(); setError('unavailable'); return;
+      if (mode !== 'reload' && previous && (dirty(previous) || previous.error)) {
+        const readable = new Set(fresh.evidence.map(row => row.event_id));
+        if (previous.server.evidence.some(row => !readable.has(row.event_id))) {
+          reset(); setError('unavailable'); return;
+        }
+        previous.redacted = false;
+        if (edits) {
+          if (fresh.target_experience_id) {
+            toast.error(i18n.t('timeline.curate.targetChanged'));
+            return;
           }
-          previous.redacted = false;
+          // Bind only text to the new revision. Never replay a save or a commit.
+          previous.server = fresh;
+          previous.pending = edits;
+          previous.jobs = [];
+          previous.retryEnd = undefined;
+          previous.error = undefined;
+          previous.resumeOnRead = false;
+          setDraft(preview(previous)); setError(undefined); setConfirmDiscard(false);
+          return;
         }
         if (fresh.revision !== previous.server.revision) {
           previous.error = 'conflict';
@@ -90,7 +117,10 @@ export function useDraftEditor(id: string) {
       if (!current()) return;
       const kind = writeError(err);
       if (kind === 'unavailable') reset();
-      else if (previous && !previous.redacted && !reload) return;
+      else if (previous && !previous.redacted) {
+        if (mode !== 'refresh') toast.error(i18n.t('timeline.curate.editInterrupted'));
+        return;
+      }
       setError(kind);
     }
   }, [begin, id, reset]);
@@ -243,7 +273,7 @@ export function useDraftEditor(id: string) {
     () => {
       const owner = session.current;
       if (!owner || owner.closing) return false;
-      if (owner.error || owner.redacted) return !owner.writing && window.confirm(t('timeline.curate.leaveUnsaved'));
+      if (owner.error || owner.redacted) return !owner.writing && window.confirm(i18n.t('timeline.curate.leaveUnsaved'));
       return finish('leave');
     },
   );
@@ -251,7 +281,7 @@ export function useDraftEditor(id: string) {
   const retry = () => {
     const owner = session.current;
     if (!owner || owner.redacted) {void load(); return;}
-    if (owner.error !== 'failed') {void load(true); return;}
+    if (owner.error !== 'failed') {void load('reload'); return;}
     owner.error = undefined; setError(undefined);
     if (owner.retryEnd) void finish(owner.retryEnd);
     else void flush(owner);
@@ -269,5 +299,6 @@ export function useDraftEditor(id: string) {
     change({manual:true, event_ids:draft.event_ids, target_experience_id:null}, true);
   };
   const manualBlocked = !!session.current?.jobs.length;
-  return {manualBlocked, draft, error, saving, closing, confirmDiscard, setConfirmDiscard, retry, change, finish, upload, manual};
+  const recover = session.current && recoverableText(session.current) ? () => void load('recover') : undefined;
+  return {manualBlocked, draft, error, saving, closing, confirmDiscard, setConfirmDiscard, retry, change, finish, upload, manual, recover};
 }

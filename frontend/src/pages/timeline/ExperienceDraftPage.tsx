@@ -19,7 +19,7 @@ export default function ExperienceDraftPage() {
 
 function DraftEditor({id}: {id: string}) {
   const { t } = useTranslation('app');
-  const {manualBlocked, draft, error, saving, closing, confirmDiscard, setConfirmDiscard, retry, change, finish, upload, manual} = useDraftEditor(id);
+  const {manualBlocked, draft, error, saving, closing, confirmDiscard, setConfirmDiscard, retry, change, finish, upload, manual, recover} = useDraftEditor(id);
   const canReview = !manualBlocked && draft && (draft.suggestion || draft.target_changed) && error !== 'failed';
   const url = resolveTimelineAssetUrl(draft?.user_cover_asset_ref);
   const selected = new Set(draft?.event_ids);
@@ -33,6 +33,7 @@ function DraftEditor({id}: {id: string}) {
       </div>
       {error && <div role="alert" className="rounded-md border p-4 text-sm">
         <p>{t(`timeline.curate.${error}`)}</p>
+        {recover && <Button className="mt-2 mr-2" disabled={closing || saving} onClick={recover}>{t('timeline.curate.continueEditing')}</Button>}
         <Button variant="outline" className="mt-2" disabled={closing || saving} onClick={retry}>{t(error === 'conflict' || error === 'invalid' ? 'timeline.curate.reload' : 'timeline.review.retry')}</Button>
       </div>}
       {!draft && !error && <p role="status">{t('common.loading')}</p>}

@@ -118,6 +118,41 @@ describe('production timeline routes and HTTP boundaries', () => {
     await waitFor(() => expect(name).toHaveValue('Edited elsewhere'));
   });
 
+  it('reapplies only unsaved text to an authorized revision without replaying confirmation', async () => {
+    const user = userEvent.setup();
+    transport.patch.mockRejectedValueOnce({status:409});
+    await open('/timeline/drafts/draft-1');
+    fireEvent.change(await screen.findByLabelText(t.name),{target:{value:'My title'}});
+    await user.click(screen.getByRole('button',{name:t.create}));
+    const keep = await screen.findByRole('button',{name:t.continueEditing});
+    transport.get.mockResolvedValueOnce(ok({...draft,revision:3,title:'Other title',user_note:'New note'}));
+    await user.click(keep);
+    await screen.findByDisplayValue('New note');
+    expect(screen.getByLabelText(t.name)).toHaveValue('My title');
+    expect(transport.post).not.toHaveBeenCalled();
+    expect(transport.patch).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button',{name:t.saveDraft}));
+    await screen.findByRole('link',{name:/Summer/});
+    expect(transport.patch).toHaveBeenLastCalledWith('/timeline/drafts/draft-1',{
+      title:'My title', expected_revision:3, idempotency_key:expect.any(String),
+    });
+    expect(transport.patch.mock.calls[1][1].idempotency_key).not.toEqual(transport.patch.mock.calls[0][1].idempotency_key);
+  });
+
+  it('clears private text if the originals are no longer available during conflict recovery', async () => {
+    const user = userEvent.setup();
+    transport.patch.mockRejectedValueOnce({status:409});
+    await open('/timeline/drafts/draft-1');
+    fireEvent.change(await screen.findByLabelText(t.note),{target:{value:'Private text'}});
+    await user.click(screen.getByRole('button',{name:t.saveDraft}));
+    const keep = await screen.findByRole('button',{name:t.continueEditing});
+    transport.get.mockResolvedValueOnce(ok({...draft,revision:3,event_ids:[other.event_id],evidence:[other]}));
+    await user.click(keep);
+    await screen.findByText(t.unavailable);
+    expect(screen.queryByDisplayValue('Private text')).toBeNull();
+    expect(transport.patch).toHaveBeenCalledTimes(1);
+  });
+
   it('serializes a cover and newer text, waiting for both before committing', async () => {
     const user = userEvent.setup();
     let release!: (value:unknown) => void;
