@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import math
 import secrets
@@ -329,6 +330,7 @@ class PersonalHistory:
         self, event_id: str, *, before_cursor: str | None = None, after_cursor: str | None = None,
         limit: int = 20, include_archived: bool = False,
         source_type: str | None = None, source_connection_id: str | None = None,
+        accept: Callable[[Event], bool] | None = None,
     ) -> dict[str, Any] | None:
         """Reauthorize the anchor per request and read a 30-minute window on either side."""
         revision = await governance_revision(self.memory)
@@ -342,6 +344,8 @@ class PersonalHistory:
         if not rows:
             return None
         anchor = rows[0]
+        if accept and not accept(anchor):
+            return None
         if not _matches(anchor, EventHistoryQuery(
             user_id=self.user_id, watermark=0, source_type=source_type, source_connection_id=source_connection_id,
         )):
@@ -365,7 +369,7 @@ class PersonalHistory:
                     result["coverage"] = "partial"
                 if direction == "before":
                     items.reverse()
-            result[direction] = [history_event(item) for item in items]
+            result[direction] = [history_event(item) for item in items if not accept or accept(item)]
             result[direction + "_cursor"] = continuation
         if revision != await governance_revision(self.memory):
             raise HistoryChanged

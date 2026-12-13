@@ -41,6 +41,9 @@ def moment_title(title: str, source: str, summary: str = "") -> str:
     label = readable_label(display_text(title, source))
     if not label:
         label = readable_label(display_text(summary, source))
+    # A mailbox subject is private even after the account address is removed.
+    if source in _WEB and _CONTACT.search(label):
+        return ""
     label = preview_text(label)
     if source in _WEB and _NAVIGATION.fullmatch(label):
         return ""

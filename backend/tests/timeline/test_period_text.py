@@ -9,6 +9,7 @@ from magi.timeline.period_text import moment_title, preview_text
     "label",
     [
         "主页 / X",
+        "Private travel arrangements - work@example.org - Webmail",
         "收件箱 (42) - private@example.com",
         "Inbox (12) - user@example.org - Mail",
         "请稍候…",

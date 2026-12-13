@@ -17,6 +17,24 @@ from ..memory.personal_history import PersonalHistory, history_event
 from .period_text import moment_title, preview_text
 
 
+_CHAT = frozenset({"chat", "chat_projector", "chat_message", "conversation"})
+
+
+def _personal_record(event: dict[str, Any]) -> bool:
+    """Only user words and direct observations belong in passive reminiscence."""
+    author = event.get("author_type")
+    if event.get("source") in _CHAT and author != "user":
+        return False
+    return (
+        event.get("correction_status") == "uncorrected"
+        and author not in {"assistant", "system", "tool"}
+        and event.get("event_type") not in {"AIResponse", "ActionExecuted"}
+        and event.get("content_type") not in {"runtime_derivation", "tool_result"}
+        and event.get("evidence_class")
+        not in {"assistant_freeform", "assistant_runtime_derivation"}
+    )
+
+
 @dataclass(frozen=True)
 class Moment:
     event_id: str
@@ -48,7 +66,9 @@ async def _stories(
 ) -> tuple[list[Story], set[str]]:
     stories: list[Story] = []
     used: set[str] = set()
-    async for match in period_experiences(history, start=start, end=cutoff):
+    async for match in period_experiences(
+        history, start=start, end=cutoff, accept=_personal_record
+    ):
         candidates = [row for row in match.matching_evidence if row["event_id"] not in used]
         omitted = await store.omitted_previews([row["event_id"] for row in candidates])
         chapters = {
@@ -93,7 +113,7 @@ async def pick_moments(
     verified = []
     for event in await history.originals(list(previews)) if previews else ():
         row = previews[event["event_id"]]
-        if event["correction_status"] != "uncorrected" or event["timestamp"] != row.timestamp:
+        if not _personal_record(event) or event["timestamp"] != row.timestamp:
             continue
         original = history_event(event)
         verified.append(
@@ -120,7 +140,13 @@ async def pick_moments(
     # A deliberate note and a less represented source take precedence over recency alone.
     detail = max(
         (m for m in moments if counts[m.title.casefold()] == 1),
-        key=lambda m: (m.source == "manual_entry", -sources[m.source], m.timestamp, m.event_id),
+        key=lambda m: (
+            m.source == "manual_entry",
+            m.source not in _CHAT,
+            -sources[m.source],
+            m.timestamp,
+            m.event_id,
+        ),
         default=None,
     )
     require_version(version, await governance_revision(history.memory))
@@ -135,7 +161,7 @@ async def _comparison_window(
     zone: ZoneInfo,
 ) -> dict[str, Any] | None:
     key = anchor["event_id"]
-    page = await history.around(key, limit=2)
+    page = await history.around(key, limit=2, accept=_personal_record)
     if not page or page["anchor"]["timestamp"] != anchor["timestamp"]:
         return None
     day = datetime.fromtimestamp(anchor["timestamp"], zone).date()

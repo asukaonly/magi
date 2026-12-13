@@ -55,7 +55,7 @@ async def test_skip_empty_private_and_unreadable_pairs_before_selecting_a_useful
     history = SimpleNamespace(
         user_id="owner",
         memory=SimpleNamespace(l2=SimpleNamespace(db_path="")),
-        around=AsyncMock(side_effect=lambda key, limit: pages[key]),
+        around=AsyncMock(side_effect=lambda key, limit, accept: pages[key]),
     )
     await period_moments.add_comparison(history, items, start=0, end=172800, zone=ZoneInfo("UTC"))
     assert all("comparison" not in item for item in items[:-1])

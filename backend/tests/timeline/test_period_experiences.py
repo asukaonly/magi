@@ -93,3 +93,58 @@ async def test_note_beats_repetitive_browsing_and_two_notes_are_distinct(tmp_pat
         assert actual.detail.title == "Evening song"
     finally:
         await memory.shutdown()
+
+
+async def test_passive_reading_excludes_mail_subjects_and_assistant_replies(tmp_path):
+    from zoneinfo import ZoneInfo
+    from magi.timeline.period_moments import add_comparison
+
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        start = 1704103200
+        samples = []
+        for key, delta, text, source, author in (
+            ("first", 0, "River walk", "chrome_history", "user"),
+            ("last", 86400, "River walk", "chrome_history", "user"),
+            ("mail", 86401, "Sensitive subject - owner@example.org", "chrome_history", "user"),
+            ("reply", 86402, "Call me Seven", "chat", "assistant"),
+            ("song", 86403, "Late song", "netease_music", "user"),
+            ("chat", 86404, "What did I listen to?", "chat", "user"),
+        ):
+            stamp = start + delta
+            await memory.l1.store(
+                replace(
+                    _event(key, timestamp=stamp, author_type=author, content=text),
+                    user_id=CANONICAL_LOCAL_USER,
+                    source=source,
+                    metadata_json={"activity_snapshot": {"title": text}},
+                )
+            )
+            samples.append(EventOverviewPreview(0, key, stamp, source, text, text))
+        history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
+        verified, reading = await pick_moments(
+            history,
+            EventOverview(previews=samples),
+            start=start,
+            cutoff=start + 172800,
+            monthly=True,
+        )
+        assert "reply" not in {row.event_id for row in verified.previews}
+        assert reading.detail.event_id == "song"
+        offer = {
+            "reason": "url",
+            "evidence": [
+                {"event_id": "first", "timestamp": start},
+                {"event_id": "last", "timestamp": start + 86400},
+            ],
+        }
+        await add_comparison(
+            history, [offer], start=start, end=start + 172800, zone=ZoneInfo("UTC")
+        )
+        assert [row["event_id"] for row in offer["comparison"][1]["records"]] == ["last"]
+        # Active inspection still returns the original conversation and corresponding mailbox page.
+        page = await history.around("last", limit=2)
+        assert [row["event_id"] for row in page["after"]] == ["mail", "reply"]
+    finally:
+        await memory.shutdown()

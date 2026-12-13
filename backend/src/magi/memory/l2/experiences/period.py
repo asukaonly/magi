@@ -6,12 +6,12 @@ from collections.abc import AsyncIterator
 
 from ....core.sqlite import sqlite_connection_async
 from ...personal_history import PersonalHistory
-from .authority import AuthorizedExperience, authorized_experiences
+from .authority import AuthorizedExperience, MemberFilter, authorized_experiences
 from .codec import experience_row_to_dict
 
 
 async def period_experiences(
-    history: PersonalHistory, *, start: float, end: float
+    history: PersonalHistory, *, start: float, end: float, accept: MemberFilter
 ) -> AsyncIterator[AuthorizedExperience]:
     """Page by pinned status and in-window activity, authorizing all dependencies per page."""
     page_size = 8
@@ -36,9 +36,7 @@ async def period_experiences(
             history,
             [experience_row_to_dict(row) for row in rows],
             include_chapters=True,
-            member_filter=lambda event: (
-                start <= event["timestamp"] < end and event["correction_status"] == "uncorrected"
-            ),
+            member_filter=lambda event: start <= event["timestamp"] < end and accept(event),
             include_matching_evidence=True,
         )
         for match in matches:
