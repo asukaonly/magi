@@ -117,6 +117,9 @@ async def test_recall_modes_execute_experience_and_evidence_policy_without_episo
         time_end=1600000010.0,
         source_event_count=1,
     )
+    await historical_memory.l2.add_experience_members(
+        experience_id="exp-codename", members=[{"member_type": "event", "member_id": "external-name"}],
+    )
     service = HybridRetrievalService(
         historical_memory, config=RetrievalConfig(intent_decider_llm_enabled=False)
     )

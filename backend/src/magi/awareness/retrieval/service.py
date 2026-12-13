@@ -141,7 +141,9 @@ class PersonalRetrievalService:
         # Semantic domain hints choose follow-up, while explicitly named sources constrain evidence.
         restricted = bool(explicit.domain or scope.provider or scope.account or scope.object_id or scope.thread_id)
         if restricted:
-            payload = self._retained_scope(scope, selected).restrict(payload)
+            payload = await self._retained_scope(scope, selected).restrict_verified(
+                payload, memory=self.memory, request=local_request,
+            )
         names = await self._canonical_names(payload)
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,

@@ -197,7 +197,7 @@ def _append_l2_experience_candidates(
 ) -> None:
     for i, experience in enumerate(payload.l2_experiences):
         title = experience.get("user_label") or experience.get("title") or ""
-        interpretation = experience.get("magi_interpretation") or experience.get("user_note") or ""
+        interpretation = experience.get("user_note") or ("" if experience.get("review_rejected") else experience.get("magi_interpretation")) or ""
         text = clip(f"{title}: {interpretation}")
         _append_candidate(
             candidates,

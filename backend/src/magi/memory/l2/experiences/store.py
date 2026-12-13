@@ -670,6 +670,29 @@ class ExperienceRepository:
             )
         return len(values)
 
+    async def linked_experiences(self, event_ids: list[str], *, limit: int) -> list[dict[str, Any]]:
+        """Batch reverse lookup. Consumers must independently authorize all members."""
+        if not event_ids:
+            return []
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            rows = await db.execute_fetchall(
+                f"""SELECT x.*,
+                    (SELECT json_group_array(m.member_id) FROM experience_members m
+                     WHERE m.experience_id=x.experience_id AND m.role!='excluded'
+                       AND m.member_type='event') AS ids
+                    FROM experiences x WHERE x.status='active'
+                    AND x.experience_id IN (
+                        SELECT experience_id FROM experience_members
+                        WHERE member_type='event' AND role!='excluded'
+                          AND member_id IN (SELECT value FROM json_each(?))
+                    ) AND {_active_experience_predicate("x")}
+                    ORDER BY x.user_pinned DESC, x.time_end DESC, x.experience_id LIMIT ?""",
+                (json.dumps(event_ids), limit),
+            )
+        return [{**experience_row_to_dict(row), "source_event_ids": json.loads(row["ids"])} for row in rows]
+
     async def list_experience_members(
         self, *, experience_id: str, limit: int = 500
     ) -> list[dict[str, Any]]:

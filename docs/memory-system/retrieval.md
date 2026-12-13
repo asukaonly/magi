@@ -624,3 +624,16 @@ conditional status. Do not use a generic field cue to demote a quoted hit
 or strong agreement between the lexical and vector leaders. Projection must
 preserve this selection. Assess the visible page independently before
 claiming the answer is supported.
+
+### Experience evidence and user corrections
+
+Experience findings carry a separate user annotation, generated interpretation,
+evidence references and ranking data. Narrative quality never supplies a fact
+confidence. A user note takes priority over the generated interpretation even
+when compacting the tool result. A rejected interpretation is omitted.
+
+Scoped recall searches authorized originals first. A reverse membership lookup
+can recover linked experiences. Before releasing a derived result the caller
+resolves all contributing IDs in batches, applying the principal, retained
+connection, correction and model egress policies. The current page of search
+hits is insufficient to prove or disprove membership in a permitted source.

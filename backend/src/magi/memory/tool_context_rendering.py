@@ -126,7 +126,9 @@ def _render_experiences(items: list[Any]) -> str | None:
     rows = []
     for item in items:
         title = coalesce_text(item.get("user_label"), item.get("title"), "untitled")
-        interpretation = coalesce_text(item.get("magi_interpretation"), item.get("user_note"))
+        note = coalesce_text(item.get("user_note"))
+        generated = coalesce_text(item.get("magi_interpretation"))
+        interpretation = f"[user note] {note}" if note else (f"[generated] {generated}" if generated else "")
         line = f"- {title}"
         if interpretation:
             line += f": {interpretation}"

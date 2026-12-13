@@ -460,6 +460,8 @@ async def retrieve_experiences(
     for experience in experiences:
         if not _experience_is_visible(experience):
             continue
+        if experience.get("user_note") or experience.get("review_rejected"):
+            experience = {**experience, "magi_interpretation": None, "intent": None, "outcome": None}
         text_score = _compute_experience_text_score(experience, terms)
         entity_score = _compute_experience_entity_overlap(experience, plan)
         if has_query_signal and text_score <= 0.0 and entity_score <= 0.0:
@@ -643,7 +645,7 @@ async def _attach_experience_members(experience: dict[str, Any], store: Any) -> 
         return
     members = [
         member
-        for member in await store.list_experience_members(experience_id=experience_id, limit=500)
+        for member in await store.list_experience_members(experience_id=experience_id, limit=-1)
         if str(member.get("role") or "").strip() != "excluded"
     ]
     episode_ids = [

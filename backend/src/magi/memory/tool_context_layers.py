@@ -181,8 +181,10 @@ def compact_experiences(items: Any, *, max_items: int, max_text_chars: int) -> l
     for item in items[:max_items]:
         if not isinstance(item, dict):
             continue
+        note = str(item.get("user_note") or "").strip()
+        generated = None if note or item.get("review_rejected") else item.get("magi_interpretation")
         interpretation, truncated = truncate_text(
-            item.get("magi_interpretation") or item.get("user_note"),
+            note or generated,
             max_text_chars=max_text_chars,
         )
         compact.append(
@@ -191,7 +193,9 @@ def compact_experiences(items: Any, *, max_items: int, max_text_chars: int) -> l
                 "title": coalesce_text(item.get("user_label"), item.get("title")),
                 "time_start": item.get("time_start"),
                 "time_end": item.get("time_end"),
-                "magi_interpretation": interpretation,
+                "user_note": interpretation if note else None,
+                "magi_interpretation": None if note else interpretation,
+                "source_event_ids": list(item.get("source_event_ids") or [])[:max_items],
                 "interpretation_truncated": truncated,
                 "source_episode_count": item.get("source_episode_count"),
                 "source_event_count": item.get("source_event_count"),

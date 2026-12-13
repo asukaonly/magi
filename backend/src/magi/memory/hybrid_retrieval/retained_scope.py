@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-from .models import RetrievalPayload
+from .models import RetrievalPayload, RetrievalQuery
 
 
 @dataclass(frozen=True)
@@ -17,10 +17,24 @@ class RetainedSourceScope:
     key: tuple[str, ...]
     allows: Callable[[dict[str, Any]], bool] = field(repr=False)
 
-    def restrict(self, payload: RetrievalPayload) -> RetrievalPayload:
+    async def restrict_verified(
+        self, payload: RetrievalPayload, *, memory: Any, request: RetrievalQuery,
+    ) -> RetrievalPayload:
+        """Resolve all derivative dependencies independently of the current result page."""
+        from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+        from ..recall_events import govern_summary_evidence
+
+        fields = ("l2_assertions", "l2_relationships", "l2_episodes", "l2_experiences", "l3_reflections", "l4_procedures")
+        candidates = [item for name in fields for item in getattr(payload, name)]
+        with bind_retained_scope(self):
+            verified = await govern_summary_evidence(memory, candidates, request, USER_VISIBLE_L1_RETRIEVAL_SCOPES)
+        allowed = {ref for item in verified for ref in item["source_event_ids"]}
+        return self.restrict(payload, verified=allowed)
+
+    def restrict(self, payload: RetrievalPayload, *, verified: set[str] | None = None) -> RetrievalPayload:
         """Release only originals in scope and derivatives with fully covered lineage."""
         events = [event for event in payload.l1_events if self.allows(event)]
-        allowed = {str(event["event_id"]) for event in events if event.get("event_id")}
+        allowed = verified if verified is not None else {str(event["event_id"]) for event in events if event.get("event_id")}
         result = RetrievalPayload(l1_events=events, trace=dict(payload.trace))
         for name in ("l2_assertions", "l2_relationships", "l2_episodes", "l2_experiences", "l3_reflections", "l4_procedures"):
             accepted = []

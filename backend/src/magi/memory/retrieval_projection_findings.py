@@ -671,7 +671,9 @@ def _project_experiences(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         title = str(item.get("user_label") or item.get("title") or "").strip()
-        interpretation = str(item.get("magi_interpretation") or item.get("user_note") or "").strip()
+        note = str(item.get("user_note") or "").strip()
+        generated = "" if note or item.get("review_rejected") else str(item.get("magi_interpretation") or "").strip()
+        interpretation = f"[user note] {note}" if note else (f"[generated] {generated}" if generated else "")
         if title and interpretation:
             statement = f"{title}：{interpretation}"
         else:
@@ -683,7 +685,10 @@ def _project_experiences(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "statement": statement,
             "title": title,
             "source_layer": "L2",
-            "confidence": item.get("narrative_score") or 0.7,
+            "user_annotations": [{"kind": "note", "text": note}] if note else [],
+            "generated_interpretation": generated or None,
+            "experience_id": item.get("experience_id"),
+            "ranking": {"narrative_score": item.get("narrative_score"), "relevance": item.get("_retrieval_score")},
             "status": item.get("status") or "active",
             "occurred_at": item.get("time_start"),
             "updated_at": item.get("updated_at") or item.get("time_end"),

@@ -470,6 +470,11 @@ class HybridRetrievalService(
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
         payload = await measure("grounding", self._grounding_filter.apply(payload, request))
+        if payload.l2_experiences or (
+            current_retained_scope() is not None and (request.query_mode or payload.trace.get("query_mode")) == "experience_recall"
+        ):
+            from ..experience_evidence import authorize_experiences
+            payload.l2_experiences = await authorize_experiences(self._memory, payload, request)
         payload = await self._apply_structured_recall(
             request=request,
             recall_shape=recall_shape,
