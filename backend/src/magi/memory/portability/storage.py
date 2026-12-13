@@ -76,6 +76,9 @@ PORTABILITY_OPERATIONAL_TABLES = (
     "l2_promotion_counter",
     "memory_derivation_jobs",
     "memory_retention_scan_cursors",
+    "timeline_object_events",
+    "experience_review_previews",
+    "experience_cover_reclaims",
     "place_geocode_cache",
 )
 _DISPOSABLE_L0_TABLES = (
@@ -559,6 +562,14 @@ def clear_portability_operational_state(connection: sqlite3.Connection) -> None:
 
     for table in PORTABILITY_OPERATIONAL_TABLES:
         _delete_table_if_present(connection, table)
+    if connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='timeline_organization'"
+    ).fetchone():
+        # Retain explicit preferences. A new event store must establish its own watermark.
+        connection.execute(
+            """UPDATE timeline_organization SET policy='', sequence=0, through_sequence=0,
+               updated_at=NULL, failure=NULL"""
+        )
 
 
 def _redact_history_import_provenance(connection: sqlite3.Connection) -> None:

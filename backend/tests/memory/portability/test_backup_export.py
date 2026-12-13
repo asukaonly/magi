@@ -132,6 +132,18 @@ def _seed_restorable_layers_and_operational_rows(paths: RuntimePaths) -> None:
                 subject_key, source_revision, created_at
             ) VALUES ('summary', 'summary-keep', 'edge', 'edge-keep', 'entity-keep', 1, 1);
 
+            INSERT INTO timeline_organization(owner_id,enabled,model_enabled,policy,sequence,
+                                              through_sequence,updated_at,failure,revision)
+                VALUES ('self',0,1,'private-source',20,100,1,'history_unavailable',5);
+            INSERT INTO timeline_object_events VALUES ('self','event-1','private-anchor',1);
+            INSERT INTO experience_feedback VALUES ('self','less','event-1');
+            INSERT INTO experience_cover_reclaims(asset_ref) VALUES ('manual-entry-asset://stale.png');
+            INSERT INTO experience_review_previews VALUES
+                ('queued','1','old','{"status":"queued"}',1),
+                ('running','2','old','{"status":"running"}',1),
+                ('failed','3','old','{"status":"failed"}',1),
+                ('ready','4','old','{"status":"ready","content":"stale prose"}',1);
+
             INSERT INTO l2_projection_jobs(
                 event_id, source, event_type, status, created_at, updated_at
             ) VALUES ('operational-event', 'test', 'test', 'pending', 1, 1);
@@ -417,9 +429,19 @@ async def test_backup_package_has_versioned_manifest_and_encrypted_round_trip(
             assert connection.execute("SELECT COUNT(*) FROM fact_events").fetchone()[0] == 1
             assert connection.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0] == 0
             assert connection.execute("SELECT COUNT(*) FROM l1_event_chunks").fetchone()[0] == 0
+        with sqlite3.connect(paths.memory_db_path) as live:
+            assert live.execute("SELECT COUNT(*) FROM experience_review_previews").fetchone()[0] == 4
+            assert live.execute("SELECT sequence FROM timeline_organization").fetchone()[0] == 20
         with sqlite3.connect(packaged_memory_path) as connection:
             for table in storage_module.PORTABILITY_OPERATIONAL_TABLES:
                 assert connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] == 0
+            assert connection.execute(
+                "SELECT enabled,model_enabled,policy,sequence,through_sequence,updated_at,failure,revision "
+                "FROM timeline_organization WHERE owner_id='self'"
+            ).fetchone() == (0, 1, "", 0, 0, None, None, 5)
+            assert connection.execute(
+                "SELECT * FROM experience_feedback"
+            ).fetchall() == [("self", "less", "event-1")]
             assert connection.execute("SELECT COUNT(*) FROM l3_summary_chunks").fetchone()[0] == 0
             assert connection.execute("SELECT COUNT(*) FROM l4_skill_chunks").fetchone()[0] == 0
             assert connection.execute("SELECT COUNT(*) FROM l0_sessions").fetchone()[0] == 1

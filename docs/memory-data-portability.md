@@ -83,7 +83,15 @@ field requires an explicit export contract and version decision.
   destination fills.
 
 The complete vault retains active and hidden experiences, drafts, manual
-decisions and their owned assets. Before the v68 boundary, empty experience
+decisions and their owned assets. Snapshot creation and staged restore both
+discard queued, running, failed and ready review previews, including any
+generated prose. A restored preview can never trigger another model request.
+Pending cover reclamation and the Timeline object index are device-local.
+The private copy preserves discovery and model preferences, feedback and
+accepted reviews, and resets scan progress so the destination can rebuild
+under current source permissions.
+
+Before the v68 boundary, empty experience
 domains can upgrade. Restoring a nonempty earlier format requires the
 corresponding old application in an isolated directory. See the
 [experience cutover](persistence-and-migrations.md#experience-cutover-at-v68).

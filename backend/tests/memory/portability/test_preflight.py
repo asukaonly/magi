@@ -1101,6 +1101,18 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
             assert connection.execute(
                 "SELECT status, embedding_status FROM knowledge_graph WHERE triple_id = 'retired-edge'"
             ).fetchone() == ("archived", "disabled")
+            # A correctly hashed vault can still carry jobs from a previous device.
+            connection.executescript("""
+                INSERT INTO timeline_organization(owner_id,enabled,policy,sequence,through_sequence)
+                    VALUES ('self',0,'previous-store',20,100);
+                INSERT INTO timeline_object_events VALUES ('self','event-1','private-anchor',1);
+                INSERT INTO experience_review_previews VALUES
+                    ('queued','1','old','{"status":"queued"}',1),
+                    ('running','2','old','{"status":"running"}',1),
+                    ('ready','3','old','{"status":"ready","content":"stale prose"}',1);
+                INSERT INTO experience_cover_reclaims(asset_ref)
+                    VALUES ('manual-entry-asset://stale.png');
+            """)
             # Earlier v2 writers also queued archived edges for rebuild.
             connection.execute(
                 "UPDATE knowledge_graph SET embedding_status = 'pending' WHERE triple_id = 'retired-edge'"
@@ -1168,6 +1180,12 @@ async def test_preflight_invalidates_vectors_and_rebuilds_all_fts_indexes(
 
     with sqlite3.connect(memory_path) as connection:
         _load_sqlite_vec(connection)
+        assert connection.execute("SELECT * FROM experience_review_previews").fetchall() == []
+        assert connection.execute("SELECT * FROM timeline_object_events").fetchall() == []
+        assert connection.execute("SELECT * FROM experience_cover_reclaims").fetchall() == []
+        assert connection.execute(
+            "SELECT enabled,policy,sequence,through_sequence FROM timeline_organization"
+        ).fetchall() == [(0, "", 0, 0)]
         assert connection.execute(
             "SELECT embedding_status, embedding_profile_id, last_embedded_at "
             "FROM entity_catalog WHERE entity_id = 'entity-1'"
