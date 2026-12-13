@@ -525,3 +525,71 @@ describe('experience edits across refresh, conflicts and failed writes', () => {
     expect(transport.post).not.toHaveBeenCalled();
   });
 });
+
+describe('draft autosave while a read or write is pending', () => {
+  it('pauses debounced writes until authorization succeeds and then saves the pending input', async () => {
+    await open('/timeline/drafts/draft-1');
+    const {APP_EVENTS} = await import('@/constants/events');
+    const name = await screen.findByLabelText(t.name);
+    await screen.findByRole('option',{name:detail.user_label});
+    let allow = false;
+    const read = transport.get.getMockImplementation()!;
+    transport.get.mockImplementation(async (path:string) => {
+      if (!allow && path === '/timeline/drafts/draft-1') throw {status:503};
+      return read(path);
+    });
+    fireEvent.change(name,{target:{value:'Pending draft'}});
+    act(() => {
+      window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail:{resource:'memory'}}));
+    });
+    await screen.findByText(t.failed);
+    await act(async () => { await new Promise(resolve => window.setTimeout(resolve,400)); });
+    expect(transport.patch).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue('Pending draft')).toBeNull();
+    expect(screen.queryByText(original.content_preview)).toBeNull();
+    allow = true;
+    fireEvent.click(screen.getByRole('button',{name:en.timeline.review.retry}));
+    await waitFor(() => expect(transport.patch).toHaveBeenCalledWith('/timeline/drafts/draft-1',expect.objectContaining({
+      expected_revision:draft.revision, title:'Pending draft',
+    })));
+    expect(screen.getByLabelText(t.name)).toHaveValue('Pending draft');
+  });
+
+  it('drops private edits when reauthorization no longer covers all the originals', async () => {
+    await open('/timeline/drafts/draft-1');
+    const {APP_EVENTS} = await import('@/constants/events');
+    const name = await screen.findByLabelText(t.name);
+    await screen.findByRole('option',{name:detail.user_label});
+    fireEvent.change(name,{target:{value:'Removed source text'}});
+    transport.get.mockResolvedValueOnce(ok({...draft,evidence:[other],event_ids:[other.event_id],revision:3}));
+    act(() => {
+      window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail:{resource:'sources'}}));
+    });
+    await screen.findByText(t.unavailable);
+    expect(screen.queryByDisplayValue('Removed source text')).toBeNull();
+    expect(screen.queryByText(original.content_preview)).toBeNull();
+    expect(transport.patch).not.toHaveBeenCalled();
+  });
+
+  it('does not replay an older invalid title over a newer queued edit', async () => {
+    const user = userEvent.setup();
+    let fail!: () => void;
+    transport.patch.mockImplementationOnce(() => new Promise((_, reject) => {fail = () => reject({status:422});}));
+    await open('/timeline/drafts/draft-1');
+    const field = await screen.findByLabelText(t.name);
+    fireEvent.change(field,{target:{value:'Invalid first title'}});
+    await waitFor(() => expect(transport.patch).toHaveBeenCalledOnce());
+    fireEvent.change(field,{target:{value:'Already corrected'}});
+    await user.click(screen.getByRole('button',{name:t.saveDraft}));
+    await act(async () => fail());
+    await screen.findByText(t.invalid);
+    expect(field).toHaveValue('Already corrected');
+    fireEvent.change(screen.getByLabelText(t.note),{target:{value:'Keep both'}});
+    await user.click(screen.getByRole('button',{name:t.saveDraft}));
+    await screen.findByRole('link',{name:/Summer/});
+    expect(transport.patch).toHaveBeenCalledTimes(2);
+    expect(transport.patch).toHaveBeenLastCalledWith('/timeline/drafts/draft-1',expect.objectContaining({
+      title:'Already corrected',user_note:'Keep both',
+    }));
+  });
+});

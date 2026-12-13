@@ -23,6 +23,7 @@ interface Session {
   writing: number;
   closing: boolean;
   redacted: boolean;
+  resumeOnRead?: boolean;
 }
 
 function dirty(owner: Session) {
@@ -62,7 +63,13 @@ export function useDraftEditor(id: string) {
       const fresh = await experienceApi.draft(id);
       if (!current() || session.current !== previous) return;
       if (!reload && previous && (dirty(previous) || previous.error)) {
-        previous.redacted = false;
+        if (previous.redacted) {
+          const readable = new Set(fresh.evidence.map(row => row.event_id));
+          if (previous.server.evidence.some(row => !readable.has(row.event_id))) {
+            reset(); setError('unavailable'); return;
+          }
+          previous.redacted = false;
+        }
         if (fresh.revision !== previous.server.revision) {
           previous.error = 'conflict';
           window.clearTimeout(previous.timer);
@@ -99,13 +106,21 @@ export function useDraftEditor(id: string) {
   useTimelineInvalidation(reason => {
     if (reason === 'reset') {reset(); return;}
     begin('read');
-    if (session.current) session.current.redacted = true;
-    setDraft(undefined); setConfirmDiscard(false);
+    const owner = session.current;
+    if (owner) {
+      owner.redacted = true;
+      owner.resumeOnRead = true;
+      window.clearTimeout(owner.timer);
+      owner.timer = undefined;
+    }
+    setSaving(false); setDraft(undefined); setConfirmDiscard(false); setError(undefined);
     void load();
   });
 
   // Keep the exact failed operation in front, including its idempotency key or file.
-  const flush = (owner: Session, file?: File) => {
+  const flush = useCallback((owner: Session, file?: File) => {
+    if (owner !== session.current || owner.redacted || owner.error) return owner.queue;
+    owner.resumeOnRead = false;
     window.clearTimeout(owner.timer);
     owner.timer = undefined;
     begin('read');
@@ -117,7 +132,7 @@ export function useDraftEditor(id: string) {
     owner.writing++;
     setSaving(true);
     owner.queue = owner.queue.then(async () => {
-      while (owner === session.current && !owner.error && owner.jobs.length) {
+      while (owner === session.current && !owner.error && !owner.redacted && owner.jobs.length) {
         const job = owner.jobs[0];
         try {
           owner.server = 'file' in job
@@ -131,9 +146,17 @@ export function useDraftEditor(id: string) {
           if (kind === 'unavailable') reset();
           else {
             owner.error = kind;
+            window.clearTimeout(owner.timer);
+            owner.timer = undefined;
             if (kind === 'invalid') {
               owner.jobs.shift();
-              if ('edits' in job) owner.pending = {...job.edits, ...owner.pending};
+              if ('edits' in job) {
+                // A slower rejected edit must never overwrite newer queued input.
+                let edits = job.edits;
+                for (const next of owner.jobs) if ('edits' in next) edits = {...edits, ...next.edits};
+                owner.jobs = owner.jobs.filter(next => 'file' in next);
+                owner.pending = {...edits, ...owner.pending};
+              }
               owner.retryEnd = undefined;
             }
           }
@@ -148,7 +171,14 @@ export function useDraftEditor(id: string) {
       }
     });
     return owner.queue;
-  };
+  }, [begin, load, reset]);
+
+  useEffect(() => {
+    const owner = session.current;
+    if (draft && owner?.resumeOnRead && !owner.redacted && !owner.error && !owner.closing && dirty(owner)) {
+      void flush(owner);
+    }
+  }, [draft, flush]);
 
   const change = (changes: DraftEdits, now = false) => {
     const owner = session.current;
@@ -212,8 +242,8 @@ export function useDraftEditor(id: string) {
     () => !!session.current && (session.current.closing || dirty(session.current)),
     () => {
       const owner = session.current;
-      if (!owner || owner.closing || owner.redacted) return false;
-      if (owner.error) return window.confirm(t('timeline.curate.leaveUnsaved'));
+      if (!owner || owner.closing) return false;
+      if (owner.error || owner.redacted) return !owner.writing && window.confirm(t('timeline.curate.leaveUnsaved'));
       return finish('leave');
     },
   );
