@@ -42,6 +42,7 @@ interface PeriodCardProps {
   onOpenHour?: (timestamp: number) => void;
   onOpenMoment?: (timestamp: number, eventId: string) => void;
   onAddNote?: () => void;
+  onLatestDay?: (timestamp:number) => void;
   onSelectPeriod?: (period: TimelineReviewPeriod) => void;
   standoutItems?: TimelineStandoutItem[];
   onSelectStandout?: (item: TimelineStandoutItem) => void;
@@ -125,7 +126,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
   coverSaving = false,
   onOpenExperience, onOpenMoment, onFocusMoment, onOpenHour,
   calendar, pendingDraft, onAround, onOrganizeExperience,
-  onAddNote,
+  onAddNote, onLatestDay,
   onSelectPeriod, standoutItems, onSelectStandout, selectedTopic = "", onSelectTopic = () => {},
 }) => {
   const [coverSheetOpen, setCoverSheetOpen] = useState(false);
@@ -156,7 +157,7 @@ export const PeriodCard: React.FC<PeriodCardProps> = ({
           onFocusMoment={onFocusMoment} onOpenHour={onOpenHour}
           onOpenExperience={onOpenExperience}
           onOrganizeExperience={onOrganizeExperience}
-          onAddNote={onAddNote}
+          onAddNote={onAddNote} onLatestDay={onLatestDay}
           onEditManualEntry={onEditManualEntry}
           onDeleteManualEntry={onDeleteManualEntry}
           onOpenCover={onChangeCover ? () => setCoverSheetOpen(true) : undefined}

@@ -386,3 +386,17 @@ describe("DaySceneReader", () => {
     expect(screen.queryByText("原始对话")).not.toBeInTheDocument();
   });
 });
+
+
+it('links an empty day to the latest authorized record day only after notes are ready', async () => {
+  const viewport = makeViewport();
+  viewport.clusters = [];
+  viewport.latest_record_at = 1700000000;
+  const go = vi.fn();
+  const props = {viewport, dateLabel:'今天', manualEntries:[], onLatestDay:go};
+  const ui = render(<DaySceneReader {...props} notesReady={false}/>);
+  expect(screen.queryByText(/最近有记录/)).toBeNull();
+  ui.rerender(<DaySceneReader {...props} notesReady/>);
+  await userEvent.click(screen.getByRole('button', {name:/最近有记录/}));
+  expect(go).toHaveBeenCalledWith(1700000000);
+});

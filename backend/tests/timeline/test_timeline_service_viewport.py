@@ -744,3 +744,20 @@ async def test_day_overview_uses_only_same_day_text() -> None:
     view = await service.get_viewport(scale="day", start=940000, end=960000)
     assert view["clusters"]
     assert not view["overview"]["summary"] and not view["overview"]["essence_prose"]
+
+
+async def test_empty_day_suggests_only_the_latest_readable_time():
+    from unittest.mock import AsyncMock
+    from magi.timeline.viewport_builder import TimelineViewportBuilder
+
+    lookup = AsyncMock(return_value=([{"timestamp": 7200, "content": "Private content"}], None, False))
+    history = SimpleNamespace(client_id="local-owner", memory=SimpleNamespace(l2=None), page=lookup)
+    builder = TimelineViewportBuilder(l1_store=None)
+    empty = await builder.build_viewport(scale="day", start=86400, end=172800, history=history)
+    assert empty["latest_record_at"] == 7200
+    assert "Private content" not in str(empty)
+    assert lookup.await_args.kwargs["limit"] == 1 and lookup.await_args.kwargs["end"] > 0
+    lookup.return_value = ([{"timestamp": 7200}], None, True)
+    assert "latest_record_at" not in await builder.build_viewport(scale="day", start=86400, end=172800, history=history)
+    await builder.build_viewport(scale="hour", start=86400, end=90000, history=history)
+    assert lookup.await_count == 2

@@ -27,6 +27,7 @@ interface DaySceneReaderProps {
   onFocusMoment?: (timestamp: number, eventId?: string) => void;
   onOpenHour?: (timestamp: number) => void;
   onAddNote?: () => void;
+  onLatestDay?: (timestamp:number) => void;
   onEditManualEntry?: (entry: ManualEntry) => void;
   onDeleteManualEntry?: (entryId: string) => void;
   onOpenCover?: () => void;
@@ -61,10 +62,11 @@ function sameActivity(row: TimelineClusterBlock, previous: TimelineClusterBlock)
 
 export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
   viewport, dateLabel, placeLine, coverUrl, manualEntries, notesReady = true, onOpenExperience,
-  pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onEditManualEntry, onDeleteManualEntry, onOpenCover,
+  pendingDraft, onAround, onFocusMoment, onOpenHour, onOrganizeExperience, onAddNote, onLatestDay, onEditManualEntry, onDeleteManualEntry, onOpenCover,
 }) => {
-  const { t } = useTranslation("app");
+  const { t, i18n } = useTranslation("app");
   const rows = useMemo(() => dayRows(viewport.clusters ?? [], manualEntries), [viewport.clusters, manualEntries]);
+  const latest = viewport.latest_record_at;
   const {start, end, query} = viewport.viewport;
   const scope = JSON.stringify([start, end, query]);
   const [selection, setSelection] = useState<{scope: string; row: TimelineClusterBlock} | null>(null);
@@ -166,6 +168,10 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
         <div className="timeline-records min-w-0">
           {notesReady && !rows.length && <div className="border-t border-border/60 py-7">
             <p className="text-sm text-muted-foreground">{t('timeline.immersive.scene.emptyDayTitle')}</p>
+            {onLatestDay && latest !== undefined && <button type="button" onClick={() => onLatestDay(latest)}
+              className="me-5 mt-3 text-sm text-primary hover:underline">
+              {t('timeline.readDay.latest', {date:new Date(latest * 1000).toLocaleDateString(i18n.language, {year:'numeric', month:'short', day:'numeric'})})}
+            </button>}
             {onAddNote && <button type="button" onClick={onAddNote} className="mt-3 text-sm text-primary hover:underline">
               {t('timeline.immersive.scene.notes.add')}
             </button>}

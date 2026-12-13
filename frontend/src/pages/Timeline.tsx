@@ -595,6 +595,7 @@ export const TimelinePage: React.FC = () => {
               onAround={eventId => setHistory({eventId})}
               onOpenExperience={handleOpenExperience}
               onOrganizeExperience={handleOrganizeExperience}
+              onLatestDay={timestamp => { setTrail([]); jump('day', timestamp); }}
               onAddNote={() => setEntrySheetOpen(true)}
             />
           )

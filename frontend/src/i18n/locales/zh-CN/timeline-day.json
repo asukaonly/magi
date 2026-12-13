@@ -19,5 +19,6 @@
   "noteTime": "选择时间",
   "noteNow": "改为记录现在",
   "invalidTime": "请选择当天有效的本地时间。",
-  "notesFailed": "这段时间的手记暂时无法读取。"
+  "notesFailed": "这段时间的手记暂时无法读取。",
+  "latest": "查看最近有记录的一天 · {{date}}"
 }

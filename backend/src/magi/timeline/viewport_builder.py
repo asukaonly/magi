@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -184,7 +185,7 @@ class TimelineViewportBuilder:
                     "Timeline experience decoration failed; rendering clusters without links",
                     error_type=type(exc).__name__,
                 )
-        return self._build_viewport_response(
+        response = self._build_viewport_response(
             scale=scale,
             query_text=query,
             timezone=timezone,
@@ -194,6 +195,18 @@ class TimelineViewportBuilder:
             sources=sources,
             derived=derived,
         )
+
+        if scale == "day" and history and not query and not sources.events and not derived.clusters:
+            # Only expose a date hint, never a second day of original records.
+            try:
+                rows, _, partial = await history.page(end=time.time(), limit=1)
+                if rows and not partial:
+                    timestamp = float(rows[0]["timestamp"])
+                    if not start <= timestamp < end:
+                        response["latest_record_at"] = timestamp
+            except Exception as exc:
+                logger.debug("Latest visible timeline day unavailable", error_type=type(exc).__name__)
+        return response
 
     async def _load_viewport_sources(
         self,

@@ -29,3 +29,8 @@ describe('timeline detail transport', () => {
     await expect(timelineApi.getEventContext(['a'])).rejects.toThrow();
   });
 });
+
+it('rejects invalid navigation timestamps for empty days', async () => {
+  transport.get.mockResolvedValue({latest_record_at: 'last day'});
+  await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
+});
