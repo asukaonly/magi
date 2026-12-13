@@ -1478,12 +1478,18 @@ async def test_episode_change_preserves_independent_curated_events_until_withdra
     if withdraw_original:
         assert current["source_event_ids"] == ["last"]
         assert current["time_start"] == current["time_end"] == 20.0
-        assert current["chapters"] == []
+        chapter, = current["chapters"]
+        assert chapter["chapter_id"] == "chapter"
+        assert chapter["event_ids"] == ["last"] and chapter["episode_ids"] == []
+        assert chapter["title"] == "dependent" and chapter["summary"] == "old text"
         assert not feedback and not pending_rows and receipt == ""
         await store.forget_source_events(["last"], reason="withdraw")
         async with sqlite_connection_async(store.db_path) as db:
             row = (await db.execute_fetchall("SELECT status,user_label,user_note FROM experiences"))[0]
             assert tuple(row) == ("invalidated", None, None)
+            assert not await db.execute_fetchall(
+                "SELECT 1 FROM experience_chapters WHERE experience_id=?", (key,)
+            )
     else:
         assert current["source_event_ids"] == ["first", "last"]
         assert current["chapters"][0]["episode_ids"] == []
