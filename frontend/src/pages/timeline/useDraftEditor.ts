@@ -37,6 +37,18 @@ function preview(owner: Session) {
   return {...result, ...owner.pending};
 }
 
+function checkingTarget(owner: Session) {
+  return 'target_experience_id' in owner.pending ||
+    owner.jobs.some(job => 'edits' in job && 'target_experience_id' in job.edits);
+}
+
+export function draftSelection(draft: Draft) {
+  const existing = new Set(draft.target_members.existing);
+  const excluded = new Set(draft.target_members.excluded);
+  const selected = new Set(draft.event_ids.filter(id => !existing.has(id) && !excluded.has(id)));
+  return {existing, excluded, selected};
+}
+
 function recoverableText(owner: Session) {
   if (owner.error !== 'conflict' || owner.redacted || owner.server.target_experience_id) return;
   let edits: DraftEdits = {};
@@ -235,6 +247,15 @@ export function useDraftEditor(id: string) {
       setError(undefined);
     }
     if (owner.error) return false;
+    if (operation === 'commit') {
+      if (checkingTarget(owner)) return false;
+      const draft = preview(owner);
+      const {selected} = draftSelection(draft);
+      if (!selected.size || draft.target_changed) return false;
+      // Preserve the original selection while comparing destinations. Persist only
+      // eligible additions on confirmation, before sending the new revision.
+      if (selected.size !== draft.event_ids.length) owner.pending.event_ids = [...selected];
+    }
     owner.closing = true;
     owner.retryEnd = operation === 'leave' ? undefined : operation;
     setClosing(true);
@@ -248,13 +269,14 @@ export function useDraftEditor(id: string) {
         : undefined;
       if (session.current !== owner) return false;
       session.current = undefined;
-      if (fromExperience) {
-        const destination = result?.experience_id ?? fromExperience;
-        navigate(experiencePath(destination), {
-          replace:true, state:{calendar, eventId:destination === fromExperience ? calendar?.eventId : undefined},
+      if (result) {
+        const eventId = owner.server.target_experience_id ? owner.server.event_ids[0] : undefined;
+        navigate(experiencePath(result.experience_id), {replace:true, state:{calendar, eventId}});
+      } else if (fromExperience) {
+        navigate(experiencePath(fromExperience), {
+          replace:true, state:{calendar, eventId:calendar?.eventId},
         });
-      } else if (result && !calendar) navigate(experiencePath(result.experience_id), {replace:true});
-      else navigate(calendar ? '/timeline' : '/timeline/experiences', {replace:true, state:{calendar}});
+      } else navigate(calendar ? '/timeline' : '/timeline/experiences', {replace:true, state:{calendar}});
       return true;
     } catch (err) {
       if (session.current === owner) {
@@ -305,5 +327,6 @@ export function useDraftEditor(id: string) {
   };
   const manualBlocked = !!session.current?.jobs.length;
   const recover = session.current && recoverableText(session.current) ? () => void load('recover') : undefined;
-  return {manualBlocked, draft, error, saving, closing, confirmDiscard, setConfirmDiscard, retry, change, finish, upload, manual, recover};
+  const targetPending = !!session.current && checkingTarget(session.current);
+  return {manualBlocked, draft, error, saving, closing, targetPending, confirmDiscard, setConfirmDiscard, retry, change, finish, upload, manual, recover};
 }

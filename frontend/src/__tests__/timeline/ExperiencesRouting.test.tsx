@@ -83,7 +83,7 @@ beforeEach(() => {
 });
 
 describe('production timeline routes and HTTP boundaries', () => {
-  it('takes only the checked original to a draft and returns to that activity after adding it', {timeout: 15000}, async () => {
+  it('shows the confirmed experience and keeps the original activity one step back', {timeout: 15000}, async () => {
     const user = userEvent.setup();
     const origin = {scale:'day', start:stamp - 82200, scrollTop:42, timezone:'Asia/Shanghai',
       trail:[{scale:'month', start:stamp-12*86400, scrollTop:20}, {scale:'week',start:stamp-86400,scrollTop:10}]};
@@ -100,6 +100,9 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(JSON.stringify(window.history.state)).not.toContain('private title');
     await user.selectOptions(await screen.findByRole('combobox'),'trip');
     await user.click(screen.getByRole('button',{name:t.add}));
+    await screen.findByRole('heading',{name:detail.user_label});
+    expect(window.history.state.usr).toMatchObject({eventId:'song',calendar:{start:origin.start}});
+    await user.click(screen.getByRole('link',{name:t.backDay}));
     const returned = await screen.findByRole('button',{name:/An evening/});
     await waitFor(() => expect(returned).toHaveFocus());
     expect(transport.patch).toHaveBeenCalledWith('/timeline/drafts/draft-1',expect.objectContaining({
@@ -480,11 +483,58 @@ describe('timeline history and confirmation boundaries', () => {
 });
 
 describe('draft save and navigation boundaries', () => {
-  it('confirms selected originals without writing the suggested title or requiring a form', async () => {
+  it('rechecks a destination, retains choices when switching back and commits only new originals', async () => {
+    const user = userEvent.setup();
+    const added = {...original, event_id:'new', content_preview:'Evening walk'};
+    const source = {...draft, event_ids:['song','directions','new'], evidence:[original,other,added]};
+    const existing = {existing:['song'],excluded:['directions']};
+    transport.get.mockResolvedValueOnce(ok(source));
+    const target = {...source, target_experience_id:'trip', target_members:existing};
+    let release!: (value:unknown) => void;
+    transport.patch.mockImplementationOnce(() => new Promise(resolve => {release=resolve;}))
+      .mockResolvedValueOnce(ok({...source, revision:3}))
+      .mockResolvedValueOnce(ok({...target, revision:4}))
+      .mockResolvedValueOnce(ok({...target, event_ids:['new'], revision:5}));
+    await open('/timeline/drafts/draft-1');
+    await screen.findByRole('option',{name:detail.user_label});
+    const destination = screen.getByRole('combobox');
+    await user.selectOptions(destination,'trip');
+    expect(screen.getByRole('button',{name:t.add})).toBeDisabled();
+    expect(screen.getByText(reading.checking)).toBeInTheDocument();
+    await act(async () => release(ok({...target, revision:2})));
+    expect(screen.getByText(reading.discardDetails)).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:en.timeline.find.alreadyIn})).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:en.timeline.find.excluded})).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(screen.getByRole('checkbox',{name:added.content_preview})).toBeChecked();
+    await user.selectOptions(destination,'');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+    expect(screen.getByLabelText(t.name)).toHaveValue(draft.title);
+    await user.selectOptions(destination,'trip');
+    await user.click(screen.getByRole('button',{name:t.add}));
+    await screen.findByRole('heading',{name:detail.user_label});
+    expect(transport.patch).toHaveBeenLastCalledWith('/timeline/drafts/draft-1', expect.objectContaining({
+      event_ids:['new'], expected_revision:4,
+    }));
+    expect(transport.post).toHaveBeenCalledWith('/timeline/drafts/draft-1/commit',expect.objectContaining({expected_revision:5}));
+    expect(window.history.state.usr.eventId).toBe('new');
+  });
+
+  it('does not offer to save an existing or excluded member as a new addition', async () => {
+    transport.get.mockResolvedValueOnce(ok({...draft, target_experience_id:'trip',
+      target_members:{existing:[], excluded:['song']}}));
+    await open('/timeline/drafts/draft-1');
+    expect(await screen.findByText(reading.noneToAdd)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:t.add})).toBeDisabled();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(transport.post).not.toHaveBeenCalled();
+  });
+
+  it('shows the provisional title without persisting it or requiring a form', async () => {
     transport.get.mockResolvedValueOnce(ok({...draft,title:''}));
     await open('/timeline/drafts/draft-1');
     await screen.findByText(original.content_preview);
-    expect(screen.queryByLabelText(t.name)).toBeNull();
+    expect(screen.getByLabelText(t.name)).toHaveAttribute('placeholder',original.content_preview);
     expect(screen.queryByLabelText(t.note)).toBeNull();
     expect(screen.getByText(reading.suggested)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:reading.optional}));

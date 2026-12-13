@@ -10,7 +10,10 @@
   "missing": "The original you opened is no longer in this experience.",
   "other": "Other records",
   "contents": "Chapters",
-  "optional": "Add a title, note or cover",
+  "optional": "Add a note or cover",
+  "checking": "Checking which records can be added…",
+  "noneToAdd": "No new records selected. Choose a different experience or select another record.",
+  "discardDetails": "Adding the records will discard this draft’s title, note and cover. To keep them, choose a new experience.",
   "suggested": "Uses the first selected record as the title until you add your own.",
   "backExperience": "Back to this experience"
 }
