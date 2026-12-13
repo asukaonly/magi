@@ -658,6 +658,7 @@ async def test_dismissed_continuation_can_be_restored_after_completion(timeline)
     await add_visit(memory, 2, 0)
     delta = (await client.get("suggestions")).json()["items"][0]
     assert delta["reason"] == "continuation" and len(delta["event_ids"]) == 1
+    assert delta["target_experience_title"] == item["display_title"]
     feedback = {"action": "dismiss", "event_ids": delta["event_ids"]}
     assert (await client.post("revisit-feedback", json=feedback)).status_code == 200
     await client.post(
@@ -916,3 +917,99 @@ async def test_read_chapters_beyond_first_page_without_relaxing_authority(timeli
     client.headers["x-magi-client-id"] = "paired"
     assert (await client.get(url, params={"chapter_id": "end"})).status_code == 404
     assert (await client.get(path, params={"focus_event_id": refs[102]})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_comparison_contains_only_permitted_context_and_never_adds_neighbors(timeline):
+    client, memory = timeline
+    for day in (0, 1):
+        await add_visit(memory, day, 0)
+        for index, name in ((-2, "earlier"), (-1, "music"), (1, "later")):
+            await memory.l1.store(
+                replace(
+                    _event(f"{day}-{name}", content=f"{name} detail"),
+                    timestamp=1704103200 + day * 86400 + index * 60,
+                    user_id=CANONICAL_LOCAL_USER,
+                    source="browser",
+                    metadata_json={"local_only": name == "music"},
+                )
+            )
+    params = {"start": 1704103000, "end": 1704200000, "timezone": "Asia/Shanghai"}
+    items = (await client.get("suggestions", params=params)).json()["items"]
+    card = items[0]
+    assert card["event_ids"] == ["visit-0-0", "visit-1-0"]
+    assert [day["anchor_id"] for day in card["comparison"]] == card["event_ids"]
+    assert [r["event_id"] for r in card["comparison"][0]["records"]] == [
+        "0-earlier",
+        "0-music",
+        "visit-0-0",
+        "0-later",
+    ]
+    assert "metadata_json" not in str(card)
+    assert not (await client.get("suggestions")).json()["items"][0].get("comparison")
+    assert (
+        await client.get("suggestions", params={**params, "timezone": "bad"})
+    ).status_code == 422
+    await client.post("revisit-feedback", json={"event_ids": ["0-earlier"], "action": "less"})
+    client.headers["x-magi-client-id"] = "paired"
+    result = await client.get("suggestions", params=params)
+    assert "music" not in result.text and "0-earlier" not in result.text
+    assert len(result.json()["items"][0]["comparison"]) == 2
+    result = await client.get("suggestions", params={**params, "start": 1704103300})
+    assert "comparison" not in result.json()["items"][0]
+
+
+@pytest.mark.asyncio
+async def test_period_story_requires_full_authority_and_uses_real_chapters(timeline, monkeypatch):
+    from magi.api.routers import timeline as timeline_routes
+    from magi.timeline.service import TimelineService
+
+    client, memory = timeline
+    monkeypatch.setattr(timeline_routes, "get_timeline_service", lambda: TimelineService(memory))
+    base = 1704103200
+    for index, name in enumerate(("Eizan", "River", "Song")):
+        await memory.l1.store(
+            replace(
+                _event(name, content=name),
+                timestamp=base + index * 86400,
+                user_id=CANONICAL_LOCAL_USER,
+                source="chrome_history",
+                metadata_json={"activity_snapshot": {"title": name, "summary": name}},
+            )
+        )
+    draft = (
+        await client.post(
+            "drafts", json={"event_ids": ["Eizan", "River", "two"], "idempotency_key": "open"}
+        )
+    ).json()
+    item = (
+        await client.post(
+            f"drafts/{draft['draft_id']}/commit",
+            json={"expected_revision": draft["revision"], "idempotency_key": "save"},
+        )
+    ).json()
+    key = item["experience_id"]
+    chapter = {
+        "action": "chapters",
+        "chapters": [{"chapter_id": "a", "title": "Along the river", "event_ids": ["River"]}],
+        "experience_id": key,
+        "expected_structure_revision": item["structure_revision"],
+        "expected_decision_revision": item["decision_revision"],
+        "idempotency_key": "edit",
+    }
+    assert (await client.post("experiences/apply", json=chapter)).status_code == 200
+    params = {"start": base - 60, "end": base + 3 * 86400, "scale": "week", "timezone": "UTC"}
+    review = (await client.get("viewport", params=params)).json()["period_review"]["reading"]
+    assert review["detail"]["event_id"] == "Song"
+    assert review["stories"][0]["experience_id"] == key
+    moments = review["stories"][0]["moments"]
+    assert [r["title"] for r in moments] == ["Eizan", "River"]
+    assert moments[-1]["chapter"] == "Along the river"
+    assert "metadata" not in str(review)
+    await client.post("revisit-feedback", json={"event_ids": ["Song"], "action": "less"})
+    assert (await client.get("viewport", params=params)).json()["period_review"]["reading"][
+        "detail"
+    ] is None
+    client.headers["x-magi-client-id"] = "paired"
+    review = (await client.get("viewport", params=params)).json()["period_review"]["reading"]
+    assert review["stories"] == []

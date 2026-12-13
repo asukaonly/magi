@@ -4,7 +4,7 @@ vi.mock('@/api/client', () => ({ api: transport, unwrapGatewayPayload: (value: u
 import { timelineApi } from '@/api/modules/timeline';
 
 const period = { start: 0, end: 86400, target_start: 0, scale: 'day', summary: 'Reviewed results', event_count: 10, source_types: ['chrome_history'], has_summary: false };
-const review = { periods: [period], topics: [], summary_status: 'pending', summary_updated_at: null, active_days: 1 };
+const review = { reading: { stories: [], detail: null }, periods: [period], topics: [], summary_status: 'pending', summary_updated_at: null, active_days: 1 };
 beforeEach(() => vi.resetAllMocks());
 it('validates bounded period data and forwards cancellation and timezone', async () => {
   transport.get.mockResolvedValue({ period_review: review });
@@ -13,7 +13,9 @@ it('validates bounded period data and forwards cancellation and timezone', async
   expect(transport.get.mock.calls[0][1]).toMatchObject({ signal: controller.signal, params: { timezone: 'Asia/Shanghai' } });
 });
 it.each([
-  undefined, { ...review, periods: Array.from({ length: 1000 }, () => period) },
+  undefined, { ...review, reading: { stories: [], detail: { title: "missing event" } } },
+  { ...review, reading: { detail: null, stories: [{title:"one", experience_id:"id", moments:[]}] } },
+  { ...review, periods: Array.from({ length: 1000 }, () => period) },
   { ...review, periods: [{ ...period, start: 'yesterday' }] },
   { ...review, summary_status: 'invented' }, { ...review, active_days: -1 },
 ])('rejects malformed period contracts', async period_review => {

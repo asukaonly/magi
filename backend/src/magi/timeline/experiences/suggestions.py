@@ -215,12 +215,14 @@ async def _card(
         return None
     target = next(iter(targets), None)
     target_version = None
+    target_title = None
     if target:
         try:
             item = await ExperienceReader(history).detail(target)
         except MemoryApplicationError:
             return None
         target_version = (item["structure_revision"], item["decision_revision"])
+        target_title = item["display_title"]
     saved = {link["event_id"] for link in members}
     selected = [e for e in group if e["event_id"] not in saved]
     if not selected:
@@ -268,6 +270,7 @@ async def _card(
         "event_ids": refs,
         "reason": "continuation" if target else reason,
         "target_experience_id": target,
+        "target_experience_title": target_title,
         "time_start": selected[0]["timestamp"],
         "time_end": selected[-1]["timestamp"],
         "title": evidence(selected[-1])["content_preview"],

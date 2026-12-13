@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
@@ -11,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ...memory.l2.experiences.curation import require_version
 from ...timeline.experiences import suggestions as organizer
 from ...timeline.experiences.application import Curation
+from ...timeline.period_moments import add_comparison
 from .memory.asset_uploads import read_uploaded_image
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_experiences import _history, _result
@@ -210,6 +213,7 @@ async def suggestions(
     start: float | None = None,
     end: float | None = None,
     dismissed: bool = False,
+    timezone: str | None = None,
     cursor: str | None = Query(None, min_length=1, max_length=128),
 ) -> dict[str, Any]:
     if start is not None and end is not None and start >= end:
@@ -219,7 +223,13 @@ async def suggestions(
         return await _result(organizer.feedback_page(history, limit, cursor))
     if cursor is not None:
         raise HTTPException(422, "Only feedback history supports pagination")
+    try:
+        zone = ZoneInfo(timezone) if timezone else None
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise HTTPException(422, "Invalid timeline timezone") from exc
     items = await _result(organizer.suggestions(history, limit=limit, start=start, end=end))
+    if zone and start is not None and end is not None and items:
+        await _result(add_comparison(history, items, start=start, end=min(end, time.time()), zone=zone))
     return {"items": items, "next_cursor": None}
 
 

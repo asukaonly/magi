@@ -105,7 +105,7 @@ describe("PeriodCard", () => {
   it("renders bounded period topics and ignores raw clusters on a month", () => {
     render(<PeriodCard scale="month" viewport={makeViewport({
       clusters: Array.from({ length: 5000 }, (_, index) => ({ block_id: String(index), label: 'Raw event' } as TimelineClusterBlock)),
-      period_review: { periods: [], topics: [{ topic_id: 'topic', title: 'Reporting', summary: 'Compare results', source_types: [], period_starts: [] }], summary_status: 'partial', summary_updated_at: null, active_days: 1 },
+      period_review: { reading: { stories: [], detail: null }, periods: [], topics: [{ topic_id: 'topic', title: 'Reporting', summary: 'Compare results', source_types: [], period_starts: [] }], summary_status: 'partial', summary_updated_at: null, active_days: 1 },
     })} dateLabel="October" onTogglePinned={vi.fn()} onHide={vi.fn()} pendingAction={{}} />);
     expect(screen.getByText('Reporting')).toBeInTheDocument();
     expect(screen.queryByText('Raw event')).not.toBeInTheDocument();

@@ -40,7 +40,15 @@ const draft = draftSummary.extend({
   user_note: z.string(), revision, event_ids: z.array(id), evidence: z.array(evidence),
   target_experience_id: id.nullish(),
 });
+const comparisonDay = z.object({
+  anchor_id: id,
+  records: z.array(z.object({
+    event_id: id, timestamp: z.number().finite(), title: id.max(240), source: z.string(),
+  })).min(1).max(5),
+}).refine(day => day.records.some(row => row.event_id === day.anchor_id));
 const suggestion = z.object({
+  target_experience_title: z.string().nullish(),
+  comparison: z.tuple([comparisonDay, comparisonDay]).optional(),
   feedback_kind: z.enum(['less', 'dismiss']).optional(),
   suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation']),
   title: z.string(), time_start: z.number(), time_end: z.number(), event_ids: z.array(id),
@@ -154,10 +162,13 @@ export const experienceApi = {
     const result = await api.delete(draftPath(item.draft_id), { data: { expected_revision: item.revision } });
     return ok.parse(unwrapGatewayPayload(result));
   },
-  async suggestions(dismissed = false, range?: {start: number; end: number}, cursor?: string) {
+  async suggestions(dismissed = false, range?: {start: number; end: number; timezone?: string}, cursor?: string) {
     const response = await api.get('/timeline/suggestions', {params: {limit: 3, dismissed, ...range, cursor}});
     const item = dismissed ? suggestion.required({feedback_kind:true}) : suggestion;
-    return page(item).parse(unwrapGatewayPayload(response));
+    return page(item.refine(row => !row.comparison || (
+      row.comparison[0].anchor_id !== row.comparison[1].anchor_id
+      && row.comparison.every(day => row.event_ids.includes(day.anchor_id))
+    ))).parse(unwrapGatewayPayload(response));
   },
   async feedback(item: Suggestion, action: 'undo' | 'dismiss' | 'less') {
     if (action === 'undo' && !item.feedback_kind) throw new Error('Missing feedback scope');

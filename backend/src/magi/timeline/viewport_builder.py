@@ -145,7 +145,7 @@ class TimelineViewportBuilder:
         if scale in ('week', 'month'):
             return await TimelinePeriodReviewBuilder(l1_store=self._l1, l3_store=self._l3).build(
                 scale=scale, query=interpreted_query, timezone=timezone, locale=locale,
-                query_text=query, focus=focus, history=restricted,
+                query_text=query, focus=focus, history=history,
             )
         sources = await self._load_viewport_sources(scale=scale, query=interpreted_query)
         if restricted:

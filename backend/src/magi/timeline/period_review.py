@@ -15,6 +15,7 @@ from magi.memory.l1.overview_contracts import EventOverview, EventOverviewQuery
 
 from ..memory.personal_history import PersonalHistory
 from .device_reads import readable_overview
+from .period_moments import Reading, pick_moments
 from .presentation_text import display_text, readable_label
 from .query_interpreter import TimelineQueryInterpretation, TimelineQueryInterpreter
 from .viewport_i18n import source_label
@@ -48,6 +49,7 @@ class PeriodReview:
     summary_status: Literal['ready', 'partial', 'pending']
     summary_updated_at: float | None
     active_days: int
+    reading: Reading = field(default_factory=lambda: Reading([], None))
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -99,12 +101,13 @@ class TimelinePeriodReviewBuilder:
             boundaries=tuple(boundaries), retrieval_scopes=tuple(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
             term_groups=tuple(groups),
         )
-        if history:
+        paired = history is not None and history.client_id != "local-owner"
+        if history and paired:
             facts = await readable_overview(history, spec)
         else:
             facts = await self._l1.read_event_overview(spec) if self._l1 is not None else EventOverview()
         summaries = await self._load_summaries(query) if not query.has_filters else []
-        if history:
+        if history and paired:
             summaries = await history.derivatives(summaries)
         days = self._days(boundaries, facts, summaries)
         periods = days if scale == 'week' else self._weeks(days, summaries, timezone)
@@ -125,6 +128,11 @@ class TimelinePeriodReviewBuilder:
             summary_updated_at=max(updated) if updated and max(updated) else None,
             active_days=sum(day.event_count > 0 for day in days),
         )
+        if history and getattr(history.memory, 'l2', None) and not query.has_filters and facts.previews:
+            async with history.memory.memory_operation_guard():
+                review.reading = await pick_moments(
+                    history, facts, cutoff=min(query.end, datetime.now().timestamp()), monthly=scale == 'month',
+                )
         source_counts: Counter[str] = Counter()
         for count in facts.counts:
             source_counts[count.source] += count.count

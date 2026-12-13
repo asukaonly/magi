@@ -6,7 +6,17 @@ const reviewPeriodSchema = z.object({
   scale: z.enum(['day', 'week']), summary: z.string(), event_count: z.number().int().nonnegative(),
   source_types: z.array(z.string()), has_summary: z.boolean(),
 });
+const momentSchema = z.object({
+  event_id: z.string().min(1), timestamp: z.number().finite(), source: z.string(),
+  title: z.string().min(1).max(240), chapter: z.string(),
+});
 const periodReviewSchema = z.object({
+  reading: z.object({
+    detail: momentSchema.nullable(),
+    stories: z.array(z.object({
+      experience_id: z.string().min(1), title: z.string(), moments: z.array(momentSchema).min(1).max(2),
+    })).max(2),
+  }),
   periods: z.array(reviewPeriodSchema).max(7),
   topics: z.array(z.object({
     topic_id: z.string(), title: z.string(), summary: z.string(), source_types: z.array(z.string()),
