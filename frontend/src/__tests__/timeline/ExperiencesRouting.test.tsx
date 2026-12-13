@@ -345,8 +345,12 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(screen.getByRole('article',{current:true})).toHaveFocus();
     await user.click(screen.getByRole('button',{name:en.timeline.find.before}));
     await screen.findByText(rows[1].content_preview);
+    expect(screen.getByText(rows[49].content_preview).closest('article')).toHaveFocus();
+    expect(screen.getByRole('article',{current:true})).toHaveTextContent(linked.content_preview);
     await user.click(screen.getByRole('button',{name:en.timeline.find.after}));
     await screen.findByText(rows[102].content_preview);
+    expect(screen.getByText(rows[100].content_preview).closest('article')).toHaveFocus();
+    expect(screen.getByRole('article',{current:true})).toHaveTextContent(linked.content_preview);
     expect(screen.getAllByRole('article')).toHaveLength(rows.length);
     expect(screen.getAllByRole('heading',{level:3}).length).toBeGreaterThan(1);
     expect(screen.getAllByText(linked.content_preview)).toHaveLength(1);

@@ -3,7 +3,7 @@ import { experienceApi, type ExperienceDetail } from '@/api/modules/timelineExpe
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 
-type Page = Awaited<ReturnType<typeof experienceApi.evidence>>;
+type Page = Awaited<ReturnType<typeof experienceApi.evidence>> & { boundary?: string };
 type Direction = 'start' | 'earlier' | 'later';
 type Section = ExperienceDetail['reading_sections'][number];
 
@@ -35,9 +35,11 @@ export function useChapterWindow(item: ExperienceDetail, section: Section, activ
       );
       if (!current()) return;
       if (page && direction === 'earlier') {
-        setPage({...page, previous_cursor: next.previous_cursor, items: [...next.items, ...page.items]});
+        setPage({...page, previous_cursor: next.previous_cursor, boundary: next.items.at(-1)?.event_id,
+          items: [...next.items, ...page.items]});
       } else if (page && direction === 'later') {
-        setPage({...page, next_cursor: next.next_cursor, items: [...page.items, ...next.items]});
+        setPage({...page, next_cursor: next.next_cursor, boundary: next.items[0]?.event_id,
+          items: [...page.items, ...next.items]});
       } else {
         setPage(next);
       }

@@ -155,7 +155,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   originals shows every record by date. Longer sections include the first
   and last record, two intermediate samples and the linked original, if any.
   Expand around that record and read earlier or later pages independently.
-  Records outside chapters remain accessible. Follow a record to its day or read
+  Paging moves the reading position to the adjacent new record and keeps
+  the original selection. Records outside chapters remain accessible.
+  Follow a record to its day or read
   adjacent records in place. Detail separates the user's words from
   system reviews. Edit chapters,
   remove or restore individual records, save a selection separately, or

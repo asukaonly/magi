@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import type { Evidence, ExperienceDetail } from '@/api/modules/timelineExperiences';
@@ -108,7 +108,7 @@ function ChapterSection({group, title, index, summary, reader}: {
     {records.map((record, position) => <Fragment key={record.event_id}>
       {byDay && dates[position] !== dates[position - 1] &&
         <h3 className="mt-4 border-b border-border/50 pb-1 text-sm font-medium text-muted-foreground">{dates[position]}</h3>}
-      <ReadingRow record={record} reader={reader} byDay={byDay} expanded={!!page}/>
+      <ReadingRow record={record} reader={reader} byDay={byDay} expanded={!!page} boundary={page?.boundary === record.event_id}/>
     </Fragment>)}
     {failed === 'later' && retry}
     {page?.next_cursor && failed !== 'later' && <Button variant="outline" size="sm" disabled={loading}
@@ -116,10 +116,19 @@ function ChapterSection({group, title, index, summary, reader}: {
   </>;
 }
 
-function ReadingRow({reader, record, byDay, expanded}: {reader: Reader; record: Evidence; byDay: boolean; expanded: boolean}) {
+function ReadingRow({reader, record, byDay, expanded, boundary}: {
+  reader: Reader; record: Evidence; byDay: boolean; expanded: boolean; boundary: boolean;
+}) {
   const {t, i18n} = useTranslation('app');
   const focus = useRef<HTMLElement>(null);
   const active = reader.active === record.event_id;
+  // Continue at the adjacent new record without changing the selected original.
+  useLayoutEffect(() => {
+    const row = focus.current;
+    if (!boundary || !row) return;
+    row.focus({preventScroll:true});
+    positionInReader(row, 'record');
+  }, [boundary]);
   const date = new Date(record.timestamp * 1000);
   const source = observationLabel(record.source, record.timestamp, t);
   useEffect(() => {
@@ -140,7 +149,7 @@ function ReadingRow({reader, record, byDay, expanded}: {reader: Reader; record: 
   }, [active, reader.linked, record.event_id, expanded]);
 
   return <article ref={focus} tabIndex={-1} aria-current={active || undefined}
-    className={cn('group -mx-2 rounded-md px-2 py-3 outline-hidden', active && 'bg-accent/50')}>
+    className={cn('group -mx-2 rounded-md px-2 py-3 outline-hidden focus-visible:ring-1 focus-visible:ring-ring', active && 'bg-accent/50')}>
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
       <div className="min-w-0 flex-1 basis-56">
         <button type="button" className="flex max-w-full items-start gap-2.5 rounded-sm text-left hover:text-primary"
