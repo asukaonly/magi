@@ -8,9 +8,8 @@ import secrets
 import time
 from typing import Any, Literal
 
-from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
-
 from ..core.persistence_errors import PersistenceUnavailableError
+from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from .archives.models import ArchivedL1Evidence
 from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint
@@ -298,7 +297,8 @@ class PersonalHistory:
             return None
         key = _key(anchor)
         result: dict[str, Any] = {"anchor": history_event(anchor), "coverage": "complete"}
-        for direction, token in (("before", before_cursor), ("after", after_cursor)):
+        pages: dict[Direction, str | None] = {"before": before_cursor, "after": after_cursor}
+        for direction, token in pages.items():
             items: list[Event] = []
             continuation = None
             if token or not (before_cursor or after_cursor):

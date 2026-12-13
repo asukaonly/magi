@@ -12,7 +12,7 @@ from .retained_governance import history_references, source_forget_ranges, withd
 async def governance_revision(memory: Any) -> tuple[Any, ...]:
     """Fence continuations against clears, source withdrawals and correction changes."""
     async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
-        rows = await db.execute_fetchall(
+        (state,) = await db.execute_fetchall(
             """SELECT generation,
                 (SELECT COUNT(*) FROM memory_source_event_tombstones),
                 (SELECT COUNT(*) FROM memory_projection_blocks),
@@ -24,7 +24,7 @@ async def governance_revision(memory: Any) -> tuple[Any, ...]:
                  WHERE state = 'active' AND transition_cancelled_at IS NULL)
                FROM memory_clear_state WHERE singleton_id=1"""
         )
-    return (memory.memory_operation_epoch(), get_subject_revision_generation(), *rows[0])
+    return (memory.memory_operation_epoch(), get_subject_revision_generation(), *state)
 
 
 async def governed_history(memory: Any, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
