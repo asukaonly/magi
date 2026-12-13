@@ -17,6 +17,7 @@ from ...application_errors import MemoryApplicationError
 from .codec import experience_chapter_row_to_dict, experience_row_to_dict
 from .experience_rows import _write_experience_chapters
 from .experience_sources import _event_references_are_active
+from .source_event_forgetting import retract_dependent_fields
 
 
 def digest(value: object) -> str:
@@ -68,13 +69,13 @@ async def restrict_structure(db: aiosqlite.Connection, key: str, now: float) -> 
             (key,),
         )
     )
-    refs = {str(row[0]) for row in rows}
+    refs_json = json.dumps(sorted({str(row[0]) for row in rows}))
     await withdraw_generated(db, key)
     await db.execute(
         """DELETE FROM experience_chapters WHERE experience_id=? AND
            (json_array_length(event_ids_json)=0 OR EXISTS (
              SELECT 1 FROM json_each(event_ids_json) WHERE value NOT IN (SELECT value FROM json_each(?))))""",
-        (key, json.dumps(sorted(refs))),
+        (key, refs_json),
     )
     if not rows:
         await db.execute("DELETE FROM experience_dependencies WHERE experience_id=?", (key,))
@@ -87,6 +88,12 @@ async def restrict_structure(db: aiosqlite.Connection, key: str, now: float) -> 
             (now, key),
         )
         return
+    affected = await db.execute_fetchall(
+        """SELECT DISTINCT field FROM experience_dependencies
+           WHERE experience_id=? AND event_id NOT IN (SELECT value FROM json_each(?))""",
+        (key, refs_json),
+    )
+    await retract_dependent_fields(db, [(key, row[0]) for row in affected])
     times = [float(row[1]) for row in rows if row[1] is not None]
     if len(times) != len(rows):
         raise invalid("Missing occurrence time")

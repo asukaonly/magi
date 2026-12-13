@@ -324,22 +324,30 @@ async def _revoke_field_sources(
         "UPDATE experience_receipts SET experience_id='' WHERE experience_id IN (SELECT value FROM json_each(?))",
         (json.dumps(experience_ids),),
     )
-    for column in ("user_label", "user_note", "user_cover_asset_ref"):
-        await db.execute(
-            f"""UPDATE experiences SET {column}=NULL, decision_revision=decision_revision+1
-                WHERE experience_id IN (
-                    SELECT experience_id FROM experience_dependencies
-                    WHERE field=? AND event_id IN (SELECT value FROM json_each(?))
-                )""",
-            (column, event_json),
-        )
-    await db.execute(
-        """DELETE FROM experience_dependencies
-           WHERE (experience_id, field) IN (
-               SELECT experience_id, field FROM experience_dependencies
-               WHERE event_id IN (SELECT value FROM json_each(?))
-           )""",
+    affected = await db.execute_fetchall(
+        """SELECT DISTINCT experience_id, field FROM experience_dependencies
+           WHERE event_id IN (SELECT value FROM json_each(?))""",
         (event_json,),
+    )
+    await retract_dependent_fields(db, [(row[0], row[1]) for row in affected])
+
+
+async def retract_dependent_fields(
+    db: aiosqlite.Connection, affected: list[tuple[str, str]],
+) -> None:
+    """A field loses all its provenance when any required source is withdrawn."""
+    if not affected:
+        return
+    for column in ("user_label", "user_note", "user_cover_asset_ref"):
+        keys = [(key,) for key, field in affected if field == column]
+        if keys:
+            await db.executemany(
+                f"""UPDATE experiences SET {column}=NULL, decision_revision=decision_revision+1
+                    WHERE experience_id=?""",
+                keys,
+            )
+    await db.executemany(
+        "DELETE FROM experience_dependencies WHERE experience_id=? AND field=?", affected
     )
 
 
@@ -637,6 +645,7 @@ __all__ = [
     "collect_experience_draft_source_references",
     "forget_experience_evidence",
     "invalidate_experiences_after_member_removal",
+    "retract_dependent_fields",
     "delete_experience_drafts_for_source_events",
     "delete_experience_drafts_for_source_references",
 ]
