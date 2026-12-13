@@ -7,7 +7,8 @@ import json
 
 from ....core.sqlite import sqlite_connection_async
 from ...personal_history import PersonalHistory, history_event
-from .curation import CurationStore, unavailable
+from .codec import experience_row_to_dict
+from .curation import digest, unavailable
 
 
 def evidence(event: dict[str, Any]) -> dict[str, Any]:
@@ -29,49 +30,96 @@ async def authorized(history: PersonalHistory, refs: list[str]) -> dict[str, dic
     return by_id
 
 
+async def experience_cards(
+    history: PersonalHistory, *, event_ids: list[str], query: str = "",
+    experience_ids: list[str] | None = None, limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Join exact members in bulk and authorize complete lineage before exposing a preview."""
+    path = getattr(getattr(history.memory, "l2", None), "db_path", None)
+    if not path or not (event_ids or query or experience_ids):
+        return []
+    selection = """
+        SELECT e.* FROM experiences e
+        WHERE e.owner_id=? AND e.status='active'
+        AND (e.experience_id IN (SELECT value FROM json_each(?))
+          OR (?!='' AND (instr(lower(user_label),lower(?)) OR instr(lower(user_note),lower(?))))
+          OR e.experience_id IN (SELECT experience_id FROM experience_members
+              WHERE member_type='event' AND role!='excluded' AND member_id IN (SELECT value FROM json_each(?))))
+        ORDER BY e.user_pinned DESC, e.time_end DESC, e.experience_id
+    """
+    async with sqlite_connection_async(path, profile="readonly") as db:
+        await db.execute("BEGIN")
+        rows = await db.execute_fetchall(
+            selection, (history.user_id, json.dumps(experience_ids or []), query, query, query, json.dumps(event_ids)),
+        )
+        if not rows:
+            return []
+        items = [experience_row_to_dict(row) for row in rows]
+        keys = json.dumps([item["experience_id"] for item in items])
+        refs: dict[str, list[str]] = {item["experience_id"]: [] for item in items}
+        dependencies: dict[str, set[str]] = {key: set() for key in refs}
+        chapters: dict[str, list[dict[str, Any]]] = {key: [] for key in refs}
+        for key, member in await db.execute_fetchall(
+            """SELECT experience_id,member_id FROM experience_members
+               WHERE member_type='event' AND role!='excluded' AND experience_id IN (SELECT value FROM json_each(?))
+               ORDER BY experience_id,occurred_at,member_id""", (keys,),
+        ):
+            refs[key].append(member)
+        for key, event_id in await db.execute_fetchall(
+            "SELECT experience_id,event_id FROM experience_dependencies WHERE experience_id IN (SELECT value FROM json_each(?))",
+            (keys,),
+        ):
+            dependencies[key].add(event_id)
+        for key, chapter, title, members in await db.execute_fetchall(
+            """SELECT experience_id,chapter_id,title,event_ids_json FROM experience_chapters
+               WHERE experience_id IN (SELECT value FROM json_each(?)) ORDER BY experience_id,position""", (keys,),
+        ):
+            chapters[key].append({"chapter_id": chapter, "title": title, "event_ids": json.loads(members)})
+    requested = list(dict.fromkeys(ref for group in refs.values() for ref in group))
+    originals = {row["event_id"]: row for row in await history.originals(requested)}
+    # Reject changes made while the remote or local L1 provider checked the originals.
+    async with sqlite_connection_async(path, profile="readonly") as db:
+        versions = {
+            row[0]: tuple(row[1:]) for row in await db.execute_fetchall(
+                """SELECT experience_id,structure_revision,decision_revision,updated_at FROM experiences
+                   WHERE owner_id=? AND status='active' AND experience_id IN (SELECT value FROM json_each(?))""",
+                (history.user_id, keys),
+            )
+        }
+    cards = []
+    for item in items:
+        key = item["experience_id"]
+        ids = refs[key]
+        if not ids or len(ids) != item["source_event_count"] or not dependencies[key] <= set(ids):
+            continue
+        if not set(ids) <= originals.keys() or versions.get(key) != (
+            item["structure_revision"], item["decision_revision"], item["updated_at"],
+        ):
+            continue
+        first = evidence(originals[ids[0]])["content_preview"]
+        title = item["user_label"] or first
+        note = item["user_note"]
+        cards.append({
+            "experience_id": key, "title": title, "time_start": item["time_start"], "time_end": item["time_end"],
+            "text": (note or item["user_label"] or first)[:400],
+            "attribution": "user" if note or item["user_label"] else "record",
+            "version": digest([key, item["structure_revision"], item["decision_revision"], item["annotation_revision"]]),
+            "source_event_ids": ids,
+            "chapters": [chapter for chapter in chapters[key] if set(chapter["event_ids"]) <= set(ids)],
+        })
+        if limit is not None and len(cards) >= limit:
+            break
+    return cards
+
+
 async def search_experiences(
     memory: Any, *, query: str, limit: int, user_id: str, event_ids: list[str], client_id: str
 ) -> list[dict[str, Any]]:
-    path = getattr(getattr(memory, "l2", None), "db_path", None)
-    if not path or limit <= 0:
+    if limit <= 0:
         return []
     history = PersonalHistory(memory, user_id=user_id, client_id=client_id)
-    async with sqlite_connection_async(path) as db:
-        rows = await db.execute_fetchall(
-            """
-            SELECT e.experience_id,e.time_start,e.time_end,e.user_label,e.source_event_count,
-                json_group_array(m.member_id) AS refs
-            FROM experiences e JOIN experience_members m USING(experience_id)
-            WHERE owner_id=? AND status='active' AND member_type='event' AND role!='excluded'
-                AND ((?!='' AND (instr(lower(user_label),lower(?)) OR instr(lower(user_note),lower(?))))
-                OR e.experience_id IN (SELECT experience_id FROM experience_members
-                  WHERE member_type='event' AND role!='excluded' AND member_id IN (SELECT value FROM json_each(?))))
-            GROUP BY e.experience_id ORDER BY e.user_pinned DESC,e.time_end DESC,e.experience_id LIMIT ?
-        """,
-            (user_id, query, query, query, json.dumps(event_ids), limit),
-        )
-    if not rows:
-        return []
-    groups = [json.loads(row["refs"]) for row in rows]
-    originals = {
-        row["event_id"]: row
-        for row in await history.originals([key for group in groups for key in group])
-    }
-    result = []
-    async with sqlite_connection_async(path) as db:
-        for row, keys in zip(rows, groups, strict=True):
-            if len(keys) != row["source_event_count"] or not set(keys) <= originals.keys():
-                continue
-            current = await CurationStore(path, user_id).snapshot(db, row["experience_id"])
-            if set(current["source_event_ids"]) != set(keys):
-                continue
-            result.append(
-                {
-                    "experience_id": row["experience_id"],
-                    "title": current["user_label"]
-                    or evidence(originals[keys[0]])["content_preview"],
-                    "time_start": current["time_start"],
-                    "time_end": current["time_end"],
-                }
-            )
-    return result
+    cards = await experience_cards(history, event_ids=event_ids, query=query, limit=limit)
+    return [
+        {key: card[key] for key in ("experience_id", "title", "time_start", "time_end")}
+        for card in cards
+    ]

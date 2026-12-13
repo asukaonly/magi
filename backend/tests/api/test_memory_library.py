@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from _shared.memory_api import MemoryApiStub
 from magi.api.routers.memory import memory_router, library_routes
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
-from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from magi.memory.personal_history import PersonalHistory
 
 
 @pytest.fixture
@@ -20,6 +20,10 @@ def client(monkeypatch):
         "timestamp": 100.0, "embedding": [1.0], "metadata_json": {"private": "hidden"},
     }]), count_events=AsyncMock(return_value=1))
     memory = MemoryApiStub(l1=l1)
+    l1.page = AsyncMock(return_value=(l1.query_events.return_value, None, False))
+    l1.originals = AsyncMock(return_value=l1.query_events.return_value)
+    monkeypatch.setattr(PersonalHistory, "page", l1.page)
+    monkeypatch.setattr(PersonalHistory, "originals", l1.originals)
     monkeypatch.setattr(library_routes.dependencies, "_resolve_unified_memory", lambda: memory)
     monkeypatch.setattr(library_routes, "canonical_self_id", lambda _: "local_user")
     app = FastAPI()
@@ -35,15 +39,14 @@ def test_events_expose_only_product_fields_and_governed_scope(client):
     item = response.json()["items"][0]
     assert item["text"] == "Walked today" and item["can_delete"]
     assert "embedding" not in item and "metadata_json" not in item
-    assert l1.query_events.call_args.kwargs["l1_retrieval_scopes"] == list(USER_VISIBLE_L1_RETRIEVAL_SCOPES)
-    assert l1.count_events.call_args.kwargs["l1_retrieval_scopes"] == list(USER_VISIBLE_L1_RETRIEVAL_SCOPES)
+    l1.page.assert_awaited_once_with(limit=40, cursor=None)
 
 
 def test_evidence_missing_is_not_a_fabricated_record(client):
     http, l1 = client
-    l1.query_events.return_value = []
+    l1.originals.return_value = []
     assert http.get("/api/memory/library/evidence/forgotten").status_code == 404
-    assert l1.query_events.call_args.kwargs["event_id"] == "forgotten"
+    l1.originals.assert_awaited_once_with(["forgotten"])
 
 
 def test_portrait_preserves_review_and_correction_identity(client, monkeypatch):
@@ -60,10 +63,65 @@ def test_portrait_preserves_review_and_correction_identity(client, monkeypatch):
 
 
 def test_search_uses_governed_retrieval_and_deduplicates(client, monkeypatch):
-    http, _ = client
+    http, l1 = client
     event = {"event_id": "same", "content": "Found", "source": "chat"}
+    l1.originals.return_value = [event]
     query = AsyncMock(return_value={"l1_events": [event, event], "l2_assertions": []})
     monkeypatch.setattr(library_routes, "search_memory", query)
     page = http.get("/api/memory/library?query=walk").json()
     assert page["total"] == 1 and query.call_args.args[0].query == "walk"
     assert http.get("/api/memory/library?limit=101").status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_library_checks_complete_lineage_and_paginates_native_evidence(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    import aiosqlite
+    from httpx import ASGITransport, AsyncClient
+
+    from magi.api.routers.timeline import timeline_router
+    from magi.identity import CANONICAL_LOCAL_USER
+    from memory.test_durable_forgetting import _build_memory, _event
+
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        for i in range(6):
+            event = replace(_event(f"r{i}", timestamp=100 + i), user_id=CANONICAL_LOCAL_USER,
+                            metadata_json={"local_only": i == 5})
+            await memory.l1.store(event)
+        async with aiosqlite.connect(memory.memory_db_path) as db:
+            await db.execute("""INSERT INTO experiences(experience_id,status,owner_id,user_label,user_note,
+                    time_start,time_end,source_event_count,created_at,updated_at)
+                VALUES('trip','active',?,'My trip','A work trip',100,105,6,1,1)""", (CANONICAL_LOCAL_USER,))
+            await db.executemany("""INSERT INTO experience_members(experience_id,member_type,member_id,occurred_at,added_at)
+                VALUES('trip','event',?,?,1)""", [(f"r{i}", 100 + i) for i in range(6)])
+            await db.commit()
+        monkeypatch.setattr(library_routes.dependencies, "_resolve_unified_memory", lambda: memory)
+        monkeypatch.setattr(library_routes, "search_memory", AsyncMock(return_value={
+            "l2_experiences": [{"experience_id": "trip", "title": "obsolete"}, {"experience_id": "missing"}],
+        }))
+        app = FastAPI()
+        app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+        app.include_router(_build_public_router(timeline_router, _PUBLIC_ROUTE_METHODS["timeline"]), prefix="/api/timeline")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/") as client:
+            client.headers["x-magi-client-id"] = "paired"
+            assert (await client.get("memory/library?query=trip")).json()["items"] == []
+            assert (await client.get("memory/library/evidence/r5")).status_code == 404
+            client.headers["x-magi-client-id"] = "local-owner"
+            item = (await client.get("memory/library?query=trip")).json()["items"][0]
+            assert (item["title"], item["text"], item["timestamp"], item["attribution"]) == (
+                "My trip", "A work trip", 100, "user",
+            )
+            assert item["evidence_ids"] == ["r0", "r1", "r2"] and item["has_more_evidence"]
+            first = (await client.get("timeline/experiences/trip/evidence?limit=4")).json()
+            assert first["version"] == item["version"]
+            second = (await client.get("timeline/experiences/trip/evidence", params={"cursor": first["next_cursor"]})).json()
+            assert [row["event_id"] for row in second["items"]] == ["r4", "r5"]
+            assert second["next_cursor"] is None
+            await memory.l1.mark_deleted("r5")
+            assert (await client.get("memory/library?query=trip")).json()["items"] == []
+            assert (await client.get("timeline/experiences/trip/evidence")).status_code == 404
+    finally:
+        await memory.shutdown()

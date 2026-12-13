@@ -14,6 +14,13 @@ HTTP product boundary; a desktop's local service launcher is not part of that bo
   of the existing portrait, event, story and retrieval owners; it never exposes
   embeddings or raw storage metadata. Exact evidence reads use the same visible
   event scope and forgetting filters as the desktop memory browser.
+  For the events view, `total` is a lower bound while another page is available.
+  A search result of kind `experience` carries the owner-preferred title,
+  attribution, occurrence time, version and at most three authorized original
+  IDs. Resolve the full evidence using the protected
+  `GET /api/timeline/experiences/{experience_id}/evidence` and its continuation.
+  Require the same version throughout. Reauthorize before showing an experience
+  and discard its evidence when the device, data epoch or access changes.
 - Management contracts cover server settings, plugin installation/configuration,
   memory maintenance and diagnostics. A client implements only the management
   surfaces it presents. It does not reproduce worker bootstrap or plugin loading.

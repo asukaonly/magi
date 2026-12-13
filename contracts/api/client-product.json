@@ -3658,6 +3658,21 @@
             ],
             "title": "Assertion Id"
           },
+          "attribution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "record"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution"
+          },
           "can_delete": {
             "default": false,
             "title": "Can Delete",
@@ -3677,6 +3692,22 @@
             ],
             "title": "Correction Options"
           },
+          "correction_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "uncorrected",
+                  "later_corrected",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Status"
+          },
           "correction_value": {
             "anyOf": [
               {
@@ -3694,6 +3725,11 @@
             },
             "title": "Evidence Ids",
             "type": "array"
+          },
+          "has_more_evidence": {
+            "default": false,
+            "title": "Has More Evidence",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -3749,6 +3785,17 @@
               }
             ],
             "title": "Updated At"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
