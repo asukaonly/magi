@@ -640,14 +640,14 @@ class TimelineViewportBuilder:
                 [float(start), float(end)],
             )
             try:
-                return await self._l2.list_tom_assertions(
+                return list(await self._l2.list_tom_assertions(
                     entity_id=_CANONICAL_SELF_ENTITY_ID,
                     temporal_clause=clause,
                     limit=200,
-                )
+                ))
             except TypeError:
                 pass
-        return await self._l2.list_tom_assertions(entity_id=_CANONICAL_SELF_ENTITY_ID, limit=200)
+        return list(await self._l2.list_tom_assertions(entity_id=_CANONICAL_SELF_ENTITY_ID, limit=200))
 
     async def _load_snapshots(
         self,
@@ -659,15 +659,15 @@ class TimelineViewportBuilder:
             return []
         if start is not None and end is not None:
             try:
-                return await self._l2.list_tom_snapshots(
+                return list(await self._l2.list_tom_snapshots(
                     entity_id=_CANONICAL_SELF_ENTITY_ID,
                     start_time=start,
                     end_time=end,
                     limit=50,
-                )
+                ))
             except TypeError:
                 pass
-        return await self._l2.list_tom_snapshots(entity_id=_CANONICAL_SELF_ENTITY_ID, limit=50)
+        return list(await self._l2.list_tom_snapshots(entity_id=_CANONICAL_SELF_ENTITY_ID, limit=50))
 
     async def _load_episodes(self, *, start: float, end: float) -> list[dict[str, Any]]:
         """Load durable L2 episodes that overlap the viewport window.

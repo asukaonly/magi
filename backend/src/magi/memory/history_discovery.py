@@ -63,7 +63,7 @@ async def _sample(
     l1 = history.memory.l1
     generation, watermark = await l1.history_watermark()
     page_query = replace(scope, watermark=watermark, limit=100)
-    accepted = []
+    accepted: list[Event] = []
     for _ in range(0, _SCAN_LIMIT, 100):
         batch = await l1.query_event_history(page_query)
         accepted.extend(row for row in batch if history.allowed(row) and _matches(row, page_query))
