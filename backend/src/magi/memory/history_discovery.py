@@ -11,7 +11,7 @@ from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .evidence.recall import CONVERSATION_SOURCES
 from .history_governance import governance_revision, governed_history
 from .history_ranking import Ranked, rank as _rank
-from .history_signals import ESTABLISHED, Similarities, linked_pairs, memberships, read_vectors
+from .history_signals import ESTABLISHED, Pair, Similarities, linked_pairs, memberships, read_vectors
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches, _title, history_event
@@ -73,6 +73,21 @@ async def _sample(
     return await governed_history(history.memory, accepted), len(batch) == page_query.limit
 
 
+def _anchor_matches(pairs: list[Pair]) -> Ranked:
+    """Keep a busy activity window from crowding out other connections."""
+    direct: Ranked = []
+    context: Ranked = []
+    clues: Ranked = []
+    for _, key, reasons, _ in pairs:
+        if "possible" in reasons:
+            clues.append((key, reasons))
+        elif "episode" in reasons and set(reasons) <= {"episode", "nearby", "semantic"}:
+            context.append((key, reasons))
+        else:
+            direct.append((key, reasons))
+    return direct + context[:3] + clues[:5]
+
+
 async def _rank_related(
     history: PersonalHistory, rows: list[Event], query: str, anchor: str | None, indexed: list[str],
     unrelated: set[tuple[str, str]],
@@ -97,8 +112,7 @@ async def _rank_related(
         linked_pairs, rows, links, vectors, anchors=seeds, unrelated=unrelated, explicit_anchor=bool(anchor),
     )
     if anchor:
-        related = [(key, why) for _, key, why, _ in pairs]
-        return sorted(related, key=lambda hit: "possible" in hit[1]), coverage
+        return _anchor_matches(pairs), coverage
     # Expand one hop only. A result related to an anchor must not recursively
     # recruit its own neighbors. Preserve independent direct matches.
     direct = dict(ranked)

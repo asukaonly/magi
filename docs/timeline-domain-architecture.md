@@ -229,6 +229,9 @@ already visible exact hits before grouping the remaining clues, shows
 tentative records last and preserves their actual reasons and pair actions.
 These ranked results are bounded suggestions. They carry no continuation,
 cannot replace exact history pages and never populate a draft automatically.
+For a single anchor, show at most three additional records supported only
+by the same activity segment, time and similarity, then up to five tentative
+leads. The owner can still read the full surrounding history.
 A description in the organizer opens the reader for explicit selection.
 The draft receives the chosen original IDs. Archive access remains opt-in.
 

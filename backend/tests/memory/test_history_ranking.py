@@ -126,3 +126,12 @@ def test_cross_script_recurring_page_and_distinct_terms_share_the_first_results(
     hits = rank(rows, "pottery and watercolor", ["0", "1", "2"], scores)
     assert [i for i, _ in hits[:2]] == ["0", "3"]
     assert all("possible" in why for _, why in hits)
+
+
+def test_explicit_anchor_does_not_fill_the_page_with_one_activity_window():
+    pairs = [("a", str(i), ("episode", "nearby", "semantic"), .86) for i in range(32)]
+    pairs.extend([("a", "kept", ("episode", "experience"), .98),
+                  ("a", "title", ("terms", "episode"), .86)])
+    pairs.extend(("a", f"hint{i}", ("semantic", "possible"), .8) for i in range(8))
+    result = history_discovery._anchor_matches(pairs)
+    assert [key for key, _ in result] == ["kept", "title", "0", "1", "2", *[f"hint{i}" for i in range(5)]]
