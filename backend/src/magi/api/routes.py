@@ -203,6 +203,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/drafts/{draft_id}/cover": {"POST"},
         "/drafts/{draft_id}/commit": {"POST"},
         "/find": {"POST"},
+        "/discover": {"POST"},
         "/events/{event_id}/around": {"GET"},
         "/context": {"POST"},
         "/viewport": {"GET"},

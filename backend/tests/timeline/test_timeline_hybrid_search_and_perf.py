@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +18,7 @@ from magi.memory.event_contracts import (
     TomDepth,
 )
 from magi.memory.l3.models import L3Candidate
+from magi.memory.personal_history import PersonalHistory
 from magi.memory.unified_store import MemoryStoreTuning
 from magi.timeline.context_bundle_builder import TimelineContextBundleBuilder
 from magi.timeline.service import TimelineService
@@ -162,6 +162,7 @@ async def test_cross_viewport_hybrid_search_and_five_month_old_day_state_bands(
             scale="hour",
             start=today_start,
             end=today_end,
+            history=PersonalHistory(store, user_id="local_user", client_id="local-owner"),
             query="上周听的歌",
             locale="zh-CN",
         )
@@ -172,6 +173,7 @@ async def test_cross_viewport_hybrid_search_and_five_month_old_day_state_bands(
             scale="hour",
             start=today_start,
             end=today_end,
+            history=PersonalHistory(store, user_id="local_user", client_id="local-owner"),
             query="三个月前咖啡馆看书",
             locale="zh-CN",
         )
@@ -182,6 +184,7 @@ async def test_cross_viewport_hybrid_search_and_five_month_old_day_state_bands(
             scale="hour",
             start=today_start,
             end=today_end,
+            history=PersonalHistory(store, user_id="local_user", client_id="local-owner"),
             query="yesterday git commit",
             locale="en",
         )

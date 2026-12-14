@@ -688,3 +688,21 @@ Proximity alone supplies no edge. These scores estimate relevance and confer no
 authority to write a membership, preference or interpretation. Timeline owns
 presentation, suppression and confirmation. The chat evidence and model egress
 pipelines remain independent.
+
+`history_discovery.ranked_originals` serves the day/hour search viewport
+and the owner reader. A request scans at most 4,000 records in the selected
+time/source range, newest first. Overflow is partial. Up to 500 lexical
+hits in the full requested time range can supplement the sample after
+authorization, as can a bounded time window around an older anchor.
+Narrowing the date range moves the semantic comparison to that period.
+This is not exhaustive semantic search of unlimited history. Archive reads
+remain opt-in and rely on authorized text and structural signals.
+
+The local L1 adapter reads at most 32 chunks per original and 8,192 per
+request. Missing blocks and capped vectors reduce semantic coverage.
+Rank fusion uses literal matches, distinctive terms, L1 BM25 order and
+local cosine scores. A weak, flat vector distribution can return no
+candidates. Only first-hop evidence can supplement direct matches. Matching
+chat transcripts do not expand into activities they merely enumerate.
+Feedback and correction checks run before ranking and release. The
+separate literal history endpoint retains its own stable continuation.

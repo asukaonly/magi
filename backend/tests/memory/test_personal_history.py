@@ -5,6 +5,7 @@ import time
 import aiosqlite
 import pytest
 
+from magi.memory.history_discovery import AnchorUnavailable, discover
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
 from magi.memory.l2.experiences.authority import evidence
 from magi.memory.personal_history import HistoryChanged, PersonalHistory
@@ -109,6 +110,10 @@ async def test_corrections_never_override_withdrawal(history):
     assert old["correction_status"] == "later_corrected" and old["correction_event_id"] == "new"
     remote = PersonalHistory(history.memory, user_id="u1", client_id="paired")
     assert (await remote.originals(["old"]))[0]["correction_event_id"] is None
+    with pytest.raises(AnchorUnavailable):
+        await discover(history, anchor_event_id="old")
+    result = await discover(history, query="京都")
+    assert [item["event"]["event_id"] for item in result["candidates"]] == ["new"]
     await history.memory.forget_source_event("old")
     assert not await history.originals(["old"])
 
@@ -125,6 +130,11 @@ async def test_archive_opt_in_order_and_window(history):
     query = await history.find(query="京都", include_archived=True, limit=2)
     assert [row["event_id"] for row in query["events"]] == ["a5", "a4"]
     assert query["coverage"] == "complete"
+    live = await discover(history, query="京都")
+    assert [item["event"]["event_id"] for item in live["candidates"]] == ["a0"]
+    expanded = await discover(history, query="京都", include_archived=True)
+    assert len(expanded["candidates"]) == 6
+    assert sum(item["event"]["archived"] for item in expanded["candidates"]) == 5
     assert await history.around("a2") is None
     nearby = await history.around("a2", include_archived=True, limit=2)
     assert [row["event_id"] for row in nearby["before"]] == ["a0", "a1"]

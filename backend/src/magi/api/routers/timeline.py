@@ -63,7 +63,7 @@ async def get_timeline_viewport(
     scale: str = Query(pattern="^(month|week|day|hour)$"),
     start: float = Query(...),
     end: float = Query(...),
-    query: Optional[str] = Query(default=None),
+    query: Optional[str] = Query(default=None, max_length=256, pattern=r"^[^\x00]*$"),
     timezone: Optional[str] = Query(default=None),
     locale: str = Query(default="en"),
     focus: str = Query(default="self", pattern="^self$"),

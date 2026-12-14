@@ -141,10 +141,10 @@ def _jieba_cut(text: str) -> list[str]:
         return list(text)
 
 
-def extract_query_tokens(text: str) -> list[str]:
+def extract_query_tokens(text: str, *, stem_latin: bool = True) -> list[str]:
     """Extract normalized ranking tokens from a query or event body.
 
-    Latin/numeric tokens are stemmed via ``_normalize_query_token``.
+    Preserve literal names for original-text comparisons by disabling Latin stemming.
     CJK text is segmented with jieba (falls back to character unigrams).
     """
     lowered = str(text or "").lower()
@@ -161,7 +161,7 @@ def extract_query_tokens(text: str) -> list[str]:
         else:
             # Latin/numeric segment → regex + stemmer
             for token in re.findall(r"[a-z0-9]+", segment):
-                normalized = _normalize_query_token(token)
+                normalized = _normalize_query_token(token) if stem_latin else token
                 if normalized and normalized not in _RERANK_STOP_WORDS:
                     result.append(normalized)
     return result

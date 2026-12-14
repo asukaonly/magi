@@ -14,8 +14,9 @@ from magi.identity.defaults import CANONICAL_LOCAL_USER
 
 from ..core.logger import get_logger
 from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from ..memory.history_discovery import ranked_originals
 from ..memory.l2.experiences.authority import intersect_episode_members
-from ..memory.personal_history import PersonalHistory
+from ..memory.personal_history import HistoryChanged, PersonalHistory
 from .cluster_builder import TimelineClusterBuilder
 from .context_bundle_builder import TimelineContextBundleBuilder
 from .device_reads import readable_sources
@@ -152,7 +153,7 @@ class TimelineViewportBuilder:
                 scale=scale, query=interpreted_query, timezone=timezone, locale=locale,
                 query_text=query, focus=focus, history=history,
             )
-        sources = await self._load_viewport_sources(scale=scale, query=interpreted_query)
+        sources = await self._load_viewport_sources(scale=scale, query=interpreted_query, history=history)
         if restricted:
             sources = await readable_sources(restricted, sources)
         sources = self._filter_viewport_sources(sources, interpreted_query)
@@ -217,6 +218,7 @@ class TimelineViewportBuilder:
         *,
         scale: str,
         query: TimelineQueryInterpretation,
+        history: PersonalHistory | None,
     ) -> ViewportSourceData:
         window = {"start": query.start, "end": query.end}
         event_result, summaries, assertions, snapshots, episodes, hybrid_events = await asyncio.gather(
@@ -225,7 +227,7 @@ class TimelineViewportBuilder:
             self._load_assertions(**window),
             self._load_snapshots(**window),
             self._load_episodes(**window) if scale in ("day", "week") else asyncio.sleep(0, result=[]),
-            self._search_events_hybrid(query) if query.has_filters and query.search_query else asyncio.sleep(0, result=[]),
+            self._search_events_hybrid(query, history) if history and query.search_query else asyncio.sleep(0, result=[]),
         )
         events, events_truncated = event_result
         hybrid_matched_ids: set[str] = set()
@@ -508,87 +510,16 @@ class TimelineViewportBuilder:
         return events, truncated
 
     async def _search_events_hybrid(
-        self,
-        query: TimelineQueryInterpretation,
+        self, query: TimelineQueryInterpretation, history: PersonalHistory,
     ) -> list[dict[str, Any]]:
-        """Run FTS5 BM25 + vector + cold-archive search for a timeline text query."""
-        candidate_ids: list[str] = []
-        seen_ids: set[str] = set()
-        results: list[dict[str, Any]] = []
-
-        if self._l1 is not None and query.search_query:
-            if hasattr(self._l1, "bm25_search"):
-                try:
-                    bm25_hits = await self._l1.bm25_search(
-                        query.search_query,
-                        limit=100,
-                        start_time=query.start,
-                        end_time=query.end,
-                        l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-                    )
-                    for event_id, _score in bm25_hits or []:
-                        eid = str(event_id)
-                        if eid and eid not in seen_ids:
-                            seen_ids.add(eid)
-                            candidate_ids.append(eid)
-                except Exception as exc:
-                    logger.debug("Timeline FTS5 search skipped", error=str(exc))
-
-            if hasattr(self._l1, "vector_search"):
-                try:
-                    vec_hits = await self._l1.vector_search(
-                        query=query.search_query,
-                        limit=50,
-                    )
-                    for hit in vec_hits or []:
-                        eid = str(getattr(hit, "entity_id", "") or "").split("::", 1)[0]
-                        if eid and eid not in seen_ids:
-                            seen_ids.add(eid)
-                            candidate_ids.append(eid)
-                except Exception as exc:
-                    logger.debug("Timeline vector search skipped", error=str(exc))
-
-            if candidate_ids and hasattr(self._l1, "fetch_events"):
-                try:
-                    hydrated = await self._l1.fetch_events(
-                        candidate_ids,
-                        time_start=query.start,
-                        time_end=query.end,
-                        l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-                    )
-                    results.extend(hydrated)
-                except Exception as exc:
-                    logger.debug("Timeline hybrid hydration skipped", error=str(exc))
-
-        if self._archives is not None and query.search_query:
-            try:
-                archived = await self._archives.search(
-                    query=query.search_query,
-                    layer="l1",
-                    start_time=query.start,
-                    end_time=query.end,
-                    limit=100,
-                )
-                present = {str(ev.get("event_id") or "") for ev in results}
-                for item in archived.items:
-                    if item.record_id in present:
-                        continue
-                    results.append(
-                        {
-                            "event_id": item.record_id,
-                            "timestamp": float(item.occurred_at),
-                            "source": item.source,
-                            "event_type": item.event_type,
-                            "content": item.content,
-                            "metadata_json": {"archived": True},
-                            "archived": True,
-                        }
-                    )
-                    present.add(item.record_id)
-            except Exception as exc:
-                logger.debug("Timeline archive search skipped", error=str(exc))
-
-        return results
+        """Use the same scoped owner ranking as the reader, without chat processing."""
+        try:
+            rows, _, _ = await ranked_originals(
+                history, query=query.search_query, start=query.start, end=query.end, limit=100,
+            )
+        except HistoryChanged:
+            return []
+        return [row for row, _ in rows]
 
     async def _load_archived_l1_events(self, *, start: float, end: float) -> list[dict[str, Any]]:
         if self._archives is None:

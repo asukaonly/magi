@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -237,7 +238,9 @@ async def test_timeline_service_localizes_state_marker_fallback() -> None:
     assert viewport["state_summary"]["notable_changes"][0]["label"] == "状态变化"
 
 
-async def test_timeline_service_interprets_natural_language_query() -> None:
+async def test_timeline_service_interprets_natural_language_query(monkeypatch) -> None:
+    ranking = AsyncMock(return_value=([], "complete", "unavailable"))
+    monkeypatch.setattr("magi.timeline.viewport_builder.ranked_originals", ranking)
     l1_store = _FakeL1Store()
     service = build_timeline_service(
         SimpleNamespace(
@@ -257,6 +260,10 @@ async def test_timeline_service_interprets_natural_language_query() -> None:
     )
 
     assert l1_store.last_query is not None
+    ranking.assert_awaited_once()
+    assert ranking.await_args.kwargs["start"] == l1_store.last_query["start_time"]
+    assert ranking.await_args.kwargs["end"] == l1_store.last_query["end_time"]
+    assert ranking.await_args.args[0].client_id == "local-owner"
     assert l1_store.last_query["start_time"] == (14 - 7) * 24 * 60 * 60.0
     assert viewport["overview"]["title"] == "Day overview"
     assert viewport["summary"]["event_count"] == 1
