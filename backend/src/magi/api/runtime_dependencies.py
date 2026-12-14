@@ -1,15 +1,18 @@
 """Explicit collaborators supplied by the composition root to product APIs."""
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from magi.core.container import optional_binding, require_binding
 from magi.user_profile.ports import UserProjectionRepositories
+
+if TYPE_CHECKING:
+    from ..timeline.service import TimelineService
 
 
 @dataclass(frozen=True, slots=True)
 class ApiRuntimeDependencies:
     user_projection_repositories: UserProjectionRepositories | None = None
-    timeline_service: Any = None
+    timeline_service: TimelineService | None = None
     outreach_service: Any = None
     plugin_user_content_clear: Any = None
     channels_module: Any = None
