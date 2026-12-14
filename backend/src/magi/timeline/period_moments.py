@@ -21,7 +21,7 @@ from .period_text import moment_title, preview_text
 _CHAT = frozenset({"chat", "chat_projector", "chat_message", "conversation"})
 
 
-def _personal_record(event: dict[str, Any]) -> bool:
+def personal_record(event: dict[str, Any]) -> bool:
     """Only user words and direct observations belong in passive reminiscence."""
     author = event.get("author_type")
     if event.get("source") in _CHAT and author != "user":
@@ -38,7 +38,7 @@ def _personal_record(event: dict[str, Any]) -> bool:
 
 async def latest_record_preview(history: PersonalHistory, event: dict[str, Any]) -> str:
     """Use only the original already authorized by the empty day's history lookup."""
-    if not _personal_record(event) or is_excluded_from_llm(event):
+    if not personal_record(event) or is_excluded_from_llm(event):
         return ""
     metadata = event.get("metadata_json") or {}
     snapshot = metadata.get("activity_snapshot") or {}
@@ -87,7 +87,7 @@ async def _stories(
     stories: list[Story] = []
     used: set[str] = set()
     async for match in period_experiences(
-        history, start=start, end=cutoff, accept=_personal_record
+        history, start=start, end=cutoff, accept=personal_record
     ):
         candidates = [row for row in match.matching_evidence if row["event_id"] not in used]
         omitted = await store.omitted_previews([row["event_id"] for row in candidates])
@@ -133,7 +133,7 @@ async def pick_moments(
     verified = []
     for event in await history.originals(list(previews)) if previews else ():
         row = previews[event["event_id"]]
-        if not _personal_record(event) or event["timestamp"] != row.timestamp:
+        if not personal_record(event) or event["timestamp"] != row.timestamp:
             continue
         original = history_event(event)
         verified.append(
@@ -181,7 +181,7 @@ async def _comparison_window(
     zone: ZoneInfo,
 ) -> dict[str, Any] | None:
     key = anchor["event_id"]
-    page = await history.around(key, limit=2, accept=_personal_record)
+    page = await history.around(key, limit=2, accept=personal_record)
     if not page or page["anchor"]["timestamp"] != anchor["timestamp"]:
         return None
     day = datetime.fromtimestamp(anchor["timestamp"], zone).date()
@@ -220,7 +220,7 @@ async def add_comparison(
     best = -1
     winner = None
     for item in items:
-        if item["reason"] == "continuation":
+        if item["reason"] in {"continuation", "related_update"}:
             continue
         candidates = [row for row in item["evidence"] if start <= row["timestamp"] < end]
         if len(candidates) < 2:

@@ -22,6 +22,7 @@ from ...memory.personal_history import PersonalHistory
 from ...scheduler.contracts import ScheduledTargetType
 from ...scheduler.provider import require_scheduler_service
 from ..period_text import moment_title, preview_text
+from . import topic_offers
 
 Row = dict[str, Any]
 SOURCES = (*BROWSERS, "github_activity", "netease_music")
@@ -300,6 +301,15 @@ async def suggestions(
             break
     if only_anchor:
         return result
+    # Leave room for a possible topic without displacing a confirmed object's update.
+    if sum(card["reason"] == "continuation" for card in result) < limit:
+        topic = await topic_offers.topic_offer(
+            history, store, start=start, cutoff=min(cutoff, end) if end is not None else cutoff,
+            calendar=start is not None or end is not None, target=target,
+            skip={key for card in result for key in card["event_ids"]},
+        )
+        if topic:
+            result.append(topic)
     return sorted(result, key=_reading_priority)[:limit]
 
 
@@ -309,12 +319,14 @@ def _reading_priority(card: Row) -> tuple[int, float, str]:
     distinct = {row["content_preview"] for row in card["evidence"]}
     if card["reason"] == "continuation":
         tier = 0
-    elif len(days) < 2:
-        tier = 3
-    elif card["reason"] != "url" or len(distinct) > 1:
+    elif card["reason"] in {"topic", "related_update"}:
         tier = 1
-    else:
+    elif len(days) < 2:
+        tier = 4
+    elif card["reason"] != "url" or len(distinct) > 1:
         tier = 2
+    else:
+        tier = 3
     return tier, -card["time_end"], card["suggestion_id"]
 
 
@@ -329,6 +341,8 @@ async def verify_suggestion(history: PersonalHistory, body: Row) -> list[str]:
             for field in ("input_fingerprint", "event_ids", "target_experience_id"):
                 require_version([body.get(field)], [card.get(field)])
             if body.get("include_related"):
+                if card["suggestion_id"] not in expansion:
+                    raise MemoryApplicationError(reason="invalid_request", detail="This offer has no expanded selection")
                 return expansion[card["suggestion_id"]]
             return list(card["event_ids"])
     raise MemoryApplicationError(
@@ -341,6 +355,17 @@ async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str
     fingerprint: str | None = draft["input_fingerprint"]
     if not fingerprint:
         return ""
+    if fingerprint.startswith(topic_offers.POLICY):
+        store = store_for(history)
+        card = None
+        if (await store.state())["enabled"]:
+            card = await topic_offers.topic_offer(
+                history, store, start=None, cutoff=time(), calendar=draft["calendar_offer"],
+                target=draft["target_experience_id"], skip=set(),
+                offered=[originals[ref] for ref in draft["offered"]],
+            )
+        require_version(fingerprint, card["input_fingerprint"] if card else None)
+        return fingerprint
     first = object_ref(originals[draft["offered"][0]])
     if first:
         start = originals[draft["offered"][0]]["timestamp"] if draft["calendar_offer"] else None

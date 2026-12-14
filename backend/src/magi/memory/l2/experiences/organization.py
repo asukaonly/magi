@@ -191,8 +191,10 @@ class OrganizationStore(CurationStore):
             )
         return [(row[0], row[1].partition("/")[0], json.loads(row[2])) for row in rows]
 
-    async def omitted_previews(self, ids: list[str]) -> set[str]:
-        """Keep declined observations and hidden or excluded members out of automatic previews."""
+    async def omitted_previews(
+        self, ids: list[str], *, unsaved_only: bool = False, calendar: bool = True
+    ) -> set[str]:
+        """Apply preview decisions before ranking. Offers must also skip saved records."""
         if not ids:
             return set()
         async with sqlite_connection_async(self.path, profile="readonly") as db:
@@ -201,12 +203,13 @@ class OrganizationStore(CurationStore):
                 WITH requested AS (SELECT value AS id FROM json_each(?))
                 SELECT event_id FROM experience_feedback
                 WHERE owner_id=? AND event_id IN (SELECT id FROM requested)
+                  AND (? OR kind NOT GLOB 'less/*')
                 UNION
                 SELECT m.member_id FROM experience_members m JOIN experiences e USING(experience_id)
                 WHERE e.owner_id=? AND m.member_type='event' AND m.member_id IN (SELECT id FROM requested)
-                AND (e.status!='active' OR m.role='excluded')
+                AND (? OR e.status!='active' OR m.role='excluded')
                 """,
-                (json.dumps(ids), self.owner, self.owner),
+                (json.dumps(ids), self.owner, calendar, self.owner, unsaved_only),
             )
         return {row[0] for row in rows}
 

@@ -218,6 +218,16 @@ authorization of all of its evidence and a single current member satisfying
 all date, source and connection filters together. Archive hits do not grant
 access to an experience. `experience_search` distinguishes available lookup
 from disabled experience storage independently of L1 coverage.
+
+`POST /api/timeline/discover` accepts a description or one active original
+as an anchor. Memory ranks authorized candidates using its shared local
+history signals. Results report search coverage separately from vector
+availability. Each carries its original and the signals behind the match.
+These ranked results are bounded suggestions. They carry no continuation,
+cannot replace exact history pages and never populate a draft automatically.
+A description in the organizer opens the reader for explicit selection.
+The draft receives the chosen original IDs. Archive access remains opt-in.
+
 `GET /api/timeline/events/{event_id}/around` locates the original and pages
 through adjacent records. A scene can link to multiple verified experiences.
 Adjacent records are never added to a selection by proximity alone.
@@ -246,7 +256,7 @@ queries before core model selection. It keeps its own retrieval scopes
 and ranking rules. Timeline uses the personal history reader for exact
 originals and selection.
 
-[Suggestions](../backend/src/magi/timeline/experiences/suggestions.py)
+[Same-object suggestions](../backend/src/magi/timeline/experiences/suggestions.py)
 use a connection-scoped canonical URL and browser profile with a visit ID,
 a NetEase track update ID or a repository and GitHub issue or pull request
 number. A track update establishes an observation, not a play count.
@@ -262,8 +272,8 @@ by decision in reverse order with a device-scoped continuation, so older
 decisions remain independently reversible.
 Supplying start, end and timezone on the suggestions read permits one
 cross-day comparison. The anchors are the first and last offered sightings
-of the same object in that window, on different local dates. A continuation
-offer is ineligible. Each side can include up to two originals before and
+of the same object or related topic in that window, on different local
+dates. Continuation and related update offers are ineligible. Each side can include up to two originals before and
 two after the anchor, within thirty minutes, the same local day and the
 requested period. Suppressed and corrected originals are excluded. The
 comparison is omitted if either anchor is unavailable. Only the offer's
@@ -281,6 +291,31 @@ ahead of repeated identical visits.
 Suppressed observations and members of hidden or completed experiences
 are removed before computing date gaps. They cannot bridge separate groups.
 Members of ongoing experiences may connect dates without being offered again.
+
+[Cross-day topic suggestions](../backend/src/magi/timeline/experiences/topic_offers.py)
+use the existing asynchronous calendar and organizer suggestion surfaces.
+A local calendar read up to 32 days samples up to three originals per
+bucket across at most 96 buckets. Other reads sample the latest 240
+authorized originals. All candidates must be current, uncorrected personal
+records. Saved, excluded, suppressed and already offered originals drop
+out before comparison. The cap remains three cards, with exact continuations
+first and at most one related offer. No generated description, new
+embedding, separate topic index or membership write occurs during a read.
+
+A `topic` card links two to four unsaved observations from different
+service-local dates, at least two hours and at most 90 days apart.
+Every pair needs a direct Memory link scoring at least 0.78, supported
+by two of shared terms, a shared entity and semantic similarity.
+Browser pairs additionally require distinctive common content beyond
+page templates. These observations can be reviewed side by side and
+are separate from the summary-backed period filters.
+
+For an explicitly opened ongoing experience, `related_update` offers up
+to four later observations. Each needs a direct qualifying link to one of
+the last 16 saved originals. Only the offered observations can enter a
+draft. The target, authorization, suppression decisions and links are
+checked again at confirmation against the original offer. A newly
+discovered neighbor cannot silently enter the selection.
 
 The independent `runtime_timeline_organization` module registers the
 `timeline_organization` target when L1, L2 and the scheduler are available.

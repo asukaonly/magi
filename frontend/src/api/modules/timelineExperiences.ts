@@ -57,7 +57,7 @@ const suggestion = z.object({
   outside_count: z.number().int().positive().max(4999).optional(),
   comparison: z.tuple([comparisonDay, comparisonDay]).optional(),
   feedback_kind: z.enum(['less', 'dismiss']).optional(),
-  suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation']),
+  suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation', 'topic', 'related_update']),
   title: z.string(), time_start: z.number(), time_end: z.number(), event_ids: z.array(id),
   target_experience_id: id.nullish(), evidence: z.array(evidence),
 });
@@ -82,7 +82,7 @@ export type ExperienceAction =
   | {action: 'complete' | 'reopen' | 'hide' | 'unhide'}
   | {action: 'delete'; confirmed: true};
 export type DraftInput = {
-  event_ids?: string[]; query_text?: string; include_related?: boolean; time_start?: number; time_end?: number;
+  event_ids?: string[]; include_related?: boolean; time_start?: number; time_end?: number;
   target_experience_id?: string | null; suggestion_id?: string; input_fingerprint?: string;
 };
 export type DraftEdits = Partial<Pick<Draft, 'title' | 'user_note' | 'event_ids' | 'target_experience_id'>> & {clear_cover?: boolean; manual?: true};
@@ -178,6 +178,17 @@ export const experienceApi = {
       if (dismissed && !row.feedback_kind) throw new Error('Missing feedback scope');
       if (targetExperienceId && row.target_experience_id !== targetExperienceId) {
         throw new Error('Unexpected continuation target');
+      }
+      if (row.reason === 'topic' || row.reason === 'related_update') {
+        if ((row.reason === 'related_update') !== Boolean(row.target_experience_id)
+          || (row.reason === 'related_update' && (!targetExperienceId || row.comparison))
+          || row.outside_count || row.event_ids.length > 4
+          || row.event_ids.length < (row.reason === 'topic' ? 2 : 1)
+          || new Set(row.event_ids).size !== row.event_ids.length
+          || row.event_ids.length !== row.evidence.length
+          || row.evidence.some((record, index) => record.event_id !== row.event_ids[index] || record.correction_status !== 'uncorrected')) {
+          throw new Error('Inconsistent topic evidence');
+        }
       }
       if (row.outside_count && (!range || row.event_ids.length + row.outside_count > 5000)) {
         throw new Error('Unexpected suggestion range');

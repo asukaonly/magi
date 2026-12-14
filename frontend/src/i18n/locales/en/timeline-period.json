@@ -9,6 +9,8 @@
     "url": "Around two visits to the same page",
     "track": "The same track in two days of updates",
     "github": "The same issue or pull request on two dates",
+    "topic": "These records from different days may share a topic",
+    "related_update": "These records may relate to this experience",
     "continuation": "Records on two dates"
   },
   "open": "Revisit {{date}} at {{time}}, {{source}}, {{title}}",

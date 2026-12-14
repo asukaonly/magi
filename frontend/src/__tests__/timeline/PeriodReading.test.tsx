@@ -144,3 +144,37 @@ it('omits redundant and contact-only highlights without losing the original epis
   await user.click(screen.getByText('Itinerary …'));
   expect(onSelectStandout).toHaveBeenCalledWith(expect.objectContaining({episode_id:'3'}));
 });
+
+it('keeps possible shared topics separate from repeat visits and validates each offered original', async () => {
+  const topic = {
+    ...item('topic'), reason:'topic', comparison,
+    evidence:['shop-1', 'shop-2'].map((event_id, index) => ({
+      event_id, timestamp:index ? next : start, source:'chrome_history',
+      content_preview:index ? 'Japanese particles' : 'Japanese grammar', correction_status:'uncorrected',
+    })),
+  };
+  transport.get.mockResolvedValue({success:true, data:{items:[topic], next_cursor:null}});
+  setup('month');
+  expect(await screen.findByRole('region', {name:'These records from different days may share a topic'})).toBeVisible();
+  expect(screen.getByText('2 records on different days may share a topic')).toBeVisible();
+  expect(transport.post).not.toHaveBeenCalled();
+  for (const change of [
+    {reason:'related_update'}, {target_experience_id:'unrelated'}, {outside_count:2},
+    {evidence:[topic.evidence[0]]}, {evidence:[topic.evidence[0], {...topic.evidence[1], correction_status:'later_corrected'}]},
+  ]) {
+    transport.get.mockResolvedValue({success:true, data:{items:[{...topic, ...change}], next_cursor:null}});
+    await expect(experienceApi.suggestions(false, {start,end})).rejects.toThrow();
+  }
+});
+
+it('only accepts related additions in the requested experience', async () => {
+  const update = {
+    ...item('study'), reason:'related_update', target_experience_id:'study', event_ids:['guide'],
+    evidence:[{ event_id:'guide', timestamp:next, source:'manual_entry',
+      content_preview:'Japanese particles', correction_status:'uncorrected' }],
+  };
+  transport.get.mockResolvedValue({success:true, data:{items:[update], next_cursor:null}});
+  expect((await experienceApi.suggestions(false, undefined, undefined, 'study')).items[0].event_ids).toEqual(['guide']);
+  await expect(experienceApi.suggestions(false)).rejects.toThrow();
+  await expect(experienceApi.suggestions(false, undefined, undefined, 'travel')).rejects.toThrow();
+});
