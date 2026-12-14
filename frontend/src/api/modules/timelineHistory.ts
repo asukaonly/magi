@@ -25,6 +25,19 @@ const windowSchema = z.object({
   anchor: historyEvent, before: z.array(historyEvent), after: z.array(historyEvent),
   before_cursor: id.nullable(), after_cursor: id.nullable(), coverage,
 });
+const reason = z.enum(['terms', 'semantic', 'object', 'entity', 'episode', 'nearby', 'experience']);
+const discovery = z.object({
+  candidates: z.array(z.object({
+    event: historyEvent.extend({
+      match: z.literal('time'), correction_status: z.literal('uncorrected'), correction_event_id: z.null(),
+    }),
+    reasons: z.array(reason).min(1).refine(values => new Set(values).size === values.length),
+  })).max(30),
+  coverage, vectors: z.enum(['available', 'partial', 'unavailable']),
+});
+
+export type Discovery = z.infer<typeof discovery>;
+export type DiscoveryReasons = z.infer<typeof reason>[];
 export type HistoryEvent = z.infer<typeof historyEvent>;
 export type HistoryResults = z.infer<typeof results>;
 export type HistoryWindow = z.infer<typeof windowSchema>;
@@ -38,8 +51,24 @@ export interface HistoryQuery extends HistoryFilter {
   start?: number;
   end?: number;
 }
+export type DiscoveryQuery = HistoryQuery | (HistoryFilter & {anchor_event_id: string});
 
 export const historyApi = {
+  async discover(request: DiscoveryQuery, signal: AbortSignal) {
+    const payload = await api.post('/timeline/discover', { ...request, limit: 30 }, {signal});
+    const page = discovery.parse(unwrapGatewayPayload(payload));
+    const seen = new Set('anchor_event_id' in request ? [request.anchor_event_id] : []);
+    for (const {event} of page.candidates) {
+      if (seen.has(event.event_id) || (event.archived && !request.include_archived) ||
+        (request.source_type && request.source_type !== event.source_type) ||
+        ('start' in request && request.start !== undefined && event.timestamp < request.start) ||
+        ('end' in request && request.end !== undefined && event.timestamp >= request.end)) {
+        throw new Error('Unexpected related record');
+      }
+      seen.add(event.event_id);
+    }
+    return page;
+  },
   async find(query: HistoryQuery, cursor?: string) {
     const payload = await api.post('/timeline/find', { ...query, cursor, limit: 50 });
     return results.parse(unwrapGatewayPayload(payload));

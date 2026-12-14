@@ -7,7 +7,6 @@ import { experienceApi, type Evidence, type DraftSummary, type Organization, typ
 import { Button } from '@/components/ui/button';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import { Input } from '@/components/ui/input';
-import { searchClues } from '@/components/timeline/searchClues';
 import { HistoryReader, localDateBounds, type HistorySearch } from '@/components/timeline/HistoryReader';
 import { PageFooter, titleOf } from '@/components/timeline/experiences/Common';
 import { RecordCaption } from '@/components/timeline/RecordCaption';
@@ -107,51 +106,39 @@ export default function ExperiencesPage() {
         </div>
       </header>
       {view !== 'library' && controls}
-      {filter === 'suggestions' && <Description draft={draft} find={setFinding}/>}
+      {filter === 'suggestions' && <Description busy={draft.busy} find={setFinding}/>}
       {filter === 'settings' ? <Settings/> : filter === 'drafts' ? <Drafts page={drafts} resume={resume}/> : filter === 'suggestions' || filter === 'dismissed'
         ? <Suggestions key={filter} dismissed={filter === 'dismissed'}/> : <Experiences key={filter} filter={filter} resume={resume}
             controls={view === 'library' && controls} find={() => setFinding('empty')}/>}
     </div>
-    {finding && <HistoryReader initialSearch={finding === 'empty' ? undefined : finding} onClose={() => setFinding(undefined)} busy={draft.busy} onChoose={ids => void draft.start({event_ids: ids})}/>}
+    {finding && <HistoryReader initialSelecting={finding !== 'empty'} initialSearch={finding === 'empty' ? undefined : finding} onClose={() => setFinding(undefined)} busy={draft.busy} onChoose={ids => void draft.start({event_ids: ids})}/>}
   </main></SourceIconProvider>;
 }
 
-function Description({draft, find}: {draft: ReturnType<typeof useStartDraft>; find: (request: HistorySearch) => void}) {
-  const {t, i18n} = useTranslation('app');
+function Description({busy, find}: {busy: boolean; find: (request: HistorySearch) => void}) {
+  const {t} = useTranslation('app');
   const [text, setText] = useState('');
   const [from, setFrom] = useState('');
   const [until, setUntil] = useState('');
   useTimelineInvalidation(() => {setText(''); setFrom(''); setUntil('');});
-  const bounds = localDateBounds(from, until);
-  const terms = draft.failure === 'noMatch' ? searchClues(text.trim(), i18n.language) : [];
   return <details className="text-sm">
     <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{t('timeline.curate.describe')}</summary>
     <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
       event.preventDefault();
-      if (!text.trim()) return find({query:'', ...bounds});
-      const {start, end} = bounds;
-      void draft.start({query_text: text.trim(), time_start: start, time_end: end});
+      find({query: text.trim(), ...localDateBounds(from, until)});
     }}>
       <Input className="min-w-48 flex-1" aria-label={t('timeline.curate.description')} placeholder={t('timeline.curate.description')}
-        disabled={draft.busy} maxLength={256} value={text} onChange={event => {draft.clearFailure(); setText(event.target.value);}}/>
+        disabled={busy} maxLength={256} value={text} onChange={event => setText(event.target.value)}/>
       <label className="space-y-1 text-xs">{t('timeline.find.from')}
-        <Input type="date" value={from} max={until} disabled={draft.busy} onChange={event => {draft.clearFailure(); setFrom(event.target.value);}}/>
+        <Input type="date" value={from} max={until} disabled={busy} onChange={event => setFrom(event.target.value)}/>
       </label>
       <label className="space-y-1 text-xs">{t('timeline.find.until')}
-        <Input type="date" value={until} min={from} disabled={draft.busy} onChange={event => {draft.clearFailure(); setUntil(event.target.value);}}/>
+        <Input type="date" value={until} min={from} disabled={busy} onChange={event => setUntil(event.target.value)}/>
       </label>
-      <Button type="submit" disabled={(!text.trim() && !from && !until) || draft.busy}>
-        {t(text.trim() ? 'timeline.curate.startDraft' : 'timeline.find.search')}
+      <Button type="submit" disabled={(!text.trim() && !from && !until) || busy}>
+        {t('timeline.curate.findRecords')}
       </Button>
     </form>
-    {draft.failure && <div className="mt-3 space-y-2">
-      <p role="alert">{t(`timeline.curate.queryError.${draft.failure}`)}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {terms.length > 0 && <span className="text-muted-foreground">{t('timeline.find.tryClues')}</span>}
-        {terms.map(term => <Button key={term} size="sm" variant="outline" onClick={() => find({query:term,...bounds})}>{term}</Button>)}
-        <Button variant="ghost" size="sm" onClick={() => find({query:text.trim(),...bounds})}>{t('timeline.curate.pickInstead')}</Button>
-      </div>
-    </div>}
   </details>;
 }
 

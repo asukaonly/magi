@@ -572,7 +572,7 @@ describe('timeline history and confirmation boundaries', () => {
     expect(screen.queryByText(record.title)).toBeNull();
   });
 
-  it('includes the entire last local date for a description and keeps its text out of navigation state', async () => {
+  it('uses the full last local date to discover records, then drafts only explicit IDs', async () => {
     const user = userEvent.setup();
     await open('/timeline/experiences');
     await screen.findByRole('link',{name:/Summer/});
@@ -582,10 +582,27 @@ describe('timeline history and confirmation boundaries', () => {
     await user.type(screen.getByLabelText(t.description),'Private clue');
     fireEvent.change(screen.getByLabelText(find.from),{target:{value:'2026-11-04'}});
     fireEvent.change(screen.getByLabelText(find.until),{target:{value:'2026-11-06'}});
-    await user.click(screen.getByRole('button',{name:t.startDraft}));
+    const event = {...record, event_id:'song', timestamp:new Date(2026,10,6,23,58).getTime()/1000, title:original.content_preview,
+      match:'time', content:original.content_preview, correction_status:'uncorrected', correction_event_id:null};
+    transport.post.mockResolvedValueOnce(ok({
+      events:[], experiences:[], experience_search:'available',next_cursor:null, coverage:'complete',
+    })).mockResolvedValueOnce(ok({
+      candidates:[{event,reasons:['semantic']},{event:{...event,event_id:'ignored',title:'Unrelated'},reasons:['terms']}],
+      coverage:'complete',vectors:'available',
+    }));
+    await user.click(screen.getByRole('button',{name:t.findRecords}));
+    const box = await screen.findByRole('checkbox',{name:original.content_preview});
+    expect(box).not.toBeChecked();
+    expect(transport.post).toHaveBeenCalledWith('/timeline/discover', {
+      query:'Private clue', start:new Date(2026,10,4).getTime()/1000, end:new Date(2026,10,7).getTime()/1000,
+      include_archived:false,limit:30,
+    }, expect.objectContaining({signal:expect.any(AbortSignal)}));
+    expect(transport.post).not.toHaveBeenCalledWith('/timeline/drafts',expect.anything());
+    await user.click(box);
+    await user.click(screen.getByRole('button',{name:'Organize selected records (1)'}));
     await screen.findByRole('heading',{name:t.draft});
     expect(transport.post).toHaveBeenCalledWith('/timeline/drafts',{
-      query_text:'Private clue', time_start:new Date(2026,10,4).getTime()/1000, time_end:new Date(2026,10,7).getTime()/1000,
+      event_ids:['song'],
       idempotency_key:expect.any(String),
     });
     expect(JSON.stringify(window.history.state)).not.toContain('Private clue');

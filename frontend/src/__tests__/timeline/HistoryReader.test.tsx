@@ -6,9 +6,13 @@ import i18n from '@/i18n';
 import { APP_EVENTS } from '@/constants/events';
 import { HistoryReader } from '@/components/timeline/HistoryReader';
 
-const transport = vi.hoisted(() => ({post:vi.fn(), get:vi.fn()}));
+const transport = vi.hoisted(() => ({post:vi.fn(), get:vi.fn(), discover:vi.fn()}));
 vi.mock('@/api/client', async importOriginal => ({
-  ...await importOriginal<typeof import('@/api/client')>(), api: transport,
+  ...await importOriginal<typeof import('@/api/client')>(), api: {
+    get: transport.get,
+    post: (url: string, ...args: unknown[]) => url === '/timeline/discover' ?
+      transport.discover(...args) : transport.post(url, ...args),
+  },
 }));
 const result = (title: string, archived = false) => ({
   success:true, data:{
@@ -17,9 +21,16 @@ const result = (title: string, archived = false) => ({
     experiences:[], experience_search:'available', next_cursor:null,coverage:'complete',
   },
 });
+const candidate = (name: string, archived = false) => ({
+  event:{...result(name, archived).data.events[0],match:'time'}, reasons:['semantic','nearby'],
+});
+const discovery = (...candidates: ReturnType<typeof candidate>[]) => ({
+  success:true, data:{candidates, coverage:'complete', vectors:'available'},
+});
 
 beforeEach(async () => {
   vi.resetAllMocks();
+  transport.discover.mockResolvedValue(discovery());
   await i18n.changeLanguage('en');
 });
 
@@ -180,4 +191,132 @@ it('keeps the selected day when retrying a sentence with a literal name', async 
   await user.click(await screen.findByRole('button',{name:'Tae Kim'}));
   expect(transport.post).toHaveBeenLastCalledWith('/timeline/find',expect.objectContaining({query:'Tae Kim', start, end}));
   expect(await screen.findByRole('article')).toHaveTextContent('Tae Kim');
+});
+
+it('keeps exact paging independent and shares manual selection across relevant originals and archives', async () => {
+  const {user, choose, find} = setup();
+  const first = result('First');
+  transport.post.mockResolvedValueOnce(first).mockResolvedValueOnce({success:true,data:{...first.data,next_cursor:'more'}})
+    .mockResolvedValueOnce(result('Next'));
+  transport.discover.mockResolvedValue({success:true,data:{
+    ...discovery(candidate('First'),candidate('Next'),candidate('Guide'),candidate('Archived',true)).data,
+    coverage:'partial',vectors:'partial',
+  }});
+  await user.click(screen.getByRole('checkbox',{name:'Include archives'}));
+  await user.click(screen.getByRole('button',{name:'Search'}));
+  expect(transport.discover).not.toHaveBeenCalled();
+  await find('Tae Kim');
+  await user.click(await screen.findByRole('button',{name:'Load more'}));
+  await user.click(await screen.findByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Next'}));
+  await user.click(screen.getByRole('button',{name:/Related records/}));
+  expect(screen.getByText(/Semantic search covers only some records/)).toBeVisible();
+  expect(screen.getByText(/Results may be incomplete/)).toBeVisible();
+  expect(screen.queryByRole('checkbox',{name:'Next'})).toBeNull();
+  expect(screen.queryByRole('checkbox',{name:'Archived'})).toBeNull();
+  expect(screen.getByRole('heading',{name:'Archived'})).toBeVisible();
+  expect(screen.getAllByText('Similar content · Close in time')).toHaveLength(2);
+  expect(screen.queryByText('Time match')).toBeNull();
+  await user.click(screen.getByRole('checkbox',{name:'Guide'}));
+  await user.click(screen.getByRole('button',{name:'Exact matches'}));
+  expect(screen.getByRole('checkbox',{name:'Next'})).toBeChecked();
+  await user.click(screen.getByRole('button',{name:'Organize selected records (2)'}));
+  expect(choose).toHaveBeenCalledWith(['Next','Guide']);
+  expect(transport.discover).toHaveBeenCalledTimes(1);
+});
+
+it('supports explicit anchor discovery and preserves selection when returning to the time window', async () => {
+  const {user, choose, find} = setup();
+  const page = result('Song');
+  transport.post.mockResolvedValue(page);
+  transport.get.mockResolvedValue({success:true,data:{anchor:page.data.events[0],before:[],after:result('Earlier').data.events,
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  await find('Song');
+  await user.selectOptions(screen.getByRole('combobox',{name:'Source'}), 'music');
+  await user.click(screen.getByRole('button',{name:'Search'}));
+  await user.click(await screen.findByRole('button',{name:'Around this time'}));
+  expect(transport.discover).toHaveBeenCalledTimes(2);
+  transport.discover.mockResolvedValueOnce({
+    success:true,data:{...discovery({...candidate('Visit'),reasons:['object']}).data,vectors:'unavailable'},
+  });
+  await user.click(await screen.findByRole('button',{name:'Find related records'}));
+  expect(transport.discover).toHaveBeenLastCalledWith({
+    anchor_event_id:'Song',limit:30,include_archived:false,source_type:'music',
+  },expect.anything());
+  expect(await screen.findByText('Same item')).toBeVisible();
+  expect(screen.getByText(/Semantic search is unavailable/)).toBeVisible();
+  expect(screen.queryByText('Earlier')).toBeNull();
+  await user.click(screen.getByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Visit'}));
+  await user.click(screen.getByRole('button',{name:'Back to nearby records'}));
+  expect(screen.getByText('Earlier')).toBeVisible();
+  await user.click(screen.getByRole('button',{name:'Organize selected records (1)'}));
+  expect(choose).toHaveBeenCalledWith(['Visit']);
+});
+
+it('aborts pending discovery when the search changes or permission is withdrawn', async () => {
+  const {user, find} = setup();
+  let finish!: (page: unknown) => void;
+  transport.post.mockResolvedValue({success:true,data:{...result('Empty').data,events:[]}});
+  transport.discover.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}))
+    .mockResolvedValueOnce(discovery(candidate('Current')));
+  await find('Private clue');
+  expect(await screen.findByText(/Looking for related/)).toBeVisible();
+  await find('Next clue');
+  expect(await screen.findByText('Current')).toBeVisible();
+  expect(transport.discover.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => {finish(discovery(candidate('Stale')));});
+  expect(screen.queryByText('Stale')).toBeNull();
+  await user.click(screen.getByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Current'}));
+  act(() => {window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED));});
+  expect(screen.queryByText('Current')).toBeNull();
+  expect(screen.queryByRole('button',{name:/Organize selected/})).toBeNull();
+  expect(screen.getByRole('alert')).toBeVisible();
+});
+
+it('rejects an unauthorized candidate without hiding the exact records and retries without losing selection', async () => {
+  const {user, find} = setup();
+  transport.post.mockResolvedValue(result('Readable'));
+  transport.discover.mockResolvedValueOnce(discovery(candidate('Unexpected archive',true)))
+    .mockResolvedValueOnce(discovery(candidate('Authorized')));
+  await find('A clue');
+  await user.click(await screen.findByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Readable'}));
+  await user.click(screen.getByRole('button',{name:'Related records'}));
+  expect(screen.getByRole('alert')).toHaveTextContent(/Could not load related/);
+  expect(screen.queryByText('Unexpected archive')).toBeNull();
+  await user.click(screen.getByRole('button',{name:/Retry|Try again/}));
+  expect(await screen.findByText('Authorized')).toBeVisible();
+  await user.click(screen.getByRole('button',{name:'Exact matches'}));
+  expect(screen.getByRole('checkbox',{name:'Readable'})).toBeChecked();
+});
+
+it('handles expired anchor authority by withdrawing the current window, candidates and selection', async () => {
+  const user = userEvent.setup();
+  const song = result('Song').data.events[0];
+  transport.get.mockResolvedValue({success:true,data:{anchor:song,before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  transport.discover.mockRejectedValueOnce({status:409});
+  render(<MemoryRouter><HistoryReader initialAnchor="Song" onClose={vi.fn()} onChoose={vi.fn()}/></MemoryRouter>);
+  await user.click(await screen.findByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Song'}));
+  await user.click(screen.getByRole('button',{name:'Find related records'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/access changed/);
+  expect(screen.queryByText('Song')).toBeNull();
+  expect(screen.queryByRole('button',{name:/Organize selected/})).toBeNull();
+});
+
+it.each([
+  {status:'later_corrected', archived:false},
+  {status:'unknown', archived:false},
+  {status:'uncorrected', archived:true},
+])('does not expand an ineligible anchor %j', async ({status, archived}) => {
+  const anchor = {...result('Song', archived).data.events[0],correction_status:status};
+  transport.get.mockResolvedValue({success:true,data:{anchor,before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  render(<MemoryRouter><HistoryReader initialAnchor="Song" onClose={vi.fn()}/></MemoryRouter>);
+  expect(await screen.findByText('Song')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Find related records'})).toBeNull();
+  expect(transport.discover).not.toHaveBeenCalled();
 });

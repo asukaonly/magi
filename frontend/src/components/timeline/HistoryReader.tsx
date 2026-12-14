@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { Link } from 'react-router';
-import { historyApi, type HistoryEvent, type HistoryFilter, type HistoryQuery, type HistoryResults, type HistoryWindow } from '@/api/modules/timelineHistory';
+import { historyApi, type DiscoveryReasons, type HistoryEvent, type HistoryFilter, type HistoryQuery, type HistoryResults, type HistoryWindow } from '@/api/modules/timelineHistory';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { searchClues } from './searchClues';
+import { DiscoveryRecords, useHistoryDiscovery } from './HistoryDiscovery';
 import { RecordCaption } from './RecordCaption';
 import { cn } from '@/lib/utils';
 import { useSourceTypes } from './immersive/SourceIconProvider';
@@ -35,6 +36,7 @@ function dateInput(at?: number) {
 
 interface Props {
   initialSearch?: HistorySearch;
+  initialSelecting?: boolean;
   onClose: () => void;
   initialAnchor?: string;
   range?: {start: number; end: number};
@@ -60,11 +62,13 @@ function mergeExperiences(previous: HistoryResults, page: HistoryResults) {
   return [...encounters.values()];
 }
 
-export function HistoryReader({ onClose, initialSearch, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
+export function HistoryReader({ onClose, initialSearch, initialSelecting, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
   const [foundSources, setFoundSources] = useState<string[]>([]);
-  const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources, ...foundSources]);
+  const {state: discovery, run: discover, reset: clearDiscovery} = useHistoryDiscovery();
+  const {state: related, run: relate, reset: clearRelated} = useHistoryDiscovery();
+  const [showDiscovery, setShowDiscovery] = useState(false);
   const members = new Set(disabledEventIds);
   const excluded = new Set(excludedEventIds);
   const [chronological, setChronological] = useState(false);
@@ -80,7 +84,7 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
   const filter = useRef<HistoryQuery | null>(null);
   const [results, setResults] = useState<HistoryResults | null>(null);
   const [nearby, setNearby] = useState<HistoryWindow | null>(null);
-  const [selecting, setSelecting] = useState(false);
+  const [selecting, setSelecting] = useState(Boolean(initialSelecting));
   const [selected, setSelected] = useState<Pick<HistoryEvent, 'event_id' | 'title' | 'timestamp'>[]>([]);
   const eligible = selected.filter(item => !members.has(item.event_id) && !excluded.has(item.event_id));
   const [expanded, setExpanded] = useState(false);
@@ -90,22 +94,24 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
   const savedScroll = useRef(0);
   const dateLabel = (at: number) => new Date(at * 1000).toLocaleString(i18n.language, {dateStyle:'medium', timeStyle:'short'});
   const activeId = nearby?.anchor.event_id;
+  const showingRelated = Boolean(related);
   useEffect(() => {
     if (activeId) {
-      activeRow.current?.scrollIntoView?.({block:'center'});
+      activeRow.current?.scrollIntoView?.({block:showingRelated ? 'start' : 'center'});
       activeRow.current?.focus({preventScroll:true});
     } else if (scrollArea.current) {
       scrollArea.current.scrollTop = savedScroll.current;
     }
-  }, [activeId]);
+  }, [activeId, showingRelated]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const clear = useCallback(() => {
     begin('read');
+    clearDiscovery(); clearRelated(); setShowDiscovery(false);
     widenNearby.current = false;
     filter.current = null;
     savedScroll.current = 0; setResults(null); setNearby(null); setLoading(false); setFailed(false);
-  }, [begin]);
+  }, [begin, clearDiscovery, clearRelated]);
   const invalidate = useCallback(() => {
     clear(); setFoundSources([]); setSource(''); setSelected([]); setSelecting(false); setExpanded(false); setFailed(true);
   }, [clear]);
@@ -119,8 +125,13 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
     const current = begin('read');
     setLoading(true);
     try {
-      const page = await historyApi.find(filter.current, cursor);
+      const reading = historyApi.find(filter.current, cursor);
+      if (!cursor && request.query) void discover(request, invalidate);
+      const page = await reading;
       if (!current()) return;
+      if (!cursor) {
+        setShowDiscovery(Boolean(request.query) && !page.events.length && !page.experiences.length && !page.next_cursor);
+      }
       setFoundSources(prev => [...new Set([...prev, ...page.events.map(row => row.source_type)])]);
       setResults(prev => prev && cursor ? {
         ...page,
@@ -131,7 +142,7 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
     } catch {
       if (current()) invalidate();
     } finally { if (current()) setLoading(false); }
-  }, [begin, clear, invalidate]);
+  }, [begin, clear, discover, invalidate]);
   useEffect(() => {
     if (initial) void read({...initial, include_archived: false});
   }, [initial, read]);
@@ -141,6 +152,7 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
   });
   const around = useCallback(async (key: string, direction?: 'before' | 'after', cursor?: string) => {
     const current = begin('read');
+    if (!direction) clearRelated();
     const controls: HistoryFilter = {source_type: widenNearby.current ? undefined : filter.current?.source_type, include_archived: filter.current?.include_archived};
     setLoading(true);
     setFailed(false);
@@ -158,18 +170,16 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
           : { ...prev, coverage, after_cursor: page.after_cursor, after: [...prev.after, ...page.after] };
       });
     } catch {
-      if (current()) {
-        filter.current = null; setFailed(true); setNearby(null); setResults(null); setSelected([]); setSelecting(false); setExpanded(false);
-      }
+      if (current()) invalidate();
     } finally { if (current()) setLoading(false); }
-  }, [begin]);
+  }, [begin, clearRelated, invalidate]);
   useEffect(() => {
     if (initialAnchor) {
       setSelected([]); setExpanded(false); setSelecting(false); setNearby(null);
       void around(initialAnchor);
     }
   }, [around, initialAnchor]);
-  const renderRecord = (record: HistoryEvent) => {
+  const renderRecord = (record: HistoryEvent, reasons?: DiscoveryReasons) => {
     const active = record.event_id === nearby?.anchor.event_id;
     const title = record.title || record.summary || labelForSource(record.source_type, t);
     const inExperience = members.has(record.event_id);
@@ -191,7 +201,8 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
           {removed && <span>{t('timeline.find.excluded')}</span>}
           {active && <span className="font-medium text-primary">{t('timeline.find.focus')}</span>}
           {record.archived && <span>{t('timeline.find.archived')}</span>}
-          {!nearby && <span>{t(`timeline.find.match.${record.match}`)}</span>}
+          {reasons ? <span className="text-primary">{reasons.map(reason => t(`timeline.find.reason.${reason}`)).join(' · ')}</span> :
+            !nearby && <span>{t(`timeline.find.match.${record.match}`)}</span>}
         </div>
         {isConversation(record) && record.content.startsWith(title) ?
           <p className="whitespace-pre-wrap">{record.content.replace(/\*\*([^*\n]+)\*\*/g, '$1')}</p> :
@@ -206,18 +217,33 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
         </p>}
         {!active && <button type="button" className="text-xs text-primary underline-offset-4 hover:underline"
           onClick={() => void around(record.event_id)}>{t('timeline.find.around')}</button>}
+        {active && !record.archived && record.correction_status === 'uncorrected' &&
+          <button type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading}
+            aria-expanded={Boolean(related)} onClick={() => {
+              if (related) clearRelated();
+              else void relate({
+                anchor_event_id: record.event_id,
+                source_type: widenNearby.current ? undefined : filter.current?.source_type,
+                include_archived: filter.current?.include_archived,
+              }, invalidate);
+            }}>{t(related ? 'timeline.find.showNearby' : 'timeline.find.relatedToRecord')}</button>}
       </div>
     </article>;
   };
   const events = results?.events ?? [];
+  const candidates = discovery && typeof discovery.page === 'object' ? discovery.page.candidates : [];
+  const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources, ...foundSources, ...(source ? [source] : []),
+    ...candidates.map(item => item.event.source_type)]);
+  const exactIds = new Set(events.map(row => row.event_id));
+  const extraCount = candidates.filter(item => !exactIds.has(item.event.event_id)).length;
   const shorter = results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
     ? searchClues(query.trim(), i18n.language) : [];
   const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="timeline-reading-surface flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
       <DialogHeader className="pr-12">
-        <DialogTitle>{t(nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
-        <DialogDescription>{t(nearby || initialAnchor ? 'timeline.find.nearHint' : 'timeline.find.hint')}</DialogDescription>
+        <DialogTitle>{t(related ? 'timeline.find.related' : nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
+        <DialogDescription>{t(related ? 'timeline.find.relatedHint' : nearby || initialAnchor ? 'timeline.find.nearHint' : 'timeline.find.hint')}</DialogDescription>
       </DialogHeader>
       {!nearby && !initialAnchor && <form className="flex flex-wrap items-center gap-2 px-6 pb-3 text-sm"
         onSubmit={event => {event.preventDefault(); void find();}}>
@@ -242,54 +268,70 @@ export function HistoryReader({ onClose, initialSearch, initialAnchor, range, so
           <label className="flex items-center gap-2"><input type="checkbox" checked={archived} onChange={e => {clear(); setArchived(e.target.checked);}}/>{t('timeline.find.includeArchive')}</label>
         </div>
       </form>}
-      {onChoose && (nearby || results?.events.length || selected.length) ? <div className="flex items-center justify-end px-5 pb-1">
-        <Button size="sm" variant="ghost" aria-pressed={selecting} onClick={() => setSelecting(value => !value)}>
+      <div className="flex flex-wrap items-center gap-1 px-5 pb-1">
+        {!nearby && results && discovery && <>
+          <Button size="sm" variant={showDiscovery ? 'ghost' : 'secondary'} aria-pressed={!showDiscovery}
+            onClick={() => { setShowDiscovery(false); scrollArea.current?.scrollTo?.(0, 0); }}>
+            {t('timeline.find.literal')}
+          </Button>
+          <Button size="sm" variant={showDiscovery ? 'secondary' : 'ghost'} aria-pressed={showDiscovery}
+            onClick={() => { setShowDiscovery(true); scrollArea.current?.scrollTo?.(0, 0); }}>
+            {t('timeline.find.related')}{extraCount > 0 && <span className="tabular-nums">{extraCount}</span>}
+          </Button>
+        </>}
+        {onChoose && (nearby || results?.events.length || extraCount || selected.length) ? <Button size="sm" className="ms-auto" variant="ghost" aria-pressed={selecting} onClick={() => setSelecting(value => !value)}>
           {t(selecting ? 'timeline.find.stop' : 'timeline.find.select')}
-        </Button>
-      </div> : null}
+        </Button> : null}
+      </div>
       <div ref={scrollArea} className="min-h-0 flex-auto space-y-2 overflow-y-auto px-4 pb-4">
         {loading && <p role="status" className="p-3 text-sm text-muted-foreground">{t('common.loading')}</p>}
         {failed && <p role="alert" className="p-3 text-sm">{t('timeline.find.failed')}</p>}
-        {(nearby ?? results)?.coverage === 'partial' && <p role="status" className="p-3 text-sm">{t('timeline.find.partial')}</p>}
+        {(nearby ? !related && nearby.coverage === 'partial' : !showDiscovery && results?.coverage === 'partial') && <p role="status" className="p-3 text-sm">{t('timeline.find.partial')}</p>}
         {nearby ? <>
-          {results && <Button size="sm" variant="ghost" onClick={() => {begin('read'); widenNearby.current = false; setLoading(false); setNearby(null);}}>{t('timeline.find.results')}</Button>}
+          {results && <Button size="sm" variant="ghost" onClick={() => {begin('read'); clearRelated(); widenNearby.current = false; setLoading(false); setNearby(null);}}>{t('timeline.find.results')}</Button>}
+          {initialAnchor && initialAnchor !== activeId && <Button variant="ghost" size="sm" disabled={loading}
+            onClick={() => void around(initialAnchor)}>{t('timeline.readDay.back')}</Button>}
           {filter.current?.source_type && !widenNearby.current && <Button variant="ghost" size="sm" disabled={loading} onClick={() => {
             widenNearby.current = true;
             void around(nearby.anchor.event_id);
           }}>{t('timeline.find.clearSource')}</Button>}
-          {nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
-          {nearby.before.map(renderRecord)}
+          {!related && nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
+          {!related && nearby.before.map(row => renderRecord(row))}
           {renderRecord(nearby.anchor)}
-          {nearby.after.map(renderRecord)}
-          {nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
+          {related ? <DiscoveryRecords state={related} retry={() => void relate(related.request, invalidate)}
+            renderRecord={renderRecord}/> : nearby.after.map(row => renderRecord(row))}
+          {!related && nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
         </> : results && <>
           {results.experience_search === 'unavailable' && <p role="status" className="px-3 text-sm text-muted-foreground">{t('timeline.find.notSearched')}</p>}
-          {results.experiences.length > 0 && <h2 className="px-3 pt-2 text-sm font-medium">{t('timeline.find.availableExperiences')}</h2>}
-          {results.experiences.map(item => <Link className="block p-3 text-sm text-primary wrap-anywhere" key={item.experience_id}
-            to={experiencePath(item.experience_id)} state={{calendar, eventId: item.focus_event_id ?? undefined}}>
-            {t('timeline.find.openExperience')} · {item.title}
-            {item.title_correction_status !== 'uncorrected' &&
-              <span className="ml-2 text-xs text-muted-foreground">{t(`timeline.find.${item.title_correction_status}`)}</span>}
-          </Link>)}
-          {events.length > 0 && <div className="mx-3 flex items-center justify-between border-b pb-2 pt-2 text-sm">
-            <h2 className="font-medium">{t(separate && !chronological ? 'timeline.find.direct' : 'timeline.find.originals')}</h2>
-            {separate && <button className="text-xs text-primary hover:underline" onClick={() => setChronological(value => !value)}>
-              {t(chronological ? 'timeline.find.group' : 'timeline.find.chronological')}
-            </button>}
-          </div>}
-          {separate && !chronological ? <>
-            {events.filter(row => !isConversation(row)).map(renderRecord)}
-            <h2 className="mx-3 border-b py-2 text-sm font-medium">{t('timeline.find.mentioned')}</h2>
-            {events.filter(isConversation).map(renderRecord)}
-          </> : events.map(renderRecord)}
-          {!results.events.length && !results.experiences.length && results.coverage === 'complete' && <p className="p-3 text-sm">{t(results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords')}</p>}
+          {showDiscovery && discovery ? <DiscoveryRecords state={discovery} skip={exactIds}
+            retry={() => void discover(discovery.request, invalidate)} renderRecord={renderRecord}/> : <>
+            {results.experiences.length > 0 && <h2 className="px-3 pt-2 text-sm font-medium">{t('timeline.find.availableExperiences')}</h2>}
+            {results.experiences.map(item => <Link className="block p-3 text-sm text-primary wrap-anywhere" key={item.experience_id}
+              to={experiencePath(item.experience_id)} state={{calendar, eventId: item.focus_event_id ?? undefined}}>
+              {t('timeline.find.openExperience')} · {item.title}
+              {item.title_correction_status !== 'uncorrected' &&
+                <span className="ml-2 text-xs text-muted-foreground">{t(`timeline.find.${item.title_correction_status}`)}</span>}
+            </Link>)}
+            {events.length > 0 && <div className="mx-3 flex items-center justify-between border-b pb-2 pt-2 text-sm">
+              <h2 className="font-medium">{t(separate && !chronological ? 'timeline.find.direct' : 'timeline.find.originals')}</h2>
+              {separate && <button className="text-xs text-primary hover:underline" onClick={() => setChronological(value => !value)}>
+                {t(chronological ? 'timeline.find.group' : 'timeline.find.chronological')}
+              </button>}
+            </div>}
+            {separate && !chronological ? <>
+              {events.filter(row => !isConversation(row)).map(row => renderRecord(row))}
+              <h2 className="mx-3 border-b py-2 text-sm font-medium">{t('timeline.find.mentioned')}</h2>
+              {events.filter(isConversation).map(row => renderRecord(row))}
+            </> : events.map(row => renderRecord(row))}
+            {!results.events.length && !results.experiences.length && results.coverage === 'complete' && <p className="p-3 text-sm">{t(results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords')}</p>}
+            {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => {if (filter.current && results.next_cursor) void read(filter.current, results.next_cursor);}}>{t('timeline.find.more')}</Button>}
+          </>}
           {shorter.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 text-sm">
             <span className="text-muted-foreground">{t('timeline.find.tryClues')}</span>
             {shorter.map(term => <Button key={term} variant="outline" size="sm" onClick={() => {
               setQuery(term); void find(term);
             }}>{term}</Button>)}
           </div>}
-          {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => {if (filter.current && results.next_cursor) void read(filter.current, results.next_cursor);}}>{t('timeline.find.more')}</Button>}
         </>}
       </div>
       {onChoose && eligible.length > 0 && <div className="border-t px-5 py-3">

@@ -19,29 +19,24 @@ export function useStartDraft(scope = '') {
   const { t } = useTranslation('app');
   const navigate = useAppNavigate();
   const begin = useRequestOwner(scope);
-  const [failure, setFailure] = useState<'noMatch' | 'narrow' | 'failed'>();
   const [busy, setBusy] = useState(false);
   const last = useRef<{ input: string; key: string }>();
-  useEffect(() => {last.current = undefined; setBusy(false); setFailure(undefined);}, [scope]);
-  useTimelineInvalidation(() => { begin('create'); last.current = undefined; setBusy(false); setFailure(undefined); });
+  useEffect(() => {last.current = undefined; setBusy(false);}, [scope]);
+  useTimelineInvalidation(() => { begin('create'); last.current = undefined; setBusy(false); });
   const start = async (input: DraftInput, calendar?: CalendarReturn, fromExperience?: string) => {
     if (busy) return;
     const current = begin('create');
     const serialized = JSON.stringify(input);
     if (last.current?.input !== serialized) last.current = {input: serialized, key: crypto.randomUUID()};
-    setFailure(undefined); setBusy(true);
+    setBusy(true);
     try {
       const next = await experienceApi.createDraft(input, last.current.key);
       if (current()) navigate(draftPath(next.draft_id), {state: { calendar, fromExperience }});
     } catch (error) {
-      if (!current()) return;
-      if (input.query_text) {
-        const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
-        setFailure(status === 404 ? 'noMatch' : status === 400 || status === 422 ? 'narrow' : 'failed');
-      } else toast.error(t(`timeline.curate.${writeError(error)}`));
+      if (current()) toast.error(t(`timeline.curate.${writeError(error)}`));
     } finally {
       if (current()) setBusy(false);
     }
   };
-  return { busy, start, failure, clearFailure: () => setFailure(undefined) };
+  return { busy, start };
 }

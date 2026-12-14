@@ -117,8 +117,10 @@ Settings groups hidden experiences and suggestion feedback. Individual
 experiences and drafts open at `/timeline/experiences/:id` and
 `/timeline/drafts/:id`. There is no Memory route for managing experiences.
 
-- Find searches titles and content across authorized history by default. A
-  reader can narrow the time range and source, include archives explicitly,
+- Find accepts a description or exact words. Submitting text starts two reads
+  within the chosen dates, sources and archive setting. The Exact matches view
+  searches titles and content across authorized history by default. A reader
+  can narrow the time range and source, include archives explicitly,
   page through results and open the records before and after a match. Partial
   coverage and later corrections have distinct labels. The surrounding
   records provide context. Proximity alone does not join them to an experience.
@@ -131,17 +133,28 @@ experiences and drafts open at `/timeline/experiences/:id` and
   expands the record search without dropping active experience matches. Date
   and source filters must match the same original in an experience. The
   reader explicitly reports when experience lookup is unavailable.
+- The Related records view shows up to 30 ranked candidates with reasons such as
+  shared terms or similar content. The reader opens this view first when
+  there are no exact matches. Originals already shown in the loaded exact
+  results are omitted. Coverage and semantic search availability are shown
+  separately. A ranking failure allows retry while exact results remain
+  readable. Changing access invalidates both views. Date-only searches and
+  paging do not trigger ranking.
+- From an active, uncorrected original in Around this time, choose Find
+  related records to look beyond the time window. The current source and
+  archive choices still apply. Return to nearby records to browse the
+  time window again. Relationships are clues and do not establish that two
+  records belong to the same experience.
 - Select records to collect a set across keywords, filters and surrounding
   windows in one open reader. Inspect, remove or clear the selection before
   continuing. Closing, failed authorization or invalidation drops it. Archived
   records can be read but cannot be selected. Draft creation checks access again.
 - Check individual originals in activity details or Find. A draft starts with
-  exactly that selection. The organizer uses literal title and record text.
-  A keyword draft requires a bounded, complete match. A date range without
-  a keyword opens Find for explicit selection. A phrase with no results offers
-  shorter excerpts to search in the same date range. The user chooses the
-  excerpt and records. Nothing is added on the basis of a partial phrase
-  alone. Draft text and original content stay out of URLs.
+  exactly that selection. Entering a description or date range in Organize
+  opens Find in selection mode with nothing preselected. A phrase with no
+  exact matches offers shorter excerpts to search in the same date range.
+  Only explicitly chosen IDs are sent to draft creation. Draft text and
+  original content stay out of URLs.
 - Review the selected originals before committing. A draft can create an
   experience or add records to an ongoing one. Adding preserves the existing
   title, note, cover and chapters. For a new experience, the first selected

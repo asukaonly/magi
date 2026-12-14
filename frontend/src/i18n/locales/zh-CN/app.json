@@ -925,8 +925,8 @@
       "chronological": "按时间排序",
       "group": "按记录类型分组",
       "title": "查找记录与经历",
-      "query": "输入当时的线索",
-      "hint": "按标题和正文查找。可以分几次搜索，选好后一起整理。",
+      "query": "描述当时的事，或输入原文",
+      "hint": "可以分几次查找，从原文与相关记录中选出想整理的内容。",
       "availableExperiences": "相关经历",
       "originals": "记录",
       "noRecords": "没有符合条件的记录。",
@@ -969,7 +969,27 @@
       "choose": "整理所选记录（{{count}}）",
       "empty": "没有符合条件的记录或经历。",
       "partial": "部分记录暂时无法读取，以下结果可能不完整。",
-      "failed": "无法读取记录或读取范围已变化，请重新查找。"
+      "failed": "无法读取记录或读取范围已变化，请重新查找。",
+      "literal": "原文匹配",
+      "related": "相关记录",
+      "relatedHint": "也会查找其他日期的记录。内容相近的记录可能属于不同经历。",
+      "relatedToRecord": "查看相关记录",
+      "showNearby": "回到当时前后",
+      "suggested": "按相关程度展示部分记录，请核对后再选择。",
+      "noRelated": "暂时没有找到其他相关记录。",
+      "discovering": "在找可能相关的记录…",
+      "discoveryFailed": "暂时无法查找相关记录。",
+      "someVectors": "只有部分记录可按语义查找。",
+      "noVectors": "语义查找暂不可用，已按其他线索查找。",
+      "reason": {
+        "terms": "部分词句相符",
+        "semantic": "内容相近",
+        "object": "同一对象",
+        "entity": "共同提及",
+        "episode": "同一活动片段",
+        "nearby": "时间接近",
+        "experience": "收录于同一段经历"
+      }
     },
     "curate": {
       "calendar": "按时间",
@@ -1010,7 +1030,9 @@
         "url": "不同日期访问了同一网址，共 {{count}} 条记录",
         "github": "同一议题或变更请求在不同日期有 {{count}} 条记录",
         "track": "同一曲目在不同日期有 {{count}} 条更新记录",
-        "continuation": "上次整理后有 {{count}} 条新记录可核对"
+        "continuation": "上次整理后有 {{count}} 条新记录可核对",
+        "topic": "不同日期有 {{count}} 条内容相近的记录，可一起回看",
+        "related_update": "{{count}} 条记录与这段经历的内容相近"
       },
       "dismiss": "忽略建议",
       "feedback": {
@@ -1081,15 +1103,8 @@
       "conflict": "内容已有变化，请核对本地编辑。重新载入会放弃尚未保存的更改。",
       "reload": "重新载入",
       "unavailable": "当前记录已不可用。",
-      "describe": "按关键词或日期找记录",
-      "description": "原件中出现过的词句",
-      "pickInstead": "手动选择记录",
-      "queryError": {
-        "noMatch": "没有记录包含这句完整的话。可以缩短关键词或更换日期。",
-        "narrow": "匹配记录过多或结果不完整。请缩小日期范围，或手动选择记录。",
-        "failed": "未能读取记录，请重试。"
-      },
-      "startDraft": "开始起草",
+      "describe": "按描述或日期整理",
+      "description": "描述你想整理的事",
       "leaveUnsaved": "还有更改没有保存，放弃更改并离开？",
       "manualHint": "可以保留所选原件，改为手动草稿。请重新核对原件、选择保存位置后再确认。",
       "makeManual": "保留所选原件，转为手动草稿",
@@ -1099,7 +1114,8 @@
       "continueEditing": "在最新版本上保留我的编辑",
       "emptyChapterWarning": "这是「{{title}}」中的最后一条原件。移出后，该阶段也会删除。",
       "chapterConflict": "原件或阶段已发生变化。保存会覆盖最新阶段，请先核对。重新载入会放弃未保存的更改。",
-      "previewFailed": "无法创建草稿。请核对范围，或直接选择原件。"
+      "previewFailed": "无法创建草稿。请核对范围，或直接选择原件。",
+      "findRecords": "查找并选择记录"
     }
   },
   "dashboard": {

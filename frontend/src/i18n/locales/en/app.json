@@ -925,8 +925,8 @@
       "chronological": "Sort by time",
       "group": "Group by record type",
       "title": "Find records and experiences",
-      "query": "Enter a detail you remember",
-      "hint": "Search by title or text. You can select records across searches.",
+      "query": "Describe what happened or enter exact words",
+      "hint": "Select records from exact matches and related results across searches.",
       "availableExperiences": "Related experiences",
       "originals": "Records",
       "noRecords": "No matching records.",
@@ -969,7 +969,27 @@
       "choose": "Organize selected records ({{count}})",
       "empty": "No matching records or experiences.",
       "partial": "Some records are unavailable. Results may be incomplete.",
-      "failed": "Records are unavailable or access changed. Search again."
+      "failed": "Records are unavailable or access changed. Search again.",
+      "literal": "Exact matches",
+      "related": "Related records",
+      "relatedHint": "These records can be from other dates. They may belong to different experiences.",
+      "relatedToRecord": "Find related records",
+      "showNearby": "Back to nearby records",
+      "suggested": "Showing a selection ranked by relevance. Check each record before including it.",
+      "noRelated": "No additional related records found.",
+      "discovering": "Looking for related records…",
+      "discoveryFailed": "Could not load related records.",
+      "someVectors": "Semantic search covers only some records.",
+      "noVectors": "Semantic search is unavailable. Other clues were used.",
+      "reason": {
+        "terms": "Shared terms",
+        "semantic": "Similar content",
+        "object": "Same item",
+        "entity": "Shared reference",
+        "episode": "Same activity",
+        "nearby": "Close in time",
+        "experience": "In the same experience"
+      }
     },
     "curate": {
       "calendar": "Calendar",
@@ -1010,7 +1030,9 @@
         "url": "The same URL appears on multiple dates ({{count}} records)",
         "github": "The same issue or pull request appears on multiple dates ({{count}} records)",
         "track": "The same track has updates on multiple dates ({{count}} records)",
-        "continuation": "Review {{count}} new records since the last update"
+        "continuation": "Review {{count}} new records since the last update",
+        "topic": "{{count}} records on different days may share a topic",
+        "related_update": "{{count}} records may relate to this experience"
       },
       "dismiss": "Dismiss suggestion",
       "feedback": {
@@ -1081,15 +1103,8 @@
       "conflict": "The content has changed. Check your local edits before reloading. Reloading discards unsaved changes.",
       "reload": "Reload",
       "unavailable": "This record is no longer available.",
-      "describe": "Find by keyword or date",
-      "description": "Exact words from a record",
-      "pickInstead": "Choose records manually",
-      "queryError": {
-        "noMatch": "No record matches the full phrase. Try fewer words or change the dates.",
-        "narrow": "Too many results or incomplete coverage. Narrow the dates or select individual records.",
-        "failed": "Could not load records. Try again."
-      },
-      "startDraft": "Start draft",
+      "describe": "Organize by description or date",
+      "description": "Describe what happened",
       "leaveUnsaved": "Leave without saving your changes?",
       "manualHint": "To review this selection independently of the suggestion, switch to a manual draft. Choose the destination again before confirming.",
       "makeManual": "Keep selection as a manual draft",
@@ -1099,7 +1114,8 @@
       "continueEditing": "Keep my edits on the latest version",
       "emptyChapterWarning": "Removing the last record in “{{title}}” will also remove that chapter.",
       "chapterConflict": "The records or chapters changed. Check your edits before saving them over the latest chapters. Reloading discards your edits.",
-      "previewFailed": "Could not create a draft. Check the range or select records directly."
+      "previewFailed": "Could not create a draft. Check the range or select records directly.",
+      "findRecords": "Find and select records"
     }
   },
   "dashboard": {
