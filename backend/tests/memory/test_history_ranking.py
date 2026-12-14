@@ -86,3 +86,43 @@ async def test_independent_membership_outranks_a_tentative_match_once(monkeypatc
     monkeypatch.setattr(history_discovery, "linked_pairs", pairs)
     hits, _ = await history_discovery._rank_related(object(), rows, "station", None, [], set())
     assert hits == [("0", ("terms", "semantic")), ("1", ("experience",))]
+
+
+def test_distinct_objects_and_uncovered_terms_precede_repeated_results():
+    rows = _rows(1200)
+    for i in range(12):
+        rows[i].update(source="chrome_history", content="Ceramics exhibition",
+                       metadata_json={"source_connection_id": "c1", "title": "Ceramics exhibition"})
+    rows[12]["content"] = "Ceramics workshop"
+    rows[13]["content"] = "Watercolor sketches"
+    scores = {str(i): .2 + (i % 10) / 100 for i in range(1200)}
+    scores.update({str(i): .365 - .001 * i for i in range(14)})
+    hits = rank(rows, "ceramics and watercolor", [str(i) for i in range(14)], scores)
+    assert [key for key, _ in hits[:3]] == ["0", "13", "12"]
+    assert len(hits) <= 8 and all("possible" in why for _, why in hits)
+
+
+def test_repeat_deferral_retains_all_direct_originals():
+    rows = _rows(4)
+    for r, title in zip(rows, ["Blue lake", "Blue lake", "Blue lake", "Blue lake kayak"], strict=True):
+        r.update(source="chrome_history", content=title, metadata_json={"title": title})
+    assert [key for key, _ in rank(rows, "blue lake", [], {})] == ["0", "3", "1", "2"]
+
+
+def test_a_single_cosine_spike_is_tentative_without_enough_absolute_separation():
+    rows = _rows(1000)
+    scores = {str(i): .2 + (i % 10) / 100 for i in range(1000)}
+    scores["0"] = .53
+    assert rank(rows, "warranty invoice", [], scores) == [("0", ("semantic", "possible"))]
+
+
+def test_cross_script_recurring_page_and_distinct_terms_share_the_first_results():
+    rows = _rows(500)
+    for i, title in enumerate(["Pottery workshop", "Pottery in a novel", "Clay pottery",
+                               "水彩画教室", "水彩画教室"]):
+        rows[i].update(source="chrome_history", content=title, metadata_json={"title": title})
+    scores = {str(i): .2 + (i % 10) / 100 for i in range(500)}
+    scores.update({str(i): .38 - i / 200 for i in range(5)})
+    hits = rank(rows, "pottery and watercolor", ["0", "1", "2"], scores)
+    assert [i for i, _ in hits[:2]] == ["0", "3"]
+    assert all("possible" in why for _, why in hits)

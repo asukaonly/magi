@@ -709,6 +709,19 @@ originals. They are relevance heuristics, not probabilities or thresholds
 shared with answer generation. A flat distribution can yield no suggestions.
 Narrow windows without a usable background cannot establish strong semantic
 matches. Literal and distinctive name matches survive a missing index.
+As the sample grows, incidental peaks are more likely. A semantic hit
+alone needs both exceptional separation and a substantial gain over the
+upper tail relative to the remaining distance to a perfect match.
+
+For display, keep the first fused hit in each tier. Move repeat visits
+behind distinct objects, giving priority to uncovered query terms and,
+when there is term evidence, recurring objects. Repeated object references
+and same-title pages within one browser connection and profile are presentation
+signals only. They do not establish a new relationship. Query suggestions
+include at most five tentative originals. Because the reader separately
+pages exact results, it reserves up to five slots (at most half the
+requested limit) for nonliteral results before truncating and rechecking
+access. The viewport does not reserve those slots.
 
 The reader labels weaker semantic leads with `possible` and at least one
 actual signal. These leads cannot seed expansion, enter unlabeled viewport

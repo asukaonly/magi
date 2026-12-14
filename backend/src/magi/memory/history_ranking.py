@@ -8,13 +8,16 @@ from dataclasses import dataclass
 from itertools import pairwise
 from math import inf, isfinite, log, sqrt
 
+from ..events.source_activity_snapshot import activity_snapshot_from_metadata
+from .history_objects import BROWSERS, object_ref
+from .history_signals import label
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.handler_base import rrf_fuse
 from .personal_history import Event, _title
 
 Ranked = list[tuple[str, tuple[str, ...]]]
 _VECTOR_WINDOW = 40
-_CLUE_LIMIT = 8
+_CLUE_LIMIT = 5
 
 
 @dataclass(frozen=True)
@@ -40,11 +43,15 @@ class _Tail:
         # unrelated queries. Require a visible gap beyond its own upper tail.
         background = scores[max(2, len(scores) // 100)]
         spread = max(deviation, .01)
-        if scores[0] < max(mean + 3 * spread, background + .75 * spread):
+        # A larger collection offers more chances for an accidental maximum.
+        peak = max(3., sqrt(2 * log(len(scores))))
+        if scores[0] < max(mean + peak * spread, background + .75 * spread):
             return cls(inf, inf)
         return cls(
             max(0., mean + 2.5 * spread, background + .25 * spread, scores[0] - 1.5 * spread),
-            max(0., mean + 6 * spread, background + 2.5 * spread),
+            # Even an extreme outlier in a narrow distribution must close
+            # substantial cosine headroom before it can stand on its own.
+            max((1 + background) / 2, mean + 6 * spread, background + 2.5 * spread),
         )
 
 
@@ -84,6 +91,52 @@ def _match_words(rows: list[Event], query: str) -> _Words:
     return _Words(literal, hits, sorted(evidence, key=lambda key: -evidence[key]), distinctive)
 
 
+def _repetitions(keys: list[str], events: dict[str, Event]) -> dict[str, str]:
+    """Identify repeated results for display only. Never merge originals."""
+    first: dict[tuple[str, ...], str] = {}
+    repeats = {}
+    for key in keys:
+        event = events[key]
+        ref = object_ref(event)
+        if ref and (original := first.setdefault(ref, key)) != key:
+            repeats[key] = original
+            continue
+        # Different navigation URLs can show the same title in one profile.
+        if event["source"] in BROWSERS and (title := label(event)):
+            metadata = event.get("metadata_json") or {}
+            provenance = activity_snapshot_from_metadata(metadata).get("provenance") or {}
+            profile = provenance.get("profile") if isinstance(provenance, dict) else None
+            group = (event["source"], str(metadata.get("source_connection_id") or ""), str(profile or ""), title)
+            if (original := first.setdefault(group, key)) != key:
+                repeats[key] = original
+    return repeats
+
+
+def _diverse(candidates: Ranked, events: dict[str, Event], words: _Words) -> Ranked:
+    """Keep the best hit, then cover recurring objects and new query terms."""
+    repeats = _repetitions([key for key, _ in candidates], events)
+    # For a purely semantic query, retain the model's order across objects.
+    recurring = set(repeats.values()) if candidates and words.hits[candidates[0][0]] else set()
+    covered: set[str] = set()
+    leaders: Ranked = []
+    others: Ranked = []
+    deferred: Ranked = []
+    for hit in candidates:
+        key, _ = hit
+        if key in repeats:
+            deferred.append(hit)
+        elif not leaders or key in recurring or words.hits[key] - covered:
+            leaders.append(hit)
+            covered.update(words.hits[key])
+        else:
+            others.append(hit)
+    # Preserve the best reciprocal rank. Repeat visits can affect ordering
+    # among approved matches but never supply evidence for a new candidate.
+    if leaders:
+        leaders[1:] = sorted(leaders[1:], key=lambda hit: hit[0] not in recurring)
+    return leaders + others + deferred
+
+
 def rank(rows: list[Event], query: str, indexed: list[str], semantic: dict[str, float]) -> Ranked:
     """Fuse ranks before assessing evidence. A rank alone is never proof."""
     if not query.strip():
@@ -96,7 +149,10 @@ def rank(rows: list[Event], query: str, indexed: list[str], semantic: dict[str, 
     ordered = sorted(scores, key=lambda key: -scores[key])
     vectors = ordered[:_VECTOR_WINDOW]
     fused = rrf_fuse([literal, words.order, bm25, vectors], [2., 1., .65, 1.35], k=10)
-    tail = _Tail.estimate([scores[key] for key in ordered])
+    events = {row["event_id"]: row for row in rows}
+    # Repeated visits near the top must not become their own background.
+    repeats = _repetitions(vectors, events)
+    tail = _Tail.estimate([scores[key] for key in ordered if key not in repeats])
     plausible = {key for key in vectors if scores[key] >= tail.clue}
     direct: Ranked = []
     clues: Ranked = []
@@ -112,4 +168,4 @@ def rank(rows: list[Event], query: str, indexed: list[str], semantic: dict[str, 
             direct.append((key, reasons))
         else:
             clues.append((key, (*reasons, "possible")))
-    return direct + clues[:_CLUE_LIMIT]
+    return _diverse(direct, events, words) + _diverse(clues, events, words)[:_CLUE_LIMIT]

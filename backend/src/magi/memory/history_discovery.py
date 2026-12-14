@@ -14,7 +14,7 @@ from .history_ranking import Ranked, rank as _rank
 from .history_signals import ESTABLISHED, Similarities, linked_pairs, memberships, read_vectors
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
-from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches, history_event
+from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches, _title, history_event
 
 # Bound interactive reads independently of result count. Indexed lexical anchors
 # and explicit time filters still reach older originals outside the recent sample.
@@ -116,10 +116,33 @@ async def _rank_related(
     return ranked[:_MAX_SEEDS] + list(extra.items()) + ranked[_MAX_SEEDS:] + clues, coverage
 
 
+def _reader_window(ranked: Ranked, events: dict[str, Event], query: str, limit: int) -> Ranked:
+    """Keep a few nonliteral results visible when the reader hides exact hits."""
+    if not query or len(ranked) <= limit or limit < 2:
+        return ranked[:limit]
+    text = query.casefold()
+    extra: set[str] = set()
+    for key, _ in ranked:
+        row = events[key]
+        if text not in _title(row).casefold() and text not in row["content"].casefold():
+            extra.add(key)
+            if len(extra) == min(5, limit // 2):
+                break
+    window: Ranked = []
+    for hit in ranked:
+        if hit[0] in extra or len(window) + len(extra) < limit:
+            window.append(hit)
+            extra.discard(hit[0])
+        if len(window) == limit:
+            break
+    return window
+
+
 async def ranked_originals(
     history: PersonalHistory, *, query: str = "", anchor_event_id: str | None = None,
     start: float | None = None, end: float | None = None, source_type: str | None = None,
     source_connection_id: str | None = None, include_archived: bool = False, limit: int = 20,
+    separate_literals: bool = False,
 ) -> tuple[list[tuple[Event, tuple[str, ...]]], str, str]:
     """Read, rank, then reauthorize originals. No model answer policy or draft writes."""
     revision = await governance_revision(history.memory)
@@ -169,7 +192,7 @@ async def ranked_originals(
         raise AnchorUnavailable
     unrelated = await store.unrelated_pairs(list(by_id)) if store else set()
     ranked, vectors = await _rank_related(history, list(by_id.values()), query, anchor_event_id, indexed, unrelated)
-    selected = dict(ranked[:limit])
+    selected = dict(_reader_window(ranked, by_id, query, limit) if separate_literals else ranked[:limit])
     verify = [*selected, *([anchor_event_id] if anchor_event_id else [])]
     fresh = {row["event_id"]: row for row in await history.originals(verify, include_archived=include_archived)
              if row["correction_status"] == "uncorrected" and _matches(row, spec)}
@@ -182,7 +205,7 @@ async def ranked_originals(
 
 async def discover(history: PersonalHistory, **kwargs: Any) -> dict[str, Any]:
     """Return safe reader projections for ranked candidates, separate from exact paging."""
-    rows, coverage, vectors = await ranked_originals(history, **kwargs)
+    rows, coverage, vectors = await ranked_originals(history, separate_literals=True, **kwargs)
     can_reject = bool(kwargs.get("anchor_event_id") and getattr(history.memory.l2, "db_path", None))
     return {
         "candidates": [

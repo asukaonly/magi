@@ -154,3 +154,29 @@ async def test_transcript_does_not_bridge_distinct_tracks(reader, monkeypatch, s
     )))
     response = (await client.post("/discover", json={"query": "Moonlight Sonata"})).json()
     assert {c["event"]["event_id"] for c in response["candidates"]} == {"track", "mentioned"}
+
+
+async def test_exact_page_does_not_crowd_out_additional_clues(reader, monkeypatch):
+    client, memory = reader
+    client.headers["x-magi-client-id"] = "paired"
+    for i in range(100):
+        await memory.l1.store(replace(
+            _event(f"record-{i}", content="Blue lake" if i < 30 else "湖边" if i == 30 else "Desk"),
+            user_id=CANONICAL_LOCAL_USER, source="manual_entry",
+        ))
+
+    async def encode(rows, *, query):
+        vectors = {}
+        for i in range(100):
+            score = .78 if i == 30 else .72 + (i % 3) / 100
+            vectors[f"record-{i}"] = [[score, (1 - score**2)**.5]]
+        return vectors, [1, 0]
+
+    monkeypatch.setattr(memory.l1, "history_vectors", encode)
+    response = await client.post("/discover", json={"query": "blue lake", "limit": 30})
+    assert response.status_code == 200
+    hits = response.json()["candidates"]
+    assert len(hits) == 30
+    assert hits[-1]["event"]["event_id"] == "record-30"
+    assert hits[-1]["reasons"] == ["semantic", "possible"]
+    assert len((await client.post("/find", json={"query": "blue lake", "limit": 50})).json()["events"]) == 30
