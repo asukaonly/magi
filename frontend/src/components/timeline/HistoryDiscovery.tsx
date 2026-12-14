@@ -19,16 +19,17 @@ function accessChanged(error: unknown, request: DiscoveryQuery) {
 /** Keep slow ranking independent of paging and the exact history read. */
 export function useHistoryDiscovery() {
   const [state, setState] = useState<DiscoveryState>();
-  const ongoing = useRef<AbortController>();
-  useEffect(() => () => ongoing.current?.abort(), []);
+  const ongoing = useRef<{controller:AbortController; request:DiscoveryQuery}>();
+  useEffect(() => () => ongoing.current?.controller.abort(), []);
   const reset = useCallback(() => {
-    ongoing.current?.abort();
+    ongoing.current?.controller.abort();
+    ongoing.current = undefined;
     setState(undefined);
   }, []);
   const run = useCallback(async (request: DiscoveryQuery, invalidate: () => void) => {
-    ongoing.current?.abort();
+    ongoing.current?.controller.abort();
     const controller = new AbortController();
-    ongoing.current = controller;
+    ongoing.current = {controller,request};
     setState({request, page: 'loading'});
     try {
       const page = await historyApi.discover(request, controller.signal);
@@ -39,7 +40,14 @@ export function useHistoryDiscovery() {
       else setState({request, page: 'failed'});
     }
   }, []);
-  return {state, run, reset};
+  // A pair write may outlive its row. Only replay the same live search.
+  const refresh = (invalidate: () => void) => {
+    const active = ongoing.current;
+    if (active && state?.request === active.request && !active.controller.signal.aborted) {
+      void run(active.request, invalidate);
+    }
+  };
+  return {state, run, reset, refresh};
 }
 
 export function DiscoveryCoverage({page}: {page: Discovery}) {
@@ -52,10 +60,11 @@ export function DiscoveryCoverage({page}: {page: Discovery}) {
 }
 
 /** Keep the undo notification within the reader's modal focus boundary. */
-function InferredPair({anchor, original, invalidate, render}: {
+function InferredPair({anchor, original, invalidate, onFeedback, render}: {
   anchor: string;
   original: string;
   invalidate: () => void;
+  onFeedback?: () => void;
   render: (action: ReactNode) => ReactNode;
 }) {
   const {t} = useTranslation('app');
@@ -72,6 +81,7 @@ function InferredPair({anchor, original, invalidate, render}: {
     try {
       await experienceApi.feedback({event_ids:[anchor, original], feedback_kind:'unrelated'}, rejected ? 'undo' : 'unrelated');
       refresh();
+      onFeedback?.();
       if (current()) setRejected(!rejected);
     } catch (error) {
       if (accessChanged(error, {anchor_event_id:anchor})) {
@@ -95,11 +105,12 @@ function InferredPair({anchor, original, invalidate, render}: {
   </>;
 }
 
-export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate}: {
+export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate, onFeedback}: {
   state: DiscoveryState;
   skip?: Set<string>;
   retry: () => void;
   invalidate?: () => void;
+  onFeedback?: () => void;
   renderRecord: (event: HistoryEvent, reasons: DiscoveryReasons, action?: ReactNode) => ReactNode;
 }) {
   const {t} = useTranslation('app');
@@ -116,7 +127,7 @@ export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate}:
   const renderCandidate = ({event, reasons, can_reject}: Discovery['candidates'][number]) =>
     anchor && can_reject && invalidate ?
       <InferredPair key={JSON.stringify([anchor, event.event_id])} anchor={anchor} original={event.event_id}
-        invalidate={invalidate} render={action => renderRecord(event, reasons, action)}/> :
+        invalidate={invalidate} onFeedback={onFeedback} render={action => renderRecord(event, reasons, action)}/> :
       renderRecord(event, reasons);
   return <>
     <DiscoveryCoverage page={page}/>

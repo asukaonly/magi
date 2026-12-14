@@ -155,7 +155,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
 - If two records are unrelated, use the action beneath an inferred match
   to stop suggesting this pair in related results and topic reviews. Both
   originals, exact search results, manual selections and saved experiences
-  stay intact. Undo the decision beside the removed result or later in
+  stay intact. If the reader has a text search open, its ranked results
+  refresh on rejection and undo. Independent matches remain eligible.
+  Undo the decision beside the removed result or later in
   Organization settings under Suggestion feedback. Open suggestion lists
   refresh after the reader closes and the change is acknowledged, so the
   in-place undo action stays available even when the list would lose a row.

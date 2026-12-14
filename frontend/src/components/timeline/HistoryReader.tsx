@@ -68,7 +68,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
   const [foundSources, setFoundSources] = useState<string[]>([]);
-  const {state: discovery, run: discover, reset: clearDiscovery} = useHistoryDiscovery();
+  const {state: discovery, run: discover, reset: clearDiscovery, refresh: refreshSearch} = useHistoryDiscovery();
   const {state: related, run: relate, reset: clearRelated} = useHistoryDiscovery();
   const [preferDiscovery, setShowDiscovery] = useState(false);
   const members = new Set(disabledEventIds);
@@ -309,7 +309,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           {!related && nearby.before.map(row => renderRecord(row))}
           {renderRecord(nearby.anchor)}
           {related ? <DiscoveryRecords state={related} invalidate={invalidate} retry={() => void relate(related.request, invalidate)}
-            renderRecord={renderRecord}/> : nearby.after.map(row => renderRecord(row))}
+            onFeedback={() => refreshSearch(invalidate)} renderRecord={renderRecord}/> : nearby.after.map(row => renderRecord(row))}
           {!related && nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
         </> : results && <>
           {results.experience_search === 'unavailable' && <p role="status" className="px-3 text-sm text-muted-foreground">{t('timeline.find.notSearched')}</p>}

@@ -438,6 +438,90 @@ async function openInferredPair(tentative = false) {
   return {user, choose, reject};
 }
 
+async function openSearchPair() {
+  const {user, choose, find} = setup();
+  const first = result('Lake');
+  transport.post.mockResolvedValueOnce({success:true,data:{...first.data,next_cursor:'more'}})
+    .mockResolvedValueOnce(result('Boat'))
+    .mockResolvedValue({success:true,data:{ok:true}});
+  transport.get.mockResolvedValue({success:true,data:{anchor:result('Trip').data.events[0],before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  transport.discover.mockResolvedValueOnce(discovery(candidate('Trip'),possible('Picnic')))
+    .mockResolvedValueOnce(discovery({...possible('Picnic'),can_reject:true}));
+  await find('Lake');
+  await user.click(await screen.findByRole('button',{name:'Load more'}));
+  await user.click(await screen.findByRole('button',{name:'Select records'}));
+  await user.click(await screen.findByRole('checkbox',{name:'Boat'}));
+  await user.click(screen.getByRole('button',{name:/Related records.*2/}));
+  await user.click(screen.getAllByRole('button',{name:'Around this time'})[0]);
+  await user.click(await screen.findByRole('button',{name:'Find related records'}));
+  return {user,choose,reject:await screen.findByRole('button',{name:'These records are unrelated'})};
+}
+
+it('refreshes only the ranked search after feedback and keeps paging, selection and current view', async () => {
+  const {user, choose, reject} = await openSearchPair();
+  transport.discover.mockResolvedValueOnce(discovery(candidate('Trip')));
+  await user.click(reject);
+  expect(await screen.findByRole('button',{name:'Undo'})).toBeVisible();
+  await user.click(screen.getByRole('button',{name:'Back to results'}));
+  expect(await screen.findByRole('button',{name:/Related records.*1/})).toHaveAttribute('aria-pressed','true');
+  expect(screen.queryByText('Picnic')).toBeNull();
+  expect(transport.discover.mock.calls[2][0]).toEqual(transport.discover.mock.calls[0][0]);
+  await user.click(screen.getByRole('button',{name:'Exact matches'}));
+  expect(screen.getByRole('checkbox',{name:'Boat'})).toBeChecked();
+  await user.click(screen.getByRole('button',{name:'Organize selected records (1)'}));
+  expect(choose).toHaveBeenCalledWith(['Boat']);
+});
+
+it('uses the latest search refresh after undo, preserving direct hits', async () => {
+  const {user,reject} = await openSearchPair();
+  let finish!: (page:unknown) => void;
+  transport.discover.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}))
+    .mockResolvedValueOnce(discovery(candidate('Picnic')));
+  await user.click(reject);
+  await user.click(await screen.findByRole('button',{name:'Undo'}));
+  await user.click(screen.getByRole('button',{name:'Back to results'}));
+  expect(await screen.findByText('Picnic')).toBeVisible();
+  expect(transport.discover.mock.calls[2][1].signal.aborted).toBe(true);
+  await act(async () => {finish(discovery(candidate('Stale')));});
+  expect(screen.queryByText('Stale')).toBeNull();
+  expect(screen.getByText('Picnic')).toBeVisible();
+  expect(screen.queryByText('Trip')).toBeNull();
+});
+
+it('does not restart an old query after feedback completes in a new search', async () => {
+  const {user,reject} = await openSearchPair();
+  let finish!: (page:unknown) => void;
+  transport.post.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}))
+    .mockResolvedValueOnce(result('Forest'));
+  await user.click(reject);
+  await user.click(screen.getByRole('button',{name:'Back to results'}));
+  await user.clear(screen.getByRole('searchbox'));
+  await user.type(screen.getByRole('searchbox'),'Forest{Enter}');
+  expect(await screen.findByText('Forest')).toBeVisible();
+  await act(async () => {finish({success:true,data:{ok:true}});});
+  expect(transport.discover).toHaveBeenCalledTimes(3);
+  expect(screen.getByText('Forest')).toBeVisible();
+});
+
+it('reconciles late feedback after returning and ignores a refresh after access changes', async () => {
+  const {user,reject} = await openSearchPair();
+  let confirm!: (page:unknown) => void;
+  let finish!: (page:unknown) => void;
+  transport.post.mockImplementationOnce(() => new Promise(resolve => {confirm=resolve;}));
+  transport.discover.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}));
+  await user.click(reject);
+  await user.click(screen.getByRole('button',{name:'Back to results'}));
+  await act(async () => {confirm({success:true,data:{ok:true}});});
+  expect(await screen.findByText(/Looking for related/)).toBeVisible();
+  expect(screen.queryByText('Picnic')).toBeNull();
+  act(() => {window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED));});
+  expect(transport.discover.mock.calls[2][1].signal.aborted).toBe(true);
+  await act(async () => {finish(discovery(candidate('Revoked')));});
+  expect(screen.queryByText('Revoked')).toBeNull();
+  expect(screen.queryByRole('button',{name:/Organize selected/})).toBeNull();
+});
+
 it.each([false, true])('rejects and restores only the inferred pair without changing the explicit draft selection (tentative %s)', async tentative => {
   const {user, choose, reject} = await openInferredPair(tentative);
   if (tentative) expect(screen.getByRole('region',{name:'Possible matches'})).toContainElement(reject);
