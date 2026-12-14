@@ -2,11 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
 from dataclasses import replace
-from itertools import pairwise
-from math import log
-import re
 import sqlite3
 from typing import Any
 
@@ -14,18 +10,16 @@ from ..core.persistence_errors import PersistenceUnavailableError
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .evidence.recall import CONVERSATION_SOURCES
 from .history_governance import governance_revision, governed_history
+from .history_ranking import Ranked, rank as _rank
 from .history_signals import ESTABLISHED, Similarities, linked_pairs, memberships, read_vectors
-from .hybrid_retrieval.answerability import extract_query_tokens
-from .hybrid_retrieval.handler_base import rrf_fuse
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
-from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches, _title, history_event
+from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches, history_event
 
 # Bound interactive reads independently of result count. Indexed lexical anchors
 # and explicit time filters still reach older originals outside the recent sample.
 _SCAN_LIMIT = 4000
 _MAX_SEEDS = 8
-Ranked = list[tuple[str, tuple[str, ...]]]
 
 
 class AnchorUnavailable(ValueError):
@@ -79,61 +73,6 @@ async def _sample(
     return await governed_history(history.memory, accepted), len(batch) == page_query.limit
 
 
-def _rank(
-    rows: list[Event], query: str, indexed: list[str], semantic: dict[str, float],
-) -> Ranked:
-    """Fuse the in-scope lexical, literal and chunk rankings, keeping exact names."""
-    text = query.casefold()
-    ordered = [word for word in extract_query_tokens(text, stem_latin=False) if len(word) > 1 and not word.isdecimal()]
-    tokens = set(ordered)
-    documents = {row["event_id"]: (_title(row) + "\n" + row["content"]).casefold() for row in rows}
-    latin = [re.compile(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])")
-             for word in sorted(tokens) if word.isascii()]
-    other = [word for word in tokens if not word.isascii()]
-    hits = {key: ({word for word in other if word in value}
-                  | {match.group() for expression in latin if (match := expression.search(value))})
-            for key, value in documents.items()}
-    frequency = Counter(token for words in hits.values() for token in words)
-    weight = {word: log((len(rows) + 1) / count) for word, count in frequency.items()}
-    literal = [key for key, value in documents.items() if text in value]
-    # An isolated token from a long description needs independent support.
-    distribution = sorted(semantic.values(), reverse=True)
-    background = distribution[len(distribution) // 100] if len(distribution) >= 100 else 0.
-    support = max(.50, max(semantic.values(), default=0.0) * .80, background + .03)
-    # A pair of distinguishing terms remains useful with no usable vector.
-    # Require roughly one occurrence per hundred documents on geometric
-    # average. Tiny windows have too few records to estimate specificity.
-    distinctive = 2 * log(min(100, (len(rows) + 1) / 2))
-    phrases = [(a, b, re.compile(re.escape(a) + r"[\W_]*" + re.escape(b)))
-               for a, b in pairwise(ordered) if a != b]
-    lexical = {}
-    for key, words in hits.items():
-        if not words:
-            continue
-        evidence = sum(weight[w] for w in sorted(words))
-        if len(tokens) > 1 and len(words) < 2 and semantic.get(key, 0) < max(support, min(.70, background + .08)):
-            continue
-        if len(tokens) >= 4 and semantic.get(key, 0) < support:
-            # An explicit multi-word name can span punctuation or scripts.
-            if not any(a in words and b in words and pattern.search(documents[key])
-                       and (len(a) + len(b) >= 5 or evidence >= distinctive)
-                       for a, b, pattern in phrases):
-                continue
-        lexical[key] = evidence
-    by_terms = sorted(lexical, key=lambda key: -lexical[key])
-    bm25 = [key for key in indexed if key in lexical or key in literal]
-    # A flat nearest-neighbor distribution (e.g. an unknown token) supplies
-    # little evidence. Do not fill a page just because a vector exists.
-    floor = max(.55, distribution[0] * .90, min(.75, background + .08)) if distribution else 1.0
-    vectors = sorted((key for key, score in semantic.items() if score >= floor), key=lambda key: -semantic[key])
-    vector_ids = set(vectors)
-    literal_ids = set(literal)
-    fused = rrf_fuse([literal, by_terms, bm25, vectors], [2.0, 1.0, .65, 1.35], k=10)
-    return [(key, tuple(reason for reason, applies in (
-        ("terms", key in lexical or key in literal_ids), ("semantic", key in vector_ids),
-    ) if applies)) for key, _ in fused]
-
-
 async def _rank_related(
     history: PersonalHistory, rows: list[Event], query: str, anchor: str | None, indexed: list[str],
     unrelated: set[tuple[str, str]],
@@ -146,17 +85,20 @@ async def _rank_related(
     # Mentions in a transcript can enumerate many independent activities.
     # A matching conversation is readable evidence, never a bridge to all of them.
     sources = {row["event_id"]: row["source"] for row in rows}
+    clues = [(key, why) for key, why in ranked if "possible" in why]
+    ranked = [(key, why) for key, why in ranked if "possible" not in why]
     seeds = [anchor] if anchor else [
         key for key, _ in ranked[:_MAX_SEEDS] if sources[key] not in CONVERSATION_SOURCES
     ]
     if not seeds:
-        return ranked, coverage
+        return ranked + clues, coverage
     links = await memberships(history, [row["event_id"] for row in rows if not row.get("archived")])
     pairs = await asyncio.to_thread(
         linked_pairs, rows, links, vectors, anchors=seeds, unrelated=unrelated, explicit_anchor=bool(anchor),
     )
     if anchor:
-        return [(key, reasons) for _, key, reasons, _ in pairs], coverage
+        related = [(key, why) for _, key, why, _ in pairs]
+        return sorted(related, key=lambda hit: "possible" in hit[1]), coverage
     # Expand one hop only. A result related to an anchor must not recursively
     # recruit its own neighbors. Preserve independent direct matches.
     direct = dict(ranked)
@@ -167,7 +109,11 @@ async def _rank_related(
             ("terms" in reasons and ("nearby" in reasons or "entity" in reasons or "semantic" in reasons))
         )):
             extra.setdefault(key, reasons)
-    return ranked[:_MAX_SEEDS] + list(extra.items())[:5] + ranked[_MAX_SEEDS:], coverage
+            if len(extra) == 5:
+                break
+    # An independently established edge outranks a tentative query match.
+    clues = [(key, why) for key, why in clues if key not in extra]
+    return ranked[:_MAX_SEEDS] + list(extra.items()) + ranked[_MAX_SEEDS:] + clues, coverage
 
 
 async def ranked_originals(

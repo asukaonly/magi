@@ -139,4 +139,7 @@ def test_cross_script_neighbors_require_a_reciprocal_and_discriminative_match():
     # The leading pair barely exceeds a nearly uniform high background.
     assert match([1, 0], [1, 0], [1, .01]) == []
     assert match([1, 0], [.82, .57], [0, 1], explicit=False) == []
-    assert match([1, 0], [.82, .57], [0, 1])[0][:3] == ("a", "b", ("semantic",))
+    assert match([1, 0], [.82, .57], [0, 1])[0][:3] == ("a", "b", ("possible", "semantic"))
+    rows[0] = _page("a", "京都旅游攻略指南 PDF")
+    rows[1] = _page("b", "Internal expenses PDF", at=90000)
+    assert match([1, 0, 0], [.41, .91, 0], [0, 0, 1])[0][2] == ("possible", "semantic", "terms")

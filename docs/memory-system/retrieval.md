@@ -700,9 +700,21 @@ remain opt-in and rely on authorized text and structural signals.
 
 The local L1 adapter reads at most 32 chunks per original and 8,192 per
 request. Missing blocks and capped vectors reduce semantic coverage.
-Rank fusion uses literal matches, distinctive terms, L1 BM25 order and
-local cosine scores. A weak, flat vector distribution can return no
-candidates. Only first-hop evidence can supplement direct matches. Matching
-chat transcripts do not expand into activities they merely enumerate.
+Literal matches, term specificity, L1 BM25 and the leading 40 local
+neighbors enter reciprocal rank fusion independently, within the authorized
+set. Missing keyword overlap cannot veto a vector candidate. Only after
+fusion does Memory decide whether to show an original. The cosine background,
+spread and upper percentile come from this query's active encoder and scoped
+originals. They are relevance heuristics, not probabilities or thresholds
+shared with answer generation. A flat distribution can yield no suggestions.
+Narrow windows without a usable background cannot establish strong semantic
+matches. Literal and distinctive name matches survive a missing index.
+
+The reader labels weaker semantic leads with `possible` and at least one
+actual signal. These leads cannot seed expansion, enter unlabeled viewport
+matches or trigger automatic organization. Reciprocal cross-script page
+matches without independent evidence carry the same marker on explicit
+anchor reads only. Only first-hop evidence can supplement direct matches.
+Matching chat transcripts do not expand into activities they merely enumerate.
 Feedback and correction checks run before ranking and release. The
 separate literal history endpoint retains its own stable continuation.

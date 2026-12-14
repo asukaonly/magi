@@ -1,0 +1,88 @@
+"""Owner search needs independent rankings and calibrated display evidence."""
+
+from unittest.mock import AsyncMock
+
+import pytest
+
+from magi.memory import history_discovery
+from magi.memory.history_ranking import rank
+
+
+def _rows(n=200):
+    return [{"event_id": str(i), "source": "manual_entry", "content": "Notes"} for i in range(n)]
+
+
+def _scores():
+    # A broad background with two nearby items, neither an extreme outlier.
+    points = {str(i): .2 + (i % 10) / 100 for i in range(200)}
+    points.update({"0": .37, "1": .36})
+    return points
+
+
+@pytest.mark.parametrize("offset,scale", [(0, 1), (.74, .5)])
+def test_same_separation_can_surface_a_clue_across_cosine_ranges(offset, scale):
+    rows = _rows()
+    scores = {key: offset + scale * val for key, val in _scores().items()}
+    # Neither BM25 candidate contains the normalized query text. The highest
+    # dense score is also eligible without a keyword or BM25 hit.
+    scores.update({"outside": .99, "2": float("nan")})
+    assert rank(rows, "study guide", ["outside", "1", "1", "3"], scores) == [
+        ("1", ("semantic", "possible")), ("0", ("semantic", "possible")),
+    ]
+
+
+@pytest.mark.parametrize("level", [.28, .57, .91])
+def test_flat_neighbors_and_a_single_incidental_term_do_not_supply_evidence(level):
+    rows = _rows()
+    rows[0]["content"] = "Coffee with a friend"
+    scores = {r["event_id"]: level for r in rows}
+    scores["0"] += .01
+    assert rank(rows, "new coffee roasters in the neighborhood", ["0"], scores) == []
+    assert rank(rows, "coffee", [], scores) == [("0", ("terms",))]
+    assert rank(rows, "  ", [], scores) == []
+
+
+def test_narrow_search_has_no_background_for_strong_semantic_claims():
+    assert rank(_rows(2), "station", [], {"0": .9}) == [("0", ("semantic", "possible"))]
+    assert rank(_rows(5), "station", [], {str(i): .9 for i in range(5)}) == []
+
+
+def test_literal_match_survives_missing_vectors_and_weak_matches_come_last():
+    rows = _rows()
+    rows[2]["content"] = "Winter garden"
+    scores = _scores()
+    del scores["2"]
+    assert rank(rows, "winter garden", [], scores) == [
+        ("2", ("terms",)), ("0", ("semantic", "possible")), ("1", ("semantic", "possible")),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_tentative_matches_are_never_expansion_seeds(monkeypatch):
+    rows = _rows()
+    vectors = {key: [[val, (1 - val**2)**.5]] for key, val in _scores().items()}
+    monkeypatch.setattr(history_discovery, "read_vectors",
+                        AsyncMock(return_value=(vectors, [1, 0], "available")))
+    memberships = AsyncMock()
+    monkeypatch.setattr(history_discovery, "memberships", memberships)
+    hits, _ = await history_discovery._rank_related(object(), rows, "station", None, [], set())
+    assert len(hits) == 2 and all("possible" in why for _, why in hits)
+    memberships.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_independent_membership_outranks_a_tentative_match_once(monkeypatch):
+    rows = _rows()
+    rows[0]["content"] = "Station"
+    vectors = {key: [[val, (1 - val**2)**.5]] for key, val in _scores().items()}
+    monkeypatch.setattr(history_discovery, "read_vectors",
+                        AsyncMock(return_value=(vectors, [1, 0], "available")))
+    monkeypatch.setattr(history_discovery, "memberships", AsyncMock(return_value={}))
+
+    def pairs(*args, anchors, **kwargs):
+        assert anchors == ["0"]
+        return [("0", "1", ("experience",), .98)]
+
+    monkeypatch.setattr(history_discovery, "linked_pairs", pairs)
+    hits, _ = await history_discovery._rank_related(object(), rows, "station", None, [], set())
+    assert hits == [("0", ("terms", "semantic")), ("1", ("experience",))]

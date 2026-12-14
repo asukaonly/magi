@@ -519,7 +519,8 @@ class TimelineViewportBuilder:
             )
         except HistoryChanged:
             return []
-        return [row for row, _ in rows]
+        # The viewport cannot display tentative evidence separately.
+        return [row for row, why in rows if "possible" not in why]
 
     async def _load_archived_l1_events(self, *, start: float, end: float) -> list[dict[str, Any]]:
         if self._archives is None:

@@ -248,9 +248,11 @@ def linked_pairs(
             if not (reasons.intersection({"object", "experience", "episode"})
                     or (lexical and (nearby or similar >= 0.72 or overlap >= 0.65 or phrase))
                     or ("entity" in reasons and (shared or similar >= 0.75))
-                    or (similar >= 0.91 and supported)
-                    or right in peers):
-                continue
+                    or (similar >= 0.91 and supported)):
+                if right not in peers:
+                    continue
+                # A shared generic token need not corroborate the proposed link.
+                reasons.add("possible")
             if shared or phrase:
                 reasons.add("terms")
             if similar >= 0.72 or right in peers:

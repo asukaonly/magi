@@ -279,7 +279,7 @@ async def test_cross_script_neighbors_only_surface_on_explicit_reads(reader, mon
     assert await related("book", "paired") == []
     [candidate] = await related("book")
     assert candidate["event"]["event_id"] == "reading"
-    assert candidate["reasons"] == ["semantic"] and candidate["can_reject"]
+    assert candidate["reasons"] == ["possible", "semantic"] and candidate["can_reject"]
     assert "metadata_json" not in candidate["event"]
     assert (await related("reading"))[0]["event"]["event_id"] == "book"
     assert not (await client.get("suggestions", params=CALENDAR)).json()["items"]

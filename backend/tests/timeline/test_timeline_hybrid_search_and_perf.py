@@ -292,3 +292,15 @@ async def test_context_bundle_builder_batches_l1_and_l2_edge_lookups() -> None:
     assert bundle["l4_related_procedures"] == []
     fake_l1.fetch_events.assert_awaited_once()
     fake_l2.find_edges_by_event_ids.assert_awaited_once_with(["e1", "e2", "e3"])
+
+
+@pytest.mark.asyncio
+async def test_unlabelled_viewport_excludes_tentative_matches(monkeypatch):
+    strong = {"event_id": "direct"}
+    tentative = {"event_id": "clue"}
+    hits = [(strong, ("terms",)), (tentative, ("semantic", "possible"))]
+    monkeypatch.setattr("magi.timeline.viewport_builder.ranked_originals",
+                        AsyncMock(return_value=(hits, "complete", "available")))
+    viewport = TimelineViewportBuilder(l1_store=object())
+    request = SimpleNamespace(search_query="sketchbook", start=0, end=100)
+    assert await viewport._search_events_hybrid(request, object()) == [strong]
