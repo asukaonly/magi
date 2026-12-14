@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ModuleNavigation } from "@/components/layout/ModuleNavigation";
+import { ReviewDatePicker } from "@/components/timeline/immersive/ReviewDatePicker";
 import { useChatShellStore } from "@/stores";
 import { act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router";
@@ -155,17 +156,20 @@ it('returns from the experiences tab to the previous day and scroll offset after
   render(<MemoryRouter initialEntries={['/timeline']}>
     <ModuleNavigation section="timeline"/>
     <Routes>
-      <Route path="/timeline" element={<TimelinePage/>}/>
+      <Route path="/timeline" element={<><ReviewDatePicker dateLabel="Review date"/><TimelinePage/></>}/>
       <Route path="/timeline/experiences" element={<p>Experiences panel</p>}/>
     </Routes>
   </MemoryRouter>);
   await screen.findByText('这一天还没有留下记录');
   act(() => useChatShellStore.getState().timelinePanel.onSelectDate?.('2024-03-13'));
   await waitFor(() => expect(useChatShellStore.getState().timelinePanel.selectedDate).toBe('2024-03-13'));
+  // A day change resets the scroll position when the new viewport receives focus.
+  await waitFor(() => expect(screen.getByRole('button',{name:'Review date'})).toHaveFocus());
   const area = document.querySelector('.timeline-review-scroll')!;
   area.scrollTop = 123;
   await user.click(screen.getByRole('link',{name:i18n.t('timeline.curate.title',{ns:'app'})}));
   expect(await screen.findByText('Experiences panel')).toBeVisible();
+  expect(useChatShellStore.getState().timelinePanel.resume?.scrollTop).toBe(123);
   await user.click(screen.getByRole('link',{name:i18n.t('timeline.curate.calendar',{ns:'app'})}));
   await waitFor(() => expect(document.querySelector('.timeline-review-scroll')?.scrollTop).toBe(123));
   expect(useChatShellStore.getState().timelinePanel.selectedDate).toBe('2024-03-13');
