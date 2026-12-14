@@ -165,6 +165,18 @@ it('limits the empty message to the records checked when ranking is partial', as
   expect(screen.queryByText(/No matching records or experiences/)).toBeNull();
 });
 
+it.each(['en','zh-CN'])('uses the current settings path for optional local vector repair in %s', async language => {
+  await i18n.changeLanguage(language);
+  const path = [i18n.t('settings.tabs.memory'), i18n.t('settings.tabs.memoryData')].join(' → ');
+  const action = i18n.t('settings.memory.vector.rebuild');
+  for (const hint of [i18n.t('timeline.find.noVectors'), i18n.t('timeline.find.someVectors')]) {
+    expect(hint).toContain(language === 'en' ? 'If local embeddings are enabled' : '若已启用本地向量模型');
+    expect(hint).toContain(path);
+    expect(hint).toContain(action);
+  }
+  expect(i18n.t('settings.memory.vector.preflightRebuildHint')).toContain(path);
+});
+
 it('widens nearby records without losing the original search, source or selection', async () => {
   const {user, find} = setup();
   const page = result('Song');
