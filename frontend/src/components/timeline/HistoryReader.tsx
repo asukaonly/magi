@@ -231,7 +231,8 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
     </article>;
   };
   const events = results?.events ?? [];
-  const candidates = discovery && typeof discovery.page === 'object' ? discovery.page.candidates : [];
+  const ranked = typeof discovery?.page === 'object' ? discovery.page : undefined;
+  const candidates = ranked?.candidates ?? [];
   const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources, ...foundSources, ...(source ? [source] : []),
     ...candidates.map(item => item.event.source_type)]);
   const exactIds = new Set(events.map(row => row.event_id));
@@ -239,7 +240,12 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const extraCount = extras.length;
   const onlyPossible = extraCount > 0 && extras.every(item => item.possible);
   const hasLiteral = Boolean(events.length || results?.experiences.length || results?.next_cursor);
-  const showDiscovery = discovery && (!hasLiteral || (preferDiscovery && extraCount > 0));
+  const showDiscovery = extraCount > 0 && (!hasLiteral || preferDiscovery);
+  const empty = results && !hasLiteral && !extraCount && (!discovery || ranked)
+    ? results.coverage === 'partial' || ranked?.coverage === 'partial'
+      ? 'timeline.find.noneChecked'
+      : results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords'
+    : undefined;
   const shorter = results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
     ? searchClues(query.trim(), i18n.language) : [];
   const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
@@ -312,7 +318,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           {discovery && (showDiscovery || typeof discovery.page === 'string') && <DiscoveryRecords state={discovery} skip={exactIds}
             retry={() => void discover(discovery.request, invalidate)} renderRecord={renderRecord}/>}
           {!showDiscovery && <>
-            {discovery && typeof discovery.page === 'object' && !extraCount && <DiscoveryCoverage page={discovery.page}/>}
+            {ranked && !extraCount && <DiscoveryCoverage page={ranked}/>}
             {results.experiences.length > 0 && <h2 className="px-3 pt-2 text-sm font-medium">{t('timeline.find.availableExperiences')}</h2>}
             {results.experiences.map(item => <Link className="block p-3 text-sm text-primary wrap-anywhere" key={item.experience_id}
               to={experiencePath(item.experience_id)} state={{calendar, eventId: item.focus_event_id ?? undefined}}>
@@ -331,7 +337,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
               <h2 className="mx-3 border-b py-2 text-sm font-medium">{t('timeline.find.mentioned')}</h2>
               {events.filter(isConversation).map(row => renderRecord(row))}
             </> : events.map(row => renderRecord(row))}
-            {!results.events.length && !results.experiences.length && results.coverage === 'complete' && <p className="p-3 text-sm">{t(results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords')}</p>}
+            {empty && <p role="status" className="p-3 text-sm">{t(empty)}</p>}
             {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => {if (filter.current && results.next_cursor) void read(filter.current, results.next_cursor);}}>{t('timeline.find.more')}</Button>}
           </>}
           {shorter.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 text-sm">

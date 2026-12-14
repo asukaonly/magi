@@ -968,6 +968,7 @@
       "results": "Back to results",
       "choose": "Organize selected records ({{count}})",
       "empty": "No matching records or experiences.",
+      "noneChecked": "No matches in the records checked.",
       "partial": "Some records are unavailable. Results may be incomplete.",
       "failed": "Records are unavailable or access changed. Search again.",
       "literal": "Exact matches",

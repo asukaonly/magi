@@ -134,9 +134,35 @@ it('distinguishes no results from unavailable experience search and rejects inva
     .mockResolvedValueOnce({success:true,data:{...data,experience_search:'maybe'}});
   await find('River');
   expect(await screen.findByText(/Experience search is unavailable/)).toBeVisible();
+  expect(await screen.findByText('No matching records.')).toBeVisible();
   expect(screen.queryByText(/No matching records or experiences/)).toBeNull();
   await find('Something');
   expect(await screen.findByRole('alert')).toBeVisible();
+});
+
+it('waits for ranking before reporting no exact or related matches', async () => {
+  const {find} = setup();
+  let finish!: (page:unknown) => void;
+  transport.post.mockResolvedValue({success:true,data:{...result('Empty').data, events:[]}});
+  transport.discover.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}));
+  await find('River');
+  expect(await screen.findByText(/Looking for related/)).toBeVisible();
+  expect(screen.queryByText(/No matching/)).toBeNull();
+  await act(async () => {finish(discovery());});
+  expect(await screen.findByText('No matching records or experiences.')).toBeVisible();
+  expect(screen.queryByText(/No additional related/)).toBeNull();
+  expect(screen.queryByRole('button',{name:/Related records|Exact matches/})).toBeNull();
+});
+
+it('limits the empty message to the records checked when ranking is partial', async () => {
+  const {find} = setup();
+  transport.post.mockResolvedValue({success:true,data:{...result('Empty').data, events:[]}});
+  transport.discover.mockResolvedValue({success:true,data:{...discovery().data, coverage:'partial', vectors:'unavailable'}});
+  await find('River');
+  expect(await screen.findByText('No matches in the records checked.')).toBeVisible();
+  expect(screen.getByText(/Only part of the selected history/)).toBeVisible();
+  expect(screen.getByText(/Semantic search is unavailable/)).toBeVisible();
+  expect(screen.queryByText(/No matching records or experiences/)).toBeNull();
 });
 
 it('widens nearby records without losing the original search, source or selection', async () => {

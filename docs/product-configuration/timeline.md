@@ -139,7 +139,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   groups have results. Coverage and semantic search availability are shown
   separately. A ranking failure allows retry while exact results remain
   readable. Changing access invalidates both views. Date-only searches and
-  paging do not trigger ranking.
+  paging do not trigger ranking. A text search reports no matches only
+  after both reads finish. Incomplete coverage limits that message to the
+  records checked.
 - **Possible matches** appear below stronger suggestions when a search or
   an original turns up weaker clues. If these are the only additional
   results, the switch from Exact matches is labeled Possible matches.
