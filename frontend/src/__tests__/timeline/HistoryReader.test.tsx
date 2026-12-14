@@ -211,7 +211,7 @@ it('keeps exact paging independent and shares manual selection across relevant o
   await user.click(screen.getByRole('checkbox',{name:'Next'}));
   await user.click(screen.getByRole('button',{name:/Related records/}));
   expect(screen.getByText(/Semantic search covers only some records/)).toBeVisible();
-  expect(screen.getByText(/Results may be incomplete/)).toBeVisible();
+  expect(screen.getByText(/Only part of the selected history/)).toBeVisible();
   expect(screen.queryByRole('checkbox',{name:'Next'})).toBeNull();
   expect(screen.queryByRole('checkbox',{name:'Archived'})).toBeNull();
   expect(screen.getByRole('heading',{name:'Archived'})).toBeVisible();
@@ -283,13 +283,24 @@ it('rejects an unauthorized candidate without hiding the exact records and retri
   await find('A clue');
   await user.click(await screen.findByRole('button',{name:'Select records'}));
   await user.click(screen.getByRole('checkbox',{name:'Readable'}));
-  await user.click(screen.getByRole('button',{name:'Related records'}));
   expect(screen.getByRole('alert')).toHaveTextContent(/Could not load related/);
   expect(screen.queryByText('Unexpected archive')).toBeNull();
   await user.click(screen.getByRole('button',{name:/Retry|Try again/}));
+  await user.click(await screen.findByRole('button',{name:/Related records/}));
   expect(await screen.findByText('Authorized')).toBeVisible();
   await user.click(screen.getByRole('button',{name:'Exact matches'}));
   expect(screen.getByRole('checkbox',{name:'Readable'})).toBeChecked();
+});
+
+it('shows only exact matches when all candidates are already visible, preserving coverage notices', async () => {
+  const {find} = setup();
+  transport.post.mockResolvedValue(result('Guide'));
+  transport.discover.mockResolvedValue({success:true,data:{...discovery(candidate('Guide')).data,vectors:'partial'}});
+  await find('Guide');
+  expect(await screen.findByText('Guide')).toBeVisible();
+  expect(screen.getByText(/Semantic search covers only some records/)).toBeVisible();
+  expect(screen.queryByRole('button',{name:/Related records|Exact matches/})).toBeNull();
+  expect(screen.getAllByRole('article')).toHaveLength(1);
 });
 
 it('handles expired anchor authority by withdrawing the current window, candidates and selection', async () => {

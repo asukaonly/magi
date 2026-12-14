@@ -134,9 +134,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   and source filters must match the same original in an experience. The
   reader explicitly reports when experience lookup is unavailable.
 - The Related records view shows up to 30 ranked candidates with reasons such as
-  shared terms or similar content. The reader opens this view first when
-  there are no exact matches. Originals already shown in the loaded exact
-  results are omitted. Coverage and semantic search availability are shown
+  shared terms or similar content. Originals already shown in the loaded
+  exact results are omitted. The reader offers a switch only when both
+  groups have results. Coverage and semantic search availability are shown
   separately. A ranking failure allows retry while exact results remain
   readable. Changing access invalidates both views. Date-only searches and
   paging do not trigger ranking.

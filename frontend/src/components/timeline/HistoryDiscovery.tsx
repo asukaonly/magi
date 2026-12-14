@@ -39,6 +39,15 @@ export function useHistoryDiscovery() {
   return {state, run, reset};
 }
 
+export function DiscoveryCoverage({page}: {page: Discovery}) {
+  const {t} = useTranslation('app');
+  if (page.coverage === 'complete' && page.vectors === 'available') return null;
+  return <div role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">
+    {page.coverage === 'partial' && <p>{t('timeline.find.partialDiscovery')}</p>}
+    {page.vectors !== 'available' && <p>{t(page.vectors === 'partial' ? 'timeline.find.someVectors' : 'timeline.find.noVectors')}</p>}
+  </div>;
+}
+
 export function DiscoveryRecords({state, skip, retry, renderRecord}: {
   state: DiscoveryState;
   skip?: Set<string>;
@@ -54,11 +63,10 @@ export function DiscoveryRecords({state, skip, retry, renderRecord}: {
   </p>;
   const candidates = page.candidates.filter(item => !skip?.has(item.event.event_id));
   return <section aria-label={t('timeline.find.related')}>
-    <div role="status" className="space-y-1 px-3 py-2 text-xs leading-5 text-muted-foreground">
-      <p>{t(candidates.length ? 'timeline.find.suggested' : 'timeline.find.noRelated')}</p>
-      {page.coverage === 'partial' && <p>{t('timeline.find.partial')}</p>}
-      {page.vectors !== 'available' && <p>{t(page.vectors === 'partial' ? 'timeline.find.someVectors' : 'timeline.find.noVectors')}</p>}
-    </div>
+    <p role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">
+      {t(candidates.length ? 'timeline.find.suggested' : 'timeline.find.noRelated')}
+    </p>
+    <DiscoveryCoverage page={page}/>
     {candidates.map(({event, reasons}) => renderRecord(event, reasons))}
   </section>;
 }

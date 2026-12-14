@@ -979,6 +979,7 @@
       "noRelated": "No additional related records found.",
       "discovering": "Looking for related records…",
       "discoveryFailed": "Could not load related records.",
+      "partialDiscovery": "Only part of the selected history was checked for related records.",
       "someVectors": "Semantic search covers only some records.",
       "noVectors": "Semantic search is unavailable. Other clues were used.",
       "reason": {
