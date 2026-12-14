@@ -70,6 +70,8 @@ def _coordinator_for(db_path: str, registry_table: str) -> _VectorIndexCoordinat
 class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
     """Manage sqlite-vec virtual tables and row-id mappings for one memory layer."""
 
+    local_vector_reads = True
+
     def __init__(
         self,
         *,

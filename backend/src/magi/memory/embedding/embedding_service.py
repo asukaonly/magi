@@ -211,6 +211,12 @@ class MemoryEmbeddingService:
             return results
         return await self._embed_texts_remote(texts, adapter=recipient.adapter, authorize=authorize)
 
+    async def embed_local_query(self, text: str) -> EmbeddingResult | None:
+        """Owner searches may encode on-device only, even if configuration changes mid-request."""
+        if not self._is_local_mode():
+            return None
+        return await self._embed_text_local(text)
+
     async def embed_text(self, text: str) -> Optional[EmbeddingResult]:
         if self._is_local_mode():
             return await self._embed_text_local(text)

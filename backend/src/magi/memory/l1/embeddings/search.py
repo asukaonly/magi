@@ -25,6 +25,54 @@ class _RankedEventChunks:
 class L1EventEmbeddingSearchMixin:
     """Own semantic search over L1 event chunks and ranked event hydration."""
 
+    async def history_vectors(
+        self, events: list[dict[str, Any]], *, query: str = "",
+    ) -> tuple[dict[str, list[list[float]]], list[float] | None]:
+        """Read only the authorized chunks, before any similarity cutoff.
+
+        Select one index identity. Never send a query or event IDs to an
+        embedding provider or remote index from an owner reading surface.
+        """
+        host = cast(L1EventEmbeddingHostProtocol, self)
+        service, index = host._embedding_service, host._vector_index
+        if (not events or not host._vectors_enabled() or service is None or index is None
+                or getattr(index, "local_vector_reads", False) is not True):
+            return {}, None
+        chunks: dict[str, str] = {}
+        for event in events:
+            if event.get("archived"):
+                continue
+            for i in range(min(32, event.get("embedding_chunk_count") or 0)):
+                chunks[host._chunk_id_for_event(event["event_id"], i)] = event["event_id"]
+                if len(chunks) >= 8192:
+                    break
+            if len(chunks) >= 8192:
+                break
+        if not chunks:
+            return {}, None
+        profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+        if profile is None or profile.identity_kind != "local":
+            return {}, None
+        encoded = None
+        if query:
+            result = await service.embed_local_query(query)
+            if result is None or service.result_for_index(
+                result, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
+            ).index_identity != profile.profile_id:
+                return {}, None
+            encoded = result.vector
+
+        visible = await host.event_repository.visible_embedding_chunk_ids(list(chunks))
+        ids = [key for key in chunks if key in visible]
+        vectors: dict[str, list[list[float]]] = {}
+        for offset in range(0, len(ids), 500):
+            batch = ids[offset:offset + 500]
+            raw = await index.get_vectors(entity_ids=batch, model_key=profile.profile_id, dimension=profile.dimension)
+            for key in batch:
+                if key in raw and len(raw[key]) == profile.dimension:
+                    vectors.setdefault(chunks[key], []).append(raw[key])
+        return vectors, encoded
+
     async def vector_search(
         self,
         *,

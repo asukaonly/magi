@@ -671,3 +671,20 @@ The evaluation answer window packs complete experience records alongside
 other L2 evidence. Evaluation and tool rendering share the user-note and
 generated-review labels and show up to three original event references.
 Narrative scores stay out of the answer text.
+
+### Owner history similarity
+
+For explicit owner search and bounded review samples, Memory can compare
+authorized, uncorrected originals directly. The L1 reader uses only an enabled
+local index and its matching local embedding identity. It reads published chunks
+of the supplied IDs in batches and scores the best matching chunk. It never
+embeds the originals again. Query encoding is opt-in at the calling surface and
+pinned to the on-device encoder. Missing, stale or incomplete indexes degrade
+independently of the literal history reader. Remote adapters are not a fallback.
+
+`history_signals` returns direct pairs and their independent signals (stable
+object, active membership, entity, terms, similarity and temporal proximity).
+Proximity alone supplies no edge. These scores estimate relevance and confer no
+authority to write a membership, preference or interpretation. Timeline owns
+presentation, suppression and confirmation. The chat evidence and model egress
+pipelines remain independent.
