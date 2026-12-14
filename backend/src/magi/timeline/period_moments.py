@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..memory.evidence.recall import CONVERSATION_SOURCES
 from ..memory.history_governance import governance_revision
 from ..memory.l1.overview_contracts import EventOverview
 from ..memory.l2.experiences.period import period_experiences
@@ -18,13 +19,11 @@ from ..memory.privacy_filter import is_excluded_from_llm
 from .period_text import moment_title, preview_text
 
 
-_CHAT = frozenset({"chat", "chat_projector", "chat_message", "conversation"})
-
 
 def personal_record(event: dict[str, Any]) -> bool:
     """Only user words and direct observations belong in passive reminiscence."""
     author = event.get("author_type")
-    if event.get("source") in _CHAT and author != "user":
+    if event.get("source") in CONVERSATION_SOURCES and author != "user":
         return False
     return (
         event.get("correction_status") == "uncorrected"
@@ -162,7 +161,7 @@ async def pick_moments(
         (m for m in moments if counts[m.title.casefold()] == 1),
         key=lambda m: (
             m.source == "manual_entry",
-            m.source not in _CHAT,
+            m.source not in CONVERSATION_SOURCES,
             -sources[m.source],
             m.timestamp,
             m.event_id,

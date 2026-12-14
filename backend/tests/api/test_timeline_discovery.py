@@ -137,13 +137,14 @@ def test_distinctive_names_survive_missing_vectors_and_punctuation():
     assert history_discovery._rank(rows, "那次旅行京都紅葉的照片找得到吗", [], {})[0][0] == "1"
 
 
-async def test_transcript_does_not_bridge_distinct_tracks(reader, monkeypatch):
+@pytest.mark.parametrize("source_type", ["chat", "conversation", "chat_message", "chat_projector"])
+async def test_transcript_does_not_bridge_distinct_tracks(reader, monkeypatch, source_type):
     client, memory = reader
     client.headers["x-magi-client-id"] = "paired"
     for key, source, text in (
         ("track", "netease_music", "Moonlight Sonata"),
         ("second", "netease_music", "Blue River"),
-        ("mentioned", "chat", "Moonlight Sonata and Blue River"),
+        ("mentioned", source_type, "Moonlight Sonata and Blue River"),
     ):
         await memory.l1.store(replace(
             _event(key, content=text), user_id=CANONICAL_LOCAL_USER, source=source,

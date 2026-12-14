@@ -12,6 +12,7 @@ from typing import Any
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from .evidence.recall import CONVERSATION_SOURCES
 from .history_governance import governance_revision, governed_history
 from .history_signals import Similarities, linked_pairs, memberships, read_vectors
 from .hybrid_retrieval.answerability import extract_query_tokens
@@ -144,7 +145,9 @@ async def _rank_related(
     # Mentions in a transcript can enumerate many independent activities.
     # A matching conversation is readable evidence, never a bridge to all of them.
     sources = {row["event_id"]: row["source"] for row in rows}
-    seeds = [anchor] if anchor else [key for key, _ in ranked[:_MAX_SEEDS] if sources[key] not in {"chat", "chat_message", "chat_projector"}]
+    seeds = [anchor] if anchor else [
+        key for key, _ in ranked[:_MAX_SEEDS] if sources[key] not in CONVERSATION_SOURCES
+    ]
     if not seeds:
         return ranked, coverage
     links = await memberships(history, [row["event_id"] for row in rows if not row.get("archived")])

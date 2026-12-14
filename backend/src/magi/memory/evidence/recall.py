@@ -15,7 +15,7 @@ _HISTORY = re.compile(
     r"|\b(?:my|our) (?:previous|earlier|prior|original|past) (?:questions?|conversation|chat messages?)\b",
     re.I,
 )
-_CHAT_KIND = {"chat", "chat_projector", "chat_message", "conversation"}
+CONVERSATION_SOURCES = frozenset({"chat", "chat_projector", "chat_message", "conversation"})
 _DIALOGUE = {"user_question", "user_request", "assistant_freeform", "assistant_runtime_derivation"}
 
 
@@ -29,7 +29,7 @@ def requests_conversation(query: str) -> bool:
 def _user_message(event: dict[str, Any]) -> bool:
     if event.get("author_type") != "user":
         return False
-    return event.get("source") in _CHAT_KIND or str(event.get("event_type", "")).lower() in {
+    return event.get("source") in CONVERSATION_SOURCES or str(event.get("event_type", "")).lower() in {
         "history_import.chat", "usermessage", "user_message",
     }
 
