@@ -145,6 +145,11 @@ experiences and drafts open at `/timeline/experiences/:id` and
   archive choices still apply. Return to nearby records to browse the
   time window again. Relationships are clues and do not establish that two
   records belong to the same experience.
+- If two records are unrelated, use the action beneath an inferred match
+  to stop suggesting this pair in related results and topic reviews. Both
+  originals, exact search results, manual selections and saved experiences
+  stay intact. Undo the decision beside the removed result or later in
+  Organization settings under Suggestion feedback.
 - Select records to collect a set across keywords, filters and surrounding
   windows in one open reader. Inspect, remove or clear the selection before
   continuing. Closing, failed authorization or invalidation drops it. Archived

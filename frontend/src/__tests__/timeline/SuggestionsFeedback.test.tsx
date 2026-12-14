@@ -160,3 +160,26 @@ it.each([false, true])('requires explicit expansion for out-of-period suggestion
   expect(request).toMatchObject({time_start:scope.start, time_end:scope.end,event_ids:['original']});
   expect(request.include_related).toBe(expand ? true : undefined);
 });
+
+it('restores just the two records marked unrelated from the feedback page', async () => {
+  const user = userEvent.setup();
+  await i18n.changeLanguage('zh-CN');
+  const pair = {...candidate, feedback_kind:'unrelated', event_ids:['original','other'],
+    evidence:[candidate.evidence[0],{...candidate.evidence[0],event_id:'other',content_preview:'Second item'}]};
+  transport.get.mockResolvedValueOnce(result([pair])).mockResolvedValue(result([]));
+  render(<MemoryRouter><Suggestions dismissed/></MemoryRouter>);
+  await user.click(await screen.findByText(zh.timeline.curate.feedback.unrelated));
+  expect(screen.getByText('Second item')).toBeVisible();
+  await user.click(screen.getByRole('button',{name:zh.timeline.curate.undo}));
+  expect(transport.post).toHaveBeenCalledWith('/timeline/revisit-feedback',{
+    action:'undo',feedback_kind:'unrelated',event_ids:['original','other'],
+  });
+});
+
+it('never offers undo for an incomplete unrelated pair', async () => {
+  transport.get.mockResolvedValue(result([{...candidate, feedback_kind:'unrelated'}]));
+  render(<MemoryRouter><Suggestions dismissed/></MemoryRouter>);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByRole('button',{name:t.undo})).toBeNull();
+  expect(transport.post).not.toHaveBeenCalled();
+});

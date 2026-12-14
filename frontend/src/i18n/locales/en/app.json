@@ -974,6 +974,7 @@
       "related": "Related records",
       "relatedHint": "These records can be from other dates. They may belong to different experiences.",
       "relatedToRecord": "Find related records",
+      "unrelated": "These records are unrelated",
       "showNearby": "Back to nearby records",
       "suggested": "Showing a selection ranked by relevance. Check each record before including it.",
       "noRelated": "No additional related records found.",
@@ -1038,7 +1039,8 @@
       "dismiss": "Dismiss suggestion",
       "feedback": {
         "less": "Showing less on the calendar",
-        "dismiss": "Dismissed from the calendar and suggestions"
+        "dismiss": "Dismissed from the calendar and suggestions",
+        "unrelated": "Marked this pair as unrelated"
       },
       "less": "Show less on calendar",
       "undo": "Undo",

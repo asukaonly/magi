@@ -974,6 +974,7 @@
       "related": "相关记录",
       "relatedHint": "也会查找其他日期的记录。内容相近的记录可能属于不同经历。",
       "relatedToRecord": "查看相关记录",
+      "unrelated": "这两条无关",
       "showNearby": "回到当时前后",
       "suggested": "按相关程度展示部分记录，请核对后再选择。",
       "noRelated": "暂时没有找到其他相关记录。",
@@ -1005,7 +1006,7 @@
         "drafts": "草稿",
         "suggestions": "整理建议",
         "hidden": "已隐藏",
-        "dismissed": "少看与忽略"
+        "dismissed": "建议反馈"
       },
       "start": "查找与整理",
       "discover": "自动发现关联",
@@ -1038,7 +1039,8 @@
       "dismiss": "忽略建议",
       "feedback": {
         "less": "已减少日历中的推荐",
-        "dismiss": "已在日历和整理建议中忽略"
+        "dismiss": "已在日历和整理建议中忽略",
+        "unrelated": "已将这两条记录标记为无关"
       },
       "less": "在日历中少看这条",
       "undo": "撤销",

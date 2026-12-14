@@ -587,7 +587,7 @@ describe('timeline history and confirmation boundaries', () => {
     transport.post.mockResolvedValueOnce(ok({
       events:[], experiences:[], experience_search:'available',next_cursor:null, coverage:'complete',
     })).mockResolvedValueOnce(ok({
-      candidates:[{event,reasons:['semantic']},{event:{...event,event_id:'ignored',title:'Unrelated'},reasons:['terms']}],
+      candidates:[{event,reasons:['semantic'],can_reject:false},{event:{...event,event_id:'ignored',title:'Unrelated'},reasons:['terms'],can_reject:false}],
       coverage:'complete',vectors:'available',
     }));
     await user.click(screen.getByRole('button',{name:t.findRecords}));

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { historyApi, type Discovery, type DiscoveryQuery, type DiscoveryReasons, type HistoryEvent } from '@/api/modules/timelineHistory';
+import { experienceApi } from '@/api/modules/timelineExperiences';
+import { useRequestOwner } from '@/hooks/useRequestOwner';
 
 type DiscoveryState = {
   request: DiscoveryQuery;
@@ -48,11 +50,53 @@ export function DiscoveryCoverage({page}: {page: Discovery}) {
   </div>;
 }
 
-export function DiscoveryRecords({state, skip, retry, renderRecord}: {
+/** Keep the undo notification within the reader's modal focus boundary. */
+function InferredPair({anchor, original, invalidate, render}: {
+  anchor: string;
+  original: string;
+  invalidate: () => void;
+  render: (action: ReactNode) => ReactNode;
+}) {
+  const {t} = useTranslation('app');
+  const begin = useRequestOwner();
+  const [rejected, setRejected] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const respond = async () => {
+    if (pending) return;
+    const current = begin('pair');
+    setPending(true);
+    setFailed(false);
+    try {
+      await experienceApi.feedback({event_ids:[anchor, original], feedback_kind:'unrelated'}, rejected ? 'undo' : 'unrelated');
+      if (current()) setRejected(!rejected);
+    } catch (error) {
+      if (!current()) return;
+      if (accessChanged(error, {anchor_event_id:anchor})) invalidate();
+      else setFailed(true);
+    } finally {
+      if (current()) setPending(false);
+    }
+  };
+  const action = <button type="button" disabled={pending} onClick={() => void respond()}
+    className="ms-4 rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50">
+    {t(rejected ? 'timeline.curate.undo' : 'timeline.find.unrelated')}
+  </button>;
+  return <>
+    {rejected ? <div className="mx-3 my-2 flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-xs">
+      <span role="status">{t('timeline.curate.feedback.unrelated')}</span>
+      {action}
+    </div> : render(action)}
+    {failed && <p role="alert" className="px-3 py-1 text-sm">{t('timeline.curate.failed')}</p>}
+  </>;
+}
+
+export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate}: {
   state: DiscoveryState;
   skip?: Set<string>;
   retry: () => void;
-  renderRecord: (event: HistoryEvent, reasons: DiscoveryReasons) => ReactNode;
+  invalidate?: () => void;
+  renderRecord: (event: HistoryEvent, reasons: DiscoveryReasons, action?: ReactNode) => ReactNode;
 }) {
   const {t} = useTranslation('app');
   const {page} = state;
@@ -62,11 +106,15 @@ export function DiscoveryRecords({state, skip, retry, renderRecord}: {
     <button type="button" className="ms-2 text-primary hover:underline" onClick={retry}>{t('timeline.review.retry')}</button>
   </p>;
   const candidates = page.candidates.filter(item => !skip?.has(item.event.event_id));
+  const anchor = 'anchor_event_id' in state.request ? state.request.anchor_event_id : undefined;
   return <section aria-label={t('timeline.find.related')}>
     <p role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">
       {t(candidates.length ? 'timeline.find.suggested' : 'timeline.find.noRelated')}
     </p>
     <DiscoveryCoverage page={page}/>
-    {candidates.map(({event, reasons}) => renderRecord(event, reasons))}
+    {candidates.map(({event, reasons, can_reject}) => anchor && can_reject && invalidate ?
+      <InferredPair key={JSON.stringify([anchor, event.event_id])} anchor={anchor} original={event.event_id}
+        invalidate={invalidate} render={action => renderRecord(event, reasons, action)}/> :
+      renderRecord(event, reasons))}
   </section>;
 }

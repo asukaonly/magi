@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { Link } from 'react-router';
@@ -176,7 +176,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
       void around(initialAnchor);
     }
   }, [around, initialAnchor]);
-  const renderRecord = (record: HistoryEvent, reasons?: DiscoveryReasons) => {
+  const renderRecord = (record: HistoryEvent, reasons?: DiscoveryReasons, action?: ReactNode) => {
     const active = record.event_id === nearby?.anchor.event_id;
     const title = record.title || record.summary || labelForSource(record.source_type, t);
     const inExperience = members.has(record.event_id);
@@ -214,6 +214,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
         </p>}
         {!active && <button type="button" className="text-xs text-primary underline-offset-4 hover:underline"
           onClick={() => void around(record.event_id)}>{t('timeline.find.around')}</button>}
+        {action}
         {active && !record.archived && record.correction_status === 'uncorrected' &&
           <button type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading}
             aria-expanded={Boolean(related)} onClick={() => {
@@ -297,7 +298,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           {!related && nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
           {!related && nearby.before.map(row => renderRecord(row))}
           {renderRecord(nearby.anchor)}
-          {related ? <DiscoveryRecords state={related} retry={() => void relate(related.request, invalidate)}
+          {related ? <DiscoveryRecords state={related} invalidate={invalidate} retry={() => void relate(related.request, invalidate)}
             renderRecord={renderRecord}/> : nearby.after.map(row => renderRecord(row))}
           {!related && nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
         </> : results && <>

@@ -22,7 +22,7 @@ const result = (title: string, archived = false) => ({
   },
 });
 const candidate = (name: string, archived = false) => ({
-  event:{...result(name, archived).data.events[0],match:'time'}, reasons:['semantic','nearby'],
+  event:{...result(name, archived).data.events[0],match:'time'}, reasons:['semantic','nearby'], can_reject:false,
 });
 const discovery = (...candidates: ReturnType<typeof candidate>[]) => ({
   success:true, data:{candidates, coverage:'complete', vectors:'available'},
@@ -216,6 +216,7 @@ it('keeps exact paging independent and shares manual selection across relevant o
   expect(screen.queryByRole('checkbox',{name:'Archived'})).toBeNull();
   expect(screen.getByRole('heading',{name:'Archived'})).toBeVisible();
   expect(screen.getAllByText('Similar content · Close in time')).toHaveLength(2);
+  expect(screen.queryByRole('button',{name:'These records are unrelated'})).toBeNull();
   expect(screen.queryByText('Time match')).toBeNull();
   await user.click(screen.getByRole('checkbox',{name:'Guide'}));
   await user.click(screen.getByRole('button',{name:'Exact matches'}));
@@ -330,4 +331,75 @@ it.each([
   expect(await screen.findByText('Song')).toBeVisible();
   expect(screen.queryByRole('button',{name:'Find related records'})).toBeNull();
   expect(transport.discover).not.toHaveBeenCalled();
+});
+
+async function openInferredPair() {
+  const user = userEvent.setup();
+  const choose = vi.fn();
+  const anchor = result('Song').data.events[0];
+  transport.get.mockResolvedValue({success:true,data:{anchor,before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  transport.discover.mockResolvedValue(discovery(
+    {...candidate('Other song'), reasons:['object']},
+    {...candidate('Web page'), can_reject:true},
+  ));
+  render(<MemoryRouter><HistoryReader initialAnchor="Song" onChoose={choose} onClose={vi.fn()}/></MemoryRouter>);
+  await user.click(await screen.findByRole('button',{name:'Find related records'}));
+  const reject = await screen.findByRole('button',{name:'These records are unrelated'});
+  return {user, choose, reject};
+}
+
+it('rejects and restores only the inferred pair without changing the explicit draft selection', async () => {
+  const {user, choose, reject} = await openInferredPair();
+  transport.post.mockResolvedValue({success:true,data:{ok:true}});
+  await user.click(screen.getByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Web page'}));
+  await user.click(reject);
+  expect(transport.post).toHaveBeenCalledWith('/timeline/revisit-feedback',{
+    action:'unrelated',event_ids:['Song','Web page'],
+  });
+  expect(await screen.findByText('Marked this pair as unrelated')).toBeVisible();
+  expect(screen.queryByText('Web page')).toBeNull();
+  expect(screen.getByText('Other song')).toBeVisible();
+  await user.click(screen.getByRole('button',{name:'Organize selected records (1)'}));
+  expect(choose).toHaveBeenCalledWith(['Web page']);
+  await user.click(screen.getByRole('button',{name:'Undo'}));
+  expect(transport.post).toHaveBeenLastCalledWith('/timeline/revisit-feedback',{
+    action:'undo',feedback_kind:'unrelated',event_ids:['Song','Web page'],
+  });
+  expect(await screen.findByRole('checkbox',{name:'Web page'})).toBeChecked();
+});
+
+it('keeps rejected feedback retryable but withdraws a pair when its access changes', async () => {
+  const {user, reject} = await openInferredPair();
+  transport.post.mockResolvedValueOnce({success:true,data:{ok:false}}).mockRejectedValueOnce({status:403});
+  await user.click(reject);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Could not finish/);
+  expect(screen.getByText('Web page')).toBeVisible();
+  await user.click(reject);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/access changed/);
+  expect(screen.queryByText('Web page')).toBeNull();
+  expect(screen.queryByText('Song')).toBeNull();
+});
+
+it('ignores a pending pair response after leaving the related view', async () => {
+  const {user, reject} = await openInferredPair();
+  let finish!: (page:unknown) => void;
+  transport.post.mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}));
+  await user.click(reject);
+  expect(reject).toBeDisabled();
+  await user.click(screen.getByRole('button',{name:'Back to nearby records'}));
+  await act(async () => {finish({success:true,data:{ok:true}});});
+  expect(screen.queryByRole('button',{name:'Undo'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Find related records'})).toBeVisible();
+});
+
+it('rejects pair actions supplied by ordinary description results', async () => {
+  const {find} = setup();
+  transport.post.mockResolvedValue(result('Original'));
+  transport.discover.mockResolvedValue(discovery({...candidate('Unexpected'),can_reject:true}));
+  await find('Original');
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load related/);
+  expect(screen.queryByText('Unexpected')).toBeNull();
+  expect(screen.getByText('Original')).toBeVisible();
 });

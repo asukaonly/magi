@@ -32,6 +32,7 @@ const discovery = z.object({
       match: z.literal('time'), correction_status: z.literal('uncorrected'), correction_event_id: z.null(),
     }),
     reasons: z.array(reason).min(1).refine(values => new Set(values).size === values.length),
+    can_reject: z.boolean(),
   })).max(30),
   coverage, vectors: z.enum(['available', 'partial', 'unavailable']),
 });
@@ -58,8 +59,9 @@ export const historyApi = {
     const payload = await api.post('/timeline/discover', { ...request, limit: 30 }, {signal});
     const page = discovery.parse(unwrapGatewayPayload(payload));
     const seen = new Set('anchor_event_id' in request ? [request.anchor_event_id] : []);
-    for (const {event} of page.candidates) {
+    for (const {event, can_reject} of page.candidates) {
       if (seen.has(event.event_id) || (event.archived && !request.include_archived) ||
+        (can_reject && (!('anchor_event_id' in request) || event.archived)) ||
         (request.source_type && request.source_type !== event.source_type) ||
         ('start' in request && request.start !== undefined && event.timestamp < request.start) ||
         ('end' in request && request.end !== undefined && event.timestamp >= request.end)) {

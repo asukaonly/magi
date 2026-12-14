@@ -56,7 +56,7 @@ const suggestion = z.object({
   target_experience_title: z.string().nullish(),
   outside_count: z.number().int().positive().max(4999).optional(),
   comparison: z.tuple([comparisonDay, comparisonDay]).optional(),
-  feedback_kind: z.enum(['less', 'dismiss']).optional(),
+  feedback_kind: z.enum(['less', 'dismiss', 'unrelated']).optional(),
   suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation', 'topic', 'related_update']),
   title: z.string(), time_start: z.number(), time_end: z.number(), event_ids: z.array(id),
   target_experience_id: id.nullish(), evidence: z.array(evidence),
@@ -176,6 +176,11 @@ export const experienceApi = {
     const result = page(suggestion).parse(unwrapGatewayPayload(response));
     for (const row of result.items) {
       if (dismissed && !row.feedback_kind) throw new Error('Missing feedback scope');
+      if (row.feedback_kind === 'unrelated' && (!dismissed || row.event_ids.length !== 2 ||
+        new Set(row.event_ids).size !== 2 || row.evidence.length !== 2 ||
+        row.evidence.some((event, index) => event.event_id !== row.event_ids[index]))) {
+        throw new Error('Unexpected pair feedback');
+      }
       if (targetExperienceId && row.target_experience_id !== targetExperienceId) {
         throw new Error('Unexpected continuation target');
       }
@@ -203,13 +208,15 @@ export const experienceApi = {
     }
     return result;
   },
-  async feedback(item: Suggestion, action: 'undo' | 'dismiss' | 'less') {
+  async feedback(item: Pick<Suggestion, 'event_ids' | 'feedback_kind'>, action: 'undo' | 'dismiss' | 'less' | 'unrelated') {
     if (action === 'undo' && !item.feedback_kind) throw new Error('Missing feedback scope');
     const payload = {
       action, event_ids: item.event_ids,
       ...(action === 'undo' && item.feedback_kind ? {feedback_kind: item.feedback_kind} : {}),
     };
-    return ok.parse(unwrapGatewayPayload(await api.post('/timeline/revisit-feedback', payload)));
+    const result = ok.parse(unwrapGatewayPayload(await api.post('/timeline/revisit-feedback', payload)));
+    if (!result.ok) throw new Error('Feedback was not applied');
+    return result;
   },
   async organization(changes?: {enabled?: boolean; model_enabled?: boolean; refresh?: boolean}) {
     const url = '/timeline/organization';
