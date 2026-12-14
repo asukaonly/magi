@@ -9,6 +9,31 @@ import pytest
 from magi.memory.embedding import local_embedding_identity as identity, vector_admin
 
 
+@pytest.mark.parametrize("folder", ["", "onnx"])
+def test_selected_external_weights_invalidate_only_their_own_index(tmp_path, folder):
+    assets = tmp_path / folder
+    assets.mkdir(exist_ok=True)
+    (assets / "model.onnx").write_bytes(b"unchanged graph")
+    local = SimpleNamespace(model_source="external", model_dir_path=str(tmp_path))
+    graph = identity.compute_local_embedding_model_fingerprint(local)
+    assert graph is not None
+    weights = assets / "model.onnx_data"
+    weights.write_bytes(b"weights A")
+    first = identity.compute_local_embedding_model_fingerprint(local)
+    assert first is not None and first.identity_key != graph.identity_key
+    (assets / "model_int8.onnx_data").write_bytes(b"unselected")
+    assert identity.compute_local_embedding_model_fingerprint(local) == first
+    stat = weights.stat()
+    replacement = assets / "replacement"
+    replacement.write_bytes(b"weights B")
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    replacement.replace(weights)
+    second = identity.compute_local_embedding_model_fingerprint(local)
+    assert second is not None and second.identity_key not in {first.identity_key, graph.identity_key}
+    weights.unlink()
+    assert identity.compute_local_embedding_model_fingerprint(local) == graph
+
+
 def test_model_digest_and_layer_identity_reuse(tmp_path):
     model = tmp_path / "model.onnx"
     model.write_bytes(b"original")

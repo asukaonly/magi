@@ -127,7 +127,10 @@ def _resolve_local_embedding_model_name(local_config: Any, model_dir: Path) -> s
 
 
 def _hash_model_files(*, model_dir: Path, model_path: Path) -> str:
-    sidecars = (model_dir / name for name in _SIDE_CAR_FILES)
+    # The ONNX graph can be identical across different external weights.
+    # Include only the companion of the selected variant, including in onnx/.
+    sidecars = [model_dir / name for name in _SIDE_CAR_FILES]
+    sidecars.append(model_path.with_name(model_path.name + "_data"))
     files = [model_path, *(path for path in sidecars if path.is_file())]
     signature = []
     for path in sorted(set(files)):

@@ -115,9 +115,10 @@ The stored parents remain available for a vector rebuild.
 
 Vector indexes must separate incompatible embeddings by hard identity. Remote embedding identity is `model + dimension + text_builder_version`; provider ID, base URL, API format, and provider type are provenance and may produce a soft warning but not a forced table split. Local embedding identity is `model_file_hash + dimension + text_builder_version`, where `model_file_hash` is derived from the ONNX model and tokenizer/config sidecar files. The sqlite-vec registry stores the hard index identity, so changing models or text-builder versions does not silently query stale vectors. When operators intentionally change embedding identity, Settings warns before saving and the rebuild job can regenerate all layer vectors in the background.
 
-The current file digest excludes external `.onnx_data` weights and registry
-pooling and normalization settings. Replacing those inputs alone cannot
-trigger an identity warning. If they change in place, reload the model and
-explicitly rebuild all affected layers before relying on retrieval. Future
-changes to the document encoding protocol must version the affected index
-identity and require a rebuild.
+The digest includes the selected graph's sibling `<graph>.onnx_data`
+when present, including in an `onnx/` subdirectory. Other variants do not
+affect it. Indexes built before external weights were included must be
+rebuilt for split-weight models. A single-file model retains its identity.
+The digest does not interpret arbitrary ONNX external file references or
+registry pooling and normalization settings. Changes to document pooling or
+normalization must version the affected index identity and require a rebuild.
