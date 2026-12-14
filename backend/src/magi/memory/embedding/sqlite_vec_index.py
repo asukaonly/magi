@@ -80,6 +80,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
         entity_column: str,
         vec_table_prefix: str,
         partition_key_column: str | None = None,
+        page_cache_kib: int | None = None,
     ) -> None:
         self._db_path = db_path
         self._registry_table = registry_table
@@ -87,6 +88,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
         self._vec_table_prefix = self._sanitize_identifier(vec_table_prefix)
         self._rebuild_marks_table = self._sanitize_identifier(f"{registry_table}_rebuild_marks")
         self._partition_key_column = partition_key_column
+        self._page_cache_kib = page_cache_kib
         self._db: aiosqlite.Connection | None = None
         self._db_lock = asyncio.Lock()
         self._initialized = False
@@ -112,6 +114,8 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
                 return
             db = await connect_aiosqlite(self._db_path, profile="hot_write")
             try:
+                if self._page_cache_kib is not None:
+                    await db.execute(f"PRAGMA cache_size = -{int(self._page_cache_kib)}")
                 await self._load_extension(db)
                 await self._ensure_registry_schema(db)
                 await db.commit()

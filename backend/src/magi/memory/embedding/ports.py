@@ -3,13 +3,28 @@
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
+
+import numpy as np
+from numpy.typing import NDArray
 
 from .embedding_service import EmbeddingResult
 
 EntityVisibility = Callable[[list[str]], Awaitable[set[str]]]
 MutationGuard = Callable[[], AbstractAsyncContextManager[None]]
 VectorLayer = Literal["l1", "l2_entities", "l2_edges", "l3", "l4"]
+LocalVector = NDArray[np.float32]
+
+
+@runtime_checkable
+class LocalVectorReader(Protocol):
+    """Explicit opt-in to reading local-only vectors for authorized originals."""
+
+    local_vector_reads: bool
+
+    async def get_local_vectors(
+        self, *, entity_ids: list[str], model_key: str, dimension: int
+    ) -> dict[str, LocalVector]: ...
 
 
 class EmbeddingRebuildIdentityChangedError(RuntimeError):

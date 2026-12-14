@@ -27,6 +27,13 @@ The source data stays available under its own read policy. A rebuild counts
 parents examined, including these skips. Changing a rule cannot recall material
 already delivered to a provider. Rebuild to reevaluate existing index entries.
 
+Owner history requires both a local embedding identity and an index that
+explicitly supports local reads. L1 rechecks visible chunks before the read.
+SQLite resolves just those IDs against the active profile and dimension, then
+reads individual vector rows as immutable float32 views for the current request.
+The L1 vector connection uses an 8 MiB SQLite page cache budget. Results,
+visibility decisions and decoded vectors are never cached between requests.
+
 ## Online rebuilds
 
 Vector rebuilds are online refreshes, not destructive clear-and-refill jobs. Each

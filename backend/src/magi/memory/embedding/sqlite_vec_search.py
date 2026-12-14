@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, cast
 
+import numpy as np
 import sqlite_vec
 
 from .embedding_service import EmbeddingResult
-from .ports import VectorSearchHit
+from .ports import LocalVector, VectorSearchHit
 from .sqlite_vec_types import _deserialize_float32_blob
 
 
@@ -70,6 +72,35 @@ class SqliteVecSearchMixin:
                 continue
             hits.append(VectorSearchHit(entity_id=entity_id, distance=float(row["distance"])))
         return hits
+
+    async def get_local_vectors(
+        self, *, entity_ids: list[str], model_key: str, dimension: int
+    ) -> dict[str, LocalVector]:
+        """Read selected chunks as immutable float32 views, never Python float lists."""
+        if not entity_ids:
+            return {}
+        host = cast(Any, self)
+        await host.initialize()
+        table = host._vec_table_name(model_key, dimension)
+        async with host._db_lock:
+            db = host._require_db()
+            if not await host._table_exists(db, table):
+                return {}
+            # vec0 scans the index for rowid IN (...). Drive point lookups from the
+            # authorized IDs, grouped by physical row for locality within this batch.
+            rows = await db.execute_fetchall(
+                f"""WITH wanted AS MATERIALIZED (
+                        SELECT r.{host._entity_column} AS entity_id, r.vec_rowid
+                        FROM json_each(?) AS ids
+                        CROSS JOIN {host._registry_table} AS r ON r.{host._entity_column} = ids.value
+                        WHERE r.embedding_model = ? AND r.embedding_dim = ? AND r.vec_table = ?
+                        ORDER BY r.vec_rowid
+                    )
+                    SELECT wanted.entity_id, v.embedding
+                    FROM wanted CROSS JOIN "{table}" AS v ON v.rowid = wanted.vec_rowid""",
+                (json.dumps(entity_ids), model_key, dimension, table),
+            )
+        return {key: np.frombuffer(blob, dtype="<f4") for key, blob in rows}
 
     async def get_vectors(
         self,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, cast
 
-from ...embedding.ports import VectorSearchHit
+from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
 from ..embedding_contracts import EventChunkRecord
 from ..ports import MemoryEventRecord
 from .common import (
@@ -27,7 +27,7 @@ class L1EventEmbeddingSearchMixin:
 
     async def history_vectors(
         self, events: list[dict[str, Any]], *, query: str = "",
-    ) -> tuple[dict[str, list[list[float]]], list[float] | None]:
+    ) -> tuple[dict[str, list[LocalVector]], list[float] | None]:
         """Read only the authorized chunks, before any similarity cutoff.
 
         Select one index identity. Never send a query or event IDs to an
@@ -35,8 +35,8 @@ class L1EventEmbeddingSearchMixin:
         """
         host = cast(L1EventEmbeddingHostProtocol, self)
         service, index = host._embedding_service, host._vector_index
-        if (not events or not host._vectors_enabled() or service is None or index is None
-                or getattr(index, "local_vector_reads", False) is not True):
+        if (not events or not host._vectors_enabled() or service is None
+                or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True):
             return {}, None
         chunks: dict[str, str] = {}
         for event in events:
@@ -64,10 +64,12 @@ class L1EventEmbeddingSearchMixin:
 
         visible = await host.event_repository.visible_embedding_chunk_ids(list(chunks))
         ids = [key for key in chunks if key in visible]
-        vectors: dict[str, list[list[float]]] = {}
+        vectors: dict[str, list[LocalVector]] = {}
         for offset in range(0, len(ids), 500):
             batch = ids[offset:offset + 500]
-            raw = await index.get_vectors(entity_ids=batch, model_key=profile.profile_id, dimension=profile.dimension)
+            raw = await index.get_local_vectors(
+                entity_ids=batch, model_key=profile.profile_id, dimension=profile.dimension,
+            )
             for key in batch:
                 if key in raw and len(raw[key]) == profile.dimension:
                     vectors.setdefault(chunks[key], []).append(raw[key])

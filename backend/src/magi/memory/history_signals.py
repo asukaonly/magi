@@ -17,6 +17,7 @@ from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.sqlite import sqlite_connection_async
 from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..events.source_titles import compact_source_title
+from .embedding.ports import LocalVector
 from .history_objects import BROWSERS, object_ref
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .l2.experiences.authority import experience_cards
@@ -24,7 +25,7 @@ from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, PersonalHistory, _title
 
 Pair = tuple[str, str, tuple[str, ...], float]
-Vectors = dict[str, list[list[float]]]
+Vectors = dict[str, list[LocalVector]]
 ESTABLISHED = frozenset({"object", "experience"})
 
 
@@ -102,7 +103,7 @@ class Similarities:
 
     @classmethod
     def build(cls, vectors: Vectors) -> Similarities:
-        rows: list[list[float]] = []
+        rows: list[LocalVector] = []
         spans = {}
         for key, blocks in vectors.items():
             if blocks:

@@ -21,7 +21,7 @@ async def test_only_local_profile_and_authorized_chunks(monkeypatch):
     assert await service.embed_local_query("my note") is None
     remote.assert_not_awaited()
     profile = SimpleNamespace(profile_id="p", identity_kind="local", dimension=2)
-    index = SimpleNamespace(local_vector_reads=False, get_vectors=AsyncMock(return_value={
+    index = SimpleNamespace(local_vector_reads=False, get_local_vectors=AsyncMock(return_value={
         "x:0": [0, 1], "x:1": [1, 0], "y:0": [1, 0],
     }))
     host = SimpleNamespace(
@@ -39,7 +39,7 @@ async def test_only_local_profile_and_authorized_chunks(monkeypatch):
     index.local_vector_reads = True
     data, encoded = await read(host, rows, query="test")
     assert Similarities.build(data).scores(query=encoded) == {"x": 1.0}
-    index.get_vectors.assert_awaited_once_with(entity_ids=["x:0", "x:1"], model_key="p", dimension=2)
+    index.get_local_vectors.assert_awaited_once_with(entity_ids=["x:0", "x:1"], model_key="p", dimension=2)
     profile.identity_kind = "remote"
     assert await read(host, rows, query="test") == ({}, None)
     service.embed_local_query.assert_awaited_once()

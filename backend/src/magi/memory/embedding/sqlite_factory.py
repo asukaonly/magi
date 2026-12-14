@@ -44,6 +44,8 @@ class SqliteVectorIndexFactory:
                 entity_column=schema.entity_column,
                 vec_table_prefix=schema.prefix,
                 partition_key_column=schema.partition_column,
+                # L1's bounded history batches repeatedly touch multi-MiB vec0 chunks.
+                page_cache_kib=8192 if layer == "l1" else None,
             )
         return self._indexes[layer]
 
