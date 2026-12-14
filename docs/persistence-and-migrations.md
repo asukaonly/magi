@@ -871,6 +871,12 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |
 | `memory_shared` | `v53_gateway_read_indexes` | own native query indexes in the portable schema, following earlier revisions for portrait prompt contracts and entity identity governance |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
+| `l1` | `v8_owner_history_index` | read active originals in owner, timestamp and event ID order for bounded history pages |
+
+The SQLite history reader uses the partial owner index in both directions.
+The insertion watermark still excludes late imports and the host checks
+device visibility, withdrawals and corrections before ranking. The index
+contains no content or vector data and requires no embedding rebuild.
 
 `chat_task_execution_budgets` is owned by the accepted root turn. Its
 `root_turn_id` is a non-null primary key and a foreign key to `chat_turns`, with

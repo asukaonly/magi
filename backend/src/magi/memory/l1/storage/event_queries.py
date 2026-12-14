@@ -38,6 +38,19 @@ def _record(row: aiosqlite.Row, *, include_metadata: bool = True) -> MemoryEvent
     return event_record_from_mapping(values)
 
 
+def _history_statement(query: EventHistoryQuery) -> tuple[str, tuple[Any, ...]]:
+    where, args = history_filter(query)
+    order = "DESC" if query.direction == "before" else "ASC"
+    # The watermark can otherwise make SQLite select the user/rowid index
+    # and sort the entire remaining history for every bounded page.
+    sql = (
+        f"SELECT {select_event_columns()} FROM fact_events INDEXED BY idx_fact_events_owner_history "
+        f"LEFT JOIN l1_event_embedding_state USING(event_id) WHERE {where} "
+        f"ORDER BY timestamp {order}, event_id {order} LIMIT ?"
+    )
+    return sql, (*args, query.limit)
+
+
 class SqliteEventQueries:
     _db_path: str
 
@@ -50,16 +63,10 @@ class SqliteEventQueries:
             return int(state[0]), int(state[1])
 
     async def query_event_history(self, query: EventHistoryQuery) -> list[MemoryEventRecord]:
-        where, args = history_filter(query)
-        order = "DESC" if query.direction == "before" else "ASC"
-        sql = (
-            f"SELECT {select_event_columns()} FROM fact_events "
-            f"LEFT JOIN l1_event_embedding_state USING(event_id) WHERE {where} "
-            f"ORDER BY timestamp {order}, event_id {order} LIMIT ?"
-        )
+        sql, args = _history_statement(query)
         async with event_connection(self._db_path, profile="readonly") as db:
             db.row_factory = aiosqlite.Row
-            rows = await db.execute_fetchall(sql, (*args, query.limit))
+            rows = await db.execute_fetchall(sql, args)
         return [_record(row) for row in rows]
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview:
