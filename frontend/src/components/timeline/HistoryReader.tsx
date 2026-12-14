@@ -235,7 +235,9 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources, ...foundSources, ...(source ? [source] : []),
     ...candidates.map(item => item.event.source_type)]);
   const exactIds = new Set(events.map(row => row.event_id));
-  const extraCount = candidates.filter(item => !exactIds.has(item.event.event_id)).length;
+  const extras = candidates.filter(item => !exactIds.has(item.event.event_id));
+  const extraCount = extras.length;
+  const onlyPossible = extraCount > 0 && extras.every(item => item.possible);
   const hasLiteral = Boolean(events.length || results?.experiences.length || results?.next_cursor);
   const showDiscovery = discovery && (!hasLiteral || (preferDiscovery && extraCount > 0));
   const shorter = results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
@@ -278,7 +280,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           </Button>
           <Button size="sm" variant={showDiscovery ? 'secondary' : 'ghost'} aria-pressed={showDiscovery}
             onClick={() => { setShowDiscovery(true); scrollArea.current?.scrollTo?.(0, 0); }}>
-            {t('timeline.find.related')}<span className="tabular-nums">{extraCount}</span>
+            {t(onlyPossible ? 'timeline.find.possible' : 'timeline.find.related')}<span className="tabular-nums">{extraCount}</span>
           </Button>
         </>}
         {onChoose && (nearby || results?.events.length || extraCount || selected.length) ? <Button size="sm" className="ms-auto" variant="ghost" aria-pressed={selecting} onClick={() => setSelecting(value => !value)}>
@@ -305,7 +307,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           {!related && nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
         </> : results && <>
           {results.experience_search === 'unavailable' && <p role="status" className="px-3 text-sm text-muted-foreground">{t('timeline.find.notSearched')}</p>}
-          {discovery && !hasLiteral && extraCount > 0 &&
+          {discovery && !hasLiteral && extraCount > 0 && !onlyPossible &&
             <h2 className="mx-3 border-b py-2 text-sm font-medium">{t('timeline.find.related')}</h2>}
           {discovery && (showDiscovery || typeof discovery.page === 'string') && <DiscoveryRecords state={discovery} skip={exactIds}
             retry={() => void discover(discovery.request, invalidate)} renderRecord={renderRecord}/>}

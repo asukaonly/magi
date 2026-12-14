@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -24,6 +24,7 @@ const result = (title: string, archived = false) => ({
 const candidate = (name: string, archived = false) => ({
   event:{...result(name, archived).data.events[0],match:'time'}, reasons:['semantic','nearby'], can_reject:false,
 });
+const possible = (name: string) => ({...candidate(name), reasons:['semantic','possible']});
 const discovery = (...candidates: ReturnType<typeof candidate>[]) => ({
   success:true, data:{candidates, coverage:'complete', vectors:'available'},
 });
@@ -226,6 +227,68 @@ it('keeps exact paging independent and shares manual selection across relevant o
   expect(transport.discover).toHaveBeenCalledTimes(1);
 });
 
+it('keeps possible matches below stronger suggestions with their reasons and nearby originals', async () => {
+  const {user, find} = setup();
+  transport.post.mockResolvedValue({success:true,data:{...result('Empty').data,events:[]}});
+  transport.discover.mockResolvedValue(discovery(possible('Guide'),candidate('Course'),possible('Dictionary')));
+  transport.get.mockResolvedValue({success:true,data:{anchor:result('Guide').data.events[0],before:[],after:result('Later').data.events,
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  await find('Japanese');
+  const group = await screen.findByRole('region',{name:'Possible matches'});
+  expect(screen.getAllByRole('article').map(row => within(row).getByRole('heading').textContent))
+    .toEqual(['Course','Guide','Dictionary']);
+  expect(within(group).getAllByText('Similar content')).toHaveLength(2);
+  expect(within(group).queryByText('Course')).toBeNull();
+  expect(within(group).getByRole('status')).toHaveTextContent(/Check the originals/);
+  expect(screen.queryByRole('button',{name:'These records are unrelated'})).toBeNull();
+  await user.click(within(group).getAllByRole('button',{name:'Around this time'})[0]);
+  expect(await screen.findByText('Later')).toBeVisible();
+});
+
+it('labels the switch when only possible matches remain after removing exact hits and requires explicit selection', async () => {
+  const {user, find, choose} = setup();
+  transport.post.mockResolvedValue(result('Course'));
+  transport.discover.mockResolvedValue(discovery(candidate('Course'),possible('Guide')));
+  await find('Course');
+  expect(screen.queryByText('Guide')).toBeNull();
+  await user.click(await screen.findByRole('button',{name:/Possible matches.*1/}));
+  expect(screen.queryByText('Course')).toBeNull();
+  expect(screen.queryByRole('region',{name:'Related records'})).toBeNull();
+  expect(screen.queryByText(/Showing a selection ranked/)).toBeNull();
+  await user.click(screen.getByRole('button',{name:'Select records'}));
+  const option = screen.getByRole('checkbox',{name:'Guide'});
+  expect(option).not.toBeChecked();
+  await user.click(option);
+  await user.click(screen.getByRole('button',{name:'Exact matches'}));
+  await user.click(screen.getByRole('button',{name:'Organize selected records (1)'}));
+  expect(choose).toHaveBeenCalledWith(['Guide']);
+});
+
+it('shows a single uncertain heading in Chinese for a search with only tentative matches', async () => {
+  await i18n.changeLanguage('zh-CN');
+  transport.post.mockResolvedValue({success:true,data:{...result('Empty').data,events:[]}});
+  transport.discover.mockResolvedValue(discovery(possible('日语手册')));
+  render(<MemoryRouter><HistoryReader initialSearch={{query:'日语'}} onClose={vi.fn()}/></MemoryRouter>);
+  expect(await screen.findByRole('heading',{name:'可能相关'})).toBeVisible();
+  expect(screen.queryByRole('heading',{name:'相关记录'})).toBeNull();
+  expect(screen.getByText('内容相近')).toBeVisible();
+  expect(screen.getByText(/对照原文/)).toBeVisible();
+});
+
+it.each([
+  {reasons:['possible']}, {reasons:['possible','semantic','possible']}, {reasons:['possible','unknown']},
+])(
+  'withholds malformed clues without hiding original results ($reasons)', async ({reasons}) => {
+    const {find} = setup();
+    transport.post.mockResolvedValue(result('Course'));
+    transport.discover.mockResolvedValue(discovery({...candidate('Guide'),reasons}));
+    await find('Course');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load related/);
+    expect(screen.queryByText('Guide')).toBeNull();
+    expect(screen.getByText('Course')).toBeVisible();
+  },
+);
+
 it('supports explicit anchor discovery and preserves selection when returning to the time window', async () => {
   const {user, choose, find} = setup();
   const page = result('Song');
@@ -333,7 +396,7 @@ it.each([
   expect(transport.discover).not.toHaveBeenCalled();
 });
 
-async function openInferredPair() {
+async function openInferredPair(tentative = false) {
   const user = userEvent.setup();
   const choose = vi.fn();
   const anchor = result('Song').data.events[0];
@@ -341,7 +404,7 @@ async function openInferredPair() {
     coverage:'complete',before_cursor:null,after_cursor:null}});
   transport.discover.mockResolvedValue(discovery(
     {...candidate('Other song'), reasons:['object']},
-    {...candidate('Web page'), can_reject:true},
+    {...(tentative ? possible('Web page') : candidate('Web page')), can_reject:true},
   ));
   render(<MemoryRouter><HistoryReader initialAnchor="Song" onChoose={choose} onClose={vi.fn()}/></MemoryRouter>);
   await user.click(await screen.findByRole('button',{name:'Find related records'}));
@@ -349,8 +412,9 @@ async function openInferredPair() {
   return {user, choose, reject};
 }
 
-it('rejects and restores only the inferred pair without changing the explicit draft selection', async () => {
-  const {user, choose, reject} = await openInferredPair();
+it.each([false, true])('rejects and restores only the inferred pair without changing the explicit draft selection (tentative %s)', async tentative => {
+  const {user, choose, reject} = await openInferredPair(tentative);
+  if (tentative) expect(screen.getByRole('region',{name:'Possible matches'})).toContainElement(reject);
   transport.post.mockResolvedValue({success:true,data:{ok:true}});
   await user.click(screen.getByRole('button',{name:'Select records'}));
   await user.click(screen.getByRole('checkbox',{name:'Web page'}));

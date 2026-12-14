@@ -25,20 +25,24 @@ const windowSchema = z.object({
   anchor: historyEvent, before: z.array(historyEvent), after: z.array(historyEvent),
   before_cursor: id.nullable(), after_cursor: id.nullable(), coverage,
 });
-const reason = z.enum(['terms', 'semantic', 'object', 'entity', 'episode', 'nearby', 'experience']);
+const reason = z.enum(['terms', 'semantic', 'object', 'entity', 'episode', 'nearby', 'experience', 'possible']);
 const discovery = z.object({
   candidates: z.array(z.object({
     event: historyEvent.extend({
       match: z.literal('time'), correction_status: z.literal('uncorrected'), correction_event_id: z.null(),
     }),
-    reasons: z.array(reason).min(1).refine(values => new Set(values).size === values.length),
+    reasons: z.array(reason).refine(values => values.some(value => value !== 'possible') && new Set(values).size === values.length),
     can_reject: z.boolean(),
-  })).max(30),
+  }).transform(({reasons, ...candidate}) => ({
+    ...candidate,
+    possible: reasons.includes('possible'),
+    reasons: reasons.filter(value => value !== 'possible'),
+  }))).max(30),
   coverage, vectors: z.enum(['available', 'partial', 'unavailable']),
 });
 
 export type Discovery = z.infer<typeof discovery>;
-export type DiscoveryReasons = z.infer<typeof reason>[];
+export type DiscoveryReasons = Discovery['candidates'][number]['reasons'];
 export type HistoryEvent = z.infer<typeof historyEvent>;
 export type HistoryResults = z.infer<typeof results>;
 export type HistoryWindow = z.infer<typeof windowSchema>;

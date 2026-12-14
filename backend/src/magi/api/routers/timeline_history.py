@@ -65,7 +65,16 @@ class HistoryEvent(BaseModel):
 class DiscoveryCandidate(BaseModel):
     event: HistoryEvent
     can_reject: bool
-    reasons: list[Literal["terms", "semantic", "object", "entity", "episode", "nearby", "experience"]] = Field(min_length=1)
+    reasons: list[Literal[
+        "terms", "semantic", "object", "entity", "episode", "nearby", "experience", "possible",
+    ]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_reasons(self) -> DiscoveryCandidate:
+        signals = set(self.reasons)
+        if len(signals) != len(self.reasons) or not signals - {"possible"}:
+            raise ValueError("Discovery needs distinct reasons including at least one signal")
+        return self
 
 
 class DiscoveryPage(BaseModel):

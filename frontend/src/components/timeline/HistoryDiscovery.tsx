@@ -110,15 +110,26 @@ export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate}:
     <button type="button" className="ms-2 text-primary hover:underline" onClick={retry}>{t('timeline.review.retry')}</button>
   </p>;
   const candidates = page.candidates.filter(item => !skip?.has(item.event.event_id));
+  const related = candidates.filter(item => !item.possible);
+  const possible = candidates.filter(item => item.possible);
   const anchor = 'anchor_event_id' in state.request ? state.request.anchor_event_id : undefined;
-  return <section aria-label={t('timeline.find.related')}>
-    <p role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">
-      {t(candidates.length ? 'timeline.find.suggested' : 'timeline.find.noRelated')}
-    </p>
-    <DiscoveryCoverage page={page}/>
-    {candidates.map(({event, reasons, can_reject}) => anchor && can_reject && invalidate ?
+  const renderCandidate = ({event, reasons, can_reject}: Discovery['candidates'][number]) =>
+    anchor && can_reject && invalidate ?
       <InferredPair key={JSON.stringify([anchor, event.event_id])} anchor={anchor} original={event.event_id}
         invalidate={invalidate} render={action => renderRecord(event, reasons, action)}/> :
-      renderRecord(event, reasons))}
-  </section>;
+      renderRecord(event, reasons);
+  return <>
+    <DiscoveryCoverage page={page}/>
+    {(related.length > 0 || !candidates.length) && <section aria-label={t('timeline.find.related')}>
+      <p role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">
+        {t(related.length ? 'timeline.find.suggested' : 'timeline.find.noRelated')}
+      </p>
+      {related.map(renderCandidate)}
+    </section>}
+    {possible.length > 0 && <section aria-label={t('timeline.find.possible')}>
+      <h2 className="mx-3 border-b py-2 text-sm font-medium">{t('timeline.find.possible')}</h2>
+      <p role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">{t('timeline.find.possibleHint')}</p>
+      {possible.map(renderCandidate)}
+    </section>}
+  </>;
 }

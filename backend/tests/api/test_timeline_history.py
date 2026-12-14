@@ -1,14 +1,18 @@
 """Exercise actual history routes through the public product allowlist."""
 from dataclasses import replace
+from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 import pytest
 
 from magi.api.routers.memory import dependencies
 from magi.api.routers.timeline import timeline_router
+from magi.api.routers.timeline_history import DiscoveryCandidate
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.identity import CANONICAL_LOCAL_USER
+from magi.memory import history_discovery
 from _shared.memory_stores import build_memory_store
 from memory.test_durable_forgetting import _build_memory, _event
 
@@ -84,5 +88,16 @@ async def test_l1_history_survives_disabled_experience_storage(tmp_path, monkeyp
             assert found["experiences"] == []
             assert found["experience_search"] == "unavailable"
             assert (await client.get("/events/one/around")).json()["anchor"]["event_id"] == "one"
+            ranked = [("one", ("semantic", "possible"))]
+            monkeypatch.setattr(history_discovery, "_rank_related", AsyncMock(return_value=(ranked, "partial")))
+            response = await client.post("/discover", json={"query": "书展"})
+            assert response.status_code == 200
+            candidate, = response.json()["candidates"]
+            assert candidate["event"]["event_id"] == "one"
+            assert candidate["can_reject"] is False
+            assert set(candidate["reasons"]) == {"semantic", "possible"}
+            for reasons in (["possible"], ["semantic", "possible", "possible"], ["unknown", "possible"]):
+                with pytest.raises(ValidationError):
+                    DiscoveryCandidate.model_validate({**candidate, "reasons": reasons})
     finally:
         await memory.shutdown()

@@ -140,6 +140,11 @@ experiences and drafts open at `/timeline/experiences/:id` and
   separately. A ranking failure allows retry while exact results remain
   readable. Changing access invalidates both views. Date-only searches and
   paging do not trigger ranking.
+- **Possible matches** appear below stronger suggestions when a search or
+  an original turns up weaker clues. If these are the only additional
+  results, the switch from Exact matches is labeled Possible matches.
+  Check each original and use Around this time to see what else happened.
+  You choose which records to include. No clue is selected automatically.
 - From an active, uncorrected original in Around this time, choose Find
   related records to look beyond the time window. The current source and
   archive choices still apply. Return to nearby records to browse the

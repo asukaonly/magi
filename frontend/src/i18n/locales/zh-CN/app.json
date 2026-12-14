@@ -972,6 +972,8 @@
       "failed": "无法读取记录或读取范围已变化，请重新查找。",
       "literal": "原文匹配",
       "related": "相关记录",
+      "possible": "可能相关",
+      "possibleHint": "线索较少，可以对照原文和当时前后的记录再判断。",
       "relatedHint": "也会查找其他日期的记录。内容相近的记录可能属于不同经历。",
       "relatedToRecord": "查看相关记录",
       "unrelated": "这两条无关",

@@ -223,6 +223,10 @@ from disabled experience storage independently of L1 coverage.
 as an anchor. Memory ranks authorized candidates using its shared local
 history signals. Results report search coverage separately from vector
 availability. Each carries its original and the signals behind the match.
+The optional `possible` marker in `reasons` qualifies a tentative result
+and must accompany at least one distinct signal. The reader removes
+already visible exact hits before grouping the remaining clues, shows
+tentative records last and preserves their actual reasons and pair actions.
 These ranked results are bounded suggestions. They carry no continuation,
 cannot replace exact history pages and never populate a draft automatically.
 A description in the organizer opens the reader for explicit selection.
