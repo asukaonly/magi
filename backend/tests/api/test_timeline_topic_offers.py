@@ -140,6 +140,12 @@ async def test_related_update_only_appends_unsaved_originals_to_open_ongoing_sto
     ).json()["items"]
     [topic] = (await client.get("suggestions", params=target)).json()["items"]
     assert topic["reason"] == "related_update" and topic["event_ids"] == ["notes"]
+    pair = {"action": "unrelated", "event_ids": ["guide", "notes"]}
+    assert (await client.post("revisit-feedback", json=pair)).status_code == 200
+    assert not (await client.get("suggestions", params=target)).json()["items"]
+    assert (await client.post("revisit-feedback", json={
+        **pair, "action": "undo", "feedback_kind": "unrelated",
+    })).status_code == 200
     draft = (
         await client.post("drafts", json={**_selection(topic), "idempotency_key": "review"})
     ).json()
@@ -265,3 +271,84 @@ async def test_feedback_during_ranking_suppresses_inflight_offer(reader, monkeyp
 
     monkeypatch.setattr(topic_offers, "related_pairs", compare_then_dismiss)
     assert not (await client.get("suggestions", params=CALENDAR)).json()["items"]
+
+
+@pytest.mark.asyncio
+async def test_reject_one_edge_preserves_direct_hits_other_edges_and_explicit_selection(reader):
+    from magi.memory.l2.experiences.organization import OrganizationStore
+
+    client, memory = reader
+    await _record(memory, "guide", 0, "Japanese grammar guide", private=True)
+    await _record(memory, "notes", 1, "Japanese grammar notes")
+    await _record(memory, "verbs", 2, "Japanese grammar verbs")
+    store = OrganizationStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+
+    async def related(anchor):
+        result = await client.post("discover", json={"anchor_event_id": anchor})
+        return {c["event"]["event_id"]: c["can_reject"] for c in result.json()["candidates"]}
+
+    assert await related("guide") == {"notes": True, "verbs": True}
+    pair = {"event_ids": ["notes", "guide"], "action": "unrelated"}
+    paired = {"x-magi-client-id": "paired"}
+    assert (await client.post("revisit-feedback", json=pair, headers=paired)).status_code == 404
+    for ids in (["guide"], ["guide", "guide"], ["guide", "notes", "verbs"]):
+        invalid = await client.post("revisit-feedback", json={**pair, "event_ids": ids})
+        assert invalid.status_code == 400
+    for _ in range(2):
+        assert (await client.post("revisit-feedback", json=pair)).json() == {"ok": True}
+    assert await related("guide") == {"verbs": True}
+    assert await related("notes") == {"verbs": True}
+    matches = (await client.post("discover", json={"query": "notes"})).json()["candidates"]
+    assert matches[0]["event"]["event_id"] == "notes" and not matches[0]["can_reject"]
+    assert (await client.post("find", json={"query": "guide"})).json()["events"]
+    [card] = (await client.get("suggestions?dismissed=true")).json()["items"]
+    assert card["feedback_kind"] == "unrelated" and card["event_ids"] == ["guide", "notes"]
+    assert not (await client.get("suggestions?dismissed=true", headers=paired)).json()["items"]
+    [topic] = (await client.get("suggestions", params=CALENDAR)).json()["items"]
+    assert "verbs" in topic["event_ids"] and len(topic["event_ids"]) == 2
+    await client.post("revisit-feedback", json={**pair, "event_ids": ["guide", "verbs"]})
+    undo = {"action": "undo", "feedback_kind": "unrelated", "event_ids": card["event_ids"]}
+    assert (await client.post("revisit-feedback", json=undo)).status_code == 200
+    assert await related("guide") == {"notes": True}
+
+    # An explicit save takes precedence over an inference decision.
+    draft = (await client.post("drafts", json={
+        "event_ids": ["guide", "verbs"], "idempotency_key": "manual",
+    })).json()
+    story = await client.post(f"drafts/{draft['draft_id']}/commit", json={
+        "expected_revision": draft["revision"], "idempotency_key": "manual-save",
+    })
+    assert story.json()["source_event_ids"] == ["guide", "verbs"]
+    assert (await related("guide"))["verbs"] is False
+    assert await store.unrelated_pairs(["guide", "verbs"]) == {("guide", "verbs")}
+    await memory.forget_source_event("verbs")
+    assert not await store.decisions(None, 10)
+
+
+@pytest.mark.asyncio
+async def test_pair_change_rechecked_as_part_of_confirmation(reader, monkeypatch):
+    from magi.memory.l2.experiences.curation_drafts import DraftStore
+    from magi.memory.l2.experiences.organization import OrganizationStore
+
+    client, memory = reader
+    await _record(memory, "guide", 0, "Japanese grammar guide")
+    await _record(memory, "notes", 1, "Japanese grammar notes")
+    [topic] = (await client.get("suggestions")).json()["items"]
+    draft = (await client.post("drafts", json={**_selection(topic), "idempotency_key": "review"})).json()
+    store = OrganizationStore(memory.l2.db_path, CANONICAL_LOCAL_USER)
+    confirm = DraftStore.confirm
+
+    async def reject_before_write(self, *args, **kwargs):
+        await store.respond("unrelated", ["guide", "notes"], None)
+        return await confirm(self, *args, **kwargs)
+
+    monkeypatch.setattr(DraftStore, "confirm", reject_before_write)
+    path = f"drafts/{draft['draft_id']}/commit"
+    payload = {"expected_revision": draft["revision"], "idempotency_key": "save"}
+    assert (await client.post(path, json=payload)).status_code == 409
+    assert not (await client.get("suggestions")).json()["items"]
+    assert (await client.post(path, json=payload)).status_code == 409
+    assert not (await client.get("experiences")).json()["items"]
+    monkeypatch.setattr(DraftStore, "confirm", confirm)
+    await store.respond("undo", ["guide", "notes"], "unrelated")
+    assert (await client.post(path, json=payload)).status_code == 200

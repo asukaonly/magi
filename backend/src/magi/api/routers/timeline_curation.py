@@ -197,8 +197,8 @@ async def experience_cover(
 
 class Feedback(Command):
     event_ids: Selection
-    action: Literal["dismiss", "less", "undo"]
-    feedback_kind: Literal["less", "dismiss"] | None = None
+    action: Literal["dismiss", "less", "unrelated", "undo"]
+    feedback_kind: Literal["less", "dismiss", "unrelated"] | None = None
 
 
 class OrganizationEdit(Command):

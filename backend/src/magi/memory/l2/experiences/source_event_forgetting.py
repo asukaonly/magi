@@ -317,8 +317,12 @@ async def _revoke_field_sources(
         (event_json,),
     )
     await db.execute(
-        "DELETE FROM experience_feedback WHERE event_id IN (SELECT value FROM json_each(?))",
-        (event_json,),
+        """DELETE FROM experience_feedback WHERE event_id IN (SELECT value FROM json_each(?))
+           OR (owner_id,kind) IN (
+               SELECT owner_id,kind FROM experience_feedback WHERE kind GLOB 'unrelated/*'
+               AND event_id IN (SELECT value FROM json_each(?))
+           )""",
+        (event_json, event_json),
     )
     await db.execute(
         "UPDATE experience_receipts SET experience_id='' WHERE experience_id IN (SELECT value FROM json_each(?))",

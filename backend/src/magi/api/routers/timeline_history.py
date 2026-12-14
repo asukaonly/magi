@@ -64,6 +64,7 @@ class HistoryEvent(BaseModel):
 
 class DiscoveryCandidate(BaseModel):
     event: HistoryEvent
+    can_reject: bool
     reasons: list[Literal["terms", "semantic", "object", "entity", "episode", "nearby", "experience"]] = Field(min_length=1)
 
 

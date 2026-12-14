@@ -17,10 +17,12 @@ from ..events.source_titles import compact_source_title
 from .history_objects import object_ref
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .l2.experiences.authority import experience_cards
+from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, PersonalHistory, _title
 
 Pair = tuple[str, str, tuple[str, ...], float]
 Vectors = dict[str, list[list[float]]]
+ESTABLISHED = frozenset({"object", "experience"})
 
 
 def terms(text: str) -> set[str]:
@@ -121,6 +123,7 @@ class Similarities:
 def linked_pairs(
     events: list[Event], links: dict[str, set[tuple[str, str]]], vectors: Similarities,
     *, anchors: list[str] | None = None,
+    unrelated: set[tuple[str, str]] | None = None,
 ) -> list[Pair]:
     """Compare direct edges only. Never close a graph transitively or link by time alone."""
     by_id = {row["event_id"]: row for row in events}
@@ -146,6 +149,10 @@ def linked_pairs(
             reasons = {kind for kind, _ in links.get(left, set()) & links.get(right, set())}
             if objects[left] and objects[left] == objects[right]:
                 reasons.add("object")
+            if unrelated and ESTABLISHED.isdisjoint(reasons) and (
+                (left, right) in unrelated or (right, left) in unrelated
+            ):
+                continue
             shared = words[left] & words[right]
             overlap = len(shared) / max(1, min(len(words[left]), len(words[right])))
             similar = scores.get(right, 0.0)
@@ -190,6 +197,9 @@ async def related_pairs(history: PersonalHistory, events: list[Event]) -> list[P
     rows = [row for row in events if row.get("correction_status") == "uncorrected" and history.allowed(row)]
     if len(rows) < 2:
         return []
-    links = await memberships(history, [row["event_id"] for row in rows])
+    ids = [row["event_id"] for row in rows]
+    links = await memberships(history, ids)
     vectors, _, _ = await read_vectors(history, rows)
-    return await asyncio.to_thread(linked_pairs, rows, links, Similarities.build(vectors))
+    path = getattr(history.memory.l2, "db_path", None)
+    unrelated = await OrganizationStore(path, history.user_id).unrelated_pairs(ids) if path else set()
+    return await asyncio.to_thread(linked_pairs, rows, links, Similarities.build(vectors), unrelated=unrelated)

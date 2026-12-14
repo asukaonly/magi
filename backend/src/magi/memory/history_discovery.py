@@ -14,7 +14,7 @@ from ..core.persistence_errors import PersistenceUnavailableError
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .evidence.recall import CONVERSATION_SOURCES
 from .history_governance import governance_revision, governed_history
-from .history_signals import Similarities, linked_pairs, memberships, read_vectors
+from .history_signals import ESTABLISHED, Similarities, linked_pairs, memberships, read_vectors
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.handler_base import rrf_fuse
 from .l1.ports import EventHistoryQuery
@@ -136,6 +136,7 @@ def _rank(
 
 async def _rank_related(
     history: PersonalHistory, rows: list[Event], query: str, anchor: str | None, indexed: list[str],
+    unrelated: set[tuple[str, str]],
 ) -> tuple[Ranked, str]:
     raw, encoded, coverage = await read_vectors(history, rows, query)
     vectors = await asyncio.to_thread(Similarities.build, raw)
@@ -151,7 +152,7 @@ async def _rank_related(
     if not seeds:
         return ranked, coverage
     links = await memberships(history, [row["event_id"] for row in rows if not row.get("archived")])
-    pairs = await asyncio.to_thread(linked_pairs, rows, links, vectors, anchors=seeds)
+    pairs = await asyncio.to_thread(linked_pairs, rows, links, vectors, anchors=seeds, unrelated=unrelated)
     if anchor:
         return [(key, reasons) for _, key, reasons, _ in pairs], coverage
     # Expand one hop only. A result related to an anchor must not recursively
@@ -218,12 +219,14 @@ async def ranked_originals(
                 by_id.pop(key, None)
     if anchor_event_id and anchor_event_id not in by_id:
         raise AnchorUnavailable
-    ranked, vectors = await _rank_related(history, list(by_id.values()), query, anchor_event_id, indexed)
+    unrelated = await store.unrelated_pairs(list(by_id)) if store else set()
+    ranked, vectors = await _rank_related(history, list(by_id.values()), query, anchor_event_id, indexed, unrelated)
     selected = dict(ranked[:limit])
     verify = [*selected, *([anchor_event_id] if anchor_event_id else [])]
     fresh = {row["event_id"]: row for row in await history.originals(verify, include_archived=include_archived)
              if row["correction_status"] == "uncorrected" and _matches(row, spec)}
     if (fresh.keys() != set(verify) or (store and await store.omitted_previews(list(selected), calendar=False))
+            or (store and unrelated != await store.unrelated_pairs(list(by_id)))
             or revision != await governance_revision(history.memory)):
         raise HistoryChanged
     return [(fresh[key], reasons) for key, reasons in selected.items()], "partial" if partial else "complete", vectors
@@ -232,7 +235,12 @@ async def ranked_originals(
 async def discover(history: PersonalHistory, **kwargs: Any) -> dict[str, Any]:
     """Return safe reader projections for ranked candidates, separate from exact paging."""
     rows, coverage, vectors = await ranked_originals(history, **kwargs)
+    can_reject = bool(kwargs.get("anchor_event_id") and getattr(history.memory.l2, "db_path", None))
     return {
-        "candidates": [{"event": history_event(row), "reasons": list(reasons)} for row, reasons in rows],
+        "candidates": [
+            {"event": history_event(row), "reasons": list(reasons),
+             "can_reject": can_reject and not row.get("archived") and ESTABLISHED.isdisjoint(reasons)}
+            for row, reasons in rows
+        ],
         "coverage": coverage, "vectors": vectors,
     }

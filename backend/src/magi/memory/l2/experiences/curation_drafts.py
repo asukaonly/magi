@@ -11,7 +11,7 @@ import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ...application_errors import MemoryApplicationError
-from .curation import CurationStore, invalid, require_version, unavailable, verify_refs
+from .curation import CurationStore, invalid, require_version, unavailable, unrelated_token, verify_refs
 
 
 def target_revision(item: dict[str, Any]) -> int:
@@ -175,6 +175,7 @@ class DraftStore(CurationStore):
         times: dict[str, float],
         *,
         verified_fingerprint: str = "",
+        verified_pairs: tuple[tuple[str, str], ...] = (),
     ) -> str:
         async with self.transaction() as db:
             target = str(uuid4())
@@ -192,7 +193,10 @@ class DraftStore(CurationStore):
                     """
                     SELECT 1 FROM timeline_organization WHERE owner_id=? AND NOT enabled
                     UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=? AND (? OR kind NOT GLOB 'less/*')
+                        AND kind NOT GLOB 'unrelated/*'
                         AND event_id IN (SELECT value FROM json_each(?))
+                    UNION ALL SELECT 1 FROM experience_feedback WHERE owner_id=?
+                        AND kind IN (SELECT value FROM json_each(?))
                     UNION ALL SELECT 1 FROM experience_members m JOIN experiences e USING(experience_id)
                         WHERE e.owner_id=? AND m.member_type='event' AND m.member_id IN (SELECT value FROM json_each(?))
                     LIMIT 1""",
@@ -201,6 +205,8 @@ class DraftStore(CurationStore):
                         self.owner,
                         draft["calendar_offer"],
                         refs_json,
+                        self.owner,
+                        json.dumps([unrelated_token(*pair) for pair in verified_pairs]),
                         self.owner,
                         refs_json,
                     ),

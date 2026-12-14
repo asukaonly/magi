@@ -320,7 +320,7 @@ Memory 定义小型、可测试的端口。下列名称为拟议契约，不要�
 | `POST /discover` | 用描述或一个在用原件寻找最多 30 条相关候选，分别标明关联线索、覆盖范围和本地向量可用性。不分页、不写草稿。 |
 | `GET /events/{id}/around` | 以授权事件为锚，按前后游标返回当时的原件和覆盖状态。 |
 | `GET /experiences`、`GET /experiences/{id}`、`GET /experiences/{id}/evidence` | 列表、查询、详情和分页原件。隐藏管理要求本人显式选择。 |
-| `GET /suggestions`、`POST /revisit-feedback` | 在授权范围计算建议，支持拒绝、少看与撤销。采纳走草稿并复核指纹、目标版本与差异。 |
+| `GET /suggestions`、`POST /revisit-feedback` | 在授权范围计算建议，支持拒绝、少看、标记两条无关与撤销。标记无关只排除这两个原件之间的推测关联，保留各自的搜索命中、同一对象和用户已确认的关系。采纳走草稿，复核指纹、目标版本与差异，写入前再次检查据以推荐的关系。 |
 | `POST /drafts`、`GET /drafts`、`GET /drafts/{id}`、`PATCH /drafts/{id}`、`DELETE /drafts/{id}` | 描述入口经用户勾选后按原件 ID 起草。接口的精确文字模式仍然要求完整命中集。支持加入目标、保存、继续、丢弃。查询无结果时不能自动扩展到全部来源。 |
 | `POST /drafts/{id}/cover`、`POST /drafts/{id}/commit` | 设封面，事务创建或加入，返回经历身份与最新版本。双击、掉线重试只应用一次。 |
 | `PATCH /experiences/{id}`、`POST /experiences/{id}/cover` | 修改标题、补充、置顶与封面。清除和替换封面都管理原资产引用。 |

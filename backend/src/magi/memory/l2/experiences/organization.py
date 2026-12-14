@@ -10,7 +10,7 @@ from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...l1.maintenance_contracts import EvidenceBackfillQuery
 from ...personal_history import PersonalHistory
-from .curation import CurationStore, digest, invalid, require_version, verify_refs
+from .curation import CurationStore, digest, invalid, require_version, unrelated_token, verify_refs
 
 Row = dict[str, Any]
 
@@ -154,10 +154,25 @@ class OrganizationStore(CurationStore):
 
     async def respond(self, action: str, ids: list[str], feedback_kind: str | None) -> None:
         """Scope each decision to one unordered evidence set. Keep no source text."""
+        pair = action == "unrelated" or (action == "undo" and feedback_kind == "unrelated")
+        if pair and (len(ids) != 2 or ids[0] == ids[1]):
+            raise invalid("Choose two distinct originals")
         ids = sorted(set(ids))
         async with self.transaction() as db:
             await verify_refs(db, ids)
-            if action == "undo":
+            if pair:
+                token = unrelated_token(ids[0], ids[1])
+                if action == "undo":
+                    await db.execute(
+                        "DELETE FROM experience_feedback WHERE owner_id=? AND kind=?",
+                        (self.owner, token),
+                    )
+                else:
+                    await db.executemany(
+                        "INSERT OR IGNORE INTO experience_feedback(owner_id,kind,event_id) VALUES(?,?,?)",
+                        [(self.owner, token, key) for key in ids],
+                    )
+            elif action == "undo":
                 if feedback_kind not in {"less", "dismiss"}:
                     raise invalid("Choose the decision to undo")
                 await db.executemany(
@@ -177,6 +192,20 @@ class OrganizationStore(CurationStore):
             else:
                 raise invalid("Unknown feedback action")
 
+    async def unrelated_pairs(self, ids: list[str]) -> set[tuple[str, str]]:
+        """Return only pairs whose two endpoints belong to the current authorized scope."""
+        if len(ids) < 2:
+            return set()
+        async with sqlite_connection_async(self.path, profile="readonly") as db:
+            rows = await db.execute_fetchall(
+                """SELECT MIN(event_id),MAX(event_id) FROM experience_feedback
+                   WHERE owner_id=? AND kind GLOB 'unrelated/*'
+                   AND event_id IN (SELECT value FROM json_each(?))
+                   GROUP BY kind HAVING count(*)=2""",
+                (self.owner, json.dumps(ids)),
+            )
+        return {(row[0], row[1]) for row in rows}
+
     async def decisions(
         self, before: int | None, limit: int
     ) -> list[tuple[int, str, list[str]]]:
@@ -184,7 +213,7 @@ class OrganizationStore(CurationStore):
             rows = await db.execute_fetchall(
                 """
                 SELECT MAX(rowid),kind,json_group_array(event_id) FROM experience_feedback
-                WHERE owner_id=? AND (kind GLOB 'less/*' OR kind GLOB 'dismiss/*')
+                WHERE owner_id=? AND (kind GLOB 'less/*' OR kind GLOB 'dismiss/*' OR kind GLOB 'unrelated/*')
                 GROUP BY kind HAVING (? IS NULL OR MAX(rowid) < ?)
                 ORDER BY MAX(rowid) DESC LIMIT ?""",
                 (self.owner, before, before, limit),
@@ -203,6 +232,7 @@ class OrganizationStore(CurationStore):
                 WITH requested AS (SELECT value AS id FROM json_each(?))
                 SELECT event_id FROM experience_feedback
                 WHERE owner_id=? AND event_id IN (SELECT id FROM requested)
+                  AND kind NOT GLOB 'unrelated/*'
                   AND (? OR kind NOT GLOB 'less/*')
                 UNION
                 SELECT m.member_id FROM experience_members m JOIN experiences e USING(experience_id)
@@ -252,6 +282,7 @@ class OrganizationStore(CurationStore):
                     e.status,e.progress,e.structure_revision,e.decision_revision
                 FROM selected JOIN indexed t USING(anchor)
                 LEFT JOIN experience_feedback f ON f.owner_id=t.owner_id AND f.event_id=t.event_id
+                    AND f.kind NOT GLOB 'unrelated/*'
                 LEFT JOIN experience_members m ON m.member_id=t.event_id AND m.member_type='event'
                 LEFT JOIN experiences e ON e.experience_id=m.experience_id AND e.owner_id=t.owner_id
                 WHERE t.owner_id=? ORDER BY selected.last_seen DESC,t.anchor,t.occurred_at,t.event_id

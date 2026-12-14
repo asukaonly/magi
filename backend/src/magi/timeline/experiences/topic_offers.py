@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
+from itertools import combinations
 from math import ceil
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,6 +31,13 @@ _MAX_SAMPLE = 240
 _MAX_ANCHORS = 16
 _MAX_OFFER = 4
 _MIN_CONFIDENCE = 0.78
+
+
+@dataclass(frozen=True)
+class TopicOffer:
+    """Keep the exact edges used for confirmation separate from public card fields."""
+    card: Row
+    pairs: tuple[tuple[str, str], ...]
 
 
 async def _sample(history: PersonalHistory, start: float | None, cutoff: float) -> list[Row]:
@@ -162,7 +171,7 @@ async def topic_offer(
     target: str | None,
     skip: set[str],
     offered: list[Row] | None = None,
-) -> Row | None:
+) -> TopicOffer | None:
     """Review related records or suggest updates to the explicitly opened experience."""
     revision = await governance_revision(history.memory)
     story: Row | None = None
@@ -206,6 +215,11 @@ async def topic_offer(
     selected, linked = await _choose(history, candidates, anchors)
     if not selected:
         return None
+    connections = zip(selected, linked, strict=True) if target else combinations(selected, 2)
+    pairs = tuple((a["event_id"], b["event_id"]) for a, b in connections)
+    unrelated = await store.unrelated_pairs([key for pair in pairs for key in pair])
+    if any((a, b) in unrelated or (b, a) in unrelated for a, b in pairs):
+        return None
     selected.sort(key=lambda e: (e["timestamp"], e["event_id"]))
     selected_ids = [row["event_id"] for row in selected]
     # Curation decisions have their own revisions. Recheck after the asynchronous ranking pass.
@@ -233,7 +247,7 @@ async def topic_offer(
         ]
     )
     require_version(revision, await governance_revision(history.memory))
-    return {
+    card = {
         "suggestion_id": identity,
         "input_fingerprint": POLICY + fingerprint,
         "event_ids": selected_ids,
@@ -245,3 +259,4 @@ async def topic_offer(
         "title": _label(selected[-1]),
         "evidence": [evidence(row) for row in selected],
     }
+    return TopicOffer(card, pairs)

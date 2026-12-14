@@ -27,6 +27,11 @@ def digest(value: object) -> str:
     ).hexdigest()
 
 
+def unrelated_token(left: str, right: str) -> str:
+    """A decision has no direction and keeps no copy of either original."""
+    return "unrelated/" + digest(sorted((left, right)))
+
+
 def require_version(expected: object, actual: object) -> None:
     if expected is None:
         raise MemoryApplicationError(reason="precondition_required", detail="Missing revision")

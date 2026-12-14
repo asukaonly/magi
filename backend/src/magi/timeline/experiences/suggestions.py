@@ -309,7 +309,7 @@ async def suggestions(
             skip={key for card in result for key in card["event_ids"]},
         )
         if topic:
-            result.append(topic)
+            result.append(topic.card)
     return sorted(result, key=_reading_priority)[:limit]
 
 
@@ -350,22 +350,24 @@ async def verify_suggestion(history: PersonalHistory, body: Row) -> list[str]:
     )
 
 
-async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str, Row]) -> str:
+async def verify_draft(
+    history: PersonalHistory, draft: Row, originals: dict[str, Row]
+) -> tuple[str, tuple[tuple[str, str], ...]]:
     """Recompute the original offer even when newer cards have displaced it."""
     fingerprint: str | None = draft["input_fingerprint"]
     if not fingerprint:
-        return ""
+        return "", ()
     if fingerprint.startswith(topic_offers.POLICY):
         store = store_for(history)
-        card = None
+        offer = None
         if (await store.state())["enabled"]:
-            card = await topic_offers.topic_offer(
+            offer = await topic_offers.topic_offer(
                 history, store, start=None, cutoff=time(), calendar=draft["calendar_offer"],
                 target=draft["target_experience_id"], skip=set(),
                 offered=[originals[ref] for ref in draft["offered"]],
             )
-        require_version(fingerprint, card["input_fingerprint"] if card else None)
-        return fingerprint
+        require_version(fingerprint, offer.card["input_fingerprint"] if offer else None)
+        return fingerprint, offer.pairs if offer else ()
     first = object_ref(originals[draft["offered"][0]])
     if first:
         start = originals[draft["offered"][0]]["timestamp"] if draft["calendar_offer"] else None
@@ -378,7 +380,7 @@ async def verify_draft(history: PersonalHistory, draft: Row, originals: dict[str
             and card["event_ids"] == draft["offered"]
             for card in cards
         ):
-            return fingerprint
+            return fingerprint, ()
     raise MemoryApplicationError(
         reason="conflict", detail="Suggestion changed. Recheck the originals."
     )
@@ -400,7 +402,7 @@ async def feedback_page(history: PersonalHistory, limit: int, cursor: str | None
             events = sorted(
                 await history.originals(refs), key=lambda e: (e["timestamp"], e["event_id"])
             )
-            if not events:
+            if not events or (kind == "unrelated" and len(events) != 2):
                 continue
             if len(cards) == limit:
                 require_version(revision, await governance_revision(history.memory))
@@ -428,7 +430,10 @@ async def feedback_page(history: PersonalHistory, limit: int, cursor: str | None
 async def feedback(
     history: PersonalHistory, action: str, event_ids: list[str], feedback_kind: str | None = None
 ) -> Row:
-    if set(event_ids) != {e["event_id"] for e in await history.originals(event_ids)}:
+    events = await history.originals(event_ids)
+    if set(event_ids) != {e["event_id"] for e in events}:
+        raise unavailable()
+    if action == "unrelated" and any(e["correction_status"] != "uncorrected" for e in events):
         raise unavailable()
     await store_for(history).respond(action, event_ids, feedback_kind)
     return {"ok": True}

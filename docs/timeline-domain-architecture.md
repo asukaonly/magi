@@ -228,6 +228,15 @@ cannot replace exact history pages and never populate a draft automatically.
 A description in the organizer opens the reader for explicit selection.
 The draft receives the chosen original IDs. Archive access remains opt-in.
 
+An active inferred neighbor advertises `can_reject` when L2 is available.
+The `unrelated` action on `POST /api/timeline/revisit-feedback` records one
+unordered pair of authorized IDs. It suppresses that inferred link in both
+directions, including topic and update suggestions. Direct query matches,
+stable object identity, confirmed membership and manual selections remain
+available. Confirmation checks the actual supporting pairs again under the
+write lock. Feedback history requires both originals to be readable. Undo
+addresses exactly that pair and erasure of either original clears both rows.
+
 `GET /api/timeline/events/{event_id}/around` locates the original and pages
 through adjacent records. A scene can link to multiple verified experiences.
 Adjacent records are never added to a selection by proximity alone.
