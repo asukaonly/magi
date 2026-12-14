@@ -36,7 +36,7 @@ def content_terms(event: Event) -> set[str]:
     title = label(event)
     if event["source"].endswith("_history"):
         # Search engines and site templates append the same suffix to unrelated pages.
-        title = re.split(r"\s+[|·–—-]\s+", title, maxsplit=1)[0]
+        title = re.split(r"\s+[|·–—-]\s+|[_|｜]", title, maxsplit=1)[0]
     words = terms(title)
     # Keep multi-script names intact even if segmentation split them into single characters.
     words.update(re.findall(r"[\u3040-\u30ff\u3400-\u9fff]{3,}", title))
