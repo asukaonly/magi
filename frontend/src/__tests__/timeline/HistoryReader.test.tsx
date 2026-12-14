@@ -344,6 +344,39 @@ it('supports explicit anchor discovery and preserves selection when returning to
   expect(choose).toHaveBeenCalledWith(['Visit']);
 });
 
+it.each(['ready', 'empty', 'failed', 'scrolled'])('keeps the related view reachable below a long original (%s)', async outcome => {
+  const user = userEvent.setup();
+  const anchor = {...result('Note').data.events[0],content:'A long original. '.repeat(500)};
+  transport.get.mockResolvedValue({success:true,data:{anchor,before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  let finish!: () => void;
+  transport.discover.mockImplementationOnce(() => new Promise((resolve,reject) => {
+    finish = () => outcome === 'failed' ? reject({status:500}) :
+      resolve(outcome === 'empty' ? discovery() : discovery(possible('Guide')));
+  }));
+  render(<MemoryRouter><HistoryReader initialAnchor="Note" onClose={vi.fn()}/></MemoryRouter>);
+  const button = await screen.findByRole('button',{name:'Find related records'});
+  const article = screen.getByRole('article');
+  Object.defineProperty(article, 'offsetHeight', {value:1800});
+  Object.defineProperty(article.parentElement, 'clientHeight', {value:480});
+  const scroll = vi.fn();
+  button.scrollIntoView = scroll;
+  await user.click(button);
+  expect(await screen.findByText(/Looking for related/)).toBeVisible();
+  expect(scroll).toHaveBeenCalledWith({block:'start'});
+  expect(button).toHaveFocus();
+  scroll.mockClear();
+  if (outcome === 'scrolled' && article.parentElement) article.parentElement.scrollTop = 80;
+  await act(async () => {finish();});
+  expect(await screen.findByText(outcome === 'failed' ? /Could not load related/ : outcome === 'empty' ?
+    /No additional related/ : 'Guide')).toBeVisible();
+  if (outcome === 'scrolled') expect(scroll).not.toHaveBeenCalled();
+  else expect(scroll).toHaveBeenCalledWith({block:'start'});
+  await user.click(screen.getByRole('button',{name:'Back to nearby records'}));
+  expect(button).toHaveFocus();
+  expect(scroll).toHaveBeenLastCalledWith({block:'center'});
+});
+
 it('aborts pending discovery when the search changes or permission is withdrawn', async () => {
   const {user, find} = setup();
   let finish!: (page: unknown) => void;

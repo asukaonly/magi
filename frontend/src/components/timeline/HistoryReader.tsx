@@ -92,19 +92,39 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const [expanded, setExpanded] = useState(false);
   const remove = (id: string) => setSelected(rows => rows.filter(item => item.event_id !== id));
   const activeRow = useRef<HTMLElement>(null);
+  const relatedAction = useRef<HTMLButtonElement>(null);
+  const expandedRow = useRef<string>();
+  const pendingScroll = useRef(0);
   const scrollArea = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
   const dateLabel = (at: number) => new Date(at * 1000).toLocaleString(i18n.language, {dateStyle:'medium', timeStyle:'short'});
   const activeId = nearby?.anchor.event_id;
   const showingRelated = Boolean(related);
+  const awaitingRelated = related?.page === 'loading';
   useEffect(() => {
-    if (activeId) {
-      activeRow.current?.scrollIntoView?.({block:showingRelated ? 'start' : 'center'});
-      activeRow.current?.focus({preventScroll:true});
+    const row = activeRow.current;
+    const area = scrollArea.current;
+    const wasExpanded = expandedRow.current === activeId;
+    expandedRow.current = showingRelated ? activeId : undefined;
+    if (activeId && row && area) {
+      const action = relatedAction.current;
+      const long = row.offsetHeight > area.clientHeight * 0.7;
+      const target = long && action && (showingRelated || wasExpanded) ? action : row;
+      // A short loading notice can constrain scrolling until the results
+      // arrive. Respect changes of focus or scroll while the user waits.
+      if (showingRelated && wasExpanded && !awaitingRelated) {
+        if (target === action && document.activeElement === action && area.scrollTop === pendingScroll.current) {
+          action.scrollIntoView?.({block:'start'});
+        }
+        return;
+      }
+      target.scrollIntoView?.({block:showingRelated ? 'start' : 'center'});
+      target.focus({preventScroll:true});
+      pendingScroll.current = area.scrollTop;
     } else if (scrollArea.current) {
       scrollArea.current.scrollTop = savedScroll.current;
     }
-  }, [activeId, showingRelated]);
+  }, [activeId, showingRelated, awaitingRelated]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const clear = useCallback(() => {
@@ -218,7 +238,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           onClick={() => void around(record.event_id)}>{t('timeline.find.around')}</button>}
         {action}
         {active && !record.archived && record.correction_status === 'uncorrected' &&
-          <button type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading}
+          <button ref={relatedAction} type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading}
             aria-expanded={Boolean(related)} onClick={() => {
               if (related) clearRelated();
               else void relate({
