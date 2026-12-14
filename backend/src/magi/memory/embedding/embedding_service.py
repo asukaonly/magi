@@ -215,7 +215,7 @@ class MemoryEmbeddingService:
         """Owner searches may encode on-device only, even if configuration changes mid-request."""
         if not self._is_local_mode():
             return None
-        return await self._embed_text_local(text)
+        return await self._embed_text_local(text, history_query=True)
 
     async def embed_text(self, text: str) -> Optional[EmbeddingResult]:
         if self._is_local_mode():
@@ -229,12 +229,15 @@ class MemoryEmbeddingService:
 
     # ── Local embedding ─────────────────────────────────────────────────
 
-    async def _embed_text_local(self, text: str) -> Optional[EmbeddingResult]:
+    async def _embed_text_local(
+        self, text: str, *, history_query: bool = False,
+    ) -> Optional[EmbeddingResult]:
         manager = self._get_local_manager()
         if manager is None:
             return None
         try:
-            vector = await manager.embed(text)
+            encode = manager.embed_history_query if history_query else manager.embed
+            vector = await encode(text)
         except Exception as exc:
             logger.error("Local embedding failed: %s", exc)
             return None

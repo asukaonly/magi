@@ -75,6 +75,16 @@ with left padding; a token count is not a position. Normalization preserves the
 selected vector direction. CLS and mean pooling retain their own token-selection
 rules.
 
+Decoder embedding models receive an empty key/value cache for each sub-batch.
+The ONNX input declarations determine each cache tensor's precision (float16
+or float32), independently of the weight variant. An unsupported declaration
+fails before inference.
+
+The managed Qwen3 Embedding 0.6B preset adds a personal-history retrieval
+instruction when encoding a non-empty local history search question. Document
+embedding, other query paths and external directories keep their original
+inputs. Query-only changes leave stored vectors and index identity intact.
+
 Local model fingerprinting and native runtime cleanup run off the event loop.
 Profile reads check model and sidecar file signatures before reusing a digest,
 including during rebuild validation. A lookup that overlaps a model replacement
@@ -97,3 +107,10 @@ If it fails again, they log the failure and continue with the next batch.
 The stored parents remain available for a vector rebuild.
 
 Vector indexes must separate incompatible embeddings by hard identity. Remote embedding identity is `model + dimension + text_builder_version`; provider ID, base URL, API format, and provider type are provenance and may produce a soft warning but not a forced table split. Local embedding identity is `model_file_hash + dimension + text_builder_version`, where `model_file_hash` is derived from the ONNX model and tokenizer/config sidecar files. The sqlite-vec registry stores the hard index identity, so changing models or text-builder versions does not silently query stale vectors. When operators intentionally change embedding identity, Settings warns before saving and the rebuild job can regenerate all layer vectors in the background.
+
+The current file digest excludes external `.onnx_data` weights and registry
+pooling and normalization settings. Replacing those inputs alone cannot
+trigger an identity warning. If they change in place, reload the model and
+explicitly rebuild all affected layers before relying on retrieval. Future
+changes to the document encoding protocol must version the affected index
+identity and require a rebuild.

@@ -67,30 +67,35 @@ class LocalEmbeddingEncodingMixin:
         input_ids: Any,
         attention_mask: Any,
     ) -> dict[str, Any]:
-        input_names = {inp.name for inp in session.get_inputs()}
+        inputs = {inp.name: inp for inp in session.get_inputs()}
         feeds: dict[str, Any] = {
             "input_ids": input_ids,
             "attention_mask": attention_mask,
         }
-        if "token_type_ids" in input_names:
+        if "token_type_ids" in inputs:
             feeds["token_type_ids"] = np.zeros_like(input_ids)
-        if "position_ids" in input_names:
+        if "position_ids" in inputs:
             batch_size, seq_len = input_ids.shape
             feeds["position_ids"] = np.broadcast_to(
                 np.arange(seq_len, dtype=np.int64)[np.newaxis, :],
                 (batch_size, seq_len),
             ).copy()
-        kv_inputs = sorted(n for n in input_names if n.startswith("past_key_values."))
-        if kv_inputs:
-            empty_kv = self._empty_kv_cache(np, input_ids.shape[0])
-            for kv_name in kv_inputs:
-                feeds[kv_name] = empty_kv
+        # The graph's cache precision can differ from its weight precision.
+        caches: dict[str, Any] = {}
+        for name, node in inputs.items():
+            if name.startswith("past_key_values."):
+                if node.type not in caches:
+                    caches[node.type] = self._empty_kv_cache(np, input_ids.shape[0], node.type)
+                feeds[name] = caches[node.type]
         return feeds
 
-    def _empty_kv_cache(self, np: Any, batch_size: int) -> Any:
+    def _empty_kv_cache(self, np: Any, batch_size: int, input_type: str) -> Any:
+        dtype = {"tensor(float16)": np.float16, "tensor(float)": np.float32}.get(input_type)
+        if dtype is None:
+            raise ValueError(f"Unsupported ONNX embedding cache type: {input_type}")
         num_kv_heads = int(self._model_config.get("num_key_value_heads", 8))
         head_dim = int(self._model_config.get("head_dim", 128))
-        return np.zeros((batch_size, num_kv_heads, 0, head_dim), dtype=np.float32)
+        return np.zeros((batch_size, num_kv_heads, 0, head_dim), dtype=dtype)
 
     def _pool_hidden_states(self, np: Any, hidden_states: Any, attention_mask: Any) -> Any:
         if self._pooling == "cls":

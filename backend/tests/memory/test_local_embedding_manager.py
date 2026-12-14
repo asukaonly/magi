@@ -239,15 +239,24 @@ class TestEncodeSyncPooling:
         )
 
 
-    def test_decoder_model_provides_position_ids_and_kv_cache(self):
+    @pytest.mark.parametrize(
+        "key_type,value_type",
+        [
+            ("tensor(float16)", "tensor(float16)"),
+            ("tensor(float)", "tensor(float)"),
+            ("tensor(float16)", "tensor(float)"),
+        ],
+    )
+    def test_decoder_model_provides_position_ids_and_kv_cache(self, key_type, value_type):
         """Decoder-only models (e.g. Qwen3) need position_ids + empty KV-cache."""
         import numpy as np
 
         mgr = self._make_mgr_with_session("last_token", normalize=False)
 
         class FakeInput:
-            def __init__(self, name: str):
+            def __init__(self, name: str, input_type: str = "tensor(int64)"):
                 self.name = name
+                self.type = input_type
 
         class FakeOutput:
             def __init__(self, name: str):
@@ -258,10 +267,10 @@ class TestEncodeSyncPooling:
             FakeInput("input_ids"),
             FakeInput("attention_mask"),
             FakeInput("position_ids"),
-            FakeInput("past_key_values.0.key"),
-            FakeInput("past_key_values.0.value"),
-            FakeInput("past_key_values.1.key"),
-            FakeInput("past_key_values.1.value"),
+            FakeInput("past_key_values.0.key", key_type),
+            FakeInput("past_key_values.0.value", value_type),
+            FakeInput("past_key_values.1.key", key_type),
+            FakeInput("past_key_values.1.value", value_type),
         ]
         mgr._session.get_outputs.return_value = [FakeOutput("last_hidden_state")]
         mgr._model_config = {
@@ -276,12 +285,25 @@ class TestEncodeSyncPooling:
         call_args = mgr._session.run.call_args
         feeds = call_args[0][1]
         assert "position_ids" in feeds
-        assert "past_key_values.0.key" in feeds
-        assert "past_key_values.1.value" in feeds
         # position_ids should be [0, 1, 2] for seq_len=3
         np.testing.assert_array_equal(feeds["position_ids"][0], [0, 1, 2])
         # KV-cache should be empty (past_sequence_length=0)
-        assert feeds["past_key_values.0.key"].shape == (2, 4, 0, 64)
+        for index in (0, 1):
+            for kind, input_type in (("key", key_type), ("value", value_type)):
+                cache = feeds[f"past_key_values.{index}.{kind}"]
+                assert cache.shape == (2, 4, 0, 64)
+                assert cache.dtype == (np.float16 if input_type == "tensor(float16)" else np.float32)
+
+    def test_unsupported_decoder_cache_type_stops_before_inference(self):
+        from types import SimpleNamespace
+
+        mgr = self._make_mgr_with_session("last_token")
+        mgr._session.get_inputs.return_value.append(
+            SimpleNamespace(name="past_key_values.0.key", type="tensor(bfloat16)")
+        )
+        with pytest.raises(ValueError, match="bfloat16"):
+            mgr._encode_sync(["hello", "hi"], mgr._session, mgr._tokenizer)
+        mgr._session.run.assert_not_called()
 
     def test_only_first_output_requested(self):
         """session.run should request only hidden states, not KV-cache outputs."""

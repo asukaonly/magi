@@ -6,12 +6,18 @@ import asyncio
 import time
 from typing import Any, Optional
 
-from ...config.models import LocalEmbeddingSettings
+from ...config.models import LocalEmbeddingModelSource, LocalEmbeddingSettings
 from ...utils.runtime import RuntimePaths, get_runtime_paths
 from .local_embedding_encoding import LocalEmbeddingEncodingMixin
 from .local_embedding_lifecycle import LocalEmbeddingLifecycleMixin
 from .local_embedding_resolution import LocalEmbeddingModelResolutionMixin
 from ..onnx_variants import _find_onnx_model
+
+
+_QWEN_HISTORY_INSTRUCTION = (
+    "Instruct: Given a personal history query, retrieve the relevant records "
+    "from the user’s activity history.\nQuery: "
+)
 
 
 class LocalEmbeddingManager(
@@ -63,6 +69,18 @@ class LocalEmbeddingManager(
     def model_identity(self) -> str | None:
         """Return the content-derived identity key for the loaded model."""
         return self._model_identity
+
+    async def embed_history_query(self, text: str) -> list[float] | None:
+        """Apply the managed model's retrieval instruction only to history queries."""
+        query = text.strip()
+        if not query:
+            return None
+        if (
+            self._config.model_source == LocalEmbeddingModelSource.MANAGED
+            and (self._config.managed_model_id or "").strip() == "qwen3-embedding-0.6b"
+        ):
+            query = _QWEN_HISTORY_INSTRUCTION + query
+        return await self.embed(query)
 
     async def embed(self, text: str) -> Optional[list[float]]:
         """Generate an embedding vector for a single text."""

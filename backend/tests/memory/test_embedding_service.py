@@ -7,6 +7,47 @@ import pytest
 from magi.llm.concurrency_limiter import LLMConcurrencyLimiter
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source,model_id,instructed",
+    [
+        ("managed", "qwen3-embedding-0.6b", True),
+        ("managed", "bge-small-zh-v1.5", False),
+        ("external", "qwen3-embedding-0.6b", False),
+    ],
+)
+async def test_history_instruction_only_changes_managed_query_inputs(
+    monkeypatch, source, model_id, instructed
+):
+    from unittest.mock import AsyncMock
+
+    from magi.config.models import LocalEmbeddingSettings
+    from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+    from magi.memory.embedding.local_embedding_manager import LocalEmbeddingManager
+
+    local = LocalEmbeddingSettings(model_source=source, managed_model_id=model_id)
+    manager = LocalEmbeddingManager(local)
+    encode = AsyncMock(return_value=[[1.0, 0.0]])
+    monkeypatch.setattr(manager, "_encode", encode)
+    service = MemoryEmbeddingService(None)
+    monkeypatch.setattr(service, "_is_local_mode", lambda: True)
+    monkeypatch.setattr(service, "_get_local_manager", lambda: manager)
+
+    text = "京都の喫茶店"
+    prefix = (
+        "Instruct: Given a personal history query, retrieve the relevant records "
+        "from the user’s activity history.\nQuery: "
+    )
+    assert await service.embed_local_query("   ") is None
+    encode.assert_not_awaited()
+    assert await service.embed_local_query(f"  {text}  ") is not None
+    assert await service.embed_text(text) is not None
+    assert (await service.embed_texts([text]))[0] is not None
+    assert [call.args[0] for call in encode.await_args_list] == [
+        [prefix + text if instructed else text], [text], [text],
+    ]
+
+
 def test_local_embedding_manager_is_replaced_when_variant_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
