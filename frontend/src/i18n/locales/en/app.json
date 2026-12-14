@@ -1032,7 +1032,7 @@
         "github": "The same issue or pull request appears on multiple dates ({{count}} records)",
         "track": "The same track has updates on multiple dates ({{count}} records)",
         "continuation": "Review {{count}} new records since the last update",
-        "topic": "{{count}} records on different days may share a topic",
+        "topic": "{{count}} records may share a topic",
         "related_update": "{{count}} records may relate to this experience"
       },
       "dismiss": "Dismiss suggestion",

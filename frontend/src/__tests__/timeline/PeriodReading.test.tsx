@@ -155,8 +155,8 @@ it('keeps possible shared topics separate from repeat visits and validates each 
   };
   transport.get.mockResolvedValue({success:true, data:{items:[topic], next_cursor:null}});
   setup('month');
-  expect(await screen.findByRole('region', {name:'These records from different days may share a topic'})).toBeVisible();
-  expect(screen.getByText('2 records on different days may share a topic')).toBeVisible();
+  expect(await screen.findByRole('region', {name:'These records may share a topic'})).toBeVisible();
+  expect(screen.getByText('2 records may share a topic')).toBeVisible();
   expect(transport.post).not.toHaveBeenCalled();
   for (const change of [
     {reason:'related_update'}, {target_experience_id:'unrelated'}, {outside_count:2},

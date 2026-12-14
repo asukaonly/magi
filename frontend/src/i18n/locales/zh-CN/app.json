@@ -1032,7 +1032,7 @@
         "github": "同一议题或变更请求在不同日期有 {{count}} 条记录",
         "track": "同一曲目在不同日期有 {{count}} 条更新记录",
         "continuation": "上次整理后有 {{count}} 条新记录可核对",
-        "topic": "不同日期有 {{count}} 条内容相近的记录，可一起回看",
+        "topic": "有 {{count}} 条记录内容相近，可以一起回看",
         "related_update": "{{count}} 条记录与这段经历的内容相近"
       },
       "dismiss": "忽略建议",
