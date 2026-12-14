@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { formatMemoryTimeRange } from '@/utils/memory-time';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useStartDraft } from './useStartDraft';
+import { deferSuggestionRefresh, useSuggestionRevision } from './suggestionRefresh';
 import { EvidenceLine, PageFooter } from './Common';
 import { usePages } from './usePages';
 import type { CalendarReturn } from './navigation';
@@ -35,7 +36,9 @@ export function Suggestions({dismissed = false, preview = false, range, calendar
   const scope = JSON.stringify([dismissed, range, targetExperienceId]);
   const begin = useRequestOwner(scope);
   const draft = useStartDraft(scope);
-  const page = usePages(scope, cursor => experienceApi.suggestions(dismissed, range, cursor, targetExperienceId));
+  const revision = useSuggestionRevision();
+  const page = usePages(`${scope}:${revision}`,
+    cursor => experienceApi.suggestions(dismissed, range, cursor, targetExperienceId), 1, deferSuggestionRefresh);
   useEffect(() => {setPending(false);}, [scope]);
   const respond = async (item: Suggestion, action: 'dismiss' | 'undo' | 'less') => {
     const current = begin(JSON.stringify([item.input_fingerprint, action === 'undo' ? item.feedback_kind : action]));

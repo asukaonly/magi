@@ -149,7 +149,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   to stop suggesting this pair in related results and topic reviews. Both
   originals, exact search results, manual selections and saved experiences
   stay intact. Undo the decision beside the removed result or later in
-  Organization settings under Suggestion feedback.
+  Organization settings under Suggestion feedback. Open suggestion lists
+  refresh after the reader closes and the change is acknowledged, so the
+  in-place undo action stays available even when the list would lose a row.
 - Select records to collect a set across keywords, filters and surrounding
   windows in one open reader. Inspect, remove or clear the selection before
   continuing. Closing, failed authorization or invalidation drops it. Archived

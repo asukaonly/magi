@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { historyApi, type Discovery, type DiscoveryQuery, type DiscoveryReasons, type HistoryEvent } from '@/api/modules/timelineHistory';
 import { experienceApi } from '@/api/modules/timelineExperiences';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { captureSuggestionRefresh } from './experiences/suggestionRefresh';
 
 type DiscoveryState = {
   request: DiscoveryQuery;
@@ -65,15 +66,18 @@ function InferredPair({anchor, original, invalidate, render}: {
   const respond = async () => {
     if (pending) return;
     const current = begin('pair');
+    const refresh = captureSuggestionRefresh();
     setPending(true);
     setFailed(false);
     try {
       await experienceApi.feedback({event_ids:[anchor, original], feedback_kind:'unrelated'}, rejected ? 'undo' : 'unrelated');
+      refresh();
       if (current()) setRejected(!rejected);
     } catch (error) {
-      if (!current()) return;
-      if (accessChanged(error, {anchor_event_id:anchor})) invalidate();
-      else setFailed(true);
+      if (accessChanged(error, {anchor_event_id:anchor})) {
+        refresh();
+        if (current()) invalidate();
+      } else if (current()) setFailed(true);
     } finally {
       if (current()) setPending(false);
     }

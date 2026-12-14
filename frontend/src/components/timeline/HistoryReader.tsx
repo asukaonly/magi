@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { useSourceTypes } from './immersive/SourceIconProvider';
 import { labelForSource, observationLabel, SourceIcon } from './immersive/SourceIcon';
 import { experiencePath, type CalendarReturn } from './experiences/navigation';
+import { useReaderLifetime } from './experiences/suggestionRefresh';
 
 /** The server uses an exclusive end time. Advance a calendar day across DST. */
 export function localDateBounds(start: string, end: string) {
@@ -63,6 +64,7 @@ function mergeExperiences(previous: HistoryResults, page: HistoryResults) {
 }
 
 export function HistoryReader({ onClose, initialSearch, initialSelecting, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
+  useReaderLifetime();
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
   const [foundSources, setFoundSources] = useState<string[]>([]);
