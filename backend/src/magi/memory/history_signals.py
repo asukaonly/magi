@@ -32,7 +32,7 @@ def label(event: Event) -> str:
     return compact_source_title(_title(event) or event["content"][:320], event["source"]).casefold()
 
 
-def _words(event: Event) -> set[str]:
+def content_terms(event: Event) -> set[str]:
     title = label(event)
     if event["source"].endswith("_history"):
         # Search engines and site templates append the same suffix to unrelated pages.
@@ -125,7 +125,7 @@ def linked_pairs(
     """Compare direct edges only. Never close a graph transitively or link by time alone."""
     by_id = {row["event_id"]: row for row in events}
     objects = {key: object_ref(row) for key, row in by_id.items()}
-    words = {key: _words(row) for key, row in by_id.items()}
+    words = {key: content_terms(row) for key, row in by_id.items()}
     titles = {key: label(row) for key, row in by_id.items()}
     pairs = []
     keys = list(by_id)
