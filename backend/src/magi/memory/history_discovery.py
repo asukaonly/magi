@@ -152,7 +152,9 @@ async def _rank_related(
     if not seeds:
         return ranked, coverage
     links = await memberships(history, [row["event_id"] for row in rows if not row.get("archived")])
-    pairs = await asyncio.to_thread(linked_pairs, rows, links, vectors, anchors=seeds, unrelated=unrelated)
+    pairs = await asyncio.to_thread(
+        linked_pairs, rows, links, vectors, anchors=seeds, unrelated=unrelated, explicit_anchor=bool(anchor),
+    )
     if anchor:
         return [(key, reasons) for _, key, reasons, _ in pairs], coverage
     # Expand one hop only. A result related to an anchor must not recursively

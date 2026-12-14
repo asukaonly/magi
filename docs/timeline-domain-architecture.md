@@ -228,6 +228,15 @@ cannot replace exact history pages and never populate a draft automatically.
 A description in the organizer opens the reader for explicit selection.
 The draft receives the chosen original IDs. Archive access remains opt-in.
 
+When the owner opens one original, a pair of browser pages with titles
+in different scripts can also appear as a semantic suggestion. Both pages
+must belong to the same browser connection and profile, have a substantive
+path without query parameters and rank as close neighbors of each other
+above the local score background. Tiny windows and flat scores abstain.
+This comparison can span sites and dates. It does not assert that the
+pages are translations of each other. Description searches and proactive
+topic suggestions do not use this extra link.
+
 An active inferred neighbor advertises `can_reject` when L2 is available.
 The `unrelated` action on `POST /api/timeline/revisit-feedback` records one
 unordered pair of authorized IDs. It suppresses that inferred link in both
@@ -316,7 +325,9 @@ service-local dates, at least two hours and at most 90 days apart.
 Every pair needs a direct Memory link scoring at least 0.78, supported
 by two of shared terms, a shared entity and semantic similarity.
 Browser pairs additionally require distinctive common content beyond
-page templates. These observations can be reviewed side by side and
+page templates. A site entity cannot corroborate a topic, and a single
+shared word with high cosine cannot link distant browser pages by itself.
+These observations can be reviewed side by side and
 are separate from the summary-backed period filters.
 
 For an explicitly opened ongoing experience, `related_update` offers up

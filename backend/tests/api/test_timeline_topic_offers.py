@@ -253,6 +253,43 @@ async def test_local_vectors_need_corroboration_outside_a_repeated_browser_suffi
 
 
 @pytest.mark.asyncio
+async def test_cross_script_neighbors_only_surface_on_explicit_reads(reader, monkeypatch):
+    client, memory = reader
+    await _record(memory, "book", 0, "Traditional Design Techniques", entity=None,
+                  url="https://example.com/design.pdf")
+    await _record(memory, "reading", 1, "传统设计和技术 | 设计手册", entity=None, private=True,
+                  url="https://library.example.org/design/chapter.html")
+    for i in range(25):
+        await _record(memory, f"extra-{i}", 2, "Other records", entity=None)
+
+    async def vectors(events, *, query):
+        return {
+            row["event_id"]: [[1, 0]] if row["event_id"] in ("book", "reading") else [[0, 1]]
+            for row in events
+        }, [1, 0] if query else None
+
+    monkeypatch.setattr(memory.l1, "history_vectors", vectors)
+
+    async def related(anchor, device="local-owner"):
+        result = await client.post("/discover", json={"anchor_event_id": anchor},
+                                   headers={"x-magi-client-id": device})
+        assert result.status_code == 200
+        return result.json()["candidates"]
+
+    assert await related("book", "paired") == []
+    [candidate] = await related("book")
+    assert candidate["event"]["event_id"] == "reading"
+    assert candidate["reasons"] == ["semantic"] and candidate["can_reject"]
+    assert "metadata_json" not in candidate["event"]
+    assert (await related("reading"))[0]["event"]["event_id"] == "book"
+    assert not (await client.get("suggestions", params=CALENDAR)).json()["items"]
+    assert not (await client.get("drafts")).json()["items"]
+    decision = {"action": "unrelated", "event_ids": ["book", "reading"]}
+    assert (await client.post("revisit-feedback", json=decision)).status_code == 200
+    assert await related("book") == await related("reading") == []
+
+
+@pytest.mark.asyncio
 async def test_feedback_during_ranking_suppresses_inflight_offer(reader, monkeypatch):
     from magi.memory.l2.experiences.organization import OrganizationStore
     from magi.timeline.experiences import topic_offers

@@ -76,3 +76,67 @@ def test_unrelated_tracks_and_browser_suffix_do_not_create_topics():
     rows = [row("1", "sandwich - Google Search", "chrome_history"),
             row("2", "pottery - Google Search", "chrome_history")]
     assert linked_pairs(rows, {}, Similarities.build({})) == []
+
+
+def _page(key, title, *, url=None, profile="main", connection="c1", at=0):
+    return {
+        "event_id": key, "content": title, "timestamp": at,
+        "source": "chrome_history", "correction_status": "uncorrected",
+        "metadata_json": {
+            "source_connection_id": connection,
+            "activity_snapshot": {
+                "title": title, "provenance": {
+                    "canonical_url": url or f"https://example.org/docs/{key}",
+                    "profile": profile, "visit_id": key,
+                },
+            },
+        },
+    }
+
+
+def test_one_browser_term_or_shared_site_is_not_enough_at_high_cosine():
+    rows = [
+        _page("chat", "A coffee chat with designers"),
+        _page("shop", "Style Coffee - Example Maps", at=90000),
+        _page("other", "别的内容 ｜ Example Maps", at=120000),
+    ]
+    memberships = {r["event_id"]: {("entity", "site:example.org")} for r in rows}
+    vectors = Similarities.build({r["event_id"]: [[1, 0]] for r in rows})
+    assert linked_pairs(rows, memberships, vectors, anchors=["chat"], explicit_anchor=True) == []
+    assert linked_pairs(rows, memberships, vectors) == []
+
+
+@pytest.mark.parametrize("change", [
+    {"profile": "personal"}, {"connection": "c2"},
+    {"url": "https://example.org/"}, {"url": "https://example.org/search?q=design"},
+    {"url": "https://example.org/en/"},
+])
+def test_an_explicit_cross_script_neighbor_needs_a_comparable_page(change):
+    left = _page("a", "设计传统和技术")
+    right = _page("b", "Traditional Design Techniques", at=90000, **change)
+    rows = [left, right] + [_page(str(i), "Something unrelated") for i in range(50)]
+    vectors = Similarities.build({
+        r["event_id"]: [[1, 0]] if r in (left, right) else [[0, 1]] for r in rows
+    })
+    assert linked_pairs(rows, {}, vectors, anchors=["a"], explicit_anchor=True) == []
+
+
+def test_cross_script_neighbors_require_a_reciprocal_and_discriminative_match():
+    rows = [
+        _page("a", "设计传统与技术 | 学习设计"),
+        _page("b", "Traditional Design Techniques", at=90000),
+        *[_page(str(i), "Something unrelated") for i in range(60)],
+    ]
+
+    def match(first, second, background, *, explicit=True):
+        vectors = Similarities.build({
+            **{str(i): [background] for i in range(60)}, "a": [first], "b": [second],
+        })
+        return linked_pairs(rows, {}, vectors, anchors=["a"], explicit_anchor=explicit)
+
+    # The target is the best neighbor in one direction but has many closer alternatives.
+    assert match([1, 0], [.96, .28], [.85, .53]) == []
+    # The leading pair barely exceeds a nearly uniform high background.
+    assert match([1, 0], [1, 0], [1, .01]) == []
+    assert match([1, 0], [.82, .57], [0, 1], explicit=False) == []
+    assert match([1, 0], [.82, .57], [0, 1])[0][:3] == ("a", "b", ("semantic",))

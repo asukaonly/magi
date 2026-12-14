@@ -2,19 +2,22 @@
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import json
 import re
 import sqlite3
 from typing import Any
+import unicodedata
+from urllib.parse import urlsplit
 
 import numpy as np
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.sqlite import sqlite_connection_async
+from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..events.source_titles import compact_source_title
-from .history_objects import object_ref
+from .history_objects import BROWSERS, object_ref
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .l2.experiences.authority import experience_cards
 from .l2.experiences.organization import OrganizationStore
@@ -34,11 +37,16 @@ def label(event: Event) -> str:
     return compact_source_title(_title(event) or event["content"][:320], event["source"]).casefold()
 
 
-def content_terms(event: Event) -> set[str]:
+def _content_title(event: Event) -> str:
     title = label(event)
     if event["source"].endswith("_history"):
         # Search engines and site templates append the same suffix to unrelated pages.
         title = re.split(r"\s+[|·–—-]\s+|[_|｜]", title, maxsplit=1)[0]
+    return title
+
+
+def content_terms(event: Event) -> set[str]:
+    title = _content_title(event)
     words = terms(title)
     # Keep multi-script names intact even if segmentation split them into single characters.
     words.update(re.findall(r"[\u3040-\u30ff\u3400-\u9fff]{3,}", title))
@@ -120,10 +128,69 @@ class Similarities:
         return dict(zip(self.spans, scores.tolist(), strict=True))
 
 
+def _reading_page(row: Event) -> tuple[str, str, str, str] | None:
+    """Restrict cross-script comparison to titled pages in one browser profile."""
+    if (row["source"] not in BROWSERS or row.get("archived")
+            or not _title(row) or not object_ref(row)):
+        return None
+    metadata = row["metadata_json"]
+    props = activity_snapshot_from_metadata(metadata)["provenance"]
+    # object_ref has validated the connection, profile and HTTP(S) URL.
+    url = urlsplit(props["canonical_url"])
+    if url.query or len(url.path.strip("/")) <= 2:
+        return None
+    scripts = Counter(
+        unicodedata.name(char, "").partition(" ")[0]
+        for char in _content_title(row) if char.isalpha()
+    )
+    if not scripts:
+        return None
+    script, count = scripts.most_common(1)[0]
+    if not script or count < 3 or count * 2 <= sum(scripts.values()):
+        return None
+    return row["source"], metadata["source_connection_id"], props["profile"], script
+
+
+def _leading_neighbors(scores: dict[str, float], anchor: str) -> set[str]:
+    """Require a small leading tail, separated even on high-background indexes."""
+    ranked = sorted(
+        ((key, score) for key, score in scores.items() if key != anchor),
+        key=lambda entry: -entry[1],
+    )
+    if len(ranked) < 16:
+        return set()
+    # Cap reverse comparisons, reject ties across the cutoff, and measure
+    # improvement over the median as a fraction of available cosine headroom.
+    limit = min(24, 1 + len(ranked) // 100)
+    baseline = max(0.0, ranked[len(ranked) // 2][1])
+    cutoff = max(ranked[limit][1], baseline + max(0.01, (1 - baseline) * 0.4))
+    return {key for key, score in ranked[:limit] if score > cutoff}
+
+
+def _cross_script_neighbors(
+    anchor: str, by_id: dict[str, Event], scores: dict[str, float], vectors: Similarities,
+) -> set[str]:
+    """An explicit lookup may suggest reciprocal neighbors, never equivalence."""
+    left = _reading_page(by_id[anchor])
+    if left is None:
+        return set()
+    peers = set()
+    for key in _leading_neighbors(scores, anchor):
+        if key not in by_id:
+            continue
+        right = _reading_page(by_id[key])
+        if not right or left[:3] != right[:3] or left[3] == right[3]:
+            continue
+        if anchor in _leading_neighbors(vectors.scores(key), key):
+            peers.add(key)
+    return peers
+
+
 def linked_pairs(
     events: list[Event], links: dict[str, set[tuple[str, str]]], vectors: Similarities,
     *, anchors: list[str] | None = None,
     unrelated: set[tuple[str, str]] | None = None,
+    explicit_anchor: bool = False,
 ) -> list[Pair]:
     """Compare direct edges only. Never close a graph transitively or link by time alone."""
     by_id = {row["event_id"]: row for row in events}
@@ -143,10 +210,18 @@ def linked_pairs(
             scores = dict(zip(vectors.spans, reduced.tolist(), strict=True))
         else:
             scores = vectors.scores(left)
+        peers = (
+            _cross_script_neighbors(left, by_id, scores, vectors)
+            if explicit_anchor and anchors == [left] and scores else set()
+        )
         for right in (keys[index + 1:] if anchors is None else keys):
             if left == right:
                 continue
-            reasons = {kind for kind, _ in links.get(left, set()) & links.get(right, set())}
+            # A website entity identifies the host, not the subject of two pages.
+            reasons = {
+                kind for kind, value in links.get(left, set()) & links.get(right, set())
+                if kind != "entity" or not value.startswith("site:")
+            }
             if objects[left] and objects[left] == objects[right]:
                 reasons.add("object")
             if unrelated and ESTABLISHED.isdisjoint(reasons) and (
@@ -167,14 +242,17 @@ def linked_pairs(
             phrase = any(len(word) >= 4 and word in titles[right] for word in words[left] if not word.isascii())
             phrase |= any(len(word) >= 4 and word in titles[left] for word in words[right] if not word.isascii())
             lexical = phrase or (len(shared) >= 2 and overlap >= 0.4)
+            browser_pair = by_id[left]["source"] in BROWSERS and by_id[right]["source"] in BROWSERS
+            supported = (nearby and bool(shared)) if browser_pair else (bool(shared) or nearby)
             if not (reasons.intersection({"object", "experience", "episode"})
                     or (lexical and (nearby or similar >= 0.72 or overlap >= 0.65 or phrase))
                     or ("entity" in reasons and (shared or similar >= 0.75))
-                    or (similar >= 0.91 and (shared or nearby))):
+                    or (similar >= 0.91 and supported)
+                    or right in peers):
                 continue
             if shared or phrase:
                 reasons.add("terms")
-            if similar >= 0.72:
+            if similar >= 0.72 or right in peers:
                 reasons.add("semantic")
             if nearby:
                 reasons.add("nearby")
