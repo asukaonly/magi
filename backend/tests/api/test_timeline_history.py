@@ -89,7 +89,7 @@ async def test_l1_history_survives_disabled_experience_storage(tmp_path, monkeyp
             assert found["experience_search"] == "unavailable"
             assert (await client.get("/events/one/around")).json()["anchor"]["event_id"] == "one"
             ranked = [("one", ("semantic", "possible"))]
-            monkeypatch.setattr(history_discovery, "_rank_related", AsyncMock(return_value=(ranked, "partial")))
+            monkeypatch.setattr(history_discovery, "_query", AsyncMock(return_value=(ranked, {"partial"})))
             response = await client.post("/discover", json={"query": "书展"})
             assert response.status_code == 200
             candidate, = response.json()["candidates"]

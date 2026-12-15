@@ -238,7 +238,7 @@ async def test_local_vectors_need_corroboration_outside_a_repeated_browser_suffi
 ):
     client, memory = reader
 
-    async def vectors(events, *, query):
+    async def vectors(events, *, query, session):
         assert not query
         return {row["event_id"]: [[1.0, 0.01]] for row in events}, None
 
@@ -262,7 +262,7 @@ async def test_cross_script_neighbors_only_surface_on_explicit_reads(reader, mon
     for i in range(25):
         await _record(memory, f"extra-{i}", 2, "Other records", entity=None)
 
-    async def vectors(events, *, query):
+    async def vectors(events, *, query, session):
         return {
             row["event_id"]: [[1, 0]] if row["event_id"] in ("book", "reading") else [[0, 1]]
             for row in events

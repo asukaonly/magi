@@ -622,3 +622,17 @@ it('rejects pair actions supplied by ordinary description results', async () => 
   expect(screen.queryByText('Unexpected')).toBeNull();
   expect(screen.getByText('Original')).toBeVisible();
 });
+
+it('reports incomplete local archive scoring without directing the reader to rebuild', async () => {
+  const {user, find} = setup();
+  transport.post.mockResolvedValue({success:true, data:{...result('Empty').data, events:[]}});
+  transport.discover.mockResolvedValue({success:true, data:{...discovery().data, vectors:'archive_partial'}});
+  await user.click(screen.getByRole('checkbox',{name:i18n.t('timeline.find.includeArchive')}));
+  await find('River');
+  expect(await screen.findByText(i18n.t('timeline.find.archiveVectors'))).toBeVisible();
+  expect(screen.getByText('No matches in the records checked.')).toBeVisible();
+  expect(screen.queryByText(/Rebuild Vectors/)).toBeNull();
+  await user.click(screen.getByRole('checkbox',{name:i18n.t('timeline.find.includeArchive')}));
+  await find('River');
+  expect(await screen.findByText(i18n.t('timeline.find.discoveryFailed'), {exact:false})).toBeVisible();
+});

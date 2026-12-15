@@ -38,7 +38,7 @@ const discovery = z.object({
     possible: reasons.includes('possible'),
     reasons: reasons.filter(value => value !== 'possible'),
   }))).max(30),
-  coverage, vectors: z.enum(['available', 'partial', 'unavailable']),
+  coverage, vectors: z.enum(['available', 'partial', 'unavailable', 'archive_partial']),
 });
 
 export type Discovery = z.infer<typeof discovery>;
@@ -62,6 +62,9 @@ export const historyApi = {
   async discover(request: DiscoveryQuery, signal: AbortSignal) {
     const payload = await api.post('/timeline/discover', { ...request, limit: 30 }, {signal});
     const page = discovery.parse(unwrapGatewayPayload(payload));
+    if (page.vectors === 'archive_partial' && !request.include_archived) {
+      throw new Error('Unexpected archive coverage');
+    }
     const seen = new Set('anchor_event_id' in request ? [request.anchor_event_id] : []);
     for (const {event, can_reject} of page.candidates) {
       if (seen.has(event.event_id) || (event.archived && !request.include_archived) ||

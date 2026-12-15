@@ -984,6 +984,7 @@
       "discovering": "Looking for related records…",
       "discoveryFailed": "Could not load related records.",
       "partialDiscovery": "Only part of the selected history was checked for related records.",
+      "archiveVectors": "Semantic search did not finish checking the archives. Narrow the dates or source to search again. Exact text search still covers archived records.",
       "someVectors": "Semantic search covers only some records. If local embeddings are enabled and older records don’t turn up, try Rebuild Vectors in Settings → Memory & Backup → Data & Backup.",
       "noVectors": "Semantic search is unavailable. Other clues were used. If local embeddings are enabled and older records don’t turn up, try Rebuild Vectors in Settings → Memory & Backup → Data & Backup.",
       "reason": {

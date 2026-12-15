@@ -1,10 +1,8 @@
 """Owner search needs independent rankings and calibrated display evidence."""
 
-from unittest.mock import AsyncMock
-
 import pytest
 
-from magi.memory import history_discovery
+from magi.memory import history_anchor
 from magi.memory.history_ranking import rank
 
 
@@ -57,37 +55,6 @@ def test_literal_match_survives_missing_vectors_and_weak_matches_come_last():
     ]
 
 
-@pytest.mark.asyncio
-async def test_tentative_matches_are_never_expansion_seeds(monkeypatch):
-    rows = _rows()
-    vectors = {key: [[val, (1 - val**2)**.5]] for key, val in _scores().items()}
-    monkeypatch.setattr(history_discovery, "read_vectors",
-                        AsyncMock(return_value=(vectors, [1, 0], "available")))
-    memberships = AsyncMock()
-    monkeypatch.setattr(history_discovery, "memberships", memberships)
-    hits, _ = await history_discovery._rank_related(object(), rows, "station", None, [], set())
-    assert len(hits) == 2 and all("possible" in why for _, why in hits)
-    memberships.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_independent_membership_outranks_a_tentative_match_once(monkeypatch):
-    rows = _rows()
-    rows[0]["content"] = "Station"
-    vectors = {key: [[val, (1 - val**2)**.5]] for key, val in _scores().items()}
-    monkeypatch.setattr(history_discovery, "read_vectors",
-                        AsyncMock(return_value=(vectors, [1, 0], "available")))
-    monkeypatch.setattr(history_discovery, "memberships", AsyncMock(return_value={}))
-
-    def pairs(*args, anchors, **kwargs):
-        assert anchors == ["0"]
-        return [("0", "1", ("experience",), .98)]
-
-    monkeypatch.setattr(history_discovery, "linked_pairs", pairs)
-    hits, _ = await history_discovery._rank_related(object(), rows, "station", None, [], set())
-    assert hits == [("0", ("terms", "semantic")), ("1", ("experience",))]
-
-
 def test_distinct_objects_and_uncovered_terms_precede_repeated_results():
     rows = _rows(1200)
     for i in range(12):
@@ -133,7 +100,7 @@ def test_explicit_anchor_does_not_fill_the_page_with_one_activity_window():
     pairs.extend([("a", "kept", ("episode", "experience"), .98),
                   ("a", "title", ("terms", "episode"), .86)])
     pairs.extend(("a", f"hint{i}", ("semantic", "possible"), .8) for i in range(8))
-    result = history_discovery._anchor_matches(pairs)
+    result = history_anchor._matches(pairs)
     assert [key for key, _ in result] == ["kept", "title", "0", "1", "2", *[f"hint{i}" for i in range(5)]]
 
 

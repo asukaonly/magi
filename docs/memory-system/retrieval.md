@@ -691,8 +691,8 @@ Narrative scores stay out of the answer text.
 For explicit owner search and bounded review samples, Memory can compare
 authorized, uncorrected originals directly. The L1 reader uses only an enabled
 local index and its matching local embedding identity. It reads published chunks
-of the supplied IDs in batches and scores the best matching chunk. It never
-embeds the originals again. Query encoding is opt-in at the calling surface and
+of the supplied IDs in batches and scores the best matching chunk. Online originals reuse their published vectors. Explicitly included
+archives can be encoded on device during the request. Query encoding is opt-in at the calling surface and
 pinned to the on-device encoder. Missing, stale or incomplete indexes degrade
 independently of the literal history reader. Remote adapters are not a fallback.
 
@@ -704,16 +704,21 @@ presentation, suppression and confirmation. The chat evidence and model egress
 pipelines remain independent.
 
 `history_discovery.ranked_originals` serves the day/hour search viewport
-and the owner reader. A request scans at most 4,000 records in the selected
-time/source range, newest first. Overflow is partial. Up to 500 lexical
-hits in the full requested time range can supplement the sample after
-authorization, as can a bounded time window around an older anchor.
-Narrowing the date range moves the semantic comparison to that period.
-This is not exhaustive semantic search of unlimited history. Archive reads
-remain opt-in and rely on authorized text and structural signals.
+and the owner reader. For a description, scan the full authorized interval
+by occurrence key and watermark. A provider page, work batch or vector
+transport batch is never a recency limit. Score every available chunk,
+retaining one scalar per original for the background and compact evidence
+for word hits and leading vector candidates. Missing blocks reduce vector
+coverage separately from provider or lexical failures. The reader rechecks
+access, feedback, corrections and the governance revision before responding.
 
-The local L1 adapter reads at most 32 chunks per original and 8,192 per
-request. Missing blocks and capped vectors reduce semantic coverage.
+Archived originals require explicit opt-in. Encode them only with an
+eligible local document encoder, using the active profile and up to three
+seconds of aggregate archive encoding time per request. Discard incomplete
+documents, retain no second copy of the index and report `archive_partial`
+when some archive documents could not be compared. Narrowing the dates or
+source limits this work. The literal reader remains independently pageable.
+
 Literal matches, term specificity, L1 BM25 and the leading 40 local
 neighbors enter reciprocal rank fusion independently, within the authorized
 set. Missing keyword overlap cannot veto a vector candidate. Only after
@@ -741,7 +746,10 @@ The reader labels weaker semantic leads with `possible` and at least one
 actual signal. These leads cannot seed expansion, enter unlabeled viewport
 matches or trigger automatic organization. Reciprocal cross-script page
 matches without independent evidence carry the same marker on explicit
-anchor reads only. Only first-hop evidence can supplement direct matches.
+anchor reads only. Description search returns direct hits and tentative
+leads without inserting neighbors into either list. An explicit anchor read
+compares that original with the selected scope in batches, checks reciprocal
+page similarity against the global background and returns only one hop.
 Matching chat transcripts do not expand into activities they merely enumerate.
 Feedback and correction checks run before ranking and release. The
 separate literal history endpoint retains its own stable continuation.

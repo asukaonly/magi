@@ -80,7 +80,7 @@ class DiscoveryCandidate(BaseModel):
 class DiscoveryPage(BaseModel):
     candidates: list[DiscoveryCandidate]
     coverage: Literal["complete", "partial"]
-    vectors: Literal["available", "partial", "unavailable"]
+    vectors: Literal["available", "partial", "unavailable", "archive_partial"]
 
 
 class HistoryExperience(BaseModel):

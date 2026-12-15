@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, cast
 
 from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
 from ..embedding_contracts import EventChunkRecord
 from ..ports import MemoryEventRecord
+from .retained import retained_vectors
 from .common import (
     EMBEDDING_TEXT_BUILDER_VERSION,
     L1EventEmbeddingHostProtocol,
@@ -22,6 +24,8 @@ class HistoryVectorSession:
     query: str
     identity: tuple[str, int] | None = None
     encoded: list[float] | None = None
+    archive_seconds: float = 3.0
+    archive_incomplete: bool = False
 
 
 @dataclass(slots=True)
@@ -88,6 +92,15 @@ class L1EventEmbeddingSearchMixin:
                     await fetch()
         if chunks:
             await fetch()
+        archived = [event for event in events if event.get("archived")]
+        if archived:
+            start = time.monotonic()
+            saved = await retained_vectors(
+                host, archived, profile=profile, deadline=start + state.archive_seconds,
+            ) if state.archive_seconds > 0 else {}
+            state.archive_seconds -= time.monotonic() - start
+            state.archive_incomplete |= len(saved) != len(archived)
+            vectors.update(saved)
         return vectors, state.encoded
 
     async def vector_search(

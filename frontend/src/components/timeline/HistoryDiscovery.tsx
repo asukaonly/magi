@@ -55,7 +55,9 @@ export function DiscoveryCoverage({page}: {page: Discovery}) {
   if (page.coverage === 'complete' && page.vectors === 'available') return null;
   return <div role="status" className="px-3 py-1 text-xs leading-5 text-muted-foreground">
     {page.coverage === 'partial' && <p>{t('timeline.find.partialDiscovery')}</p>}
-    {page.vectors !== 'available' && <p>{t(page.vectors === 'partial' ? 'timeline.find.someVectors' : 'timeline.find.noVectors')}</p>}
+    {page.vectors === 'archive_partial' && <p>{t('timeline.find.archiveVectors')}</p>}
+    {page.vectors === 'partial' && <p>{t('timeline.find.someVectors')}</p>}
+    {page.vectors === 'unavailable' && <p>{t('timeline.find.noVectors')}</p>}
   </div>;
 }
 

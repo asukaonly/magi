@@ -20,6 +20,7 @@ from ..events.source_titles import compact_source_title
 from .embedding.ports import LocalVector
 from .history_objects import BROWSERS, object_ref
 from .hybrid_retrieval.answerability import extract_query_tokens
+from .l1.embeddings.search import HistoryVectorSession
 from .l2.experiences.authority import experience_cards
 from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, PersonalHistory, _title
@@ -80,16 +81,16 @@ async def memberships(history: PersonalHistory, ids: list[str]) -> dict[str, set
 
 
 async def read_vectors(
-    history: PersonalHistory, events: list[Event], query: str = "",
+    history: PersonalHistory, events: list[Event], query: str = "", *, session: HistoryVectorSession | None = None,
 ) -> tuple[Vectors, list[float] | None, str]:
     try:
-        vectors, encoded = await history.memory.l1.history_vectors(events, query=query)
+        vectors, encoded = await history.memory.l1.history_vectors(events, query=query, session=session)
     except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
         return {}, None, "unavailable"
     if not vectors or (query and not encoded):
         return {}, None, "unavailable"
     complete = all(
-        row["event_id"] in vectors and len(vectors[row["event_id"]]) == row.get("embedding_chunk_count")
+        row["event_id"] in vectors and (row.get("archived") or len(vectors[row["event_id"]]) == row.get("embedding_chunk_count"))
         for row in events
     )
     return vectors, encoded, "available" if complete else "partial"
@@ -122,7 +123,11 @@ class Similarities:
             values = self.chunks @ (vector / max(float(np.linalg.norm(vector)), 1e-9))
         elif anchor in self.spans:
             start, end = self.spans[anchor]
-            values = (self.chunks @ self.chunks[start:end].T).max(axis=1)
+            # A long anchor must not allocate the entire pairwise product.
+            values = np.full(len(self.chunks), -np.inf, dtype=np.float32)
+            for offset in range(start, end, 64):
+                block = self.chunks[offset:min(offset + 64, end)]
+                np.maximum(values, (self.chunks @ block.T).max(axis=1), out=values)
         else:
             return {}
         scores = np.maximum.reduceat(values, [span[0] for span in self.spans.values()])
@@ -152,20 +157,22 @@ def _reading_page(row: Event) -> tuple[str, str, str, str] | None:
     return row["source"], metadata["source_connection_id"], props["profile"], script
 
 
+def _neighbor_cutoff(values: np.ndarray) -> float:
+    """Compare a pair with the same median and leading tail in each direction."""
+    if len(values) < 16:
+        return float("inf")
+    limit = min(24, 1 + len(values) // 100)
+    median, last = (len(values) - 1) // 2, len(values) - 1 - limit
+    ordered = np.partition(values, [median, last])
+    baseline = max(0.0, float(ordered[median]))
+    return max(float(ordered[last]), baseline + max(0.01, (1 - baseline) * 0.4))
+
+
 def _leading_neighbors(scores: dict[str, float], anchor: str) -> set[str]:
     """Require a small leading tail, separated even on high-background indexes."""
-    ranked = sorted(
-        ((key, score) for key, score in scores.items() if key != anchor),
-        key=lambda entry: -entry[1],
-    )
-    if len(ranked) < 16:
-        return set()
-    # Cap reverse comparisons, reject ties across the cutoff, and measure
-    # improvement over the median as a fraction of available cosine headroom.
-    limit = min(24, 1 + len(ranked) // 100)
-    baseline = max(0.0, ranked[len(ranked) // 2][1])
-    cutoff = max(ranked[limit][1], baseline + max(0.01, (1 - baseline) * 0.4))
-    return {key for key, score in ranked[:limit] if score > cutoff}
+    others = {key: score for key, score in scores.items() if key != anchor}
+    cutoff = _neighbor_cutoff(np.fromiter(others.values(), dtype=np.float64))
+    return {key for key, score in others.items() if score > cutoff}
 
 
 def _cross_script_neighbors(

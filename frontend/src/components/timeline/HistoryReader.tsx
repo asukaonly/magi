@@ -262,7 +262,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const hasLiteral = Boolean(events.length || results?.experiences.length || results?.next_cursor);
   const showDiscovery = extraCount > 0 && (!hasLiteral || preferDiscovery);
   const empty = results && !hasLiteral && !extraCount && (!discovery || ranked)
-    ? results.coverage === 'partial' || ranked?.coverage === 'partial'
+    ? results.coverage === 'partial' || ranked?.coverage === 'partial' || ranked?.vectors === 'archive_partial'
       ? 'timeline.find.noneChecked'
       : results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords'
     : undefined;

@@ -10,7 +10,8 @@ from magi.api.routers.memory import dependencies
 from magi.api.routers.timeline import timeline_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.identity import CANONICAL_LOCAL_USER
-from magi.memory import history_discovery
+from magi.memory import history_discovery, history_scan
+from magi.memory.history_ranking import rank
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
 from memory.test_durable_forgetting import _build_memory, _event
 
@@ -71,7 +72,7 @@ async def test_auth_filter_and_no_automatic_expansion_of_exact_pages(reader, mon
 async def test_rank_then_user_selected_members_only(reader, monkeypatch):
     client, memory = reader
     client.headers["x-magi-client-id"] = "paired"
-    async def encode(rows, *, query):
+    async def encode(rows, *, query, session):
         assert not {"foreign", "private"}.intersection(row["event_id"] for row in rows)
         return {"web": [[.8, .6]], "guide": [[.79, .61]]}, [1, 0] if query else None
     monkeypatch.setattr(memory.l1, "history_vectors", encode)
@@ -93,24 +94,24 @@ async def test_rank_then_user_selected_members_only(reader, monkeypatch):
 async def test_partial_read_and_invalidation(reader, monkeypatch):
     client, memory = reader
     client.headers["x-magi-client-id"] = "paired"
-    monkeypatch.setattr(history_discovery, "_SCAN_LIMIT", 100)
+    monkeypatch.setattr(history_scan, "_BATCH_SIZE", 100)
     monkeypatch.setattr(memory.l1, "history_vectors", AsyncMock(side_effect=OSError("index unavailable")))
     assert (await client.post("/discover", json={"query": "Tae Kim"})).json()["vectors"] == "unavailable"
     monkeypatch.setattr(history_discovery, "governance_revision", AsyncMock(side_effect=[(1,), (2,)]))
     assert (await client.post("/discover", json={"query": "Tae Kim"})).status_code == 409
 
 
-async def test_bounded_sample_keeps_older_indexed_hits_and_anchor_context(reader, monkeypatch):
+async def test_full_scan_keeps_older_indexed_hits_and_anchor_context(reader, monkeypatch):
     client, memory = reader
     client.headers["x-magi-client-id"] = "paired"
-    monkeypatch.setattr(history_discovery, "_SCAN_LIMIT", 100)
+    monkeypatch.setattr(history_scan, "_BATCH_SIZE", 100)
     for i in range(103):
         await memory.l1.store(replace(
             _event(f"recent-{i}", timestamp=10000 + i, content="Breakfast"),
             user_id=CANONICAL_LOCAL_USER,
         ))
     response = await client.post("/discover", json={"query": "Japanese"})
-    assert response.json()["coverage"] == "partial"
+    assert response.json()["coverage"] == "complete"
     assert {row["event"]["event_id"] for row in response.json()["candidates"]} == {"web", "guide"}
     narrow = await client.post("/discover", json={"query": "Japanese", "end": 10})
     assert narrow.json()["coverage"] == "complete"
@@ -122,19 +123,19 @@ def test_no_distant_neighbors_for_flat_distribution_or_scattered_terms():
     rows[0]["content"] = "Notes on birds and plants"
     scores = {str(i): .56 for i in range(200)}
     scores["0"] = .58
-    assert history_discovery._rank(rows, "How should I care for birds over winter?", [], scores) == []
+    assert rank(rows, "How should I care for birds over winter?", [], scores) == []
     scores["1"] = .89
-    assert history_discovery._rank(rows, "regenerative agriculture", [], scores) == [("1", ("semantic",))]
+    assert rank(rows, "regenerative agriculture", [], scores) == [("1", ("semantic",))]
 
 
 def test_distinctive_names_survive_missing_vectors_and_punctuation():
     rows = [{"event_id": str(i), "source": "chat", "content": "check in later"} for i in range(400)]
     rows[0]["content"] = "Morning-Star bulletin"
     rows[1]["content"] = "京都紅葉的照片"
-    assert history_discovery._rank(rows, "之前看的 Morning-Star 发布的消息", [], {}) == [
+    assert rank(rows, "之前看的 Morning-Star 发布的消息", [], {}) == [
         ("0", ("terms",))
     ]
-    assert history_discovery._rank(rows, "那次旅行京都紅葉的照片找得到吗", [], {})[0][0] == "1"
+    assert rank(rows, "那次旅行京都紅葉的照片找得到吗", [], {})[0][0] == "1"
 
 
 @pytest.mark.parametrize("source_type", ["chat", "conversation", "chat_message", "chat_projector"])
@@ -165,7 +166,7 @@ async def test_exact_page_does_not_crowd_out_additional_clues(reader, monkeypatc
             user_id=CANONICAL_LOCAL_USER, source="manual_entry",
         ))
 
-    async def encode(rows, *, query):
+    async def encode(rows, *, query, session):
         vectors = {}
         for i in range(100):
             score = .78 if i == 30 else .72 + (i % 3) / 100
@@ -180,3 +181,43 @@ async def test_exact_page_does_not_crowd_out_additional_clues(reader, monkeypatc
     assert hits[-1]["event"]["event_id"] == "record-30"
     assert hits[-1]["reasons"] == ["semantic", "possible"]
     assert len((await client.post("/find", json={"query": "blue lake", "limit": 50})).json()["events"]) == 30
+
+
+async def test_old_semantic_winner_survives_newer_pages_and_rechecks_scope(reader, monkeypatch):
+    client, memory = reader
+    client.headers["x-magi-client-id"] = "paired"
+    monkeypatch.setattr(history_scan, "_BATCH_SIZE", 2)
+    seen = []
+
+    async def encode(rows, *, query, session):
+        seen.extend(row["event_id"] for row in rows)
+        return {row["event_id"]: [[1., 0.]] if row["event_id"] == "old" else [[0., 1.]]
+                for row in rows}, [1., 0.]
+
+    monkeypatch.setattr(memory.l1, "history_vectors", encode)
+    body = {"query": "尋ねもの", "source_connection_id": "a", "limit": 1}
+    response = (await client.post("/discover", json=body)).json()
+    assert response["coverage"] == "complete"
+    assert [c["event"]["event_id"] for c in response["candidates"]] == ["old"]
+    assert seen == ["mention", "noise", "guide", "web", "old"]
+    assert (await client.post("/discover", json={**body, "end": 2})).json()["candidates"] == []
+    assert (await client.post("/discover", json={**body, "start": 2, "end": 3})).json()["candidates"]
+    with bind_retained_scope(RetainedSourceScope(("other",), lambda row: row["event_id"] != "old")):
+        assert not (await client.post("/discover", json=body)).json()["candidates"]
+
+
+async def test_search_never_inserts_neighbors_into_direct_or_possible_results(reader, monkeypatch):
+    client, memory = reader
+    client.headers["x-magi-client-id"] = "paired"
+    calls = []
+
+    def edges(rows, links, vectors, *, anchors, unrelated):
+        calls.append(anchors)
+        return [("web", "noise", ("experience",), .98)]
+
+    monkeypatch.setattr("magi.memory.history_anchor.linked_pairs", edges)
+    original = (await client.post("/discover", json={"query": "Learn Japanese"})).json()
+    assert not calls
+    assert "noise" not in {c["event"]["event_id"] for c in original["candidates"]}
+    related = (await client.post("/discover", json={"anchor_event_id": "web"})).json()
+    assert [c["event"]["event_id"] for c in related["candidates"]] == ["noise"]
