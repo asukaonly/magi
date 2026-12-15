@@ -131,6 +131,11 @@ class TimeRange:
     end: Optional[float] = None
     as_of: Optional[float] = None
 
+    @property
+    def event_end(self) -> float | None:
+        """Originals can only support a point-in-time answer up through that instant."""
+        return self.as_of if self.as_of is not None else self.end
+
 
 @dataclass
 class TemporalContext:

@@ -7,6 +7,7 @@ from typing import Any
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
+from .hybrid_retrieval.intent_time import event_bounds
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, current_retained_scope
 from .privacy_filter import (
@@ -93,10 +94,11 @@ async def govern_recall_events(
     """Expand only visible, same-principal records; never promote corrected facts."""
     scopes = set(USER_VISIBLE_L1_RETRIEVAL_SCOPES) if historical else {"fact_authoritative"}
     retained = current_retained_scope()
+    start, end = event_bounds(time_range)
     selected = [event for event in events
         if _matches_recall_scope(event, request, scopes, retained)
-        and (time_range.get("start") is None or float(event.get("timestamp") or 0) >= time_range["start"])
-        and (time_range.get("end") is None or float(event.get("timestamp") or 0) <= time_range["end"])]
+        and (start is None or float(event.get("timestamp") or 0) >= start)
+        and (end is None or float(event.get("timestamp") or 0) <= end)]
     if not selected:
         return []
     decision = await decide_l1_correction_evidence(memory, [str(event["event_id"]) for event in selected])
@@ -122,7 +124,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
     parsed = parse_raw_time_range(request.time_range)
     if request.time_range and parsed is None:
         raise ValueError("Invalid time constraint for an original memory read")
-    time_range = {"start": parsed.start, "end": parsed.end if parsed.end is not None else parsed.as_of} if parsed else {}
+    time_range = {"start": parsed.start, "end": parsed.event_end} if parsed else {}
     rows = await memory.l1.query_events(
         event_id=request.read_event_id, user_id=request.user_id,
         l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES), limit=1,

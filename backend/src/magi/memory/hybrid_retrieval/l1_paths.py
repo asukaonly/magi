@@ -28,7 +28,7 @@ def search_scope(
         session_id=session_id, user_id=user_id, event_types=conditions.event_types or None,
         source_filters=conditions.source_filters or None, domain_filters=conditions.domain_filters or None,
         exclude_domain=_runtime_telemetry_exclusion(conditions),
-        time_start=time_range.start if time_range else None, time_end=time_range.end if time_range else None,
+        time_start=time_range.start if time_range else None, time_end=time_range.event_end if time_range else None,
         l1_retrieval_scopes=l1_retrieval_scopes,
     )
 
@@ -290,7 +290,7 @@ class L1SearchPathMixin:
                     "content_query": content_query,
                     "user_id": user_id,
                     "time_range": (
-                        {"start": time_range.start, "end": time_range.end}
+                        {"start": time_range.start, "end": time_range.event_end}
                         if time_range is not None
                         else None
                     ),
@@ -363,7 +363,7 @@ def _fetch_filter_trace(
         "domain_filters": conditions.domain_filters or None,
         "exclude_domain": _runtime_telemetry_exclusion(conditions),
         "time_range": (
-            {"start": time_range.start, "end": time_range.end} if time_range is not None else None
+            {"start": time_range.start, "end": time_range.event_end} if time_range is not None else None
         ),
         "l1_retrieval_scopes": l1_retrieval_scopes,
     }

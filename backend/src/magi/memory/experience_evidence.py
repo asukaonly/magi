@@ -3,7 +3,7 @@ from typing import Any
 
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
-from .hybrid_retrieval.intent_time import parse_raw_time_range
+from .hybrid_retrieval.intent_time import event_bounds, parse_raw_time_range
 from .privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
 from .recall_events import govern_summary_evidence
 
@@ -38,10 +38,10 @@ async def authorize_experiences(
         if parsed is None:
             return []
         window = {"start": parsed.start, "end": parsed.end, "as_of": parsed.as_of}
-    window = window or {}
+    start, end = event_bounds(window)
     rows = await repository.linked_experiences(
         owner=request.user_id, event_ids=event_ids, experience_ids=list(selected), query=query,
-        time_start=window.get("start"), time_end=window.get("end") if window.get("end") is not None else window.get("as_of"),
+        time_start=start, time_end=end,
     )
     local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
     candidates = []

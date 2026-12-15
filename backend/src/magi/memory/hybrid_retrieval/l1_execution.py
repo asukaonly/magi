@@ -226,7 +226,7 @@ class L1ExecutionMixin:
     @staticmethod
     def _has_temporal_range(time_range: Optional[TimeRange]) -> bool:
         return time_range is not None and (
-            time_range.start is not None or time_range.end is not None
+            time_range.start is not None or time_range.event_end is not None
         )
 
     def _base_l1_path_coroutines(
@@ -336,7 +336,7 @@ class L1ExecutionMixin:
             base_paths.temporal_bm25_ids[:10],
             l1_retrieval_scopes,
             (
-                {"start": time_range.start, "end": time_range.end}
+                {"start": time_range.start, "end": time_range.event_end}
                 if time_range is not None
                 else None
             ),
@@ -520,7 +520,7 @@ class L1ExecutionMixin:
                 "session_id": session_id,
                 "user_id": user_id,
                 "time_range": (
-                    {"start": time_range.start, "end": time_range.end}
+                    {"start": time_range.start, "end": time_range.event_end}
                     if time_range is not None
                     else None
                 ),
@@ -584,7 +584,7 @@ class L1ExecutionMixin:
                 {
                     "content_query": conditions.content_query,
                     "time_range": (
-                        {"start": time_range.start, "end": time_range.end}
+                        {"start": time_range.start, "end": time_range.event_end}
                         if time_range is not None
                         else None
                     ),

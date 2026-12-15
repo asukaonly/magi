@@ -61,6 +61,12 @@ its retired copy, even when the active row cannot be disclosed. The model
 reader checks ownership, session, source, correction and egress before
 scoring an archived candidate.
 
+For a point-in-time request (`as_of`), both active and archived originals
+must have occurred at or before the instant. Apply that inclusive upper
+bound before lexical and vector ranking, when computing structured totals,
+and when opening the original. L2 still resolves which claim was valid at
+the specified instant. The timeline calendar uses its own half-open ranges.
+
 Fallback work observes resource budgets independent of the display limit.
 The local defaults allow two concurrent fallback scans. One undated pass
 can visit 4,096 batches or 131,072 records. Both dated and undated passes

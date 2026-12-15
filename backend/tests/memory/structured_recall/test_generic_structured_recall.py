@@ -342,10 +342,14 @@ async def test_foreign_source_uses_declared_facets_and_respects_requested_scope(
                 ]},
             ))
         store.rebuild_source_facets = AsyncMock(side_effect=AssertionError("unexpected online rebuild"))
-        for sources, expected in (([], 8), (["new_reader"], 4), (["missing"], None)):
+        for sources, cutoff, expected in (
+            ([], None, 8), (["new_reader"], None, 4), (["missing"], None, None),
+            ([], 1_710_000_000, 8), ([], 1_709_999_999, None),
+        ):
             result = await expand_generic_structured_recall(
                 l1_store=store,
-                request=RetrievalQuery(query="example.org", user_id="user-1", source_filters=sources),
+                request=RetrievalQuery(query="example.org", user_id="user-1", source_filters=sources,
+                                       time_range={"as_of": cutoff} if cutoff is not None else {}),
                 recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
                 payload=RetrievalPayload(),
             )

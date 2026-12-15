@@ -100,6 +100,17 @@ def parse_raw_time_range(raw: dict[str, Any]) -> TimeRange | None:
     return None
 
 
+def event_bounds(window: dict[str, Any] | None) -> tuple[float | None, float | None]:
+    """Project a resolved trace or explicit request onto inclusive occurrence times."""
+    bounds = {key: value for key, value in (window or {}).items() if value is not None}
+    if not bounds:
+        return None, None
+    parsed = parse_raw_time_range(bounds)
+    if parsed is None:
+        raise ValueError("Invalid event time constraint")
+    return parsed.start, parsed.event_end
+
+
 def start_of_day(dt: datetime) -> float:
     return dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 

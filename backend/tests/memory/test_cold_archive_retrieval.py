@@ -288,3 +288,33 @@ async def test_retained_copy_cannot_override_a_current_inaccessible_revision(tmp
             assert not result.l1_events
     finally:
         await store.shutdown()
+
+
+async def test_as_of_limits_originals_on_both_sides_of_retention(tmp_path):
+    store = _build_memory(tmp_path)
+    await store.initialize(start_workers=False)
+    try:
+        anchor = time.time() - 86400
+        for label, delta in (("past", -10), ("boundary", 0), ("future", 10)):
+            event_id = f"live-{label}"
+            await store.l1.store(_event(event_id, content=f"night ferry boarding {label}", timestamp=anchor + delta))
+            template = await store.l1.get_event(event_id)
+            await store._archive_l1_event({
+                **template, "event_id": f"archive-{label}", "content": f"night ferry boarding dock {label}",
+            }, archived_at=time.time())
+
+        retrieval = HybridRetrievalService(
+            store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
+        request = RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="detail",
+                                 time_range={"as_of": anchor})
+        result = await retrieval.query(request)
+        assert {row["event_id"] for row in result.l1_events} == {
+            "live-past", "live-boundary", "archive-past", "archive-boundary",
+        }
+        assert result.trace["resolved_time_range"]["as_of"] == anchor
+        for prefix in ("live", "archive"):
+            future = await retrieval.query(replace(request, read_event_id=f"{prefix}-future"))
+            assert future.l1_events == []
+    finally:
+        await store.shutdown()

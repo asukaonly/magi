@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from math import isfinite
 from typing import Any
 
 from ..archives.ports import ArchiveSearchRepository
+from ..hybrid_retrieval.intent_time import event_bounds
 from ..hybrid_retrieval.models import RetrievalQuery
 from ..hybrid_retrieval.retained_scope import record_structured_dependencies
 from ..recall_events import recall_event_filter
@@ -34,8 +34,7 @@ async def read_facets(
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Read one extra candidate so an incomplete window cannot claim totals."""
     limit = min(5000, max(1000, int(request.limit or 10) * multiplier))
-    bounds = request.time_range or {}
-    start, end = _coerce_float(bounds.get("start")), _coerce_float(bounds.get("end"))
+    start, end = event_bounds(request.time_range)
     rows = await l1_store.find_events_by_source_facets(
         sources=list(request.source_filters) if request.source_filters else None,
         facet_names=names,
@@ -87,12 +86,3 @@ def facet_coverage(
         "scope": {"sources": sorted({item["source"] for item in items}), **scope},
         **({"reason": reason} if reason else {}),
     }
-
-
-def _coerce_float(value: Any) -> float | None:
-    if value is None or value == "":
-        return None
-    bound = float(value)
-    if not isfinite(bound):
-        raise ValueError("Facet time bounds must be finite")
-    return bound

@@ -13,6 +13,7 @@ from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
 from .archive_semantics import ArchivedOriginalRanker
 from .handlers import L1Handler
+from .intent_time import event_bounds
 from .retained_scope import current_retained_scope
 from .models import (
     IntentDeciderInput,
@@ -166,12 +167,9 @@ class HybridRetrievalBackstopMixin:
             return
 
         time_range = getattr(decision, "time_range", None)
-        start_time = getattr(time_range, "start", None) if time_range is not None else None
-        end_time = getattr(time_range, "end", None) if time_range is not None else None
-        if start_time is None and request.time_range:
-            start_time = request.time_range.get("start")
-        if end_time is None and request.time_range:
-            end_time = request.time_range.get("end")
+        start_time, end_time = (
+            (time_range.start, time_range.event_end) if time_range is not None else event_bounds(request.time_range)
+        )
 
         has_historical_range = start_time is not None or end_time is not None
         scopes = payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES
