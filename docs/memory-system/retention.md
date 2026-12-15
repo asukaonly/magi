@@ -36,6 +36,14 @@ guard. The local adapter partitions by UTC archival day. Vault validation
 and the writer use the same schema. An event's occurrence time (including
 Unix epoch zero) is independent of when the event was moved.
 
+Owner history uses a temporary SQLite occurrence directory for archived L1
+originals. It resolves the newest physical revision per event ID before
+owner, source, half-open time range or keyset selection. An unreadable batch
+makes this view incomplete and prevents the disclosure of an older revision.
+The directory stores only locators and scope keys. It has a bounded SQLite
+page cache, is replaced when the file or WAL signature changes, and is closed
+on full clear or shutdown. Payloads and permissions are checked on every page.
+
 ## Reading retained history
 
 The chat memory tool can open an archived L1 hit using the same event reference

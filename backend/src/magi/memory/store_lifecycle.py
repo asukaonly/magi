@@ -129,6 +129,7 @@ class UnifiedMemoryLifecycleMixin:
             if store is None or not hasattr(store, "shutdown"):
                 continue
             await store.shutdown()
+        await self._archive_storage.close()
         await self.vector_indexes.close()
 
     async def clear_all_memory(

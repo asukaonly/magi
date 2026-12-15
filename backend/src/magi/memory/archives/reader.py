@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from bisect import insort
+from dataclasses import replace
+import sqlite3
 
 from collections import Counter
 from collections.abc import Callable
@@ -22,16 +23,17 @@ from ..retained_governance import (
     blocked_source_references, history_references, source_forget_ranges, withdrawn_source_references,
 )
 from ..source_event_projection import with_source_details
+from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
+
 from .progress import ArchiveCursorExpired, ArchiveCursors, ArchiveScan, Position, catalogue_signature, fingerprint
 from .models import (
     ArchiveEventFilter, ArchivedL1Evidence, ArchiveIssueCode,
     ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult,
 )
+from .catalogue import ARCHIVE_NAME, MAX_PAYLOAD_BYTES, ArchiveCatalogue, load_originals, snapshot
 from .ports import ArchiveGovernanceUnavailable
 
-_ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.db$")
 _PAGE_SIZE = 64
-_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 _RECALL_MAX_FILES = 8
 _RECALL_MAX_L1_ROWS = 1024
 _LOCAL_WINDOW = 16
@@ -52,6 +54,7 @@ class ArchiveReader:
     def __init__(self, *, archive_dir: Path, memory_db_path: str | Path) -> None:
         self._archive_dir = Path(archive_dir)
         self._cursors = ArchiveCursors()
+        self._catalogue = ArchiveCatalogue()
         self._memory_db_path = Path(memory_db_path)
 
     async def history_revision(self) -> bytes:
@@ -59,6 +62,61 @@ class ArchiveReader:
             paths = sorted(self._archive_dir.glob("*.db"), reverse=True)
             return catalogue_signature(paths)
         return await asyncio.to_thread(revision)
+
+    async def close(self) -> None:
+        await self._catalogue.close()
+
+    async def _owner_page(
+        self, spec: EventHistoryQuery, ids: tuple[str, ...] | None, accept: ArchiveEventFilter, limit: int,
+    ) -> ArchiveSearchResult:
+        """Seek by occurrence, then check current owner access before releasing any content."""
+        items: list[ArchiveRecord] = []
+        issues: Counter[ArchiveIssueCode] = Counter()
+        try:
+            state = await asyncio.to_thread(snapshot, self._archive_dir)
+            async with _readonly(self._memory_db_path) as governance:
+                await governance.execute("BEGIN")
+                ranges = await source_forget_ranges(governance)
+                while len(items) < limit:
+                    size = min(_PAGE_SIZE, limit - len(items)) if not spec.text else _PAGE_SIZE
+                    page = await asyncio.to_thread(self._catalogue.page, state, spec, ids, size)
+                    if not page:
+                        break
+                    rows = await asyncio.to_thread(load_originals, state, page)
+                    candidates: list[tuple[ArchiveRecord, tuple[str, ...]]] = []
+                    for position, row in zip(page, rows, strict=True):
+                        try:
+                            parsed = _record("l1", row, "event_id", for_recall=True)
+                        except (ValueError, TypeError, KeyError, OverflowError):
+                            issues["record_invalid"] += 1
+                            continue
+                        if parsed is None:
+                            continue
+                        record, _ = parsed
+                        if not isinstance(record, ArchivedL1Evidence) or record.occurred_at != position.timestamp:
+                            issues["record_invalid"] += 1
+                            continue
+                        if any(start <= record.occurred_at <= end for start, end in ranges):
+                            continue
+                        if record.event.get("user_id") == spec.user_id and accept(record.event):
+                            candidates.append(parsed)
+                    blocked = await withdrawn_source_references(
+                        governance, tuple(ref for _, refs in candidates for ref in refs),
+                    )
+                    if "*" in blocked:
+                        return ArchiveSearchResult(items=[], total=0, limit=limit, offset=0, partial=True)
+                    items.extend(record for record, refs in candidates if blocked.isdisjoint(refs))
+                    if len(page) < size:
+                        break
+                    spec = replace(spec, seek=(page[-1].timestamp, page[-1].key))
+            if state.revision != await self.history_revision():
+                raise ArchiveGovernanceUnavailable("Archive changed while reading")
+        except (sqlite3.Error, OSError) as exc:
+            raise ArchiveGovernanceUnavailable("Archive page unavailable") from exc
+        return ArchiveSearchResult(
+            items=items[:limit], total=min(len(items), limit), limit=limit, offset=0, partial=bool(issues),
+            issues=[ArchiveSearchIssue(code=code, count=count) for code, count in sorted(issues.items())],
+        )
 
     async def search(
         self,
@@ -74,11 +132,10 @@ class ArchiveReader:
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
         scan: ArchiveScan | None = None,
-        owner_history: Literal["before", "after"] | None = None,
+        owner_history: EventHistoryQuery | None = None,
     ) -> ArchiveSearchResult:
         if owner_history and (layer != "l1" or accept_l1 is None or offset):
             raise ValueError("Owner archives require a governed L1 keyset read")
-        blocked_references = withdrawn_source_references if owner_history else blocked_source_references
         if not 1 <= limit <= 100 or not 0 <= offset <= 10000:
             raise ValueError("Archive pagination is out of bounds")
         if event_ids is not None and (
@@ -87,6 +144,8 @@ class ArchiveReader:
         ):
             raise ValueError("Archive event filters are out of bounds")
         normalized_event_ids = tuple(dict.fromkeys(event_ids)) if event_ids is not None else None
+        if owner_history is not None and accept_l1 is not None:
+            return await self._owner_page(owner_history, normalized_event_ids, accept_l1, limit)
         normalized_query = query.casefold().strip()
         query_tokens = _query_tokens(normalized_query)
 
@@ -124,7 +183,7 @@ class ArchiveReader:
             async with _readonly(self._memory_db_path) as governance:
                 await governance.execute("BEGIN")
                 # Validate the complete read policy even when there are no archives.
-                await blocked_references(governance, ())
+                await blocked_source_references(governance, ())
                 ranges = await source_forget_ranges(governance)
                 try:
                     paths = await asyncio.to_thread(
@@ -151,7 +210,7 @@ class ArchiveReader:
                     if scan is not None:
                         scan.scanned_files += 1
                     if (
-                        not _ARCHIVE_NAME.fullmatch(path.name)
+                        not ARCHIVE_NAME.fullmatch(path.name)
                         or path.is_symlink()
                         or not path.is_file()
                         or path.resolve().parent != root
@@ -198,7 +257,7 @@ class ArchiveReader:
                                     f" WHERE {key} IN (SELECT value FROM json_each(?))"
                                     if normalized_event_ids is not None else ""
                                 )
-                                parameters: list[Any] = [_MAX_PAYLOAD_BYTES]
+                                parameters: list[Any] = [MAX_PAYLOAD_BYTES]
                                 if normalized_event_ids is not None:
                                     parameters.append(json.dumps(normalized_event_ids))
                                 projection = "CASE WHEN length(payload_json) <= ? THEN payload_json END"
@@ -278,7 +337,7 @@ class ArchiveReader:
                                                 continue
                                             candidates.append((item, references, lexical))
                                         try:
-                                            blocked = await blocked_references(
+                                            blocked = await blocked_source_references(
                                                 governance,
                                                 tuple(
                                                     ref for _, refs, _ in candidates for ref in refs
@@ -307,11 +366,7 @@ class ArchiveReader:
                                                 item.record_id,
                                                 item,
                                             )
-                                            if owner_history == "after":
-                                                insort(retained, entry, key=lambda value: value[:3])
-                                                if len(retained) > limit:
-                                                    retained.pop()
-                                            elif len(retained) < offset + limit:
+                                            if len(retained) < offset + limit:
                                                 heapq.heappush(retained, entry)
                                             elif entry[:3] > retained[0][:3]:
                                                 heapq.heapreplace(retained, entry)
@@ -340,7 +395,7 @@ class ArchiveReader:
             raise
         except (aiosqlite.Error, OSError) as exc:
             raise ArchiveGovernanceUnavailable("Archive governance is unavailable") from exc
-        ordered = sorted(retained, key=lambda row: row[:3], reverse=owner_history != "after")
+        ordered = sorted(retained, key=lambda row: row[:3], reverse=True)
         items = [row[3] for row in ordered[offset : offset + limit]]
         if not total and not issues and local_rows and scan is not None and scan.rank_local is not None:
             matches, scan.semantic_incomplete = await scan.rank_local(local_rows)
@@ -368,7 +423,7 @@ class ArchiveReader:
 
 
 def _record(
-    layer: str, row: aiosqlite.Row, key: str, *, for_recall: bool
+    layer: str, row: sqlite3.Row, key: str, *, for_recall: bool
 ) -> tuple[ArchiveRecord, tuple[str, ...]] | None:
     payload = json.loads(row["payload_json"])
     if not isinstance(payload, dict):

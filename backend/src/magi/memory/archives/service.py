@@ -4,6 +4,8 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Literal
 
+from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
+
 from .progress import ArchiveScan
 from .models import ArchiveEventFilter, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable, ArchiveSearchRepository
@@ -40,7 +42,7 @@ class MemoryArchiveSearch:
         accept_l1: ArchiveEventFilter | None = None,
         match_l1_text: Callable[[str], bool] | None = None,
         scan: ArchiveScan | None = None,
-        owner_history: Literal["before", "after"] | None = None,
+        owner_history: EventHistoryQuery | None = None,
     ) -> ArchiveSearchResult:
         epoch = self._operation_epoch()
         if scan is not None:

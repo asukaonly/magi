@@ -172,7 +172,7 @@ class PersonalHistory:
                     continue
                 try:
                     result = await self.memory.archives.search(
-                        layer="l1", event_ids=archived, limit=len(archived), owner_history="before",
+                        layer="l1", event_ids=archived, limit=len(archived), owner_history=EventHistoryQuery(user_id=self.user_id, watermark=0),
                         accept_l1=self.allowed,
                     )
                 except (OSError, ArchiveGovernanceUnavailable):
@@ -206,7 +206,7 @@ class PersonalHistory:
             rows = await self.memory.l1.query_event_history(query)
             return rows, False
         result = await self.memory.archives.search(
-            layer="l1", limit=query.limit, owner_history=query.direction,
+            layer="l1", limit=query.limit, owner_history=query,
             event_ids=(anchor,) if anchor else None, start_time=query.start, end_time=query.end,
             accept_l1=lambda item: self.allowed(item) and _matches(item, query),
         )

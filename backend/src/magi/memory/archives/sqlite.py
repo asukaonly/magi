@@ -78,6 +78,7 @@ class SqliteArchiveRepository(ArchiveReader):
             )
 
     async def clear(self) -> None:
+        await self.close()
         self._ensure_real_archive_directory()
         for name in list_managed_directory_names(self._archive_dir):
             if _MEMORY_ARCHIVE_FILE_PATTERN.fullmatch(name):

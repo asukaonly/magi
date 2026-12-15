@@ -230,3 +230,57 @@ async def test_archive_catalogue_change_during_search_invalidates_results(histor
     monkeypatch.setattr(history.memory.archives, "history_revision", AsyncMock(side_effect=[b"before", b"after"]))
     with pytest.raises(HistoryChanged):
         await discover(history, query="京都", include_archived=True)
+
+
+async def test_archive_directory_resolves_latest_before_filters_and_seeks_without_replay(history, monkeypatch):
+    from magi.memory.archives import reader
+
+    await add(history, "fixture")
+    template = await history.memory.l1.get_event("fixture")
+    await history.memory.l1.mark_deleted("fixture")
+    now = time.time()
+    await history.memory._archive_l1_events([
+        {**template, "timestamp": i, "event_id": f"old-{i}"} for i in range(250)
+    ], archived_at=now - 86400)
+    await history.memory._archive_l1_event(
+        {**template, "timestamp": 700, "event_id": "old-3", "user_id": "different"}, archived_at=now,
+    )
+    parsed = []
+    original = reader._record
+
+    def observe(layer, row, key, **options):
+        parsed.append(row[key])
+        return original(layer, row, key, **options)
+
+    monkeypatch.setattr(reader, "_record", observe)
+    results = []
+    token = None
+    while True:
+        page = await history.find(include_archived=True, limit=99, cursor=token)
+        assert page["coverage"] == "complete"
+        results.extend(item["timestamp"] for item in page["events"])
+        token = page["next_cursor"]
+        if not token:
+            break
+    assert results == [i for i in reversed(range(250)) if i != 3]
+    assert len(parsed) == 251
+    parsed.clear()
+    page = await history.find(include_archived=True, start=1, end=4)
+    assert [row["timestamp"] for row in page["events"]] == [2, 1]
+    assert parsed == ["old-2", "old-1"]
+    await history.memory._archive_l1_event(
+        {**template, "timestamp": 2, "event_id": "old-2", "content": "replacement"}, archived_at=now,
+    )
+    page = await history.find(include_archived=True, start=2, end=3)
+    assert page["events"][0]["content"] == "replacement"
+
+
+async def test_unreadable_newer_archive_cannot_resurrect_an_earlier_original(history):
+    await add(history, "missing")
+    template = await history.memory.l1.get_event("missing")
+    await history.memory._archive_l1_event(template, archived_at=1600000000)
+    await history.memory.l1.mark_deleted("missing")
+    assert (await history.find(include_archived=True))["events"]
+    (history.memory._archive_dir / "2026-01-02.db").write_bytes(b"broken")
+    page = await history.find(include_archived=True)
+    assert not page["events"] and page["coverage"] == "partial"
