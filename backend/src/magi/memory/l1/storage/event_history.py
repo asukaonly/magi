@@ -50,11 +50,18 @@ def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
     if query.text:
         # Keep the occurrence index as the driver. Token search is a separate
         # ranking path and cannot prove a Unicode substring match.
-        clauses.append(
-            "(instr(magi_casefold(content), ?) > 0 OR "
-            f"instr(magi_casefold(COALESCE(NULLIF(json_extract({metadata}, '$.activity_snapshot.title'), ''), "
-            f"json_extract({metadata}, '$.title'))), ?) > 0)"
-        )
+        # A JSON title key needs its quoted name or a Unicode escape. Skip
+        # parsing title-free metadata, but always verify the actual key path.
+        clauses.append(r"""(
+            instr(magi_casefold(content), ?) > 0 OR
+            CASE WHEN (instr(metadata_json, '"title"') OR instr(metadata_json, '\u'))
+                      AND json_valid(metadata_json)
+                 THEN instr(magi_casefold(COALESCE(
+                     NULLIF(json_extract(metadata_json, '$.activity_snapshot.title'), ''),
+                     json_extract(metadata_json, '$.title')
+                 )), ?) > 0
+                 ELSE 0 END
+        )""")
         folded = query.text.casefold()
         args.extend((folded, folded))
     return " AND ".join(clauses), args
