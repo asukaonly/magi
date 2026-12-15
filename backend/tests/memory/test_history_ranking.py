@@ -6,6 +6,13 @@ from magi.memory import history_anchor
 from magi.memory.history_ranking import rank
 
 
+def _page_metadata(title: str) -> dict:
+    return {
+        "title": title, "source_connection_id": "c1",
+        "projection": {"recall": {"scope": "main", "relation": "reading"}},
+    }
+
+
 def _rows(n=200):
     return [{"event_id": str(i), "source": "manual_entry", "content": "Notes"} for i in range(n)]
 
@@ -59,7 +66,7 @@ def test_distinct_objects_and_uncovered_terms_precede_repeated_results():
     rows = _rows(1200)
     for i in range(12):
         rows[i].update(source="chrome_history", content="Ceramics exhibition",
-                       metadata_json={"source_connection_id": "c1", "title": "Ceramics exhibition"})
+                       metadata_json=_page_metadata("Ceramics exhibition"))
     rows[12]["content"] = "Ceramics workshop"
     rows[13]["content"] = "Watercolor sketches"
     scores = {str(i): .2 + (i % 10) / 100 for i in range(1200)}
@@ -72,7 +79,7 @@ def test_distinct_objects_and_uncovered_terms_precede_repeated_results():
 def test_repeat_deferral_retains_all_direct_originals():
     rows = _rows(4)
     for r, title in zip(rows, ["Blue lake", "Blue lake", "Blue lake", "Blue lake kayak"], strict=True):
-        r.update(source="chrome_history", content=title, metadata_json={"title": title})
+        r.update(source="chrome_history", content=title, metadata_json=_page_metadata(title))
     assert [key for key, _ in rank(rows, "blue lake", [], {})] == ["0", "3", "1", "2"]
 
 
@@ -87,7 +94,7 @@ def test_cross_script_recurring_page_and_distinct_terms_share_the_first_results(
     rows = _rows(500)
     for i, title in enumerate(["Pottery workshop", "Pottery in a novel", "Clay pottery",
                                "水彩画教室", "水彩画教室"]):
-        rows[i].update(source="chrome_history", content=title, metadata_json={"title": title})
+        rows[i].update(source="chrome_history", content=title, metadata_json=_page_metadata(title))
     scores = {str(i): .2 + (i % 10) / 100 for i in range(500)}
     scores.update({str(i): .38 - i / 200 for i in range(5)})
     hits = rank(rows, "pottery and watercolor", ["0", "1", "2"], scores)
@@ -109,7 +116,7 @@ def test_streaming_fusion_preserves_background_and_global_repeat_order():
 
     rows = _rows(4250)
     for i in (1, 54, 4200):
-        rows[i].update(source="chrome_history", content="Blue lake", metadata_json={"title": "Blue lake"})
+        rows[i].update(source="chrome_history", content="Blue lake", metadata_json=_page_metadata("Blue lake"))
     scores = {str(i): .2 + i % 9 / 100 for i in range(len(rows))}
     scores.update({"4001": .96, "54": .92, "4200": .92})
     ranking = HistoryRanking("blue lake", ["4200", "4100", "unknown"])
