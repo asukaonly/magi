@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.memory.history_discovery import RankedHistory
+
 from _shared.memory_stores import build_memory_store
 from magi.memory.event_contracts import (
     IngestTarget,
@@ -279,7 +281,7 @@ async def test_unlabelled_viewport_excludes_tentative_matches(monkeypatch):
     tentative = {"event_id": "clue"}
     hits = [(strong, ("terms",)), (tentative, ("semantic", "possible"))]
     monkeypatch.setattr("magi.timeline.viewport_builder.ranked_originals",
-                        AsyncMock(return_value=(hits, "complete", "available")))
+                        AsyncMock(return_value=RankedHistory(hits, "complete", "available")))
     viewport = TimelineViewportBuilder(l1_store=object())
     request = SimpleNamespace(search_query="sketchbook", start=0, end=100)
     assert await viewport._search_events_hybrid(request, object()) == [strong]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import sqlite3
 from typing import Any
 
@@ -17,8 +18,16 @@ from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, HistoryChanged, PersonalHistory, _matches, history_event
 
 
+@dataclass(frozen=True, slots=True)
+class RankedHistory:
+    rows: list[tuple[Event, tuple[str, ...]]]
+    coverage: str
+    vectors: str
+    writable_anchor: bool = False
+
+
 class AnchorUnavailable(ValueError):
-    """The requested event is not an active, readable and uncorrected anchor."""
+    """The requested event is not a readable and uncorrected anchor."""
 
 
 async def lexical_ids(l1: Any, query: str, scope: EventHistoryQuery) -> list[str]:
@@ -76,7 +85,7 @@ async def ranked_originals(
     start: float | None = None, end: float | None = None, source_type: str | None = None,
     source_connection_id: str | None = None, include_archived: bool = False, limit: int = 20,
     separate_literals: bool = False,
-) -> tuple[list[tuple[Event, tuple[str, ...]]], str, str]:
+) -> RankedHistory:
     """Read, rank, then reauthorize originals. No model answer policy or draft writes."""
     revision = await governance_revision(history.memory)
     spec = EventHistoryQuery(
@@ -88,7 +97,7 @@ async def ranked_originals(
     await scan.pin()
     session = HistoryVectorSession(query)
     if anchor_event_id:
-        originals = await history.originals([anchor_event_id])
+        originals = await history.originals([anchor_event_id], include_archived=include_archived)
         if (not originals or originals[0]["correction_status"] != "uncorrected"
                 or not _matches(originals[0], spec)):
             raise AnchorUnavailable
@@ -110,18 +119,21 @@ async def ranked_originals(
     if (fresh.keys() != set(verify) or (store and await store.omitted_previews(list(selected), calendar=False))
             or revision != await governance_revision(history.memory)):
         raise HistoryChanged
-    return [(fresh[key], reasons) for key, reasons in selected.items()], "partial" if scan.partial else "complete", vectors
+    return RankedHistory(
+        [(fresh[key], reasons) for key, reasons in selected.items()],
+        "partial" if scan.partial else "complete", vectors,
+        writable_anchor=bool(store and anchor_event_id and not fresh[anchor_event_id].get("archived")),
+    )
 
 
 async def discover(history: PersonalHistory, **kwargs: Any) -> dict[str, Any]:
     """Return safe reader projections for ranked candidates, separate from exact paging."""
-    rows, coverage, vectors = await ranked_originals(history, separate_literals=True, **kwargs)
-    can_reject = bool(kwargs.get("anchor_event_id") and getattr(history.memory.l2, "db_path", None))
+    page = await ranked_originals(history, separate_literals=True, **kwargs)
     return {
         "candidates": [
             {"event": history_event(row), "reasons": list(reasons),
-             "can_reject": can_reject and not row.get("archived") and ESTABLISHED.isdisjoint(reasons)}
-            for row, reasons in rows
+             "can_reject": page.writable_anchor and not row.get("archived") and ESTABLISHED.isdisjoint(reasons)}
+            for row, reasons in page.rows
         ],
-        "coverage": coverage, "vectors": vectors,
+        "coverage": page.coverage, "vectors": page.vectors,
     }

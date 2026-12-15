@@ -536,7 +536,6 @@ describe('timeline history and confirmation boundaries', () => {
     await user.click(await screen.findByRole('button',{name:find.search}));
     await user.type(screen.getByRole('searchbox'),record.content);
     await user.selectOptions(screen.getByLabelText(find.source),record.source_type);
-    await user.click(screen.getByLabelText(find.includeArchive));
     transport.post.mockResolvedValueOnce(ok({
       events:[record], experiences:[], experience_search:'available', next_cursor:'more', coverage:'partial',
     }));
@@ -595,7 +594,7 @@ describe('timeline history and confirmation boundaries', () => {
     expect(box).not.toBeChecked();
     expect(transport.post).toHaveBeenCalledWith('/timeline/discover', {
       query:'Private clue', start:new Date(2026,10,4).getTime()/1000, end:new Date(2026,10,7).getTime()/1000,
-      include_archived:false,limit:30,
+      include_archived:true,limit:30,
     }, expect.objectContaining({signal:expect.any(AbortSignal)}));
     expect(transport.post).not.toHaveBeenCalledWith('/timeline/drafts',expect.anything());
     await user.click(box);

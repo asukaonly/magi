@@ -118,9 +118,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
 `/timeline/drafts/:id`. There is no Memory route for managing experiences.
 
 - Find accepts a description or exact words. Submitting text starts two reads
-  within the chosen dates, sources and archive setting. The Exact matches view
+  within the chosen dates and permitted sources, including retained archives. The Exact matches view
   searches titles and content across authorized history by default. A reader
-  can narrow the time range and source, include archives explicitly,
+  can narrow the time range and source,
   page through results and open the records before and after a match. Partial
   coverage and later corrections have distinct labels. The surrounding
   records provide context. Proximity alone does not join them to an experience.
@@ -129,12 +129,11 @@ experiences and drafts open at `/timeline/experiences/:id` and
   include types found in results even if the plugin is no longer installed.
   Widening the nearby window does not reset the search or its selection.
   A matching active original opens its experience at that record. Matches
-  on experience text alone open the overview. Including archives
-  expands the record search without dropping active experience matches. Date
+  on experience text alone open the overview. Archived records are read-only and cannot be added to drafts. Date
   and source filters must match the same original in an experience. The
   reader explicitly reports when experience lookup is unavailable.
 - Add another search to look for two distinct items. Each text has its
-  own exact pages and suggestions under the same date, source and archive
+  own exact pages and suggestions under the same date and source
   controls. Switching between results preserves both searches and the
   records the reader selected. Changing a query or filter clears the results.
   Access changes also clear selections. The reader never splits text on
@@ -155,9 +154,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   results, the switch from Exact matches is labeled Possible matches.
   Check each original and use Around this time to see what else happened.
   You choose which records to include. No clue is selected automatically.
-- From an active, uncorrected original in Around this time, choose Find
-  related records to look beyond the time window. The current source and
-  archive choices still apply. For long originals the reader keeps the
+- From an uncorrected original, including an archived one, in Around this time, choose Find
+  related records to look beyond the time window. The current source filter
+  still applies. Pair feedback requires two active originals. For long originals the reader keeps the
   related results and return control in reach. Return to nearby records to browse the
   time window again. Relationships are clues and do not establish that two
   records belong to the same experience.

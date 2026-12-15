@@ -695,8 +695,7 @@ Narrative scores stay out of the answer text.
 For explicit owner search and bounded review samples, Memory can compare
 authorized, uncorrected originals directly. The L1 reader uses only an enabled
 local index and its matching local embedding identity. It reads published chunks
-of the supplied IDs in batches and scores the best matching chunk. Online originals reuse their published vectors. Explicitly included
-archives can be encoded on device during the request. Query encoding is opt-in at the calling surface and
+of the supplied IDs in batches and scores the best matching chunk. Retained originals reuse complete matching local blocks when available. Query encoding is opt-in at the calling surface and
 pinned to the on-device encoder. Missing, stale or incomplete indexes degrade
 independently of the literal history reader. Remote adapters are not a fallback.
 
@@ -710,7 +709,7 @@ pipelines remain independent.
 `history_discovery.ranked_originals` serves the day/hour search viewport
 and the owner reader. For a description, scan the full authorized interval
 by occurrence key. Pin the same high-water mark before the first lexical
-read and all semantic passes. Merge active and opt-in archive pages by
+read and all semantic passes. Merge active and retained archive pages by
 occurrence, advancing each stream independently. Check the generation and
 archive catalogue again before release. A provider page, work batch or vector
 transport batch is never a recency limit. Score every available chunk,
@@ -719,10 +718,10 @@ for word hits and leading vector candidates. Missing blocks reduce vector
 coverage separately from provider or lexical failures. The reader rechecks
 access, feedback, corrections and the governance revision before responding.
 
-Archived originals require explicit opt-in. Encode them only with an
-eligible local document encoder, using the active profile and up to three
-seconds of aggregate archive encoding time per request. Discard incomplete
-documents, retain no second copy of the index and report `archive_partial`
+The owner reader includes archives by default. When archived blocks are
+missing, encode only with an eligible local encoder using the active profile
+and up to 15 seconds in aggregate per request. Discard incomplete
+documents and report `archive_partial`
 when some archive documents could not be compared. Narrowing the dates or
 source limits this work. The literal reader remains independently pageable.
 

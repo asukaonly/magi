@@ -23,7 +23,7 @@ class HistoryScope(BaseModel):
     end: float | None = None
     source_type: str | None = Field(default=None, min_length=1, max_length=128)
     source_connection_id: str | None = Field(default=None, min_length=1, max_length=256)
-    include_archived: bool = False
+    include_archived: bool = True
 
     @model_validator(mode="after")
     def check_bounds(self) -> HistoryScope:
@@ -143,7 +143,7 @@ async def history_around(
     request: Request, event_id: str,
     before_cursor: str | None = Query(default=None, min_length=1, max_length=128),
     after_cursor: str | None = Query(default=None, min_length=1, max_length=128),
-    include_archived: bool = False, limit: int = Query(default=20, ge=1, le=100),
+    include_archived: bool = True, limit: int = Query(default=20, ge=1, le=100),
     source_type: str | None = Query(default=None, min_length=1, max_length=128),
     source_connection_id: str | None = Query(default=None, min_length=1, max_length=256),
 ) -> dict[str, Any]:

@@ -101,3 +101,39 @@ async def test_l1_history_survives_disabled_experience_storage(tmp_path, monkeyp
                     DiscoveryCandidate.model_validate({**candidate, "reasons": reasons})
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_owner_search_includes_archives_without_granting_writes(tmp_path, monkeypatch):
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
+    app = FastAPI()
+    app.include_router(_build_public_router(timeline_router, _PUBLIC_ROUTE_METHODS["timeline"]))
+    try:
+        for key in ("early", "later"):
+            await memory.l1.store(replace(
+                _event(key, content="Kyoto exhibit"), user_id=CANONICAL_LOCAL_USER, source="browser",
+                metadata_json={"local_only": True},
+            ))
+        await memory._archive_l1_event(await memory.l1.get_event("early"), archived_at=1800000000)
+        await memory.l1.mark_deleted("early")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            client.headers["x-magi-client-id"] = "local-owner"
+            for path, field in (("/find", "events"), ("/discover", "candidates")):
+                for controls, ids in (({}, {"early", "later"}), ({"include_archived": False}, {"later"})):
+                    page = await client.post(path, json={"query": "Kyoto", **controls})
+                    assert page.status_code == 200
+                    assert {item.get("event", item)["event_id"] for item in page.json()[field]} == ids
+            assert (await client.get("/events/early/around")).json()["anchor"]["archived"]
+            assert (await client.get("/events/early/around?include_archived=false")).status_code == 404
+            monkeypatch.setattr(history_discovery, "related_to", AsyncMock(return_value=(
+                [("later", ("semantic",))], {"available"},
+            )))
+            related = (await client.post("/discover", json={"anchor_event_id": "early"})).json()
+            assert related["candidates"][0]["can_reject"] is False
+            client.headers["x-magi-client-id"] = "paired"
+            assert (await client.post("/discover", json={"anchor_event_id": "early"})).status_code == 404
+            assert (await client.post("/find", json={"query": "Kyoto"})).json()["events"] == []
+    finally:
+        await memory.shutdown()

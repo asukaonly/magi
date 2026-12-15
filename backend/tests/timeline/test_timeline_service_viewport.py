@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.memory.history_discovery import RankedHistory
+
 from _shared.source_images import image_metadata, image_ref
 
 from magi.timeline.viewport_clusters import TimelineClusterPresentationBuilder
@@ -241,7 +243,7 @@ async def test_timeline_service_localizes_state_marker_fallback() -> None:
 
 
 async def test_timeline_service_interprets_natural_language_query(monkeypatch) -> None:
-    ranking = AsyncMock(return_value=([], "complete", "unavailable"))
+    ranking = AsyncMock(return_value=RankedHistory([], "complete", "unavailable"))
     monkeypatch.setattr("magi.timeline.viewport_builder.ranked_originals", ranking)
     l1_store = _FakeL1Store()
     service = build_timeline_service(

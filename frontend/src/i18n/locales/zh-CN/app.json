@@ -958,8 +958,7 @@
       "sources": "全部获准来源",
       "clearSource": "取消来源筛选",
       "search": "查找",
-      "includeArchive": "包含归档",
-      "archived": "已归档",
+      "archived": "已归档 · 只读",
       "openExperience": "看这段经历",
       "original": "看原件",
       "match": {

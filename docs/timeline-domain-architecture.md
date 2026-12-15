@@ -210,7 +210,7 @@ always be selected directly, including when it has no Episode.
 
 The authenticated history reader resolves the requesting device on the server.
 `POST /api/timeline/find` uses explicit text, time and source filters and
-returns coverage and a continuation. Archives require opt-in. Each page can
+returns coverage and a continuation. The reader includes retained archives by default. Each page can
 link up to five active experiences from the authorized records on that page.
 The first page also matches personal titles and notes independently of the
 record text, including while archives are requested. An experience requires
@@ -219,7 +219,7 @@ all date, source and connection filters together. Archive hits do not grant
 access to an experience. `experience_search` distinguishes available lookup
 from disabled experience storage independently of L1 coverage.
 
-`POST /api/timeline/discover` accepts a description or one active original
+`POST /api/timeline/discover` accepts a description or one readable, uncorrected original
 as an anchor. Memory ranks authorized candidates using its shared local
 history signals. Results report search coverage separately from vector
 availability. Each carries its original and the signals behind the match.
@@ -233,7 +233,9 @@ For a single anchor, show at most three additional records supported only
 by the same activity segment, time and similarity, then up to five tentative
 leads. The owner can still read the full surrounding history.
 A description in the organizer opens the reader for explicit selection.
-The draft receives the chosen original IDs. Archive access remains opt-in.
+Only active originals can enter drafts or receive pair feedback. Public find,
+discover and nearby windows include retained originals by default. An explicit
+active-only filter also excludes archived anchors.
 
 When the owner opens one original, a pair of browser pages with titles
 in different scripts can also appear as a semantic suggestion. Both pages

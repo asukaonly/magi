@@ -51,7 +51,7 @@ async def _reciprocal(
     leaders = _leading_neighbors(scores, origin)
     if not leaders:
         return []
-    rows = await scan.history.originals(list(leaders))
+    rows = await scan.history.originals(list(leaders), include_archived=scan.archived)
     candidates = [
         row for row in rows if (right := _reading_page(row))
         and left[:3] == right[:3] and left[3] != right[3]

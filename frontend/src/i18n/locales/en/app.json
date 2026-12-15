@@ -958,8 +958,7 @@
       "sources": "All permitted sources",
       "clearSource": "Clear source filter",
       "search": "Search",
-      "includeArchive": "Include archives",
-      "archived": "Archived",
+      "archived": "Archived · read-only",
       "openExperience": "View experience",
       "original": "View originals",
       "match": {

@@ -514,13 +514,13 @@ class TimelineViewportBuilder:
     ) -> list[dict[str, Any]]:
         """Use the same scoped owner ranking as the reader, without chat processing."""
         try:
-            rows, _, _ = await ranked_originals(
-                history, query=query.search_query, start=query.start, end=query.end, limit=100,
+            page = await ranked_originals(
+                history, query=query.search_query, start=query.start, end=query.end, limit=100, include_archived=True,
             )
         except HistoryChanged:
             return []
         # The viewport cannot display tentative evidence separately.
-        return [row for row, why in rows if "possible" not in why]
+        return [row for row, why in page.rows if "possible" not in why]
 
     async def _load_archived_l1_events(self, *, start: float, end: float) -> list[dict[str, Any]]:
         if self._archives is None:

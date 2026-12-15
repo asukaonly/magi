@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
+import { historyApi } from '@/api/modules/timelineHistory';
 import { APP_EVENTS } from '@/constants/events';
 import { HistoryReader } from '@/components/timeline/HistoryReader';
 
@@ -95,7 +96,7 @@ it('keeps an inspectable selection across queries, scope changes and archive res
   expect(screen.queryByRole('checkbox',{name:'River'})).toBeNull();
   await user.click(await screen.findByRole('button',{name:'Select records'}));
   await user.click(screen.getByRole('checkbox',{name:'River'}));
-  await user.click(screen.getByRole('checkbox',{name:'Include archives'}));
+  expect(screen.queryByRole('checkbox',{name:'Include archives'})).toBeNull();
   await find('Song');
   await user.click(await screen.findByRole('checkbox',{name:'Song'}));
   await find('Old');
@@ -241,7 +242,7 @@ it('keeps exact paging independent and shares manual selection across relevant o
     ...discovery(candidate('First'),candidate('Next'),candidate('Guide'),candidate('Archived',true)).data,
     coverage:'partial',vectors:'partial',
   }});
-  await user.click(screen.getByRole('checkbox',{name:'Include archives'}));
+  expect(screen.queryByRole('checkbox',{name:'Include archives'})).toBeNull();
   await user.click(screen.getByRole('button',{name:'Search'}));
   expect(transport.discover).not.toHaveBeenCalled();
   await find('Tae Kim');
@@ -343,7 +344,7 @@ it('supports explicit anchor discovery and preserves selection when returning to
   });
   await user.click(await screen.findByRole('button',{name:'Find related records'}));
   expect(transport.discover).toHaveBeenLastCalledWith({
-    anchor_event_id:'Song',limit:30,include_archived:false,source_type:'music',
+    anchor_event_id:'Song',limit:30,include_archived:true,source_type:'music',
   },expect.anything());
   expect(await screen.findByText('Same item')).toBeVisible();
   expect(screen.getByText(/Semantic search is unavailable/)).toBeVisible();
@@ -413,7 +414,7 @@ it('aborts pending discovery when the search changes or permission is withdrawn'
 it('rejects an unauthorized candidate without hiding the exact records and retries without losing selection', async () => {
   const {user, find} = setup();
   transport.post.mockResolvedValue(result('Readable'));
-  transport.discover.mockResolvedValueOnce(discovery(candidate('Unexpected archive',true)))
+  transport.discover.mockResolvedValueOnce(discovery({...candidate('Unexpected archive',true),can_reject:true}))
     .mockResolvedValueOnce(discovery(candidate('Authorized')));
   await find('A clue');
   await user.click(await screen.findByRole('button',{name:'Select records'}));
@@ -456,7 +457,7 @@ it('handles expired anchor authority by withdrawing the current window, candidat
 it.each([
   {status:'later_corrected', archived:false},
   {status:'unknown', archived:false},
-  {status:'uncorrected', archived:true},
+  {status:'later_corrected', archived:true},
 ])('does not expand an ineligible anchor %j', async ({status, archived}) => {
   const anchor = {...result('Song', archived).data.events[0],correction_status:status};
   transport.get.mockResolvedValue({success:true,data:{anchor,before:[],after:[],
@@ -624,17 +625,15 @@ it('rejects pair actions supplied by ordinary description results', async () => 
 });
 
 it('reports incomplete local archive scoring without directing the reader to rebuild', async () => {
-  const {user, find} = setup();
+  const {find} = setup();
   transport.post.mockResolvedValue({success:true, data:{...result('Empty').data, events:[]}});
   transport.discover.mockResolvedValue({success:true, data:{...discovery().data, vectors:'archive_partial'}});
-  await user.click(screen.getByRole('checkbox',{name:i18n.t('timeline.find.includeArchive')}));
   await find('River');
   expect(await screen.findByText(i18n.t('timeline.find.archiveVectors'))).toBeVisible();
   expect(screen.getByText('No matches in the records checked.')).toBeVisible();
   expect(screen.queryByText(/Rebuild Vectors/)).toBeNull();
-  await user.click(screen.getByRole('checkbox',{name:i18n.t('timeline.find.includeArchive')}));
-  await find('River');
-  expect(await screen.findByText(i18n.t('timeline.find.discoveryFailed'), {exact:false})).toBeVisible();
+  await expect(historyApi.discover({query:'River',include_archived:false},new AbortController().signal))
+    .rejects.toThrow('Unexpected archive coverage');
 });
 
 it('keeps the two user-supplied searches, cursors and clues independent while sharing selection', async () => {
@@ -708,4 +707,32 @@ it('keeps literal matches visible while a large history is still being ranked', 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('uses read-only originals as anchors without offering to write them to a draft', async () => {
+  const user = userEvent.setup();
+  const anchor = result('Song',true).data.events[0];
+  transport.get.mockResolvedValue({success:true,data:{anchor,before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  transport.discover.mockResolvedValueOnce(discovery(candidate('Concert')));
+  render(<MemoryRouter><HistoryReader initialAnchor="Song" onClose={vi.fn()} onChoose={vi.fn()}/></MemoryRouter>);
+  expect(await screen.findByText('Archived · read-only')).toBeVisible();
+  await user.click(screen.getByRole('button',{name:'Select records'}));
+  expect(screen.queryByRole('checkbox',{name:'Song'})).toBeNull();
+  await user.click(screen.getByRole('button',{name:'Find related records'}));
+  expect(await screen.findByText('Concert')).toBeVisible();
+  expect(transport.discover).toHaveBeenCalledWith(expect.objectContaining({anchor_event_id:'Song',include_archived:true}),expect.anything());
+  expect(screen.queryByRole('button',{name:'These records are unrelated'})).toBeNull();
+});
+
+it('rejects excluded records on all explicitly active-only reads', async () => {
+  const page = result('Earlier',true);
+  const query = {query:'Earlier',include_archived:false};
+  transport.post.mockResolvedValueOnce(page);
+  transport.discover.mockResolvedValueOnce(discovery(candidate('Earlier',true)));
+  transport.get.mockResolvedValueOnce({success:true,data:{anchor:page.data.events[0],before:[],after:[],
+    coverage:'complete',before_cursor:null,after_cursor:null}});
+  await expect(historyApi.find(query)).rejects.toThrow('Unexpected archived result');
+  await expect(historyApi.discover(query,new AbortController().signal)).rejects.toThrow('Unexpected related record');
+  await expect(historyApi.around('Earlier',query)).rejects.toThrow('Unexpected archived neighbor');
 });

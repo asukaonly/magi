@@ -77,7 +77,6 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const [query, setQuery] = useState(initial?.query ?? '');
   const [scope, setScope] = useState(initial?.start !== undefined || initial?.end !== undefined ? 'dates' : 'all');
   const [source, setSource] = useState('');
-  const [archived, setArchived] = useState(false);
   const [startDate, setStartDate] = useState(() => dateInput(initial?.start));
   const [endDate, setEndDate] = useState(() => dateInput(initial?.end === undefined ? undefined : initial.end - 1));
   const filter = useRef<HistoryQuery | null>(null);
@@ -148,12 +147,12 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
     if (second) void readSecond(second, invalidate, rememberSources);
   }, [clear, invalidate, readFirst, readSecond, rememberSources]);
   useEffect(() => {
-    if (initial) search({...initial, include_archived:false});
+    if (initial) search({...initial, include_archived:true});
   }, [initial, search]);
   const invalidPair = secondQuery !== undefined &&
     (!query.trim() || !secondQuery.trim() || query.trim() === secondQuery.trim());
   const find = (text = query) => search({
-    query: text.trim(), source_type: source || undefined, include_archived: archived,
+    query: text.trim(), source_type: source || undefined, include_archived: true,
     ...(scope === 'current' ? range : scope === 'dates' ? localDateBounds(startDate, endDate) : {}),
   }, secondQuery?.trim());
   const switchTarget = (target: HistoryQuery, second: boolean) => {
@@ -166,7 +165,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const around = useCallback(async (key: string, direction?: 'before' | 'after', cursor?: string) => {
     const current = begin('read');
     if (!direction) clearRelated();
-    const controls: HistoryFilter = {source_type: widenNearby.current ? undefined : filter.current?.source_type, include_archived: filter.current?.include_archived};
+    const controls: HistoryFilter = {source_type: widenNearby.current ? undefined : filter.current?.source_type, include_archived: true};
     setLoading(true);
     setFailed(false);
     if (!direction && !activeRow.current) savedScroll.current = scrollArea.current?.scrollTop ?? 0;
@@ -231,14 +230,14 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
         {!active && <button type="button" className="text-xs text-primary underline-offset-4 hover:underline"
           onClick={() => void around(record.event_id)}>{t('timeline.find.around')}</button>}
         {action}
-        {active && !record.archived && record.correction_status === 'uncorrected' &&
+        {active && record.correction_status === 'uncorrected' &&
           <button ref={relatedAction} type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading}
             aria-expanded={Boolean(related)} onClick={() => {
               if (related) clearRelated();
               else void relate({
                 anchor_event_id: record.event_id,
                 source_type: widenNearby.current ? undefined : filter.current?.source_type,
-                include_archived: filter.current?.include_archived,
+                include_archived: true,
               }, invalidate);
             }}>{t(related ? 'timeline.find.showNearby' : 'timeline.find.relatedToRecord')}</button>}
       </div>
@@ -301,7 +300,6 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
             <option value="">{t('timeline.find.sources')}</option>
             {[...availableSources].map(value => <option value={value} key={value}>{labelForSource(value, t)}</option>)}
           </select>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={archived} onChange={e => {clear(); setArchived(e.target.checked);}}/>{t('timeline.find.includeArchive')}</label>
         </div>
       </form>}
       {!nearby && targets.length > 1 && <div className="mx-6 mb-2 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"

@@ -64,12 +64,12 @@ export const historyApi = {
     // remains independent and the caller aborts a superseded search.
     const payload = await api.post('/timeline/discover', { ...request, limit: 30 }, {signal, timeout: 300_000});
     const page = discovery.parse(unwrapGatewayPayload(payload));
-    if (page.vectors === 'archive_partial' && !request.include_archived) {
+    if (page.vectors === 'archive_partial' && request.include_archived === false) {
       throw new Error('Unexpected archive coverage');
     }
     const seen = new Set('anchor_event_id' in request ? [request.anchor_event_id] : []);
     for (const {event, can_reject} of page.candidates) {
-      if (seen.has(event.event_id) || (event.archived && !request.include_archived) ||
+      if (seen.has(event.event_id) || (event.archived && request.include_archived === false) ||
         (can_reject && (!('anchor_event_id' in request) || event.archived)) ||
         (request.source_type && request.source_type !== event.source_type) ||
         ('start' in request && request.start !== undefined && event.timestamp < request.start) ||
@@ -82,11 +82,18 @@ export const historyApi = {
   },
   async find(query: HistoryQuery, cursor?: string) {
     const payload = await api.post('/timeline/find', { ...query, cursor, limit: 50 });
-    return results.parse(unwrapGatewayPayload(payload));
+    const page = results.parse(unwrapGatewayPayload(payload));
+    if (query.include_archived === false && page.events.some(event => event.archived)) {
+      throw new Error('Unexpected archived result');
+    }
+    return page;
   },
   async around(eventId: string, options: HistoryFilter & {before_cursor?: string; after_cursor?: string; limit?: number}) {
     const payload = await api.get(`/timeline/events/${encodeURIComponent(eventId)}/around`, { params: { ...options, limit: options.limit ?? 50 } });
     const page = windowSchema.parse(unwrapGatewayPayload(payload));
+    if (options.include_archived === false && [page.anchor, ...page.before, ...page.after].some(event => event.archived)) {
+      throw new Error('Unexpected archived neighbor');
+    }
     if (page.anchor.event_id !== eventId) throw new Error('Unexpected history anchor');
     return page;
   },
