@@ -16,7 +16,10 @@ from .test_durable_forgetting import _build_memory, _event
 
 
 @pytest.fixture
-async def world(tmp_path):
+async def world(tmp_path, monkeypatch):
+    # Force a small fallback window to exercise actual continuation boundaries.
+    monkeypatch.setattr("magi.memory.archives.reader._RECALL_MAX_FILES", 8)
+    monkeypatch.setattr("magi.memory.archives.reader._RECALL_MAX_L1_ROWS", 1024)
     store = _build_memory(tmp_path)
     await store.initialize()
     try:

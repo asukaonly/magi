@@ -111,7 +111,7 @@ async def test_chat_returns_weak_archive_lead_with_reopenable_reference(local):
     assert not emitted
 
 
-async def test_lexical_results_past_semantic_budget_remain_reachable_without_inference(local, monkeypatch):
+async def test_lexical_results_past_semantic_budget_remain_reachable_with_bounded_inference(local, monkeypatch):
     memory, old, retrieval, emitted = local
     monkeypatch.setattr("magi.memory.archives.reader._LOCAL_WINDOW", 2)
     await memory._archive_l1_events(
@@ -120,7 +120,9 @@ async def test_lexical_results_past_semantic_budget_remain_reachable_without_inf
     )
     result = await retrieval.query(_request())
     assert [r["event_id"] for r in result.l1_events if r.get("archived")] == ["old"]
-    assert not emitted
+    assert emitted == ["Routine", "Routine"]
+    assert result.trace["archive_coverage"]["next_cursor"]
+    assert result.trace["archive_coverage"]["status"] == "partial"
 
 
 @pytest.mark.parametrize("dated", [True, False])
@@ -194,7 +196,8 @@ async def test_governance_change_during_encoding_cannot_release_candidates(local
     assert result.trace["archive_coverage"]["status"] == "failed"
 
 
-async def test_dated_continuation_does_not_repeat_a_full_lexical_scan(local):
+async def test_dated_continuation_does_not_repeat_a_full_lexical_scan(local, monkeypatch):
+    monkeypatch.setattr("magi.memory.archives.reader._LOCAL_WINDOW", 16)
     memory, old, retrieval, emitted = local
     await memory._archive_l1_events([
         {**old, "event_id": f"row-{index}", "content": f"Routine {index}"} for index in range(220)
@@ -256,3 +259,19 @@ async def test_replacement_cannot_reuse_previous_revision_vectors(local):
     page = await discover(PersonalHistory(memory, user_id="u1", client_id="local-owner"),
                           query=_QUERY, include_archived=True)
     assert not page["candidates"] and emitted == ["Routine"]
+
+
+async def test_indexed_older_neighbor_competes_with_active_and_archived_literal_matches(local, monkeypatch):
+    memory, _, retrieval, emitted = local
+    monkeypatch.setattr("magi.memory.archives.reader._LOCAL_WINDOW", 1)
+    await memory.l1.store(replace(_event("active", content="avian migration", timestamp=time.time()), source="manual_entry"))
+    for i, content in enumerate((_ORIGINAL, "Routine", "avian display")):
+        key = f"retained-{i}"
+        await memory.l1.store(replace(_event(key, content=content, timestamp=_OLD + i), source="manual_entry"))
+        await memory._archive_l1_event(await memory.l1.get_event(key), archived_at=time.time() + i * 86400)
+        await memory.l1.mark_deleted(key)
+    emitted.clear()
+    result = await retrieval.query(_request())
+    assert {"active", "retained-0", "retained-2"}.issubset(row["event_id"] for row in result.l1_events)
+    assert result.trace["archive_coverage"]["status"] == "complete"
+    assert not emitted

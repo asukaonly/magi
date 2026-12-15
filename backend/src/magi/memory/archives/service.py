@@ -1,11 +1,13 @@
 """Fence historical reads against concurrent forgetting and full memory clears."""
 
+import asyncio
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, nullcontext
 from typing import Literal
 
 from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
 
+from ..retrieval_budget import DEFAULT_BUDGET
 from .progress import ArchiveScan
 from .models import ArchiveEventFilter, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable, ArchiveSearchRepository
@@ -21,6 +23,7 @@ class MemoryArchiveSearch:
         clear_in_progress: Callable[[], bool],
     ) -> None:
         self._repository = repository
+        self._scan_slots = asyncio.Semaphore(DEFAULT_BUDGET.concurrent_scans)
         self._operation_guard = operation_guard
         self._operation_epoch = operation_epoch
         self._clear_in_progress = clear_in_progress
@@ -48,7 +51,9 @@ class MemoryArchiveSearch:
         if scan is not None:
             scan.epoch = epoch
         self._check_epoch(epoch)
-        async with self._operation_guard():
+        # Exact references must not queue behind a long fallback pass.
+        slot = self._scan_slots if scan is not None else nullcontext()
+        async with slot, self._operation_guard():
             self._check_epoch(epoch)
             result = await self._repository.search(
                 query=query,

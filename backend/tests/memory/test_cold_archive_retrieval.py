@@ -246,3 +246,42 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
         assert all(event_id not in item["source_event_ids"] for item in payload_after.l3_reflections)
     finally:
         await store.shutdown()
+
+
+async def test_literal_match_in_active_history_does_not_exclude_an_older_day(tmp_path):
+    store = _build_memory(tmp_path)
+    await store.initialize(start_workers=False)
+    try:
+        await store.l1.store(_event("active", content="night ferry boarding at the east gate", timestamp=time.time()))
+        template = await store.l1.get_event("active")
+        for index in range(12):
+            await store._archive_l1_event({
+                **template, "event_id": f"saved-{index}",
+                "content": "night ferry boarding at the west gate" if index == 11 else "a short walk",
+            }, archived_at=time.time() - index * 86400)
+        retrieval = HybridRetrievalService(
+            store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
+        result = await retrieval.query(RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="detail"))
+        assert {"active", "saved-11"}.issubset(row["event_id"] for row in result.l1_events)
+        assert result.trace["archive_coverage"]["status"] == "complete"
+    finally:
+        await store.shutdown()
+
+
+async def test_retained_copy_cannot_override_a_current_inaccessible_revision(tmp_path):
+    store = _build_memory(tmp_path)
+    await store.initialize(start_workers=False)
+    try:
+        await store.l1.store(replace(_event("same", content="current", timestamp=time.time()), user_id="other"))
+        old = {**await store.l1.get_event("same"), "user_id": "u1", "content": "night ferry boarding"}
+        await store._archive_l1_event(old, archived_at=time.time())
+        retrieval = HybridRetrievalService(
+            store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
+        request = RetrievalQuery(query="night ferry boarding", user_id="u1", query_mode="detail")
+        for query in (request, replace(request, read_event_id="same")):
+            result = await retrieval.query(query)
+            assert not result.l1_events
+    finally:
+        await store.shutdown()

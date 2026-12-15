@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import secrets
 import time
-from typing import Any
+from typing import Any, Protocol
 
 from .models import ArchivedL1Evidence
 
@@ -43,6 +43,11 @@ def catalogue_signature(paths: list[Path]) -> bytes:
     return digest.digest()
 
 
+class ArchiveRanker(Protocol):
+    async def add(self, records: list[ArchivedL1Evidence], *, encode: bool) -> list[ArchivedL1Evidence]: ...
+    async def finish(self, fallback: list[ArchivedL1Evidence]) -> tuple[list[ArchivedL1Evidence], bool]: ...
+
+
 @dataclass(slots=True)
 class ArchiveScan:
     """Each scan has one caller. The API receives only its sanitized report."""
@@ -58,9 +63,8 @@ class ArchiveScan:
     errors: int = 0
     budget_exhausted: bool = False
     next_cursor: str | None = None
-    rank_local: Callable[[list[ArchivedL1Evidence]], Awaitable[tuple[list[ArchivedL1Evidence], bool]]] | None = field(
-        default=None, repr=False,
-    )
+    ranker: ArchiveRanker | None = field(default=None, repr=False)
+    active_states: Callable[[list[str]], Awaitable[dict[str, bool]]] | None = field(default=None, repr=False)
     semantic_incomplete: bool = False
     semantic_ids: set[str] = field(default_factory=set, repr=False)
 

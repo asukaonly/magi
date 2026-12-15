@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, cast
 
 from ...archives.vectors import RetainedVectors
 from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
+from ...retrieval_budget import DEFAULT_BUDGET
 from ..embedding_contracts import EventChunkRecord
 from ..ports import MemoryEventRecord
 from .retained import retained_vectors
@@ -25,7 +26,7 @@ class HistoryVectorSession:
     query: str
     identity: tuple[str, int] | None = None
     encoded: list[float] | None = None
-    archive_seconds: float = 3.0
+    archive_seconds: float = DEFAULT_BUDGET.encode_seconds
     archive_incomplete: bool = False
 
 
@@ -57,6 +58,7 @@ class L1EventEmbeddingSearchMixin:
 
     async def history_vectors(
         self, events: list[dict[str, Any]], *, query: str = "", session: HistoryVectorSession | None = None,
+        encode_missing: bool = True,
     ) -> tuple[dict[str, list[LocalVector]], list[float] | None]:
         """Read only the authorized chunks, before any similarity cutoff.
 
@@ -116,7 +118,7 @@ class L1EventEmbeddingSearchMixin:
                 revisions, profile_id=profile.profile_id, dimension=profile.dimension,
             ))
             archived = [row for row in archived if row["event_id"] not in vectors]
-        if archived:
+        if archived and encode_missing:
             start = time.monotonic()
             saved = await retained_vectors(
                 host, archived, profile=profile, deadline=start + state.archive_seconds,

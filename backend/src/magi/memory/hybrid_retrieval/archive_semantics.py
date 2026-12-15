@@ -1,24 +1,30 @@
-"""Supplement empty lexical archive windows with native-only semantic leads."""
+"""Rank governed native projections across batches, limiting only missing-index inference."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+from array import array
 from inspect import iscoroutinefunction
 import sqlite3
 from typing import Any
 
 from ...core.persistence_errors import PersistenceUnavailableError
 from ..archives.models import ArchivedL1Evidence
+from ..l1.embeddings.search import HistoryVectorSession
 
 
-@dataclass(frozen=True, slots=True)
 class ArchivedOriginalRanker:
-    store: Any
-    query: str
-    identity: tuple[str, int]
+    """One query encoding and score distribution per request, independent of batch layout."""
+
+    def __init__(self, store: Any, query: str, identity: tuple[str, int]) -> None:
+        self.store = store
+        self.identity = identity
+        self.session = HistoryVectorSession(query, identity=identity)
+        self._population = array("d")
+        self._leaders: list[tuple[float, ArchivedL1Evidence]] = []
+        self._incomplete = False
 
     @classmethod
     async def prepare(cls, store: Any, query: str) -> ArchivedOriginalRanker | None:
-        """Only the L1 owner can opt in to local document comparison."""
         lookup = getattr(store, "retained_vector_identity", None)
         if not iscoroutinefunction(lookup) or not query.strip():
             return None
@@ -34,24 +40,35 @@ class ArchivedOriginalRanker:
             return None
         return cls(store, query, identity)
 
-    async def rank(
-        self, records: list[ArchivedL1Evidence],
-    ) -> tuple[list[ArchivedL1Evidence], bool]:
-        """Compare approved originals under the same identity used to bind the scan."""
-        from ..history_ranking import SemanticThresholds
+    async def add(self, records: list[ArchivedL1Evidence], *, encode: bool) -> list[ArchivedL1Evidence]:
+        """Return unindexed records so the caller can checkpoint native fallback separately."""
         from ..history_signals import Similarities
-        from ..l1.embeddings.search import HistoryVectorSession
 
-        session = HistoryVectorSession(self.query, identity=self.identity)
+        if not records:
+            return []
         events = [{**row.event, "archived": True, "archived_at": row.archived_at} for row in records]
         try:
-            vectors, query = await self.store.history_vectors(events, query=self.query, session=session)
-            if not query or not vectors:
-                return [], True
-            scores = Similarities.build(vectors).scores(query=query)
+            vectors, query = await self.store.history_vectors(
+                events, query=self.session.query, session=self.session, encode_missing=encode,
+            )
+            if not vectors or not query:
+                return records
+            def compare() -> dict[str, float]:
+                return Similarities.build(vectors).scores(query=query)
+
+            scores = await asyncio.to_thread(compare)
         except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
-            return [], True
-        threshold = SemanticThresholds.estimate(sorted(scores.values(), reverse=True)).clue
-        leads = [row for row in records if row.record_id in scores and scores[row.record_id] >= threshold]
-        leads.sort(key=lambda row: scores[row.record_id], reverse=True)
-        return leads[:5], session.archive_incomplete or len(scores) != len(records)
+            self._incomplete = True
+            return records
+        self._population.extend(scores.values())
+        self._leaders.extend((scores[row.record_id], row) for row in records if row.record_id in scores)
+        self._leaders.sort(key=lambda pair: (-pair[0], -pair[1].occurred_at, pair[1].record_id))
+        del self._leaders[5:]
+        return [row for row in records if row.record_id not in scores]
+
+    async def finish(self, fallback: list[ArchivedL1Evidence]) -> tuple[list[ArchivedL1Evidence], bool]:
+        from ..history_ranking import SemanticThresholds
+
+        missing = await self.add(fallback, encode=True)
+        threshold = SemanticThresholds.estimate(sorted(self._population, reverse=True)).clue
+        return [row for score, row in self._leaders if score >= threshold], bool(missing or self._incomplete)

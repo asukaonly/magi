@@ -54,14 +54,19 @@ only its historical display fields. Both paths check the scoped plugin object
 and revision identities against current barriers even when a stale retained
 copy still exists under another event ID.
 
-Undated hybrid recall checks at most eight archived batches and 1,024 rows
-per archive pass, including the fallback for sparse active results. An active
-L1 hit covering all substantive terms can avoid a supplementary read.
-Dialogue-only records cannot suppress that read, even if an older classifier
-treated the question as a self-report. Historical questions can still be
-requested explicitly. Date ranges and exact event IDs remain independent
-lookups. A batch date identifies when the data was archived and cannot serve
-as the event's date.
+An active hit, even an exact literal hit, cannot close a history search.
+Scope and authorization determine eligibility. Physical placement affects
+how the provider obtains the record. A newer active revision always masks
+its retired copy, even when the active row cannot be disclosed. The model
+reader checks ownership, session, source, correction and egress before
+scoring an archived candidate.
+
+Fallback work observes resource budgets independent of the display limit.
+The local defaults allow two concurrent fallback scans. One undated pass
+can visit 4,096 batches or 131,072 records. Both dated and undated passes
+check payload volume (128 MiB) and elapsed time (45 seconds) between
+batches. These are soft work thresholds. Exact references can bypass the
+scan queue. A batch date describes archival, never occurrence.
 
 The retrieval trace includes `archive_coverage` with a stage status, the window's
 file and row counts, the candidate file count, earliest archival timestamp
@@ -87,13 +92,14 @@ missing projections. No external adapter receives an archived document.
 An incomplete chunk set cannot stand in for the full document. Device-local
 projections stay out of portable backups and readable exports.
 
-Timeline discovery can include these vectors when the owner explicitly includes
-the archive. Hybrid recall keeps the existing lexical search window first.
-On a clean lexical miss, a local profile can compare up to 16 authorized L1
-originals per pass, with a three-second document encoding budget. Scope,
-time, revision, correction and withdrawal checks precede encoding. The reader
-checks the archive catalogue again before releasing semantic results. A change
-of embedding identity invalidates any continuation.
+Timeline discovery and chat can both reuse these vectors. Chat compares
+indexed records across the lexical window even if the window contains
+literal hits. The active model profile pins a shared query encoding and
+one score population across batches. For unindexed records, fallback
+can encode up to 128 authorized L1 originals per pass with a 15-second
+native document budget. The reader checks the archive catalogue again
+before releasing semantic results. Changing the embedding identity
+invalidates the continuation.
 
 When more originals remain, the next pass resumes at the end of the encoded
 window, even within a batch. A dated continuation can reuse the initial

@@ -19,6 +19,7 @@ from typing import Any, AsyncIterator, Literal
 import aiosqlite
 
 from ..evidence import L1RetrievalScope
+from ..retrieval_budget import DEFAULT_BUDGET, ReadMeter
 from ..retained_governance import (
     blocked_source_references, history_references, source_forget_ranges, withdrawn_source_references,
 )
@@ -34,9 +35,9 @@ from .catalogue import ARCHIVE_NAME, MAX_PAYLOAD_BYTES, ArchiveCatalogue, load_o
 from .ports import ArchiveGovernanceUnavailable
 
 _PAGE_SIZE = 64
-_RECALL_MAX_FILES = 8
-_RECALL_MAX_L1_ROWS = 1024
-_LOCAL_WINDOW = 16
+_RECALL_MAX_FILES = DEFAULT_BUDGET.max_files
+_RECALL_MAX_L1_ROWS = DEFAULT_BUDGET.max_records
+_LOCAL_WINDOW = DEFAULT_BUDGET.max_encodings
 
 
 @asynccontextmanager
@@ -165,16 +166,17 @@ class ArchiveReader:
             else None
         )
         issues: Counter[ArchiveIssueCode] = Counter()
-        retained: list[tuple[float, str, str, ArchiveRecord]] = []
+        retained: list[tuple[bool, float, str, str, ArchiveRecord]] = []
         seen: set[bytes] = set()
         total = 0
         bounded = scan.bounded if scan is not None else match_l1_text is not None
         remaining_rows = _RECALL_MAX_L1_ROWS if bounded else None
+        meter = ReadMeter()
         resume = Position()
         stop: Position | None = None
-        # Scan the full lexical window even if the native encoder has a smaller
-        # budget. Only a lexical miss can consume the semantic continuation.
-        local = scan is not None and scan.rank_local is not None and accept_l1 is not None
+        # Indexed vectors participate even when the same window contains literal hits.
+        ranker = scan.ranker if scan is not None and accept_l1 is not None else None
+        local = ranker is not None
         local_rows: list[ArchivedL1Evidence] = []
         checkpoint: tuple[Position, set[bytes]] | None = None
         overflow = False
@@ -196,9 +198,10 @@ class ArchiveReader:
                     issues["archive_unreadable"] += 1
                 if scan is not None:
                     scan.total_candidate_files = len(paths)
-                    if bounded or local:
-                        signature = await asyncio.to_thread(catalogue_signature, paths)
+                    signature = await asyncio.to_thread(catalogue_signature, paths)
                     resume, seen = self._cursors.resume(scan, signature)
+                if self._archive_dir.is_symlink():
+                    raise ArchiveGovernanceUnavailable("Archive root unavailable")
                 root = self._archive_dir.resolve()
                 for index in range(resume.file_index, len(paths)):
                     if stop is not None:
@@ -216,7 +219,7 @@ class ArchiveReader:
                         or path.resolve().parent != root
                     ):
                         issues["archive_unsafe"] += 1
-                        if bounded:
+                        if scan is not None or accept_l1 is not None:
                             break
                         continue
                     try:
@@ -231,7 +234,7 @@ class ArchiveReader:
                                 {"archived_l1_events", "archived_l3_summaries"}
                             ):
                                 issues["archive_unreadable"] += 1
-                                if bounded:
+                                if scan is not None or accept_l1 is not None:
                                     break
                                 continue
                             for candidate_layer, table, key in (
@@ -260,17 +263,17 @@ class ArchiveReader:
                                 parameters: list[Any] = [MAX_PAYLOAD_BYTES]
                                 if normalized_event_ids is not None:
                                     parameters.append(json.dumps(normalized_event_ids))
-                                projection = "CASE WHEN length(payload_json) <= ? THEN payload_json END"
+                                projection = "CASE WHEN length(CAST(payload_json AS BLOB)) <= ? THEN payload_json END"
                                 scan_order = ""
                                 if match_l1_text is not None and not local:
                                     # Keep each ID so a newer, nonmatching revision still masks an older copy.
-                                    projection = """CASE WHEN length(payload_json) > ? THEN NULL
+                                    projection = """CASE WHEN length(CAST(payload_json AS BLOB)) > ? THEN NULL
                                         WHEN NOT json_valid(payload_json) THEN payload_json
                                         WHEN matches_recall_text(json_extract(payload_json, '$.content'),
                                             CASE WHEN json_type(payload_json, '$.metadata_json.projection.source_details')='array'
                                                  THEN payload_json END) THEN payload_json
                                         ELSE 0 END"""
-                                if remaining_rows is not None or local:
+                                if remaining_rows is not None or scan is not None:
                                     if (index == resume.file_index and candidate_layer == resume.layer
                                             and resume.before_row is not None):
                                         event_filter += (" AND" if event_filter else " WHERE") + " rowid < ?"
@@ -286,7 +289,7 @@ class ArchiveReader:
                                     parameters,
                                 ) as cursor:
                                     while True:
-                                        size = _LOCAL_WINDOW - len(local_rows) if local and not checkpoint else _PAGE_SIZE
+                                        size = min(_PAGE_SIZE, _LOCAL_WINDOW - len(local_rows)) if local and not checkpoint else _PAGE_SIZE
                                         rows = list(await cursor.fetchmany(size))
                                         if not rows:
                                             break
@@ -296,6 +299,7 @@ class ArchiveReader:
                                         for row in rows:
                                             last_row = int(row["scan_row"])
                                             if scan is not None:
+                                                meter.charge(row["payload_json"])
                                                 scan.scanned_rows += 1
                                                 archived_at = row["archived_at"]
                                                 if isinstance(archived_at, (int, float)) and math.isfinite(archived_at):
@@ -347,20 +351,24 @@ class ArchiveReader:
                                             raise ArchiveGovernanceUnavailable(
                                                 "Archive governance is unavailable"
                                             ) from exc
+                                        active = {}
+                                        if scan and scan.active_states and candidates and candidate_layer == "l1":
+                                            active = await scan.active_states([item.record_id for item, _, _ in candidates])
+                                        approved = []
                                         for item, references, lexical in candidates:
                                             if "*" in blocked or blocked.intersection(references):
                                                 continue
+                                            if active.get(item.record_id):
+                                                continue
                                             if local and isinstance(item, ArchivedL1Evidence):
-                                                if checkpoint:
-                                                    overflow = True
-                                                else:
-                                                    local_rows.append(item)
+                                                approved.append(item)
                                                 if match_l1_text is not None and not match_l1_text(item.content):
                                                     continue
                                             if not lexical:
                                                 continue
                                             total += 1
                                             entry = (
+                                                bool(scan and normalized_query and normalized_query in item.content.casefold()),
                                                 item.occurred_at,
                                                 item.layer,
                                                 item.record_id,
@@ -368,14 +376,23 @@ class ArchiveReader:
                                             )
                                             if len(retained) < offset + limit:
                                                 heapq.heappush(retained, entry)
-                                            elif entry[:3] > retained[0][:3]:
+                                            elif entry[:4] > retained[0][:4]:
                                                 heapq.heapreplace(retained, entry)
+                                        if ranker and approved:
+                                            missing = await ranker.add(approved, encode=False)
+                                            if checkpoint:
+                                                overflow |= bool(missing)
+                                            else:
+                                                local_rows.extend(missing)
                                         if local and not checkpoint and len(local_rows) == _LOCAL_WINDOW:
                                             checkpoint = Position(index, candidate_layer, last_row), seen.copy()
+                                        if scan and meter.exhausted():
+                                            stop = Position(index, candidate_layer, last_row)
+                                            break
                                         # A dated continuation exists only after a complete lexical
                                         # miss against this catalogue. Avoid rereading the entire
                                         # remaining range for each native batch.
-                                        if overflow and checkpoint and not bounded and scan and scan.cursor:
+                                        if overflow and checkpoint and not bounded and scan and scan.cursor and not total:
                                             stop, seen = checkpoint
                                             break
                                 if remaining_rows == 0 and last_row is not None:
@@ -387,7 +404,7 @@ class ArchiveReader:
                                             break
                     except (aiosqlite.Error, OSError):
                         issues["archive_unreadable"] += 1
-                        if remaining_rows is not None:
+                        if scan is not None or accept_l1 is not None:
                             # Unread rows could mask revisions in an older batch.
                             break
                 await governance.rollback()
@@ -395,17 +412,21 @@ class ArchiveReader:
             raise
         except (aiosqlite.Error, OSError) as exc:
             raise ArchiveGovernanceUnavailable("Archive governance is unavailable") from exc
-        ordered = sorted(retained, key=lambda row: row[:3], reverse=True)
-        items = [row[3] for row in ordered[offset : offset + limit]]
-        if not total and not issues and local_rows and scan is not None and scan.rank_local is not None:
-            matches, scan.semantic_incomplete = await scan.rank_local(local_rows)
-            if await self.history_revision() != signature:
-                raise ArchiveCursorExpired
+        ordered = sorted(retained, key=lambda row: row[:4], reverse=True)
+        items = [row[4] for row in ordered[offset : offset + limit]]
+        if not issues and ranker is not None and scan is not None:
+            # Rebuilding absent projections is the expensive fallback. It can
+            # consume a continuation, while indexed matches need no inference.
+            matches, scan.semantic_incomplete = await ranker.finish(local_rows)
             if overflow and checkpoint:
                 stop, seen = checkpoint
-            scan.semantic_ids = {item.record_id for item in matches}
-            total = len(matches)
-            items = list(matches[:limit])
+            existing = {item.record_id for item in items}
+            extra = [item for item in matches if item.record_id not in existing][:limit-len(items)]
+            scan.semantic_ids = {item.record_id for item in extra}
+            total += len(extra)
+            items.extend(extra)
+        if scan is not None and signature and await self.history_revision() != signature:
+            raise ArchiveCursorExpired
         if scan is not None:
             scan.errors += sum(issues.values())
             if stop is not None:

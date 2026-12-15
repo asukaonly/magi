@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
+from inspect import iscoroutinefunction
 from typing import Any, Optional, cast
 
 from ..archives.models import ArchivedL1Evidence
 from ..archives.progress import ArchiveCursorExpired, ArchiveScan, fingerprint
-from ..evidence.recall import is_conversation_only, requests_conversation, select_evidence
+from ..evidence.recall import is_conversation_only, requests_conversation
 from ..privacy_filter import is_active_chat_llm_local, resolve_privacy_filter_settings
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
-from .answerability import extract_query_tokens
 from .archive_semantics import ArchivedOriginalRanker
-from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .handlers import L1Handler
 from .retained_scope import current_retained_scope
 from .models import (
@@ -27,13 +26,6 @@ from .service_policy import comparison_backstop_queries, rule_backstop_reason
 
 
 _ARCHIVE_CANDIDATE_WINDOW = 20
-
-
-def _covers_terms(content: str, terms: set[str]) -> bool:
-    # Normalization only changes English suffixes. Reject missing stems before
-    # segmenting the body, especially for unrelated retained records.
-    lowered = content.lower()
-    return all(term[:2] in lowered for term in terms) and terms.issubset(extract_query_tokens(content))
 
 
 class HybridRetrievalBackstopMixin:
@@ -164,7 +156,7 @@ class HybridRetrievalBackstopMixin:
         payload: RetrievalPayload,
         l1: L1Handler | None,
     ) -> None:
-        """Consult retained originals when active records only cover part of a fact query."""
+        """Keep retained history in scope independently of active evidence density."""
         host = cast(Any, self)
         memory = getattr(host, "_memory", None)
         archives = getattr(memory, "archives", None) if memory is not None else None
@@ -191,36 +183,9 @@ class HybridRetrievalBackstopMixin:
         def accept_l1(event: dict[str, Any]) -> bool:
             return allowed(event) and (conversations or not is_conversation_only(event))
 
-        visible_hits = select_evidence(
-            [event for event in payload.l1_events if accept_l1(event)], request.query,
-            include_conversation=conversations,
-        )
-        hot_sparse = len(visible_hits) < max(1, int(host._config.fallback_trigger_threshold))
-        check_originals = not has_historical_range and not hot_sparse
-        terms: set[str] = set()
-        if check_originals:
-            shape = payload.trace.get("recall_shape", {})
-            reason = ""
-            if shape.get("operation", "search") != "search" or shape.get("freshness") == "current":
-                reason = "current_or_structured"
-            elif l1 is None or not any(plan.layer == "L1" for plan in decision.plans):
-                reason = "no_l1_plan"
-            else:
-                terms = set(extract_query_tokens(request.query)) - CHINESE_GRAMMATICAL_PARTICLES
-                if not terms:
-                    reason = "no_search_terms"
-                elif any(
-                    not is_conversation_only(hit) and _covers_terms(hit.get("content") or "", terms)
-                    for hit in visible_hits
-                ):
-                    reason = "active_term_match"
-            if reason:
-                payload.trace["archive_coverage"] = (
-                    ArchiveScan(b"", False).report("stale", "restart_search") if request.archive_cursor
-                    else ArchiveScan(b"", False).report("skipped", reason)
-                )
-                return
-
+        active_states = getattr(getattr(memory, "l1", None), "get_raw_event_active_states", None)
+        if not iscoroutinefunction(active_states):
+            active_states = None
         limit = max(1, min(int(request.limit or 10), _ARCHIVE_CANDIDATE_WINDOW))
         source_filters = tuple(request.source_filters) if request.source_filters else None
         local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
@@ -233,22 +198,20 @@ class HybridRetrievalBackstopMixin:
                 request.query, request.user_id, request.session_id, request.query_mode, request.time_range,
                 request.domain_filters, source_filters, request.context_scope, sorted(scopes),
                 request.include_conversation, local, resolve_privacy_filter_settings().model_dump(mode="json"),
-                start_time, end_time, check_originals, limit, ranker.identity if ranker else None,
+                start_time, end_time, limit, ranker.identity if ranker else None,
                 *([retained.key] if retained else []),
             ),
             bounded=not has_historical_range, cursor=request.archive_cursor,
-            rank_local=ranker.rank if ranker else None,
+            ranker=ranker, active_states=active_states,
         )
         try:
             result = await archives.search(
-                query="" if check_originals else request.query or "",
-                layer="l1" if check_originals else None,
+                query=request.query or "",
                 start_time=float(start_time) if start_time is not None else None,
                 end_time=float(end_time) if end_time is not None else None,
                 source_filters=source_filters,
                 accept_l1=accept_l1,
-                match_l1_text=(lambda content: _covers_terms(content, terms)) if check_originals else None,
-                limit=_ARCHIVE_CANDIDATE_WINDOW if check_originals else limit,
+                limit=_ARCHIVE_CANDIDATE_WINDOW,
                 scan=scan,
             )
             # A dated question can ask for the day's events without naming their content.
@@ -259,7 +222,7 @@ class HybridRetrievalBackstopMixin:
                 not result.items and not result.partial and start_time is not None and (request.query or "").strip()
                 and not request.archive_cursor and (ranker is None or browse)
             ):
-                scan = ArchiveScan(scope=scan.scope, bounded=False)
+                scan = ArchiveScan(scope=scan.scope, bounded=False, active_states=active_states)
                 result = await archives.search(
                     query="",
                     start_time=float(start_time),
@@ -303,7 +266,7 @@ class HybridRetrievalBackstopMixin:
                         **record.event,
                         "archived": True,
                         "retrieval_source": "archive_lead" if record.record_id in scan.semantic_ids else "cold_archive",
-                        "retrieval_score": 0.45,
+                        "retrieval_score": 0.0,
                     }
                 )
                 existing_l1_ids.add(record.record_id)
@@ -324,11 +287,12 @@ class HybridRetrievalBackstopMixin:
                 )
                 existing_l3_ids.add(record.record_id)
                 added += 1
-        if originals and check_originals and l1 is not None:
-            if not scan.semantic_ids:
-                originals = await l1.rank_archived_originals(originals, query=request.query)
-            originals = originals[:limit]
-        payload.l1_events.extend(originals)
+        if originals and l1 is not None:
+            originals = await l1.rank_archived_originals(originals, query=request.query)
+        originals = originals[:limit]
+        if originals:
+            payload.l1_events.extend(originals)
+            payload.l1_events.sort(key=lambda row: float(row.get("retrieval_score") or 0), reverse=True)
         added += len(originals)
         if added:
             payload.trace["cold_archive_hits"] = added

@@ -130,6 +130,9 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
         include_embedding_fields=False,
     )
     if not rows and (archives := getattr(memory, "archives", None)) is not None:
+        states = await memory.l1.get_raw_event_active_states([request.read_event_id])
+        if states.get(request.read_event_id):
+            return RetrievalPayload(trace={"query_mode": mode, "resolved_time_range": time_range})
         archive = await archives.search(
             event_ids=(request.read_event_id,), layer="l1", limit=1,
             start_time=time_range.get("start"), end_time=time_range.get("end"),
