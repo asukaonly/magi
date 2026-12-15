@@ -56,7 +56,8 @@ class HistoryResults:
                 await local_profile(l1, session)
                 if (page.embedding == _query_identity(session)
                         and session.identity == scan.vector_revision[:2]
-                        and await l1.history_vector_revision() == scan.vector_revision):
+                        and await l1.history_vector_revision() == scan.vector_revision
+                        and self._pages.get(key) is page):
                     self._pages.move_to_end(key)
                     return key, list(page.hits)
             return key, None
