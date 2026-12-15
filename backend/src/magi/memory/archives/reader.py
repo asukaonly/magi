@@ -431,10 +431,12 @@ class ArchiveReader:
             if overflow and checkpoint:
                 stop = checkpoint
             existing = {item.record_id for item in items}
-            extra = [item for item in matches if item.record_id not in existing][:limit-len(items)]
+            # Keep the strongest literal when the caller asks for a single result.
+            # Otherwise let qualified semantic leads compete at the host ranker.
+            extra = [item for item in matches if item.record_id not in existing][:limit - int(bool(items))]
             scan.semantic_ids = {item.record_id for item in extra}
             total += len(extra)
-            items.extend(extra)
+            items = [*items[:limit - len(extra)], *extra]
         if scan is not None and signature and await self.history_revision() != signature:
             raise ArchiveCursorExpired
         if scan is not None:

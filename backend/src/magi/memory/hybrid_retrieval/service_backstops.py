@@ -289,7 +289,14 @@ class HybridRetrievalBackstopMixin:
                 added += 1
         if originals and l1 is not None:
             originals = await l1.rank_archived_originals(originals, query=request.query)
-        originals = originals[:limit]
+        # A lexical reranker can push every independent semantic lead out
+        # of a small window. Keep one inspectable clue below direct hits.
+        window = originals[:limit]
+        if limit > 1 and scan.semantic_ids and not any(row["event_id"] in scan.semantic_ids for row in window):
+            lead = next((row for row in originals[limit:] if row["event_id"] in scan.semantic_ids), None)
+            if lead is not None:
+                window[-1] = lead
+        originals = window
         if originals:
             payload.l1_events.extend(originals)
             payload.l1_events.sort(key=lambda row: float(row.get("retrieval_score") or 0), reverse=True)

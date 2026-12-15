@@ -275,3 +275,18 @@ async def test_indexed_older_neighbor_competes_with_active_and_archived_literal_
     assert {"active", "retained-0", "retained-2"}.issubset(row["event_id"] for row in result.l1_events)
     assert result.trace["archive_coverage"]["status"] == "complete"
     assert not emitted
+
+
+async def test_a_full_literal_window_cannot_evict_every_independent_semantic_lead(local):
+    memory, old, retrieval, emitted = local
+    await memory._archive_l1_events([
+        old,
+        *[{**old, "event_id": f"hit-{i}", "content": f"avian display {i}", "timestamp": _OLD + i + 1}
+          for i in range(30)],
+    ], archived_at=time.time())
+    payload = await retrieval.query(_request(limit=5))
+    rows = [row for row in payload.l1_events if row.get("archived")]
+    assert any(row["event_id"] == "old" and row["retrieval_source"] == "archive_lead" for row in rows)
+    assert any(row["event_id"].startswith("hit-") for row in rows)
+    assert len(rows) <= 5
+    assert _ORIGINAL in emitted
