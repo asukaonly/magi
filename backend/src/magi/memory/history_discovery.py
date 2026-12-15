@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Coroutine
 from dataclasses import dataclass
 import sqlite3
-from typing import Any
+from typing import Any, TypeVar
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_anchor import related_to
@@ -40,6 +41,27 @@ def _score(ranking: HistoryRanking, events: list[Event], vectors: Vectors, encod
     ranking.add(events, scores)
 
 
+_T = TypeVar("_T")
+
+
+async def _ranking_step(work: Coroutine[Any, Any, _T]) -> _T:
+    """Keep the scan slot and work file until the current thread stops using them."""
+    worker = asyncio.create_task(work)
+    cancellation = None
+    while not worker.done():
+        try:
+            # Waiting never cancels the underlying thread. A second request to
+            # cancel must not close the file during the same batch either.
+            await asyncio.wait({worker})
+        except asyncio.CancelledError as exc:
+            cancellation = exc
+    if cancellation is not None:
+        if not worker.cancelled():
+            worker.exception()
+        raise cancellation
+    return worker.result()
+
+
 async def _query(
     scan: HistoryScan, session: HistoryVectorSession, limit: int, separate_literals: bool,
 ) -> tuple[Ranked, set[str]]:
@@ -56,8 +78,8 @@ async def _query(
         async for rows in scan.batches():
             raw, encoded, state = await read_vectors(scan.history, rows, session.query, session=session)
             coverage.add(state)
-            await asyncio.to_thread(_score, ranking, rows, raw, encoded)
-        ranked = await asyncio.to_thread(ranking.finish)
+            await _ranking_step(asyncio.to_thread(_score, ranking, rows, raw, encoded))
+        ranked = await _ranking_step(asyncio.to_thread(ranking.finish))
     finally:
         ranking.close()
     if separate_literals:

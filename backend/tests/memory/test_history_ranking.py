@@ -164,3 +164,63 @@ def test_common_words_spill_numeric_evidence_and_late_originals_can_still_win(mo
     assert file.closed
     assert ("old", ("terms",)) in ranked
     assert len(ranking.matches) <= 3 * 64
+
+
+@pytest.mark.parametrize("step", ["add", "finish"])
+async def test_cancelled_search_waits_for_spill_user_before_closing(monkeypatch, step):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from magi.memory import history_discovery, history_lexical
+    from magi.memory.history_ranking import HistoryRanking
+
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    observed = []
+    ranking = HistoryRanking("notes", None)
+    monkeypatch.setattr(history_lexical, "_WINDOW", 2)
+    monkeypatch.setattr(history_discovery, "HistoryRanking", lambda *args: ranking)
+    monkeypatch.setattr(history_discovery, "read_vectors", AsyncMock(return_value=({}, None, "unavailable")))
+
+    async def pages():
+        yield _rows(10)
+        pytest.fail("Cancellation should stop the search before the next batch")
+
+    async def single_page():
+        yield _rows(10)
+
+    def pause():
+        spill = ranking.pool._file
+        assert spill is not None
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+        observed.append(spill.closed)
+
+    if step == "add":
+        add = ranking.add
+
+        def paused_add(rows, semantic):
+            add(rows, semantic)
+            pause()
+
+        monkeypatch.setattr(ranking, "add", paused_add)
+    else:
+        monkeypatch.setattr(ranking, "finish", pause)
+    scan = SimpleNamespace(archived=True, history=None, batches=pages if step == "add" else single_page)
+    task = asyncio.create_task(history_discovery._query(scan, SimpleNamespace(query="notes"), 5, False))
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        spill = ranking.pool._file
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert observed == [False]
+    assert spill.closed
