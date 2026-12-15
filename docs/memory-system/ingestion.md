@@ -284,3 +284,12 @@ L3 groups only explicitly marked records, preserving every contributing event
 ID. Missing declarations leave evidence verbatim. Offline temporal summary
 features are separate from online retrieval and pass the provider's egress
 policy before model use.
+
+For personal retrieval, each structured aggregate carries a request-local
+dependency list of record IDs, occurrence times and source ownership. The
+list includes records beyond the displayed page and is never serialized.
+The host verifies the original source restriction, accepted capture windows
+and current visibility before returning the result. Missing coverage removes
+exact totals from the aggregate and the chat context. A revoked dependency
+invalidates the result. No live source lookup is required for historical
+declarations on an unloaded plugin.

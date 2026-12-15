@@ -72,3 +72,37 @@ def bind_retained_scope(scope: RetainedSourceScope | None) -> Iterator[None]:
         yield
     finally:
         _current.reset(token)
+
+
+_dependencies: ContextVar[list[dict[str, Any]] | None] = ContextVar("structured_dependencies", default=None)
+
+
+@contextmanager
+def capture_structured_dependencies() -> Iterator[list[dict[str, Any]]]:
+    """Keep aggregate lineage local to one request, outside serialized evidence."""
+    dependencies: list[dict[str, Any]] = []
+    token = _dependencies.set(dependencies)
+    try:
+        yield dependencies
+    finally:
+        _dependencies.reset(token)
+
+
+def record_structured_dependencies(events: list[dict[str, Any]]) -> None:
+    """Remember ownership for every counted event, even those omitted from the item list."""
+    from ..privacy_filter import parse_event_metadata
+
+    dependencies = _dependencies.get()
+    if dependencies is None:
+        return
+    for event in events:
+        metadata = parse_event_metadata(event.get("metadata_json") or event.get("metadata"))
+        dependencies.append({
+            "event_id": event["event_id"], "timestamp": event["timestamp"], "source": event["source"],
+            "metadata": {
+                name: metadata[name] for name in (
+                    "source_connection_id", "source_id", "source_object_id", "source_object_version",
+                    "source_domain", "source_provider", "thread_id",
+                ) if isinstance(metadata.get(name), str)
+            },
+        })

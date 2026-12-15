@@ -793,3 +793,87 @@ async def test_scoped_service_ranks_only_the_authorized_original(tmp_path, monke
     )
     assert ranked and all(ids == ["event-work"] for ids in ranked)
     assert [item["memory_ref"] for item in result["recall"]["findings"]] == ["event-work"]
+
+
+@pytest.mark.asyncio
+async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope_selection(tmp_path, monkeypatch):
+    from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+    from magi.memory.structured_recall.generic import expand_generic_structured_recall
+    from magi.memory.tool_context_historical import compact_historical_recall
+
+    service, _, connections = setup_service(tmp_path, RetrievalPayload())
+    # No source registration: the retained records carry the historical owner.
+    rows = []
+    for account in ("work", "private"):
+        connections[account] = PluginConnection(
+            connection_id=account, plugin_id="reader", display_name=account, enabled=True,
+        )
+        for number in range(102):
+            rows.append({
+                "event_id": f"{account}-{number}", "content": f"Page {number}", "timestamp": number,
+                "source": "reader", "l1_retrieval_scope": "fact_authoritative", "user_id": "u1",
+                "metadata_json": {
+                    "source_domain": "browser", "source_provider": "reader", "source_connection_id": account,
+                    "source_id": "history", "source_object_id": str(number), "source_object_version": "v1",
+                    "source_facets": [
+                        {"name": "browser.domain", "text": "example.com"},
+                        {"name": "browser.visit_count", "numeric": 2},
+                    ],
+                },
+            })
+    store = SimpleNamespace(find_events_by_source_facets=AsyncMock(return_value=rows))
+    shape = RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive")
+
+    async def query(request):
+        payload = RetrievalPayload(trace={"recall_shape": shape.to_dict()})
+        result = await expand_generic_structured_recall(
+            l1_store=store, request=request, recall_shape=shape, payload=payload,
+        )
+        payload.structured_results.append(result)
+        return payload
+
+    service.memory.query = query
+    lookup = AsyncMock(return_value={
+        ("work", "history"): {"latest": "complete", "gap_count": 0, "start": None, "end": None},
+    })
+    monkeypatch.setattr("magi.awareness.retrieval.service.coverage_reports", lookup)
+
+    async def recall():
+        result = await service.retrieve(
+            RetrievalQuery(query="Count visits to example.com", user_id="u1"),
+            source_scope={"account": "work"}, retrieval_policy="memory_only",
+        )
+        return result["recall"]
+
+    result = await recall()
+    assert set(lookup.await_args.args[1]) == {("work", "history")}
+    assert result["coverage"]["can_claim_total"] is True
+    assert result["structured_results"][0]["summary"]["metric_total"] == 204
+    assert len(result["structured_results"][0]["items"]) == 100
+    assert "work-101" not in str(result)
+    reads = service.governance.all_visible.await_args.args[1]
+    assert len(reads) == 102 and reads[-1].event_ids == ("work-101",)
+    assert "Total visits: 204" in compact_historical_recall(result, max_items=5, max_text_chars=400)
+
+    lookup.return_value = {}
+    result = await recall()
+    assert result["coverage"]["can_claim_total"] is False
+    assert result["structured_results"][0]["coverage"]["kind"] == "partial"
+    assert "metric_total" not in result["structured_results"][0]["summary"]
+    assert "Total visits" not in compact_historical_recall(result, max_items=5, max_text_chars=400)
+
+    service.governance.all_visible.return_value = False
+    result = await recall()
+    assert result["coverage"]["reason"] == "memory_changed"
+    assert not result.get("structured_results")
+
+    service.governance.all_visible.return_value = True
+
+    async def withdraw(*args, **kwargs):
+        connections.pop("work")
+        return {}
+
+    lookup.side_effect = withdraw
+    result = await recall()
+    assert result["coverage"]["reason"] == "memory_changed"
+    assert not result.get("structured_results")

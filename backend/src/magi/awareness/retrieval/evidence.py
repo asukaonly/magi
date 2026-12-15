@@ -113,3 +113,26 @@ def rank_latest_observations(
     if payload.trace.get("observation_ambiguous") or (anchor and anchor != ranked[0].get("memory_ref")):
         return False
     return not undated and len(places) <= 1 and (len(dated) == 1 or dated[0][0] > dated[1][0])
+
+
+def structured_reads(events: list[dict[str, Any]]) -> list[EvidenceRead]:
+    """Check the complete set behind a structured result, including undisplayed rows."""
+    return retained_reads([
+        {
+            "source": row["source"], "memory_ref": row["event_id"], "occurred_at": row["timestamp"],
+            "source_ref": event_source_ref(row),
+        }
+        for row in events
+    ])
+
+
+def limit_structured_claims(recall: dict[str, Any]) -> None:
+    """If source coverage is uncertain, individual observations remain usable."""
+    for result in recall.get("structured_results", []):
+        coverage = result.setdefault("coverage", {})
+        coverage.update(
+            kind="partial", can_claim_total=False, total_count=None, omitted_count=None,
+            reason=coverage.get("reason") or "source_coverage_incomplete",
+        )
+        summary = result.get("summary") or {}
+        result["summary"] = {key: summary[key] for key in ("metric_label", "scope_label") if key in summary}

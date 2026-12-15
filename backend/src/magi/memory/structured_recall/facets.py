@@ -7,6 +7,7 @@ from typing import Any
 
 from ..archives.ports import ArchiveSearchRepository
 from ..hybrid_retrieval.models import RetrievalQuery
+from ..hybrid_retrieval.retained_scope import record_structured_dependencies
 from ..recall_events import recall_event_filter
 from .governance import EventIdBlocklist, exclude_governed_events
 from .retained import retained_facets
@@ -62,6 +63,7 @@ async def read_facets(
     allowed = await exclude_governed_events(
         candidates, event_id_blocklist=event_id_blocklist, is_local_llm=request.is_local_llm,
     )
+    record_structured_dependencies(allowed)
     return allowed, reason
 
 

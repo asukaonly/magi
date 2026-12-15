@@ -18,14 +18,16 @@ from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.finding_window import fit_finding_page
 from ...memory.hybrid_retrieval.models import RetrievalPayload
-from ...memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
+from ...memory.hybrid_retrieval.retained_scope import (
+    RetainedSourceScope, bind_retained_scope, capture_structured_dependencies,
+)
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import named_subject_unconfirmed, project_historical_recall
 from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
     annotate_local_findings, event_metadata, event_source_ref, merge_findings, retained_reads,
-    rank_latest_observations,
+    rank_latest_observations, limit_structured_claims, structured_reads,
 )
 from ..coverage_windows import coverage_reports
 from .executor import SourceQueryExecutor, check_cancellation
@@ -135,7 +137,10 @@ class PersonalRetrievalService:
             if request.source_filters:
                 sources.intersection_update(request.source_filters)
             local_request.source_filters = sorted(sources) or request.source_filters
-        with bind_retained_scope(source_boundary), timing_scope() as durations:
+        with (
+            bind_retained_scope(source_boundary), timing_scope() as durations,
+            capture_structured_dependencies() as dependencies,
+        ):
             try:
                 payload = await asyncio.wait_for(self.memory.query(local_request), timeout=25)
             except TimeoutError:
@@ -151,9 +156,15 @@ class PersonalRetrievalService:
         # Semantic domain hints choose follow-up, while explicitly named sources constrain evidence.
         restricted = bool(explicit.domain or scope.provider or scope.account or scope.object_id or scope.thread_id)
         if restricted:
-            payload = await self._retained_scope(scope, selected).restrict_verified(
+            source_boundary = self._retained_scope(scope, selected)
+            structured = payload.structured_results
+            payload = await source_boundary.restrict_verified(
                 payload, memory=self.memory, request=local_request,
             )
+            if structured and dependencies and all(source_boundary.allows(row) for row in dependencies):
+                payload.structured_results = structured
+        if not payload.structured_results:
+            dependencies.clear()
         names = await self._canonical_names(payload)
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
@@ -181,7 +192,7 @@ class PersonalRetrievalService:
         reports: list[dict[str, Any]] = []
         local_exhaustive = recall["coverage"].get("kind") == "exhaustive" and bool(recall["coverage"].get("can_claim_total"))
         retained_owners = {
-            (ref["connection_id"], ref["source_id"]) for event in payload.l1_events
+            (ref["connection_id"], ref["source_id"]) for event in (*payload.l1_events, *dependencies)
             if (ref := event_source_ref(event))
         }
         owners_for_coverage = retained_owners | {(c.connection_id, c.source.source_id) for c in selected}
@@ -294,7 +305,9 @@ class PersonalRetrievalService:
                     reports.append({"connection_id": candidate.connection_id, "satisfied": False,
                                     "complete": False, "reason": "governance_changed"})
         retained = recall["findings"]
-        reads = retained_reads(retained)
+        if source_boundary and not all(source_boundary.allows(row) for row in dependencies):
+            return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "source_scope_changed"}}}
+        reads = retained_reads(retained) + structured_reads(dependencies)
         if reads and not await self.governance.all_visible(boundary, reads):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "retained_evidence_changed"}}}
         if not await self.governance.unchanged(boundary):
@@ -377,6 +390,12 @@ class PersonalRetrievalService:
             ]
             if not total_allowed:
                 recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None)
+        if recall.get("structured_results") and not (local_exhaustive and total_allowed):
+            limit_structured_claims(recall)
+            if not total_allowed:
+                recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None)
+                if not needs_source:
+                    recall["summary"] = "Retained evidence is incomplete. No exact total is available."
         recall["answering_hints"].update(
             must_not_claim_absence=not total_allowed,
             can_claim_total=total_allowed,
