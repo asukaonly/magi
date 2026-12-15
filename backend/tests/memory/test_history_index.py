@@ -199,3 +199,28 @@ async def test_verified_result_reuse_still_reopens_originals_and_honors_changes(
         db.execute("INSERT INTO memory_source_event_tombstones VALUES('target','test',1)")
     hits = (await discover(owner, **params))["candidates"]
     assert [hit["event"]["event_id"] for hit in hits] == ["another"]
+
+
+async def test_removing_a_chunk_invalidates_in_flight_and_cached_scores(local, monkeypatch):
+    from magi.memory.personal_history import HistoryChanged
+
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "target", 1)
+    params = dict(query="京都", include_archived=True)
+    assert (await discover(owner, **params))["vectors"] == "available"
+    original = owner.originals
+
+    async def remove(*args, **kwargs):
+        rows = await original(*args, **kwargs)
+        with sqlite3.connect(memory.l1_db_path) as db:
+            db.execute("DELETE FROM l1_event_chunks WHERE event_id='target'")
+        return rows
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, "originals", remove)
+        with pytest.raises(HistoryChanged):
+            await discover(owner, **params)
+    after = await discover(owner, **params)
+    assert after["vectors"] == "unavailable"
+    assert after["candidates"][0]["reasons"] == ["terms"]

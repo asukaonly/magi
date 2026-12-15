@@ -185,7 +185,8 @@ async def ranked_originals(
             ranked, states = await related_to(scan, session, originals[0], limit)
         else:
             index: HistoryIndex = history.memory.history_index
-            index.bind(scan)
+            if scan.reader is not None:
+                index.bind(scan)
             results = index.results
             key, cached = await results.lookup(scan, session, limit, separate_literals)
             if cached is not None:

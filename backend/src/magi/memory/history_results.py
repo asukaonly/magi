@@ -35,9 +35,6 @@ class HistoryResults:
     def __init__(self) -> None:
         self._pages: OrderedDict[tuple[Any, ...], _Page] = OrderedDict()
 
-    def clear(self) -> None:
-        self._pages.clear()
-
     async def lookup(
         self, scan: HistoryScan, session: HistoryVectorSession, limit: int, separate_literals: bool,
     ) -> tuple[tuple[Any, ...] | None, Ranked | None]:

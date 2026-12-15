@@ -29,7 +29,11 @@ _REMOVE = f"""
 
 
 def _trigger(table: str, action: str) -> str:
-    changed = int(action != "insert" and table == "fact_events")
+    # Publishing an initial embedding can proceed concurrently. Losing or
+    # replacing an existing child must invalidate scoring already in flight.
+    changed = "0" if action == "insert" else "1"
+    if table == "l1_event_embedding_state" and action != "insert":
+        changed = "(OLD.embedding_chunk_count > 0)"
     if table == "fact_events":
         body = (_REMOVE if action != "insert" else "") + (_ADD if action != "delete" else "")
     else:
