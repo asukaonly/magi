@@ -69,6 +69,12 @@ class ArchiveRows:
         async with self.db.execute(sql + " ORDER BY rowid DESC", args) as cursor:
             yield cursor
 
+    async def has_earlier(self, row: int) -> bool:
+        async with self.db.execute(
+            f"SELECT 1 FROM {self.table.name} WHERE rowid < ? LIMIT 1", (row,),
+        ) as more:
+            return await more.fetchone() is not None
+
     async def read(self, cursor: aiosqlite.Cursor, limit: int) -> list[dict[str, Any]]:
         if not self._pending:
             self._pending = list(await cursor.fetchmany(limit))
