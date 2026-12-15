@@ -243,6 +243,7 @@ class TemporalSummarySourceFeatures(PluginContract):
     omitted_event_count: int = 0
     coverage_ratio: float | None = None
     summary_lines: list[str] = Field(default_factory=list)
+    summary_lines_zh: list[str] = Field(default_factory=list)
     top_entities: list[dict[str, Any]] = Field(default_factory=list)
     top_tags: list[dict[str, Any]] = Field(default_factory=list)
     time_buckets: list[dict[str, Any]] = Field(default_factory=list)

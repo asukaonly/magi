@@ -1,10 +1,4 @@
-"""Build episodic evidence packs from L1 events linked to an episode.
-
-The builder folds noisy sources (chrome_history, screen_time) into
-compact summary lines, keeps high-signal sources (chat, manual_entry, music)
-verbatim, and derives fallback topics from structured_entity_hints when
-the L2 layer didn't populate primary_topic_keys.
-"""
+"""Group explicitly declared episode evidence and derive structured topic hints."""
 
 from __future__ import annotations
 
@@ -12,11 +6,11 @@ import json
 from collections import Counter, defaultdict
 from typing import Any
 
+from ..source_recall import recall_profile
 from .models import EpisodicEvidenceItem, EpisodicEvidencePack
 
-# Sources whose events get folded into a single summary line per episode.
-# Source streams that produce many near-identical rows.
-_FOLDED_SOURCES = {"chrome_history", "screen_time"}
+_FoldKey = tuple[str, str, bool]
+_Folds = dict[_FoldKey, list[tuple[str, int]]]
 
 # Maximum number of folded items to show per source group.
 _MAX_FOLDED_ITEMS_PER_SOURCE = 6
@@ -52,77 +46,6 @@ def _role_from_author_type(author_type: Any) -> str | None:
     except (TypeError, ValueError):
         return None
     return {1: "user", 2: "assistant", 3: "system"}.get(code)
-
-
-def _fold_chrome_history(events: list[dict[str, Any]]) -> str | None:
-    """Collapse chrome_history events to: '浏览: A · B · C ... (共 N 次)'.
-
-    Page titles are extracted from content (strip the 'Chrome 浏览 ' prefix
-    if present) and deduplicated by first 40 chars to avoid '... (访问 2 次)'
-    siblings.
-    """
-    if not events:
-        return None
-    titles: list[str] = []
-    seen: set[str] = set()
-    for event in events:
-        content = str(event.get("content") or "").strip()
-        if not content:
-            continue
-        title = content
-        for prefix in ("Chrome 浏览 ", "Chrome browsed "):
-            if title.startswith(prefix):
-                title = title[len(prefix) :]
-                break
-        key = title[:40].casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        # Strip trailing visit-count suffix like "（访问 2 次）"
-        for sep in ("（访问", "(访问", " (访问"):
-            idx = title.find(sep)
-            if idx > 0:
-                title = title[:idx].rstrip()
-                break
-        if title:
-            titles.append(title)
-        if len(titles) >= _MAX_FOLDED_ITEMS_PER_SOURCE:
-            break
-    if not titles:
-        return None
-    joined = " · ".join(titles)
-    return f"浏览：{joined}（共 {len(events)} 次）"
-
-
-def _fold_screen_time(events: list[dict[str, Any]]) -> str | None:
-    """Collapse APP_USAGE_HOURLY events to per-app minute totals.
-
-    Content shape (observed): "Magi 使用 · 00:00-01:00 · 60 分钟".
-    Aggregates by leading app name token.
-    """
-    if not events:
-        return None
-    minutes_by_app: dict[str, int] = defaultdict(int)
-    for event in events:
-        content = str(event.get("content") or "").strip()
-        if not content:
-            continue
-        # First token before " · " or " 使用" is the app name.
-        first = content.split(" · ")[0]
-        app = first.replace(" 使用", "").strip()
-        # Try to pull "N 分钟" tail.
-        tail = content.rsplit(" · ", 1)[-1]
-        mins = 0
-        for token in tail.split():
-            if token.isdigit():
-                mins = int(token)
-                break
-        minutes_by_app[app or "未知"] += mins
-    parts = sorted(minutes_by_app.items(), key=lambda kv: -kv[1])[:_MAX_FOLDED_ITEMS_PER_SOURCE]
-    if not parts:
-        return None
-    rendered = " · ".join(f"{app} {mins}分钟" for app, mins in parts)
-    return f"应用使用：{rendered}"
 
 
 def _derive_topics(events: list[dict[str, Any]]) -> list[str]:
@@ -178,29 +101,46 @@ class EpisodicEvidencePackMixin:
     @staticmethod
     def _partition_events(
         sorted_events: list[dict[str, Any]],
-    ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
-        by_source: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        verbatim_raw: list[dict[str, Any]] = []
+    ) -> tuple[_Folds, list[dict[str, Any]]]:
+        groups: _Folds = defaultdict(list)
+        verbatim: list[dict[str, Any]] = []
         for event in sorted_events:
-            source = str(event.get("source") or "").strip()
-            if source in _FOLDED_SOURCES:
-                by_source[source].append(event)
-            else:
-                verbatim_raw.append(event)
-        return by_source, verbatim_raw
+            fold = recall_profile(event).get("fold")
+            if isinstance(fold, dict):
+                label, value = fold.get("label"), fold.get("value")
+                seconds = fold.get("seconds", 0)
+                if (isinstance(label, str) and 0 < len(label) <= 64
+                        and isinstance(value, str) and 0 < len(value) <= 160
+                        and type(seconds) is int and 0 <= seconds <= 86400):
+                    key = (str(event.get("source") or ""), label, seconds > 0)
+                    if key in groups or len(groups) < 8:
+                        groups[key].append((value, seconds))
+                        continue
+            verbatim.append(event)
+        return groups, verbatim
 
     @staticmethod
-    def _folded_groups(by_source: dict[str, list[dict[str, Any]]]) -> list[str]:
-        folded_groups: list[str] = []
-        if "chrome_history" in by_source:
-            line = _fold_chrome_history(by_source["chrome_history"])
-            if line:
-                folded_groups.append(line)
-        if "screen_time" in by_source:
-            line = _fold_screen_time(by_source["screen_time"])
-            if line:
-                folded_groups.append(line)
-        return folded_groups
+    def _folded_groups(groups: _Folds) -> list[str]:
+        """Use capture-time labels and numeric durations, never parse display text."""
+        lines = []
+        for (_, label, timed), items in groups.items():
+            if timed:
+                totals: Counter[str] = Counter()
+                for value, seconds in items:
+                    totals[value] += seconds
+                parts = [
+                    f"{value} {max(1, round(seconds / 60))}分钟"
+                    for value, seconds in totals.most_common(_MAX_FOLDED_ITEMS_PER_SOURCE)
+                ]
+                lines.append(f"{label}：{' · '.join(parts)}")
+            else:
+                titles: dict[str, str] = {}
+                for value, _ in items:
+                    titles.setdefault(value.casefold(), value)
+                    if len(titles) == _MAX_FOLDED_ITEMS_PER_SOURCE:
+                        break
+                lines.append(f"{label}：{' · '.join(titles.values())}（共 {len(items)} 次）")
+        return lines
 
     @staticmethod
     def _source_event_ids(sorted_events: list[dict[str, Any]]) -> list[str]:

@@ -659,9 +659,14 @@ def test_zh_week_fallback_is_theme_first_and_hides_debug_stats(monkeypatch: pyte
         ],
         event_type_distribution={"SOURCE_EVENT": 115},
         source_distribution={"chrome_history": 90, "netease_music": 25},
+        source_labels_zh={"chrome_history": "浏览记录", "netease_music": "网易云音乐"},
         plugin_summary_features={
             "chrome_history": {
-                "focus_domain": "yoasobi-heaven.com",
+                "summary_lines_zh": [
+                    "浏览活动主要集中在 yoasobi-heaven.com",
+                    "高频访问还包括 bilibili.com、xiaohongshu.com",
+                ],
+                "focus_domain": "ignored.example",
                 "visit_count": 458,
                 "top_domains": [
                     {"domain": "yoasobi-heaven.com", "count": 120},

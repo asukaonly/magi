@@ -11,7 +11,8 @@ from typing import Any
 from ...memory.application_errors import MemoryApplicationError
 from ...memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ...memory.history_governance import governance_revision
-from ...memory.history_objects import is_page, recall_profile
+from ...memory.history_objects import is_page
+from ...memory.source_recall import recall_profile
 from ...memory.history_signals import content_terms, related_pairs
 from ...memory.l1.overview_contracts import EventOverviewQuery
 from ...memory.l2.experiences.authority import evidence

@@ -20,6 +20,7 @@ from ...llm import ScenarioLLMPool
 from ..embedding.batch_worker import EMBEDDING_BATCH_SIZE, EMBEDDING_BATCH_WAIT_SECONDS
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..l1.event_store import L1EventStore
+from ..source_recall import recall_profile
 from ..embedding.ports import VectorIndex, VectorIndexFactory
 from ..embedding.sqlite_factory import SqliteVectorIndexFactory
 from .episode_backwrite import backwrite_episode_summary, episode_needs_summary_backfill
@@ -373,6 +374,11 @@ class L3SummaryStore(
         evidence_pack.window_event_count = int(selection.source_event_total)
         evidence_pack.omitted_event_count = int(selection.omitted_event_count)
         evidence_pack.source_distribution = dict(selection.source_distribution)
+        for event in events:
+            source = str(event.get("source") or "")
+            label = recall_profile(event).get("label_zh")
+            if source and isinstance(label, str) and 0 < len(label) <= 64:
+                evidence_pack.source_labels_zh.setdefault(source, label)
         evidence_pack.selection_policy = dict(selection.selection_policy)
         evidence_pack.plugin_summary_features = await self._temporal_plugin_summary_features(
             selection=selection,
@@ -701,12 +707,10 @@ class L3SummaryStore(
             # Count the eligible source rows without copying private page titles.
             if not joined:
                 zh = target_language_code() == "zh"
-                sources = {event.get("source") for event in events}
-                label = "活动记录" if zh else "Activity records"
-                if sources == {"chrome_history"}:
-                    label = "浏览记录" if zh else "Browsing history"
-                elif sources == {"screen_time"}:
-                    label = "应用使用记录" if zh else "App usage"
+                field = "label_zh" if zh else "label_en"
+                defaults = "活动记录" if zh else "Activity records"
+                labels = {str(recall_profile(row).get(field) or "") for row in events}
+                label = (next(iter(labels))[:64] if len(labels) == 1 else "") or defaults
                 count = pack.source_event_count
                 joined = f"{label} · {count} 条" if zh else f"{label} · {count}"
             fallback_content = joined[:200]

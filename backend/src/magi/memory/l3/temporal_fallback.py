@@ -16,17 +16,6 @@ _PERIOD_LABELS_ZH = {
 _SOURCE_LABELS_ZH = {
     "chat": "对话",
     "chat_projector": "对话",
-    "chrome_history": "浏览记录",
-    "chrome-history": "浏览记录",
-    "git_activity": "Git 活动",
-    "git-activity": "Git 活动",
-    "system_media": "媒体播放",
-    "system-media": "媒体播放",
-    "netease_music": "网易云音乐",
-    "netease-music": "网易云音乐",
-    "calendar": "日历",
-    "terminal_history": "终端记录",
-    "terminal-history": "终端记录",
 }
 
 
@@ -91,7 +80,7 @@ class TemporalFallbackBuilder:
             return str(fallback_summary).strip()
 
         period_label = _PERIOD_LABELS_ZH.get(str(pack.summary_category), "这段时间")
-        source_labels = self.zh_source_labels(pack.source_distribution)
+        source_labels = self.zh_source_labels(pack.source_distribution, pack.source_labels_zh)
         if source_labels:
             parts = [f"{period_label}的记忆主要围绕{self.join_zh(source_labels)}展开"]
         else:
@@ -104,10 +93,12 @@ class TemporalFallbackBuilder:
             parts.append("插件提供了结构化摘要特征，可作为后续回顾的线索")
         return "。".join(part.strip().rstrip("。") for part in parts if part.strip()) + "。"
 
-    def zh_source_labels(self, source_distribution: dict[str, object]) -> list[str]:
+    def zh_source_labels(
+        self, source_distribution: dict[str, object], declared: dict[str, str] | None = None,
+    ) -> list[str]:
         labels: list[str] = []
         for key in source_distribution:
-            label = _SOURCE_LABELS_ZH.get(str(key), str(key).replace("_", " "))
+            label = (declared or {}).get(key) or _SOURCE_LABELS_ZH.get(key, key.replace("_", " "))
             if label and label not in labels:
                 labels.append(label)
         return labels[:4]
@@ -127,21 +118,11 @@ class TemporalFallbackBuilder:
         for feature in pack.plugin_summary_features.values():
             if not isinstance(feature, dict):
                 continue
-            focus_domain = str(feature.get("focus_domain") or "").strip()
-            if focus_domain:
-                lines.append(f"浏览活动主要集中在 {focus_domain}")
-            top_domains = feature.get("top_domains")
-            if isinstance(top_domains, list):
-                domains = [
-                    str(item.get("domain") or "").strip()
-                    for item in top_domains
-                    if isinstance(item, dict)
-                ]
-                domains = [domain for domain in domains if domain]
-                if domains:
-                    other_domains = [domain for domain in domains if domain != focus_domain]
-                    domain_line = other_domains[:4] if other_domains else domains[:4]
-                    lines.append(f"高频访问还包括 {'、'.join(domain_line)}")
+            localized = feature.get("summary_lines_zh")
+            if isinstance(localized, list):
+                for raw in localized[:3]:
+                    if isinstance(raw, str) and (line := raw.strip()[:256]) and line not in lines:
+                        lines.append(line)
         return lines
 
 

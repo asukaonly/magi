@@ -5,18 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from .l2.experiences.curation import digest
+from .source_recall import recall_profile
 
 Row = dict[str, Any]
-
-
-def recall_profile(event: Row) -> Row:
-    """Corrected observations must not contribute their original grouping hints."""
-    if event.get("correction_status", "uncorrected") != "uncorrected":
-        return {}
-    metadata = event.get("metadata_json")
-    projection = metadata.get("projection") if isinstance(metadata, dict) else None
-    recall = projection.get("recall") if isinstance(projection, dict) else None
-    return recall if isinstance(recall, dict) else {}
 
 
 def is_page(event: Row) -> bool:

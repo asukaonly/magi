@@ -16,7 +16,8 @@ from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.sqlite import sqlite_connection_async
 from ..events.source_titles import compact_source_title
 from .embedding.ports import LocalVector
-from .history_objects import is_page, object_ref, page_scope, recall_profile
+from .history_objects import is_page, object_ref, page_scope
+from .source_recall import recall_profile
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .l1.embeddings.search import HistoryVectorSession
 from .l2.experiences.authority import experience_cards

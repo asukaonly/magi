@@ -283,6 +283,8 @@ def test_chrome_history_folded_into_summary_line():
             "source": "chrome_history",
         },
     ]
+    for row, title in zip(events, ("v2ex 首页", "Kimi 聊天页", "v2ex 热门帖子"), strict=True):
+        row["metadata_json"] = {"projection": {"recall": {"fold": {"label": "浏览", "value": title}}}}
     episode = {
         "episode_id": "ep",
         "episode_type": "activity",
@@ -395,6 +397,7 @@ async def test_generation_delivers_verbatim_and_optional_folded_evidence_to_prov
                 "event_id": "c1",
                 "timestamp": 10.0,
                 "content": "Chrome 浏览 v2ex",
+                "metadata_json": {"projection": {"recall": {"fold": {"label": "浏览", "value": "v2ex"}}}},
                 "event_type": "SOURCE_EVENT",
                 "source": "chrome_history",
             }
@@ -415,3 +418,23 @@ async def test_generation_delivers_verbatim_and_optional_folded_evidence_to_prov
     assert "Notable events" in rendered
     assert "v2ex (software)" in rendered
     assert "user: 我在调记忆系统" in rendered
+
+
+def test_arbitrary_timed_source_sums_structured_seconds_and_preserves_unmarked_rows():
+    service = EpisodicSummaryLLMService(enabled=False, scenario_llm_pool=None)
+    events = [
+        {
+            "event_id": str(i), "source": "focus_timer", "content": "Display text · 999 min",
+            "metadata_json": {"projection": {"recall": {
+                "fold": {"label": "练习", "value": "钢琴", "seconds": seconds},
+            }}},
+        } for i, seconds in enumerate([70, 110])
+    ]
+    events.extend([
+        {"event_id": "original", "source": "chrome_history", "content": "Original only"},
+        {**events[0], "event_id": "changed", "correction_status": "later_corrected", "content": "Changed"},
+    ])
+    pack = service.build_episodic_evidence_pack(episode={}, events=events)
+    assert pack.folded_groups == ["练习：钢琴 3分钟"]
+    assert [row.content for row in pack.events] == ["Original only", "Changed"]
+    assert pack.source_event_ids == ["0", "1", "original", "changed"]

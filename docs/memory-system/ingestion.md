@@ -277,3 +277,10 @@ called to rank, compare or group historical originals. The declarative
 `SourceMemoryPolicy.retention_class` still feeds the existing host retention
 policy, including permanent records. Neither a retention request nor an
 index hint can override privacy filtering, revocation, or deletion.
+
+The same projection can carry bounded source labels and an optional episode
+fold. It contains a normalized title or group name plus optional seconds.
+L3 groups only explicitly marked records, preserving every contributing event
+ID. Missing declarations leave evidence verbatim. Offline temporal summary
+features are separate from online retrieval and pass the provider's egress
+policy before model use.

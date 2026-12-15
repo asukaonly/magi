@@ -155,6 +155,7 @@ class TemporalEvidencePack:
     rule_hints: dict[str, object] = field(default_factory=dict)
     plugin_summary_features: dict[str, object] = field(default_factory=dict)
     source_distribution: dict[str, object] = field(default_factory=dict)
+    source_labels_zh: dict[str, str] = field(default_factory=dict)
     selection_policy: dict[str, object] = field(default_factory=dict)
     dependency_event_ids: list[str] = field(default_factory=list)
     dependency_summary_ids: list[str] = field(default_factory=list)

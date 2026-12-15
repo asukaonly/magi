@@ -1093,6 +1093,15 @@ to `standard`. Use `distinct` for independent items, `page` for templated pages,
 `landing` to exclude home pages from topic offers and `reading` for meaningful
 pages eligible for cross-script comparison. A relation never proves membership.
 
+`label_zh` and `label_en` supply short fallback names. With `fold_label`, the
+host compacts episode evidence using the captured title or `fold_field`.
+`duration_field` optionally names a positive integer number of seconds per
+row, aggregated by that field's group before rounding to minutes. Invalid
+groups remain verbatim. For offline temporal summaries, a source may return
+`summary_lines_zh` alongside `summary_lines` through its existing summary
+feature hook. The host will not interpret private feature keys to construct
+localized lines.
+
 Important ownership rule:
 
 - plugins own `activity` and `narration` truth

@@ -2022,7 +2022,10 @@ async def test_fully_folded_episode_counts_sources_without_repeating_page_titles
     monkeypatch.setattr("magi.memory.l3.summary_store.target_language_code", lambda: language)
     store = L3SummaryStore(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
     rows = [
-        {"event_id": key, "source": "chrome_history", "timestamp": stamp, "content": "Private page"}
+        {"event_id": key, "source": "chrome_history", "timestamp": stamp, "content": "Private page",
+         "metadata_json": {"projection": {"recall": {
+             "label_en": "Browsing history", "label_zh": "浏览记录", "fold": {"label": "浏览", "value": "Private page"},
+         }}}}
         for key, stamp in [("a", 10), ("b", 20)]
     ]
     summary = await store.generate_episodic_summary(
