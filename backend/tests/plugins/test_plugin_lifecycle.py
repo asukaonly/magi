@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from magi.utils.runtime import RuntimePaths
 from types import SimpleNamespace
@@ -13,6 +13,8 @@ import pytest
 
 from magi.bootstrap.context import RuntimeBootstrapContext
 from magi.bootstrap.plugin_system import PluginActivationModule, PluginSystemModule
+from magi.plugins.connections import PluginConnectionStore
+from magi.plugins.sources import SourceRegistry
 
 
 def _patch_plugin_runtime(
@@ -32,12 +34,13 @@ def _patch_plugin_runtime(
         captured["activate_enabled"] = activate_enabled
         return SimpleNamespace(
             plugin_manager=SimpleNamespace(
+                connection_store=Mock(spec_set=PluginConnectionStore),
                 scan=lambda **kwargs: captured.update(scan_called=True),
                 activate_enabled_plugins=lambda: captured.update(activated=True),
                 shutdown=AsyncMock(),
             ),
             plugin_projection_service=object(),
-            source_registry=object(),
+            source_registry=SourceRegistry(),
             history_importer_registry=object(),
         )
 
@@ -145,7 +148,12 @@ async def test_source_schedule_refresh_is_ignored_after_shutdown(
         request_source_schedule_refresh=lambda: refresh_thread_ids.append(threading.get_ident()),
     )
     await module.init()
+    objects = context.plugins.source_objects
+    assert objects is not None and objects.source_types() == []
+    assert context.plugins.source_store.on_object_release == objects.release
     await module.shutdown()
+    assert context.plugins.source_objects is None
+    assert context.plugins.source_store is None
 
     await asyncio.to_thread(captured["request_source_schedule_refresh"])
     await asyncio.sleep(0)
