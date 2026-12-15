@@ -317,6 +317,9 @@ def _build_coverage(
 
 
 def _build_structured_summary(result: dict[str, Any]) -> str:
+    coverage = result.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("can_claim_total") is False:
+        return "Structured evidence is incomplete. No exact total is available."
     summary = result.get("summary")
     if not isinstance(summary, dict):
         return "Structured memory result found."

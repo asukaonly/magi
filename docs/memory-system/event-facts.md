@@ -213,10 +213,21 @@ Source-facet indexes are `L1` retrieval infrastructure, not `L2` cognition.
 They preserve source-owned exact fields needed for coverage-sensitive queries
 where top-K text/vector recall is insufficient, for example "how many photos at
 this place", "how many visits to this domain", or "how many plays by this
-artist". Plugins may provide these fields through `domain_payload.source_facets`;
-`L1` may also rebuild facets from older persisted metadata when the source facts
-are still present. A structured recall result may claim total coverage only
-inside the explicit source/facet/time/user scope used to query that index.
+artist". Plugins provide these fields through `domain_payload.source_facets`.
+Offline repair replays the stored declarations. The host does not infer
+facets from raw provenance, rendered narration or the installed plugin list.
+Sources without declarations retain ordinary text retrieval.
+
+L1 migration `v9_source_facet_lookup` adds a field-first SQLite index for
+exact matching across providers. Omitting a provider filter queries any
+source that emitted the requested field. At the repository boundary an
+explicit empty source list matches nothing. Existing user, source, time,
+correction and model recipient restrictions apply. Online queries never
+invoke a rebuild. The bounded facet query reads an extra row to detect
+truncation and reports partial coverage when truncated or when required
+counts are missing. A track update without a declared play count cannot
+establish a play total. Coverage is limited to the indexed active L1
+observations, independent of retained archive text or vector search.
 
 ## L1 Fact Event Storage
 

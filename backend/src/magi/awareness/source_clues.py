@@ -33,7 +33,7 @@ def source_clues(
     title: str | None = None, body: str = "",
 ) -> list[str]:
     """Keep up to eight short details with a shared 512-character budget."""
-    values = []
+    values: list[object] = []
     if provenance.get("sensitive_redacted"):
         return []
     for key in fields:

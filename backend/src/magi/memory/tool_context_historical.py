@@ -396,7 +396,11 @@ def _render_structured_results(
         raw_summary = result.get("summary")
         summary = raw_summary if isinstance(raw_summary, dict) else {}
         lines = [f"## Structured {domain.title()} Result"]
-        if domain == "photo":
+        coverage = result.get("coverage")
+        partial = isinstance(coverage, dict) and coverage.get("can_claim_total") is False
+        if partial:
+            lines.append("- Partial evidence only. Do not infer an exact total from these records.")
+        elif domain == "photo":
             if summary:
                 lines.append(f"- Sessions: {int(summary.get('session_count') or 0)}")
                 lines.append(f"- Total photos: {int(summary.get('photo_count') or 0)}")

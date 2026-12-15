@@ -50,6 +50,11 @@ def _photo_event(event_id: str, content: str, *, timestamp: float) -> MemoryEven
         level=20,
         metadata_json={
             "source": "photo_library_apple_photos",
+            "source_facets": [
+                {"name": "photo.count", "numeric": 3},
+                {"name": "photo.location_name", "text": "Tiankongzhicheng, Hangzhou, Zhejiang, China"},
+                {"name": "photo.location_alias", "text": "Sky Tengji, Wuchang Subway Station Entrance & Exit B, Hangzhou"},
+            ],
             "representative_photos": [
                 {
                     "asset_local_id": f"apple-photos:{event_id}",
@@ -136,6 +141,11 @@ async def test_l1_source_facets_are_backfilled_for_browser_and_music_events(tmp_
     browser_event.source = "chrome_history"
     browser_event.event_type = "BrowserHistoryVisit"
     browser_event.metadata_json = {
+        "source_facets": [
+            {"name": "browser.domain", "text": "example.com"},
+            {"name": "browser.title", "text": "Example docs"},
+            {"name": "browser.visit_count", "numeric": 3},
+        ],
         "domain": "example.com",
         "canonical_url": "https://example.com/docs",
         "title": "Example docs",
@@ -147,6 +157,10 @@ async def test_l1_source_facets_are_backfilled_for_browser_and_music_events(tmp_
     music_event.source = "netease_music"
     music_event.event_type = "NeteaseMusicPlay"
     music_event.metadata_json = {
+        "source_facets": [
+            {"name": "music.track", "text": "Song A"},
+            {"name": "music.artist", "text": "Artist A"},
+        ],
         "track_name": "Song A",
         "artist_name": "Artist A",
         "album_name": "Album A",
@@ -171,3 +185,19 @@ async def test_l1_source_facets_are_backfilled_for_browser_and_music_events(tmp_
     assert ("evt-music-1", "music.track", "song a") in facet_keys
     assert ("evt-music-1", "music.artist", "artist a") in facet_keys
     await store.shutdown()
+
+def test_only_explicit_bounded_structured_facets_are_indexed():
+    from magi.memory.l1.source_facets import extract_source_facets
+
+    event = _photo_event("a", "Chrome 浏览 Example", timestamp=123)
+    event.source = "chrome_history"
+    event.metadata_json = {"domain": "not-declared.example", "source_facets": [
+        {"name": "browser.title", "text": "Stored"},
+        {"name": "browser.title", "text": "stored"},
+        {"name": "wrong key", "text": "Ignored"},
+        {"name": "invalid", "numeric": float("inf")},
+        {"name": "huge", "text": "a" * 4097},
+    ]}
+    assert [facet.facet_name for facet in extract_source_facets(event)] == ["browser.title"]
+    event.metadata_json["source_facets"] = [{"name": "test", "text": str(i)} for i in range(500)]
+    assert len(extract_source_facets(event)) == 128

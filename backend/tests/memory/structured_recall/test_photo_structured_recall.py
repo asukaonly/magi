@@ -29,7 +29,10 @@ def _migrated_l1_db_path(tmp_path):
     return runtime_paths.l1_memory_db_path
 
 
-def _photo_event(event_id: str, content: str, *, timestamp: float) -> MemoryEvent:
+def _photo_event(
+    event_id: str, content: str, *, timestamp: float, count: int,
+    place: str = "Tiankongzhicheng", alias: str = "Sky Tengji",
+) -> MemoryEvent:
     return MemoryEvent(
         event_id=event_id,
         correlation_id=f"corr-{event_id}",
@@ -54,6 +57,14 @@ def _photo_event(event_id: str, content: str, *, timestamp: float) -> MemoryEven
         level=20,
         metadata_json={
             "source": "photo_library_apple_photos",
+            "source_facets": [
+                {"name": "photo.count", "numeric": count},
+                {"name": "photo.primary_location", "text": place},
+                {"name": "photo.location_name", "text": place},
+                {"name": "photo.location_alias", "text": alias},
+                {"name": "photo.retrieval_term", "text": alias},
+                {"name": "photo.location_name", "text": "Hangzhou, Zhejiang, China"},
+            ],
             "representative_photos": [
                 {
                     "asset_local_id": f"apple-photos:{event_id}",
@@ -86,17 +97,17 @@ async def test_photo_structured_recall_expands_seed_to_complete_stats(tmp_path) 
     seed_event = _photo_event(
         "evt-photo-1",
         "照片记录：用 iPhone 13 Pro Max 在 Tiankongzhicheng 拍摄了 3 张照片。",
-        timestamp=1_702_000_000.0,
+        timestamp=1_702_000_000.0, count=3,
     )
     related_event = _photo_event(
         "evt-photo-2",
         "照片记录：用 iPhone 13 Pro Max 在 Sky Tengji 拍摄了 2 张照片。",
-        timestamp=1_706_000_000.0,
+        timestamp=1_706_000_000.0, count=2,
     )
     other_event = _photo_event(
         "evt-photo-3",
         "照片记录：用 iPhone 13 Pro Max 在 West Lake 拍摄了 4 张照片。",
-        timestamp=1_708_000_000.0,
+        timestamp=1_708_000_000.0, count=4, place="West Lake", alias="West Lake, Hangzhou",
     )
     other_event.metadata_json["representative_photos"][0]["location_name"] = "West Lake, Hangzhou, Zhejiang, China"
     other_event.metadata_json["representative_photos"][0]["apple_photos_place_address"] = "West Lake, Hangzhou"
@@ -150,7 +161,7 @@ async def test_photo_structured_recall_uses_query_location_without_seed(tmp_path
     tokyo_event = _photo_event(
         "evt-photo-tokyo-1",
         "照片 拍摄 2025-07-14 周一上午用 Apple iPhone 16 Pro Max 在Honshu, Taito, Tokyo, Japan拍摄了3 张照片（08:22–09:00）",
-        timestamp=1_752_452_577.0,
+        timestamp=1_752_452_577.0, count=3, place="Senso-ji", alias="东京",
     )
     tokyo_event.metadata_json["representative_photos"][0]["location_name"] = (
         "Honshu, Taito, Tokyo, Japan"
@@ -171,7 +182,7 @@ async def test_photo_structured_recall_uses_query_location_without_seed(tmp_path
     other_event = _photo_event(
         "evt-photo-hangzhou-1",
         "照片 拍摄 2024-02-06 周二下午用 Apple iPhone 13 Pro Max 在Tiankongzhicheng, Hangzhou, Zhejiang, China拍摄了2 张照片",
-        timestamp=1_707_200_000.0,
+        timestamp=1_707_200_000.0, count=2,
     )
 
     await store.store(tokyo_event)
@@ -204,12 +215,12 @@ async def test_service_attaches_photo_structured_recall(tmp_path) -> None:
     seed_event = _photo_event(
         "evt-photo-1",
         "照片记录：用 iPhone 13 Pro Max 在 Tiankongzhicheng 拍摄了 3 张照片。",
-        timestamp=1_702_000_000.0,
+        timestamp=1_702_000_000.0, count=3,
     )
     related_event = _photo_event(
         "evt-photo-2",
         "照片记录：用 iPhone 13 Pro Max 在 Tiankongzhicheng 拍摄了 2 张照片。",
-        timestamp=1_706_000_000.0,
+        timestamp=1_706_000_000.0, count=2,
     )
     await store.store(seed_event)
     await store.store(related_event)

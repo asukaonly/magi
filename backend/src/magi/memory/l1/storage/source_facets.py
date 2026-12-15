@@ -151,7 +151,7 @@ class SqliteSourceFacets:
         if source:
             source_values.append(source)
         source_values = list(dict.fromkeys(value for value in source_values if value))
-        if not source_values:
+        if (sources is not None or source is not None) and not source_values:
             return []
 
         args: list[Any] = []
@@ -162,8 +162,9 @@ class SqliteSourceFacets:
             INNER JOIN {L1_SOURCE_FACETS_TABLE} sf USING(event_id)
             WHERE fact_events.deleted_at IS NULL
         """
-        sql += f" AND sf.source IN ({', '.join('?' for _ in source_values)})"
-        args.extend(source_values)
+        if source_values:
+            sql += f" AND sf.source IN ({', '.join('?' for _ in source_values)})"
+            args.extend(source_values)
         sql += f" AND sf.facet_name IN ({', '.join('?' for _ in facet_names)})"
         args.extend(facet_names)
         sql += f" AND sf.normalized_text_value IN ({', '.join('?' for _ in normalized_values)})"

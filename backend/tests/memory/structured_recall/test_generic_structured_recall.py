@@ -326,3 +326,60 @@ async def test_count_window_reaches_structured_source_with_no_classifier(tmp_pat
         assert {row["event_id"] for row in result["items"]} == {"visit-1", "visit-6"}
     finally:
         await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_foreign_source_uses_declared_facets_and_respects_requested_scope(tmp_path):
+    store = build_l1_store(db_path=str(_migrated_l1_db_path(tmp_path)), vector_enabled=False)
+    await store.initialize()
+    try:
+        for source in ("new_reader", "another_reader"):
+            await store.store(_event(
+                source, source=source, content="Opaque text", timestamp=1_710_000_000.0,
+                metadata_json={"source_facets": [
+                    {"name": "browser.domain", "text": "example.org"},
+                    {"name": "browser.visit_count", "numeric": 4},
+                ]},
+            ))
+        store.rebuild_source_facets = AsyncMock(side_effect=AssertionError("unexpected online rebuild"))
+        for sources, expected in (([], 8), (["new_reader"], 4), (["missing"], None)):
+            result = await expand_generic_structured_recall(
+                l1_store=store,
+                request=RetrievalQuery(query="example.org", user_id="user-1", source_filters=sources),
+                recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
+                payload=RetrievalPayload(),
+            )
+            if expected is None:
+                assert result is None
+            else:
+                assert result["summary"]["metric_total"] == expected
+        store.rebuild_source_facets.assert_not_awaited()
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limited", [False, True])
+async def test_updates_and_truncated_windows_do_not_prove_totals(limited):
+    from magi.memory.tool_context_historical import _render_structured_results
+
+    facets = [{"name": "music.artist", "text": "Alice"}]
+    if limited:
+        facets.append({"name": "music.play_count", "numeric": 2})
+    seed = _event("song", source="new_music", content="Playing", timestamp=100.0,
+                  metadata_json={"source_facets": facets}).to_dict()
+    rows = [dict(seed, event_id=str(i)) for i in range(1001 if limited else 1)]
+    store = SimpleNamespace(find_events_by_source_facets=AsyncMock(return_value=rows))
+    result = await expand_generic_structured_recall(
+        l1_store=store, request=RetrievalQuery(query="Alice", user_id="user-1"),
+        recall_shape=RecallShape(domain_hint="music", operation="count", desired_coverage="exhaustive"),
+        payload=RetrievalPayload(l1_events=[seed]),
+    )
+    assert result["coverage"]["kind"] == "partial"
+    assert result["coverage"]["can_claim_total"] is False
+    assert result["coverage"]["reason"] == ("facet_window_limit" if limited else "missing_metric")
+    if not limited:
+        assert result["summary"]["metric_total"] is None
+    rendered = _render_structured_results([result], max_items=3)
+    assert "Partial evidence" in rendered
+    assert "Total plays" not in rendered

@@ -1083,6 +1083,18 @@ retention request. The host owns lifecycle, access, deletion and physical
 placement. Plugins cannot request custom SQL, indexes, storage tiers or
 additional access through these hints.
 
+For exact matching, emit `domain_payload["source_facets"]` as a list such as
+`[{"name": "music.artist", "text": "A"}, {"name": "music.play_count", "numeric": 1}]`.
+Only declare a metric when the observation establishes it. The index accepts
+up to 128 entries per observation. Names begin with an ASCII letter and allow
+letters, digits, dots, hyphens and underscores (96 characters maximum).
+Text and serialized JSON values are limited to 4096 characters. Numeric and
+timestamp values must be finite. Provide primary places as
+`photo.primary_location`, aliases as `photo.location_alias` and translated
+search terms as `photo.retrieval_term`. A new provider can use established
+field names without runtime registration. A new aggregate domain still
+requires a host operation that defines its units and coverage semantics.
+
 Use `object_fields` only when every part (up to four) names a stable identifier.
 The optional `namespace` separates different object types sharing an ID space.
 The host hashes the values and applies source, connection and optional

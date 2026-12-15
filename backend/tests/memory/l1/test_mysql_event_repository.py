@@ -560,6 +560,10 @@ async def test_facet_queries_and_rebuild_use_current_source_records(mysql_enviro
         "source"
     ]
     assert await repo.find_events_by_source_facets(**{**query, "user_id": "other"}) == []
+    assert await repo.find_events_by_source_facets(**{**query, "source": None, "sources": []}) == []
+    assert [row.event.event_id for row in await repo.find_events_by_source_facets(
+        **{**query, "source": None}
+    )] == ["source"]
     async with database.transaction() as connection:
         await connection.execute(delete(s.facets))
     assert await repo.rebuild_source_facets(batch_size=1) == {"processed": 1, "indexed": 1}
