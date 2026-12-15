@@ -318,17 +318,23 @@ class PersonalRetrievalService:
                 overflow = project_historical_recall(payload=payload, request=local_request)
                 return {"recall": asdict(overflow), "debug": {"retrieval_trace": payload.trace}}
             end = start + len(page)
+        # A high similarity score locates an original. It does not establish
+        # a fact, its date of validity or the latest observation.
+        evidence = [item for item in page if item.get("evidence_semantics") != "archive_lead"]
+        leads_only = bool(page and not evidence and not recall.get("structured_results"))
+        if latest_resolved and (not evidence or evidence[0] is not page[0]):
+            latest_resolved = False
         if latest_resolved:
             # The most recent reading must have its own subject evidence.
             unconfirmed_subject = named_subject_unconfirmed(payload, page[:1], [])
         else:
             unconfirmed_subject = not request.read_event_id and named_subject_unconfirmed(
-                payload, page, recall.get("structured_results", []),
+                payload, evidence, recall.get("structured_results", []),
             )
         rejection = "unconfirmed_fact_subject" if unconfirmed_subject else None
         if not rejection and check_support:
             rejection = unsupported_fact(
-                question, payload.trace, page[:1] if latest_resolved else page,
+                question, payload.trace, evidence[:1] if latest_resolved else evidence,
                 events=payload.l1_events,
             )
         if latest_observation:
@@ -346,7 +352,7 @@ class PersonalRetrievalService:
             enough = False
         if eligible is not None and not needs_source and page and page[0].get("memory_ref") not in eligible:
             enough = False
-        if rejection:
+        if rejection or leads_only:
             enough = total_allowed = False
         if not page and not (exhaustive or recall.get("structured_results") or total_allowed):
             enough = False
@@ -408,7 +414,7 @@ class PersonalRetrievalService:
             recall["answering_hints"]["prefer_direct_findings"] = True
 
         if check_support and not (current or exhaustive or live or latest_observation):
-            guidance = page_guidance(question, payload.trace, page, events=payload.l1_events)
+            guidance = page_guidance(question, payload.trace, evidence, events=payload.l1_events)
             if guidance:
                 if unconfirmed_subject or unresolved:
                     guidance = {"strategy": "clarify", "facts": [], "missing": [
@@ -420,6 +426,12 @@ class PersonalRetrievalService:
                 if guidance["strategy"] != "answer":
                     recall["summary"] = "Follow the supported details and limits in fact_guidance."
                     recall["answering_hints"]["prefer_direct_findings"] = False
+
+        if leads_only:
+            recall["answering_hints"].pop("fact_guidance", None)
+            recall["answering_hints"]["prefer_direct_findings"] = False
+            recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None)
+            recall["summary"] = "Possible archive matches only. Inspect the original records before drawing conclusions."
 
         # A live probe may have replaced the local coverage envelope.
         archive = payload.trace.get("archive_coverage")

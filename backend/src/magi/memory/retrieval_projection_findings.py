@@ -847,7 +847,9 @@ def _project_events(
             if value:
                 finding[field] = value
         evidence_semantics = str(item.get("evidence_semantics") or "").strip()
-        if evidence_semantics:
+        if item.get("retrieval_source") == "archive_lead":
+            finding["evidence_semantics"] = "archive_lead"
+        elif evidence_semantics:
             finding["evidence_semantics"] = evidence_semantics
         elif mode in _HISTORICAL_EVENT_MODES:
             finding["evidence_semantics"] = "historical_record"

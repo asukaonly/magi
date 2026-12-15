@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
 import secrets
 import time
 from typing import Any
+
+from .models import ArchivedL1Evidence
 
 _MAX_CURSORS = 32
 _MAX_IDENTITIES = 262_144
@@ -55,10 +58,17 @@ class ArchiveScan:
     errors: int = 0
     budget_exhausted: bool = False
     next_cursor: str | None = None
+    rank_local: Callable[[list[ArchivedL1Evidence]], Awaitable[tuple[list[ArchivedL1Evidence], bool]]] | None = field(
+        default=None, repr=False,
+    )
+    semantic_incomplete: bool = False
+    semantic_ids: set[str] = field(default_factory=set, repr=False)
 
     def report(self, status: str = "", reason: str = "") -> dict[str, Any]:
         if not status:
-            status = "partial" if self.budget_exhausted or self.errors else "complete"
+            status = "partial" if self.budget_exhausted or self.errors or self.semantic_incomplete else "complete"
+            if self.semantic_incomplete:
+                reason = "archive_semantic_incomplete"
         return {
             "status": status, "reason": reason,
             "scanned_files": self.scanned_files, "total_candidate_files": self.total_candidate_files,

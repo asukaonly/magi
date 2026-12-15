@@ -68,6 +68,25 @@ never calls an external embedding adapter, and writes neither raw records nor
 vectors to an additional archive index. Each read uses current original content,
 so nothing has to be detached from a separate cache after withdrawal or correction.
 
+Timeline discovery can include these vectors when the owner explicitly includes
+the archive. Hybrid recall keeps the existing lexical search window first.
+On a clean lexical miss, a local profile can compare up to 16 authorized L1
+originals per pass, with a three-second document encoding budget. Scope,
+time, revision, correction and withdrawal checks precede encoding. The reader
+checks the archive catalogue again before releasing semantic results. A change
+of embedding identity invalidates any continuation.
+
+When more originals remain, the next pass resumes at the end of the encoded
+window, even within a batch. A dated continuation can reuse the initial
+lexical miss against the same catalogue. The trace counts rows read, including
+the lexical scan, so this count is not an embedding count. A local encoding
+failure or timeout yields partial coverage (`archive_semantic_incomplete`).
+Retry with a narrower range to review the affected records. A pass can expose
+up to five `archive_lead` findings with the original references. These are
+possible matches requiring inspection. They do not establish a fact, a latest
+observation or exhaustive coverage. A dated exact question with no qualifying
+semantic match does not fall back to arbitrary records from the day.
+
 The normal Memory Recall page sends the same query and optional
 `archive_cursor` to `POST /api/memory/search` for the next bounded pass.
 Each response replaces the previous evidence. Changing the query, opting into

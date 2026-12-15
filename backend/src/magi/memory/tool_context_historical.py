@@ -355,6 +355,8 @@ def _render_single_finding(item: dict[str, Any], *, max_text_chars: int) -> str:
 
     if item.get("evidence_semantics") == "historical_record":
         meta_parts.append("historical record; not a current fact")
+    if item.get("evidence_semantics") == "archive_lead":
+        meta_parts.append("possible archive match, verify the original before asserting any fact")
     if item.get("correction_status") == "later_corrected":
         meta_parts.append("later corrected; do not repeat as fact")
 

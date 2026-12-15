@@ -11,6 +11,7 @@ from ..privacy_filter import is_active_chat_llm_local, resolve_privacy_filter_se
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
 from .answerability import extract_query_tokens
+from .archive_semantics import ArchivedOriginalRanker
 from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
 from .handlers import L1Handler
 from .retained_scope import current_retained_scope
@@ -224,15 +225,19 @@ class HybridRetrievalBackstopMixin:
         source_filters = tuple(request.source_filters) if request.source_filters else None
         local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
         retained = current_retained_scope()
+        ranker = await ArchivedOriginalRanker.prepare(
+            getattr(memory, "l1", None), request.query or "",
+        ) if request.user_id and l1 is not None else None
         scan = ArchiveScan(
             scope=fingerprint(
                 request.query, request.user_id, request.session_id, request.query_mode, request.time_range,
                 request.domain_filters, source_filters, request.context_scope, sorted(scopes),
                 request.include_conversation, local, resolve_privacy_filter_settings().model_dump(mode="json"),
-                start_time, end_time, check_originals, limit,
+                start_time, end_time, check_originals, limit, ranker.identity if ranker else None,
                 *([retained.key] if retained else []),
             ),
             bounded=not has_historical_range, cursor=request.archive_cursor,
+            rank_local=ranker.rank if ranker else None,
         )
         try:
             result = await archives.search(
@@ -247,7 +252,13 @@ class HybridRetrievalBackstopMixin:
                 scan=scan,
             )
             # A dated question can ask for the day's events without naming their content.
-            if not result.items and not result.partial and start_time is not None and (request.query or "").strip():
+            browse = (request.query_mode or getattr(decision, "query_mode", None)) in {
+                "activity_summary", "summary", "event_stream",
+            }
+            if (
+                not result.items and not result.partial and start_time is not None and (request.query or "").strip()
+                and not request.archive_cursor and (ranker is None or browse)
+            ):
                 scan = ArchiveScan(scope=scan.scope, bounded=False)
                 result = await archives.search(
                     query="",
@@ -267,7 +278,7 @@ class HybridRetrievalBackstopMixin:
             payload.trace["archive_coverage"] = scan.report("failed", "archive_read_failed")
             return
 
-        if result.partial and not scan.budget_exhausted and not scan.errors:
+        if result.partial and not scan.budget_exhausted and not scan.errors and not scan.semantic_incomplete:
             scan.errors = max(1, sum(issue.count for issue in result.issues))
         if scan.errors:
             status = "partial" if result.items or scan.budget_exhausted else "failed"
@@ -291,7 +302,7 @@ class HybridRetrievalBackstopMixin:
                     {
                         **record.event,
                         "archived": True,
-                        "retrieval_source": "cold_archive",
+                        "retrieval_source": "archive_lead" if record.record_id in scan.semantic_ids else "cold_archive",
                         "retrieval_score": 0.45,
                     }
                 )
@@ -314,8 +325,9 @@ class HybridRetrievalBackstopMixin:
                 existing_l3_ids.add(record.record_id)
                 added += 1
         if originals and check_originals and l1 is not None:
-            ranked = await l1.rank_archived_originals(originals, query=request.query)
-            originals = ranked[:limit]
+            if not scan.semantic_ids:
+                originals = await l1.rank_archived_originals(originals, query=request.query)
+            originals = originals[:limit]
         payload.l1_events.extend(originals)
         added += len(originals)
         if added:

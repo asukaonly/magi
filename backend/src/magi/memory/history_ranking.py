@@ -22,14 +22,14 @@ _CLUE_LIMIT = 5
 
 
 @dataclass(frozen=True)
-class _Tail:
+class SemanticThresholds:
     """Estimate separation within this encoder, query and authorized scope."""
 
     clue: float
     strong: float
 
     @classmethod
-    def estimate(cls, scores: list[float]) -> _Tail:
+    def estimate(cls, scores: list[float]) -> SemanticThresholds:
         if not scores:
             return cls(inf, inf)
         # In a narrow date window there may be no background population at all.
@@ -185,7 +185,7 @@ class HistoryRanking:
         # Remove repeated leaders once. Lower-ranked samples remain in the population.
         background = sorted(self.background, reverse=True)
         background[:len(vectors)] = [self.neighbors[k] for k in vectors if k not in repeats]
-        tail = _Tail.estimate(background)
+        tail = SemanticThresholds.estimate(background)
         direct: Ranked = []
         clues: Ranked = []
         for key, _ in fused:

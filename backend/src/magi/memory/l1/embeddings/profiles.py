@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from ...embedding.embedding_service import EmbeddingProfile
 from ...embedding.embedding_text_builders import build_l1_embedding_text
+from ...embedding.ports import LocalVectorReader
 from ...event_contracts import MemoryEvent
 from .common import (
     EMBEDDING_TEXT_BUILDER_VERSION,
@@ -23,6 +24,21 @@ class L1EventEmbeddingProfileMixin:
         host = cast(L1EventEmbeddingHostProtocol, self)
         profile_id, _ = await host._resolve_active_embedding_profile_id()
         return profile_id
+
+    async def retained_vector_identity(self) -> tuple[str, int] | None:
+        """Resolve native search capability without selecting an external adapter."""
+        host = cast(L1EventEmbeddingHostProtocol, self)
+        service, index = host._embedding_service, host._vector_index
+        if (
+            not host._vectors_enabled() or service is None
+            or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True
+            or not callable(getattr(service, "embed_local_documents", None))
+        ):
+            return None
+        profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+        if profile is None or profile.identity_kind != "local" or not profile.dimension:
+            return None
+        return profile.profile_id, profile.dimension
 
     def _profile_from_embedding_result(self, embedding: Any) -> EmbeddingProfile:
         host = cast(L1EventEmbeddingHostProtocol, self)
