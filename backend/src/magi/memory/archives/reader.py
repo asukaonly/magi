@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import sqlite3
 
 from collections import Counter
@@ -14,7 +14,7 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Any, AsyncIterator, Literal
+from typing import Any, AsyncIterator, Literal, Mapping
 
 import aiosqlite
 
@@ -28,11 +28,12 @@ from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
 
 from .progress import ArchiveCursorExpired, ArchiveScan, Position, catalogue_signature
 from .revisions import ArchiveRevisions
+from .rows import ArchiveRows, TABLES
 from .models import (
     ArchiveEventFilter, ArchivedL1Evidence, ArchiveIssueCode,
     ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult,
 )
-from .catalogue import ARCHIVE_NAME, MAX_PAYLOAD_BYTES, ArchiveCatalogue, load_originals, snapshot
+from .catalogue import ARCHIVE_NAME, ArchiveCatalogue, load_originals, snapshot
 from .ports import ArchiveGovernanceUnavailable
 
 _PAGE_SIZE = 64
@@ -48,6 +49,79 @@ async def _readonly(path: Path) -> AsyncIterator[aiosqlite.Connection]:
         db.row_factory = aiosqlite.Row
         await db.execute("PRAGMA query_only = ON")
         yield db
+
+
+@dataclass(frozen=True, slots=True)
+class _ReadPolicy:
+    query: str
+    tokens: tuple[str, ...]
+    sources: set[str] | None
+    start: float | None
+    end: float | None
+    accept: ArchiveEventFilter | None
+    semantic: bool
+
+    async def filter_batch(
+        self, governance: aiosqlite.Connection, candidate_layer: str, key: str,
+        rows: list[dict[str, Any]], shadowed: set[str], ranges: list[tuple[float, float]],
+        issues: Counter[ArchiveIssueCode], scan: ArchiveScan | None, meter: ReadMeter,
+    ) -> list[tuple[ArchiveRecord, bool]]:
+        candidates: list[tuple[ArchiveRecord, tuple[str, ...], bool]] = []
+        for row in rows:
+            if scan is not None:
+                meter.charge(row["payload_json"])
+                scan.scanned_rows += 1
+                archived_at = row["archived_at"]
+                if isinstance(archived_at, (int, float)) and math.isfinite(archived_at):
+                    if scan.oldest_scanned_ts is None or archived_at < scan.oldest_scanned_ts:
+                        scan.oldest_scanned_ts = float(archived_at)
+            if str(row[key]) in shadowed or row["payload_json"] == 0:
+                continue
+            try:
+                parsed = _record(candidate_layer, row, key, for_recall=self.accept is not None)
+            except (ValueError, TypeError, KeyError, OverflowError):
+                issues["record_invalid"] += 1
+                continue
+            if parsed is None:
+                continue
+            item, references = parsed
+            item_end = item.period_end if item.period_end is not None else item.occurred_at
+            if self.start is not None and item_end < float(self.start):
+                continue
+            if self.end is not None and item.occurred_at > float(self.end):
+                continue
+            if self.sources and item.source.casefold() not in self.sources:
+                continue
+            lexical = not self.query or _matches_archive_query(
+                item.content.casefold(), self.query, self.tokens,
+            )
+            if not lexical and not (self.semantic and isinstance(item, ArchivedL1Evidence)):
+                continue
+            if any(
+                start <= item_end
+                and end >= item.occurred_at
+                for start, end in ranges
+            ):
+                continue
+            if isinstance(item, ArchivedL1Evidence) and self.accept and not self.accept(item.event):
+                continue
+            candidates.append((item, references, lexical))
+        try:
+            blocked = await blocked_source_references(
+                governance,
+                tuple(
+                    ref for _, refs, _ in candidates for ref in refs
+                ),
+            )
+        except (aiosqlite.Error, OSError) as exc:
+            raise ArchiveGovernanceUnavailable(
+                "Archive governance is unavailable"
+            ) from exc
+        active: dict[str, bool] = {}
+        if scan and scan.active_states and candidates and candidate_layer == "l1":
+            active = await scan.active_states([item.record_id for item, _, _ in candidates])
+        return [(item, lexical) for item, refs, lexical in candidates
+                if "*" not in blocked and blocked.isdisjoint(refs) and not active.get(item.record_id)]
 
 
 class ArchiveReader:
@@ -187,9 +261,11 @@ class ArchiveReader:
         # Indexed vectors participate even when the same window contains literal hits.
         ranker = scan.ranker if scan is not None and accept_l1 is not None else None
         local = ranker is not None
+        policy = _ReadPolicy(normalized_query, query_tokens, normalized_sources, start_time, end_time, accept_l1, local)
         local_rows: list[ArchivedL1Evidence] = []
         checkpoint: Position | None = None
         overflow = False
+        fallback_bytes = 0
         signature = b""
         try:
             async with _readonly(self._memory_db_path) as governance:
@@ -235,6 +311,7 @@ class ArchiveReader:
                         continue
                     try:
                         async with _readonly(path) as archive:
+                            await archive.execute("BEGIN")
                             if match_l1_text is not None and not local:
                                 await archive.create_function("matches_recall_text", 2, matches_text, deterministic=True)
                             async with archive.execute(
@@ -248,17 +325,15 @@ class ArchiveReader:
                                 if scan is not None or accept_l1 is not None:
                                     break
                                 continue
-                            for candidate_layer, table, key in (
-                                ("l1", "archived_l1_events", "event_id"),
-                                ("l3", "archived_l3_summaries", "summary_id"),
-                            ):
+                            for candidate_layer, table in TABLES.items():
+                                key = table.key
                                 if stop is not None:
                                     break
                                 if index == resume.file_index and candidate_layer < resume.layer:
                                     continue
                                 if layer is not None and candidate_layer != layer:
                                     continue
-                                if table not in tables:
+                                if table.name not in tables:
                                     continue
                                 if candidate_layer != "l1" and (
                                     normalized_event_ids is not None or match_l1_text is not None
@@ -267,41 +342,15 @@ class ArchiveReader:
                                 if remaining_rows == 0:
                                     stop = Position(index, candidate_layer)
                                     break
-                                event_filter = (
-                                    f" WHERE {key} IN (SELECT value FROM json_each(?))"
-                                    if normalized_event_ids is not None else ""
-                                )
-                                parameters: list[Any] = [MAX_PAYLOAD_BYTES]
-                                if normalized_event_ids is not None:
-                                    parameters.append(json.dumps(normalized_event_ids))
-                                projection = "CASE WHEN length(CAST(payload_json AS BLOB)) <= ? THEN payload_json END"
-                                scan_order = ""
-                                if match_l1_text is not None and not local:
-                                    # Keep each ID so a newer, nonmatching revision still masks an older copy.
-                                    projection = """CASE WHEN length(CAST(payload_json AS BLOB)) > ? THEN NULL
-                                        WHEN NOT json_valid(payload_json) THEN payload_json
-                                        WHEN matches_recall_text(json_extract(payload_json, '$.content'),
-                                            CASE WHEN json_type(payload_json, '$.metadata_json.projection.source_details')='array'
-                                                 THEN payload_json END) THEN payload_json
-                                        ELSE 0 END"""
-                                if remaining_rows is not None or scan is not None:
-                                    if (index == resume.file_index and candidate_layer == resume.layer
-                                            and resume.before_row is not None):
-                                        event_filter += (" AND" if event_filter else " WHERE") + " rowid < ?"
-                                        parameters.append(resume.before_row)
-                                    scan_order = " ORDER BY rowid DESC"
-                                    if remaining_rows is not None:
-                                        scan_order += " LIMIT ?"
-                                        parameters.append(remaining_rows)
+                                before = resume.before_row if index == resume.file_index and candidate_layer == resume.layer else None
+                                stream = ArchiveRows(archive, table, prefilter=match_l1_text is not None and not local)
                                 last_row: int | None = None
-                                async with archive.execute(
-                                    f"SELECT rowid AS scan_row, {key}, archived_at, {projection} AS payload_json "
-                                    f"FROM {table}{event_filter}{scan_order}",
-                                    parameters,
-                                ) as cursor:
-                                    while True:
-                                        size = min(_PAGE_SIZE, _LOCAL_WINDOW - len(local_rows)) if local and not checkpoint else _PAGE_SIZE
-                                        rows = list(await cursor.fetchmany(size))
+                                async with stream.headers(normalized_event_ids, start_time, end_time, before) as cursor:
+                                    while remaining_rows != 0:
+                                        size = min(_PAGE_SIZE, remaining_rows or _PAGE_SIZE)
+                                        if local and not checkpoint:
+                                            size = min(size, _LOCAL_WINDOW - len(local_rows))
+                                        rows = await stream.read(cursor, size)
                                         if not rows:
                                             break
                                         if remaining_rows is not None:
@@ -309,67 +358,12 @@ class ArchiveReader:
                                         shadowed = await revisions.shadowed(
                                             candidate_layer, index, [str(row[key]) for row in rows],
                                         ) if len(paths) > 1 else set()
-                                        candidates: list[tuple[ArchiveRecord, tuple[str, ...], bool]] = []
-                                        for row in rows:
-                                            last_row = int(row["scan_row"])
-                                            if scan is not None:
-                                                meter.charge(row["payload_json"])
-                                                scan.scanned_rows += 1
-                                                archived_at = row["archived_at"]
-                                                if isinstance(archived_at, (int, float)) and math.isfinite(archived_at):
-                                                    if scan.oldest_scanned_ts is None or archived_at < scan.oldest_scanned_ts:
-                                                        scan.oldest_scanned_ts = float(archived_at)
-                                            if str(row[key]) in shadowed or row["payload_json"] == 0:
-                                                continue
-                                            try:
-                                                parsed = _record(candidate_layer, row, key, for_recall=accept_l1 is not None)
-                                            except (ValueError, TypeError, KeyError, OverflowError):
-                                                issues["record_invalid"] += 1
-                                                continue
-                                            if parsed is None:
-                                                continue
-                                            item, references = parsed
-                                            item_end = item.period_end if item.period_end is not None else item.occurred_at
-                                            if start_time is not None and item_end < float(start_time):
-                                                continue
-                                            if end_time is not None and item.occurred_at > float(end_time):
-                                                continue
-                                            if normalized_sources and item.source.casefold() not in normalized_sources:
-                                                continue
-                                            lexical = not normalized_query or _matches_archive_query(
-                                                item.content.casefold(), normalized_query, query_tokens,
-                                            )
-                                            if not lexical and not (local and isinstance(item, ArchivedL1Evidence)):
-                                                continue
-                                            if any(
-                                                start <= (item.period_end or item.occurred_at)
-                                                and end >= item.occurred_at
-                                                for start, end in ranges
-                                            ):
-                                                continue
-                                            if isinstance(item, ArchivedL1Evidence) and accept_l1 and not accept_l1(item.event):
-                                                continue
-                                            candidates.append((item, references, lexical))
-                                        try:
-                                            blocked = await blocked_source_references(
-                                                governance,
-                                                tuple(
-                                                    ref for _, refs, _ in candidates for ref in refs
-                                                ),
-                                            )
-                                        except (aiosqlite.Error, OSError) as exc:
-                                            raise ArchiveGovernanceUnavailable(
-                                                "Archive governance is unavailable"
-                                            ) from exc
-                                        active = {}
-                                        if scan and scan.active_states and candidates and candidate_layer == "l1":
-                                            active = await scan.active_states([item.record_id for item, _, _ in candidates])
+                                        last_row = int(rows[-1]["scan_row"])
+                                        candidates = await policy.filter_batch(
+                                            governance, candidate_layer, key, rows, shadowed, ranges, issues, scan, meter,
+                                        )
                                         approved = []
-                                        for item, references, lexical in candidates:
-                                            if "*" in blocked or blocked.intersection(references):
-                                                continue
-                                            if active.get(item.record_id):
-                                                continue
+                                        for item, lexical in candidates:
                                             if local and isinstance(item, ArchivedL1Evidence):
                                                 approved.append(item)
                                                 if match_l1_text is not None and not match_l1_text(item.content):
@@ -396,7 +390,11 @@ class ArchiveReader:
                                                 overflow |= bool(missing)
                                             else:
                                                 local_rows.extend(missing)
-                                        if local and not checkpoint and len(local_rows) == _LOCAL_WINDOW:
+                                                missing_ids = {item.record_id for item in missing}
+                                                fallback_bytes += sum(row["bytes"] for row in rows if row[key] in missing_ids)
+                                        if local and not checkpoint and (
+                                            len(local_rows) >= _LOCAL_WINDOW or fallback_bytes >= DEFAULT_BUDGET.max_batch_bytes
+                                        ):
                                             checkpoint = Position(index, candidate_layer, last_row)
                                         if scan and meter.exhausted():
                                             stop = Position(index, candidate_layer, last_row)
@@ -409,7 +407,7 @@ class ArchiveReader:
                                             break
                                 if remaining_rows == 0 and last_row is not None:
                                     async with archive.execute(
-                                        f"SELECT 1 FROM {table} WHERE rowid < ? LIMIT 1", (last_row,),
+                                        f"SELECT 1 FROM {table.name} WHERE rowid < ? LIMIT 1", (last_row,),
                                     ) as more:
                                         if await more.fetchone():
                                             stop = Position(index, candidate_layer, last_row)
@@ -456,7 +454,7 @@ class ArchiveReader:
 
 
 def _record(
-    layer: str, row: sqlite3.Row, key: str, *, for_recall: bool
+    layer: str, row: sqlite3.Row | Mapping[str, Any], key: str, *, for_recall: bool
 ) -> tuple[ArchiveRecord, tuple[str, ...]] | None:
     payload = json.loads(row["payload_json"])
     if not isinstance(payload, dict):

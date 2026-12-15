@@ -65,7 +65,10 @@ Fallback work observes resource budgets independent of the display limit.
 The local defaults allow two concurrent fallback scans. One undated pass
 can visit 4,096 batches or 131,072 records. Both dated and undated passes
 check payload volume (128 MiB) and elapsed time (45 seconds) between
-batches. These are soft work thresholds. Exact references can bypass the
+batches. The SQLite fallback reads row headers and occurrence bounds before
+loading payloads, grouping at most 8 MiB of original JSON at a time. Even
+an out-of-range identity shadows its older revisions. The fallback encoder
+checks its own accumulated input between groups. These are soft work thresholds. Exact references can bypass the
 scan queue. A batch date describes archival, never occurrence.
 
 The retrieval trace includes `archive_coverage` with a stage status, the window's

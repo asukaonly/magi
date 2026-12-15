@@ -419,3 +419,38 @@ async def test_unknown_forgotten_evidence_fails_closed_for_archive_results(archi
         )
         await db.commit()
     assert (await _reader(store).search()).total == 0
+
+
+async def test_scoped_payload_pages_bound_large_rows_and_shadow_out_of_window_revisions(archive_memory, monkeypatch):
+    from magi.memory.archives import reader, rows
+
+    store = archive_memory
+    await store.l1.store(_event("template", timestamp=100))
+    template = await store.l1.get_event("template")
+    start = 1700000000
+    await store._archive_l1_events(
+        [{**template, "event_id": key, "content": "large" * 4096} for key in ("a", "b", "c", "old")],
+        archived_at=start,
+    )
+    await store._archive_l1_event({**template, "event_id": "old", "timestamp": 200}, archived_at=start + 86400)
+    monkeypatch.setattr(rows, "DEFAULT_BUDGET", replace(rows.DEFAULT_BUDGET, max_batch_bytes=24576))
+    parsed = []
+    batches = []
+    parse = reader._record
+    read = rows.ArchiveRows.read
+
+    async def measure(self, cursor, size):
+        result = await read(self, cursor, size)
+        batches.append(sum(max(0, row["bytes"]) for row in result))
+        return result
+
+    def observe(layer, row, key, **kwargs):
+        parsed.append(row[key])
+        return parse(layer, row, key, **kwargs)
+
+    monkeypatch.setattr(rows.ArchiveRows, "read", measure)
+    monkeypatch.setattr(reader, "_record", observe)
+    result = await _reader(store).search(layer="l1", start_time=99, end_time=101)
+    assert not result.partial and {item.record_id for item in result.items} == {"a", "b", "c"}
+    assert sorted(parsed) == ["a", "b", "c"]
+    assert 20480 < max(batches) <= 24576
