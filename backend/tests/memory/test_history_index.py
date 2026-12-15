@@ -266,3 +266,25 @@ async def test_large_text_is_reused_losslessly_for_new_queries(local, monkeypatc
     scan.assert_not_called()
     assert actual["candidates"][0]["event"]["event_id"] == "a"
     assert actual == await _reference(owner, **query)
+
+
+async def test_sparse_weeks_share_reads_and_whole_week_removal_invalidates(local, monkeypatch):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    for i in range(10):
+        await _add(memory, f"e{i}", i*_WEEK+1)
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    scope = dict(query="京都", include_archived=True, start=1, end=10*_WEEK)
+    first = await discover(owner, **scope)
+    assert scan.await_count == 1
+    assert len(first["candidates"]) == 10
+    await memory.l1.mark_deleted("e6")
+    after = await discover(owner, **scope)
+    assert scan.await_count == 2
+    assert len(after["candidates"]) == 9
+    assert after == await _reference(owner, **scope)
+    clipped = {**scope, "start": 2, "end": 9*_WEEK+1}
+    page = await discover(owner, **clipped)
+    assert len(page["candidates"]) == 7
+    assert page == await _reference(owner, **clipped)

@@ -345,3 +345,10 @@ last removal drops the empty entry. A separate mutation fence distinguishes
 changes to existing facts from new arrivals beyond the pinned high-water
 mark. A segment revision is an invalidation hint, never an authorization
 decision, a returned count or a date limit.
+
+For sparse SQLite scopes spanning at least eight nonempty weeks and no
+more than 1,000 catalogue records, the reader offers one interval. Its
+opaque stamp uses the global input revision in a namespace distinct from
+weekly stamps. It changes even on removal of a whole week. The request's
+exact half-open bounds, visibility filters, byte and child budgets still
+apply. Larger scopes retain independent weekly invalidation.
