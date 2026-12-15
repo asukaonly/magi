@@ -5,10 +5,15 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
+from pydantic import ConfigDict
+
 
 @dataclass(frozen=True, slots=True)
 class EventHistoryQuery:
     """Read a half-open interval, strictly beyond a key in occurrence order."""
+
+    # Local providers receive an existing instance instead of a JSON payload.
+    __pydantic_config__ = ConfigDict(revalidate_instances="always")
 
     user_id: str
     watermark: int

@@ -1,14 +1,24 @@
 """Host-bundled SQLite contribution, assembled before domain consumers start."""
 
-from typing import Any, Callable, Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from magi_plugin_sdk import Plugin
 from magi_plugin_sdk.storage import (
-    StorageCall, StorageOpen, StorageOpened, StorageProvider, StorageProviderSpec, StorageResult,
+    StorageCall,
+    StorageOpen,
+    StorageOpened,
+    StorageProvider,
+    StorageProviderSpec,
+    StorageResult,
+)
+from magi_plugin_sdk.storage_ports.event_search import (
+    LocalHistoryProvider,
+    LocalHistoryReader,
 )
 
 
-class BundledStorageProvider(StorageProvider, Protocol):
+class BundledStorageProvider(StorageProvider, LocalHistoryProvider, Protocol):
     async def invoke_with_host(self, request: StorageCall, handler: Callable[..., Any]) -> StorageResult: ...
     def invoke_sync_with_host(self, request: StorageCall, handler: Callable[..., Any]) -> StorageResult: ...
     async def shutdown(self) -> None: ...
@@ -40,6 +50,9 @@ class SqliteStoragePlugin(Plugin):
 
     async def invoke(self, request: StorageCall) -> StorageResult:
         return await self._require_provider().invoke(request)
+
+    def local_history_reader(self, session_id: str) -> LocalHistoryReader | None:
+        return self._require_provider().local_history_reader(session_id)
 
     async def close(self, session_id: str) -> None:
         await self._require_provider().close(session_id)

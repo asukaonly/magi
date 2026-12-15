@@ -9,7 +9,9 @@ from typing import Any, get_type_hints
 from pydantic import TypeAdapter
 
 from magi_plugin_sdk.storage import StorageCall, StorageOpened, StorageProvider
-from magi_plugin_sdk.storage_ports.event_search import EventSearchOperations
+from magi_plugin_sdk.storage_ports.event_search import (
+    EventSearchOperations, LocalHistoryProvider, LocalHistoryReader,
+)
 from magi_plugin_sdk.storage_ports.events import EventStorageOperations
 from magi_plugin_sdk.storage_errors import raise_domain_failure
 
@@ -68,4 +70,9 @@ class EventRepositoryProxy(RepositoryProxy):
         self.scoped_search: EventSearchOperations | None = (
             RepositoryProxy(provider, opened.session_id, "event_search", EventSearchOperations)
             if "event_search_v1" in opened.capabilities else None
+        )
+        self.local_history: LocalHistoryReader | None = (
+            provider.local_history_reader(opened.session_id)
+            if self.scoped_search is not None and isinstance(provider, LocalHistoryProvider)
+            else None
         )

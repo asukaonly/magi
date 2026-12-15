@@ -25,6 +25,10 @@ class ObservedProvider(SqliteStorageProvider):
         super().__init__(paths)
         self.calls = []
 
+    def local_history_reader(self, session_id: str) -> None:
+        """Exercise the serialized plugin contract, even with a SQLite test backend."""
+        return None
+
     async def invoke(self, request):
         self.calls.append(request)
         return decode(encode(await super().invoke(decode(encode(request)))))

@@ -159,6 +159,15 @@ list remains independent, so providers can implement their own query plans
 incrementally. A failed advertised operation propagates as a storage failure.
 It never redirects a read to a different database.
 
+Within the process, an `event_search_v1` session can also supply a
+`LocalHistoryReader`. The bundled SQLite plugin binds this narrow reader to
+its selected event repository. Every call verifies the live session. The
+reader returns the same typed projection as `scan_event_history`, plus
+change stamps for local index maintenance, without serializing a page into
+JSON and back. No database handle or write operation is exposed. Remote
+providers still use the validated storage protocol and its finite operation
+list. Local projection stamps are absent from that list.
+
 Scope-aware FTS receives exactly one filter family. Chat uses inclusive event
 ranges and owner history uses a half-open interval, connection, seek position
 and snapshot watermark. The selected provider applies these filters before

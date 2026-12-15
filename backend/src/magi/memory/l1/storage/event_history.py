@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import ConfigDict, TypeAdapter
+
 from ...event_contracts import MemoryDomain
 from ...evidence import L1RetrievalScope
 from ..ports import HISTORY_SCAN_SIZE, EventHistoryBatch, EventHistoryQuery, EventHistoryRow
@@ -67,6 +69,7 @@ _SCOPE_LABELS = {int(value): value.label for value in L1RetrievalScope}
 # Derive both the SQL projection and conversion positions from the same
 # contract. Avoid constructing a name-to-value mapping for every original.
 HISTORY_COLUMNS = ", ".join(EventHistoryRow._fields)
+_HISTORY_ROW = TypeAdapter(EventHistoryRow, config=ConfigDict(strict=True, allow_inf_nan=False))
 _CONTENT = EventHistoryRow._fields.index("content")
 _METADATA = EventHistoryRow._fields.index("metadata_json")
 _DOMAIN = EventHistoryRow._fields.index("memory_domain")
@@ -94,5 +97,6 @@ async def projected_history_batch(
                 values[_DOMAIN] = _DOMAIN_LABELS[raw[_DOMAIN]]
                 values[_SCOPE] = _SCOPE_LABELS[raw[_SCOPE]]
                 values[_CHUNKS] = raw[_CHUNKS] or 0
-                rows.append(EventHistoryRow._make(values))
+                # Validate once while constructing the typed row, including for in-process readers.
+                rows.append(_HISTORY_ROW.validate_python(values))
     return EventHistoryBatch(rows, more=False)

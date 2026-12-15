@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from uuid import uuid4
 
+from pydantic import TypeAdapter
+
 from magi_plugin_sdk.storage import StorageCall, StorageCapability, StorageOpen, StorageOpened, StorageResult
 from magi_plugin_sdk.storage_dispatch import (
     RepositoryDispatcher, CHANNEL_REPOSITORY_CONTRACTS, CHANNEL_REPOSITORY_METHODS,
@@ -18,6 +20,9 @@ from magi_plugin_sdk.storage_transfer import SnapshotTransport
 from magi_plugin_sdk.storage_models.channels import ChannelStorageSnapshot
 from magi_plugin_sdk.storage_models.event_snapshot import EventStorageSnapshot
 from magi_plugin_sdk.storage_models.chat_snapshot import ChatStorageSnapshot
+from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
+from magi_plugin_sdk.storage_models.event_search import EventHistoryBatch
+from magi_plugin_sdk.storage_ports.event_search import LocalHistoryReader
 from magi_chat_storage.relational_store import RelationalChatRepository
 from magi_chat_storage.isolated_reads import IsolatedChatReads
 from magi_chat_storage.snapshots import RelationalChatStateTransfer
@@ -28,17 +33,44 @@ from ..channels.persistence.snapshots import SqliteChannelStateTransfer
 from ..chat.storage.host import LocalChatStorageHost
 from ..chat.storage.sqlite_database import SqliteChatDatabase, SqliteChatReadDatabase
 from ..core.async_cleanup import finish_cleanup
+from ..core.persistence_errors import PersistenceUnavailableError
 from ..db.runner import MIGRATION_TARGETS, run_upgrade_head
 from ..memory.l1.storage.events import SqliteMemoryEventRepository
 from ..memory.l1.storage.snapshots import SqliteEventStateTransfer
 from ..outreach.stores import OutreachOutboxStore, OutreachDeliveryLogStore
 from ..utils.runtime import RuntimePaths
 
+_HISTORY_SCOPE = TypeAdapter(EventHistoryQuery)
+
 
 @dataclass
 class SqliteStorageSession:
     dispatcher: RepositoryDispatcher
     snapshots: SnapshotTransport
+    history: LocalHistoryReader | None = None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class _HistoryLease:
+    """Expose only the typed reads and check the owning session on every call."""
+
+    _sessions: Mapping[str, SqliteStorageSession]
+    _session_id: str
+
+    def _reader(self) -> LocalHistoryReader:
+        session = self._sessions.get(self._session_id)
+        if session is None or session.history is None:
+            raise PersistenceUnavailableError("History storage session is no longer open")
+        return session.history
+
+    async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:
+        return await self._reader().scan_event_history(_HISTORY_SCOPE.validate_python(scope, strict=True))
+
+    async def history_revisions(self) -> tuple[int, int]:
+        return await self._reader().history_revisions()
+
+    async def history_segment_revisions(self, scope: EventHistoryQuery) -> list[tuple[int, int]]:
+        return await self._reader().history_segment_revisions(_HISTORY_SCOPE.validate_python(scope, strict=True))
 
 
 class SqliteStorageProvider:
@@ -58,6 +90,7 @@ class SqliteStorageProvider:
         if not target.db_path(self.paths).exists():
             raise RuntimeError("Selected SQLite storage has not been initialized")
         capabilities: frozenset[StorageCapability] = frozenset()
+        history: LocalHistoryReader | None = None
         methods: Mapping[str, tuple[str, ...]]
         contracts: Mapping[str, type]
         transfer: SqliteChannelStateTransfer | SqliteEventStateTransfer | RelationalChatStateTransfer
@@ -74,6 +107,7 @@ class SqliteStorageProvider:
         elif request.domain == "memory_events":
             path = str(self.paths.l1_memory_db_path)
             events = SqliteMemoryEventRepository(path)
+            history = events
             repositories = {"events": events, "event_search": events.scoped_search}
             methods = {**EVENT_REPOSITORY_METHODS, **EVENT_SEARCH_METHODS}
             contracts = {**EVENT_REPOSITORY_CONTRACTS, **EVENT_SEARCH_CONTRACTS}
@@ -95,11 +129,17 @@ class SqliteStorageProvider:
                 raise RuntimeError("SQLite schema revision is missing")
             version = str(row[0])
         identifier = uuid4().hex
-        self.sessions[identifier] = SqliteStorageSession(dispatcher, SnapshotTransport(transfer, snapshot))
+        self.sessions[identifier] = SqliteStorageSession(dispatcher, SnapshotTransport(transfer, snapshot), history)
         return StorageOpened(
             session_id=identifier, target_identity=self.target_identity, schema_version=version,
             capabilities=capabilities,
         )
+
+    def local_history_reader(self, session_id: str) -> LocalHistoryReader | None:
+        session = self.sessions.get(session_id)
+        if session is None or session.history is None:
+            return None
+        return _HistoryLease(self.sessions, session_id)
 
     async def invoke(self, request: StorageCall) -> StorageResult:
         session = self.sessions.get(request.session_id)

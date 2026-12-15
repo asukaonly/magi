@@ -1,12 +1,34 @@
 """Optional provider-owned search operations for memory event sessions."""
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from ..storage_models.event_history import EventHistoryQuery
 from ..storage_models.event_search import (
-    EventChunkPage, EventChunkQuery, EventFacetPage, EventFacetQuery,
-    EventHistoryBatch, EventLexicalPage, EventLexicalQuery,
+    EventChunkPage,
+    EventChunkQuery,
+    EventFacetPage,
+    EventFacetQuery,
+    EventHistoryBatch,
+    EventLexicalPage,
+    EventLexicalQuery,
 )
+
+
+class LocalHistoryReader(Protocol):
+    """In-process projection and change stamps bound to one live event session."""
+
+    async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch: ...
+
+    async def history_revisions(self) -> tuple[int, int]: ...
+
+    async def history_segment_revisions(self, scope: EventHistoryQuery) -> list[tuple[int, int]]: ...
+
+
+@runtime_checkable
+class LocalHistoryProvider(Protocol):
+    """Optional direct reads within the host. External providers use the wire port."""
+
+    def local_history_reader(self, session_id: str) -> LocalHistoryReader | None: ...
 
 
 class EventSearchOperations(Protocol):
