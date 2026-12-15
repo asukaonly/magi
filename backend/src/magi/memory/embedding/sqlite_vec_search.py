@@ -73,6 +73,45 @@ class SqliteVecSearchMixin:
             hits.append(VectorSearchHit(entity_id=entity_id, distance=float(row["distance"])))
         return hits
 
+    async def distances(
+        self, *, embedding: EmbeddingResult, entity_ids: list[str], partition_value: str | None,
+    ) -> list[VectorSearchHit]:
+        """Score a bounded list of allowed IDs without truncating to vec0's global K."""
+        if not entity_ids:
+            return []
+        host = cast(Any, self)
+        await host.initialize()
+        model = host._embedding_model_key(embedding)
+        table = host._vec_table_name(model, embedding.dimension)
+        params: list[Any] = [
+            json.dumps(entity_ids), model, embedding.dimension, table,
+            sqlite_vec.serialize_float32(embedding.vector),
+        ]
+        partition = ""
+        if partition_value is not None and host._partition_key_column:
+            partition = f"WHERE v.{host._partition_key_column} = ?"
+            params.append(partition_value)
+        async with host._db_lock:
+            db = host._require_db()
+            if not await host._table_exists(db, table):
+                return []
+            # Point reads in physical order avoid scanning the whole vector
+            # table for each narrow date window and keep vector blobs in SQL.
+            rows = await db.execute_fetchall(
+                f"""WITH wanted AS MATERIALIZED (
+                        SELECT r.{host._entity_column} AS entity_id, r.vec_rowid
+                        FROM json_each(?) AS ids
+                        CROSS JOIN {host._registry_table} AS r ON r.{host._entity_column} = ids.value
+                        WHERE r.embedding_model = ? AND r.embedding_dim = ? AND r.vec_table = ?
+                        ORDER BY r.vec_rowid
+                    )
+                    SELECT wanted.entity_id, vec_distance_l2(v.embedding, ?)
+                    FROM wanted CROSS JOIN "{table}" AS v ON v.rowid = wanted.vec_rowid
+                    {partition}""",
+                tuple(params),
+            )
+        return [VectorSearchHit(entity_id=key, distance=float(distance)) for key, distance in rows]
+
     async def get_local_vectors(
         self, *, entity_ids: list[str], model_key: str, dimension: int
     ) -> dict[str, LocalVector]:

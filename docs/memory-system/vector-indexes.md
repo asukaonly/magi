@@ -122,3 +122,14 @@ rebuilt for split-weight models. A single-file model retains its identity.
 The digest does not interpret arbitrary ONNX external file references or
 registry pooling and normalization settings. Changes to document pooling or
 normalization must version the affected index identity and require a rebuild.
+
+## Scoped nearest neighbors
+
+For a scoped search the layer owner supplies the current vector ID to parent
+mapping. Each parent competes once with its closest eligible child. SQLite
+scores batches of permitted row IDs by exact L2 distance with the selected
+identity, dimension and optional partition. The batch size limits transfer,
+not the total number of eligible vectors. The nearest-neighbor provider path
+grows its prefix until it covers enough eligible parents or exhausts results.
+It still depends on provider recall and availability. Final authorization and
+the interpretation of relevance remain with the caller.
