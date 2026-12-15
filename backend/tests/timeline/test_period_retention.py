@@ -13,6 +13,7 @@ from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
 from magi.memory.l1.overview_contracts import EventOverviewQuery
 from magi.memory.personal_history import PersonalHistory
+from magi.timeline.experiences.topic_offers import _sample
 from magi.timeline.period_samples import period_samples
 from magi.timeline.viewport_builder import TimelineViewportBuilder
 from magi_plugin_sdk.storage import StorageOpen
@@ -58,6 +59,33 @@ async def review(history, scale="week", *, l3=None):
         scale=scale, start=START, end=START + (31 if scale == "month" else 7) * DAY,
         timezone="UTC", history=history,
     )
+
+
+async def test_topic_slots_only_admit_authorized_active_originals(owner, monkeypatch):
+    history, provider, opened = owner
+    await put(history, "one", 11)
+    await put(history, "two", 12)
+    await put(history, "cutoff", 20, weight=1)
+    assert {row["event_id"] for row in await _sample(history, START + 10, START + 20)} == {"one", "two"}
+
+    for i in range(4):
+        await put(history, f"other-{i}", 13, user="another", weight=1)
+        await put(history, f"foreign-{i}", 14, memory_owner_user_id="another", weight=1)
+        await put(history, f"retained-{i}", 15, weight=1)
+    await retain(history, *(f"retained-{i}" for i in range(4)))
+    monkeypatch.setattr(history.memory.archives, "history_revision", AsyncMock(
+        side_effect=AssertionError("Read-only archives cannot contribute to a draft"),
+    ))
+    provider.calls.clear()
+    assert {row["event_id"] for row in await _sample(history, START + 10, START + 20)} == {"one", "two"}
+    assert [call.operation for call in provider.calls].count("read_event_overview") == 1
+
+    history.memory.l1.event_repository = EventRepositoryProxy(
+        provider, opened.model_copy(update={"capabilities": frozenset()}),
+    )
+    provider.calls.clear()
+    assert {row["event_id"] for row in await _sample(history, START + 10, START + 20)} == {"one", "two"}
+    assert "read_event_overview" not in {call.operation for call in provider.calls}
 
 
 async def test_periods_merge_sources_before_preview_limit_and_use_fast_active_counts(owner):

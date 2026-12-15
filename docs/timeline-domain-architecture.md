@@ -329,7 +329,9 @@ Members of ongoing experiences may connect dates without being offered again.
 [Cross-day topic suggestions](../backend/src/magi/timeline/experiences/topic_offers.py)
 use the existing asynchronous calendar and organizer suggestion surfaces.
 A local calendar read up to 32 days samples up to three originals per
-bucket across at most 96 buckets. Other reads sample the latest 240
+bucket across at most 96 buckets. Memory applies owner, device and
+withdrawal checks before the bucket limit. Samples exclude archives
+because only active originals can enter a draft. Other reads sample the latest 240
 authorized originals. All candidates must be current, uncorrected personal
 records. Saved, excluded, suppressed and already offered originals drop
 out before comparison. The cap remains three cards, with exact continuations

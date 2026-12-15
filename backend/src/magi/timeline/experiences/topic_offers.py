@@ -12,6 +12,7 @@ from ...memory.application_errors import MemoryApplicationError
 from ...memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ...memory.history_governance import governance_revision
 from ...memory.history_objects import is_page
+from ...memory.history_overview import readable_overviews
 from ...memory.source_recall import recall_profile
 from ...memory.history_signals import content_terms, related_pairs
 from ...memory.l1.overview_contracts import EventOverviewQuery
@@ -48,29 +49,30 @@ async def _sample(history: PersonalHistory, start: float | None, cutoff: float) 
         cursor = None
         while len(rows) < _MAX_SAMPLE:
             page, cursor, _ = await history.page(
-                start=start, end=cutoff, limit=min(100, _MAX_SAMPLE - len(rows)), cursor=cursor
+                start=start, end=cutoff, limit=min(100, _MAX_SAMPLE - len(rows)), cursor=cursor,
+                include_archived=False,
             )
             rows.extend(page)
             if not page or not cursor:
                 break
         return rows
-    # Reuse the provider's per-source interleaving. The preview itself is never evidence.
-    # At most 96 buckets (three provider reads). Shorter weeks get finer windows.
+    # Keep the owner scope stable across at most 96 buckets. Archive records
+    # cannot enter drafts, so they must not compete for the three slots either.
     step = max(3600, ceil((cutoff - start) / (96 * 3600)) * 3600)
     boundaries = [start]
     while boundaries[-1] + step < cutoff:
         boundaries.append(boundaries[-1] + step)
     boundaries.append(cutoff)
-    keys: list[str] = []
-    for offset in range(0, len(boundaries) - 1, 32):
-        overview = await history.memory.l1.read_event_overview(
-            EventOverviewQuery(
-                boundaries=tuple(boundaries[offset : offset + 33]),
-                retrieval_scopes=tuple(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-            )
+    queries = [
+        EventOverviewQuery(
+            boundaries=tuple(boundaries[offset : offset + 33]),
+            retrieval_scopes=tuple(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
         )
-        keys.extend(row.event_id for row in overview.previews)
-    return await history.originals(keys)
+        for offset in range(0, len(boundaries) - 1, 32)
+    ]
+    windows = await readable_overviews(history, queries, include_archived=False)
+    keys = [row.event_id for window in windows for row in window.previews]
+    return await history.originals(keys, include_archived=False)
 
 
 def _label(row: Row) -> str:

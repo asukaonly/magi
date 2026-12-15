@@ -75,9 +75,9 @@ class _Window:
 
 
 async def readable_overviews(
-    history: PersonalHistory, queries: list[EventOverviewQuery],
+    history: PersonalHistory, queries: list[EventOverviewQuery], *, include_archived: bool = True,
 ) -> list[EventOverview]:
-    """Aggregate adjacent windows, traversing the retained interval just once."""
+    """Aggregate adjacent windows under one owner snapshot and optional archive pass."""
     if not queries:
         return []
     starts = [query.boundaries[0] for query in queries]
@@ -85,7 +85,7 @@ async def readable_overviews(
         raise ValueError("History overview windows must be contiguous")
     end = queries[-1].boundaries[-1]
     scope = EventHistoryQuery(history.user_id, watermark=0, start=starts[0], end=end)
-    scan = HistoryScan(history, scope, archived=True, store=None)
+    scan = HistoryScan(history, scope, archived=include_archived, store=None)
     windows = [_Window(query) for query in queries]
     memory = history.memory
     try:
