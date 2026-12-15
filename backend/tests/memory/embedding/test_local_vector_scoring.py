@@ -118,6 +118,24 @@ async def test_point_reads_reduce_every_chunk_even_across_work_units(local_index
         )
 
 
+async def test_ordered_reads_preserve_holes_and_share_exact_parent_scores(local_index, monkeypatch):
+    monkeypatch.setattr(sqlite_vec_scoring, "_MAX_CHILDREN", 256)
+    rng = np.random.default_rng(135)
+    rows = rng.standard_normal((300, 16), dtype=np.float32)
+    await local_index.upsert_many([_item(str(i), vector) for i, vector in enumerate(rows)])
+    ids = [str(i) for i in reversed(range(310))]
+    ids.insert(100, "middle")
+    ids.append("last")
+    for q in rows[:2]:
+        params = {"model_key": "model", "dimension": 16, "query": q.tolist()}
+        values, present = await local_index.score_ordered_vectors(entity_ids=ids, **params)
+        raw = await local_index.score_local_vectors(parents={key: key for key in ids}, **params)
+        assert present == 300
+        assert values.dtype == np.float32
+        np.testing.assert_array_equal(values, [raw.scores.get(key, np.nan) for key in ids])
+        assert np.isnan(values[100]) and np.isnan(values[-1])
+
+
 async def test_revision_fences_local_external_and_reopened_handles(local_index, tmp_path):
     path = str(tmp_path / "local.db")
     other = SqliteVectorIndexFactory(l1_db_path=path, memory_db_path=path)

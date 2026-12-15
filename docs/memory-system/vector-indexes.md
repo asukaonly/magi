@@ -218,6 +218,12 @@ checks both change counters in the same statement as the new block reads,
 verifies the slots again, and recomputes scores for the current query and
 parent mapping. Closing the handle discards its plans.
 
+When the event owner has verified exactly one child per original,
+`OrderedLocalVectorScorer` can return one float32 score per requested
+position and a separate count of present rows. Missing children keep
+their position as NaN. Its block and point plans share the same arithmetic
+as grouped requests, with no per-original dictionary reduction.
+
 L1 supplies either a verified mapping from the event owner or visibility
 checks in batches of 500 IDs. Active history can combine those pages for
 scoring. A document spanning several work units still contributes its best

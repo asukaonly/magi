@@ -48,6 +48,15 @@ class LocalVectorScorer(LocalVectorReader, Protocol):
         ...
 
 
+@runtime_checkable
+class OrderedLocalVectorScorer(LocalVectorScorer, Protocol):
+    """One authorized vector per original. Return NaN for holes and count present rows."""
+
+    async def score_ordered_vectors(
+        self, *, entity_ids: list[str], model_key: str, dimension: int, query: list[float]
+    ) -> tuple[LocalVector, int]: ...
+
+
 class EmbeddingRebuildIdentityChangedError(RuntimeError):
     """A rebuild produced incompatible model or dimension identities."""
 

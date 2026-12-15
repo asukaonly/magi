@@ -7,9 +7,10 @@ from dataclasses import dataclass
 import math
 from typing import Any, cast
 
+import numpy as np
 from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 
-from ...embedding.ports import LocalVectorScorer
+from ...embedding.ports import LocalVector, LocalVectorScorer, OrderedLocalVectorScorer
 from ...retrieval_budget import DEFAULT_BUDGET
 from .common import EMBEDDING_TEXT_BUILDER_VERSION, L1EventEmbeddingHostProtocol
 
@@ -163,6 +164,28 @@ class HistoryScoringMixin:
             cast(L1EventEmbeddingHostProtocol, self), session, _authorized(parents),
             dict(Counter(parents.values())),
         )
+
+    async def score_visible_history_singles(
+        self, keys: tuple[str, ...], *, session: HistoryVectorSession,
+    ) -> tuple[LocalVector, str] | None:
+        """Use compact positions for originals with exactly one verified child each."""
+        host = cast(L1EventEmbeddingHostProtocol, self)
+        index = host._vector_index
+        if (not session.query or not isinstance(index, OrderedLocalVectorScorer)
+                or index.local_vector_reads is not True):
+            return None
+        profile = await local_profile(host, session)
+        if profile is None or not profile.dimension or not session.encoded:
+            return np.full(len(keys), np.nan, dtype=np.float32), "unavailable"
+        values, count = await index.score_ordered_vectors(
+            entity_ids=[host._chunk_id_for_event(key, 0) for key in keys],
+            model_key=profile.profile_id, dimension=profile.dimension, query=session.encoded,
+        )
+        if values.shape != (len(keys),) or not 0 <= count <= len(keys):
+            raise ValueError("Invalid ordered local scores")
+        if not count:
+            return values, "unavailable"
+        return values, "available" if count == len(keys) else "partial"
 
     async def score_history_batch(
         self, events: list[dict[str, Any]], *, session: HistoryVectorSession,

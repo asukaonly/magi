@@ -167,6 +167,12 @@ async def test_pushdown_matches_raw_coverage_and_never_promotes_filtered_childre
         assert await score(host, [events[1], {"archived": True}], session=session) is None
         visible.reset_mock()
         assert await prechecked(host, {"x:0": "x"}, session=session) == ({"x": 0.}, "available")
+        singles = L1EventEmbeddingSearchMixin.score_visible_history_singles
+        values, state = await singles(host, ("x", "z", "y"), session=session)
+        assert state == "partial"
+        np.testing.assert_array_equal(values, [0., np.nan, -1.])
+        assert (await singles(host, ("z",), session=session))[1] == "unavailable"
+        assert (await singles(host, ("y",), session=session))[1] == "available"
         visible.assert_not_awaited()
         profile.profile_id = "another"
         assert await revision(host) != stamp
@@ -175,6 +181,8 @@ async def test_pushdown_matches_raw_coverage_and_never_promotes_filtered_childre
         profile.identity_kind = "remote"
         assert await revision(host) is None
         assert await score(host, events, session=HistoryVectorSession("fresh")) == ({}, "unavailable")
+        values, state = await singles(host, ("x", "y"), session=HistoryVectorSession("fresh"))
+        assert state == "unavailable" and np.isnan(values).all()
         host._embedding_service.embed_local_query.assert_awaited_once_with("topic")
     finally:
         await factory.close()
@@ -197,6 +205,9 @@ async def test_pushdown_keeps_late_chunks_and_requires_explicit_local_capability
     index.score_local_vectors.assert_not_awaited()
     host._embedding_service.get_active_profile.assert_not_awaited()
     index.local_vector_reads = True
+    assert await L1EventEmbeddingSearchMixin.score_visible_history_singles(
+        host, ("x",), session=session,
+    ) is None
     assert await method(host, events, session=session) == ({"doc": 1.}, "available")
     assert await L1EventEmbeddingSearchMixin.history_vector_revision(host) is None
     assert max(len(call.args[0]) for call in host.event_repository.visible_embedding_chunk_ids.await_args_list) <= 500
