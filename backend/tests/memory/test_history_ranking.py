@@ -135,3 +135,36 @@ def test_explicit_anchor_does_not_fill_the_page_with_one_activity_window():
     pairs.extend(("a", f"hint{i}", ("semantic", "possible"), .8) for i in range(8))
     result = history_discovery._anchor_matches(pairs)
     assert [key for key, _ in result] == ["kept", "title", "0", "1", "2", *[f"hint{i}" for i in range(5)]]
+
+
+def test_streaming_fusion_preserves_background_and_global_repeat_order():
+    from magi.memory.history_ranking import HistoryRanking
+
+    rows = _rows(4250)
+    for i in (1, 54, 4200):
+        rows[i].update(source="chrome_history", content="Blue lake", metadata_json={"title": "Blue lake"})
+    scores = {str(i): .2 + i % 9 / 100 for i in range(len(rows))}
+    scores.update({"4001": .96, "54": .92, "4200": .92})
+    ranking = HistoryRanking("blue lake", ["4200", "4100", "unknown"])
+    for offset in range(0, len(rows), 100):
+        ranking.add(rows[offset:offset + 100], scores)
+    hits = ranking.finish()
+    assert hits == rank(rows, "blue lake", ["4200", "4100", "unknown"], scores)
+    assert ("4001", ("semantic",)) in hits
+    assert len(ranking.background) == len(rows)
+    assert len(ranking.matches) <= 44
+
+
+def test_scoped_background_is_not_replaced_by_the_top_forty():
+    from magi.memory.history_ranking import HistoryRanking
+
+    rows = _rows(1000)
+    scores = {str(i): .27 for i in range(1000)}
+    scores.update({str(i): .35 for i in range(39)})
+    scores.update({str(i): .386 for i in range(4)})
+    scores["999"] = .392
+    ranking = HistoryRanking("railway", [])
+    for offset in range(0, len(rows), 47):
+        ranking.add(rows[offset:offset + 47], scores)
+    assert ranking.finish()[0] == ("999", ("semantic", "possible"))
+    assert not rank(rows, "railway", [], ranking.neighbors)
