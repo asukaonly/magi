@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.memory.history_index import HistoryIndex
 from magi.memory.operation_barrier import AsyncOperationBarrier
 from magi.memory.store_ingestion import MemoryIngestionMixin
 from magi.memory.store_l2_operations import UnifiedMemoryL2OperationsMixin
@@ -17,6 +18,7 @@ class _RuntimeReplacementHost(UnifiedMemoryLifecycleMixin):
         self._write_lock = asyncio.Lock()
         self._clear_epoch = 0
         self._clear_request_count = 0
+        self.history_index = HistoryIndex()
         self._quiesce_error = quiesce_error
         self.quiesced = asyncio.Event()
         self.resume_calls: list[dict[str, bool]] = []
@@ -163,6 +165,7 @@ async def test_cancelled_exclusive_waiter_releases_new_operations() -> None:
 @pytest.mark.asyncio
 async def test_runtime_replacement_drains_operations_and_does_not_resume_old_writers() -> None:
     host = _RuntimeReplacementHost()
+    generation = host.history_index.generation
     first_entered = asyncio.Event()
     release_first = asyncio.Event()
     replacement_entered = asyncio.Event()
@@ -196,7 +199,8 @@ async def test_runtime_replacement_drains_operations_and_does_not_resume_old_wri
     assert not replacement_entered.is_set()
     assert not second_entered.is_set()
     release_first.set()
-    await replacement_entered.wait()
+    await asyncio.wait_for(replacement_entered.wait(), timeout=2)
+    assert host.history_index.generation is not generation
     assert host.quiesced.is_set()
     assert host.memory_operation_epoch() == 1
     assert host.memory_clear_in_progress() is True
