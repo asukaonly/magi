@@ -73,7 +73,7 @@ async def _rank_batch(
     """Prefer owner-scoped exact scores. Retained or unsupported batches use local vectors."""
     if scan.history:
         try:
-            result = await scan.history.memory.l1.score_history_batch(rows, session=session)
+            result: tuple[dict[str, float], str] | None = await scan.history.memory.l1.score_history_batch(rows, session=session)
         except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
             result = None
         if result is not None:
