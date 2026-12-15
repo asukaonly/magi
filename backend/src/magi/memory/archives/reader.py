@@ -26,7 +26,8 @@ from ..retained_governance import (
 from ..source_event_projection import with_source_details
 from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
 
-from .progress import ArchiveCursorExpired, ArchiveCursors, ArchiveScan, Position, catalogue_signature, fingerprint
+from .progress import ArchiveCursorExpired, ArchiveScan, Position, catalogue_signature
+from .revisions import ArchiveRevisions
 from .models import (
     ArchiveEventFilter, ArchivedL1Evidence, ArchiveIssueCode,
     ArchiveRecord, ArchiveSearchIssue, ArchiveSearchResult,
@@ -54,7 +55,7 @@ class ArchiveReader:
 
     def __init__(self, *, archive_dir: Path, memory_db_path: str | Path) -> None:
         self._archive_dir = Path(archive_dir)
-        self._cursors = ArchiveCursors()
+        self._revisions = ArchiveRevisions(b"")
         self._catalogue = ArchiveCatalogue()
         self._memory_db_path = Path(memory_db_path)
 
@@ -66,6 +67,16 @@ class ArchiveReader:
 
     async def close(self) -> None:
         await self._catalogue.close()
+        previous, self._revisions = self._revisions, ArchiveRevisions(b"")
+        await previous.close()
+
+    async def _bind(self, signature: bytes) -> ArchiveRevisions:
+        if self._revisions.signature == signature:
+            return self._revisions
+        current = ArchiveRevisions(signature)
+        previous, self._revisions = self._revisions, current
+        await previous.close()
+        return current
 
     async def _owner_page(
         self, spec: EventHistoryQuery, ids: tuple[str, ...] | None, accept: ArchiveEventFilter, limit: int,
@@ -167,7 +178,6 @@ class ArchiveReader:
         )
         issues: Counter[ArchiveIssueCode] = Counter()
         retained: list[tuple[bool, float, str, str, ArchiveRecord]] = []
-        seen: set[bytes] = set()
         total = 0
         bounded = scan.bounded if scan is not None else match_l1_text is not None
         remaining_rows = _RECALL_MAX_L1_ROWS if bounded else None
@@ -178,7 +188,7 @@ class ArchiveReader:
         ranker = scan.ranker if scan is not None and accept_l1 is not None else None
         local = ranker is not None
         local_rows: list[ArchivedL1Evidence] = []
-        checkpoint: tuple[Position, set[bytes]] | None = None
+        checkpoint: Position | None = None
         overflow = False
         signature = b""
         try:
@@ -196,10 +206,11 @@ class ArchiveReader:
                 except OSError:
                     paths = []
                     issues["archive_unreadable"] += 1
+                signature = await asyncio.to_thread(catalogue_signature, paths)
+                revisions = await self._bind(signature)
                 if scan is not None:
                     scan.total_candidate_files = len(paths)
-                    signature = await asyncio.to_thread(catalogue_signature, paths)
-                    resume, seen = self._cursors.resume(scan, signature)
+                    resume = revisions.cursors.resume(scan, signature)
                 if self._archive_dir.is_symlink():
                     raise ArchiveGovernanceUnavailable("Archive root unavailable")
                 root = self._archive_dir.resolve()
@@ -295,6 +306,9 @@ class ArchiveReader:
                                             break
                                         if remaining_rows is not None:
                                             remaining_rows -= len(rows)
+                                        shadowed = await revisions.shadowed(
+                                            candidate_layer, index, [str(row[key]) for row in rows],
+                                        ) if len(paths) > 1 else set()
                                         candidates: list[tuple[ArchiveRecord, tuple[str, ...], bool]] = []
                                         for row in rows:
                                             last_row = int(row["scan_row"])
@@ -305,11 +319,7 @@ class ArchiveReader:
                                                 if isinstance(archived_at, (int, float)) and math.isfinite(archived_at):
                                                     if scan.oldest_scanned_ts is None or archived_at < scan.oldest_scanned_ts:
                                                         scan.oldest_scanned_ts = float(archived_at)
-                                            identity = fingerprint(candidate_layer, str(row[key]))
-                                            if identity in seen:
-                                                continue
-                                            seen.add(identity)
-                                            if row["payload_json"] == 0:
+                                            if str(row[key]) in shadowed or row["payload_json"] == 0:
                                                 continue
                                             try:
                                                 parsed = _record(candidate_layer, row, key, for_recall=accept_l1 is not None)
@@ -387,7 +397,7 @@ class ArchiveReader:
                                             else:
                                                 local_rows.extend(missing)
                                         if local and not checkpoint and len(local_rows) == _LOCAL_WINDOW:
-                                            checkpoint = Position(index, candidate_layer, last_row), seen.copy()
+                                            checkpoint = Position(index, candidate_layer, last_row)
                                         if scan and meter.exhausted():
                                             stop = Position(index, candidate_layer, last_row)
                                             break
@@ -395,7 +405,7 @@ class ArchiveReader:
                                         # miss against this catalogue. Avoid rereading the entire
                                         # remaining range for each native batch.
                                         if overflow and checkpoint and not bounded and scan and scan.cursor and not total:
-                                            stop, seen = checkpoint
+                                            stop = checkpoint
                                             break
                                 if remaining_rows == 0 and last_row is not None:
                                     async with archive.execute(
@@ -421,7 +431,7 @@ class ArchiveReader:
             # consume a continuation, while indexed matches need no inference.
             matches, scan.semantic_incomplete = await ranker.finish(local_rows)
             if overflow and checkpoint:
-                stop, seen = checkpoint
+                stop = checkpoint
             existing = {item.record_id for item in items}
             extra = [item for item in matches if item.record_id not in existing][:limit-len(items)]
             scan.semantic_ids = {item.record_id for item in extra}
@@ -432,7 +442,7 @@ class ArchiveReader:
         if scan is not None:
             scan.errors += sum(issues.values())
             if stop is not None:
-                self._cursors.suspend(scan, signature, stop, seen)
+                revisions.cursors.suspend(scan, signature, stop)
         return ArchiveSearchResult(
             items=items,
             total=total,

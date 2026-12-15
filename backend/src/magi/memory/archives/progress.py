@@ -15,7 +15,6 @@ from typing import Any, Protocol
 from .models import ArchivedL1Evidence
 
 _MAX_CURSORS = 32
-_MAX_IDENTITIES = 262_144
 _MAX_AGE_SECONDS = 600
 
 
@@ -97,7 +96,6 @@ class _Checkpoint:
     binding: bytes
     expires_at: float
     position: Position
-    seen: frozenset[bytes]
     previous_errors: int
 
 
@@ -107,9 +105,9 @@ class ArchiveCursors:
     def __init__(self) -> None:
         self._entries: OrderedDict[str, _Checkpoint] = OrderedDict()
 
-    def resume(self, scan: ArchiveScan, signature: bytes) -> tuple[Position, set[bytes]]:
+    def resume(self, scan: ArchiveScan, signature: bytes) -> Position:
         if scan.cursor is None:
-            return Position(), set()
+            return Position()
         page = self._entries.get(scan.cursor)
         if (
             page is None
@@ -118,24 +116,21 @@ class ArchiveCursors:
         ):
             raise ArchiveCursorExpired
         scan.errors = page.previous_errors
-        return page.position, set(page.seen)
+        return page.position
 
     def suspend(
-        self, scan: ArchiveScan, signature: bytes, position: Position, seen: set[bytes],
+        self, scan: ArchiveScan, signature: bytes, position: Position,
     ) -> None:
         scan.budget_exhausted = True
-        if len(seen) > _MAX_IDENTITIES:
-            return
         now = time.monotonic()
         while self._entries and (
             len(self._entries) >= _MAX_CURSORS
             or next(iter(self._entries.values())).expires_at <= now
-            or sum(len(item.seen) for item in self._entries.values()) + len(seen) > _MAX_IDENTITIES
         ):
             self._entries.popitem(last=False)
         token = secrets.token_urlsafe(24)
         self._entries[token] = _Checkpoint(
             fingerprint(scan.scope.hex(), scan.epoch, signature.hex()),
-            now + _MAX_AGE_SECONDS, position, frozenset(seen), scan.errors,
+            now + _MAX_AGE_SECONDS, position, scan.errors,
         )
         scan.next_cursor = token

@@ -238,3 +238,25 @@ async def test_page_continues_via_public_search_and_labels_questions(world, monk
         )
         for invalid in ({"include_conversation": "true"}, {"archive_cursor": "../private"}):
             assert (await client.post(url, json={**args, **invalid})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_replaying_a_position_does_not_suppress_same_file_or_revive_older_revisions(world, monkeypatch):
+    from magi.memory.archives import reader
+
+    store, template, retrieval = world
+    monkeypatch.setattr(reader, "_RECALL_MAX_L1_ROWS", 1)
+    now = time.time()
+    for index, key in enumerate(("replaced", "visible", "replaced")):
+        await store._archive_l1_event(
+            {**template, "event_id": key, "content": "gone" if index == 2 else "ferry boarding"},
+            archived_at=now - 86400 if not index else now,
+        )
+    first = (await retrieval.query(_query())).trace["archive_coverage"]
+    assert first["next_cursor"]
+    for _ in range(2):
+        middle = await retrieval.query(_query(archive_cursor=first["next_cursor"]))
+        assert [e["event_id"] for e in middle.l1_events if e.get("archived")] == ["visible"]
+        last = await retrieval.query(_query(archive_cursor=middle.trace["archive_coverage"]["next_cursor"]))
+        assert not [e for e in last.l1_events if e.get("archived")]
+        assert last.trace["archive_coverage"]["status"] == "complete"

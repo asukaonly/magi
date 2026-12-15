@@ -77,10 +77,11 @@ Retained records are checked against current governance on every page.
 Continuation tokens expire after ten minutes, restart or eviction. They are
 bound to the query, owner, session, filters, context, provider locality, privacy
 rules, memory-operation epoch and file catalogue. Changed inputs require
-a fresh search. The process retains positions and hashed identities to stop
-older versions reappearing, with at most 32 cursors and 262,144 identities
-across them. Reaching the identity limit requires narrowing the search. No
-second persistent text index or raw record cache is created.
+a fresh search. Up to 32 positions share one temporary SQLite index for the
+current catalogue. The index stores hashed identities and the newest batch
+seen before filtering, with a 2 MiB page cache. Retrying a page cannot suppress
+its own rows, and continuing a large query needs no growing copy of all IDs.
+The index is released on catalogue replacement, clear or shutdown.
 
 The selected archive owner can store complete local L1 chunk vectors under
 the same model and text-builder identity when moving an original. The SQLite
