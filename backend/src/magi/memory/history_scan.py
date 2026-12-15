@@ -9,7 +9,7 @@ from ..core.persistence_errors import PersistenceUnavailableError
 from .archives.ports import ArchiveGovernanceUnavailable
 from .history_governance import governed_history, search_visibility
 from .hybrid_retrieval.retained_scope import current_retained_scope
-from .l1.ports import EventHistoryQuery
+from .l1.ports import EventHistoryQuery, LocalHistoryReader
 from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches
 from .retrieval_budget import DEFAULT_BUDGET
@@ -39,10 +39,17 @@ class HistoryScan:
     generation: int | None = None
     archive_revision: bytes | None = None
     visibility: tuple[int, bool] | None = None
+    reader: LocalHistoryReader | None = None
+    revisions: tuple[int, int] | None = None
+    vector_revision: tuple[object, ...] | None = None
 
     async def pin_discovery(self) -> None:
         """Pin the feedback fence before inspecting event or archive membership."""
         self.visibility = await search_visibility(self.history.memory)
+        if current_retained_scope() is None:
+            self.reader = self.history.memory.l1.local_history_reader()
+            if self.reader is not None:
+                self.revisions = await self.reader.history_revisions()
         await self.pin()
 
     async def pin(self) -> None:
@@ -60,6 +67,11 @@ class HistoryScan:
                 self.partial = True
 
     async def verify(self) -> None:
+        if self.reader is not None and self.revisions is not None:
+            if self.reader is not self.history.memory.l1.local_history_reader():
+                raise HistoryChanged
+            if self.revisions[1] != (await self.reader.history_revisions())[1]:
+                raise HistoryChanged
         if self.visibility is not None and self.visibility != await search_visibility(self.history.memory):
             raise HistoryChanged
         if self.generation is not None and self.generation != (await self.history.memory.l1.history_watermark())[0]:
@@ -115,11 +127,12 @@ class HistoryScan:
         async for row in self._saved():
             yield row
 
-    async def _pages(self) -> AsyncIterator[list[Event]]:
+    async def _pages(self, saved: AsyncIterator[Event] | None) -> AsyncIterator[list[Event]]:
         """Merge by occurrence without reopening archives for each active page."""
         if self.generation is None:
             return
-        saved = self._saved()
+        if saved is None:
+            saved = self._saved()
         pending = await anext(saved, None)
         async for page in self._active():
             if not pending:
@@ -146,12 +159,14 @@ class HistoryScan:
             rows = [row for row in rows if row["event_id"] == anchor or row["event_id"] not in omitted]
         return rows
 
-    async def batches(self, anchor: str | None = None) -> AsyncIterator[list[Event]]:
+    async def batches(
+        self, anchor: str | None = None, *, saved: AsyncIterator[Event] | None = None,
+    ) -> AsyncIterator[list[Event]]:
         """Drop ineligible rows before scoring and release each work unit after use."""
         pending: list[Event] = []
         chunks = size = 0
         try:
-            async for page in self._pages():
+            async for page in self._pages(saved):
                 for row in page:
                     count = row.get("embedding_chunk_count") or 1
                     payload = _payload_bytes(row)

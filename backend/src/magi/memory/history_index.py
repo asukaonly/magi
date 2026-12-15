@@ -1,0 +1,209 @@
+"""Bounded, rebuildable ranking inputs for one store. No persisted duplicate text."""
+from __future__ import annotations
+
+import asyncio
+from collections import OrderedDict
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
+import sqlite3
+from typing import Any
+
+from ..core.persistence_errors import PersistenceUnavailableError
+from .history_scan import HistoryScan
+from .history_text import TextSegment
+from .l1.embeddings.history_children import HistoryChildren
+from .personal_history import Event, HistoryChanged
+
+
+@dataclass(frozen=True, slots=True)
+class SearchBlock:
+    text: TextSegment
+    children: HistoryChildren
+
+    @property
+    def size(self) -> int:
+        return self.text.size_bytes + len(self.children.counts) + 256
+
+
+@dataclass(frozen=True, slots=True)
+class Window:
+    start: float
+    end: float | None
+    revision: int
+    owner: str
+    device: str
+    source: str | None
+    connection: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Segment:
+    blocks: tuple[SearchBlock, ...]
+    size: int
+
+
+class HistoryIndex:
+    """Only complete windows are reusable. On eviction a query streams the original scope."""
+
+    def __init__(self, max_bytes: int = 160 * 1024**2) -> None:
+        self.limit = max_bytes
+        self.used = 0
+        self.generation = object()
+        self._reader: object | None = None
+        self._epoch: tuple[Any, ...] = ()
+        self._entries: OrderedDict[Window, Segment] = OrderedDict()
+
+    def clear(self) -> None:
+        self.generation = object()
+        self._reader = None
+        self._epoch = ()
+        self._entries.clear()
+        self.used = 0
+
+    def bind(self, scan: HistoryScan) -> None:
+        epoch = (scan.generation, scan.visibility, scan.history.memory.memory_operation_epoch())
+        if self._reader is not scan.reader or self._epoch != epoch:
+            self.clear()
+            self._reader, self._epoch = scan.reader, epoch
+
+    def prune(self, plan: list[Window]) -> None:
+        """Drop superseded projections in the current interval, including removed weeks."""
+        if not plan:
+            return
+        first, last = plan[-1].start, plan[0].end
+        stamps = {w.start: w.revision for w in plan}
+        for key in list(self._entries):
+            if key.start >= first and (last is None or key.start < last) and stamps.get(key.start) != key.revision:
+                self.used -= self._entries.pop(key).size
+
+    def get(self, key: Window) -> Segment | None:
+        entry = self._entries.get(key)
+        if entry is not None:
+            self._entries.move_to_end(key)
+        return entry
+
+    def publish(self, key: Window, blocks: list[SearchBlock], size: int) -> None:
+        if size > self.limit:
+            return
+        previous = self._entries.pop(key, None)
+        if previous:
+            self.used -= previous.size
+        while self.used + size > self.limit:
+            self.used -= self._entries.popitem(last=False)[1].size
+        self._entries[key] = Segment(tuple(blocks), size)
+        self.used += size
+
+
+async def windows(scan: HistoryScan) -> list[Window]:
+    """Plan by catalogue boundaries, including the two exact partial date edges."""
+    if scan.reader is None or scan.partial:
+        return []
+    query = scan.scope
+    stamps = await scan.reader.history_segment_revisions(query)
+    if scan.revisions != await scan.reader.history_revisions():
+        return []
+    end = query.end
+    result = []
+    for start, revision in stamps:
+        lower = max(query.start, start) if query.start is not None else start
+        result.append(Window(
+            lower, end, revision, query.user_id, scan.history.client_id,
+            query.source_type, query.source_connection_id,
+        ))
+        end = start
+    return result
+
+
+async def prepare_block(l1: Any, rows: list[Event]) -> SearchBlock | None:
+    try:
+        children = await HistoryChildren.prepare(l1, rows)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
+        return None
+    if children is None:
+        return None
+    return SearchBlock(await asyncio.to_thread(TextSegment.build, rows), children)
+
+
+async def build_window(
+    scan: HistoryScan, index: HistoryIndex, key: Window, remaining: int,
+) -> AsyncIterator[SearchBlock | list[Event]]:
+    """Stream an uncached delta immediately. Never publish a cancelled or partial read."""
+    child = replace(scan, scope=replace(scan.scope, start=key.start, end=key.end), archive_revision=None)
+    generation = index.generation
+    size = 512
+    blocks: list[SearchBlock] = []
+    complete = True
+    async for rows in child.batches():
+        block = await prepare_block(scan.history.memory.l1, rows)
+        if block is None:
+            complete = False
+            yield rows
+            continue
+        size += block.size
+        if complete and size <= min(remaining, 16 * 1024**2):
+            blocks.append(block)
+        else:
+            blocks.clear()
+            complete = False
+        yield block
+    scan.partial |= child.partial
+    if (complete and not child.partial and index.generation is generation
+            and not scan.history.memory.memory_clear_in_progress()):
+        index.publish(key, blocks, size)
+
+
+class _ArchiveStream:
+    """Consume archived rows once, including retained-only gaps between active windows."""
+
+    def __init__(self, scan: HistoryScan) -> None:
+        self.rows = scan._saved()
+        self.head: Event | None = None
+
+    async def through(self, lower: float | None) -> AsyncIterator[Event]:
+        while self.head is not None and (lower is None or self.head["timestamp"] >= lower):
+            yield self.head
+            self.head = await anext(self.rows, None)
+
+
+async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[Event]]:
+    """Combine exact live deltas, complete indexed windows and retained originals in order."""
+    plan = await windows(scan)
+    if not plan:
+        async for rows in scan.batches():
+            yield rows
+        return
+    index: HistoryIndex = scan.history.memory.history_index
+    index.bind(scan)
+    generation = index.generation
+    index.prune(plan)
+    # Protect the newest prefix from cyclic eviction when the full scope exceeds RAM.
+    remaining = index.limit
+    saved = _ArchiveStream(scan)
+    saved.head = await anext(saved.rows, None)
+    for key in plan:
+        if saved.head and saved.head["timestamp"] >= key.start:
+            # The active copy can shadow a retained ID even outside the window.
+            # Use the existing owner merge for every interval that contains archives.
+            child = replace(scan, scope=replace(scan.scope, start=key.start, end=key.end))
+            async for rows in child.batches(saved=saved.through(key.start)):
+                yield rows
+            scan.partial |= child.partial
+            continue
+        if generation is not index.generation:
+            raise HistoryChanged
+        segment = index.get(key)
+        if segment is not None:
+            remaining -= segment.size
+            for block in segment.blocks:
+                yield block
+        else:
+            async for item in build_window(scan, index, key, remaining):
+                yield item
+            installed = index.get(key)
+            if installed is not None:
+                remaining -= installed.size
+    if saved.head:
+        tail = replace(scan, scope=replace(scan.scope, end=plan[-1].start))
+        async for rows in tail.batches(saved=saved.through(None)):
+            yield rows
+        scan.partial |= tail.partial

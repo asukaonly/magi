@@ -59,6 +59,7 @@ class UnifiedMemoryLifecycleMixin:
     _clear_epoch: int
     _clear_request_count: int
     _post_turn_forget_operations: set[str]
+    history_index: Any
     _initialized: bool
 
     async def initialize(
@@ -129,6 +130,7 @@ class UnifiedMemoryLifecycleMixin:
             if store is None or not hasattr(store, "shutdown"):
                 continue
             await store.shutdown()
+        self.history_index.clear()
         await self._archive_storage.close()
         await self.vector_indexes.close()
 
@@ -145,6 +147,7 @@ class UnifiedMemoryLifecycleMixin:
         try:
             async with self._clear_barrier.exclusive():
                 self._clear_epoch += 1
+                self.history_index.clear()
                 async with self._write_lock:
                     pipeline_was_running = bool(
                         self.l2_pipeline is not None

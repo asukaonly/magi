@@ -11,6 +11,7 @@ from ..core.read_session import read_session
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_anchor import related_to
 from .history_governance import governance_revision
+from .history_index import SearchBlock, search_blocks
 from .history_ranking import HistoryRanking, Ranked
 from .history_scan import HistoryScan
 from .history_signals import ESTABLISHED, Similarities, Vectors, read_vectors
@@ -37,9 +38,12 @@ async def lexical_ids(l1: Any, query: str, scope: EventHistoryQuery) -> list[str
     return [key for key, _ in hits]
 
 
+def _similarities(vectors: Vectors, encoded: list[float] | None) -> dict[str, float]:
+    return Similarities.build(vectors).scores(query=encoded) if encoded else {}
+
+
 def _score(ranking: HistoryRanking, events: list[Event], vectors: Vectors, encoded: list[float] | None) -> None:
-    scores = Similarities.build(vectors).scores(query=encoded) if encoded else {}
-    ranking.add(events, scores)
+    ranking.add(events, _similarities(vectors, encoded))
 
 
 _T = TypeVar("_T")
@@ -81,6 +85,34 @@ async def _rank_batch(
     return state
 
 
+async def _rank_block(
+    scan: HistoryScan, session: HistoryVectorSession, ranking: HistoryRanking, block: SearchBlock,
+) -> str:
+    l1 = scan.history.memory.l1
+    result = None
+    if scan.vector_revision:
+        try:
+            if block.children.singles:
+                result = await l1.score_visible_history_singles(block.text.keys, session=session)
+            if result is None:
+                parents = block.children.select(l1, block.text.keys)
+                result = await l1.score_visible_history_chunks(parents, session=session)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
+            result = None
+    if result is None:
+        # The existing local reader only needs event identity and expected
+        # children for active records. Retained records use the merged path.
+        rows = block.children.records(block.text.keys)
+        raw, encoded, state = await read_vectors(scan.history, rows, session.query, session=session)
+        scores = await asyncio.to_thread(_similarities, raw, encoded)
+    else:
+        scores, state = result
+    if result is not None and state == "available" and len(scores) != len(block.text.keys):
+        state = "partial"
+    await _ranking_step(asyncio.to_thread(ranking.add_segment, block.text, scores))
+    return state
+
+
 async def _query(
     scan: HistoryScan, session: HistoryVectorSession, limit: int, separate_literals: bool,
 ) -> tuple[Ranked, set[str]]:
@@ -94,8 +126,12 @@ async def _query(
     ranking = HistoryRanking(session.query, indexed)
     coverage: set[str] = set()
     try:
-        async for rows in scan.batches():
-            coverage.add(await _rank_batch(scan, session, ranking, rows))
+        blocks = search_blocks(scan) if isinstance(scan, HistoryScan) and scan.reader else scan.batches()
+        async for item in blocks:
+            if isinstance(item, SearchBlock):
+                coverage.add(await _rank_block(scan, session, ranking, item))
+            else:
+                coverage.add(await _rank_batch(scan, session, ranking, item))
         ranked = await _ranking_step(asyncio.to_thread(ranking.finish))
     finally:
         ranking.close()
@@ -148,6 +184,11 @@ async def ranked_originals(
                 raise AnchorUnavailable
             ranked, states = await related_to(scan, session, originals[0], limit)
         else:
+            if query and scan.reader is not None:
+                try:
+                    scan.vector_revision = await history.memory.l1.history_vector_revision()
+                except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
+                    scan.vector_revision = None
             ranked, states = await _query(scan, session, limit, separate_literals)
     selected = dict(ranked)
     vectors = "partial"

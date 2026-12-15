@@ -1,0 +1,156 @@
+"""Exercise incremental, explicitly scoped discovery against the streaming reference."""
+from __future__ import annotations
+
+from dataclasses import replace
+import sqlite3
+import time
+from unittest.mock import AsyncMock
+
+import pytest
+
+from magi.memory.history_discovery import discover
+from magi.memory.history_index import HistoryIndex
+from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
+from magi.memory.personal_history import PersonalHistory
+from .test_archive_semantic_recall import local as local
+from .test_durable_forgetting import _event
+
+_WEEK = 604800
+
+
+async def _add(memory, key, stamp, text="京都 bluebirds", **metadata):
+    await memory.l1.store(replace(
+        _event(key, timestamp=stamp, content=text, session_id=key, turn_id=key), metadata_json=metadata,
+    ))
+
+
+async def _reference(history, **kw):
+    with bind_retained_scope(RetainedSourceScope(("reference",), lambda row: True)):
+        return await discover(history, **kw)
+
+
+async def test_reuse_keeps_scope_device_source_and_occurrence_order(local, monkeypatch):
+    memory, *_ = local
+    await _add(memory, "a", 1, local_only=True, source_connection_id="p1")
+    await _add(memory, "b", _WEEK, source_connection_id="p1")
+    await _add(memory, "c", 2*_WEEK, source_connection_id="p2")
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    paired = PersonalHistory(memory, user_id="u1", client_id="paired")
+    params = dict(query="京都", include_archived=True)
+    expected = await _reference(owner, **params)
+    assert await discover(owner, **params) == expected
+    assert memory.history_index.used
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    assert await discover(owner, **params) == expected
+    scan.assert_not_called()
+    assert [c["event"]["event_id"] for c in (await discover(paired, **params))["candidates"]] == ["c", "b"]
+    for options in ({"start": 1.01, "end": 2*_WEEK}, {"source_connection_id":"p1"}, {"source_type":"elsewhere"}):
+        assert await discover(owner, **params, **options) == await _reference(owner, **params, **options)
+    with bind_retained_scope(RetainedSourceScope(("deny",), lambda row: False)):
+        assert not (await discover(owner, **params))["candidates"]
+
+
+async def test_dirty_week_is_replaced_and_removed_record_cannot_reappear(local, monkeypatch):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    for i in range(4):
+        await _add(memory, f"e{i}", i*_WEEK+1)
+    await discover(owner, query="京都", include_archived=True)
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    await _add(memory, "late", _WEEK+1)
+    result = await discover(owner, query="京都", include_archived=True)
+    assert scan.await_count == 1
+    assert result == await _reference(owner, query="京都", include_archived=True)
+    with sqlite3.connect(memory.l1_db_path) as db:
+        db.execute("UPDATE fact_events SET content='other' WHERE event_id='late'")
+    await memory.l1.mark_deleted("e2")
+    again = await discover(owner, query="京都", include_archived=True)
+    assert again == await _reference(owner, query="京都", include_archived=True)
+    assert all(c["event"]["event_id"] not in {"late","e2"} for c in again["candidates"])
+    with sqlite3.connect(memory.memory_db_path) as db:
+        db.execute("INSERT INTO memory_source_event_tombstones VALUES('e0','test',10)")
+    assert "e0" not in {c["event"]["event_id"] for c in (await discover(owner, query="京都"))["candidates"]}
+
+
+async def test_small_cache_keeps_newest_prefix_instead_of_cyclic_eviction(local, monkeypatch):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    for i in range(4):
+        await _add(memory, f"e{i}", i*_WEEK+1)
+    result = await discover(owner, query="京都", include_archived=True)
+    memory.history_index = HistoryIndex(memory.history_index.used // 2)
+    assert result == await discover(owner, query="京都", include_archived=True)
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    assert result == await discover(owner, query="京都", include_archived=True, limit=100)
+    assert scan.await_count == 2
+    assert 0 < memory.history_index.used <= memory.history_index.limit
+
+
+async def test_merge_retained_only_gaps_and_tail_at_unchanged_scope(local):
+    memory, old, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    for i in (2, 3, 6):
+        await _add(memory, f"e{i}", i*_WEEK+1)
+    await discover(owner, query="京都", include_archived=True)
+    await memory._archive_l1_events([
+        {**old, "event_id": f"cold{i}", "timestamp": i*_WEEK+1, "content": "京都 bluebirds"}
+        for i in (1, 3, 5, 8)
+    ], archived_at=time.time())
+    params = dict(query="京都", include_archived=True)
+    page = await discover(owner, **params)
+    assert page == await _reference(owner, **params)
+    assert {c["event"]["event_id"] for c in page["candidates"]} == {
+        "cold1", "cold3", "cold5", "cold8", "e2", "e3", "e6",
+    }
+
+
+async def test_partial_window_is_not_installed(local, monkeypatch):
+    from magi.core.persistence_errors import PersistenceUnavailableError
+
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "target", 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(memory.l1, "scan_history_batch", AsyncMock(side_effect=PersistenceUnavailableError("failed")))
+        assert (await discover(owner, query="京都", include_archived=True))["coverage"] == "partial"
+    assert not memory.history_index.used
+    assert (await discover(owner, query="京都", include_archived=True))["candidates"]
+
+
+async def test_restriction_change_while_building_cannot_poison_a_new_read(local, monkeypatch):
+    import asyncio
+    from magi.memory import history_index
+    from magi.memory.personal_history import HistoryChanged
+
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "keep", 1)
+    await _add(memory, "restore", 2)
+    with sqlite3.connect(memory.memory_db_path) as db:
+        db.execute("INSERT INTO memory_source_event_tombstones VALUES('restore','test',10)")
+    started, resume = asyncio.Event(), asyncio.Event()
+    prepare = history_index.prepare_block
+
+    async def delay(l1, rows):
+        result = await prepare(l1, rows)
+        if not started.is_set():
+            started.set()
+            await resume.wait()
+        return result
+
+    monkeypatch.setattr(history_index, "prepare_block", delay)
+    paused = asyncio.create_task(discover(owner, query="京都", include_archived=True))
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        with sqlite3.connect(memory.memory_db_path) as db:
+            db.execute("DELETE FROM memory_source_event_tombstones")
+        current = await discover(owner, query="京都", include_archived=True)
+        assert len(current["candidates"]) == 2
+    finally:
+        resume.set()
+    with pytest.raises(HistoryChanged):
+        await paused
+    assert current == await discover(owner, query="京都", include_archived=True)

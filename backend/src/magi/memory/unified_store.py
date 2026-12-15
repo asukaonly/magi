@@ -33,6 +33,7 @@ from .l3.trend_shift_service import TrendShiftService
 from .l4.procedural_memory import L4ProceduralMemoryStore
 from .operation_barrier import AsyncOperationBarrier
 from .retrieval_budget import DEFAULT_BUDGET
+from .history_index import HistoryIndex
 from .store_ingestion import MemoryIngestionMixin
 from .store_governed_l1_writes import UnifiedGovernedL1WriteMixin
 from .store_corrections import UnifiedMemoryCorrectionMixin
@@ -256,6 +257,7 @@ class UnifiedMemoryStore(
 
         self._initialized = False
         self._write_lock = asyncio.Lock()
+        self.history_index = HistoryIndex()
         self.history_search_slots = asyncio.Semaphore(DEFAULT_BUDGET.concurrent_scans)
         self._clear_barrier = AsyncOperationBarrier()
         self._clear_epoch = 0

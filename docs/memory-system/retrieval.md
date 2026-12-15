@@ -841,3 +841,22 @@ equal length, term counts and literal flag, later ties cannot reach a lexical
 list under any final corpus weights. Memory may omit those ties from temporary
 storage while retaining their statistics and any semantic or provider evidence.
 Untracked groups still compete through the ordinary bounded spill path.
+
+### Incremental owner history
+
+The local event session supplies occurrence windows and revision stamps.
+Only a complete, authorized window may contribute reusable in-memory
+blocks. Each block holds text features in occurrence order and counts of
+verified children. A missing child, oversized parent, partial page, cancelled
+build or unexpressible retained predicate uses the ordinary exact reader.
+A retained record in a window requires the authoritative two-stream merge.
+Archive gaps and earlier retained-only intervals remain eligible. All
+windows feed one global ranking, including its full background population.
+
+A store budgets 160 MiB for prepared text and child selections and at most
+16 MiB per window. The newest fitting prefix is protected during a wide
+scan. Overflow streams immediately. Neither limit restricts the requested
+dates. Entries are private to a storage session, clear and governance
+generation, user, device, source, connection, interval and segment revision.
+A stale concurrent build cannot publish into a newer generation. Closing
+or clearing the store discards these derived inputs. They are never exported.
