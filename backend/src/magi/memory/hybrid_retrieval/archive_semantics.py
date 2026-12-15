@@ -70,5 +70,5 @@ class ArchivedOriginalRanker:
         from ..history_ranking import SemanticThresholds
 
         missing = await self.add(fallback, encode=True)
-        threshold = SemanticThresholds.estimate(sorted(self._population, reverse=True)).clue
+        threshold = (await asyncio.to_thread(SemanticThresholds.estimate, self._population, {}, {})).clue
         return [row for score, row in self._leaders if score >= threshold], bool(missing or self._incomplete)

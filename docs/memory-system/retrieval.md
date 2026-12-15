@@ -756,6 +756,9 @@ anchor reads only. Description search returns direct hits and tentative
 leads without inserting neighbors into either list. An explicit anchor read
 compares that original with the selected scope in batches, checks reciprocal
 page similarity against the global background and returns only one hop.
+The first pass retains a packed scalar per original and at most 24 leading
+IDs. Eligible retained pages participate in both directions. Calibration
+uses exact order statistics across batches, independent of storage tier.
 Matching chat transcripts do not expand into activities they merely enumerate.
 Feedback and correction checks run before ranking and release. The
 separate literal history endpoint retains its own stable continuation.

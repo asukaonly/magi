@@ -148,3 +148,34 @@ def test_cross_script_neighbors_require_a_reciprocal_and_discriminative_match():
     rows[0] = _page("a", "京都旅游攻略指南 PDF")
     rows[1] = _page("b", "Internal expenses PDF", at=90000)
     assert match([1, 0, 0], [.41, .91, 0], [0, 0, 1])[0][2] == ("possible", "semantic", "terms")
+
+
+def test_archive_placement_does_not_exclude_readable_cross_script_pairs():
+    rows = [
+        _page("a", "设计传统与技术 | 学习设计"),
+        _page("b", "Traditional Design Techniques", at=90000),
+        *[_page(str(i), "Something unrelated") for i in range(60)],
+    ]
+    vectors = Similarities.build({
+        **{str(i): [[0, 1]] for i in range(60)}, "a": [[1, 0]], "b": [[.82, .57]],
+    })
+    for row in rows[:2]:
+        row["archived"] = True
+        result = linked_pairs(rows, {}, vectors, anchors=["a"], explicit_anchor=True)
+        assert result[0][:3] == ("a", "b", ("possible", "semantic"))
+
+
+def test_anchor_stream_keeps_only_leading_ids_and_the_exact_background():
+    from magi.memory.history_anchor import _Neighbors
+    from magi.memory.history_signals import NEIGHBOR_LIMIT, _leading_neighbors
+
+    neighbors = _Neighbors()
+    scores = {}
+    for index in range(80):
+        batch = {str(index * 100 + key): [[key / 100, 1]] for key in range(100)}
+        vectors = Similarities.build({**batch, "a": [[1, 0]], f"peer-{index}": [[1, index / 200]]})
+        scores.update(vectors.scores("a"))
+        neighbors.add(vectors, "a")
+    assert len(neighbors.top) == NEIGHBOR_LIMIT
+    assert len(neighbors.population) == len(scores) - 1
+    assert set(neighbors.leaders()) == _leading_neighbors(scores, "a")

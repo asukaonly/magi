@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from math import inf, isfinite, log, sqrt
 
+import numpy as np
+
 from .history_objects import object_ref, page_scope
 from .history_signals import label
 from .hybrid_retrieval.answerability import extract_query_tokens
@@ -28,27 +30,38 @@ class SemanticThresholds:
     strong: float
 
     @classmethod
-    def estimate(cls, scores: list[float]) -> SemanticThresholds:
-        if not scores:
+    def estimate(cls, population: array, leaders: dict[str, float], repeats: dict[str, str]) -> SemanticThresholds:
+        # Partition a packed scalar buffer. Drop repeated leaders exactly once,
+        # including ties, without sorting or allocating a Python float per event.
+        scores = np.frombuffer(population, dtype=np.float64).copy()
+        if repeats:
+            split = len(scores) - len(leaders)
+            scores.partition(split)
+            scores = scores[:len(scores) - len(repeats)]
+            scores[split:] = [value for key, value in leaders.items() if key not in repeats]
+        if not len(scores):
             return cls(inf, inf)
+        highest = float(scores.max())
         # In a narrow date window there may be no background population at all.
         # A close pair may be inspected, but cannot establish a strong match.
         if len(scores) < 10:
-            if len(scores) > 2 and scores[0] - scores[-1] < .02:
+            if len(scores) > 2 and highest - float(scores.min()) < .02:
                 return cls(inf, inf)
-            return cls(max(.65, scores[0] - .08), inf)
-        mean = sum(scores) / len(scores)
-        deviation = sqrt(sum((score - mean) ** 2 for score in scores) / len(scores))
+            return cls(max(.65, highest - .08), inf)
+        mean = float(scores.mean())
+        deviation = float(scores.std())
         # A tightly clustered model can have large absolute cosines even for
         # unrelated queries. Require a visible gap beyond its own upper tail.
-        background = scores[max(2, len(scores) // 100)]
+        index = len(scores) - 1 - max(2, len(scores) // 100)
+        scores.partition(index)
+        background = float(scores[index])
         spread = max(deviation, .01)
         # A larger collection offers more chances for an accidental maximum.
         peak = max(3., sqrt(2 * log(len(scores))))
-        if scores[0] < max(mean + peak * spread, background + .75 * spread):
+        if highest < max(mean + peak * spread, background + .75 * spread):
             return cls(inf, inf)
         return cls(
-            max(0., mean + 2.5 * spread, background + .25 * spread, scores[0] - 1.5 * spread),
+            max(0., mean + 2.5 * spread, background + .25 * spread, highest - 1.5 * spread),
             # Even an extreme outlier in a narrow distribution must close
             # substantial cosine headroom before it can stand on its own.
             max((1 + background) / 2, mean + 6 * spread, background + 2.5 * spread),
@@ -177,11 +190,7 @@ class HistoryRanking:
         vectors = list(self.neighbors)
         fused = rrf_fuse([literal, terms, bm25, vectors], [2., 1., .65, 1.35], k=10)
         repeats = _repetitions(vectors, self.matches)
-        # The first scores are exactly the leading neighbors, including ties.
-        # Remove repeated leaders once. Lower-ranked samples remain in the population.
-        background = sorted(self.background, reverse=True)
-        background[:len(vectors)] = [self.neighbors[k] for k in vectors if k not in repeats]
-        tail = SemanticThresholds.estimate(background)
+        tail = SemanticThresholds.estimate(self.background, self.neighbors, repeats)
         direct: Ranked = []
         clues: Ranked = []
         for key, _ in fused:

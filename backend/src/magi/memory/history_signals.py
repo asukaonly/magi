@@ -26,6 +26,7 @@ from .personal_history import Event, PersonalHistory, _title
 
 Pair = tuple[str, str, tuple[str, ...], float]
 Vectors = dict[str, list[LocalVector]]
+NEIGHBOR_LIMIT = 24
 ESTABLISHED = frozenset({"object", "experience"})
 
 
@@ -137,7 +138,7 @@ def _reading_page(row: Event) -> tuple[str, str, str, str] | None:
     """Restrict cross-script comparison to titled pages in one browser profile."""
     scope = page_scope(row)
     if (not scope or recall_profile(row).get("relation") != "reading"
-            or row.get("archived") or not _title(row) or not object_ref(row)):
+            or not _title(row) or not object_ref(row)):
         return None
     scripts = Counter(
         unicodedata.name(char, "").partition(" ")[0]
@@ -155,7 +156,7 @@ def _neighbor_cutoff(values: np.ndarray) -> float:
     """Compare a pair with the same median and leading tail in each direction."""
     if len(values) < 16:
         return float("inf")
-    limit = min(24, 1 + len(values) // 100)
+    limit = min(NEIGHBOR_LIMIT, 1 + len(values) // 100)
     median, last = (len(values) - 1) // 2, len(values) - 1 - limit
     ordered = np.partition(values, [median, last])
     baseline = max(0.0, float(ordered[median]))

@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import asyncio
 from array import array
+from dataclasses import dataclass, field
+from heapq import nlargest
 
 import numpy as np
 
 from .history_ranking import Ranked
 from .history_scan import HistoryScan
 from .history_signals import (
-    Pair, Similarities, Vectors, _leading_neighbors, _neighbor_cutoff, _reading_page, linked_pairs, memberships, read_vectors,
+    NEIGHBOR_LIMIT, Pair, Similarities, Vectors, _neighbor_cutoff, _reading_page, linked_pairs, memberships, read_vectors,
 )
 from .l1.embeddings.search import HistoryVectorSession
 from .l2.experiences.authority import experience_cards
@@ -40,15 +42,34 @@ def _reverse_scores(
         populations[key].extend(scores[k] for k in batch if k != key and k in scores)
 
 
+@dataclass(slots=True)
+class _Neighbors:
+    """Only scores above the global order statistic can require a reverse pass."""
+
+    population: array = field(default_factory=lambda: array("f"))
+    top: dict[str, float] = field(default_factory=dict)
+
+    def add(self, vectors: Similarities, origin: str) -> None:
+        scores = vectors.scores(origin)
+        scores.pop(origin, None)
+        self.population.extend(scores.values())
+        scores.update(self.top)
+        self.top = {key: scores[key] for key in nlargest(NEIGHBOR_LIMIT, scores, key=scores.__getitem__)}
+
+    def leaders(self) -> dict[str, float]:
+        cutoff = _neighbor_cutoff(np.frombuffer(self.population, dtype=np.float32))
+        return {key: score for key, score in self.top.items() if score > cutoff}
+
+
 async def _reciprocal(
-    scan: HistoryScan, session: HistoryVectorSession, anchor: Event, scores: dict[str, float],
+    scan: HistoryScan, session: HistoryVectorSession, anchor: Event, neighbors: _Neighbors,
 ) -> list[Pair]:
     """Only verify the global leading neighbors, never independently per batch."""
     origin = anchor["event_id"]
     left = _reading_page(anchor)
     if not left:
         return []
-    leaders = _leading_neighbors(scores, origin)
+    leaders = await asyncio.to_thread(neighbors.leaders)
     if not leaders:
         return []
     rows = await scan.history.originals(list(leaders), include_archived=scan.archived)
@@ -67,10 +88,10 @@ async def _reciprocal(
         await asyncio.to_thread(_reverse_scores, batch, targets, populations)
     result: list[Pair] = []
     for key, population in populations.items():
-        if len(population) != len(scores) - 1:
+        if len(population) != len(neighbors.population):
             continue
-        if scores[key] > _neighbor_cutoff(np.frombuffer(population, dtype=np.float32)):
-            result.append((origin, key, ("possible", "semantic"), scores[key]))
+        if leaders[key] > await asyncio.to_thread(_neighbor_cutoff, np.frombuffer(population, dtype=np.float32)):
+            result.append((origin, key, ("possible", "semantic"), leaders[key]))
     return result
 
 
@@ -81,7 +102,7 @@ async def related_to(
     origin = anchor["event_id"]
     coverage: set[str] = set()
     pairs: dict[str, Pair] = {}
-    scores: dict[str, float] = {}
+    neighbors = _Neighbors() if _reading_page(anchor) else None
     cards = await experience_cards(scan.history, event_ids=[origin])
     needed = {key for card in cards for key in card["source_event_ids"]}
     present = {origin}
@@ -96,8 +117,8 @@ async def related_to(
         raw, _, state = await read_vectors(scan.history, rows, session=session)
         coverage.add(state)
         vectors = await asyncio.to_thread(Similarities.build, raw)
-        if _reading_page(anchor):
-            scores.update(await asyncio.to_thread(vectors.scores, origin))
+        if neighbors:
+            await asyncio.to_thread(neighbors.add, vectors, origin)
         edges = await asyncio.to_thread(
             linked_pairs, rows, links, vectors, anchors=[origin], unrelated=rejected,
         )
@@ -108,8 +129,8 @@ async def related_to(
             keep = dict(_matches(ordered)[:limit])
             pairs = {key: edge for key, edge in pairs.items() if key in keep}
 
-    if scores and not scan.partial:
-        for edge in await _reciprocal(scan, session, anchor, scores):
+    if neighbors and neighbors.top and not scan.partial:
+        for edge in await _reciprocal(scan, session, anchor, neighbors):
             if tuple(sorted(edge[:2])) not in rejected:
                 pairs.setdefault(edge[1], edge)
     # A saved experience may cross any number of work units.
