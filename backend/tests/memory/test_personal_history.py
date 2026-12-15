@@ -171,3 +171,62 @@ async def test_find_keeps_active_experiences_across_archive_and_checks_one_membe
     assert first["next_cursor"] and not first["experiences"]
     page = await history.find(query="Train", limit=1, cursor=first["next_cursor"])
     assert [item["experience_id"] for item in page["experiences"]] == ["trip"]
+
+
+async def test_lexical_and_semantic_passes_share_a_pinned_scope(history, monkeypatch):
+    await add(history, "valid", 100, content="forest", source_connection_id="A")
+    await add(history, "boundary", 101, content="forest", source_connection_id="A")
+    await add(history, "other", 100, content="forest", source_connection_id="B")
+    search = history.memory.l1.bm25_search
+
+    async def after_pin(query, **kwargs):
+        await add(history, "late", 100, content="forest", source_connection_id="A")
+        hits = await search(query, **kwargs)
+        assert [key for key, _ in hits] == ["valid"]
+        return hits
+
+    monkeypatch.setattr(history.memory.l1, "bm25_search", after_pin)
+    result = await discover(history, query="forest", start=100, end=101, source_connection_id="A")
+    assert [row["event"]["event_id"] for row in result["candidates"]] == ["valid"]
+
+
+async def test_archive_merge_does_not_reopen_old_pages_for_every_active_page(history, monkeypatch):
+    from magi.memory import history_scan
+
+    monkeypatch.setattr(history_scan, "_PAGE_SIZE", 2)
+    await add(history, "mid", 4.5)
+    raw = await history.memory.l1.get_event("mid")
+    await history.memory._archive_l1_event(raw, archived_at=time.time())
+    await history.memory.l1.mark_deleted("mid")
+    for i in range(8):
+        await add(history, f"active-{i}", i + 1)
+    original = history.memory.archives.search
+    calls = []
+
+    async def count(**kwargs):
+        if kwargs.get("event_ids") is None:
+            calls.append(kwargs["limit"])
+        return await original(**kwargs)
+
+    monkeypatch.setattr(history.memory.archives, "search", count)
+    seen = []
+
+    async def observe(rows, **kwargs):
+        seen.extend(row["event_id"] for row in rows)
+        return {}, None
+
+    monkeypatch.setattr(history.memory.l1, "history_vectors", observe)
+    result = await discover(history, query="京都", include_archived=True)
+    assert len(calls) == 1
+    assert len(result["candidates"]) == 9
+    assert seen == ["active-7", "active-6", "active-5", "active-4", "mid",
+                    "active-3", "active-2", "active-1", "active-0"]
+
+
+async def test_archive_catalogue_change_during_search_invalidates_results(history, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    await add(history, "active")
+    monkeypatch.setattr(history.memory.archives, "history_revision", AsyncMock(side_effect=[b"before", b"after"]))
+    with pytest.raises(HistoryChanged):
+        await discover(history, query="京都", include_archived=True)

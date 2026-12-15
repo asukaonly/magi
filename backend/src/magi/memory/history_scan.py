@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 
 from ..core.persistence_errors import PersistenceUnavailableError
+from .archives.ports import ArchiveGovernanceUnavailable
 from .history_governance import governed_history
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
@@ -24,29 +25,34 @@ class HistoryScan:
     store: OrganizationStore | None
     partial: bool = False
     generation: int | None = None
+    archive_revision: bytes | None = None
 
-    async def _pages(self) -> AsyncIterator[list[Event]]:
+    async def pin(self) -> None:
+        """Use one snapshot boundary for lexical ranking and every vector pass."""
+        try:
+            self.generation, watermark = await self.history.memory.l1.history_watermark()
+        except (NotImplementedError, PersistenceUnavailableError):
+            self.partial = True
+            return
+        self.scope = replace(self.scope, watermark=watermark, limit=_PAGE_SIZE)
         if self.archived:
-            # The reader owns the archive catalogue fence and active-copy masking.
-            token = None
-            while True:
-                rows, token, missing = await self.history.page(
-                    start=self.scope.start, end=self.scope.end, source_type=self.scope.source_type,
-                    source_connection_id=self.scope.source_connection_id, limit=_PAGE_SIZE,
-                    cursor=token, include_archived=True,
-                )
-                self.partial |= missing
-                yield rows
-                if not token:
-                    return
+            try:
+                self.archive_revision = await self.history.memory.archives.history_revision()
+            except (AttributeError, OSError, ArchiveGovernanceUnavailable):
+                self.partial = True
 
-        l1 = self.history.memory.l1
-        generation, watermark = await l1.history_watermark()
-        if self.generation is None:
-            self.generation = generation
-            self.scope = replace(self.scope, watermark=watermark, limit=_PAGE_SIZE)
-        if self.generation != generation:
+    async def verify(self) -> None:
+        if self.generation is not None and self.generation != (await self.history.memory.l1.history_watermark())[0]:
             raise HistoryChanged
+        if self.archive_revision is not None:
+            try:
+                if self.archive_revision != await self.history.memory.archives.history_revision():
+                    raise HistoryChanged
+            except (OSError, ArchiveGovernanceUnavailable) as exc:
+                raise HistoryChanged from exc
+
+    async def _active(self) -> AsyncIterator[list[Event]]:
+        l1 = self.history.memory.l1
         page = self.scope
         while True:
             rows = await l1.query_event_history(page)
@@ -57,12 +63,47 @@ class HistoryScan:
             if page.seek and key >= page.seek:
                 raise HistoryChanged
             page = replace(page, seek=key)
-        if generation != (await l1.history_watermark())[0]:
-            raise HistoryChanged
+
+    async def _saved(self) -> AsyncIterator[Event]:
+        if self.archive_revision is None:
+            return
+        page = self.scope
+        try:
+            while True:
+                rows, missing = await self.history._scan(page, archived=True)
+                self.partial |= missing
+                for row in rows:
+                    yield row
+                if len(rows) < page.limit:
+                    return
+                key = _key(rows[-1])
+                if page.seek and key >= page.seek:
+                    raise HistoryChanged
+                page = replace(page, seek=key)
+        except (OSError, ArchiveGovernanceUnavailable):
+            self.partial = True
+
+    async def _pages(self) -> AsyncIterator[list[Event]]:
+        """Merge by occurrence without reopening archives for each active page."""
+        if self.generation is None:
+            return
+        saved = self._saved()
+        pending = await anext(saved, None)
+        async for page in self._active():
+            if not pending:
+                yield page
+                continue
+            for row in page:
+                while pending and _key(pending) > _key(row):
+                    yield [pending]
+                    pending = await anext(saved, None)
+                yield [row]
+        while pending:
+            yield [pending]
+            pending = await anext(saved, None)
 
     async def _allowed(self, rows: list[Event], anchor: str | None) -> list[Event]:
-        if not self.archived:
-            rows = await governed_history(self.history.memory, rows)
+        rows = await governed_history(self.history.memory, rows)
         rows = [row for row in rows if row["correction_status"] == "uncorrected"]
         if self.store:
             omitted = await self.store.omitted_previews([row["event_id"] for row in rows], calendar=False)

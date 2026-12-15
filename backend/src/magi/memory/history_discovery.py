@@ -6,7 +6,6 @@ import sqlite3
 from typing import Any
 
 from ..core.persistence_errors import PersistenceUnavailableError
-from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_anchor import related_to
 from .history_governance import governance_revision
 from .history_ranking import HistoryRanking, Ranked
@@ -23,10 +22,7 @@ class AnchorUnavailable(ValueError):
 
 
 async def lexical_ids(l1: Any, query: str, scope: EventHistoryQuery) -> list[str]:
-    hits = await l1.bm25_search(
-        query, limit=500, user_id=scope.user_id, start_time=scope.start, end_time=scope.end,
-        l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-    )
+    hits = await l1.bm25_search(query, limit=500, scope=scope)
     return [key for key, _ in hits]
 
 
@@ -89,6 +85,7 @@ async def ranked_originals(
     )
     store = OrganizationStore(history.memory.l2.db_path, history.user_id) if getattr(history.memory.l2, "db_path", None) else None
     scan = HistoryScan(history, spec, include_archived, store)
+    await scan.pin()
     session = HistoryVectorSession(query)
     if anchor_event_id:
         originals = await history.originals([anchor_event_id])
@@ -109,6 +106,7 @@ async def ranked_originals(
     verify = [*selected, *([anchor_event_id] if anchor_event_id else [])]
     fresh = {row["event_id"]: row for row in await history.originals(verify, include_archived=include_archived)
              if row["correction_status"] == "uncorrected" and _matches(row, spec)}
+    await scan.verify()
     if (fresh.keys() != set(verify) or (store and await store.omitted_previews(list(selected), calendar=False))
             or revision != await governance_revision(history.memory)):
         raise HistoryChanged

@@ -709,7 +709,10 @@ pipelines remain independent.
 
 `history_discovery.ranked_originals` serves the day/hour search viewport
 and the owner reader. For a description, scan the full authorized interval
-by occurrence key and watermark. A provider page, work batch or vector
+by occurrence key. Pin the same high-water mark before the first lexical
+read and all semantic passes. Merge active and opt-in archive pages by
+occurrence, advancing each stream independently. Check the generation and
+archive catalogue again before release. A provider page, work batch or vector
 transport batch is never a recency limit. Score every available chunk,
 retaining one scalar per original for the background and compact evidence
 for word hits and leading vector candidates. Missing blocks reduce vector
