@@ -3,18 +3,30 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
+import json
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .archives.ports import ArchiveGovernanceUnavailable
 from .history_governance import governed_history
+from .hybrid_retrieval.retained_scope import current_retained_scope
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches
+from .retrieval_budget import DEFAULT_BUDGET
 
 # Provider pages stay within the SDK contract. These are work units, never search cutoffs.
 _PAGE_SIZE = 100
 _BATCH_SIZE = 1000
 _BATCH_CHUNKS = 2048
+
+
+def _payload_bytes(event: Event) -> int:
+    """Estimate original text and metadata independently of vector working space."""
+    size = len(event["content"].encode())
+    metadata = event.get("metadata_json")
+    if metadata:
+        size += len(json.dumps(metadata, ensure_ascii=False).encode())
+    return size
 
 
 @dataclass
@@ -54,13 +66,14 @@ class HistoryScan:
     async def _active(self) -> AsyncIterator[list[Event]]:
         l1 = self.history.memory.l1
         page = self.scope
+        full_records = current_retained_scope() is not None
         while True:
-            rows = await l1.query_event_history(page)
+            rows, more = await l1.scan_history_batch(page, full_records=full_records)
             yield [row for row in rows if self.history.allowed(row) and _matches(row, page)]
-            if len(rows) < page.limit:
+            if not more:
                 break
             key = _key(rows[-1])
-            if page.seek and key >= page.seek:
+            if page.seek and (key >= page.seek if page.direction == "before" else key <= page.seek):
                 raise HistoryChanged
             page = replace(page, seek=key)
 
@@ -113,17 +126,22 @@ class HistoryScan:
     async def batches(self, anchor: str | None = None) -> AsyncIterator[list[Event]]:
         """Drop ineligible rows before scoring and release each work unit after use."""
         pending: list[Event] = []
-        chunks = 0
+        chunks = size = 0
         try:
             async for page in self._pages():
                 for row in page:
                     count = row.get("embedding_chunk_count") or 1
-                    if pending and (len(pending) >= _BATCH_SIZE or chunks + count > _BATCH_CHUNKS):
+                    payload = _payload_bytes(row)
+                    if pending and (
+                        len(pending) >= _BATCH_SIZE or chunks + count > _BATCH_CHUNKS
+                        or size + payload > DEFAULT_BUDGET.max_batch_bytes
+                    ):
                         if visible := await self._allowed(pending, anchor):
                             yield visible
-                        pending, chunks = [], 0
+                        pending, chunks, size = [], 0, 0
                     pending.append(row)
                     chunks += count
+                    size += payload
         except (NotImplementedError, PersistenceUnavailableError):
             self.partial = True
         if pending and (visible := await self._allowed(pending, anchor)):

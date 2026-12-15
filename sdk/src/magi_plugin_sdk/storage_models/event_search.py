@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import TypeAlias
+from typing import Any, NamedTuple, TypeAlias
 
 from typing_extensions import TypedDict
 
@@ -82,3 +82,39 @@ class EventChunkPage:
     def __post_init__(self) -> None:
         if len(self.parents) > SEARCH_PAGE_SIZE or (not self.parents and self.next_position is not None):
             raise ValueError("Invalid event chunk page")
+
+
+HISTORY_SCAN_SIZE = 1000
+
+
+class EventHistoryRow(NamedTuple):
+    """Compact discovery input. Keep original metadata and withdrawal identities intact."""
+
+    id: int
+    event_id: str
+    timestamp: float
+    user_id: str
+    event_type: str
+    source: str
+    source_item_id: str | None
+    idempotency_key: str | None
+    session_id: str | None
+    turn_id: str | None
+    content: str
+    memory_domain: str
+    l1_retrieval_scope: str
+    metadata_json: dict[str, Any] | None
+    embedding_chunk_count: int
+    deleted_at: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class EventHistoryBatch:
+    """A work unit of ranked discovery, independent of the reader's display page."""
+
+    rows: list[EventHistoryRow]
+    more: bool
+
+    def __post_init__(self) -> None:
+        if len(self.rows) > HISTORY_SCAN_SIZE or (self.more and not self.rows):
+            raise ValueError("Invalid event history batch")

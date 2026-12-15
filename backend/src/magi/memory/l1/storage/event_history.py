@@ -3,10 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import aiosqlite
+
 from ...event_contracts import MemoryDomain
 from ...evidence import L1RetrievalScope
 from ...hybrid_retrieval.fts_utils import tokenize_for_fts
-from ..ports import EventHistoryQuery
+from ..ports import HISTORY_SCAN_SIZE, EventHistoryBatch, EventHistoryQuery, EventHistoryRow
+from .connection import event_connection
+from .event_mapping import decode_event_metadata
 
 
 def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
@@ -58,3 +62,35 @@ def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
         )
         args.extend((match, query.text, query.text))
     return " AND ".join(clauses), args
+
+
+# Bound the reader's variable-size data separately from its row count. Always
+# allow one complete original to advance the seek without truncating evidence.
+_HISTORY_TEXT_BYTES = 1024 * 1024
+_DOMAIN_LABELS = {int(value): value.label for value in MemoryDomain}
+_SCOPE_LABELS = {int(value): value.label for value in L1RetrievalScope}
+
+
+async def projected_history_batch(
+    db_path: str, sql: str, args: tuple[Any, ...],
+) -> EventHistoryBatch:
+    """Decode only ranking, ownership and governance fields for a bounded page."""
+    rows: list[EventHistoryRow] = []
+    size = 0
+    async with event_connection(db_path, profile="readonly") as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(sql, args) as cursor:
+            async for raw in cursor:
+                if len(rows) == HISTORY_SCAN_SIZE:
+                    return EventHistoryBatch(rows, more=True)
+                values = dict(raw)
+                metadata = values["metadata_json"]
+                size += len(values["content"].encode()) + len((metadata or "").encode())
+                if rows and size > _HISTORY_TEXT_BYTES:
+                    return EventHistoryBatch(rows, more=True)
+                values["metadata_json"] = decode_event_metadata(metadata)
+                values["memory_domain"] = _DOMAIN_LABELS[values["memory_domain"]]
+                values["l1_retrieval_scope"] = _SCOPE_LABELS[values["l1_retrieval_scope"]]
+                values["embedding_chunk_count"] = values["embedding_chunk_count"] or 0
+                rows.append(EventHistoryRow(**values))
+    return EventHistoryBatch(rows, more=False)

@@ -12,14 +12,15 @@ from .connection import event_connection
 from ...evidence import L1RetrievalScope
 from ...event_contracts import MemoryDomain, author_type_label
 from ..ports import (
-    EventChunkPage, EventChunkQuery, EventHistoryQuery, EventEvidenceReference,
+    HISTORY_SCAN_SIZE, EventChunkPage, EventChunkQuery, EventEvidenceReference,
+    EventHistoryBatch, EventHistoryQuery,
     EventQuery, EventSourceIdentity, MemoryEventRecord,
 )
 from .event_filters import L1EventFilterMixin
 from .event_mapping import decode_event_metadata, event_record_from_mapping
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .event_overview import read_event_overview
-from .event_history import history_filter
+from .event_history import history_filter, projected_history_batch
 
 FACT_EVENTS_TABLE = "fact_events"
 
@@ -41,17 +42,24 @@ def _record(row: aiosqlite.Row, *, include_metadata: bool = True) -> MemoryEvent
     return event_record_from_mapping(values)
 
 
-def _history_statement(query: EventHistoryQuery) -> tuple[str, tuple[Any, ...]]:
+def _history_statement(
+    query: EventHistoryQuery, *, projection: bool = False,
+) -> tuple[str, tuple[Any, ...]]:
     where, args = history_filter(query)
+    columns = (
+        "id, event_id, timestamp, user_id, event_type, source, source_item_id, idempotency_key, "
+        "session_id, turn_id, content, memory_domain, l1_retrieval_scope, metadata_json, "
+        "embedding_chunk_count, deleted_at"
+    ) if projection else select_event_columns()
     order = "DESC" if query.direction == "before" else "ASC"
     # The watermark can otherwise make SQLite select the user/rowid index
     # and sort the entire remaining history for every bounded page.
     sql = (
-        f"SELECT {select_event_columns()} FROM fact_events INDEXED BY idx_fact_events_owner_history "
+        f"SELECT {columns} FROM fact_events INDEXED BY idx_fact_events_owner_history "
         f"LEFT JOIN l1_event_embedding_state USING(event_id) WHERE {where} "
         f"ORDER BY timestamp {order}, event_id {order} LIMIT ?"
     )
-    return sql, (*args, query.limit)
+    return sql, (*args, HISTORY_SCAN_SIZE + 1 if projection else query.limit)
 
 
 class SqliteEventQueries:
@@ -71,6 +79,10 @@ class SqliteEventQueries:
             db.row_factory = aiosqlite.Row
             rows = await db.execute_fetchall(sql, args)
         return [_record(row) for row in rows]
+
+    async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:
+        sql, args = _history_statement(scope, projection=True)
+        return await projected_history_batch(self._db_path, sql, args)
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview:
         return await read_event_overview(self._db_path, query)

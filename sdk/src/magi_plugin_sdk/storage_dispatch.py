@@ -34,7 +34,7 @@ CHANNEL_REPOSITORY_CONTRACTS = {
 }
 EVENT_REPOSITORY_CONTRACTS = {"events": EventStorageOperations}
 EVENT_SEARCH_CONTRACTS = {"event_search": EventSearchOperations}
-EVENT_SEARCH_METHODS = {"event_search": ("bm25_in_scope", "search_chunk_parents")}
+EVENT_SEARCH_METHODS = {"event_search": ("bm25_in_scope", "search_chunk_parents", "scan_event_history")}
 CHAT_REPOSITORY_CONTRACTS = {"chat": ChatRepository, "reads": ChatStorageReads}
 CHAT_REPOSITORY_METHODS = {
     repository: tuple(dict.fromkeys(

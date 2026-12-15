@@ -169,6 +169,20 @@ one configured remote deadline. Recheck returned IDs against the local
 journal. Broad search still depends on provider recall and availability.
 Final authorization and the interpretation of relevance remain with the caller.
 
+For ranked owner history, `event_search_v1.scan_event_history` returns a
+compact projection in occurrence order under the same owner, filters and
+high-water mark as the history reader. It preserves all source metadata,
+withdrawal identities and original text. SQLite seeks through pages of at
+most 1,000 rows or 1 MiB of text and metadata. An indivisible oversized
+original travels alone. Providers without the port and arbitrary retained
+source predicates use the full record reader instead.
+
+The host checks device access, withdrawals, corrections and omissions before
+scoring. Each work unit can hold 1,000 originals, 2,048 expected chunks or
+8 MiB of estimated text and metadata, whichever comes first. A large single
+original stays intact. These bounds never shorten the requested date range.
+The reader reopens and reauthorizes selected originals before release.
+
 Owner history reads use the active local profile and fetch visible L1
 chunks in batches of at most 500 IDs. This is a transport batch size.
 The last chunk of a long document is eligible even after thousands of
