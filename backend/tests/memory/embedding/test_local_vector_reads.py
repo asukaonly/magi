@@ -22,6 +22,7 @@ async def test_local_history_reads_only_visible_vectors_without_reusing_stale_ro
     host = SimpleNamespace(
         _embedding_service=SimpleNamespace(get_active_profile=AsyncMock(return_value=profile)),
         _vector_index=index,
+        _retained_vectors=None,
         _vectors_enabled=lambda: True,
         event_repository=SimpleNamespace(visible_embedding_chunk_ids=visible),
         _chunk_id_for_event=lambda key, n: f"{key}:{n}",

@@ -17,6 +17,7 @@ import aiosqlite
 
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
+from magi.identity import CANONICAL_LOCAL_USER
 from magi.memory import MemoryStoreTuning
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
 from magi.memory.integration import MemoryIntegrationConfig, MemoryIntegrationModule
@@ -638,7 +639,7 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
                 retention_class=RetentionClass.PERMANENT,
                 session_id=None,
                 turn_id=None,
-                user_id=None,
+                user_id=CANONICAL_LOCAL_USER,
                 task_id=None,
                 content="Wrote about the day",
                 author_type="user",
@@ -1113,10 +1114,11 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        await self.store._archive_l1_event(
-            {"event_id": "archive-control", "content": "Retained control event"},
-            archived_at=time.time(),
-        )
+        control = {
+            "event_id": "archive-control", "content": "Retained control event", "timestamp": old_timestamp,
+            "source": "worker", "event_type": "TaskCompleted", "l1_retrieval_scope": "fact_authoritative",
+        }
+        await self.store._archive_l1_event(control, archived_at=time.time())
         selected = asyncio.Event()
         resume = asyncio.Event()
         original_filter = self.store._filter_l1_retention_candidates
@@ -1163,7 +1165,7 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
                 payloads.extend(row[1] for row in rows)
         self.assertEqual(
             [json.loads(payload) for payload in payloads],
-            [{"event_id": "archive-control", "content": "Retained control event"}],
+            [control],
         )
         self.assertNotIn("Forget this event before archival resumes.", " ".join(payloads))
 
