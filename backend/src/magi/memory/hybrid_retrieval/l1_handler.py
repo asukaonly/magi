@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from .candidate_pool import review_candidates
-from .handler_base import RRFSearchHandler, rrf_fuse
+from .handler_base import rrf_fuse
 from .l1_execution import L1ExecutionMixin
 from .l1_graph_spreading import L1GraphSpreadingMixin
 from .l1_paths import L1SearchPathMixin
@@ -15,12 +15,7 @@ from .retained_scope import RetainedSourceScope
 from .protocols import L1StoreProtocol
 
 
-class L1Handler(
-    L1ExecutionMixin,
-    L1GraphSpreadingMixin,
-    L1SearchPathMixin,
-    RRFSearchHandler,
-):
+class L1Handler(L1ExecutionMixin):
     """Execute L1 event store queries with triple-path RRF fusion."""
 
     layer_name = "L1"

@@ -14,7 +14,7 @@ from .retained_scope import current_retained_scope
 from .models import IntentDeciderInput, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
-from .service_plan_execution import HybridRetrievalPlanExecutionMixin, execute_layer_plan
+from .service_plan_execution import execute_layer_plan
 from .service_query_expansion import HybridRetrievalQueryExpansionMixin
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,6 @@ class _HybridRetrievalExecutionHost(Protocol):
 
 
 class HybridRetrievalExecutionMixin(
-    HybridRetrievalPlanExecutionMixin,
     HybridRetrievalPlanAugmentationMixin,
     HybridRetrievalQueryExpansionMixin,
     HybridRetrievalBackstopMixin,

@@ -10,11 +10,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .candidate_pool import protected_head, review_candidates
-from .handler_base import rrf_fuse
+from .handler_base import RRFSearchHandler, rrf_fuse
 from .debug_detail import DETAIL_LIMIT, event_record, event_records, log_detail
 from .vector_window import L1VectorWindow
 from .models import L1Conditions, TimeRange
-from .l1_paths import search_scope
+from .l1_graph_spreading import L1GraphSpreadingMixin
+from .l1_paths import L1SearchPathMixin, search_scope
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,7 @@ class _L1ExpansionPathResults:
     graph_ids: List[str]
 
 
-class L1ExecutionMixin:
+class L1ExecutionMixin(L1GraphSpreadingMixin, L1SearchPathMixin, RRFSearchHandler):
     """Coordinate L1 retrieval paths, RRF fusion, hydration, and reranking."""
 
     async def execute(

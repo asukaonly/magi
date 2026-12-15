@@ -61,6 +61,10 @@ class L1StoreProtocol(Protocol):
         limit: int = ...,
     ) -> List[Dict[str, Any]]: ...
 
+    async def expand_by_entities(
+        self, seed_event_ids: List[str], *, limit: int = ...,
+    ) -> List[str]: ...
+
     async def resolve_event_entities(
         self,
         event_ids: List[str],

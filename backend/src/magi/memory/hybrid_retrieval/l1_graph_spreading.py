@@ -6,13 +6,18 @@ import logging
 from typing import Any, List, Mapping
 
 from .governed_l2_recall import governed_temporal_bounds
-from .models import TimeRange
+from .models import RetrievalConfig, TimeRange
+from .protocols import L1StoreProtocol
 
 logger = logging.getLogger(__name__)
 
 
 class L1GraphSpreadingMixin:
     """Expand L1 event seeds through the L2 knowledge graph."""
+
+    _config: RetrievalConfig
+    _store: L1StoreProtocol
+    _l2_store: Any
 
     async def _graph_spreading_path(
         self,

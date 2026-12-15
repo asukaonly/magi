@@ -203,7 +203,7 @@ class HybridRetrievalPlanExecutionMixin:
 def _conditions_dict(conditions: Any) -> dict[str, Any]:
     if conditions is None:
         return {}
-    if is_dataclass(conditions):
+    if is_dataclass(conditions) and not isinstance(conditions, type):
         return asdict(conditions)
     if isinstance(conditions, dict):
         return dict(conditions)

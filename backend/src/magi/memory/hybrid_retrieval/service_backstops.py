@@ -23,13 +23,14 @@ from .models import (
     RetrievalQuery,
 )
 from .service_plan_augmentation import _apply_request_constraints
-from .service_policy import comparison_backstop_queries, rule_backstop_reason
+from .service_plan_execution import HybridRetrievalPlanExecutionMixin
+from .service_policy import comparison_backstop_queries, plan_signature, rule_backstop_reason
 
 
 _ARCHIVE_CANDIDATE_WINDOW = 20
 
 
-class HybridRetrievalBackstopMixin:
+class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
     """Run deterministic backstops and fallback plans when primary retrieval is weak."""
 
     async def _run_backstops(
@@ -51,18 +52,18 @@ class HybridRetrievalBackstopMixin:
         )
         if backstop_reason is not None:
             rule_decision = host._intent_decider._rule_engine.evaluate(intent_input)
-            existing_signatures = {self._plan_signature(p) for p in primary_plans}
+            existing_signatures = {plan_signature(p) for p in primary_plans}
             rule_primary_plans = [
                 plan
                 for plan in rule_decision.plans
-                if not plan.is_fallback and self._plan_signature(plan) not in existing_signatures
+                if not plan.is_fallback and plan_signature(plan) not in existing_signatures
             ]
             if not payload.l1_events:
                 rule_l1_fallback_plans = [
                     plan
                     for plan in rule_decision.plans
                     if plan.is_fallback and getattr(plan, "layer", "") == "L1"
-                    and self._plan_signature(plan) not in existing_signatures
+                    and plan_signature(plan) not in existing_signatures
                 ]
                 rule_primary_plans.extend(rule_l1_fallback_plans)
             for plan in rule_primary_plans:

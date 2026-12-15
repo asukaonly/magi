@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
 
 from .intent_time import parse_raw_time_range
 from .models import (
@@ -20,11 +19,6 @@ from .service_policy import plan_signature
 
 class HybridRetrievalPlanAugmentationMixin:
     """Add deterministic evidence plans around primary intent-decider plans."""
-
-    @staticmethod
-    def _plan_signature(plan: Any) -> tuple[str, str, bool]:
-        """Build a stable identity for a layer query plan."""
-        return plan_signature(plan)
 
     def _augment_primary_plans(
         self,
@@ -45,7 +39,7 @@ class HybridRetrievalPlanAugmentationMixin:
             request=request,
             time_range=resolved_time_range,
         )
-        seen_signatures = {self._plan_signature(plan) for plan in primary_plans}
+        seen_signatures = {plan_signature(plan) for plan in primary_plans}
         augmented_plans = list(primary_plans)
         if self._add_joint_l1_evidence_plans(
             primary_plans=primary_plans,
@@ -73,7 +67,7 @@ class HybridRetrievalPlanAugmentationMixin:
             value = recorded_value(request.query)
             if value:
                 plan = _base_l1_plan(replace(request, query=value.query_terms()), time_range=resolved_time_range)
-                if self._plan_signature(plan) not in seen_signatures:
+                if plan_signature(plan) not in seen_signatures:
                     augmented_plans.append(plan)
         return augmented_plans
 
@@ -90,7 +84,7 @@ class HybridRetrievalPlanAugmentationMixin:
             joint_l1_plan = self._build_joint_l1_evidence_plan(plan, request=request)
             if joint_l1_plan is None:
                 continue
-            signature = self._plan_signature(joint_l1_plan)
+            signature = plan_signature(joint_l1_plan)
             if signature in seen_signatures:
                 continue
             augmented_plans.append(joint_l1_plan)
