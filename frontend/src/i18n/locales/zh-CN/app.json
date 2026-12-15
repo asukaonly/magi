@@ -986,6 +986,7 @@
       "showNearby": "回到当时前后",
       "suggested": "按相关程度展示部分记录，请核对后再选择。",
       "noRelated": "暂时没有找到其他相关记录。",
+      "discoveringHistory": "仍在查找相关记录。可以先查看原词结果，或缩小日期和来源范围。",
       "discovering": "在找可能相关的记录…",
       "discoveryFailed": "暂时无法查找相关记录。",
       "partialDiscovery": "本次只在所选范围的部分记录中查找了相关内容。",

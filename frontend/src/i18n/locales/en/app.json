@@ -986,6 +986,7 @@
       "showNearby": "Back to nearby records",
       "suggested": "Showing a selection ranked by relevance. Check each record before including it.",
       "noRelated": "No additional related records found.",
+      "discoveringHistory": "Still looking for related records. You can browse exact matches or narrow the dates and sources.",
       "discovering": "Looking for related records…",
       "discoveryFailed": "Could not load related records.",
       "partialDiscovery": "Only part of the selected history was checked for related records.",

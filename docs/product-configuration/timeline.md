@@ -144,7 +144,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   exact results are omitted. The reader offers a switch only when both
   groups have results. Coverage and semantic search availability are shown
   separately. A ranking failure allows retry while exact results remain
-  readable. Changing access invalidates both views. Date-only searches and
+  readable. For long searches a delayed hint suggests narrower dates or
+  sources. The discovery request can use the gateway's five-minute POST
+  budget while exact results remain available. Changing access invalidates both views. Date-only searches and
   paging do not trigger ranking. A text search reports no matches only
   after both reads finish. Incomplete coverage limits that message to the
   records checked.

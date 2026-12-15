@@ -60,7 +60,9 @@ export type DiscoveryQuery = HistoryQuery | (HistoryFilter & {anchor_event_id: s
 
 export const historyApi = {
   async discover(request: DiscoveryQuery, signal: AbortSignal) {
-    const payload = await api.post('/timeline/discover', { ...request, limit: 30 }, {signal});
+    // Match the gateway's POST budget for full-history ranking. Exact paging
+    // remains independent and the caller aborts a superseded search.
+    const payload = await api.post('/timeline/discover', { ...request, limit: 30 }, {signal, timeout: 300_000});
     const page = discovery.parse(unwrapGatewayPayload(payload));
     if (page.vectors === 'archive_partial' && !request.include_archived) {
       throw new Error('Unexpected archive coverage');

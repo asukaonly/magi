@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -686,4 +686,26 @@ it('invalidates both queries on access changes and drops late secondary results'
   expect(screen.queryByText('First')).toBeNull();
   expect(screen.queryByText('Withdrawn')).toBeNull();
   expect(screen.queryByRole('group',{name:i18n.t('timeline.find.byTarget')})).toBeNull();
+});
+
+it('keeps literal matches visible while a large history is still being ranked', async () => {
+  vi.useFakeTimers();
+  try {
+    transport.post.mockResolvedValue(result('Literal'));
+    let finish!: (page: unknown) => void;
+    transport.discover.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<MemoryRouter><HistoryReader onClose={vi.fn()}/></MemoryRouter>);
+    fireEvent.change(screen.getByRole('searchbox'), {target:{value:'forest'}});
+    await act(async () => { fireEvent.click(screen.getByRole('button', {name:'Search'})); });
+    expect(transport.discover.mock.calls[0][1].timeout).toBe(300_000);
+    expect(screen.getByText('Literal')).toBeVisible();
+    expect(screen.queryByText(/narrow the dates and sources/)).toBeNull();
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByText(/narrow the dates and sources/)).toBeVisible();
+    expect(screen.getByText('Literal')).toBeVisible();
+    await act(async () => { finish(discovery()); });
+    expect(screen.queryByText(/narrow the dates and sources/)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -8,6 +8,7 @@ import { captureSuggestionRefresh } from './experiences/suggestionRefresh';
 type DiscoveryState = {
   request: DiscoveryQuery;
   page: Discovery | 'loading' | 'failed';
+  slow?: boolean;
 };
 
 function accessChanged(error: unknown, request: DiscoveryQuery) {
@@ -31,6 +32,9 @@ export function useHistoryDiscovery() {
     const controller = new AbortController();
     ongoing.current = {controller,request};
     setState({request, page: 'loading'});
+    const notice = window.setTimeout(() => {
+      if (!controller.signal.aborted) setState({request, page: 'loading', slow: true});
+    }, 5000);
     try {
       const page = await historyApi.discover(request, controller.signal);
       if (!controller.signal.aborted) setState({request, page});
@@ -38,6 +42,8 @@ export function useHistoryDiscovery() {
       if (controller.signal.aborted) return;
       if (accessChanged(error, request)) invalidate();
       else setState({request, page: 'failed'});
+    } finally {
+      window.clearTimeout(notice);
     }
   }, []);
   // A pair write may outlive its row. Only replay the same live search.
@@ -117,7 +123,9 @@ export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate, 
 }) {
   const {t} = useTranslation('app');
   const {page} = state;
-  if (page === 'loading') return <p className="p-3 text-sm text-muted-foreground" role="status">{t('timeline.find.discovering')}</p>;
+  if (page === 'loading') return <p className="p-3 text-sm text-muted-foreground" role="status">
+    {state.slow && 'query' in state.request ? t('timeline.find.discoveringHistory') : t('timeline.find.discovering')}
+  </p>;
   if (page === 'failed') return <p className="p-3 text-sm" role="alert">
     {t('timeline.find.discoveryFailed')}
     <button type="button" className="ms-2 text-primary hover:underline" onClick={retry}>{t('timeline.review.retry')}</button>
