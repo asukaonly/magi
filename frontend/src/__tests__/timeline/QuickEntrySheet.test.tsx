@@ -281,6 +281,35 @@ describe("QuickEntrySheet", () => {
     expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
   });
 
+  it("keeps the note and retries only uploads that expired before save", async () => {
+    const user = userEvent.setup();
+    uploadMock.mockResolvedValueOnce({ asset_ref: "first-ref" })
+      .mockResolvedValueOnce({ asset_ref: "second-ref" })
+      .mockResolvedValueOnce({ asset_ref: "refreshed" });
+    createMock.mockRejectedValueOnce({ code: "attachment_unavailable", details: { indices: [1] } });
+    const first = new File(["a"], "first.png", { type: "image/png" });
+    const second = new File(["b"], "second.png", { type: "image/png" });
+    const { container } = render(<QuickEntrySheet open onClose={() => {}} />);
+    const text = screen.getByRole("textbox");
+    await user.type(text, "Keep my draft");
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [first, second] } });
+    const save = screen.getByRole("button", { name: "保存" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    const failure = await screen.findByRole("group", { name: "second.png" });
+    expect(within(failure).getByRole("alert")).toHaveTextContent("timeline.manualEntry.errors.retryImage");
+    expect(text).toHaveValue("Keep my draft");
+    expect(save).toBeDisabled();
+    await user.click(within(failure).getByRole("button", { name: "timeline.manualEntry.retryUpload" }));
+    expect(uploadMock).toHaveBeenCalledTimes(3);
+    expect(uploadMock).toHaveBeenLastCalledWith(second, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(createMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      body: "Keep my draft", attachment_refs: ["first-ref", "refreshed"],
+    }));
+  });
+
   it("keeps an upload with a missing server asset reference retryable", async () => {
     const actual = await vi.importActual<typeof import("@/api/modules/manualEntries")>("@/api/modules/manualEntries");
     const post = vi.spyOn(api, "post").mockResolvedValueOnce({ success: true, message: "", data: { asset_ref: "" } });

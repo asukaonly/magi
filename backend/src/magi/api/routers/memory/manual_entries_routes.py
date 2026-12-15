@@ -1,6 +1,7 @@
 """HTTP validation and response contracts for manual-entry application services."""
 
 from __future__ import annotations
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Query, Request, UploadFile, status
@@ -12,7 +13,8 @@ from magi.memory.manual_entries.commands import (
     ManualEntryCreateResponse,
 )
 from magi.api.services.memory_application import memory_application_result
-from .asset_uploads import require_attachment_access, store_uploaded_image_asset
+from .asset_uploads import attachment_access, store_uploaded_image_asset
+from .device_access import owner_device
 from . import dependencies
 from .router import memory_router
 
@@ -20,8 +22,8 @@ from .router import memory_router
 def _resolve_stores():
     """Resolve the manual-entry components from their DI bindings.
 
-    The store/asset/weather subsystem is owned by ``ManualEntriesModule``; the
-    L1 projector is built from the memory-owned L1 store (memory's only stake).
+    The memory lifecycle supplies the shared image store and L1 projection.
+    The manual-entry module owns its entry store and weather lookup.
     Raises 503 if the manual-entry storage is missing so callers see a clear
     message rather than an internal NoneType error.
 
@@ -36,9 +38,6 @@ def _resolve_stores():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Manual-entry storage not initialized",
         )
-    # Memory's only stake in manual entries is the L1 projection: build the
-    # projector from the memory-owned L1 store (best-effort — the routes
-    # degrade gracefully if memory is absent).
     unified = dependencies._resolve_unified_memory()
     l1 = getattr(unified, "l1", None) if unified is not None else None
     projector = ManualEntryL1Projector(memory=unified) if l1 is not None else None
@@ -52,23 +51,27 @@ def _resolve_service() -> application.ManualEntryDependencies:
 
 
 @memory_router.post("/manual-entries/assets")
-async def upload_manual_entry_asset(file: UploadFile):
+async def upload_manual_entry_asset(request: Request, file: UploadFile):
     services = _resolve_service()
-    return await memory_application_result(
-        application.upload_manual_entry_asset(
-            lambda: store_uploaded_image_asset(file, services.assets), services=services
+
+    async def upload() -> dict:
+        if services.memory is None or services.memory.asset_references is None:
+            raise HTTPException(503, "Memory storage is unavailable")
+        return await store_uploaded_image_asset(
+            file, services.memory.asset_references, client_id=owner_device(request),
         )
-    )
+
+    return await memory_application_result(application.upload_manual_entry_asset(upload, services=services))
 
 
-async def _create_command(request: Request, body: ManualEntryCreateBody) -> ManualEntryCreateBody:
-    await require_attachment_access(request, body.attachment_refs)
-    return body
+async def _create_command(request: Request, body: ManualEntryCreateBody) -> AsyncIterator[ManualEntryCreateBody]:
+    async with attachment_access(request, body.attachment_refs):
+        yield body
 
 
-async def _update_command(request: Request, body: ManualEntryUpdateBody) -> ManualEntryUpdateBody:
-    await require_attachment_access(request, body.attachment_refs or [])
-    return body
+async def _update_command(request: Request, body: ManualEntryUpdateBody) -> AsyncIterator[ManualEntryUpdateBody]:
+    async with attachment_access(request, body.attachment_refs or []):
+        yield body
 
 
 @memory_router.post("/manual-entries", response_model=ManualEntryCreateResponse)

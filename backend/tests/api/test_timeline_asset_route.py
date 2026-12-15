@@ -352,11 +352,12 @@ async def test_cannot_claim_a_private_cover_by_reusing_its_hash(tmp_path, monkey
             transport=ASGITransport(app=app), base_url="http://test/api/",
             headers={"x-magi-client-id": "paired"},
         ) as client:
-            period = await client.post("timeline/cover", json={
-                "scale": "day", "start": 0, "end": 20, "mode": "asset",
-                "source": "custom_upload", "asset_ref": ref,
-            })
-            assert period.status_code == 404
+            for value in (ref, f" {ref} "):
+                period = await client.post("timeline/cover", json={
+                    "scale": "day", "start": 0, "end": 20, "mode": "asset",
+                    "source": "custom_upload", "asset_ref": value,
+                })
+                assert period.status_code == 404
             entry = {"body": "claim", "attachment_refs": [ref]}
             created = await client.post("memory/manual-entries", json={**entry, "entry_id": "me-copy"})
             assert created.status_code == 404

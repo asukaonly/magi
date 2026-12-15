@@ -120,9 +120,20 @@ entries.
 
 The memory lifecycle injects one image object store into manual entries,
 experience cover uploads, timeline reads and owner-aware reclamation. The
-SQLite reference repository owns only the identity and visibility checks.
+SQLite reference repository owns upload reservations, visibility checks
+and the release queue.
 The byte store implements the same asynchronous read and release protocol
 as a source store, with upload and clear capabilities for owned content.
+
+The manual-entry upload endpoint reserves the image for its authenticated
+device for 24 hours. A reservation allows the device to attach the image
+to a manual entry or custom cover. It grants no read access on its own.
+Saving consumes that device's reservation. A visible existing owner can
+also grant reuse. An expired or inaccessible attachment returns
+`attachment_unavailable` with the affected positions. The open editor keeps
+the draft so the user can retry the upload or replace the unavailable image.
+Startup recovery and periodic maintenance reclaim displaced and expired
+images after checking live owners, pending uploads and saves in progress.
 
 Uploaded manual-entry assets are content-addressed but not public by possession
 of the reference. The timeline asset route serves an asset only while it is

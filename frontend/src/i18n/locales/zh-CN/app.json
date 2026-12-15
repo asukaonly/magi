@@ -888,6 +888,8 @@
       "errors": {
         "forgottenRange": "这个时间段已被遗忘，请调整时间后重新保存",
         "forgottenSourceReference": "这条记录已被遗忘，如需保留请另存",
+        "retryImage": "上传的图片已失效，请重新上传或移除。",
+        "replaceImage": "图片已不可用，请移除或重新选择。",
         "imageTooLarge": "图片超过 {{maxMb}}MB 上限",
         "uploadFailed": "图片上传失败",
         "saveFailed": "保存失败",

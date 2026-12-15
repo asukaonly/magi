@@ -236,7 +236,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
    *  plain-text projection) via RichTextEditor's onChange callbacks.
    *  Null until the editor mounts and emits its first onUpdate. */
   const [bodyDoc, setBodyDoc] = useState<Record<string, unknown> | null>(null);
-  const { attachments, uploadFile, retryUpload, removeAttachment, resetAttachments } = useEntryAttachments(open);
+  const { attachments, uploadFile, retryUpload, removeAttachment, resetAttachments, markUnavailable } = useEntryAttachments(open);
   const [mood, setMood] = useState<MoodValence | null>(null);
   const [backfill, setBackfill] = useState<{ date: string; time: string } | null>(null);
   const [timeShift, setTimeShift] = useState<TimeShift>({ kind: 'now' });
@@ -478,6 +478,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       onClose();
     } catch (err) {
       if (!isCurrent()) return;
+      if (markUnavailable(err)) return;
       const memoryForgetConflict = getMemoryForgetConflict(err);
       if (memoryForgetConflict) {
         // A rejected create cannot reuse its governed identity. An edit keeps
@@ -519,7 +520,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       if (isCurrent()) setSaving(false);
     }
   }, [
-    canSave, attachments, body, bodyDoc, timeShift, backfillAt, mood, location, weather,
+    canSave, attachments, markUnavailable, body, bodyDoc, timeShift, backfillAt, mood, location, weather,
     existingEntry, onClose, onSaved, t, beginEditRequest,
   ]);
 
@@ -1052,9 +1053,11 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                   {a.previewUrl && <ProtectedImage src={a.previewUrl} alt="" className="h-12 w-12 rounded object-cover" />}
                   <div className="min-w-0">
                     <p className="break-all text-xs">{a.fileName || t('timeline.manualEntry.attachmentAlt')}</p>
-                    <p role="alert" className="text-xs text-destructive">{a.retryFile
-                      ? t('timeline.manualEntry.errors.uploadFailed')
-                      : t('timeline.manualEntry.errors.imageTooLarge', { maxMb: MAX_UPLOAD_MB })}</p>
+                    <p role="alert" className="text-xs text-destructive">{a.unavailable
+                      ? t(a.retryFile ? 'timeline.manualEntry.errors.retryImage' : 'timeline.manualEntry.errors.replaceImage')
+                      : a.retryFile
+                        ? t('timeline.manualEntry.errors.uploadFailed')
+                        : t('timeline.manualEntry.errors.imageTooLarge', { maxMb: MAX_UPLOAD_MB })}</p>
                     <div className="mt-1 flex gap-3 text-xs">
                       {a.retryFile && <button type="button" className="underline"
                         onClick={asEventHandler(() => retryUpload(a.draftId, a.retryFile))}>

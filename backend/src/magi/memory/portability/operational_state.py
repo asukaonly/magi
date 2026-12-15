@@ -21,6 +21,7 @@ PORTABILITY_OPERATIONAL_TABLES = (
     "timeline_object_events",
     "experience_review_previews",
     "experience_cover_reclaims",
+    "pending_image_uploads",
     "place_geocode_cache",
 )
 

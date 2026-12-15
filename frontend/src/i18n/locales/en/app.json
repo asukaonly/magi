@@ -888,6 +888,8 @@
       "errors": {
         "forgottenRange": "This time range was forgotten. Choose another time and save again.",
         "forgottenSourceReference": "This entry was forgotten. Save it as a new entry if you want to keep it.",
+        "retryImage": "This upload is no longer available. Retry or remove it.",
+        "replaceImage": "This image is no longer available. Remove it or choose a new one.",
         "imageTooLarge": "Image exceeds the {{maxMb}}MB limit",
         "uploadFailed": "Image upload failed",
         "saveFailed": "Save failed",

@@ -15,7 +15,7 @@ from ...timeline.cover_preferences import TimelineCoverAssetSource
 from ...timeline.service import TimelineService
 from ...timeline.period_review import calendar_boundaries
 
-from .memory.asset_uploads import require_attachment_access
+from .memory.asset_uploads import attachment_access
 from .memory.device_access import owner_device
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_curation import timeline_curation_router
@@ -99,20 +99,19 @@ async def get_timeline_viewport(
 
 @timeline_router.post("/cover", dependencies=[Depends(memory_operation_boundary)])
 async def set_timeline_cover_preference(request: Request, payload: TimelineCoverPreferenceRequest):
-    if payload.mode == "asset" and payload.asset_ref:
-        await require_attachment_access(request, [payload.asset_ref])
-    service = get_timeline_service()
+    refs = [payload.asset_ref] if payload.mode == "asset" and payload.asset_ref else []
     try:
-        return await service.set_cover_preference(
-            client_id=owner_device(request),
-            scale=payload.scale,
-            start=payload.start,
-            end=payload.end,
-            mode=payload.mode,
-            asset_ref=payload.asset_ref,
-            source=payload.source,
-            locale=payload.locale,
-        )
+        async with attachment_access(request, refs):
+            return await get_timeline_service().set_cover_preference(
+                client_id=owner_device(request),
+                scale=payload.scale,
+                start=payload.start,
+                end=payload.end,
+                mode=payload.mode,
+                asset_ref=payload.asset_ref,
+                source=payload.source,
+                locale=payload.locale,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except RuntimeError as exc:

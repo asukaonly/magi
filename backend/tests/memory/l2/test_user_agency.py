@@ -1546,7 +1546,7 @@ async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_u
         await db.commit()
     assert not await owners.is_visible_reference(private, history=history)
     await store.forget_source_events(["former", "draft-only"], reason="withdraw")
-    await owners.reclaim_displaced_covers()
+    await owners.reclaim_displaced_images()
     current = await drafts.read(experience_id, hidden=True)
     assert current["status"] == "hidden" and current["user_note"] == "my note"
     assert current["user_cover_asset_ref"] is None and current["user_label"] is None

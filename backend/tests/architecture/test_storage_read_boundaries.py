@@ -212,11 +212,19 @@ def test_image_consumers_depend_on_repository_contract():
     for name in (
         "timeline/service.py",
         "memory/manual_entries/application.py",
+        "memory/assets/sqlite_references.py",
         "api/routers/memory/asset_uploads.py",
     ):
         text = _references(root / name)
-        assert "ImageAssetRepository" in text
-        assert "asset_io" in text
+        if name == "api/routers/memory/asset_uploads.py":
+            assert "AssetReferenceRepository" in text
+            assert "stage_upload" in text
+            assert "claim_attachments" in text
+            _assert_absent(text, "store_bytes")
+            _assert_absent(text, "SqliteAssetReferenceRepository")
+        else:
+            assert "ImageAssetRepository" in text
+            assert "asset_io" in text
         _assert_absent(text, "ManualEntryAssetStore")
         imports = imported_names(
             (root / name).read_text(), package="magi." + name.rsplit("/", 1)[0].replace("/", ".")

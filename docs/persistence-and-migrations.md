@@ -1093,6 +1093,22 @@ summaries lose their prose and descriptive fields during the upgrade. Stale
 insight metadata remains available to the correction worker. A downgrade
 cannot restore erased data.
 
+## Managed image uploads at v72
+
+Memory shared revision `v72_managed_images` adds `pending_image_uploads`
+keyed by content reference and authenticated device. Reservations expire
+after 24 hours. A successful attachment consumes only its own device's
+reservation. Pending reservations block downgrade. Backup and restore
+exclude reservations and pending releases as operational state.
+
+SQLite triggers on manual entries, timeline covers and episodes enqueue
+displaced managed images in the same durable `experience_cover_reclaims`
+queue as experience and draft covers. Recovery and maintenance also enqueue
+expired reservations. Each batch checks all owners before requesting an
+idempotent release from the image store. Failed releases stay queued.
+Full clear drains operational state after removing the owners. This revision
+does not sweep pre-existing files with no recorded owner or reservation.
+
 ## Detached drafts at v71
 
 `v71_detached_drafts` marks uncommitted drafts that lost their target.
@@ -1480,15 +1496,16 @@ snapshot resync. Worker generations, storage readiness and the maintenance gate
 fence in-flight reads before events reach SSE. Gateway database access is enforced
 to `auth/storage.rs`; the former business SQL/path helpers have been removed.
 
-Manual image storage is injected as `ImageAssetRepository`; manual-entry workflows,
-timeline reads, bootstrap slots and API upload/clear flows consume this port.
+The memory lifecycle injects one `ImageAssetRepository` for manual entries,
+timeline reads, upload reservations, cover changes and memory clear.
 The local adapter owns reference parsing, MIME conversion, content digest validation,
 size bounds and atomic durable files. Application calls use the asynchronous
 `asset_io` boundary, which drains an in-flight blocking storage operation before
 propagating cancellation so a memory-clear barrier cannot be released early.
-New adapters implement the same byte/reference operations and are injected at
-`ManualEntriesModule`; business services receive no filesystem paths. Source
-visibility remains governed separately by memory and timeline reference owners.
+New adapters implement the same byte/reference operations. Upload routes use
+`AssetReferenceRepository` for device reservations and owner admission.
+Business services receive no filesystem paths. Source images use the object
+store registered by their source worker and have a separate access lifecycle.
 
 Entity-link reads and projection publication use `MemoryEventRepository`. The
 SQLite adapter owns manual/projected rows, atomic batch revision checks and the

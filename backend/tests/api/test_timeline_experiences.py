@@ -559,7 +559,7 @@ async def test_interrupted_cover_upload_retries_failed_reclamation(
                 assert cover_store.has_asset(ref)
                 raise asyncio.CancelledError
     assert cover_store.has_asset(ref)
-    await owners.reclaim_displaced_covers()
+    await owners.reclaim_displaced_images()
     assert not cover_store.has_asset(ref)
 
 

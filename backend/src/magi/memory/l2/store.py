@@ -767,7 +767,6 @@ L2_USER_CONTENT_TABLES = (
     "experience_chapters",
     "experience_drafts",
     "experiences",
-    "experience_cover_reclaims",
     "episodes_fts",
     "episode_events",
     "episodes",

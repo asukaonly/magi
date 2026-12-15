@@ -474,7 +474,7 @@ class UnifiedMemoryMaintenanceMixin:
         removed = _empty_maintenance_counts()
         references = getattr(self, "asset_references", None)
         if references is not None:
-            await references.reclaim_displaced_covers()
+            await references.reclaim_displaced_images()
         if self.l0 is not None:
             removed["expired_sessions"] = len(await self.l0.expire_idle_sessions())
             await self.l0.checkpoint_all()

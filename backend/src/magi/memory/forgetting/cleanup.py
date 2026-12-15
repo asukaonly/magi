@@ -74,7 +74,7 @@ class ForgetLayerCleanup:
             await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True)
         references_store = getattr(host, "asset_references", None)
         if references_store is not None:
-            await references_store.reclaim_displaced_covers()
+            await references_store.reclaim_displaced_images()
         await DailyMoodAggregateStore(host.memory_db_path).forget_source_events(normalized)
         if host.l2_entity_catalog is not None:
             await host.l2_entity_catalog.finish_source_event_forgetting(

@@ -11,9 +11,9 @@ type AttachmentDraft = {
   previewUrl: string;
   fileName: string | null;
 } & (
-  | { status: 'ready'; assetRef: string }
+  | { status: 'ready'; assetRef: string; file: File | null }
   | { status: 'uploading' }
-  | { status: 'error'; retryFile: File | null }
+  | { status: 'error'; retryFile: File | null; unavailable?: boolean }
 );
 
 export function useEntryAttachments(open: boolean) {
@@ -32,7 +32,7 @@ export function useEntryAttachments(open: boolean) {
     releaseDraftFiles();
     setAttachments(savedRefs.map((ref) => ({
       draftId: crypto.randomUUID(), fileName: null, previewUrl: resolveTimelineAssetUrl(ref) ?? '',
-      assetRef: ref, status: 'ready',
+      assetRef: ref, status: 'ready', file: null,
     })));
   }, [releaseDraftFiles]);
 
@@ -56,7 +56,7 @@ export function useEntryAttachments(open: boolean) {
       if (!controller.signal.aborted) {
         setAttachments((current) => current.map((draft) =>
           draft.draftId === draftId
-            ? { draftId, previewUrl: draft.previewUrl, fileName: file.name, status: 'ready', assetRef: asset_ref }
+            ? { draftId, previewUrl: draft.previewUrl, fileName: file.name, status: 'ready', assetRef: asset_ref, file }
             : draft));
       }
     } catch {
@@ -83,6 +83,26 @@ export function useEntryAttachments(open: boolean) {
     await upload(draftId, file);
   }, [upload]);
 
+  const markUnavailable = useCallback((error: unknown): boolean => {
+    if (!error || typeof error !== 'object' || !('code' in error) ||
+      error.code !== 'attachment_unavailable' || !('details' in error)) return false;
+    const details = error.details;
+    if (!details || typeof details !== 'object' || !('indices' in details) || !Array.isArray(details.indices)) {
+      return false;
+    }
+    const indices: unknown[] = details.indices;
+    // Match the submitted drafts, even if another file was added during the save.
+    const expired = new Set(attachments
+      .filter((_, index) => indices.includes(index))
+      .map((draft) => draft.draftId));
+    if (!expired.size) return false;
+    setAttachments((current) => current.map((draft) =>
+      expired.has(draft.draftId) && draft.status === 'ready'
+        ? { ...draft, status: 'error', retryFile: draft.file, unavailable: true }
+        : draft));
+    return true;
+  }, [attachments]);
+
   const removeAttachment = useCallback((draftId: string) => {
     controllers.current.get(draftId)?.abort();
     controllers.current.delete(draftId);
@@ -92,5 +112,5 @@ export function useEntryAttachments(open: boolean) {
     setAttachments((current) => current.filter((draft) => draft.draftId !== draftId));
   }, []);
 
-  return { attachments, uploadFile, retryUpload: upload, removeAttachment, resetAttachments };
+  return { attachments, uploadFile, retryUpload: upload, removeAttachment, resetAttachments, markUnavailable };
 }

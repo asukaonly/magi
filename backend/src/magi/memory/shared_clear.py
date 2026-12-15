@@ -69,6 +69,9 @@ _SHARED_AUXILIARY_USER_TABLES = (
     "history_import_jobs",
     "manual_entries",
     "timeline_cover_preferences",
+    "pending_image_uploads",
+    # Earlier owner deletions can enqueue additional releases during a clear.
+    "experience_cover_reclaims",
     "place_labels",
     "place_geocode_cache",
     "location_samples",

@@ -756,11 +756,13 @@ for API consumers; the workspace preference port belongs to chat and its JSON
 implementation owns file decoding and atomic writes. Public route reachability and
 gateway proxy tests cover this ownership boundary.
 
-Image bytes cross the `ImageAssetRepository` boundary. Repository adapters own
-reference/MIME conversion and physical persistence; the manual-entry lifecycle
-selects the adapter. Application operations invoke repository I/O through the
-cancellation-draining `asset_io` runner, while memory and timeline retain authority
-over whether an asset reference is currently visible.
+Image bytes cross the SDK `ObjectStore` boundary. Source workers resolve
+their own opaque references under a live grant. For uploaded content the
+memory lifecycle selects an `ImageAssetRepository`, which also supports writes
+and full clear. The local adapter owns MIME conversion, paths and persistence.
+Blocking operations run through the cancellation-draining `asset_io` runner.
+Memory reserves uploads per device, checks visibility and schedules release
+after the final owner disappears. Timeline rechecks access after reading.
 
 
 Storage plugin contracts live in `magi_plugin_sdk.storage_ports` and

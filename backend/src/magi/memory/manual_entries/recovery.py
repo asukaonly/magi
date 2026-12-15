@@ -261,6 +261,10 @@ class ManualEntryRecoveryService:
             self._verify_all_linked_on_next_pass = True
         try:
             stats = await self.recover_pending(verify_linked=verify_linked)
+            references = getattr(self._memory, "asset_references", None)
+            if references is not None:
+                async with self._memory.memory_operation_guard():
+                    await references.reclaim_displaced_images()
         except Exception as exc:
             logger.warning(
                 "Manual-entry recovery scan failed",

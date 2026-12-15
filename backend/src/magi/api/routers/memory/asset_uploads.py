@@ -2,36 +2,46 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import HTTPException, Request, UploadFile, status
 
 from ....identity import CANONICAL_LOCAL_USER
-from ....memory.personal_history import PersonalHistory
-from ....memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
+from ....memory.assets import AssetReferenceRepository
 from ....memory.manual_entries.asset_types import (
     ACCEPTED_CONTENT_TYPES,
     ASSET_SCHEME,
     KNOWN_UNSUPPORTED_CONTENT_TYPES,
     MAX_UPLOAD_BYTES,
 )
+from ....memory.personal_history import PersonalHistory
 from . import dependencies
+from .device_access import owner_device
 
 
-async def require_attachment_access(request: Request, refs: list[str]) -> None:
-    """Check existing protected owners before an attachment creates a public reference."""
-    managed = [ref.strip() for ref in refs if ref.strip().startswith(f"{ASSET_SCHEME}://")]
+@asynccontextmanager
+async def attachment_access(request: Request, refs: list[str]) -> AsyncIterator[None]:
+    """Only a visible owner or this device's fresh upload may grant a new reference."""
+    normalized = [ref.strip() for ref in refs]
+    managed = [ref for ref in normalized if ref.startswith(f"{ASSET_SCHEME}://")]
     if not managed:
+        yield
         return
-    client_id = request.headers.get("x-magi-client-id", "").strip()
-    if not client_id or "x-magi-collector-source" in request.headers:
-        raise HTTPException(403, "An authenticated owner device is required")
+    client_id = owner_device(request)
     memory = dependencies._resolve_unified_memory()
-    if memory is None:
+    if memory is None or memory.asset_references is None:
         raise HTTPException(503, "Memory storage is unavailable")
     history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id)
-    if not await memory.asset_references.can_attach(managed, history=history):
-        raise HTTPException(404, "Asset not found")
+    async with memory.asset_references.claim_attachments(managed, history=history) as missing:
+        if missing:
+            unavailable = {managed[index] for index in missing}
+            raise HTTPException(404, detail={
+                "error_code": "attachment_unavailable", "message": "Image unavailable. Please upload it again.",
+                "indices": [index for index, ref in enumerate(normalized) if ref in unavailable],
+            })
+        yield
 
 
 async def read_uploaded_image(file: UploadFile) -> tuple[bytes, str]:
@@ -63,10 +73,12 @@ async def read_uploaded_image(file: UploadFile) -> tuple[bytes, str]:
     return data, content_type
 
 
-async def store_uploaded_image_asset(file: UploadFile, asset_store: ImageAssetRepository) -> dict[str, Any]:
+async def store_uploaded_image_asset(
+    file: UploadFile, references: AssetReferenceRepository, *, client_id: str,
+) -> dict[str, Any]:
     """Validate and store one uploaded image using the memory asset store."""
     data, content_type = await read_uploaded_image(file)
-    asset_ref = await asset_io(asset_store.store_bytes, data, content_type=content_type)
+    asset_ref = await references.stage_upload(data, content_type=content_type, client_id=client_id)
     return {
         "asset_ref": asset_ref,
         "content_type": content_type,

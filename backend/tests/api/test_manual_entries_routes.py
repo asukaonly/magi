@@ -10,7 +10,7 @@ import sqlite3
 from contextlib import asynccontextmanager
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from starlette.datastructures import UploadFile
 
 from _shared.memory_schema import apply_memory_shared_schema
@@ -538,6 +538,7 @@ async def test_manual_entry_writes_fail_closed_while_memory_clear_is_pending(
     with pytest.raises(HTTPException) as error:
         if operation == "upload":
             await routes.upload_manual_entry_asset(
+                Request({"type": "http"}),
                 UploadFile(filename="private.png", file=io.BytesIO(b"private"))
             )
         elif operation == "create":
@@ -825,6 +826,10 @@ async def real_manual_routes(tmp_path, monkeypatch):
             "manual_entry", ManualEntrySourceForgetOwner(store=store)
         )
         assets = ManualEntryAssetStore(media_root=tmp_path / "media")
+        from magi.memory.assets.sqlite_references import SqliteAssetReferenceRepository
+
+        memory.asset_references = SqliteAssetReferenceRepository(str(memory_db), assets=assets)
+        monkeypatch.setattr(routes.dependencies, "_resolve_unified_memory", lambda: memory)
         projector = ManualEntryL1Projector(memory=memory)
         monkeypatch.setattr(
             routes, "_resolve_stores", lambda: (store, assets, projector, None, None, memory)
@@ -837,7 +842,7 @@ async def real_manual_routes(tmp_path, monkeypatch):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            yield SimpleNamespace(client=client, store=store, memory=memory, projector=projector)
+            yield SimpleNamespace(client=client, store=store, memory=memory, projector=projector, assets=assets)
     finally:
         await memory.shutdown()
 
@@ -1712,3 +1717,40 @@ async def test_public_rich_text_only_update_replaces_evidence(real_manual_routes
         evidence_body, text, source="manual_entry", event_type="manual_entry.note"
     )
     assert (occurrence is not None) is clear
+
+
+@pytest.mark.asyncio
+async def test_staged_image_is_device_bound_and_expires_without_an_owner(real_manual_routes):
+    runtime = real_manual_routes
+    client = runtime.client
+    root = "/api/memory/manual-entries"
+    local = {"x-magi-client-id": "local-owner"}
+    paired = {"x-magi-client-id": "paired"}
+    files = {"file": ("photo.png", b"pending-image", "image/png")}
+    assert (await client.post(root + "/assets", files=files)).status_code == 403
+    response = await client.post(root + "/assets", files=files, headers=local)
+    assert response.status_code == 200
+    ref = response.json()["asset_ref"]
+    assert runtime.assets.has_asset(ref)
+    body = {"body": "keep it", "entry_id": "me-claim-upload", "attachment_refs": [ref]}
+    denied = await client.post(root, json=body, headers=paired)
+    assert denied.status_code == 404
+    assert denied.json()["detail"]["error_code"] == "attachment_unavailable"
+    assert denied.json()["detail"]["indices"] == [0]
+    with sqlite3.connect(runtime.store.db_path) as db:
+        db.execute("UPDATE pending_image_uploads SET expires_at=0")
+    assert (await client.post(root, json=body, headers=local)).status_code == 404
+    await runtime.memory.asset_references.reclaim_displaced_images()
+    assert not runtime.assets.has_asset(ref)
+
+    uploaded = await client.post(root + "/assets", files=files, headers=local)
+    assert uploaded.json()["asset_ref"] == ref
+    created = await client.post(root, json=body, headers=local)
+    assert created.status_code == 200
+    with sqlite3.connect(runtime.store.db_path) as db:
+        assert not db.execute("SELECT * FROM pending_image_uploads").fetchall()
+    assert runtime.assets.has_asset(ref)
+    deleted = await client.delete(root + "/me-claim-upload", headers=local)
+    assert deleted.status_code == 200
+    await runtime.memory.asset_references.reclaim_displaced_images()
+    assert not runtime.assets.has_asset(ref)
