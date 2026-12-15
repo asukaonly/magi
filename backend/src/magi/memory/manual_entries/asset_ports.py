@@ -5,10 +5,12 @@ import asyncio
 from collections.abc import Callable
 from typing import ParamSpec, Protocol, TypeVar
 
+from magi_plugin_sdk.objects import ObjectStore
+
 from ...core.async_cleanup import finish_cleanup
 
 
-class ImageAssetRepository(Protocol):
+class ImageAssetRepository(ObjectStore[str], Protocol):
     """Own content-addressed bytes; callers never receive backend file paths.
 
     Adapters may use blocking storage clients. Application I/O runs through
@@ -17,7 +19,7 @@ class ImageAssetRepository(Protocol):
     """
 
     def store_bytes(self, data: bytes, *, content_type: str) -> str: ...
-    def resolve(self, asset_ref: str) -> tuple[bytes, str] | None: ...
+    def reference_for(self, data: bytes, *, content_type: str) -> str: ...
     def has_asset(self, asset_ref: str) -> bool: ...
     def clear(self) -> int: ...
 

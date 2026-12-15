@@ -6,7 +6,6 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import json
-from pathlib import Path
 import sqlite3
 
 from ...core.async_cleanup import finish_cleanup
@@ -15,8 +14,7 @@ from ...core.sqlite import sqlite_connection_async, sqlite_transaction_async
 from ..application_errors import MemoryApplicationError
 from ..l2.experiences.curation_reader import ExperienceReader
 from ..personal_history import HistoryChanged, PersonalHistory
-from ..manual_entries.asset_ports import asset_io
-from ..manual_entries.asset_store import ManualEntryAssetStore
+from ..manual_entries.asset_ports import ImageAssetRepository, asset_io
 from ..source_event_governance import source_occurrence_visible_predicate
 
 
@@ -24,10 +22,10 @@ logger = get_logger("magi.memory.assets")
 
 
 class SqliteAssetReferenceRepository:
-    def __init__(self, db_path: str, *, media_root: Path | None = None) -> None:
+    def __init__(self, db_path: str, *, assets: ImageAssetRepository | None = None) -> None:
         self._path = db_path
         self._uploads = asyncio.Lock()
-        self._assets = ManualEntryAssetStore(media_root=media_root) if media_root else None
+        self._assets = assets
 
     async def is_visible_reference(self, asset_ref: str, *, history: PersonalHistory) -> bool:
         """One currently authorized owner suffices even if others are hidden or private."""
@@ -147,7 +145,7 @@ class SqliteAssetReferenceRepository:
                         (ref, ref, ref, ref, ref),
                     )
                     if not retained:
-                        await asset_io(self._assets.remove, ref)
+                        await self._assets.release(ref)
                     await db.execute("DELETE FROM experience_cover_reclaims WHERE asset_ref=?", (ref,))
                 if len(rows) < 64:
                     return

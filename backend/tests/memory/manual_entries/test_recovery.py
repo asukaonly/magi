@@ -493,6 +493,9 @@ async def test_lifecycle_recovers_half_created_entry_before_init_returns(
         memory_dir=tmp_path / "memory",
     )
     context.memory.unified_memory = memory
+    from magi.memory.manual_entries.asset_store import ManualEntryAssetStore
+
+    context.manual_entries.asset_store = ManualEntryAssetStore(media_root=tmp_path / "media")
     module = ManualEntriesModule(context)
 
     assert "runtime_memory" in module.dependencies

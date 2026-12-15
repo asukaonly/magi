@@ -25,8 +25,11 @@ import re
 import shutil
 from pathlib import Path
 from typing import Optional
+
+from magi_plugin_sdk.objects import ObjectData, ReleaseResult
 from magi_plugin_sdk.fs import atomic_write_managed_bytes, read_managed_bytes, UnsafeManagedPathError
 
+from .asset_ports import asset_io
 from .asset_types import ACCEPTED_CONTENT_TYPES, EXT_TO_CONTENT_TYPE, ASSET_SCHEME, MAX_UPLOAD_BYTES
 
 _CANONICAL_EXTENSIONS = frozenset(ACCEPTED_CONTENT_TYPES.values())
@@ -95,15 +98,25 @@ class ManualEntryAssetStore:
         """Return whether a canonical ref points to a stored file owned by this store."""
         return self.resolve(asset_ref) is not None
 
-    def remove(self, asset_ref: str) -> None:
+    async def read(self, ref: str) -> ObjectData | None:
+        return await asset_io(self.resolve, ref)
+
+    async def release(self, ref: str) -> ReleaseResult:
+        return await asset_io(self._remove, ref)
+
+    def _remove(self, asset_ref: str) -> ReleaseResult:
         """Remove one unowned canonical file after a serialized reference check."""
         parsed = self._parse_asset_ref(asset_ref)
         if parsed is None:
-            return
+            return "absent"
         path = self._safe_path_for(*parsed)
         if path is None:
             raise RuntimeError("The asset is outside its owned directory")
-        path.unlink(missing_ok=True)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return "absent"
+        return "removed"
 
     def clear(self) -> int:
         """Delete every manual-entry asset while preserving the owned root directory."""

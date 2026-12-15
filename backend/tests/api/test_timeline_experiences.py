@@ -443,7 +443,7 @@ def cover_store(timeline, tmp_path, monkeypatch):
     media = tmp_path / "media"
     assets = ManualEntryAssetStore(media_root=media)
     memory.asset_references = SqliteAssetReferenceRepository(
-        memory.memory_db_path, media_root=media
+        memory.memory_db_path, assets=assets
     )
     service = TimelineService(memory, manual_entry_asset_store=assets)
     monkeypatch.setattr(dependencies, "_resolve_manual_entry_asset_store", lambda: assets)
@@ -549,11 +549,11 @@ async def test_interrupted_cover_upload_retries_failed_reclamation(
     _, memory = timeline
     owners = memory.asset_references
 
-    def busy(*args):
+    async def busy(*args):
         raise OSError("Temporary storage failure")
 
     with monkeypatch.context() as context:
-        context.setattr(ManualEntryAssetStore, "remove", busy)
+        context.setattr(ManualEntryAssetStore, "release", busy)
         with pytest.raises(asyncio.CancelledError):
             async with owners.cover_upload(b"pending", content_type="image/png") as ref:
                 assert cover_store.has_asset(ref)

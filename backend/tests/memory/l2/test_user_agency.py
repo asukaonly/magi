@@ -1511,7 +1511,7 @@ async def test_removed_source_retracts_derived_cover_but_keeps_shared_file_and_u
     images = ManualEntryAssetStore(media_root=tmp_path / "media")
     shared = images.store_bytes(b"shared", content_type="image/png")
     private = images.store_bytes(b"private", content_type="image/png")
-    owners = SqliteAssetReferenceRepository(store.db_path, media_root=tmp_path / "media")
+    owners = SqliteAssetReferenceRepository(store.db_path, assets=images)
     drafts = DraftStore(store.db_path, "owner")
     times = {"retained": 1.0}
     key = await drafts.create_draft("new", {}, times)

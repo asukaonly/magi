@@ -159,10 +159,21 @@ async def test_timeline_consumes_pathless_asset_repository():
     from unittest.mock import AsyncMock
     from magi.timeline.service import TimelineService
     class MemoryImages:
-        def resolve(self, reference):
+        async def read(self, reference):
             return (b"image", "image/png") if reference == "manual-entry-asset://image" else None
     references = SimpleNamespace(is_visible_reference=AsyncMock(return_value=True))
     timeline = TimelineService(SimpleNamespace(asset_references=references), manual_entry_asset_store=MemoryImages())
     assert await timeline.serve_asset(asset_ref="manual-entry-asset://image") == (b"image", "image/png")
     references.is_visible_reference.return_value = False
     assert await timeline.serve_asset(asset_ref="manual-entry-asset://image") is None
+
+
+@pytest.mark.asyncio
+async def test_local_object_store_reads_and_releases_only_its_own_keys(tmp_path):
+    store = ManualEntryAssetStore(media_root=tmp_path)
+    ref = store.store_bytes(b"image", content_type="image/png")
+    assert await store.read(ref) == (b"image", "image/png")
+    assert await store.release("source-object://other") == "absent"
+    assert await store.release(ref) == "removed"
+    assert await store.release(ref) == "absent"
+    assert await store.read(ref) is None

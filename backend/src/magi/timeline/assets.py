@@ -6,7 +6,7 @@ from magi_plugin_sdk.objects import ObjectData
 
 from ..media.objects import EventImage, SourceImageReader
 from ..memory.assets import AssetReferenceRepository
-from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
+from ..memory.manual_entries.asset_ports import ImageAssetRepository
 from ..memory.manual_entries.asset_types import ASSET_SCHEME
 from ..memory.personal_history import HistoryChanged, PersonalHistory
 from .cover_preferences import TimelineCoverRepository
@@ -34,7 +34,7 @@ class TimelineAssets:
         if self._uploads and ref.startswith(f"{ASSET_SCHEME}://"):
             if not await self._visible(ref, history):
                 return None
-            result = await asset_io(self._uploads.resolve, ref)
+            result = await self._uploads.read(ref)
             return result if result and await self._visible(ref, history) else None
 
         event_id = EventImage.event_for_ref(ref)

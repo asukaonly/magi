@@ -22,8 +22,6 @@ from ...bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ...bootstrap.lifecycle import LifecycleModule
 from ...core.container import get_container
 from ...core.logger import get_logger
-from .asset_store import ManualEntryAssetStore
-from .asset_ports import ImageAssetRepository
 from .l1_projector import ManualEntryL1Projector
 from .recovery import ManualEntryRecoveryService
 from .source_forgetting import ManualEntrySourceForgetOwner
@@ -43,13 +41,12 @@ _SOURCE_FORGET_OWNER_NAME = "manual_entry"
 class ManualEntriesModule(LifecycleModule):
     """Build and expose the manual-entry subsystem (store/asset/weather)."""
 
-    def __init__(self, context: RuntimeBootstrapContext, *, asset_repository: ImageAssetRepository | None = None):
+    def __init__(self, context: RuntimeBootstrapContext):
         super().__init__(
             name="runtime_manual_entries",
             dependencies=("runtime_database_migrations", "runtime_memory"),
         )
         self._context = context
-        self._asset_repository = asset_repository
 
     async def init(self) -> None:
         runtime_paths = require_initialized(self._context.core.runtime_paths, "runtime paths")
@@ -58,7 +55,7 @@ class ManualEntriesModule(LifecycleModule):
             "unified memory",
         )
         store = ManualEntryStore(db_path=str(runtime_paths.memory_db_path))
-        asset_store = self._asset_repository or ManualEntryAssetStore(media_root=runtime_paths.memory_dir.parent / "media")
+        asset_store = require_initialized(self._context.manual_entries.asset_store, "managed image store")
         weather_fetcher = WeatherFetcher()
         projector = (
             ManualEntryL1Projector(memory=memory)
@@ -74,7 +71,6 @@ class ManualEntriesModule(LifecycleModule):
 
         slot = self._context.manual_entries
         slot.store = store
-        slot.asset_store = asset_store
         slot.weather_fetcher = weather_fetcher
         slot.recovery_service = recovery_service
 
@@ -104,7 +100,6 @@ class ManualEntriesModule(LifecycleModule):
             for name in _BINDINGS:
                 getattr(container, name).reset_override()
             slot.store = None
-            slot.asset_store = None
             slot.weather_fetcher = None
             slot.recovery_service = None
             raise
@@ -128,7 +123,6 @@ class ManualEntriesModule(LifecycleModule):
             except Exception:
                 pass
         slot.store = None
-        slot.asset_store = None
         slot.weather_fetcher = None
         slot.recovery_service = None
 

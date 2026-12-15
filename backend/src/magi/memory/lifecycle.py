@@ -18,6 +18,8 @@ from . import MemoryStoreTuning, UnifiedMemoryStore
 from .embedding.embedding_service import MemoryEmbeddingService
 from .embedding.factory import build_vector_index_factory
 from .assets.sqlite_references import SqliteAssetReferenceRepository
+from .manual_entries.asset_ports import ImageAssetRepository
+from .manual_entries.asset_store import ManualEntryAssetStore
 from .archives.sqlite import SqliteArchiveRepository
 from .l3.daily_mood.store import DailyMoodAggregateStore
 from .hybrid_retrieval import HybridRetrievalService, RetrievalConfig
@@ -35,6 +37,7 @@ class MemoryStoreModule(LifecycleModule):
         context: RuntimeBootstrapContext,
         *,
         enable_embedding: bool = True,
+        asset_repository: ImageAssetRepository | None = None,
         portrait_projection_refresh_registrar: Callable[[Any], None] | None = None,
         external_source_revisions: Callable[[list[str]], Awaitable[list[tuple[str, str, str]]]] | None = None,
         external_source_cleanup: Callable[[list[str], set[str]], Awaitable[None]] | None = None,
@@ -54,6 +57,7 @@ class MemoryStoreModule(LifecycleModule):
         )
         self._context = context
         self._enable_embedding = enable_embedding
+        self._asset_repository = asset_repository
         self._portrait_projection_refresh_registrar = portrait_projection_refresh_registrar
         self._external_derivation_cleanup = external_derivation_cleanup
         self._external_source_revisions = external_source_revisions
@@ -126,10 +130,10 @@ class MemoryStoreModule(LifecycleModule):
         memory_config: Any,
     ) -> UnifiedMemoryStore:
         embedding_service = self._build_embedding_service(scenario_llm_pool)
+        assets = self._asset_repository or ManualEntryAssetStore(media_root=runtime_paths.memory_dir.parent / "media")
+        self._context.manual_entries.asset_store = assets
         return UnifiedMemoryStore(
-            asset_references=SqliteAssetReferenceRepository(
-                str(runtime_paths.memory_db_path), media_root=runtime_paths.memory_dir.parent / "media",
-            ),
+            asset_references=SqliteAssetReferenceRepository(str(runtime_paths.memory_db_path), assets=assets),
             daily_mood=DailyMoodAggregateStore(str(runtime_paths.memory_db_path)),
             archive_repository=SqliteArchiveRepository(
                 archive_dir=memory_archive_dir(runtime_paths.memory_dir, memory_config.archive_path),
@@ -226,6 +230,7 @@ class MemoryStoreModule(LifecycleModule):
             self._context.message_bus.message_bus.bind_memory_operation_epoch(None)
 
         self._context.memory.unified_memory = None
+        self._context.manual_entries.asset_store = None
         self._context.memory.user_projection_repositories = None
         self._context.memory.hybrid_retrieval_service = None
 

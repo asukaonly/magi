@@ -66,8 +66,9 @@ direction, provider sequence watermark and governance revision. Late imports
 appear on a fresh search. Discard stale pages on HTTP 409 or an unavailable
 anchor. An unavailable history capability reports partial coverage.
 
-Archive reads are opt-in and use the same owner checks. Withdrawal and forget
-barriers always hide the original. Active corrections are marked
+Ordinary timeline searches include retained archives by default. Internal
+callers may explicitly restrict retrieval to active records. Both paths use
+the same owner checks. Withdrawal and forget barriers always hide the original. Active corrections are marked
 `later_corrected`, with a link only to an independently readable correction
 event. Unknown correction status is distinct from an uncorrected original.
 The model recall and archive policies still suppress governed evidence.
@@ -116,6 +117,12 @@ as soon as forgetting returns; recovery then completes source deletion without
 re-exposing it.
 Public list, timeline, and attachment reads exclude pending-deletion and deleted
 entries.
+
+The memory lifecycle injects one image object store into manual entries,
+experience cover uploads, timeline reads and owner-aware reclamation. The
+SQLite reference repository owns only the identity and visibility checks.
+The byte store implements the same asynchronous read and release protocol
+as a source store, with upload and clear capabilities for owned content.
 
 Uploaded manual-entry assets are content-addressed but not public by possession
 of the reference. The timeline asset route serves an asset only while it is
