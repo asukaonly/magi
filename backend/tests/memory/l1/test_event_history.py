@@ -1,10 +1,12 @@
 """Owner history contract shared by the two event providers."""
+import sqlite3
 from dataclasses import replace
 
 import pytest
 
 from magi.memory.evidence import L1RetrievalScope
 from magi.memory.l1.ports import EventHistoryQuery
+from magi.memory.l1.storage.event_queries import _history_statement
 from .test_event_repository import command, repository  # noqa: F401
 from .test_mysql_event_repository import mysql_environment  # noqa: F401
 
@@ -48,12 +50,57 @@ async def test_history_filters_before_order_and_stable_position(history_reposito
     assert await ids(query) == ["f", "b"]
     assert await ids(replace(query, seek=(10, "b"))) == ["a"]
     assert await ids(replace(query, seek=(10, "a"), direction="after")) == ["b", "f"]
+    assert await ids(replace(query, seek=(11, "z"))) == ["f", "b"]
+    assert await ids(replace(query, seek=(12, "a"))) == ["f", "b"]
+    assert await ids(replace(query, seek=(9, "z"), direction="after")) == ["a", "b"]
+    assert await ids(replace(query, seek=(11, "a"), direction="after")) == []
+    assert await ids(replace(query, seek=(10, "a"))) == []
     assert await ids(replace(query, source_type="music")) == []
     assert await ids(replace(query, source_connection_id="B")) == ["c"]
     assert await ids(replace(query, text="%_")) == []
     assert await ids(replace(query, text='"')) == []
     mark = (await repo.history_watermark())[1]
     assert await ids(replace(query, seek=(10, "b"), watermark=mark)) == ["aa", "a"]
+
+
+def test_sqlite_deep_pages_seek_from_the_last_key_in_both_directions(request):
+    """Count VM steps rather than wall time. EXPLAIN QUERY PLAN can look identical."""
+    _, path = request.getfixturevalue("repository")
+    with sqlite3.connect(path) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("""
+            WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n < 4000)
+            INSERT INTO fact_events(
+                event_id, timestamp, created_at, event_type, source, user_id, memory_domain,
+                content, author_type, content_type, l1_retrieval_scope
+            )
+            SELECT printf('e%04d', n), n / 4, 1, 'note', 'journal', 'owner', 1,
+                   'text', 1, 1, ? FROM numbers
+        """, (int(L1RetrievalScope.FACT_AUTHORITATIVE),))
+
+        def instructions(direction, position):
+            steps = 0
+
+            def tick():
+                nonlocal steps
+                steps += 1
+                return 0
+
+            sql, args = _history_statement(EventHistoryQuery(
+                user_id="owner", watermark=4000, start=0, end=1001,
+                seek=(position // 4, f"e{position:04d}"), direction=direction, limit=20,
+            ))
+            db.set_progress_handler(tick, 100)
+            try:
+                rows = db.execute(sql, args).fetchall()
+            finally:
+                db.set_progress_handler(None, 0)
+            step = -1 if direction == "before" else 1
+            assert [row["event_id"] for row in rows] == [f"e{position + step * i:04d}" for i in range(1, 21)]
+            return steps
+
+        assert instructions("before", 50) < 3 * instructions("before", 3950)
+        assert instructions("after", 3950) < 3 * instructions("after", 50)
 
 
 @pytest.mark.parametrize("bad", [{"limit": 102}, {"start": 2, "end": 2}, {"seek": (float("nan"), "id")}])

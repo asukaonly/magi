@@ -18,12 +18,21 @@ def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
         query.user_id, query.watermark, int(L1RetrievalScope.AUDIT_ONLY),
         int(MemoryDomain.RUNTIME_TELEMETRY), int(MemoryDomain.SYSTEM_CONTROL),
     ]
-    if query.start is not None:
+    # SQLite can drive the range scan from the fixed timestamp instead of
+    # the compound seek key, revisiting every prior page. Drop only a bound
+    # implied by the seek. A seek at the exclusive end still needs that end.
+    start, end = query.start, query.end
+    if query.seek is not None:
+        if query.direction == "before" and end is not None and query.seek[0] < end:
+            end = None
+        if query.direction == "after" and start is not None and query.seek[0] >= start:
+            start = None
+    if start is not None:
         clauses.append("timestamp >= ?")
-        args.append(query.start)
-    if query.end is not None:
+        args.append(start)
+    if end is not None:
         clauses.append("timestamp < ?")
-        args.append(query.end)
+        args.append(end)
     if query.seek is not None:
         op = "<" if query.direction == "before" else ">"
         clauses.append(f"(timestamp, event_id) {op} (?, ?)")
