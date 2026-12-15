@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Awaitable, Callable, cast
+from collections.abc import Awaitable, Callable
+from typing import Any, cast
+
+from ...embedding.ports import VectorSearchHit
+from ...embedding.scoped_search import search_scoped_vectors
+from ...event_retrieval import EventSearchScope
 
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
@@ -23,6 +28,7 @@ from .common import (
     L1EventEmbeddingHostProtocol,
 )
 from .profiles import L1EventEmbeddingProfileMixin
+from .scoped import eligible_chunks
 from .search import L1EventEmbeddingSearchMixin
 from .worker import L1EventEmbeddingWorkerMixin
 
@@ -34,6 +40,26 @@ class L1EventEmbeddingMixin(
     L1EventEmbeddingWorkerMixin,
 ):
     """Embedding pipeline lifecycle and event embedding state helpers."""
+
+    async def scoped_vector_search(
+        self, *, query: str, limit: int, scope: EventSearchScope,
+        allows: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> list[VectorSearchHit]:
+        """Rank distinct eligible events with the original query embedding identity."""
+        host = cast(L1EventEmbeddingHostProtocol, self)
+        service, index = host._embedding_service, host._vector_index
+        if not host._vectors_enabled() or service is None or index is None or not query.strip() or limit <= 0:
+            return []
+        await host.initialize()
+        embedding = await service.embed_text(query)
+        if embedding is None:
+            return []
+        profile = self._profile_from_embedding_result(embedding)
+        indexed = service.result_for_index(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+        parents = await eligible_chunks(host, scope, profile_id=profile.profile_id, allows=allows)
+        return await search_scoped_vectors(
+            index, embedding=indexed, parents=parents, limit=limit, partition_value=scope["user_id"],
+        )
 
     async def count_pending_embeddings(self) -> int:
         host = cast(L1EventEmbeddingHostProtocol, self)

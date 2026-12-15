@@ -10,6 +10,7 @@ import aiosqlite
 
 from .connection import event_connection
 from ...evidence import L1RetrievalScope
+from ...event_retrieval import EventSearchScope
 from ...event_contracts import MemoryDomain, author_type_label
 from ..ports import EventHistoryQuery, EventEvidenceReference, EventQuery, EventSourceIdentity, MemoryEventRecord
 from .event_filters import L1EventFilterMixin
@@ -281,6 +282,52 @@ class SqliteEventQueries:
             "WHERE deleted_at IS NULL"
         )
         args: list[Any] = [json.dumps(list(dict.fromkeys(event_ids)))]
+        return self._apply_search_filters(
+            sql, args, session_id=session_id, user_id=user_id, event_types=event_types,
+            source_filters=source_filters, domain_filters=domain_filters, exclude_domain=exclude_domain,
+            time_start=time_start, time_end=time_end, l1_retrieval_scopes=l1_retrieval_scopes,
+        )
+
+    async def search_chunk_parents(
+        self, scope: EventSearchScope, *, profile_id: str,
+    ) -> dict[str, str]:
+        """Project just current chunk IDs from filtered parents, without reading bodies."""
+        from ..embeddings.common import EmbeddingStatus
+
+        # Drive the join from the date/source selection, including for very narrow windows.
+        query = self._apply_search_filters(
+            "SELECT c.chunk_id, fact_events.event_id FROM fact_events "
+            "CROSS JOIN l1_event_embedding_state AS state USING(event_id) "
+            "CROSS JOIN l1_event_chunks AS c USING(event_id) "
+            "WHERE deleted_at IS NULL AND state.embedding_status = ? "
+            "AND state.embedding_profile_id = ? AND c.embedding_profile_id = ?",
+            [int(EmbeddingStatus.READY), profile_id, profile_id], **scope,
+        )
+        if query is None:
+            return {}
+        sql, args = query
+        parents: dict[str, str] = {}
+        async with event_connection(self._db_path, profile="readonly") as db:
+            async with db.execute(sql, tuple(args)) as cursor:
+                while batch := await cursor.fetchmany(2048):
+                    parents.update(batch)
+        return parents
+
+    @staticmethod
+    def _apply_search_filters(
+        sql: str,
+        args: list[Any],
+        *,
+        session_id: str | None,
+        user_id: str | None,
+        event_types: list[str] | None,
+        source_filters: list[str] | None,
+        domain_filters: list[str] | None,
+        exclude_domain: str | None,
+        time_start: float | None,
+        time_end: float | None,
+        l1_retrieval_scopes: list[str] | None,
+    ) -> tuple[str, list[Any]] | None:
         sql = _append_equal_filter(sql, args, "session_id", session_id)
         sql = _append_equal_filter(sql, args, "user_id", user_id)
         sql = _append_in_filter(sql, args, "event_type", event_types)

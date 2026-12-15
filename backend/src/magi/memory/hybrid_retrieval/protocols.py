@@ -13,6 +13,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
+from ..event_retrieval import EventSearchScope
+
 
 # ---------------------------------------------------------------------------
 # L1 event store
@@ -37,13 +39,10 @@ class L1StoreProtocol(Protocol):
         l1_retrieval_scopes: Optional[List[str]] = ...,
     ) -> List[Tuple[str, float]]: ...
 
-    async def vector_search(
-        self,
-        *,
-        query: str,
-        limit: int = ...,
-        user_id: Optional[str] = ...,
-    ) -> List[Any]: ...
+    async def scoped_vector_search(
+        self, *, query: str, limit: int, scope: EventSearchScope,
+        allows: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> list[Any]: ...
 
     async def query_events(
         self,
@@ -53,6 +52,10 @@ class L1StoreProtocol(Protocol):
         event_type: Optional[str] = ...,
         source_filters: Optional[List[str]] = ...,
         query: Optional[str] = ...,
+        start_time: float | None = ...,
+        end_time: float | None = ...,
+        exclude_memory_domain: str | None = ...,
+        offset: int = ...,
         l1_retrieval_scopes: Optional[List[str]] = ...,
         limit: int = ...,
     ) -> List[Dict[str, Any]]: ...

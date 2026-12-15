@@ -264,6 +264,20 @@ The `HybridRetrievalService` orchestrates cross-layer retrieval with mode-aware 
 - Generic topK recall is representative evidence, not an exhaustive count surface. Queries that ask for counts, totals, or full enumeration need an explicit coverage contract. When a source-backed structured recall provider can answer exhaustively, it must set `coverage.can_claim_total=true`; otherwise downstream prompts and UI must treat returned findings as samples, avoid total-count claims, and keep qualitative summaries bounded to patterns directly supported by the returned findings instead of inferring broader habits, preferences, diversity, or frequency.
 - Structured source-facet recall applies the same correction evidence blocklist before computing totals or claiming coverage. The answer path has no live L1 co-occurrence fallback that can synthesize ungoverned relationship claims.
 
+**L1 candidate scope.** The hybrid handler builds the same event filters for
+initial candidate selection and final hydration. The vector branch selects
+published children for the current profile, covering all eligible dates, and
+checks any host-only retained-source predicate before scoring. The budget
+counts distinct originals. An event with many chunks contributes its closest
+chunk. The SQL event owner can project chunk IDs directly. Other structured
+providers use paged reads and visible-chunk verification through the event
+port. BM25 and keyword paths apply date constraints and replenish candidates
+after event or device filtering. TimeRange endpoints are inclusive. Calendar
+operations already translate exclusive civil endpoints at query resolution.
+See [scoped nearest neighbors](vector-indexes.md#scoped-nearest-neighbors)
+for the independent vector engine contract. Candidate eligibility alone
+cannot establish relevance or answerability.
+
 Layer contributions:
 
 Candidate over-fetch and reranker work limits are independent of the requested

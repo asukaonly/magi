@@ -8,197 +8,130 @@ from typing import Any, Dict, List, Optional
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .answerability import extract_query_tokens, extract_quoted_spans
 from .debug_detail import DETAIL_LIMIT, event_record, log_detail
+from ..event_retrieval import EventSearchScope
 from .models import L1Conditions, TimeRange
 
 logger = logging.getLogger(__name__)
 
 
+def search_scope(
+    conditions: L1Conditions,
+    time_range: TimeRange | None,
+    session_id: str | None,
+    user_id: str | None,
+    l1_retrieval_scopes: list[str] | None,
+) -> EventSearchScope:
+    """Use the same event selection before fusion and when releasing originals."""
+    return EventSearchScope(
+        session_id=session_id, user_id=user_id, event_types=conditions.event_types or None,
+        source_filters=conditions.source_filters or None, domain_filters=conditions.domain_filters or None,
+        exclude_domain=_runtime_telemetry_exclusion(conditions),
+        time_start=time_range.start if time_range else None, time_end=time_range.end if time_range else None,
+        l1_retrieval_scopes=l1_retrieval_scopes,
+    )
+
+
 class L1SearchPathMixin:
     """Run the BM25, vector, keyword, and temporal L1 search paths."""
 
-    async def _bm25_path(
-        self,
-        query: str,
-        limit: int,
-        *,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> List[str]:
-        """BM25 search via FTS5, optionally scoped to *user_id*."""
-        ids, details = await self._bm25_path_with_details(
-            query,
-            limit,
-            user_id=user_id,
-            l1_retrieval_scopes=l1_retrieval_scopes,
+    async def _bm25_path(self, query: str, limit: int, *, scope: EventSearchScope) -> list[str]:
+        ids, self._last_bm25_path_details = await self._bm25_path_with_details(query, limit, scope, strict=False)
+        return ids
+
+    async def _temporal_bm25_path(self, query: str, limit: int, *, scope: EventSearchScope) -> list[str]:
+        ids, self._last_temporal_bm25_path_details = await self._bm25_path_with_details(
+            query, limit, scope, strict=True,
         )
-        self._last_bm25_path_details = details
         return ids
 
     async def _bm25_path_with_details(
-        self,
-        query: str,
-        limit: int,
-        *,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> tuple[List[str], Dict[str, Dict[str, Any]]]:
-        """BM25 search with rank and score details for temporary debugging."""
+        self, query: str, limit: int, scope: EventSearchScope, *, strict: bool,
+    ) -> tuple[list[str], dict[str, dict[str, Any]]]:
+        """Constrain lexical ranking to the requested dates, then refill after authorization."""
         try:
-            hits = await self._store.bm25_search(
-                query,
-                limit=limit,
-                user_id=user_id,
-                l1_retrieval_scopes=l1_retrieval_scopes,
-            )
-            details: Dict[str, Dict[str, Any]] = {}
-            ids: List[str] = []
-            for rank, (event_id, score) in enumerate(hits, start=1):
-                ids.append(event_id)
-                details[event_id] = {"rank": rank, "score": score}
-            return ids, details
+            count = limit
+            while True:
+                hits = await self._store.bm25_search(
+                    query, limit=count, user_id=scope["user_id"], strict=strict,
+                    start_time=scope["time_start"], end_time=scope["time_end"],
+                    l1_retrieval_scopes=scope["l1_retrieval_scopes"],
+                )
+                if not hits:
+                    return [], {}
+                allowed = await self._eligible_ids([key for key, _ in hits], scope)
+                accepted = [(key, score) for key, score in hits if key in allowed][:limit]
+                if len(accepted) >= limit or len(hits) < count:
+                    break
+                count *= 2
+            return [key for key, _ in accepted], {
+                key: {"rank": rank, "score": score} for rank, (key, score) in enumerate(accepted, 1)
+            }
         except Exception as exc:
             logger.warning("BM25 path failed: %s", exc)
             return [], {}
 
-    async def _temporal_bm25_path(
-        self,
-        query: str,
-        limit: int,
-        time_range: TimeRange,
-        *,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> List[str]:
-        """Time-constrained BM25 search to boost recall for temporal queries."""
-        ids, details = await self._temporal_bm25_path_with_details(
-            query,
-            limit,
-            time_range,
-            user_id=user_id,
-            l1_retrieval_scopes=l1_retrieval_scopes,
-        )
-        self._last_temporal_bm25_path_details = details
-        return ids
-
-    async def _temporal_bm25_path_with_details(
-        self,
-        query: str,
-        limit: int,
-        time_range: TimeRange,
-        *,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> tuple[List[str], Dict[str, Dict[str, Any]]]:
-        """Time-constrained BM25 search with rank and score details."""
-        try:
-            hits = await self._store.bm25_search(
-                query,
-                limit=limit,
-                user_id=user_id,
-                start_time=time_range.start,
-                end_time=time_range.end,
-                strict=True,
-                l1_retrieval_scopes=l1_retrieval_scopes,
+    async def _eligible_ids(self, ids: list[str], scope: EventSearchScope) -> set[str]:
+        accepted: set[str] = set()
+        for start in range(0, len(ids), 500):
+            rows = await self._store.fetch_events(ids[start:start + 500], **scope)
+            accepted.update(
+                row["event_id"] for row in rows
+                if self._retained_scope is None or self._retained_scope.allows(row)
             )
-            details: Dict[str, Dict[str, Any]] = {}
-            ids: List[str] = []
-            for rank, (event_id, score) in enumerate(hits, start=1):
-                ids.append(event_id)
-                details[event_id] = {"rank": rank, "score": score}
-            return ids, details
-        except Exception as exc:
-            logger.warning("Temporal BM25 path failed: %s", exc)
-            return [], {}
+        return accepted
 
     async def _vector_path_with_details(
-        self,
-        query: str,
-        limit: int,
-        *,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> tuple[List[str], Dict[str, Dict[str, Any]]]:
-        """Vector search with event rank, best distance, and chunk details."""
+        self, query: str, limit: int, *, scope: EventSearchScope,
+    ) -> tuple[list[str], dict[str, dict[str, Any]]]:
+        """Spend the search budget on distinct originals in the requested scope."""
         try:
-            chunk_density_multiplier = 10
-            vec_limit = limit * chunk_density_multiplier
-            hits = await self._store.vector_search(
-                query=query,
-                limit=vec_limit,
-                user_id=user_id,
+            hits = await self._store.scoped_vector_search(
+                query=query, limit=limit, scope=scope,
+                allows=self._retained_scope.allows if self._retained_scope is not None else None,
             )
-            if not hits:
-                return [], {}
-
-            seen: set[str] = set()
-            event_ids: List[str] = []
-            details: Dict[str, Dict[str, Any]] = {}
-            for chunk_rank, hit in enumerate(hits, start=1):
-                event_id = hit.entity_id.split("::")[0] if "::" in hit.entity_id else hit.entity_id
-                detail = details.setdefault(
-                    event_id,
-                    {
-                        "rank": len(event_ids) + 1,
-                        "best_distance": float(hit.distance),
-                        "best_chunk_id": hit.entity_id,
-                        "best_chunk_rank": chunk_rank,
-                        "chunk_hits": [],
-                    },
-                )
-                detail["best_distance"] = min(float(detail["best_distance"]), float(hit.distance))
-                if float(hit.distance) <= float(detail.get("best_distance") or hit.distance):
-                    detail["best_chunk_id"] = hit.entity_id
-                    detail["best_chunk_rank"] = chunk_rank
-                if len(detail["chunk_hits"]) < 5:
-                    detail["chunk_hits"].append(
-                        {
-                            "chunk_rank": chunk_rank,
-                            "chunk_id": hit.entity_id,
-                            "distance": float(hit.distance),
-                        }
-                    )
-                if event_id not in seen:
-                    seen.add(event_id)
-                    event_ids.append(event_id)
-
-            filtered_ids = await self._filter_ids_by_l1_retrieval_scope(
-                event_ids,
-                l1_retrieval_scopes,
-                user_id=user_id,
-            )
-            filtered_set = set(filtered_ids)
-            return filtered_ids, {
-                event_id: details[event_id]
-                for event_id in filtered_ids
-                if event_id in details and event_id in filtered_set
-            }
+            details: dict[str, dict[str, Any]] = {}
+            for rank, hit in enumerate(hits, 1):
+                event_id = hit.entity_id.rsplit("::chunk-", 1)[0]
+                details[event_id] = {
+                    "rank": rank,
+                    "best_distance": hit.distance,
+                    "best_chunk_id": hit.entity_id,
+                    "best_chunk_rank": rank,
+                    "chunk_hits": [{"chunk_rank": rank, "chunk_id": hit.entity_id, "distance": hit.distance}],
+                }
+            return list(details), details
         except Exception as exc:
             logger.warning("Vector path failed: %s", exc)
             return [], {}
 
     async def _keyword_path(
-        self,
-        conditions: L1Conditions,
-        limit: int,
-        *,
-        session_id: Optional[str] = None,
-        user_id: Optional[str] = None,
-        l1_retrieval_scopes: Optional[List[str]] = None,
-    ) -> List[str]:
-        """SQL LIKE keyword search via query_events + in-memory token filtering."""
+        self, conditions: L1Conditions, limit: int, *, scope: EventSearchScope,
+    ) -> list[str]:
+        """Read matching pages until the visible keyword window is full."""
         try:
-            events = await self._store.query_events(
-                session_id=session_id,
-                user_id=user_id,
-                event_type=conditions.event_types[0] if conditions.event_types else None,
-                source_filters=conditions.source_filters,
-                query=conditions.content_query or None,
-                l1_retrieval_scopes=l1_retrieval_scopes,
-                limit=limit,
-            )
+            events = []
+            offset = 0
+            event_types = scope["event_types"] or []
+            while len(events) < limit:
+                page = await self._store.query_events(
+                    session_id=scope["session_id"], user_id=scope["user_id"],
+                    event_type=event_types[0] if len(event_types) == 1 else None,
+                    source_filters=scope["source_filters"], query=conditions.content_query or None,
+                    start_time=scope["time_start"], end_time=scope["time_end"],
+                    exclude_memory_domain=scope["exclude_domain"], l1_retrieval_scopes=scope["l1_retrieval_scopes"],
+                    limit=limit, offset=offset,
+                )
+                offset += len(page)
+                events.extend(
+                    row for row in page
+                    if (not event_types or row["event_type"] in event_types)
+                    and (not scope["domain_filters"] or row["memory_domain"] in scope["domain_filters"])
+                    and (self._retained_scope is None or self._retained_scope.allows(row))
+                )
+                if len(page) < limit:
+                    break
+            events = events[:limit]
             quoted_phrases = extract_quoted_spans(conditions.content_query)
-            if self._retained_scope is not None:
-                events = [event for event in events if self._retained_scope.allows(event)]
             if quoted_phrases:
                 matched_scored: list[tuple[int, str]] = []
                 for event in events:
@@ -304,18 +237,8 @@ class L1SearchPathMixin:
         user_id: Optional[str],
         l1_retrieval_scopes: Optional[List[str]],
     ) -> List[Dict[str, Any]]:
-        rows = await self._store.fetch_events(
-            event_ids,
-            session_id=session_id,
-            user_id=user_id,
-            event_types=conditions.event_types or None,
-            source_filters=conditions.source_filters or None,
-            domain_filters=conditions.domain_filters or None,
-            exclude_domain=_runtime_telemetry_exclusion(conditions),
-            time_start=time_range.start if time_range else None,
-            time_end=time_range.end if time_range else None,
-            l1_retrieval_scopes=l1_retrieval_scopes,
-        )
+        scope = search_scope(conditions, time_range, session_id, user_id, l1_retrieval_scopes)
+        rows = await self._store.fetch_events(event_ids, **scope)
         if self._retained_scope is not None:
             return [row for row in rows if self._retained_scope.allows(row)]
         return rows

@@ -248,13 +248,13 @@ class TestL1HandlerGraphSpreading:
         store = MagicMock()
         store.db_path = ":memory:"
         store.bm25_search = AsyncMock(return_value=[("evt1", 1.0)])
-        store.vector_search = AsyncMock(return_value=[])
+        store.scoped_vector_search = AsyncMock(return_value=[])
         store.query_events = AsyncMock(return_value=[])
         store.expand_by_entities = AsyncMock(return_value=[])
         store.resolve_event_entities = AsyncMock(return_value=["entity_a"])
         store.find_events_by_entities = AsyncMock(return_value=[])
         store.filter_ids_by_user = AsyncMock(return_value=[])
-        store.fetch_events = AsyncMock(return_value=[])
+        store.fetch_events = AsyncMock(return_value=[{"event_id": "evt1"}])
 
         from magi.memory.hybrid_retrieval.handlers import L1Handler
 
@@ -292,13 +292,13 @@ class TestL1HandlerGraphSpreading:
         store = MagicMock()
         store.db_path = ":memory:"
         store.bm25_search = AsyncMock(return_value=[("evt1", 1.0)])
-        store.vector_search = AsyncMock(return_value=[])
+        store.scoped_vector_search = AsyncMock(return_value=[])
         store.query_events = AsyncMock(return_value=[])
         store.expand_by_entities = AsyncMock(return_value=[])
         store.resolve_event_entities = AsyncMock(return_value=[])
         store.find_events_by_entities = AsyncMock(return_value=[])
         store.filter_ids_by_user = AsyncMock(return_value=[])
-        store.fetch_events = AsyncMock(return_value=[])
+        store.fetch_events = AsyncMock(return_value=[{"event_id": "evt1"}])
 
         l2_store = _mock_l2_store(
             {

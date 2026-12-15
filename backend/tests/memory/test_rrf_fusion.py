@@ -199,7 +199,7 @@ class TestL1HandlerTriplePath:
 
         # Monkeypatch BM25 to raise
 
-        async def failing_bm25(query, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def failing_bm25(query, limit, *, scope):
             raise RuntimeError("BM25 broken")
 
         monkeypatch.setattr(handler, "_bm25_path", failing_bm25)

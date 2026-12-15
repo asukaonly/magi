@@ -45,7 +45,7 @@ class TestL1Handler:
         s = AsyncMock()
         s.db_path = ":memory:"
         s.bm25_search.return_value = [("e1", -1.0), ("e2", -0.5)]
-        s.vector_search.return_value = []
+        s.scoped_vector_search.return_value = []
         s.query_events.return_value = [
             {"event_id": "e1", "content": "hello world", "timestamp": 1000},
             {"event_id": "e2", "content": "world peace", "timestamp": 2000},
@@ -74,14 +74,14 @@ class TestL1Handler:
             limit=2,
         )
 
-        async def _bm25_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _bm25_path(_query, _limit, *, scope):
             return ["assistant-generic", "user-fact"]
 
-        async def _vector_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _vector_path(_query, _limit, *, scope):
             return [], {}
 
         async def _keyword_path(
-            _conditions, _limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None
+            _conditions, _limit, *, scope
         ):
             return ["assistant-generic", "user-fact"]
 
@@ -141,14 +141,14 @@ class TestL1Handler:
             limit=3,
         )
 
-        async def _bm25_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _bm25_path(_query, _limit, *, scope):
             return ["assistant-generic", "user-workshop", "user-webinar"]
 
-        async def _vector_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _vector_path(_query, _limit, *, scope):
             return [], {}
 
         async def _keyword_path(
-            _conditions, _limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None
+            _conditions, _limit, *, scope
         ):
             return ["assistant-generic", "user-workshop", "user-webinar"]
 
@@ -241,10 +241,10 @@ class TestL1Handler:
             },
         ]
 
-        async def _bm25_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _bm25_path(_query, _limit, *, scope):
             return []
 
-        async def _vector_path(_query, _limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _vector_path(_query, _limit, *, scope):
             return [], {}
 
         async def _fetch_and_filter(*, event_ids, conditions, time_range, session_id, user_id, l1_retrieval_scopes=None):

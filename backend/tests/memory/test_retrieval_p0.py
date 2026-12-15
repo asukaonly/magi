@@ -234,7 +234,7 @@ class TestL1HandlerEntityExpansion:
         s = AsyncMock()
         s.db_path = ":memory:"
         s.bm25_search.return_value = [("e1", -1.0), ("e2", -0.5)]
-        s.vector_search.return_value = []
+        s.scoped_vector_search.return_value = []
         s.query_events.return_value = []
         s.expand_by_entities.return_value = []
         s.resolve_event_entities.return_value = []
@@ -248,13 +248,13 @@ class TestL1HandlerEntityExpansion:
         handler = L1Handler(store)
         conds = L1Conditions(content_query="test query", limit=5)
 
-        async def _bm25(q, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _bm25(q, limit, *, scope):
             return ["e1", "e2"]
 
-        async def _vector(q, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _vector(q, limit, *, scope):
             return ["e3"], {}
 
-        async def _keyword(c, limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None):
+        async def _keyword(c, limit, *, scope):
             return []
 
         async def _fetch(*, event_ids, conditions, time_range, session_id, user_id, l1_retrieval_scopes=None):
@@ -281,13 +281,13 @@ class TestL1HandlerEntityExpansion:
         handler = L1Handler(store, RetrievalConfig(rrf_weight_entity=weight))
         conds = L1Conditions(content_query="test", limit=10)
 
-        async def _bm25(q, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _bm25(q, limit, *, scope):
             return ["e1"]
 
-        async def _vector(q, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _vector(q, limit, *, scope):
             return [], {}
 
-        async def _keyword(c, limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None):
+        async def _keyword(c, limit, *, scope):
             return []
 
         store.expand_by_entities.return_value = ["e2"]
@@ -313,13 +313,13 @@ class TestL1HandlerEntityExpansion:
         handler = L1Handler(store)
         conds = L1Conditions(content_query="test", limit=5)
 
-        async def _bm25(q, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _bm25(q, limit, *, scope):
             return ["e1"]
 
-        async def _vector(q, limit, *, user_id=None, l1_retrieval_scopes=None):
+        async def _vector(q, limit, *, scope):
             return [], {}
 
-        async def _keyword(c, limit, *, session_id=None, user_id=None, l1_retrieval_scopes=None):
+        async def _keyword(c, limit, *, scope):
             return []
 
         store.expand_by_entities.side_effect = RuntimeError("DB error")

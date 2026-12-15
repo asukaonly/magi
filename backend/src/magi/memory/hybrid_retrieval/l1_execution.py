@@ -13,6 +13,7 @@ from .candidate_pool import protected_head, review_candidates
 from .handler_base import rrf_fuse
 from .debug_detail import DETAIL_LIMIT, event_record, event_records, log_detail
 from .models import L1Conditions, TimeRange
+from .l1_paths import search_scope
 
 logger = logging.getLogger(__name__)
 
@@ -239,36 +240,15 @@ class L1ExecutionMixin:
         user_id: Optional[str],
         l1_retrieval_scopes: Optional[List[str]],
     ) -> List[Any]:
+        scope = search_scope(conditions, time_range, session_id, user_id, l1_retrieval_scopes)
         retrieval_coros = [
-            self._bm25_path(
-                conditions.content_query,
-                fetch_k,
-                user_id=user_id,
-                l1_retrieval_scopes=l1_retrieval_scopes,
-            ),
-            self._vector_path_with_details(
-                conditions.content_query,
-                fetch_k,
-                user_id=user_id,
-                l1_retrieval_scopes=l1_retrieval_scopes,
-            ),
-            self._keyword_path(
-                conditions,
-                fetch_k,
-                session_id=session_id,
-                user_id=user_id,
-                l1_retrieval_scopes=l1_retrieval_scopes,
-            ),
+            self._bm25_path(conditions.content_query, fetch_k, scope=scope),
+            self._vector_path_with_details(conditions.content_query, fetch_k, scope=scope),
+            self._keyword_path(conditions, fetch_k, scope=scope),
         ]
         if has_temporal:
             retrieval_coros.append(
-                self._temporal_bm25_path(
-                    conditions.content_query,
-                    fetch_k,
-                    time_range,
-                    user_id=user_id,
-                    l1_retrieval_scopes=l1_retrieval_scopes,
-                ),
+                self._temporal_bm25_path(conditions.content_query, fetch_k, scope=scope),
             )
         return retrieval_coros
 
