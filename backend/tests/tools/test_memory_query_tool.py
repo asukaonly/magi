@@ -54,7 +54,8 @@ def _make_context(fake_mq=None, **kwargs):
 class TestMemoryQueryTool:
     """Tests for MemoryQueryTool."""
 
-    @pytest.mark.parametrize("params", [{"page_offset": 20}, {"read_event_id": "returned-event", "read_offset": 6000}])
+    @pytest.mark.parametrize("params", [{"page_offset": 20}, {"archive_cursor": "a" * 32},
+                                        {"read_event_id": "returned-event", "read_offset": 6000}])
     def test_continuation_parameters_reach_the_scoped_request(self, params):
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
         mq = _make_fake_mq()
@@ -91,6 +92,7 @@ class TestMemoryQueryTool:
             "summary_categories": "array",
             "limit": "integer",
             "page_offset": "integer",
+            "archive_cursor": "string",
             "read_event_id": "string",
             "read_offset": "integer",
             "conversation_context": "array",

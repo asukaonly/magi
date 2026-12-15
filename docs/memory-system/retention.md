@@ -69,6 +69,15 @@ the independent history tab still available. The `include_conversation`
 option exposes eligible previous questions and replies in a distinct group.
 A conversation hit does not establish a personal fact.
 
+For chat, `memory_query` exposes a valid continuation as
+`pagination.next_archive_cursor`. Pass it back as `archive_cursor` with the same
+question and filters to scan another local archive window. Begin that window
+at offset zero. Within a window, keep its input cursor and use `page_offset`
+to page through the ranked evidence. A continuation never starts a live source
+check and cannot be combined with `verify_source` or an individual event read.
+An expired cursor requires a fresh search. The result formatter preserves the
+continuation in pagination without disclosing archive file identities.
+
 Before ranking an active or archived L3 summary for chat, retrieval verifies
 every original named by its lineage. The lookup checks active events by ID
 and uses indexed exact-ID reads for retained originals. Each event must pass

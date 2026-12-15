@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, replace
@@ -29,6 +30,9 @@ from .evidence import (
 from ..coverage_windows import coverage_reports
 from .executor import SourceQueryExecutor, check_cancellation
 from .policy import assess_coverage
+
+
+_ARCHIVE_CURSOR = re.compile(r"[A-Za-z0-9_-]{32}")
 
 
 class PersonalRetrievalService:
@@ -111,6 +115,12 @@ class PersonalRetrievalService:
             raise ValueError("read_event_id must be a nonempty returned memory reference")
         if request.read_event_id and (request.page_offset or retrieval_policy == "verify_source"):
             raise ValueError("Event reads cannot use page_offset or verify_source")
+        if request.archive_cursor is not None:
+            if not isinstance(request.archive_cursor, str) or not _ARCHIVE_CURSOR.fullmatch(request.archive_cursor):
+                raise ValueError("Invalid archive cursor")
+            if request.read_event_id or retrieval_policy == "verify_source":
+                raise ValueError("Archive continuation cannot read individual events or verify live sources")
+            retrieval_policy = "memory_only"
         explicit = SourceScope.model_validate(source_scope or {})
         boundary = await self.governance.capture()
         await check_cancellation(cancellation)
@@ -415,6 +425,13 @@ class PersonalRetrievalService:
         archive = payload.trace.get("archive_coverage")
         if isinstance(archive, dict):
             recall["coverage"]["archive_coverage"] = {key: value for key, value in archive.items() if key != "next_cursor"}
+            token = archive.get("next_cursor")
+            if (
+                not request.read_event_id and not payload.trace.get("local_retrieval_incomplete")
+                and archive.get("status") == "partial" and archive.get("budget_exhausted")
+                and isinstance(token, str) and _ARCHIVE_CURSOR.fullmatch(token)
+            ):
+                recall["pagination"]["next_archive_cursor"] = token
         if payload.trace.get("local_retrieval_incomplete"):
             recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None, reason="local_retrieval_timeout")
             recall["answering_hints"].update(must_not_claim_absence=True, can_claim_total=False, prefer_direct_findings=False)

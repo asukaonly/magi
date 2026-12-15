@@ -499,6 +499,18 @@ async def test_incomplete_archive_reaches_answer_and_never_proves_absence(tmp_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cursor,other,policy", [
+    ("invalid", {}, "auto"), (32, {}, "auto"), ("x" * 32, {"read_event_id": "known"}, "memory_only"),
+    ("x" * 32, {}, "verify_source"),
+])
+async def test_archive_continuation_rejects_invalid_requests_before_io(tmp_path, cursor, other, policy):
+    service, _, _ = setup_service(tmp_path, local_payload())
+    with pytest.raises(ValueError):
+        await service.retrieve(RetrievalQuery(query="travel", archive_cursor=cursor, **other), retrieval_policy=policy)
+    service.memory.query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_timeout_is_not_a_completed_empty_search(tmp_path):
     service, _, _ = setup_service(tmp_path, local_payload())
     service.memory.query.side_effect = TimeoutError()

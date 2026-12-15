@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -66,6 +68,42 @@ async def test_multiple_windows_surface_the_105_day_original_without_claiming_an
     assert any(item["event_id"] == f"archive-{files - 1}" for item in dated.l1_events)
     original = await retrieval.query(_query(read_event_id=f"archive-{files - 1}"))
     assert "Juniper Pier" in original.l1_events[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_tool_continues_beyond_first_archive_window_with_model_visible_token(world):
+    from _shared.personal_retrieval import personal_port
+    from magi.core.tool_capabilities import ToolCapabilities
+    from magi.memory.hybrid_retrieval import build_query
+    from magi.memory.tool_context_historical import compact_historical_recall
+    from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+    from magi.tools.schema import ToolExecutionContext
+
+    store, template, retrieval = world
+    await _batches(store, template, 9)
+    port = SimpleNamespace(build_query=build_query, query=retrieval.query, get_canonical_names=AsyncMock(return_value={}))
+    context = ToolExecutionContext(
+        agent_id="test", env_vars={"user_id": "u1"},
+        capabilities=ToolCapabilities(memory_query=port, personal_retrieval=personal_port(port)),
+    )
+    tool = MemoryQueryTool()
+    params = {"query": "ferry boarding", "query_mode": "exact_fact"}
+    first = await tool.execute(params, context)
+    assert first.success
+    recall = first.data["recall"]
+    token = recall["pagination"]["next_archive_cursor"]
+    assert recall["answering_hints"]["must_not_claim_absence"]
+    assert "next_cursor" not in recall["coverage"]["archive_coverage"]
+    model_text = compact_historical_recall(recall, max_items=5, max_text_chars=500, max_encoded_chars=4096)
+    assert token in model_text and "next_archive_cursor" in model_text
+    second = await tool.execute({**params, "archive_cursor": token}, context)
+    assert second.success
+    resumed = second.data["recall"]
+    assert "next_archive_cursor" not in resumed["pagination"]
+    assert resumed["coverage"]["archive_coverage"]["status"] == "complete"
+    assert any(item.get("memory_ref") == "archive-8" for item in resumed["findings"])
+    stale = await tool.execute({**params, "query": "other", "archive_cursor": token}, context)
+    assert stale.data["recall"]["coverage"]["archive_coverage"]["status"] == "stale"
 
 
 @pytest.mark.asyncio
