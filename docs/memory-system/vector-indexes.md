@@ -206,3 +206,10 @@ the work matrix. An unrecognized layout or failed slot check uses vec0 point
 reads. No raw block cache survives a query. The index revision combines the
 connection lifetime, its change counter and SQLite's external data version.
 It fences vector reuse only. Event access and governance have separate owners.
+
+L1 supplies either a verified mapping from the event owner or visibility
+checks in batches of 500 IDs. Active history can combine those pages for
+scoring. A document spanning several work units still contributes its best
+chunk, and a missing or invisible child lowers coverage. The local profile
+and query encoding are shared with the raw path for retained originals and
+anchors. A profile change cannot mix vector spaces within one request.

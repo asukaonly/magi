@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock
 import numpy as np
 
 from magi.memory.embedding.embedding_service import EmbeddingResult
-from magi.memory.embedding.ports import LocalVectorReader
+from magi.memory.embedding.ports import LocalScores, LocalVectorReader
 from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
 from magi.memory.history_signals import Similarities
-from magi.memory.l1.embeddings.search import L1EventEmbeddingSearchMixin
+from magi.memory.l1.embeddings.search import HistoryVectorSession, L1EventEmbeddingSearchMixin
 
 
 async def test_local_history_reads_only_visible_vectors_without_reusing_stale_rows(tmp_path):
@@ -83,8 +83,6 @@ async def test_generic_vector_reads_are_never_used_for_owner_history():
 
 
 async def test_history_vectors_reuse_one_encoding_and_read_past_long_documents():
-    from magi.memory.l1.embeddings.search import HistoryVectorSession
-
     profile = SimpleNamespace(profile_id="current", identity_kind="local", dimension=2)
     encode = AsyncMock(return_value=EmbeddingResult("model", 2, [1., 0.]))
     service = SimpleNamespace(
@@ -114,3 +112,92 @@ async def test_history_vectors_reuse_one_encoding_and_read_past_long_documents()
     profile.profile_id = "next"
     assert await read(host, other, query="topic", session=session) == ({}, None)
     encode.assert_awaited_once_with("topic")
+
+
+def _scoring_host(index):
+    profile = SimpleNamespace(profile_id="current", identity_kind="local", dimension=2)
+    service = SimpleNamespace(
+        get_active_profile=AsyncMock(return_value=profile),
+        embed_local_query=AsyncMock(return_value=EmbeddingResult("model", 2, [1., 0.])),
+        result_for_index=lambda *a, **kw: SimpleNamespace(index_identity="current"),
+    )
+    host = SimpleNamespace(
+        _embedding_service=service, _vectors_enabled=lambda: True,
+        _vector_index=index, _retained_vectors=None,
+        event_repository=SimpleNamespace(visible_embedding_chunk_ids=AsyncMock(side_effect=set)),
+        _chunk_id_for_event=lambda key, n: f"{key}:{n}",
+    )
+    return host, profile
+
+
+async def test_pushdown_matches_raw_coverage_and_never_promotes_filtered_children(tmp_path):
+    path = str(tmp_path / "vectors.db")
+    factory = SqliteVectorIndexFactory(l1_db_path=path, memory_db_path=path)
+    index = factory.create("l1")
+    host, profile = _scoring_host(index)
+    visible = host.event_repository.visible_embedding_chunk_ids
+    visible.side_effect = lambda keys: {"x:0", "outside:0", "y:0", "z:0"}
+    session = HistoryVectorSession("topic")
+    score = L1EventEmbeddingSearchMixin.score_history_batch
+    prechecked = L1EventEmbeddingSearchMixin.score_visible_history_chunks
+    revision = L1EventEmbeddingSearchMixin.history_vector_revision
+    events = [
+        {"event_id": "x", "embedding_chunk_count": 2},
+        {"event_id": "y", "embedding_chunk_count": 1},
+        {"event_id": "z", "embedding_chunk_count": 1},
+    ]
+    try:
+        await index.upsert_many([
+            {
+                "entity_id": key,
+                "embedding": EmbeddingResult("model", 2, vector, index_identity="current"),
+                "metadata": {"partition_value": "owner"},
+            }
+            for key, vector in (
+                ("x:0", [0., 1.]), ("x:1", [1., 0.]), ("outside:0", [1., 0.]), ("y:0", [-2., 0.]),
+            )
+        ])
+        stamp = await revision(host)
+        assert stamp[:2] == ("current", 2)
+        assert await score(host, events, session=session) == ({"x": 0., "y": -1.}, "partial")
+        assert await score(host, events[2:], session=session) == ({}, "unavailable")
+        assert await score(host, events[1:2], session=session) == ({"y": -1.}, "available")
+        absent = {"event_id": "empty", "embedding_chunk_count": 0}
+        assert await score(host, [events[1], absent], session=session) == ({"y": -1.}, "partial")
+        assert await score(host, [events[1], {"archived": True}], session=session) is None
+        visible.reset_mock()
+        assert await prechecked(host, {"x:0": "x"}, session=session) == ({"x": 0.}, "available")
+        visible.assert_not_awaited()
+        profile.profile_id = "another"
+        assert await revision(host) != stamp
+        assert await score(host, events, session=session) == ({}, "unavailable")
+        host._embedding_service.embed_local_query.assert_awaited_once_with("topic")
+        profile.identity_kind = "remote"
+        assert await revision(host) is None
+        assert await score(host, events, session=HistoryVectorSession("fresh")) == ({}, "unavailable")
+        host._embedding_service.embed_local_query.assert_awaited_once_with("topic")
+    finally:
+        await factory.close()
+
+
+async def test_pushdown_keeps_late_chunks_and_requires_explicit_local_capability():
+    async def score(*, parents, **kwargs):
+        assert len(parents) <= 2048
+        return LocalScores({"doc": float("doc:8192" in parents)}, {"doc": len(parents)})
+
+    index = SimpleNamespace(
+        local_vector_reads=False, get_local_vectors=AsyncMock(), score_local_vectors=AsyncMock(side_effect=score),
+        local_vector_revision=AsyncMock(return_value=None),
+    )
+    host, _ = _scoring_host(index)
+    session = HistoryVectorSession("topic")
+    events = [{"event_id": "doc", "embedding_chunk_count": 8193}]
+    method = L1EventEmbeddingSearchMixin.score_history_batch
+    assert await method(host, events, session=session) is None
+    index.score_local_vectors.assert_not_awaited()
+    host._embedding_service.get_active_profile.assert_not_awaited()
+    index.local_vector_reads = True
+    assert await method(host, events, session=session) == ({"doc": 1.}, "available")
+    assert await L1EventEmbeddingSearchMixin.history_vector_revision(host) is None
+    assert max(len(call.args[0]) for call in host.event_repository.visible_embedding_chunk_ids.await_args_list) <= 500
+    index.get_local_vectors.assert_not_awaited()

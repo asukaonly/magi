@@ -8,9 +8,9 @@ from typing import Any, Dict, List, Optional, cast
 
 from ...archives.vectors import RetainedVectors
 from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
-from ...retrieval_budget import DEFAULT_BUDGET
 from ..embedding_contracts import EventChunkRecord
 from ..ports import MemoryEventRecord
+from .history import HistoryScoringMixin, HistoryVectorSession, local_profile, visible_chunks
 from .retained import retained_vectors
 from .common import (
     EMBEDDING_TEXT_BUILDER_VERSION,
@@ -20,24 +20,13 @@ from .common import (
 
 
 @dataclass(slots=True)
-class HistoryVectorSession:
-    """Share a single query encoding and local index identity within a scan."""
-
-    query: str
-    identity: tuple[str, int] | None = None
-    encoded: list[float] | None = None
-    archive_seconds: float = DEFAULT_BUDGET.encode_seconds
-    archive_incomplete: bool = False
-
-
-@dataclass(slots=True)
 class _RankedEventChunks:
     event_id_order: list[str] = field(default_factory=list)
     chunks_by_event: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     best_distance_by_event: dict[str, float] = field(default_factory=dict)
 
 
-class L1EventEmbeddingSearchMixin:
+class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
     """Own semantic search over L1 event chunks and ranked event hydration."""
 
     async def snapshot_local_vectors(self, events: list[dict[str, Any]]) -> RetainedVectors | None:
@@ -66,51 +55,24 @@ class L1EventEmbeddingSearchMixin:
         embedding provider or remote index from an owner reading surface.
         """
         host = cast(L1EventEmbeddingHostProtocol, self)
-        service, index = host._embedding_service, host._vector_index
-        if (not events or not host._vectors_enabled() or service is None
-                or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True):
-            return {}, None
-        profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
-        if profile is None or profile.identity_kind != "local":
+        index = host._vector_index
+        if not events or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True:
             return {}, None
         state = session or HistoryVectorSession(query)
-        identity = (profile.profile_id, profile.dimension)
-        if state.query != query or (state.identity is not None and state.identity != identity):
-            # Never compare scores from different spaces in one request.
+        if state.query != query:
             return {}, None
-        state.identity = identity
-        if query and state.encoded is None:
-            result = await service.embed_local_query(query)
-            if result is None or service.result_for_index(
-                result, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-            ).index_identity != profile.profile_id:
-                return {}, None
-            state.encoded = result.vector
-
+        profile = await local_profile(host, state)
+        if profile is None or not profile.dimension:
+            return {}, None
         vectors: dict[str, list[LocalVector]] = {}
-        chunks: dict[str, str] = {}
-
-        async def fetch() -> None:
-            visible = await host.event_repository.visible_embedding_chunk_ids(list(chunks))
-            ids = [key for key in chunks if key in visible]
-            if ids:
+        async for chunks in visible_chunks(host, events):
+            if chunks:
                 raw = await index.get_local_vectors(
-                    entity_ids=ids, model_key=profile.profile_id, dimension=profile.dimension,
+                    entity_ids=list(chunks), model_key=profile.profile_id, dimension=profile.dimension,
                 )
-                for key in ids:
+                for key, parent in chunks.items():
                     if key in raw and len(raw[key]) == profile.dimension:
-                        vectors.setdefault(chunks[key], []).append(raw[key])
-            chunks.clear()
-
-        for event in events:
-            if event.get("archived"):
-                continue
-            for i in range(event.get("embedding_chunk_count") or 0):
-                chunks[host._chunk_id_for_event(event["event_id"], i)] = event["event_id"]
-                if len(chunks) == 500:
-                    await fetch()
-        if chunks:
-            await fetch()
+                        vectors.setdefault(parent, []).append(raw[key])
         archived = [event for event in events if event.get("archived")]
         if archived and host._retained_vectors is not None:
             revisions = {row["event_id"]: row["archived_at"] for row in archived if "archived_at" in row}
