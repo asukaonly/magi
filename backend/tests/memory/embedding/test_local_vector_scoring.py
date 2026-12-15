@@ -18,6 +18,23 @@ from magi.memory.history_signals import Similarities
 _DENSE_LAYOUT = sqlite_vec.__version__ == sqlite_vec_blocks._BLOCK_VERSION and sys.byteorder == "little"
 
 
+@pytest.mark.parametrize("dimension", [13, 100, 128, 384, 512, 1536])
+def test_identical_cosines_do_not_depend_on_page_size_or_position(dimension):
+    rng = np.random.default_rng(4848)
+    rows = rng.standard_normal((1000, dimension), dtype=np.float32)
+    query = rows[0].tolist()
+    rows[245] = rows[0]
+    rows[-1] = rows[0]
+
+    def scores(indices):
+        return Similarities.build({str(i): [rows[i]] for i in indices}).scores(query=query)
+
+    expected = scores(range(1000))
+    assert expected["0"] == expected["245"] == expected["999"]
+    assert expected == scores(reversed(range(1000)))
+    assert expected == {**scores(range(1)), **scores(range(1, 231)), **scores(range(231, 1000))}
+
+
 def _item(key, vector, *, model="model", owner="me"):
     return {
         "entity_id": key,

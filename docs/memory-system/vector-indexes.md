@@ -196,6 +196,10 @@ children to parents, one hard identity, dimension and local query vector.
 It returns the highest float32 cosine and number of present children per
 parent. It applies no top-K cutoff or confidence policy. Both raw history
 comparison and storage-side scoring use the same normalization and dot product.
+Query comparison contracts each row independently in float32. BLAS can select
+different reduction orders at different batch sizes and break exact ties for
+identical originals. The shared row-wise kernel keeps ties independent of
+page boundaries. Last-bit scores can differ from a matrix-vector BLAS kernel.
 
 SQLite selects point reads for narrow or scattered batches. For the bundled
 little-endian sqlite-vec 0.1.9 layout, a dense batch can read physical blocks

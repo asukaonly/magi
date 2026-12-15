@@ -11,5 +11,12 @@ def normalize_rows(matrix: LocalVector) -> None:
 
 
 def query_scores(normalized: LocalVector, query: list[float]) -> LocalVector:
+    """Keep duplicate rows tied across changes in batch size or segment boundaries."""
     vector = np.asarray(query, dtype=np.float32)
-    return normalized @ (vector / max(float(np.linalg.norm(vector)), 1e-9))
+    if vector.shape != (normalized.shape[1],):
+        raise ValueError("Query vector dimension does not match the scoring matrix")
+    # A BLAS matrix-vector kernel may change reduction order with the number
+    # of rows, even at fixed width. Contract each row in the same float32 order.
+    unit = vector / max(float(np.linalg.norm(vector)), 1e-9)
+    values: LocalVector = np.einsum("ij,j->i", normalized, unit, dtype=np.float32, optimize=False)
+    return values
