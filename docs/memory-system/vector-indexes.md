@@ -207,6 +207,13 @@ reads. No raw block cache survives a query. The index revision combines the
 connection lifetime, its change counter and SQLite's external data version.
 It fences vector reuse only. Event access and governance have separate owners.
 
+The SQLite handle can reuse a bounded physical plan for the same ordered
+authorized child IDs and model. The LRU holds a digest, slot locations and
+physical row IDs for at most 2,048 plans and 1,200,000 locations. Every use
+checks both change counters in the same statement as the new block reads,
+verifies the slots again, and recomputes scores for the current query and
+parent mapping. Closing the handle discards its plans.
+
 L1 supplies either a verified mapping from the event owner or visibility
 checks in batches of 500 IDs. Active history can combine those pages for
 scoring. A document spanning several work units still contributes its best

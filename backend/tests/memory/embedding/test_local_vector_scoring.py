@@ -1,17 +1,21 @@
 """Local exact scores retain authorization, identity, order and missing-block coverage."""
 
 from collections import Counter
+import sqlite3
+import sys
 from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
 import sqlite_vec
 
-from magi.memory.embedding import sqlite_vec_scoring
+from magi.memory.embedding import sqlite_vec_blocks, sqlite_vec_scoring
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.embedding.ports import LocalVectorScorer
 from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
 from magi.memory.history_signals import Similarities
+
+_DENSE_LAYOUT = sqlite_vec.__version__ == sqlite_vec_blocks._BLOCK_VERSION and sys.byteorder == "little"
 
 
 def _item(key, vector, *, model="model", owner="me"):
@@ -62,14 +66,14 @@ async def test_scoring_matches_raw_history_on_partial_and_partitioned_blocks(
     points = AsyncMock(wraps=local_index.get_local_vectors)
     monkeypatch.setattr(local_index, "get_local_vectors", points)
     if plan == "unrecognized":
-        monkeypatch.setattr(sqlite_vec_scoring, "_BLOCK_VERSION", "unknown")
+        monkeypatch.setattr(sqlite_vec_blocks, "_BLOCK_VERSION", "unknown")
     result = await local_index.score_local_vectors(
         parents=parents, model_key="model", dimension=32, query=query,
     )
     assert result.scores == expected
     assert list(result.scores) == list(expected)
     assert result.counts == Counter({parent: len(chunks) for parent, chunks in docs.items()})
-    if plan == "dense" and sqlite_vec.__version__ == sqlite_vec_scoring._BLOCK_VERSION:
+    if plan == "dense" and _DENSE_LAYOUT:
         points.assert_not_called()
     else:
         points.assert_awaited_once()
@@ -113,3 +117,63 @@ async def test_revision_fences_local_external_and_reopened_handles(local_index, 
         assert deleted != await local_index.local_vector_revision()
     finally:
         await other.close()
+
+
+@pytest.mark.skipif(not _DENSE_LAYOUT, reason="Only the bundled layout has physical read plans")
+async def test_layout_reuse_checks_registry_writes_even_if_slots_and_vectors_are_unchanged(
+    local_index, tmp_path, monkeypatch,
+):
+    await local_index.upsert_many([_item(str(i), [0., float(i + 1)]) for i in range(300)])
+    parents = {str(i): str(i) for i in reversed(range(300))}
+    reuse = AsyncMock(wraps=sqlite_vec_blocks._reuse)
+    monkeypatch.setattr(sqlite_vec_blocks, "_reuse", reuse)
+
+    async def score(parents, query):
+        return await local_index.score_local_vectors(
+            parents=parents, model_key="model", dimension=2, query=query,
+        )
+
+    initial = await score(parents, [1., 0.])
+    assert max(initial.scores.values()) == 0.
+    reuse.assert_not_awaited()
+    second = await score(parents, [0., 1.])
+    assert min(second.scores.values()) == 1.
+    reuse.assert_awaited_once()
+    # A changed parent mapping must be reduced anew, even for the very same child IDs.
+    grouped = await score(dict.fromkeys(parents, "one"), [0., 1.])
+    assert grouped.counts == {"one": 300}
+    assert grouped.scores == {"one": 1.}
+    # The old physical row still exists. A stale offset cache would expose this
+    # child after its registry entry has been rebound to another document.
+    db = local_index._require_db()
+    await db.execute("UPDATE l1_event_chunk_vectors SET chunk_id='outside' WHERE chunk_id='0'")
+    await db.commit()
+    changed = await score(parents, [0., 1.])
+    assert len(changed.scores) == 299 and "0" not in changed.scores
+    parents.pop("0")
+    await score(parents, [0., 1.])
+    external = sqlite3.connect(tmp_path / "local.db")
+    try:
+        external.execute("UPDATE l1_event_chunk_vectors SET chunk_id='elsewhere' WHERE chunk_id='1'")
+        external.commit()
+    finally:
+        external.close()
+    changed = await score(parents, [0., 1.])
+    assert len(changed.scores) == 298 and "1" not in changed.scores
+
+
+@pytest.mark.skipif(not _DENSE_LAYOUT, reason="Only the bundled layout has physical read plans")
+async def test_layout_lru_bounds_and_ordered_identity(local_index, monkeypatch):
+    monkeypatch.setattr(sqlite_vec_blocks, "_MAX_LOCATIONS", 300)
+    await local_index.upsert_many([_item(str(i), [i, 1.]) for i in range(256)])
+    reuse = AsyncMock(wraps=sqlite_vec_blocks._reuse)
+    monkeypatch.setattr(sqlite_vec_blocks, "_reuse", reuse)
+    forward = {str(i): str(i) for i in range(256)}
+    reverse = dict(reversed(list(forward.items())))
+    for parents in [forward, reverse, forward, forward]:
+        result = await local_index.score_local_vectors(
+            parents=parents, model_key="model", dimension=2, query=[1., 0.],
+        )
+        assert list(result.scores) == list(parents)
+        assert result.scores["0"] == 0. and result.scores["255"] > .99
+    reuse.assert_awaited_once()

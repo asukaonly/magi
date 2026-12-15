@@ -18,6 +18,7 @@ import aiosqlite
 import sqlite_vec
 
 from ...core.sqlite import connect_aiosqlite
+from .sqlite_vec_blocks import BlockPlans
 from .sqlite_vec_scoring import SqliteVecScoringMixin
 from .sqlite_vec_search import SqliteVecSearchMixin
 from .ports import EmbeddingRebuildIdentityChangedError
@@ -125,6 +126,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoring
                 raise
             self._db = db
             self._read_token = object()
+            self._block_plans = BlockPlans()
             self._initialized = True
 
     @asynccontextmanager
@@ -285,6 +287,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoring
                 return
             await self._db.close()
             self._db = None
+            self._block_plans = BlockPlans()
             self._initialized = False
 
     async def _ensure_registry_schema(self, db: aiosqlite.Connection) -> None:
