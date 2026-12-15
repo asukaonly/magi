@@ -271,8 +271,12 @@ checks any host-only retained-source predicate before scoring. The budget
 counts distinct originals. An event with many chunks contributes its closest
 chunk. The SQL event owner can project chunk IDs directly. Other structured
 providers use paged reads and visible-chunk verification through the event
-port. BM25 and keyword paths apply date constraints and replenish candidates
-after event or device filtering. TimeRange endpoints are inclusive. Calendar
+port. SQLite applies event filters inside each BM25 phase, before deciding
+whether a relaxed match is needed. History BM25 uses the same owner, source
+connection, watermark and half-open time constraints as the original reader.
+Structured plugins retain their own FTS phase selection. BM25 and keyword
+paths replenish candidates after event or device filtering.
+TimeRange endpoints are inclusive. Calendar
 operations already translate exclusive civil endpoints at query resolution.
 See [scoped nearest neighbors](vector-indexes.md#scoped-nearest-neighbors)
 for the independent vector engine contract. Candidate eligibility alone

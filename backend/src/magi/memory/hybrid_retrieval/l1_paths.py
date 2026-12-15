@@ -52,9 +52,7 @@ class L1SearchPathMixin:
             count = limit
             while True:
                 hits = await self._store.bm25_search(
-                    query, limit=count, user_id=scope["user_id"], strict=strict,
-                    start_time=scope["time_start"], end_time=scope["time_end"],
-                    l1_retrieval_scopes=scope["l1_retrieval_scopes"],
+                    query, limit=count, strict=strict, scope=scope,
                 )
                 if not hits:
                     return [], {}

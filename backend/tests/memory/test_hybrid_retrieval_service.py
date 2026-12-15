@@ -226,7 +226,9 @@ async def test_l1_handler_passes_retrieval_scopes_before_fusion():
 
     await handler.execute(L1Conditions(content_query="oolong tea", limit=5), user_id="u1")
 
-    assert l1.bm25_search.call_args.kwargs["l1_retrieval_scopes"] == ["fact_authoritative"]
+    scope = l1.bm25_search.call_args.kwargs["scope"]
+    assert scope["l1_retrieval_scopes"] == ["fact_authoritative"]
+    assert scope["user_id"] == "u1"
     assert l1.query_events.call_args.kwargs["l1_retrieval_scopes"] == ["fact_authoritative"]
     assert l1.fetch_events.call_args.kwargs["l1_retrieval_scopes"] == ["fact_authoritative"]
 

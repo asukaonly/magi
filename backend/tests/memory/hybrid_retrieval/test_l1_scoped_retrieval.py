@@ -5,6 +5,8 @@ from _shared.memory_stores import build_l1_store
 from magi.memory.hybrid_retrieval.l1_handler import L1Handler
 from magi.memory.hybrid_retrieval.models import L1Conditions, TimeRange
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope
+from magi.memory.l1.ports import EventHistoryQuery
+from magi.memory.l1.retrieval.fts import _provider_search
 from memory.test_clear_embedding_barrier import _DeterministicEmbeddingService
 from memory.test_rrf_fusion import _make_event
 
@@ -87,5 +89,54 @@ async def test_direct_search_applies_scope_before_semantic_and_literal_limits(tm
         keyword = await store.search_events(query="autumn persimmon", limit=1)
         assert [row["event_id"] for row in keyword] == ["old"]
         assert not await store.search_events(query="autumn persimmon", source_filters=["chat"], limit=1)
+    finally:
+        await store.shutdown()
+
+
+async def test_fts_phases_filter_source_before_deciding_to_relax(tmp_path):
+    store = build_l1_store(db_path=str(tmp_path / "scoped.db"), vector_enabled=False)
+    await store.initialize()
+    try:
+        await store.store(_make_event("correct", source="diary", content="persimmon", timestamp=12))
+        await store.store(_make_event("wrong", source="chat", content="persimmon in autumn", timestamp=13))
+        paths = await L1Handler(store)._run_base_l1_paths(
+            L1Conditions(content_query="persimmon autumn", source_filters=["diary"]),
+            TimeRange(10, 20), 1, session_id=None, user_id=None, l1_retrieval_scopes=None,
+        )
+        assert paths.bm25_ids == ["correct"]
+        assert paths.temporal_bm25_ids == []
+    finally:
+        await store.shutdown()
+
+
+async def test_history_fts_uses_owner_connection_and_watermark_before_limit(tmp_path):
+    store = build_l1_store(db_path=str(tmp_path / "history.db"), vector_enabled=False)
+    await store.initialize()
+    try:
+        original = replace(
+            _make_event("correct", source="diary", content="persimmon in autumn", timestamp=12),
+            user_id="me", metadata_json={"source_connection_id": "phone"},
+        )
+        await store.store(original)
+        await store.store(replace(
+            original, event_id="device", content="persimmon", metadata_json={"source_connection_id": "laptop"},
+        ))
+        await store.store(replace(original, event_id="end", content="persimmon", timestamp=13))
+        await store.store(replace(original, event_id="other", content="persimmon", user_id="other"))
+        _, watermark = await store.history_watermark()
+        await store.store(replace(original, event_id="future", content="persimmon"))
+        scope = EventHistoryQuery(
+            user_id="me", watermark=watermark, source_type="diary", source_connection_id="phone",
+            start=12, end=13,
+        )
+        hits = await store.bm25_search("persimmon", limit=1, scope=scope)
+        assert [key for key, _ in hits] == ["correct"]
+        assert not await store.bm25_search("persimmon", scope=replace(scope, source_type="chat"))
+        # The portable provider port can only filter by owner and date in FTS.
+        # A stronger hit on another device must not exhaust the requested slot.
+        portable = await _provider_search(
+            store.event_repository, "persimmon", limit=1, scope=scope, strict=False,
+        )
+        assert [key for key, _ in portable] == ["correct"]
     finally:
         await store.shutdown()

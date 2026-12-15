@@ -36,6 +36,7 @@ class L1StoreProtocol(Protocol):
         start_time: Optional[float] = ...,
         end_time: Optional[float] = ...,
         strict: bool = ...,
+        scope: EventSearchScope | None = ...,
         l1_retrieval_scopes: Optional[List[str]] = ...,
     ) -> List[Tuple[str, float]]: ...
 

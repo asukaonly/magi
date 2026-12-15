@@ -13,7 +13,10 @@ from .connection import event_connection
 from ....utils.diagnostic_logging import full_content_logging_enabled
 from .event_mapping import event_record_from_mapping
 from ..retrieval.search_text import get_search_text
-from ...evidence import L1RetrievalScope
+from ...event_retrieval import EventSearchScope
+from ..ports import EventHistoryQuery
+from .event_history import history_filter
+from .event_queries import SqliteEventQueries
 from ...hybrid_retrieval.fts_utils import (
     build_exact_fts_query,
     build_or_fts_query,
@@ -30,11 +33,8 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class _Bm25SearchOptions:
     limit: int
-    user_id: str | None
-    start_time: float | None
-    end_time: float | None
     strict: bool
-    l1_retrieval_scopes: list[str] | None
+    scope: EventSearchScope | EventHistoryQuery
 
 
 @dataclass(frozen=True)
@@ -73,17 +73,23 @@ class SqliteEventLexicalSearch:
         This avoids noise from short prefix stems such as ``crow*`` matching
         unrelated words like *crowd* or *crowded*.
         """
-        escaped = self._prepare_bm25_query(query)
-        if not escaped:
-            return []
-        options = _Bm25SearchOptions(
-            limit=limit,
-            user_id=user_id,
-            start_time=start_time,
-            end_time=end_time,
-            strict=strict,
-            l1_retrieval_scopes=l1_retrieval_scopes,
+        return await self.bm25_in_scope(
+            query, limit=limit, strict=strict, scope=EventSearchScope(
+                session_id=None, user_id=user_id, event_types=None, source_filters=None,
+                domain_filters=None, exclude_domain=None, time_start=start_time, time_end=end_time,
+                l1_retrieval_scopes=l1_retrieval_scopes,
+            ),
         )
+
+    async def bm25_in_scope(
+        self, query: str, *, limit: int, strict: bool, scope: EventSearchScope | EventHistoryQuery,
+    ) -> list[tuple[str, float]]:
+        """Run every FTS phase under the same visibility and date constraints."""
+        escaped = self._prepare_bm25_query(query)
+        if not escaped or limit <= 0:
+            return []
+        options = _Bm25SearchOptions(limit, strict, scope)
+        user_id = scope.user_id if isinstance(scope, EventHistoryQuery) else scope["user_id"]
         async with event_connection(self._db_path, profile="hot_write") as db:
             result = await self._run_bm25_search_phases(
                 db,
@@ -179,15 +185,28 @@ class SqliteEventLexicalSearch:
     ) -> list[tuple[Any, Any]]:
         if not match_query:
             return []
-        return await self._run_bm25_query(
-            db,
-            match_query,
-            limit=options.limit,
-            user_id=options.user_id,
-            start_time=options.start_time,
-            end_time=options.end_time,
-            l1_retrieval_scopes=options.l1_retrieval_scopes,
+        scope = options.scope
+        if isinstance(scope, EventHistoryQuery):
+            where, values = history_filter(scope)
+            args: list[Any] = [match_query, *values]
+            constraint = " AND " + where
+        else:
+            clause = SqliteEventQueries._apply_search_filters(
+                " AND deleted_at IS NULL", [match_query], **scope,
+            )
+            if clause is None:
+                return []
+            constraint, args = clause
+        # Resolve only the matched events. Scope predicates must apply before
+        # the phase decides whether to stop or try a more relaxed expression.
+        sql = (
+            "SELECT fts.event_id, bm25(l1_events_fts) AS score FROM l1_events_fts fts "
+            "WHERE l1_events_fts MATCH ? AND EXISTS (SELECT 1 FROM fact_events "
+            f"WHERE fact_events.event_id = fts.event_id{constraint}) "
+            "ORDER BY score, fts.event_id LIMIT ?"
         )
+        async with db.execute(sql, (*args, options.limit)) as cursor:
+            return cast(list[tuple[Any, Any]], await cursor.fetchall())
 
     @staticmethod
     def _format_bm25_rows(rows: list[tuple[Any, Any]]) -> List[Tuple[str, float]]:
@@ -218,61 +237,6 @@ class SqliteEventLexicalSearch:
             len(result.rows),
             user_id,
         )
-
-    async def _run_bm25_query(
-        self,
-        db: aiosqlite.Connection,
-        match_query: str,
-        *,
-        limit: int,
-        user_id: str | None = None,
-        start_time: float | None = None,
-        end_time: float | None = None,
-        l1_retrieval_scopes: list[str] | None = None,
-    ) -> list[tuple[Any, Any]]:
-        """Execute a single FTS5 BM25 query.
-
-        When *user_id* is provided the FTS5 results are joined with
-        ``fact_events`` so only events belonging to that user are ranked.
-        When *start_time* / *end_time* are given, results are constrained
-        to the timestamp range via ``fact_events.timestamp``.
-        """
-        if l1_retrieval_scopes is not None and not l1_retrieval_scopes:
-            return []
-        clauses = [
-            "l1_events_fts MATCH ?",
-            "fe.deleted_at IS NULL",
-        ]
-        params: list[Any] = [match_query]
-        if user_id:
-            clauses.append("fe.user_id = ?")
-            params.append(user_id)
-        if start_time is not None:
-            clauses.append("fe.timestamp >= ?")
-            params.append(start_time)
-        if end_time is not None:
-            clauses.append("fe.timestamp <= ?")
-            params.append(end_time)
-        if l1_retrieval_scopes is not None:
-            placeholders = ", ".join("?" for _ in l1_retrieval_scopes)
-            clauses.append(f"fe.l1_retrieval_scope IN ({placeholders})")
-            params.extend(
-                int(L1RetrievalScope.from_value(scope)) for scope in l1_retrieval_scopes
-            )
-        params.append(limit)
-        where = " AND ".join(clauses)
-        async with db.execute(
-            f"""
-            SELECT fts.event_id, bm25(l1_events_fts) AS score
-            FROM l1_events_fts fts
-            JOIN fact_events fe ON fe.event_id = fts.event_id
-            WHERE {where}
-            ORDER BY score
-            LIMIT ?
-            """,
-            tuple(params),
-        ) as cursor:
-            return cast(list[tuple[Any, Any]], await cursor.fetchall())
 
     def _build_relaxed_fts_queries(self, query: str) -> list[str]:
         """Build fallback FTS queries for punctuation-heavy comparison prompts."""
