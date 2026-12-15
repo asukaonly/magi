@@ -16,6 +16,16 @@ from magi_plugin_sdk.runtime import SourceChange, SourceChangeBatch
 from ..utils.calendar_timezone import local_calendar_timezone_id
 
 _DAYS = {"last_7_days": 7, "last_30_days": 30}
+_BROWSER = "browser_history"
+
+
+def collection_scope(source_type: str, metadata: dict[str, Any], *, pushed: bool = False) -> str:
+    """Select the host policy from the registered contribution, never from its payload."""
+    if metadata.get("capability_id") == _BROWSER:
+        if pushed:
+            raise PermissionError("Browser visits require a scoped pull")
+        return _BROWSER
+    return source_type
 
 
 def freeze_backfill(
@@ -105,7 +115,7 @@ def check_source_scope(
         item = change.payload
         if source_type in _TIMED_SOURCES and change.occurred_at is None:
             raise ValueError("Source omitted the observation time. Check the source plugin before retrying.")
-        if source_type == "chrome_history":
+        if source_type == _BROWSER:
             url = item.get("url")
             if not isinstance(url, str) or not url.strip():
                 raise ValueError("Source omitted the visited URL. Privacy rules cannot be verified.")
@@ -119,9 +129,14 @@ def check_source_scope(
         elif source_type == "git_activity":
             path = item.get("repo_path")
             authorized = isinstance(path, str) and Path(path).is_absolute() and Path(path).resolve() in locations
-        elif source_type == "chrome_history":
-            profile = settings.get("profile") or "Default"
-            authorized = item.get("profile") == profile
+        elif source_type == _BROWSER:
+            profile = item.get("profile")
+            timestamp = item.get("visit_time")
+            authorized = (
+                isinstance(profile, str) and bool(profile.strip())
+                and (not settings.get("profile") or profile == settings["profile"])
+                and type(timestamp) in (int, float) and timestamp == change.occurred_at
+            )
             if root := settings.get("source_path"):
                 expected = hashlib.sha256(f"{root}:{profile}".encode()).hexdigest()
                 authorized = authorized and item.get("profile_key") == expected
@@ -144,7 +159,7 @@ def check_source_scope(
             raise PermissionError("Source returned evidence outside the selected connection scope")
 
 _SELECTION_KEYS = {
-    "chrome_history": ("source_path", "profile"),
+    _BROWSER: ("source_path", "profile"),
     "netease_music": ("db_path",),
     "git_activity": ("repos",),
     "photo_library_directory": ("source_paths",),
@@ -168,7 +183,9 @@ def live_selection(
     policy = grant.get("initial_sync_policy")
     selection["policy"] = policy
     first = None
-    if policy == "lookback_days":
+    if policy == "from_now" and source_type == _BROWSER:
+        first = confirmed_at
+    elif policy == "lookback_days":
         days = max(1, int(grant["initial_sync_lookback_days"]))
         selection["days"] = days
         name = local_calendar_timezone_id()
@@ -177,9 +194,11 @@ def live_selection(
         zone = ZoneInfo(name)
         start = datetime.fromtimestamp(confirmed_at, zone).date() - timedelta(days=days - 1)
         first = datetime.combine(start, time.min, zone).timestamp()
-    elif policy == "custom_range":
+    elif policy == "custom_range" and source_type != _BROWSER:
         selection["start"] = grant.get("initial_sync_start_date")
         selection["end"] = grant.get("initial_sync_end_date")
+    elif source_type == _BROWSER and policy != "full":
+        raise PermissionError("Select a browser history range before collecting")
     key = hashlib.sha256(json.dumps(selection, sort_keys=True).encode()).hexdigest()
     return key, first
 

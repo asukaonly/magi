@@ -37,7 +37,7 @@ from .source_store import SourceCheckpointConflict, SourceStore, source_change_d
 from .source_ingestion import SourceBatchIngestor
 from .source_privacy import change_privacy
 from .source_ranges import (
-    SourceSyncSettings, apply_backfill_sync_request, check_backfill, check_source_scope,
+    SourceSyncSettings, apply_backfill_sync_request, check_backfill, check_source_scope, collection_scope,
     extract_backfill_sync_request, freeze_backfill, live_selection, merge_sync_request_stats,
     normalize_optional_date,
 )
@@ -463,7 +463,7 @@ class SourceSchedulerContrib:
         change = SourceChange.model_validate(payload.get("source_change"))
         target = self._resolve_source_sync_target(source_type, connection_id=connection_id, require_pull=False)
         self._source_sync_settings(connection=target.source.connection, source_type=source_type, spec=target.spec)
-        check_source_scope(source_type, {
+        check_source_scope(collection_scope(source_type, target.spec.metadata, pushed=True), {
             **target.spec.metadata.get("default_settings", {}),
             **target.source.connection.settings.get("sources", {}).get(source_type, {}),
         }, [change])
@@ -563,6 +563,7 @@ class SourceSchedulerContrib:
         if pushed_change and (sync_payload or {}).get("connection_revision") != connection.revision:
             raise PermissionError("Source permissions changed after push admission")
         bounded = bool(sync_request and sync_request.get("backfill_scope") != "full")
+        scope = collection_scope(source_type, target.spec.metadata, pushed=pushed_change is not None)
 
         live_start: float | None = None
 
@@ -576,7 +577,7 @@ class SourceSchedulerContrib:
             elif collector_client_id is not None:
                 raise PermissionError("Collector authority only applies to pushed observations")
             check_source_scope(
-                source_type, grant, changes, bounded=bounded, paired_collector=collector_client_id is not None,
+                scope, grant, changes, bounded=bounded, paired_collector=collector_client_id is not None,
             )
             if changes and live_start is not None:
                 check_backfill(SourceChangeBatch(changes=changes), {
@@ -585,9 +586,10 @@ class SourceSchedulerContrib:
 
         live_pull = sync_request is None and pushed_change is None
         verify_scope([])
-        selection = live_selection(source_type, grant, admitted_at or time.time()) if live_pull else None
+        selection = live_selection(scope, grant, admitted_at or time.time()) if live_pull else None
         checkpoint = await self.source_store.checkpoint(
             connection, target.source.source_id, source_type, live_selection=selection,
+            require_bound_progress=scope == "browser_history",
         )
         live_start = checkpoint.window_start if live_pull else None
         if live_start is not None:

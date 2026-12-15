@@ -132,6 +132,7 @@ class SourceStore:
     async def checkpoint(
         self, connection: PluginConnection, source_id: str, source_type: str, *,
         live_selection: tuple[str, float | None] | None = None,
+        require_bound_progress: bool = False,
     ) -> SourceCheckpoint:
         await self.initialize()
         async with sqlite_connection_async(self.db_path) as db:
@@ -145,16 +146,25 @@ class SourceStore:
                 selection, start = live_selection
                 key = (connection.connection_id, source_id)
                 previous = await db.execute_fetchall(
-                    "SELECT selection_key FROM source_checkpoints WHERE connection_id=? AND source_id=?", key,
+                    "SELECT selection_key, cursor, window_start FROM source_checkpoints WHERE connection_id=? AND source_id=?", key,
                 )
-                if previous[0][0] is not None and previous[0][0] != selection:
+                old_key, position, old_start = previous[0]
+                missing_window = old_key == selection and start is not None and old_start is None
+                if require_bound_progress and (old_key is None or missing_window):
+                    if position is not None or await db.execute_fetchall(
+                        "SELECT 1 FROM source_batches WHERE connection_id=? AND source_id=? AND backfill_key IS NULL", key,
+                    ):
+                        raise SourceCheckpointConflict(
+                            "This sync position has no verified selection. Create a new connection and select its range."
+                        )
+                if old_key is not None and old_key != selection:
                     await self._discard_pending(db, *key)
                     await db.execute(
                         "UPDATE source_checkpoints SET cursor=NULL WHERE connection_id=? AND source_id=?", key,
                     )
                     for table in ("source_coverage", "source_coverage_gaps"):
                         await db.execute(f"DELETE FROM {table} WHERE connection_id=? AND source_id=?", key)
-                if previous[0][0] != selection:
+                if old_key != selection or (require_bound_progress and missing_window):
                     await db.execute(
                         "UPDATE source_checkpoints SET selection_key=?,window_start=? WHERE connection_id=? AND source_id=?",
                         (selection, start, *key),

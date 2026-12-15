@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from ..config import AppConfig
 from magi_plugin_sdk.runtime import SourceChange, SourceChangeBatch
 from ..awareness.source_ingestion import SourceBatchIngestor
-from ..awareness.source_ranges import check_source_scope
+from ..awareness.source_ranges import check_source_scope, collection_scope
 from ..awareness.source_store import SourceStore
 from ..plugins.operation_execution import plugin_runtime_operation
 from ..utils.runtime import get_runtime_paths
@@ -70,7 +70,7 @@ def build_timeline_handler(
         ):
             return {"handled": False, "reason": "source_disabled", "source_type": source_type}
 
-        check_source_scope(source_type, {
+        check_source_scope(collection_scope(source_type, spec.metadata, pushed=True), {
             **default_settings, **current_settings.get("sources", {}).get(source_type, {}),
         }, [change])
         allowed_edge_whitelist = [

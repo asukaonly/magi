@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from magi.awareness.source_ranges import check_source_scope
+from magi.awareness.source_ranges import check_source_scope, collection_scope
 from magi.config.models import AppConfig, PluginSettings
 from magi.plugins import package_files as package_files_module
 from magi.plugins.manager import PluginManager
@@ -486,10 +486,12 @@ async def test_chrome_history_source_collects_events_and_relations(
     assert result.complete and result.coverage.scope.start is not None
     assert result.coverage.scope.end is None
     grant = {"source_path": str(chrome_root), "profile": "Default"}
-    check_source_scope("chrome_history", grant, result.changes, bounded=True)
+    scope = collection_scope("chrome_history", spec.metadata)
+    assert scope == "browser_history"
+    check_source_scope(scope, grant, result.changes, bounded=True)
     for wrong_grant in ({**grant, "profile": "Profile 1"}, {**grant, "source_path": str(tmp_path)}):
         with pytest.raises(PermissionError):
-            check_source_scope("chrome_history", wrong_grant, result.changes, bounded=True)
+            check_source_scope(scope, wrong_grant, result.changes, bounded=True)
     for change in result.changes:
         item = change.payload
         assert item["profile"] == "Default"

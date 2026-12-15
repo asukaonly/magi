@@ -221,7 +221,7 @@ async def test_live_window_frozen_after_sleep_and_progress_scoped_to_chrome_prof
     first = connection()
     grant = {"profile": "personal", "initial_sync_policy": "lookback_days", "initial_sync_lookback_days": 7}
     initial = 1796212200.0
-    selection = live_selection("chrome_history", grant, initial)
+    selection = live_selection("browser_history", grant, initial)
     point = await store.checkpoint(first, source, "chrome_history", live_selection=selection)
     batch = await store.stage_batch(first, point, SourceChangeBatch(next_cursor="3000"))
     await store.accept_batch(first, batch)
@@ -230,13 +230,37 @@ async def test_live_window_frozen_after_sleep_and_progress_scoped_to_chrome_prof
     later = initial + 30 * 86400
     store = SourceStore(path)
     resumed = await store.checkpoint(first, source, "chrome_history",
-        live_selection=live_selection("chrome_history", grant, later))
+        live_selection=live_selection("browser_history", grant, later))
     assert resumed.cursor == "3000"
     assert resumed.window_start == point.window_start < initial
     grant["profile"] = "work"
     switched = await store.checkpoint(first.model_copy(update={"revision": first.revision + 1}), source, "chrome_history",
-        live_selection=live_selection("chrome_history", grant, later))
+        live_selection=live_selection("browser_history", grant, later))
     assert switched.cursor is None
     assert switched.window_start > initial
     with pytest.raises(SourceCheckpointConflict):
         await store.stage_batch(first, resumed, SourceChangeBatch(next_cursor="3001"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["selection", "pending_selection", "window"])
+async def test_unbound_progress_cannot_be_consumed_by_an_authorized_pull(tmp_path, missing):
+    store = SourceStore(tmp_path / "source.db")
+    owner = connection()
+    source = "timeline.visits"
+    point = await store.checkpoint(
+        owner, source, "visits", live_selection=("key", None) if missing == "window" else None,
+    )
+    page = await store.stage_batch(owner, point, SourceChangeBatch(next_cursor="42"))
+    if missing != "pending_selection":
+        await store.accept_batch(owner, page)
+    with pytest.raises(SourceCheckpointConflict, match="Create a new connection"):
+        await store.checkpoint(
+            owner, source, "visits", live_selection=("key", 100), require_bound_progress=True,
+        )
+    previous = await store.checkpoint(owner, source, "visits")
+    assert previous.window_start is None
+    if missing == "pending_selection":
+        assert (await store.pending(previous)).batch.next_cursor == "42"
+    else:
+        assert previous.cursor == "42"

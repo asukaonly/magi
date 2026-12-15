@@ -264,6 +264,24 @@ include the full last day. Each page uses the same bounds and connection grant.
 Changing permissions invalidates outstanding historical work. A backfill does
 not change normal progress or enable ongoing access to older material.
 
+Browser connections declare the shared `browser_history` capability. Chrome,
+Edge, Firefox and Safari use scoped pulls. For recent days the first pull
+fixes a lower bound at local midnight on the first authorized day. For
+“from now” the bound is the admission time of the first sync, even if the
+database is empty. Subsequent pulls keep that bound across restarts and
+apply it before the page limit, including when a browser imports older rows.
+Full history still requires explicit selection. Only Chrome currently declares
+separate historical backfills.
+
+The host binds progress to the selected location, profile and initial range,
+then verifies each visit's URL, profile and observation time before staging or
+replaying a page. The plugin resolves the local file and reads its native
+timestamp format. Changing the selection starts a new position. If Firefox
+cannot resolve a unique default or the default changes, select an explicit
+profile. If existing progress cannot be attributed to the selected range,
+create a new connection and choose its range. Previous records remain saved.
+Repeated visits have individual identities even when the timeline groups them.
+
 ### Source grants, receipts and coverage
 
 Source selection is checked before queueing, staging and processing a pending
