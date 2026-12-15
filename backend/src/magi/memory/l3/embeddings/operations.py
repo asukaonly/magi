@@ -20,8 +20,8 @@ from ...embedding.embedding_pipeline import (
     verify_active_rebuild_profile,
 )
 from ...embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
-from ...embedding.ports import VectorIndex
-from ...embedding.scoped_search import search_scoped_chunks
+from ...embedding.ports import VectorIndex, VectorSearchHit
+from ...embedding.scoped_search import search_scoped_chunks, search_scoped_vectors
 from ...operation_barrier import optional_operation_guard
 from ..retrieval.search import SummaryPeriod, ranked_vector_summaries, summary_period_sql
 from ..source_event_governance import active_summary_predicate
@@ -444,15 +444,10 @@ class L3SummaryEmbeddingMixin:
         for chunk_id in dict.fromkeys(chunk_ids):
             await host._vector_index.delete_entity(entity_id=chunk_id)
 
-    async def vector_search(
-        self,
-        *,
-        query: str,
-        summary_type: Optional[str] = None,
-        summary_category: Optional[str] = None,
-        limit: int = 50,
-        period: SummaryPeriod | None = None,
-    ) -> List[Dict[str, Any]]:
+    async def _vector_candidates(
+        self, *, query: str, summary_type: str | None, summary_category: str | None,
+        period: SummaryPeriod | None, limit: int | None,
+    ) -> tuple[list[VectorSearchHit], dict[str, str]]:
         host = cast(_L3SummaryEmbeddingHostProtocol, self)
         if (
             not host._vectors_enabled()
@@ -460,10 +455,10 @@ class L3SummaryEmbeddingMixin:
             or host._vector_index is None
             or not query.strip()
         ):
-            return []
+            return [], {}
         embedding = await host._embedding_service.embed_text(query)
         if embedding is None:
-            return []
+            return [], {}
         embedding = host._embedding_service.result_for_index(
             embedding,
             text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
@@ -485,13 +480,42 @@ class L3SummaryEmbeddingMixin:
             ) as cursor:
                 parents = {str(row[0]): str(row[1]) async for row in cursor}
         try:
-            hits = await search_scoped_chunks(
-                host._vector_index, embedding=embedding, parents=parents, limit=limit,
-                chunk_budget=max(limit * 3, 10),
-            )
+            if limit is None:
+                hits = await search_scoped_vectors(
+                    host._vector_index, embedding=embedding, parents=parents, limit=len(parents),
+                )
+            else:
+                hits = await search_scoped_chunks(
+                    host._vector_index, embedding=embedding, parents=parents, limit=limit,
+                    chunk_budget=max(limit * 3, 10),
+                )
         except Exception as exc:
             logger.warning("Failed semantic search over summaries: %s", exc)
-            return []
+            return [], {}
+        return hits, parents
+
+    async def ranked_summary_ids(
+        self, *, query: str, summary_type: str | None = None, period: SummaryPeriod | None = None,
+    ) -> list[str]:
+        """Return ranked IDs for batched source verification without loading every body."""
+        hits, parents = await self._vector_candidates(
+            query=query, summary_type=summary_type, summary_category=None, period=period, limit=None,
+        )
+        return [parents[hit.entity_id] for hit in hits]
+
+    async def vector_search(
+        self,
+        *,
+        query: str,
+        summary_type: Optional[str] = None,
+        summary_category: Optional[str] = None,
+        limit: int = 50,
+        period: SummaryPeriod | None = None,
+    ) -> List[Dict[str, Any]]:
+        host = cast(_L3SummaryEmbeddingHostProtocol, self)
+        hits, _ = await self._vector_candidates(
+            query=query, summary_type=summary_type, summary_category=summary_category, period=period, limit=limit,
+        )
         if not hits:
             return []
         chunk_rows = await fetch_summary_chunk_rows_by_ids(

@@ -21,6 +21,7 @@ class L4Handler(RRFSearchHandler):
     """
 
     layer_name = "L4"
+    id_field = "skill_id"
 
     def __init__(self, l4_store: L4StoreProtocol, config: Optional[RetrievalConfig] = None) -> None:
         super().__init__(l4_store, config)
@@ -33,8 +34,7 @@ class L4Handler(RRFSearchHandler):
         """Query L4 using BM25 + keyword, fused via RRF."""
         if not conditions.content_query:
             return []
-        cfg = self._config
-        fetch_k = max(conditions.limit * cfg.rrf_over_fetch_multiplier, cfg.rrf_over_fetch_minimum)
+        fetch_k = self._path_limit(conditions.limit)
         return await self._rrf_execute(
             content_query=conditions.content_query,
             limit=conditions.limit,
@@ -65,6 +65,8 @@ class L4Handler(RRFSearchHandler):
             return []
 
     async def _fetch_by_ids(self, skill_ids: List[str]) -> List[Dict[str, Any]]:
+        if self._source_check is not None:
+            return await self._store.fetch_by_ids(skill_ids, full_lineage=True)
         return await self._store.fetch_by_ids(skill_ids)
 
 

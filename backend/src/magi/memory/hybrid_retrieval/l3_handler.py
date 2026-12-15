@@ -16,6 +16,7 @@ class L3Handler(RRFSearchHandler):
     """Execute L3 summary store queries with triple-path RRF fusion."""
 
     layer_name = "L3"
+    id_field = "summary_id"
 
     def __init__(self, l3_store: L3StoreProtocol, config: Optional[RetrievalConfig] = None) -> None:
         super().__init__(l3_store, config)
@@ -32,7 +33,7 @@ class L3Handler(RRFSearchHandler):
         summary_category = conditions.summary_categories[0] if conditions.summary_categories else None
         period = (time_range.start, time_range.end) if time_range else None
         cfg = self._config
-        fetch_k = max(conditions.limit * cfg.rrf_over_fetch_multiplier, cfg.rrf_over_fetch_minimum)
+        fetch_k = self._path_limit(conditions.limit)
         adjuster: Optional[Callable[[List[Dict[str, Any]], Dict[str, float]], Dict[str, float]]] = None
         fetch_k_multiplier = 1.0
         if summary_category:
@@ -107,6 +108,10 @@ class L3Handler(RRFSearchHandler):
         limit: int,
     ) -> List[str]:
         try:
+            if self._source_check is not None:
+                return await self._store.ranked_summary_ids(
+                    query=query, summary_type=summary_type, period=period,
+                )
             results = await self._store.vector_search(
                 query=query,
                 summary_type=summary_type,

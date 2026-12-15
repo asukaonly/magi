@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import AbstractAsyncContextManager
 from typing import Any, Dict, List, Tuple
@@ -14,6 +15,7 @@ from ...hybrid_retrieval.fts_utils import escape_fts_query, tokenize_for_fts
 from ...embedding.embedding_service import MemoryEmbeddingService
 from ..advisory.tools import build_tool_advisory, is_tool_advisory_notable
 from ..source_event_governance import active_skill_predicate
+from ..table_names import SKILL_EVENT_LINKS_TABLE
 from ..storage.schema import EXECUTION_TRACES_TABLE, SKILL_CHUNKS_TABLE
 from ..storage.serialization import row_to_execution_trace_dict, row_to_skill_dict
 from .search import (
@@ -316,16 +318,23 @@ class L4ProceduralRetrievalMixin:
                 rows = await cursor.fetchall()
         return ids_from_rows(rows)
 
-    async def fetch_by_ids(self, skill_ids: List[str]) -> List[Dict[str, Any]]:
+    async def fetch_by_ids(
+        self, skill_ids: List[str], *, full_lineage: bool = False,
+    ) -> List[Dict[str, Any]]:
         """Fetch full skill records by IDs, preserving input order."""
         if not skill_ids:
             return []
         placeholders = ", ".join("?" for _ in skill_ids)
+        # Read all attempts in the same snapshot as the bounded display sample.
+        lineage = (
+            f", (SELECT json_group_array(links.event_id) FROM {SKILL_EVENT_LINKS_TABLE} AS links "
+            "WHERE links.skill_id = skills.skill_id) AS linked_events" if full_lineage else ""
+        )
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 f"""
-                SELECT skills.*
+                SELECT skills.*{lineage}
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id IN ({placeholders})
                   AND {active_skill_predicate("skills")}
@@ -333,7 +342,13 @@ class L4ProceduralRetrievalMixin:
                 tuple(skill_ids),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return ordered_skill_dicts_from_rows(rows=rows, skill_ids=skill_ids)
+            skills = ordered_skill_dicts_from_rows(rows=rows, skill_ids=skill_ids)
+            if full_lineage:
+                linked = {row["skill_id"]: json.loads(row["linked_events"]) for row in rows}
+                for skill in skills:
+                    ids = sorted(set(linked[skill["skill_id"]]).union(skill["source_event_ids"]))
+                    skill["source_event_ids"] = ids if len(ids) >= skill["total_attempts"] else []
+        return skills
 
     async def backfill_fts(self, *, batch_size: int = 500) -> int:
         """Backfill FTS5 index from existing procedural_skills rows."""

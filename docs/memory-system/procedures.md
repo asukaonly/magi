@@ -24,6 +24,16 @@ same event from recreating or updating procedural state. This does not rewrite
 the separate authoritative runtime trace; retention and deletion of runtime
 execution truth remain governed by the runtime-trace domain.
 
+Hybrid strategy recall returns current procedural advice across sessions.
+A historical date applies to facts and summary periods. It does not imply
+that a skill existed or had its current behavior on that date. For an explicit
+source or domain filter, the service reads the full skill-to-event links
+alongside the visible sample, requires evidence for every attempt, and
+checks the originals against the request and receiving model. BM25 and
+keyword paths skip disallowed skills before filling their fusion budgets.
+The service checks the selected skills again before reranking. A retained
+connection scope continues to restrict hybrid planning to original L1 events.
+
 `L4` vector index uses `skill` as the parent object and `chunk` as the retrieval unit.
 
 `L1` / `L2` / `L3` / `L4` vector write pipelines share a common embedding pipeline; each layer defines only its own text builder, chunk strategy, parent-table status writeback, and retrieval collapse logic.

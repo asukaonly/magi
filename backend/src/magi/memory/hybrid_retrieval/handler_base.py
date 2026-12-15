@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable
+from copy import copy
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .models import RetrievalConfig, TimeRange
 from .reranker import build_retrieval_reranker
 
 logger = logging.getLogger(__name__)
+
+Rows = list[dict[str, Any]]
+SourceCheck = Callable[[Rows], Awaitable[Rows]]
+Hydrate = Callable[[list[str]], Awaitable[Rows]]
 
 
 def rrf_fuse(
@@ -39,6 +45,8 @@ class RRFSearchHandler:
     """
 
     layer_name: str = "?"
+    id_field: str
+    _source_check: SourceCheck | None = None
 
     def __init__(self, store: Any, config: Optional[RetrievalConfig] = None) -> None:
         self._store = store
@@ -54,6 +62,41 @@ class RRFSearchHandler:
         """Return a new handler sharing the same store but with *config*."""
         return self.__class__(self._store, config)
 
+    def with_source_check(self, check: SourceCheck) -> "RRFSearchHandler":
+        """Bind a request-local lineage verifier without mutating the shared handler."""
+        handler = copy(self)
+        handler._source_check = check
+        return handler
+
+    def _path_limit(self, limit: int) -> int:
+        # Scoped paths read ranked IDs. The result budget applies only after
+        # full source verification, so an excluded prefix cannot consume it.
+        if self._source_check is not None:
+            return -1
+        return max(limit * self._config.rrf_over_fetch_multiplier, self._config.rrf_over_fetch_minimum)
+
+    async def _verified_paths(
+        self, paths: list[list[str]], hydrate: Hydrate, check: SourceCheck, limit: int
+    ) -> list[list[str]]:
+        """Fill each path with verified IDs, reading derivative bodies in bounded pages."""
+        accepted: set[str] = set()
+        checked: set[str] = set()
+        filtered: list[list[str]] = []
+        for path in paths:
+            selected: list[str] = []
+            for start in range(0, len(path), 64):
+                batch = path[start:start + 64]
+                pending = [key for key in batch if key not in checked]
+                if pending:
+                    verified = await check(await hydrate(pending))
+                    checked.update(pending)
+                    accepted.update(row[self.id_field] for row in verified)
+                selected.extend(key for key in batch if key in accepted)
+                if len(selected) >= limit:
+                    break
+            filtered.append(selected[:limit])
+        return filtered
+
     async def _rrf_execute(
         self,
         *,
@@ -62,7 +105,7 @@ class RRFSearchHandler:
         bm25_coro,
         vector_coro,
         keyword_coro,
-        hydrate_coro_fn,
+        hydrate_coro_fn: Hydrate,
         time_range: Optional[TimeRange] = None,
         fetch_k_multiplier: float = 1.0,
         fused_score_adjuster: Optional[
@@ -92,8 +135,11 @@ class RRFSearchHandler:
         if not bm25_ids and not vec_ids and not kw_ids:
             return []
 
+        paths = [bm25_ids, vec_ids, kw_ids]
+        if self._source_check is not None:
+            paths = await self._verified_paths(paths, hydrate_coro_fn, self._source_check, base_fetch_k)
         fused = rrf_fuse(
-            [bm25_ids, vec_ids, kw_ids],
+            paths,
             [cfg.rrf_weight_bm25, cfg.rrf_weight_vector, cfg.rrf_weight_keyword],
             k=cfg.rrf_k,
         )
@@ -103,6 +149,8 @@ class RRFSearchHandler:
             return []
 
         results = await hydrate_coro_fn(top_ids)
+        if self._source_check is not None:
+            results = await self._source_check(results)
 
         if time_range and results:
             results = self._filter_by_time(results, time_range)

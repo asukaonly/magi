@@ -29,6 +29,13 @@ inclusive hybrid `TimeRange` contract. Ranking spends one slot per distinct
 eligible summary. Additional excerpts from those summaries can fill the
 remaining chunk budget. The requested category remains a soft preference.
 
+Hybrid service queries verify cited originals against the principal,
+session, source, domain, correction state and receiving model before
+spending each path's fusion budget. They scan ranked IDs in batches until
+enough eligible summaries are found or the path is exhausted. Verification
+is shared across paths within one request. Selected rows are rechecked
+before reranking and again at the service's output boundary.
+
 The summary list applies text, type, and category filters before pagination.
 Its total counts the same filtered, active population as the returned page.
 

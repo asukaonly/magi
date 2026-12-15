@@ -401,3 +401,74 @@ class TestL4HandlerTriplePath:
             assert {item["skill_name"] for item in results} == {"shared_operation_bm25-first", "shared_operation_keyword-first"}
         assert orders == [["bm25-first", "keyword-first"], ["keyword-first", "bm25-first"]]
         assert bm25.await_count == keyword.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_source_filters_refill_summary_and_skill_paths_before_fusion(tmp_path):
+    from dataclasses import replace
+
+    from magi.memory.hybrid_retrieval.models import LayerQueryPlan, RetrievalPayload, RetrievalQuery
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+    from memory.l3.test_summary_store import _BatchTrackingEmbeddingService
+    from memory.test_durable_forgetting import _build_memory, _event
+
+    memory = _build_memory(tmp_path)
+    summaries = L3SummaryStore(
+        db_path=str(tmp_path / "ranked.db"),
+        embedding_service=_BatchTrackingEmbeddingService(),
+        async_embeddings=False,
+    )
+    await memory.initialize(start_workers=False)
+    await summaries.initialize()
+    try:
+        await memory.l1.store(_event("private"))
+        await memory.l1.store(replace(_event("manual"), source="manual_entry"))
+        for i in range(66):
+            refs = ["private" if i else "manual"]
+            await _seed_summary(
+                summaries, summary_id=f"summary-{i}", period_start=i, period_end=i + 1,
+                content="career" if i else "planning", source_event_ids=refs, source_event_count=1,
+            )
+            await _seed_skill(
+                memory.l4, skill_id=f"skill-{i}", skill_name=f"deploy_{i}",
+                optimized_prompt="deploy deploy" if i else "a much longer note about a procedure",
+                source_event_ids=refs, updated_at=i,
+            )
+
+        # The display sample omits a previous attempt from another source.
+        for key in ("mixed", "missing"):
+            await _seed_skill(
+                memory.l4, skill_id=key, skill_name=f"deploy_{key}", optimized_prompt="deploy deploy",
+                source_event_ids=["manual"], total_attempts=2,
+            )
+        async with aiosqlite.connect(memory.l4.db_path) as db:
+            await db.execute(
+                "INSERT INTO l4_skill_event_links(skill_id, event_id, created_at) VALUES ('mixed', 'private', 0)"
+            )
+            await db.commit()
+
+        service = HybridRetrievalService(memory)
+        service._l3 = L3Handler(summaries)
+        plans = [
+            LayerQueryPlan("L3", L3Conditions(content_query="career", limit=1)),
+            LayerQueryPlan("L4", L4Conditions(content_query="deploy", limit=2), time_range=TimeRange(end=0.0)),
+        ]
+
+        async def recall(source: str) -> RetrievalPayload:
+            result = RetrievalPayload()
+            await service._execute_and_merge_plans(
+                plans, result, l1=service._l1,
+                request=RetrievalQuery(query="career deploy", user_id="u1", is_local_llm=True, source_filters=[source]),
+            )
+            return result
+
+        selected = await recall("manual_entry")
+        assert [row["summary_id"] for row in selected.l3_reflections] == ["summary-0"]
+        assert [row["skill_id"] for row in selected.l4_procedures] == ["skill-0"]
+        assert selected.l4_procedures[0]["source_event_ids"] == ["manual"]
+        other = await recall("chat")
+        assert [row["source_event_ids"] for row in other.l3_reflections] == [["private"]]
+        assert [row["source_event_ids"] for row in other.l4_procedures] == [["private"], ["private"]]
+    finally:
+        await summaries.shutdown()
+        await memory.shutdown()

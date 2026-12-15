@@ -107,12 +107,28 @@ class HybridRetrievalPlanExecutionMixin:
     ) -> Any:
         if isinstance(plan.conditions, L2Conditions):
             plan = replace(plan, conditions=replace(plan.conditions, original_query=request.query))
+        l3, l4 = host._l3, host._l4
+        # Every reflection is evidence-backed. A current skill is cross-session
+        # advice unless the caller selects a specific source or domain.
+        if plan.layer == "L3" or (plan.layer == "L4" and (request.source_filters or request.domain_filters)):
+            from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+            from ..recall_events import govern_summary_evidence
+
+            scopes = getattr(l1, "_l1_retrieval_scopes", None) or USER_VISIBLE_L1_RETRIEVAL_SCOPES
+
+            async def check(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                return await govern_summary_evidence(host._memory, rows, request, scopes)
+
+            if plan.layer == "L3" and l3 is not None:
+                l3 = l3.with_source_check(check)
+            if plan.layer == "L4" and l4 is not None:
+                l4 = l4.with_source_check(check)
         return await execute_layer_plan(
             plan,
             l1=l1,
             l2=host._l2,
-            l3=host._l3,
-            l4=host._l4,
+            l3=l3,
+            l4=l4,
             session_id=request.session_id,
             user_id=request.user_id,
         )

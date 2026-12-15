@@ -252,6 +252,14 @@ class L3StoreProtocol(Protocol):
         period: tuple[float | None, float | None] | None = ...,
     ) -> List[Tuple[str, float]]: ...
 
+    async def ranked_summary_ids(
+        self,
+        *,
+        query: str,
+        summary_type: str | None = ...,
+        period: tuple[float | None, float | None] | None = ...,
+    ) -> list[str]: ...
+
     async def vector_search(
         self,
         *,
@@ -307,4 +315,6 @@ class L4StoreProtocol(Protocol):
     async def fetch_by_ids(
         self,
         skill_ids: List[str],
+        *,
+        full_lineage: bool = ...,
     ) -> List[Dict[str, Any]]: ...
