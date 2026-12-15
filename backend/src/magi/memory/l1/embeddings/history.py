@@ -36,7 +36,9 @@ async def local_profile(
     service = host._embedding_service
     if not host._vectors_enabled() or service is None:
         return None
-    profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+    profile: EmbeddingProfile | None = await service.get_active_profile(
+        text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
+    )
     if profile is None or profile.identity_kind != "local" or not profile.dimension:
         return None
     if session is None:
