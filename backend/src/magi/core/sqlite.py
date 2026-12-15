@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 import sqlite3
@@ -15,6 +15,7 @@ import aiosqlite
 
 from .async_cleanup import finish_cleanup
 from .operation_timing import measure
+from .read_session import session_readers
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,6 +294,57 @@ def connect_sqlite(
         raise
 
 
+_ReaderKey = tuple[str, float, bool]
+
+
+class _SqliteReaders:
+    """Idle handles for a single request, never shared between tasks or transactions."""
+
+    def __init__(self) -> None:
+        self.idle: dict[_ReaderKey, tuple[aiosqlite.Connection, tuple[int, int]]] = {}
+
+    async def close(self) -> None:
+        async with AsyncExitStack() as stack:
+            for db, _ in self.idle.values():
+                stack.push_async_callback(db.close)
+            self.idle.clear()
+
+    @asynccontextmanager
+    async def borrow(
+        self, db_path: str | Path, timeout_seconds: float, use_row_factory: bool,
+    ) -> AsyncIterator[aiosqlite.Connection]:
+        key = (str(db_path), timeout_seconds, use_row_factory)
+        stamp = await asyncio.to_thread(lambda: _wal_file_stamp(Path(db_path).expanduser()))
+        cached = self.idle.pop(key, None)
+        if cached:
+            db, identity = cached
+            if stamp is None or stamp.identity != identity:
+                await finish_cleanup(db.close())
+                raise sqlite3.OperationalError("Database replaced during a read session")
+        else:
+            db = await connect_aiosqlite(
+                db_path, profile="readonly", timeout_seconds=timeout_seconds,
+                use_row_factory=use_row_factory,
+            )
+        try:
+            if not cached:
+                await db.execute("PRAGMA query_only = ON")
+            yield db
+            # A caller may have used BEGIN to read a consistent group of rows.
+            # End that snapshot before the next borrow can check current policy.
+            if db.in_transaction:
+                await db.rollback()
+        except BaseException:
+            # A cancelled statement can still be queued in the worker.
+            await finish_cleanup(db.close())
+            raise
+        if stamp is None or key in self.idle or len(self.idle) >= 8:
+            await finish_cleanup(db.close())
+        else:
+            db.row_factory = aiosqlite.Row if use_row_factory else None
+            self.idle[key] = db, stamp.identity
+
+
 @asynccontextmanager
 async def sqlite_connection_async(
     db_path: str | Path,
@@ -301,7 +353,13 @@ async def sqlite_connection_async(
     timeout_seconds: float = 30.0,
     use_row_factory: bool = True,
 ) -> AsyncIterator[aiosqlite.Connection]:
-    """Yield an async SQLite connection and always close it."""
+    """Borrow a request reader or close the standalone connection on exit."""
+    if profile == "readonly" and str(db_path) != ":memory:":
+        readers = session_readers(_SqliteReaders)
+        if readers is not None:
+            async with readers.borrow(db_path, timeout_seconds, use_row_factory) as db:
+                yield db
+            return
     db = await connect_aiosqlite(
         db_path,
         profile=profile,

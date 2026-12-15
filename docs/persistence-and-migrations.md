@@ -96,6 +96,15 @@ for the connection result and closes it; context exit waits for pending work and
 closure, including repeated cancellation. Shutdown must not report completion
 while these operations can still create or update database files.
 
+Ranked search can group sequential reads in `magi.core.read_session.read_session`.
+Each storage adapter owns its readers within the requesting task. SQLite keeps
+up to eight idle `readonly` handles per session. It enables query-only mode,
+checks the file identity on reuse, and ends each short read transaction when
+the repository returns the handle. Consumers must exhaust or close result sets
+inside each borrow. New commits are visible to subsequent authorization reads.
+Nested borrows, writers and child tasks use independent handles. An interrupted
+read retires its handle and cancellation waits for all session readers to close.
+
 History-import progress, preview details, scheduler status and job-history queries
 use the shared `readonly` profile. Reads retain the database's existing journal mode and use
 the workload's busy timeout during a final WAL checkpoint. Write profiles own
