@@ -15,6 +15,7 @@ import numpy as np
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.sqlite import sqlite_connection_async
 from ..events.source_titles import compact_source_title
+from .embedding.local_cosine import normalize_rows, query_scores
 from .embedding.ports import LocalVector
 from .history_objects import is_page, object_ref, page_scope
 from .source_recall import recall_profile
@@ -112,15 +113,14 @@ class Similarities:
                 rows.extend(blocks)
         matrix = np.asarray(rows, dtype=np.float32)
         if rows:
-            matrix /= np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-9)
+            normalize_rows(matrix)
         return cls(matrix, spans)
 
     def scores(self, anchor: str = "", *, query: list[float] | None = None) -> dict[str, float]:
         if not self.spans:
             return {}
         if query:
-            vector = np.asarray(query, dtype=np.float32)
-            values = self.chunks @ (vector / max(float(np.linalg.norm(vector)), 1e-9))
+            values = query_scores(self.chunks, query)
         elif anchor in self.spans:
             start, end = self.spans[anchor]
             # A long anchor must not allocate the entire pairwise product.

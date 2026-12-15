@@ -27,6 +27,27 @@ class LocalVectorReader(Protocol):
     ) -> dict[str, LocalVector]: ...
 
 
+@dataclass(slots=True)
+class LocalScores:
+    """Best float32 cosine and number of scored children per present parent."""
+
+    scores: dict[str, float]
+    counts: dict[str, int]
+
+
+@runtime_checkable
+class LocalVectorScorer(LocalVectorReader, Protocol):
+    """Exact dense or sparse scoring of an ordered, pre-authorized child mapping."""
+
+    async def score_local_vectors(
+        self, *, parents: dict[str, str], model_key: str, dimension: int, query: list[float]
+    ) -> LocalScores: ...
+
+    async def local_vector_revision(self) -> tuple[object, ...] | None:
+        """An opaque in-process read fence. None disallows result reuse."""
+        ...
+
+
 class EmbeddingRebuildIdentityChangedError(RuntimeError):
     """A rebuild produced incompatible model or dimension identities."""
 

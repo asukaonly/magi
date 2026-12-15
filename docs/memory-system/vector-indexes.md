@@ -188,3 +188,21 @@ chunks in batches of at most 500 IDs. This is a transport batch size.
 The last chunk of a long document is eligible even after thousands of
 other chunks. A scan binds the query encoding and model identity to the
 request. A later batch cannot contribute vectors from a different profile.
+
+## Exact local history scoring
+
+The optional `LocalVectorScorer` takes only an ordered mapping of authorized
+children to parents, one hard identity, dimension and local query vector.
+It returns the highest float32 cosine and number of present children per
+parent. It applies no top-K cutoff or confidence policy. Both raw history
+comparison and storage-side scoring use the same normalization and dot product.
+
+SQLite selects point reads for narrow or scattered batches. For the bundled
+little-endian sqlite-vec 0.1.9 layout, a dense batch can read physical blocks
+in one statement with its model registry and location map. The reader checks
+the extension and table format, bounds block transfer to 8 MiB, and verifies
+each requested slot's validity and row ID before copying authorized rows into
+the work matrix. An unrecognized layout or failed slot check uses vec0 point
+reads. No raw block cache survives a query. The index revision combines the
+connection lifetime, its change counter and SQLite's external data version.
+It fences vector reuse only. Event access and governance have separate owners.

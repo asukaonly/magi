@@ -18,6 +18,7 @@ import aiosqlite
 import sqlite_vec
 
 from ...core.sqlite import connect_aiosqlite
+from .sqlite_vec_scoring import SqliteVecScoringMixin
 from .sqlite_vec_search import SqliteVecSearchMixin
 from .ports import EmbeddingRebuildIdentityChangedError
 from .sqlite_vec_types import _deserialize_float32_blob
@@ -67,7 +68,7 @@ def _coordinator_for(db_path: str, registry_table: str) -> _VectorIndexCoordinat
     return coordinator
 
 
-class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
+class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoringMixin):
     """Manage sqlite-vec virtual tables and row-id mappings for one memory layer."""
 
     local_vector_reads = True
@@ -123,6 +124,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin):
                 await asyncio.shield(db.close())
                 raise
             self._db = db
+            self._read_token = object()
             self._initialized = True
 
     @asynccontextmanager
