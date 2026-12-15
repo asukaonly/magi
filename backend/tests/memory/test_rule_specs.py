@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from magi.memory.hybrid_retrieval.rule_specs import (
     extract_location_constraint,
-    infer_source_domain_filters,
     infer_semantic_constraints,
 )
 
@@ -28,8 +27,3 @@ def test_extract_location_constraint_distinguishes_target_and_interaction_scope(
     assert (target_constraint.scope, target_constraint.facet, target_constraint.raw_value) == (
         "target", "located_in", "杭州"
     )
-
-
-def test_infer_source_domain_filters_uses_central_specs() -> None:
-    assert infer_source_domain_filters("我浏览了什么网页") == (["chrome_history"], ["external_activity"])
-    assert infer_source_domain_filters("我们刚才聊天聊了什么") == (["chat"], ["user_authored"])

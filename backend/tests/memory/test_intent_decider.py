@@ -336,13 +336,17 @@ class TestSourceDomainInference:
         assert l1_plans[0].conditions.source_filters == ["custom_source"]
         assert l1_plans[0].conditions.domain_filters == ["custom_domain"]
 
-    def test_no_keyword_source_inference(self, decider: RuleBasedIntentDecider):
+    @pytest.mark.parametrize("query", [
+        "我浏览了哪些网站", "我们刚才聊天聊了什么", "my recent git commands", "journal notes", "calendar", "听了什么音乐",
+    ])
+    def test_no_keyword_source_inference(self, decider: RuleBasedIntentDecider, query: str):
         """Without caller-provided filters, rule engine returns no source filters."""
-        inp = IntentDeciderInput(query="我浏览了哪些网站")
+        inp = IntentDeciderInput(query=query)
         result = decider.evaluate(inp)
         l1_plans = [p for p in result.plans if isinstance(p.conditions, L1Conditions)]
         assert len(l1_plans) >= 1
         assert l1_plans[0].conditions.source_filters is None
+        assert l1_plans[0].conditions.domain_filters is None
 
 
 # -----------------------------------------------------------------------
