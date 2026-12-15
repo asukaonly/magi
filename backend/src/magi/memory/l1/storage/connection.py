@@ -9,11 +9,19 @@ from ....core.persistence_errors import PersistenceConflictError, PersistenceUna
 from ....core.sqlite import sqlite_connection_async
 
 
+def _casefold(text: object) -> str:
+    return text.casefold() if isinstance(text, str) else ""
+
+
 @asynccontextmanager
-async def event_connection(db_path: str, *, profile: str = "default") -> AsyncIterator[aiosqlite.Connection]:
+async def event_connection(
+    db_path: str, *, profile: str = "default", casefold: bool = False,
+) -> AsyncIterator[aiosqlite.Connection]:
     """Drain connection cleanup before exposing a driver-independent failure."""
     try:
         async with sqlite_connection_async(db_path, profile=profile) as db:
+            if casefold:
+                await db.create_function("magi_casefold", 1, _casefold, deterministic=True)
             yield db
     except aiosqlite.IntegrityError as exc:
         raise PersistenceConflictError("Memory event violates a persistence constraint") from exc

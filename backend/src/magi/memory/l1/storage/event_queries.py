@@ -75,14 +75,14 @@ class SqliteEventQueries:
 
     async def query_event_history(self, query: EventHistoryQuery) -> list[MemoryEventRecord]:
         sql, args = _history_statement(query)
-        async with event_connection(self._db_path, profile="readonly") as db:
+        async with event_connection(self._db_path, profile="readonly", casefold=bool(query.text)) as db:
             db.row_factory = aiosqlite.Row
             rows = await db.execute_fetchall(sql, args)
         return [_record(row) for row in rows]
 
     async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:
         sql, args = _history_statement(scope, projection=True)
-        return await projected_history_batch(self._db_path, sql, args)
+        return await projected_history_batch(self._db_path, sql, args, casefold=bool(scope.text))
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview:
         return await read_event_overview(self._db_path, query)

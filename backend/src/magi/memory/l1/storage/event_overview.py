@@ -45,10 +45,8 @@ async def read_event_overview(db_path: str, query: EventOverviewQuery) -> EventO
         f"SELECT event_id, timestamp, source, importance_score, {bucket} AS bucket "
         f"FROM fact_events INDEXED BY {index} WHERE {where}"
     )
-    async with event_connection(db_path, profile="readonly") as db:
+    async with event_connection(db_path, profile="readonly", casefold=bool(query.term_groups)) as db:
         db.row_factory = aiosqlite.Row
-        if query.term_groups:
-            await db.create_function("magi_casefold", 1, str.casefold, deterministic=True)
         await db.execute("BEGIN")
         async with db.execute(
             f"WITH scoped AS ({scoped}) SELECT bucket, source, COUNT(*) AS count FROM scoped GROUP BY bucket, source",

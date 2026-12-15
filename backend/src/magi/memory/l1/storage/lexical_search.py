@@ -100,7 +100,8 @@ class SqliteEventLexicalSearch:
             return []
         options = _Bm25SearchOptions(limit, strict, scope, offset)
         user_id = scope.user_id if isinstance(scope, EventHistoryQuery) else scope["user_id"]
-        async with event_connection(self._db_path, profile="readonly") as db:
+        casefold = isinstance(scope, EventHistoryQuery) and bool(scope.text)
+        async with event_connection(self._db_path, profile="readonly", casefold=casefold) as db:
             await db.execute("BEGIN")
             result = await self._run_bm25_search_phases(
                 db,

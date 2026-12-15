@@ -58,7 +58,10 @@ original. Records marked `local_only` for reading require the authenticated
 local owner. Source and connection filters narrow the host's retained scope.
 
 `POST /api/timeline/find` takes literal title/body text in the body and optional
-half-open occurrence bounds. `GET /api/timeline/events/{event_id}/around`
+half-open occurrence bounds. The SQLite reader and the retained reader use
+Unicode case folding on literal substrings, including fragments inside words.
+An FTS token or derived term cannot replace the literal check.
+`GET /api/timeline/events/{event_id}/around`
 reauthorizes its anchor, keeps explicit source filters and reads 30 minutes on
 each side across sessions. Both use strict `(timestamp, event_id)` ordering.
 Short-lived opaque continuations bind the device, scope, query, anchor,

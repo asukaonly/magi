@@ -142,3 +142,31 @@ async def test_batch_and_provider_byte_limits_advance_without_dropping_oversized
     with bind_retained_scope(RetainedSourceScope(("author",), lambda row: row["author_type"] == "user")):
         assert len([row async for page in scan.batches() for row in page]) == 4
     assert [call.operation for call in provider.calls] == ["query_event_history"]
+
+
+async def test_sqlite_literal_history_matches_retained_unicode_substrings_across_fields(owner):
+    history, _, _ = owner
+    store = history.memory.l1
+    await store.store(_event("body", "Uferschloss Straße"))
+    await store.store(_event("title", "guide", metadata_json={"activity_snapshot": {"title": "Straße"}}))
+    await store.store(_event("fallback", "guide", metadata_json={
+        "activity_snapshot": {"title": ""}, "title": "Straße",
+    }))
+    await store.store(_event("after", "Straße", timestamp=11))
+    await store.store(_event("other", "Strasse", user_id="other"))
+    ids = ["title", "fallback", "body"]
+
+    async def literals():
+        for word in ("straße", "STRASSE", "STRASS", "raß"):
+            page = await history.find(query=word, start=10, end=11, include_archived=True)
+            assert page["coverage"] == "complete"
+            assert [row["event_id"] for row in page["events"]] == ids
+
+    await literals()
+    scan = await _scan(history, text="STRASS")
+    assert [row["event_id"] async for page in scan.batches() for row in page] == ids
+    assert {key for key, _ in await store.bm25_search("guide", scope=scan.scope)} == {"title", "fallback"}
+    await history.memory._archive_l1_events([await store.get_event(key) for key in ids], archived_at=1700000000)
+    for key in ids:
+        await store.mark_deleted(key)
+    await literals()

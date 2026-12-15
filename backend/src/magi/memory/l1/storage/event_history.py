@@ -7,7 +7,6 @@ import aiosqlite
 
 from ...event_contracts import MemoryDomain
 from ...evidence import L1RetrievalScope
-from ...hybrid_retrieval.fts_utils import tokenize_for_fts
 from ..ports import HISTORY_SCAN_SIZE, EventHistoryBatch, EventHistoryQuery, EventHistoryRow
 from .connection import event_connection
 from .event_mapping import decode_event_metadata
@@ -49,18 +48,15 @@ def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
         clauses.append(f"json_extract({metadata}, '$.source_connection_id') = ?")
         args.append(query.source_connection_id)
     if query.text:
-        # The index also contains derived terms. Verify each hit against the original
-        # title/body in the owner reader. Literal fallback covers unsegmented short
-        # words, missing index rows and titles outside the indexed source projection.
-        tokenized = tokenize_for_fts(query.text)
-        match = '"' + tokenized.replace('"', '""') + '"'
+        # Keep the occurrence index as the driver. Token search is a separate
+        # ranking path and cannot prove a Unicode substring match.
         clauses.append(
-            "(event_id IN (SELECT event_id FROM l1_events_fts WHERE l1_events_fts MATCH ?) "
-            "OR instr(lower(content), lower(?)) > 0 OR "
-            f"instr(lower(COALESCE(json_extract({metadata}, '$.activity_snapshot.title'), "
-            f"json_extract({metadata}, '$.title'))), lower(?)) > 0)"
+            "(instr(magi_casefold(content), ?) > 0 OR "
+            f"instr(magi_casefold(COALESCE(NULLIF(json_extract({metadata}, '$.activity_snapshot.title'), ''), "
+            f"json_extract({metadata}, '$.title'))), ?) > 0)"
         )
-        args.extend((match, query.text, query.text))
+        folded = query.text.casefold()
+        args.extend((folded, folded))
     return " AND ".join(clauses), args
 
 
@@ -72,12 +68,12 @@ _SCOPE_LABELS = {int(value): value.label for value in L1RetrievalScope}
 
 
 async def projected_history_batch(
-    db_path: str, sql: str, args: tuple[Any, ...],
+    db_path: str, sql: str, args: tuple[Any, ...], *, casefold: bool,
 ) -> EventHistoryBatch:
     """Decode only ranking, ownership and governance fields for a bounded page."""
     rows: list[EventHistoryRow] = []
     size = 0
-    async with event_connection(db_path, profile="readonly") as db:
+    async with event_connection(db_path, profile="readonly", casefold=casefold) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(sql, args) as cursor:
             async for raw in cursor:
