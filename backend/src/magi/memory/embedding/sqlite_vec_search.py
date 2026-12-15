@@ -11,7 +11,7 @@ import sqlite_vec
 
 from .embedding_service import EmbeddingResult
 from .ports import LocalVector, VectorSearchHit
-from .scoped_search import nearest_parents, scan_distances
+from .scoped_search import ScopedParents, nearest_parents, scan_distances
 from .sqlite_vec_types import _deserialize_float32_blob
 
 
@@ -76,13 +76,12 @@ class SqliteVecSearchMixin:
         return hits
 
     async def scoped_neighbors(
-        self, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+        self, *, embedding: EmbeddingResult, parents: ScopedParents, limit: int,
         partition_value: str | None, max_distance: float | None,
     ) -> list[VectorSearchHit]:
         """Use a short exact vec0 prefix only when it proves the scoped result."""
-        if not parents or limit <= 0:
-            return []
-        if len(parents) > _SQLITE_VEC_MAX_K and limit < _SQLITE_VEC_MAX_K:
+        if (parents.intersect is not None and parents.size_hint > _SQLITE_VEC_MAX_K
+                and limit < _SQLITE_VEC_MAX_K):
             # Both readers use L2. vec0 may choose arbitrarily among equal
             # distances. A strictly worse last row rules out unseen ties at K.
             # A short registry join alone never proves the scope was exhausted.
@@ -91,12 +90,13 @@ class SqliteVecSearchMixin:
                 limit=min(_SQLITE_VEC_MAX_K, max(96, 4 * limit)),
             )
             if pool and isfinite(pool[-1].distance):
-                best = nearest_parents(pool, parents, limit, max_distance)
+                allowed = await parents.intersect([hit.entity_id for hit in pool])
+                best = nearest_parents(pool, allowed, limit, max_distance)
                 if len(best) == limit and best[-1].distance < pool[-1].distance:
                     return best
         return await scan_distances(
-            self, embedding=embedding, parents=parents, limit=limit,
-            partition_value=partition_value, max_distance=max_distance,
+            lambda ids: self.distances(embedding=embedding, entity_ids=ids, partition_value=partition_value),
+            parents=parents, limit=limit, max_distance=max_distance, batch_size=2048,
         )
 
     async def distances(

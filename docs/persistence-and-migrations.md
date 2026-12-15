@@ -142,6 +142,23 @@ startup; `StructuredStorageModule` injects their typed repository ports.
 The backend type gate checks the SDK storage models and ports together with
 their host consumers so extracting a contract cannot erase its static types.
 
+A storage session can opt into specific search operations with the typed
+`StorageOpened.capabilities` field. SQLite advertises `event_search_v1` for
+`memory_events` and binds a separate `event_search` dispatcher. The event proxy
+only exposes this port when the session offers it. The base `events` operation
+list remains independent, so providers can implement their own query plans
+incrementally. A failed advertised operation propagates as a storage failure.
+It never redirects a read to a different database.
+
+Scope-aware FTS receives exactly one filter family. Chat uses inclusive event
+ranges and owner history uses a half-open interval, connection, seek position
+and snapshot watermark. The selected provider applies these filters before
+deciding whether to relax an expression or limit the result. Host-only policy
+still filters originals before release. Providers offering only the base port
+control lexical relaxation and can require additional reads to resolve the
+full scope. Keep production-path validation through the provider session in
+`backend/tests/memory/l1/test_provider_search.py`.
+
 The current selectable domains are `chat`, `memory_events` (L1), and `channels`
 (including outreach). Other memory projections, vectors, runtime traces, identity,
 scheduler and service authorization retain their existing owners. A storage

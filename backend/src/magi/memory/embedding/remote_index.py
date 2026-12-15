@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from itertools import islice
 import math
 import time
 from collections.abc import Awaitable, Callable
@@ -20,7 +19,7 @@ from .ports import (
     MutationGuard,
     VectorSearchHit,
 )
-from .scoped_search import nearest_parents
+from .scoped_search import ScopedParents, nearest_parents, scan_distances
 from .projection import VectorProjectionOperation, VectorProjectionRepository, embedding_model_key
 
 logger = logging.getLogger(__name__)
@@ -418,13 +417,13 @@ class RemoteVectorIndex:
         ][:limit]
 
     async def scoped_neighbors(
-        self, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+        self, *, embedding: EmbeddingResult, parents: ScopedParents, limit: int,
         partition_value: str | None, max_distance: float | None,
     ) -> list[VectorSearchHit]:
         """Use one remote deadline and bounded responses even for sparse scopes."""
         await self.initialize()
         async with asyncio.timeout(self._request_timeout):
-            if len(parents) > 1024:
+            if parents.intersect is not None and parents.size_hint > 1024:
                 # A bounded prefix can satisfy a broad request in one pass.
                 # Missing eligible parents trigger a scoped search, never a
                 # request to return the entire collection.
@@ -432,15 +431,14 @@ class RemoteVectorIndex:
                     embedding=embedding, limit=min(limit * 4, 512),
                     partition_value=partition_value, _prefix_only=True,
                 )
-                best = nearest_parents(prefix, parents, limit, max_distance)
+                allowed = await parents.intersect([hit.entity_id for hit in prefix])
+                best = nearest_parents(prefix, allowed, limit, max_distance)
                 if len(best) == limit:
                     return best
-            keys = iter(parents)
-            best = []
-            while batch := list(islice(keys, 1024)):
-                rows = await self._scoped_distances(embedding, batch, partition_value)
-                best = nearest_parents((*best, *rows), parents, limit, max_distance)
-            return best
+            return await scan_distances(
+                lambda ids: self._scoped_distances(embedding, ids, partition_value),
+                parents=parents, limit=limit, max_distance=max_distance, batch_size=1024,
+            )
 
     async def _scoped_distances(
         self, embedding: EmbeddingResult, ids: list[str], partition: str | None,

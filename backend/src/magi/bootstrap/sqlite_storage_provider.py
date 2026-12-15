@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable
 from uuid import uuid4
 
-from magi_plugin_sdk.storage import StorageCall, StorageOpen, StorageOpened, StorageResult
+from magi_plugin_sdk.storage import StorageCall, StorageCapability, StorageOpen, StorageOpened, StorageResult
 from magi_plugin_sdk.storage_dispatch import (
     RepositoryDispatcher, CHANNEL_REPOSITORY_CONTRACTS, CHANNEL_REPOSITORY_METHODS,
+    EVENT_SEARCH_CONTRACTS, EVENT_SEARCH_METHODS,
     EVENT_REPOSITORY_CONTRACTS, EVENT_REPOSITORY_METHODS, CHAT_REPOSITORY_CONTRACTS, CHAT_REPOSITORY_METHODS,
 )
 from magi_plugin_sdk.storage_transfer import SnapshotTransport
@@ -55,6 +57,11 @@ class SqliteStorageProvider:
             await finish_cleanup(asyncio.to_thread(run_upgrade_head, self.paths, targets=(target,)))
         if not target.db_path(self.paths).exists():
             raise RuntimeError("Selected SQLite storage has not been initialized")
+        capabilities: frozenset[StorageCapability] = frozenset()
+        methods: Mapping[str, tuple[str, ...]]
+        contracts: Mapping[str, type]
+        transfer: SqliteChannelStateTransfer | SqliteEventStateTransfer | RelationalChatStateTransfer
+        snapshot: type[ChannelStorageSnapshot | EventStorageSnapshot | ChatStorageSnapshot]
         if request.domain == "channels":
             path = str(self.paths.channels_db_path)
             repositories = {
@@ -66,8 +73,11 @@ class SqliteStorageProvider:
             transfer, snapshot = SqliteChannelStateTransfer(path), ChannelStorageSnapshot
         elif request.domain == "memory_events":
             path = str(self.paths.l1_memory_db_path)
-            repositories = {"events": SqliteMemoryEventRepository(path)}
-            methods, contracts = EVENT_REPOSITORY_METHODS, EVENT_REPOSITORY_CONTRACTS
+            events = SqliteMemoryEventRepository(path)
+            repositories = {"events": events, "event_search": events.scoped_search}
+            methods = {**EVENT_REPOSITORY_METHODS, **EVENT_SEARCH_METHODS}
+            contracts = {**EVENT_REPOSITORY_CONTRACTS, **EVENT_SEARCH_CONTRACTS}
+            capabilities = frozenset({"event_search_v1"})
             transfer, snapshot = SqliteEventStateTransfer(path), EventStorageSnapshot
         else:
             writes = SqliteChatDatabase(self.paths.chat_db_path)
@@ -86,7 +96,10 @@ class SqliteStorageProvider:
             version = str(row[0])
         identifier = uuid4().hex
         self.sessions[identifier] = SqliteStorageSession(dispatcher, SnapshotTransport(transfer, snapshot))
-        return StorageOpened(session_id=identifier, target_identity=self.target_identity, schema_version=version)
+        return StorageOpened(
+            session_id=identifier, target_identity=self.target_identity, schema_version=version,
+            capabilities=capabilities,
+        )
 
     async def invoke(self, request: StorageCall) -> StorageResult:
         session = self.sessions.get(request.session_id)

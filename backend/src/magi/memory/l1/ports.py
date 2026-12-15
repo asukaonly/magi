@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery as EventHistoryQuery
 from magi_plugin_sdk.storage_models.event_records import (
@@ -17,7 +17,27 @@ from magi_plugin_sdk.storage_models.event_records import (
     EventSourceIdentity as EventSourceIdentity,
 )
 
+from magi_plugin_sdk.storage_models.event_search import (
+    ChunkPosition as ChunkPosition,
+    EventChunkPage as EventChunkPage,
+    EventChunkQuery as EventChunkQuery,
+    EventLexicalQuery as EventLexicalQuery,
+    SEARCH_PAGE_SIZE as SEARCH_PAGE_SIZE,
+)
+from magi_plugin_sdk.storage_ports.event_search import EventSearchOperations as EventSearchOperations
 from magi_plugin_sdk.storage_ports.events import EventStorageOperations
 
+
 class MemoryEventRepository(EventStorageOperations, Protocol):
-    """The memory domain consumes the complete event persistence contract."""
+    """The memory domain consumes the selected session's event services."""
+
+
+@runtime_checkable
+class _EventSearchBinding(Protocol):
+    @property
+    def scoped_search(self) -> EventSearchOperations | None: ...
+
+
+def event_search_port(repository: MemoryEventRepository) -> EventSearchOperations | None:
+    """Use only a declared query port. Base providers need no optional methods."""
+    return repository.scoped_search if isinstance(repository, _EventSearchBinding) else None

@@ -1,7 +1,8 @@
 """Rank only eligible vector IDs, spending one candidate slot per parent."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from heapq import nsmallest
 from itertools import islice
 from math import isfinite
@@ -9,6 +10,29 @@ from typing import Protocol, runtime_checkable
 
 from .embedding_service import EmbeddingResult
 from .ports import VectorIndex, VectorSearchHit
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedParents:
+    """Single-use eligible child mappings supplied by the source owner.
+
+    Only a reader with a bounded candidate intersection can try a prefix.
+    A size hint selects a plan and never limits the subsequent full scan.
+    """
+
+    pages: AsyncIterable[dict[str, str]]
+    size_hint: int = 0
+    intersect: Callable[[list[str]], Awaitable[dict[str, str]]] | None = None
+
+    @classmethod
+    def from_mapping(cls, parents: dict[str, str]) -> ScopedParents:
+        async def pages() -> AsyncIterator[dict[str, str]]:
+            yield parents
+
+        async def intersect(ids: list[str]) -> dict[str, str]:
+            return {key: parents[key] for key in ids if key in parents}
+
+        return cls(pages(), len(parents), intersect)
 
 
 @runtime_checkable
@@ -21,7 +45,7 @@ class _ExactDistanceReader(Protocol):
 @runtime_checkable
 class _ScopedNeighborReader(Protocol):
     async def scoped_neighbors(
-        self, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+        self, *, embedding: EmbeddingResult, parents: ScopedParents, limit: int,
         partition_value: str | None, max_distance: float | None,
     ) -> list[VectorSearchHit]: ...
 
@@ -43,22 +67,24 @@ def nearest_parents(
 
 
 async def scan_distances(
-    index: _ExactDistanceReader, *, embedding: EmbeddingResult, parents: dict[str, str],
-    limit: int, partition_value: str | None, max_distance: float | None,
+    read: Callable[[list[str]], Awaitable[list[VectorSearchHit]]],
+    *, parents: ScopedParents, limit: int, max_distance: float | None, batch_size: int,
 ) -> list[VectorSearchHit]:
-    """Score all eligible children with a bounded working set."""
-    keys = iter(parents)
+    """Carry only winning IDs between pages, even when a parent spans many pages."""
     best: list[VectorSearchHit] = []
-    while batch := list(islice(keys, 2048)):
-        rows = await index.distances(
-            embedding=embedding, entity_ids=batch, partition_value=partition_value,
-        )
-        best = nearest_parents((*best, *rows), parents, limit, max_distance)
+    retained: dict[str, str] = {}
+    async for page in parents.pages:
+        keys = iter(page)
+        while batch := list(islice(keys, batch_size)):
+            rows = await read(batch)
+            retained.update((key, page[key]) for key in batch)
+            best = nearest_parents((*best, *rows), retained, limit, max_distance)
+            retained = {hit.entity_id: retained[hit.entity_id] for hit in best}
     return best
 
 
 async def search_scoped_vectors(
-    index: VectorIndex, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+    index: VectorIndex, *, embedding: EmbeddingResult, parents: dict[str, str] | ScopedParents, limit: int,
     partition_value: str | None = None, max_distance: float | None = None,
 ) -> list[VectorSearchHit]:
     """Return each eligible parent's closest child, ordered by distance.
@@ -69,16 +95,30 @@ async def search_scoped_vectors(
     """
     if not parents or limit <= 0:
         return []
+    selection = ScopedParents.from_mapping(parents) if isinstance(parents, dict) else parents
     if isinstance(index, _ScopedNeighborReader):
         return await index.scoped_neighbors(
-            embedding=embedding, parents=parents, limit=limit,
+            embedding=embedding, parents=selection, limit=limit,
             partition_value=partition_value, max_distance=max_distance,
         )
     if isinstance(index, _ExactDistanceReader):
         return await scan_distances(
-            index, embedding=embedding, parents=parents, limit=limit,
-            partition_value=partition_value, max_distance=max_distance,
+            lambda ids: index.distances(embedding=embedding, entity_ids=ids, partition_value=partition_value),
+            parents=selection, limit=limit, max_distance=max_distance, batch_size=2048,
         )
+    if isinstance(parents, ScopedParents):
+        # An index without an ID-filtered API can only offer a bounded prefix.
+        pool = await index.search(
+            embedding=embedding, limit=4096, partition_value=partition_value, max_distance=max_distance,
+        )
+        if parents.intersect is not None:
+            allowed = await parents.intersect([hit.entity_id for hit in pool])
+        else:
+            keys = {hit.entity_id for hit in pool}
+            allowed = {}
+            async for page in parents.pages:
+                allowed.update((key, value) for key, value in page.items() if key in keys)
+        return nearest_parents(pool, allowed, limit, max_distance)
 
     target = min(limit, len(set(parents.values())))
     count = min(4096, max(32, target))

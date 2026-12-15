@@ -20,6 +20,7 @@ from .storage_ports.channels import (
 )
 from .storage_ports.chat import ChatRepository
 from .storage_ports.chat_reads import ChatStorageReads
+from .storage_ports.event_search import EventSearchOperations
 from .storage_ports.events import EventStorageOperations
 from .storage_ports.outreach import (
     OutreachDeliveryLogRepository,
@@ -32,6 +33,8 @@ CHANNEL_REPOSITORY_CONTRACTS = {
     "delivery_log": OutreachDeliveryLogRepository,
 }
 EVENT_REPOSITORY_CONTRACTS = {"events": EventStorageOperations}
+EVENT_SEARCH_CONTRACTS = {"event_search": EventSearchOperations}
+EVENT_SEARCH_METHODS = {"event_search": ("bm25_in_scope", "search_chunk_parents")}
 CHAT_REPOSITORY_CONTRACTS = {"chat": ChatRepository, "reads": ChatStorageReads}
 CHAT_REPOSITORY_METHODS = {
     repository: tuple(dict.fromkeys(

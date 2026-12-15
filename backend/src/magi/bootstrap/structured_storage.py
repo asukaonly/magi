@@ -1,10 +1,12 @@
 """Inject selected plugin repositories before their domain consumers start."""
 
+from magi_plugin_sdk.storage import StorageDomain
 from magi_plugin_sdk.storage_dispatch import CHANNEL_REPOSITORY_CONTRACTS
-from magi_plugin_sdk.storage_ports.events import EventStorageOperations
 from ..channels.ports import ChannelRepositories
 from ..outreach.ports import OutreachRepositories
-from ..db.storage_proxy import RepositoryProxy
+from ..db.storage_bindings import StorageBinding, StorageTarget
+from ..plugins.storage_registry import StorageContribution
+from ..db.storage_proxy import EventRepositoryProxy, RepositoryProxy
 from .context import RuntimeBootstrapContext, require_initialized
 from .chat_storage import ChatStorageRuntime, compose_chat_storage
 from .lifecycle import LifecycleModule
@@ -22,7 +24,7 @@ class StructuredStorageModule(LifecycleModule):
         config = require_initialized(self.context.core.config, "configuration")
         paths = require_initialized(self.context.core.runtime_paths, "runtime paths")
         runtime = require_initialized(self.context.plugins.storage_runtime, "storage plugins")
-        selected = {}
+        selected: dict[StorageDomain, tuple[StorageContribution, StorageTarget, StorageBinding]] = {}
         try:
             # Validate all bindings before any provider migrates its schema.
             for domain in ("channels", "memory_events", "chat"):
@@ -41,7 +43,7 @@ class StructuredStorageModule(LifecycleModule):
             self.context.channels.repositories = ChannelRepositories(repositories["sessions"], repositories["receipts"], repositories["binding_settings"])
             self.context.outreach.repositories = OutreachRepositories(repositories["outbox"], repositories["delivery_log"])
             events = opened["memory_events"]
-            self.context.memory.event_repository = RepositoryProxy(events.entry.provider, events.opened.session_id, "events", EventStorageOperations)
+            self.context.memory.event_repository = EventRepositoryProxy(events.entry.provider, events.opened)
             self.context.memory.event_state_transfer = events.transfer
             self.chat = compose_chat_storage(paths, opened["chat"])
             await self.chat.store.initialize()

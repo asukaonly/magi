@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, List, Tuple, cast
 
 import aiosqlite
@@ -14,7 +14,7 @@ from ....utils.diagnostic_logging import full_content_logging_enabled
 from .event_mapping import event_record_from_mapping
 from ..retrieval.search_text import get_search_text
 from ...event_retrieval import EventSearchScope
-from ..ports import EventHistoryQuery
+from ..ports import EventHistoryQuery, EventLexicalQuery
 from .event_history import history_filter
 from .event_queries import SqliteEventQueries
 from ...hybrid_retrieval.fts_utils import (
@@ -35,6 +35,7 @@ class _Bm25SearchOptions:
     limit: int
     strict: bool
     scope: EventSearchScope | EventHistoryQuery
+    offset: int = 0
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ class SqliteEventLexicalSearch:
         This avoids noise from short prefix stems such as ``crow*`` matching
         unrelated words like *crowd* or *crowded*.
         """
-        return await self.bm25_in_scope(
+        return await self._search(
             query, limit=limit, strict=strict, scope=EventSearchScope(
                 session_id=None, user_id=user_id, event_types=None, source_filters=None,
                 domain_filters=None, exclude_domain=None, time_start=start_time, time_end=end_time,
@@ -81,16 +82,26 @@ class SqliteEventLexicalSearch:
             ),
         )
 
-    async def bm25_in_scope(
+    async def bm25_in_scope(self, query: EventLexicalQuery) -> list[tuple[str, float]]:
+        scope = query.history if query.history is not None else query.scope
+        if scope is None:
+            raise ValueError("Missing lexical scope")
+        return await self._search(
+            query.text, limit=query.limit, offset=query.offset, strict=query.strict, scope=scope,
+        )
+
+    async def _search(
         self, query: str, *, limit: int, strict: bool, scope: EventSearchScope | EventHistoryQuery,
+        offset: int = 0,
     ) -> list[tuple[str, float]]:
         """Run every FTS phase under the same visibility and date constraints."""
         escaped = self._prepare_bm25_query(query)
         if not escaped or limit <= 0:
             return []
-        options = _Bm25SearchOptions(limit, strict, scope)
+        options = _Bm25SearchOptions(limit, strict, scope, offset)
         user_id = scope.user_id if isinstance(scope, EventHistoryQuery) else scope["user_id"]
-        async with event_connection(self._db_path, profile="hot_write") as db:
+        async with event_connection(self._db_path, profile="readonly") as db:
+            await db.execute("BEGIN")
             result = await self._run_bm25_search_phases(
                 db,
                 query=query,
@@ -115,66 +126,27 @@ class SqliteEventLexicalSearch:
         escaped: str,
         options: _Bm25SearchOptions,
     ) -> _Bm25PhaseResult:
-        required = await self._run_required_bm25_phases(
-            db,
-            escaped=escaped,
-            options=options,
-        )
-        if required.rows or options.strict:
-            return required
-        relaxed = await self._run_relaxed_bm25_phases(
-            db,
-            query=query,
-            escaped=escaped,
-            options=options,
-        )
-        if relaxed.rows:
-            return _Bm25PhaseResult(relaxed.phase, relaxed.rows, stemmed=required.stemmed)
-        return required
-
-    async def _run_required_bm25_phases(
-        self,
-        db: aiosqlite.Connection,
-        *,
-        escaped: str,
-        options: _Bm25SearchOptions,
-    ) -> _Bm25PhaseResult:
-        if options.strict:
-            exact = build_exact_fts_query(escaped)
-            rows = await self._run_bm25_query_with_options(db, exact, options=options)
-            if rows:
-                return _Bm25PhaseResult("exact_and", rows)
-
         stemmed = build_stemmed_fts_query(escaped) or ""
+        phases: list[tuple[str, str]] = []
+        if options.strict:
+            phases.append(("exact_and", build_exact_fts_query(escaped)))
         if stemmed:
-            rows = await self._run_bm25_query_with_options(db, stemmed, options=options)
-            if rows:
-                return _Bm25PhaseResult("stemmed_and", rows, stemmed=stemmed)
+            phases.append(("stemmed_and", stemmed))
+        phases.append(("original_and", escaped))
+        if not options.strict:
+            phases.extend(("relaxed_phrase", phrase) for phrase in self._build_relaxed_fts_queries(query))
+            or_query = build_or_fts_query(escaped)
+            if or_query and or_query != escaped:
+                phases.append(("or_fallback", or_query))
 
-        rows = await self._run_bm25_query_with_options(db, escaped, options=options)
-        if rows:
-            return _Bm25PhaseResult("original_and", rows, stemmed=stemmed)
+        for phase, expression in phases:
+            rows = await self._run_bm25_query_with_options(db, expression, options=options)
+            # An exhausted page must not relax to a different expression.
+            if rows or (options.offset and await self._run_bm25_query_with_options(
+                db, expression, options=replace(options, limit=1, offset=0),
+            )):
+                return _Bm25PhaseResult(phase, rows, stemmed=stemmed)
         return _Bm25PhaseResult("none", [], stemmed=stemmed)
-
-    async def _run_relaxed_bm25_phases(
-        self,
-        db: aiosqlite.Connection,
-        *,
-        query: str,
-        escaped: str,
-        options: _Bm25SearchOptions,
-    ) -> _Bm25PhaseResult:
-        for fallback_query in self._build_relaxed_fts_queries(query):
-            rows = await self._run_bm25_query_with_options(db, fallback_query, options=options)
-            if rows:
-                return _Bm25PhaseResult("relaxed_phrase", rows)
-
-        or_query = build_or_fts_query(escaped)
-        if or_query and or_query != escaped:
-            rows = await self._run_bm25_query_with_options(db, or_query, options=options)
-            if rows:
-                return _Bm25PhaseResult("or_fallback", rows)
-        return _Bm25PhaseResult("none", [])
 
     async def _run_bm25_query_with_options(
         self,
@@ -203,9 +175,9 @@ class SqliteEventLexicalSearch:
             "SELECT fts.event_id, bm25(l1_events_fts) AS score FROM l1_events_fts fts "
             "WHERE l1_events_fts MATCH ? AND EXISTS (SELECT 1 FROM fact_events "
             f"WHERE fact_events.event_id = fts.event_id{constraint}) "
-            "ORDER BY score, fts.event_id LIMIT ?"
+            "ORDER BY score, fts.event_id LIMIT ? OFFSET ?"
         )
-        async with db.execute(sql, (*args, options.limit)) as cursor:
+        async with db.execute(sql, (*args, options.limit, options.offset)) as cursor:
             return cast(list[tuple[Any, Any]], await cursor.fetchall())
 
     @staticmethod

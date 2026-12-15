@@ -14,7 +14,7 @@ from .chat_projections import project_chat_event_to_session, SqliteEventChatProj
 from .event_payloads import L1_EVENT_PAYLOAD_TABLE, SqliteEventPayloadRepository
 from ..embeddings.common import FACT_EVENTS_TABLE, L1_EVENT_EMBEDDING_STATE_TABLE, embedding_status_code
 from ...evidence import L1RetrievalScope
-from ..ports import EventAppend, EventAppendResult, EventVisibility, MemoryEventRecord
+from ..ports import EventAppend, EventAppendResult, EventSearchOperations, EventVisibility, MemoryEventRecord
 from .source_facets import L1_SOURCE_FACETS_TABLE, SqliteSourceFacets, source_facet_values
 from .event_mapping import event_record_from_mapping
 from .event_queries import SqliteEventQueries
@@ -34,6 +34,10 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         self._db_path = db_path
         self._entity_link_clear_generation: int | None = None
         self._payloads = SqliteEventPayloadRepository(db_path)
+
+    @property
+    def scoped_search(self) -> EventSearchOperations:
+        return self
 
     async def get_pinned_payloads(self, event_ids: list[str]) -> dict[str, str]:
         return await self._payloads.get_many(event_ids)

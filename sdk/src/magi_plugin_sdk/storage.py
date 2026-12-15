@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 StorageDomain = Literal["chat", "memory_events", "channels"]
+StorageCapability = Literal["event_search_v1"]
 
 
 class StorageContract(BaseModel):
@@ -37,6 +38,7 @@ class StorageOpened(StorageContract):
     session_id: str = Field(min_length=1, max_length=128)
     target_identity: str = Field(min_length=1, max_length=256)
     schema_version: str = Field(min_length=1, max_length=128)
+    capabilities: frozenset[StorageCapability] = frozenset()
 
 
 class StorageCall(StorageContract):

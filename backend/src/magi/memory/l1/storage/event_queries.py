@@ -10,9 +10,11 @@ import aiosqlite
 
 from .connection import event_connection
 from ...evidence import L1RetrievalScope
-from ...event_retrieval import EventSearchScope
 from ...event_contracts import MemoryDomain, author_type_label
-from ..ports import EventHistoryQuery, EventEvidenceReference, EventQuery, EventSourceIdentity, MemoryEventRecord
+from ..ports import (
+    EventChunkPage, EventChunkQuery, EventHistoryQuery, EventEvidenceReference,
+    EventQuery, EventSourceIdentity, MemoryEventRecord,
+)
 from .event_filters import L1EventFilterMixin
 from .event_mapping import decode_event_metadata, event_record_from_mapping
 from ..overview_contracts import EventOverview, EventOverviewQuery
@@ -259,30 +261,55 @@ class SqliteEventQueries:
             time_start=time_start, time_end=time_end, l1_retrieval_scopes=l1_retrieval_scopes,
         )
 
-    async def search_chunk_parents(
-        self, scope: EventSearchScope, *, profile_id: str,
-    ) -> dict[str, str]:
-        """Project just current chunk IDs from filtered parents, without reading bodies."""
+    async def search_chunk_parents(self, query: EventChunkQuery) -> EventChunkPage:
+        """Read only published, active children, using a keyset or a candidate intersection."""
         from ..embeddings.common import EmbeddingStatus
 
-        # Drive the join from the date/source selection, including for very narrow windows.
-        query = self._apply_search_filters(
-            "SELECT c.chunk_id, fact_events.event_id FROM fact_events "
-            "CROSS JOIN l1_event_embedding_state AS state USING(event_id) "
-            "CROSS JOIN l1_event_chunks AS c USING(event_id) "
+        if query.chunk_ids == ():
+            return EventChunkPage({})
+        args: list[Any] = []
+        scope = query.scope.copy()
+        if query.chunk_ids is not None:
+            # Drive point lookups from requested IDs, independent of history size.
+            source = (
+                "json_each(?) AS wanted CROSS JOIN l1_event_chunks AS c ON c.chunk_id=wanted.value "
+                "CROSS JOIN fact_events ON fact_events.event_id=c.event_id "
+            )
+            args.append(json.dumps(list(dict.fromkeys(query.chunk_ids))))
+        else:
+            index = "idx_fact_events_session_timestamp" if scope["session_id"] else "idx_fact_events_timestamp"
+            source = (
+                f"fact_events INDEXED BY {index} "
+                "CROSS JOIN l1_event_chunks AS c ON c.event_id=fact_events.event_id "
+            )
+        sql = (
+            "SELECT c.chunk_id, fact_events.event_id, timestamp, fact_events.id, c.chunk_index "
+            f"FROM {source}CROSS JOIN l1_event_embedding_state AS state ON state.event_id=fact_events.event_id "
             "WHERE deleted_at IS NULL AND state.embedding_status = ? "
-            "AND state.embedding_profile_id = ? AND c.embedding_profile_id = ?",
-            [int(EmbeddingStatus.READY), profile_id, profile_id], **scope,
+            "AND state.embedding_profile_id = ? AND c.embedding_profile_id = ? AND fact_events.id <= ?"
         )
-        if query is None:
-            return {}
-        sql, args = query
-        parents: dict[str, str] = {}
+        args.extend((int(EmbeddingStatus.READY), query.profile_id, query.profile_id, query.through))
+        if query.after is not None:
+            # Retain the boundary parent when the previous page ended mid-document.
+            ts, sequence, child = query.after
+            if scope["time_start"] is not None and scope["time_start"] <= ts:
+                scope["time_start"] = None
+            sql += " AND (timestamp, fact_events.id) >= (?, ?) AND (fact_events.id != ? OR c.chunk_index > ?)"
+            args.extend((ts, sequence, sequence, child))
+        filtered = self._apply_search_filters(sql, args, **scope)
+        if filtered is None:
+            return EventChunkPage({})
+        sql, args = filtered
+        sql += " ORDER BY timestamp, fact_events.id, c.chunk_index LIMIT ?"
         async with event_connection(self._db_path, profile="readonly") as db:
-            async with db.execute(sql, tuple(args)) as cursor:
-                while batch := await cursor.fetchmany(2048):
-                    parents.update(batch)
-        return parents
+            rows = list(await db.execute_fetchall(sql, (*args, query.limit + 1)))
+        position = None
+        if len(rows) > query.limit:
+            _, _, timestamp, sequence, index_value = rows[query.limit - 1]
+            position = (float(timestamp), int(sequence), int(index_value))
+        return EventChunkPage(
+            {chunk: parent for chunk, parent, *_ in rows[:query.limit]}, next_position=position,
+        )
 
     @staticmethod
     def _apply_search_filters(

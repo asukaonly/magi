@@ -49,18 +49,21 @@ class L1SearchPathMixin:
     ) -> tuple[list[str], dict[str, dict[str, Any]]]:
         """Constrain lexical ranking to the requested dates, then refill after authorization."""
         try:
-            count = limit
-            while True:
+            count, offset = min(limit, 500), 0
+            accepted: list[tuple[str, float]] = []
+            while len(accepted) < limit:
                 hits = await self._store.bm25_search(
-                    query, limit=count, strict=strict, scope=scope,
+                    query, limit=count, offset=offset, strict=strict, scope=scope,
                 )
                 if not hits:
-                    return [], {}
-                allowed = await self._eligible_ids([key for key, _ in hits], scope)
-                accepted = [(key, score) for key, score in hits if key in allowed][:limit]
-                if len(accepted) >= limit or len(hits) < count:
                     break
-                count *= 2
+                allowed = await self._eligible_ids([key for key, _ in hits], scope)
+                accepted.extend((key, score) for key, score in hits if key in allowed)
+                if len(hits) < count:
+                    break
+                offset += len(hits)
+                count = min(500, count * 2)
+            accepted = accepted[:limit]
             return [key for key, _ in accepted], {
                 key: {"rank": rank, "score": score} for rank, (key, score) in enumerate(accepted, 1)
             }

@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from ...embedding.ports import VectorSearchHit
-from ...embedding.scoped_search import search_scoped_chunks
+from ...embedding.scoped_search import ScopedParents, search_scoped_vectors
 from ...event_retrieval import EventSearchScope
 
 from ...embedding.embedding_pipeline import (
@@ -28,7 +28,7 @@ from .common import (
     L1EventEmbeddingHostProtocol,
 )
 from .profiles import L1EventEmbeddingProfileMixin
-from .scoped import eligible_chunks
+from .scoped import eligible_chunks, remaining_excerpts
 from .search import L1EventEmbeddingSearchMixin
 from .worker import L1EventEmbeddingWorkerMixin
 
@@ -58,10 +58,17 @@ class L1EventEmbeddingMixin(
         profile = self._profile_from_embedding_result(embedding)
         indexed = service.result_for_index(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
         parents = await eligible_chunks(host, scope, profile_id=profile.profile_id, allows=allows)
-        return await search_scoped_chunks(
+        hits = await search_scoped_vectors(
             index, embedding=indexed, parents=parents, limit=limit, partition_value=scope["user_id"],
-            chunk_budget=chunk_budget,
         )
+        if hits and len(hits) < chunk_budget:
+            pages = remaining_excerpts(host, scope, profile.profile_id, allows, {hit.entity_id for hit in hits})
+            hits.extend(await search_scoped_vectors(
+                index, embedding=indexed, parents=ScopedParents(pages),
+                limit=chunk_budget - len(hits), partition_value=scope["user_id"],
+            ))
+            hits.sort(key=lambda hit: (hit.distance, hit.entity_id))
+        return hits
 
     async def count_pending_embeddings(self) -> int:
         host = cast(L1EventEmbeddingHostProtocol, self)

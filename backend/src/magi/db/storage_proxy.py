@@ -8,7 +8,9 @@ from typing import Any, get_type_hints
 
 from pydantic import TypeAdapter
 
-from magi_plugin_sdk.storage import StorageCall, StorageProvider
+from magi_plugin_sdk.storage import StorageCall, StorageOpened, StorageProvider
+from magi_plugin_sdk.storage_ports.event_search import EventSearchOperations
+from magi_plugin_sdk.storage_ports.events import EventStorageOperations
 from magi_plugin_sdk.storage_errors import raise_domain_failure
 
 from ..core.persistence_errors import PersistenceConflictError, PersistenceUnavailableError
@@ -31,12 +33,13 @@ class RepositoryProxy:
         signature = inspect.signature(prototype)
         hints = get_type_hints(prototype)
         result_type = TypeAdapter(hints["return"])
+        codecs = {key: TypeAdapter(hints[key]) for key in signature.parameters if key != "self"}
 
         async def invoke(*args: Any, **kwargs: Any) -> Any:
             bound = signature.bind(self, *args, **kwargs)
             bound.apply_defaults()
             arguments = {
-                key: TypeAdapter(hints[key]).dump_python(value, mode="json")
+                key: codecs[key].dump_python(value, mode="json")
                 for key, value in bound.arguments.items() if key != "self"
             }
             reply = await self._provider.invoke(StorageCall(
@@ -52,4 +55,17 @@ class RepositoryProxy:
                 raise ValueError("Storage operation was rejected")
             return result_type.validate_json(json.dumps(reply.value), strict=True)
 
+        # Reuse immutable serializers, never request data or provider responses.
+        setattr(self, name, invoke)
         return invoke
+
+
+class EventRepositoryProxy(RepositoryProxy):
+    """Bind only the optional query services offered by this provider session."""
+
+    def __init__(self, provider: StorageProvider, opened: StorageOpened) -> None:
+        super().__init__(provider, opened.session_id, "events", EventStorageOperations)
+        self.scoped_search: EventSearchOperations | None = (
+            RepositoryProxy(provider, opened.session_id, "event_search", EventSearchOperations)
+            if "event_search_v1" in opened.capabilities else None
+        )

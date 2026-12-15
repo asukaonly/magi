@@ -32,6 +32,7 @@ class L1StoreProtocol(Protocol):
         query: str,
         *,
         limit: int = ...,
+        offset: int = ...,
         user_id: Optional[str] = ...,
         start_time: Optional[float] = ...,
         end_time: Optional[float] = ...,

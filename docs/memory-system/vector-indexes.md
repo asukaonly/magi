@@ -137,6 +137,21 @@ boundary or an inconclusive prefix require a full scoped distance scan.
 This shortcut never estimates the background distribution used by owner
 history and does not apply to approximate or remote providers.
 
+L1 and the vector store can have different owners. The optional
+`event_search_v1` port projects eligible children from the event owner with a
+fixed event high-water mark. SQLite returns at most 4,096 ID pairs per page,
+ordered by occurrence, event sequence and chunk index. The projection can also
+intersect a bounded vector prefix with the same filters and embedding profile.
+Only host policy checks and requested excerpts need to load those originals.
+A full scan carries the current winners between pages. A document may span
+pages and still competes once. Additional excerpts revisit only the winners.
+
+A provider without this projection supplies filtered events through the base
+port, with visibility checked in child batches. The host can still search
+that provider with either vector engine. Only the projection guarantees a
+stable keyset under concurrent insertion. The remote deadline covers the
+entire streamed distance scan.
+
 Both hybrid L1 retrieval and the event store's direct `search_events` apply
 the event scope before ranking distinct parents. Direct searches can attach
 more matching excerpts from those parents. Their keyword fallback pages
