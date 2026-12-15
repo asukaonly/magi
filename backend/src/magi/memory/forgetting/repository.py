@@ -959,8 +959,7 @@ class ForgetOperationRepository:
                 if not promoted_event_ids:
                     await db.commit()
                     return 0
-                before = db.total_changes
-                await db.executemany(
+                async with db.executemany(
                     """
                     INSERT OR IGNORE INTO memory_projection_blocks(
                         block_kind, target_id, event_id, operation_id, created_at
@@ -975,8 +974,8 @@ class ForgetOperationRepository:
                         )
                         for event_id in promoted_event_ids
                     ],
-                )
-                inserted = max(db.total_changes - before, 0)
+                ) as written:
+                    inserted = max(written.rowcount, 0)
                 await self._persist_entity_projection_identities(
                     db,
                     operation_id=operation_id,

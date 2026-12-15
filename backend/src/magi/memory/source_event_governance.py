@@ -199,15 +199,14 @@ async def tombstone_source_event_ids(
         raise ValueError("Source-event tombstone reason must not be empty")
     if not normalized:
         return 0
-    before = db.total_changes
-    await db.executemany(
+    async with db.executemany(
         """
         INSERT OR IGNORE INTO memory_source_event_tombstones(event_id, reason, created_at)
         VALUES (?, ?, ?)
         """,
         [(event_id, normalized_reason, created_at) for event_id in normalized],
-    )
-    return max(db.total_changes - before, 0)
+    ) as written:
+        return max(written.rowcount, 0)
 
 
 async def source_event_tombstone_ids(
@@ -569,8 +568,7 @@ async def promote_source_event_entity_projection_candidates(
         ensure_ascii=False,
         separators=(",", ":"),
     )
-    before = db.total_changes
-    await db.execute(
+    async with db.execute(
         """
         INSERT OR IGNORE INTO memory_projection_blocks(
             block_kind, target_id, event_id, operation_id, created_at
@@ -590,8 +588,8 @@ async def promote_source_event_entity_projection_candidates(
           )
         """,
         (entity_json, event_json),
-    )
-    return max(db.total_changes - before, 0)
+    ) as written:
+        return max(written.rowcount, 0)
 
 
 __all__ = [
