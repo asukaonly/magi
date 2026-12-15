@@ -177,3 +177,25 @@ async def test_background_prepares_without_encoding_or_blocking_exact_new_tail(l
     memory.history_preparation.start(memory)
     await memory.history_preparation.stop()
     assert memory.history_preparation._task is None
+
+
+async def test_verified_result_reuse_still_reopens_originals_and_honors_changes(local, monkeypatch):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "target", 1)
+    params = dict(query="京都", include_archived=True)
+    expected = await discover(owner, **params)
+    originals = AsyncMock(wraps=owner.originals)
+    monkeypatch.setattr(owner, "originals", originals)
+    score = AsyncMock(wraps=memory.l1.score_visible_history_singles)
+    monkeypatch.setattr(memory.l1, "score_visible_history_singles", score)
+    assert await discover(owner, **params) == expected
+    score.assert_not_called()
+    originals.assert_awaited_once()
+    await _add(memory, "another", 2)
+    assert len((await discover(owner, **params))["candidates"]) == 2
+    assert score.await_count
+    with sqlite3.connect(memory.memory_db_path) as db:
+        db.execute("INSERT INTO memory_source_event_tombstones VALUES('target','test',1)")
+    hits = (await discover(owner, **params))["candidates"]
+    assert [hit["event"]["event_id"] for hit in hits] == ["another"]

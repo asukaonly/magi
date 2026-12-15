@@ -10,6 +10,7 @@ from typing import Any
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_scan import HistoryScan
+from .history_results import HistoryResults
 from .history_text import TextSegment
 from .l1.embeddings.history_children import HistoryChildren
 from .personal_history import Event, HistoryChanged
@@ -47,6 +48,7 @@ class HistoryIndex:
 
     def __init__(self, max_bytes: int = 160 * 1024**2) -> None:
         self.limit = max_bytes
+        self.results = HistoryResults()
         self.used = 0
         self.generation = object()
         self._reader: object | None = None
@@ -55,6 +57,7 @@ class HistoryIndex:
 
     def clear(self) -> None:
         self.generation = object()
+        self.results = HistoryResults()
         self._reader = None
         self._epoch = ()
         self._entries.clear()

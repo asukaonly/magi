@@ -42,6 +42,7 @@ class HistoryScan:
     reader: LocalHistoryReader | None = None
     revisions: tuple[int, int] | None = None
     vector_revision: tuple[object, ...] | None = None
+    retained: bool = False
 
     async def pin_discovery(self) -> None:
         """Pin the feedback fence before inspecting event or archive membership."""
@@ -106,6 +107,7 @@ class HistoryScan:
                 rows, missing = await self.history._scan(page, archived=True)
                 self.partial |= missing
                 for row in rows:
+                    self.retained = True
                     yield row
                 if len(rows) < page.limit:
                     return

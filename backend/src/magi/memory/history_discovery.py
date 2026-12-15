@@ -11,7 +11,7 @@ from ..core.read_session import read_session
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_anchor import related_to
 from .history_governance import governance_revision
-from .history_index import SearchBlock, search_blocks
+from .history_index import HistoryIndex, SearchBlock, search_blocks
 from .history_ranking import HistoryRanking, Ranked
 from .history_scan import HistoryScan
 from .history_signals import ESTABLISHED, Similarities, Vectors, read_vectors
@@ -184,12 +184,15 @@ async def ranked_originals(
                 raise AnchorUnavailable
             ranked, states = await related_to(scan, session, originals[0], limit)
         else:
-            if query and scan.reader is not None:
-                try:
-                    scan.vector_revision = await history.memory.l1.history_vector_revision()
-                except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
-                    scan.vector_revision = None
-            ranked, states = await _query(scan, session, limit, separate_literals)
+            index: HistoryIndex = history.memory.history_index
+            index.bind(scan)
+            results = index.results
+            key, cached = await results.lookup(scan, session, limit, separate_literals)
+            if cached is not None:
+                ranked, states = cached, {"available"}
+            else:
+                ranked, states = await _query(scan, session, limit, separate_literals)
+                await results.publish(scan, session, key, ranked, states)
     selected = dict(ranked)
     vectors = "partial"
     if states == {"available"}:

@@ -867,3 +867,10 @@ yields between bounded batches, pauses during foreground contention and
 stops before shutdown. It reads active projections and validates chunk
 membership without encoding or sending queries. Unprepared windows and
 new data participate immediately via the same online read contract.
+
+At most 24 fully scored owner-reader pages of up to 100 IDs and reasons
+can be reused. Each hit requires the same scope, live event revision,
+governance generation, archive signature, encoder identity, locally encoded
+query digest and vector-store revision. Returned originals and permissions
+are always reread. Partial results, custom predicates, retained originals,
+active-only provider BM25 and explicit relation anchors bypass page reuse.
