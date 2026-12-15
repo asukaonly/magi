@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .source_base import Source
-from .source_clues import bounded_terms, source_clues
+from .source_clues import bounded_terms, recall_metadata, source_clues
 from .source_output import (
     ActivityFacet,
     SourceOutput,
@@ -203,8 +203,15 @@ def _build_projection_metadata(
         projection_metadata["projection"]["timeline_presentation"] = {
             "mode": presentation.mode,
         }
+    hint = output.recall
+    if hint:
+        recall = recall_metadata(hint, output.provenance, title=output.narration.title)
+        if recall:
+            projection_metadata["projection"]["recall"] = recall
     details = source_clues(
-        output.source_type, output.provenance, title=output.narration.title or "", body=output.narration.body or "",
+        hint.detail_fields if hint else (), output.provenance,
+        title=output.narration.title if hint and hint.include_title else "",
+        body=output.narration.body or "",
         blocks=((block.kind, block.value) for block in output.content_blocks),
     )
     if details:

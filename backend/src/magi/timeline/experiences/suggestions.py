@@ -13,7 +13,7 @@ from ...core.persistence_errors import PersistenceUnavailableError
 from ...identity import CANONICAL_LOCAL_USER
 from ...memory.application_errors import MemoryApplicationError
 from ...memory.history_governance import governance_revision
-from ...memory.history_objects import BROWSERS, object_ref
+from ...memory.history_objects import object_ref
 from ...memory.l2.experiences.authority import evidence
 from ...memory.l2.experiences.curation import digest, require_version, unavailable
 from ...memory.l2.experiences.curation_reader import ExperienceReader, continuation, start_offset
@@ -25,8 +25,7 @@ from ..period_text import moment_title, preview_text
 from . import topic_offers
 
 Row = dict[str, Any]
-SOURCES = (*BROWSERS, "github_activity", "netease_music")
-POLICY = "objects-v1"
+POLICY = "objects-v2"
 MAX_SELECTION = 5000
 
 
@@ -59,7 +58,7 @@ async def refresh(history: PersonalHistory, *, batches: int = 1) -> None:
     local = PersonalHistory(history.memory, user_id=CANONICAL_LOCAL_USER, client_id="local-owner")
     for _ in range(batches):
         try:
-            batch, events = await store.scan(local, POLICY, SOURCES)
+            batch, events = await store.scan(local, POLICY, ())
             if not batch["reset"] and batch["after"] == batch["through"] and not state["failure"]:
                 return
             index = [
@@ -258,7 +257,7 @@ async def suggestions(
     if not (await store.state())["enabled"]:
         return []
     # Overlay the latest committed originals without any writes on the read path.
-    batch, events = await store.scan(history, POLICY, SOURCES)
+    batch, events = await store.scan(history, POLICY, ())
     if batch["next"] < batch["through"]:
         return []
     pending = [

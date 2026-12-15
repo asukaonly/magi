@@ -14,7 +14,9 @@ def build_l1_projection_text(content: str, projection: dict[str, Any]) -> str:
     """Render the same embedding input from a hot event or a retained projection."""
     content = str(content or "").strip()
     embedding_head = str(projection.get("embedding_head") or "").strip()
-    retrieval_terms_text = _projection_terms(projection)
+    recall = projection.get("recall")
+    lexical_only = isinstance(recall, dict) and recall.get("index") == "lexical"
+    retrieval_terms_text = "" if lexical_only else _projection_terms(projection)
 
     parts: list[str] = []
     if embedding_head:

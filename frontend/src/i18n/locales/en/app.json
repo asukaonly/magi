@@ -1041,6 +1041,7 @@
       "reason": {
         "url": "The same URL appears on multiple dates ({{count}} records)",
         "github": "The same issue or pull request appears on multiple dates ({{count}} records)",
+        "object": "The same item appears on multiple dates ({{count}} records)",
         "track": "The same track has updates on multiple dates ({{count}} records)",
         "continuation": "Review {{count}} new records since the last update",
         "topic": "{{count}} records may share a topic",

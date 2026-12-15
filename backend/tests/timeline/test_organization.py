@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi_plugin_sdk.sources import SourceRecall
+from magi.awareness.source_clues import recall_metadata
 from magi.api.routers.timeline_curation import Start
 from magi.memory.l2.experiences.organization import OrganizationStore
 from magi.timeline.experiences.suggestions import MAX_SELECTION, _card, object_ref, partition
@@ -27,35 +29,35 @@ def test_late_arrival_and_inclusive_day_windows():
     assert [len(group) for group in partition(_days(0, 14, 28, 42, 56, 70, 84, 90, 91))] == [8, 1]
 
 
-def test_weak_evidence_never_produces_an_object():
-    def ref(source, connection="A", **data):
-        return object_ref(
-            {
-                "source": source,
-                "correction_status": "uncorrected",
-                "metadata_json": {
-                    "source_connection_id": connection,
-                    "activity_snapshot": {"provenance": data},
-                },
-            }
+def test_only_projected_identities_create_scoped_objects():
+    def ref(source="new_source", connection="A", *, namespace="item", number=1,
+            profile="main", corrected=False, declared=True):
+        data = {"repository": "owner/magi", "number": number, "profile": profile}
+        hint = SourceRecall(
+            object_fields=("repository", "number"), namespace=namespace, scope_field="profile",
         )
+        return object_ref({
+            "source": source,
+            "correction_status": "corrected" if corrected else "uncorrected",
+            "metadata_json": {
+                "source_connection_id": connection,
+                "activity_snapshot": {"provenance": data},
+                "projection": {"recall": recall_metadata(hint, data, title=None) if declared else {}},
+            },
+        })
 
-    assert ref("git", repository="magi") is None
-    assert ref("github_activity", repository="magi", event_kind="commit", number=1) is None
-    pr = dict(repository="owner/magi", number=1, event_kind="pull_request")
-    assert ref("github_activity", **pr) != ref("github_activity", "B", **pr)
-    assert ref("github_activity", **pr) != ref("github_activity", **{**pr, "number": 2})
-    assert ref("github_activity", **pr) != ref("github_activity", **{**pr, "event_kind": "issue"})
-    assert ref("github_activity", **pr) == ref(
-        "github_activity", **{**pr, "event_kind": "pull_request_review"}
-    )
-    assert ref("netease_music", track_id="1") is None
-    assert ref("netease_music", track_id="1", evidence_type="latest_track_update")[0] == "track"
-    assert (
-        ref("chrome_history", canonical_url="https://example.org/", profile="me", visit_id=1)
-        is None
-    )
-    assert ref("chrome_history", canonical_url="https://example.org/research", visit_id=1) is None
+    assert ref()[0] == "object"
+    assert ref() == ref(number="1")
+    assert ref() != ref(source="another")
+    assert ref() != ref(connection="B")
+    assert ref() != ref(profile="personal")
+    assert ref() != ref(namespace="issue")
+    assert ref() != ref(number=2)
+    assert ref(connection="") is None
+    assert ref(profile="") is None
+    assert ref(number=None) is None
+    assert ref(corrected=True) is None
+    assert ref(source="github_activity", declared=False) is None
 
 
 @pytest.mark.asyncio

@@ -37,7 +37,7 @@ async def reader(tmp_path, monkeypatch):
 
 
 async def _record(
-    memory, key, day, text, *, source="chrome_history", private=False, entity="grammar", url=None
+    memory, key, day, text, *, source="chrome_history", private=False, entity="grammar", url=None, relation="reading"
 ):
     await memory.l1.store(
         replace(
@@ -47,6 +47,10 @@ async def _record(
             metadata_json={
                 "local_only": private,
                 "source_connection_id": "account",
+                "projection": {"recall": {
+                    "scope": "main", "key": key, "kind": "url",
+                    "relation": relation,
+                }} if source == "chrome_history" else {},
                 "activity_snapshot": {
                     "title": text,
                     "provenance": {
@@ -209,8 +213,8 @@ async def test_topic_never_chains_unrelated_originals_through_one_shared_record(
 @pytest.mark.asyncio
 async def test_bare_home_pages_and_shared_site_templates_never_establish_a_topic(reader):
     client, memory = reader
-    await _record(memory, "home", 0, "Japanese grammar guide", url="https://example.com/")
-    await _record(memory, "locale", 1, "Japanese grammar charts", url="https://example.com/en")
+    await _record(memory, "home", 0, "Japanese grammar guide", url="https://example.com/", relation="landing")
+    await _record(memory, "locale", 1, "Japanese grammar charts", url="https://example.com/en", relation="landing")
     await _record(memory, "guide", 2, "Japanese grammar notes")
     await _record(memory, "a-list", 3, "Public repository issues · owner/topic-a", entity="repos")
     await _record(memory, "b-list", 4, "Public repository issues · owner/topic-b", entity="repos")

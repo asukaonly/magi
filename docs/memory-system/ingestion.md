@@ -250,7 +250,7 @@ allowed item. Its optional Last.fm service still requires separate opt-in.
 
 A compact timeline summary and a retrievable fact serve different readers.
 The host separately projects short authorized source details into L1 evidence
-and the existing lexical and embedding text. These can include the Git subject
+and the existing lexical and, by default, embedding text. These can include the Git subject
 from representative messages, repository label, media artist and album,
 calendar location, camera model or browser domain. Producers can also mark a
 short content block as `retrieval_term`. Ordinary text and opaque metadata
@@ -258,3 +258,22 @@ are not promoted as additional clues. Each group of details or tags has a
 limit of eight unique values, 160 characters per value and 512 characters
 in total. Paths, URLs, credential-like text and multiline tails are excluded.
 The normal admission, privacy, correction and deletion controls still apply.
+
+A source supplies `SourceOutput.recall` at ingestion. The host validates
+field selectors, resolves only declared provenance fields and optional
+narration title, and persists bounded `projection.source_details` and
+`projection.retrieval_terms`. `projection.recall.index=lexical` keeps auxiliary
+terms out of embedding input on both hot and retained reads. Existing facts
+without a declaration retain their original search text and do not acquire
+new object links automatically. The local evidence repair tool independently
+verifies retained revisions, grants and supported public fields.
+
+The host keeps digests of complete identity components and optional scope
+in `projection.recall`. A corrected event or missing connection cannot
+establish a recurring object. Online reads use only authorized stored
+projections. Incremental organization considers all sources in bounded
+batches, including sources installed after startup. No source worker is
+called to rank, compare or group historical originals. The declarative
+`SourceMemoryPolicy.retention_class` still feeds the existing host retention
+policy, including permanent records. Neither a retention request nor an
+index hint can override privacy filtering, revocation, or deletion.

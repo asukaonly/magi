@@ -72,7 +72,8 @@ async def test_pairs_require_actual_evidence_and_device_access(tmp_path, monkeyp
 
 def test_unrelated_tracks_and_browser_suffix_do_not_create_topics():
     def row(key, title, source):
-        return dict(event_id=key, content=title, source=source, timestamp=1, correction_status="uncorrected")
+        return dict(event_id=key, content=title, source=source, timestamp=1, correction_status="uncorrected",
+                    metadata_json={"projection": {"recall": {"relation": "page"}}})
     rows = [row("1", "sandwich - Google Search", "chrome_history"),
             row("2", "pottery - Google Search", "chrome_history")]
     assert linked_pairs(rows, {}, Similarities.build({})) == []
@@ -84,6 +85,10 @@ def _page(key, title, *, url=None, profile="main", connection="c1", at=0):
         "source": "chrome_history", "correction_status": "uncorrected",
         "metadata_json": {
             "source_connection_id": connection,
+            "projection": {"recall": {
+                "scope": profile, "key": key, "kind": "url",
+                "relation": "page" if url else "reading",
+            }},
             "activity_snapshot": {
                 "title": title, "provenance": {
                     "canonical_url": url or f"https://example.org/docs/{key}",

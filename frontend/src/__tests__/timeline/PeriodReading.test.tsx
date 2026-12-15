@@ -178,3 +178,14 @@ it('only accepts related additions in the requested experience', async () => {
   await expect(experienceApi.suggestions(false)).rejects.toThrow();
   await expect(experienceApi.suggestions(false, undefined, undefined, 'travel')).rejects.toThrow();
 });
+
+it('accepts a declared recurring item while keeping suggestion reasons closed', async () => {
+  for (const reason of ['object', 'custom-plugin-reason']) {
+    transport.get.mockResolvedValue({success:true, data:{
+      items:[{...item('new-source'), reason}], next_cursor:null,
+    }});
+    const result = experienceApi.suggestions(false, {start,end});
+    if (reason === 'object') await expect(result).resolves.toMatchObject({items:[{reason}]});
+    else await expect(result).rejects.toThrow();
+  }
+});

@@ -1,61 +1,48 @@
-"""Stable object identity for retained history and experience suggestions."""
+"""Read host-normalized object identities without invoking a source plugin."""
 
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlsplit
 
-from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from .l2.experiences.curation import digest
 
 Row = dict[str, Any]
-BROWSERS = ("chrome_history", "edge_history", "firefox_history", "safari_history")
+
+
+def recall_profile(event: Row) -> Row:
+    """Corrected observations must not contribute their original grouping hints."""
+    if event.get("correction_status", "uncorrected") != "uncorrected":
+        return {}
+    metadata = event.get("metadata_json")
+    projection = metadata.get("projection") if isinstance(metadata, dict) else None
+    recall = projection.get("recall") if isinstance(projection, dict) else None
+    return recall if isinstance(recall, dict) else {}
+
+
+def is_page(event: Row) -> bool:
+    return recall_profile(event).get("relation") in ("page", "reading", "landing")
+
+
+def page_scope(event: Row) -> tuple[str, str, str] | None:
+    if not is_page(event):
+        return None
+    scope = recall_profile(event).get("scope")
+    connection = event["metadata_json"].get("source_connection_id")
+    if not scope or not connection:
+        return None
+    return event["source"], str(connection), str(scope)
 
 
 def object_ref(event: Row) -> tuple[str, str] | None:
-    """Identify a stable object only from structured, connection-scoped observations."""
-    source = event["source"]
-    metadata = event.get("metadata_json") or {}
-    connection = metadata.get("source_connection_id")
-    props = activity_snapshot_from_metadata(metadata).get("provenance")
-    if (
-        not connection
-        or not isinstance(props, dict)
-        or event.get("correction_status") != "uncorrected"
-    ):
+    """Scope an opaque object key to its originating source and connection."""
+    profile = recall_profile(event)
+    if not profile or event.get("correction_status") != "uncorrected":
         return None
-    scope = [source, connection]
-    if source in BROWSERS:
-        url = props.get("canonical_url")
-        if not isinstance(url, str) or not props.get("profile") or not props.get("visit_id"):
-            return None
-        try:
-            parsed = urlsplit(url)
-        except ValueError:
-            return None
-        if (
-            parsed.scheme not in ("https", "http")
-            or not parsed.hostname
-            or parsed.username
-            or not parsed.path.strip("/")
-        ):
-            return None
-        return "url", digest([*scope, props["profile"], url])
-    if (
-        source == "netease_music"
-        and props.get("evidence_type") == "latest_track_update"
-        and props.get("track_id")
-    ):
-        return "track", digest([*scope, str(props["track_id"])])
-    if source == "github_activity" and props.get("repository") and props.get("number"):
-        kind = props.get("event_kind")
-        if kind in ("pull_request", "pull_request_review", "issue"):
-            return "github", digest(
-                [
-                    *scope,
-                    props["repository"],
-                    "issue" if kind == "issue" else "pr",
-                    str(props["number"]),
-                ]
-            )
-    return None
+    connection = event["metadata_json"].get("source_connection_id")
+    kind, key = profile.get("kind"), profile.get("key")
+    if not connection or not key or kind not in ("url", "track", "github", "object"):
+        return None
+    scope = profile.get("scope")
+    if kind == "url" and not scope:
+        return None
+    return kind, digest([event["source"], connection, scope, kind, key])

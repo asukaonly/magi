@@ -85,7 +85,7 @@ class RetainedClues:
             key: provenance[key] for key in fields
             if key in provenance and provenance[key] == change.payload.get(key)
         }
-        details = source_clues(source, verified, body=event.content)
+        details = source_clues(fields, verified, body=event.content)
         if not details:
             return "no_verified_clues"
         tags = projection.get("retrieval_terms", [])

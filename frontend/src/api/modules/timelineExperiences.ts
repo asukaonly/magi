@@ -57,7 +57,7 @@ const suggestion = z.object({
   outside_count: z.number().int().positive().max(4999).optional(),
   comparison: z.tuple([comparisonDay, comparisonDay]).optional(),
   feedback_kind: z.enum(['less', 'dismiss', 'unrelated']).optional(),
-  suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'continuation', 'topic', 'related_update']),
+  suggestion_id: id, input_fingerprint: id, reason: z.enum(['url', 'track', 'github', 'object', 'continuation', 'topic', 'related_update']),
   title: z.string(), time_start: z.number(), time_end: z.number(), event_ids: z.array(id),
   target_experience_id: id.nullish(), evidence: z.array(evidence),
 });

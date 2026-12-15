@@ -9,16 +9,14 @@ import re
 import sqlite3
 from typing import Any
 import unicodedata
-from urllib.parse import urlsplit
 
 import numpy as np
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.sqlite import sqlite_connection_async
-from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..events.source_titles import compact_source_title
 from .embedding.ports import LocalVector
-from .history_objects import BROWSERS, object_ref
+from .history_objects import is_page, object_ref, page_scope, recall_profile
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .l1.embeddings.search import HistoryVectorSession
 from .l2.experiences.authority import experience_cards
@@ -41,7 +39,7 @@ def label(event: Event) -> str:
 
 def _content_title(event: Event) -> str:
     title = label(event)
-    if event["source"].endswith("_history"):
+    if is_page(event):
         # Search engines and site templates append the same suffix to unrelated pages.
         title = re.split(r"\s+[|·–—-]\s+|[_|｜]", title, maxsplit=1)[0]
     return title
@@ -136,14 +134,9 @@ class Similarities:
 
 def _reading_page(row: Event) -> tuple[str, str, str, str] | None:
     """Restrict cross-script comparison to titled pages in one browser profile."""
-    if (row["source"] not in BROWSERS or row.get("archived")
-            or not _title(row) or not object_ref(row)):
-        return None
-    metadata = row["metadata_json"]
-    props = activity_snapshot_from_metadata(metadata)["provenance"]
-    # object_ref has validated the connection, profile and HTTP(S) URL.
-    url = urlsplit(props["canonical_url"])
-    if url.query or len(url.path.strip("/")) <= 2:
+    scope = page_scope(row)
+    if (not scope or recall_profile(row).get("relation") != "reading"
+            or row.get("archived") or not _title(row) or not object_ref(row)):
         return None
     scripts = Counter(
         unicodedata.name(char, "").partition(" ")[0]
@@ -154,7 +147,7 @@ def _reading_page(row: Event) -> tuple[str, str, str, str] | None:
     script, count = scripts.most_common(1)[0]
     if not script or count < 3 or count * 2 <= sum(scripts.values()):
         return None
-    return row["source"], metadata["source_connection_id"], props["profile"], script
+    return (*scope, script)
 
 
 def _neighbor_cutoff(values: np.ndarray) -> float:
@@ -240,17 +233,19 @@ def linked_pairs(
             overlap = len(shared) / max(1, min(len(words[left]), len(words[right])))
             similar = scores.get(right, 0.0)
             nearby = abs(by_id[left]["timestamp"] - by_id[right]["timestamp"]) <= 300
-            distinct_tracks = (
-                by_id[left]["source"] == by_id[right]["source"] == "netease_music"
+            distinct_objects = (
+                by_id[left]["source"] == by_id[right]["source"]
+                and recall_profile(by_id[left]).get("relation") == "distinct"
+                and recall_profile(by_id[right]).get("relation") == "distinct"
                 and objects[left] != objects[right]
             )
-            if distinct_tracks and not reasons.intersection({"experience", "episode"}):
+            if distinct_objects and not reasons.intersection({"experience", "episode"}):
                 continue
             # A common page template, a shared artist or a busy minute is not evidence.
             phrase = any(len(word) >= 4 and word in titles[right] for word in words[left] if not word.isascii())
             phrase |= any(len(word) >= 4 and word in titles[left] for word in words[right] if not word.isascii())
             lexical = phrase or (len(shared) >= 2 and overlap >= 0.4)
-            browser_pair = by_id[left]["source"] in BROWSERS and by_id[right]["source"] in BROWSERS
+            browser_pair = is_page(by_id[left]) and is_page(by_id[right])
             supported = (nearby and bool(shared)) if browser_pair else (bool(shared) or nearby)
             if not (reasons.intersection({"object", "experience", "episode"})
                     or (lexical and (nearby or similar >= 0.72 or overlap >= 0.65 or phrase))

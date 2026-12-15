@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from math import inf, isfinite, log, sqrt
 
-from ..events.source_activity_snapshot import activity_snapshot_from_metadata
-from .history_objects import BROWSERS, object_ref
+from .history_objects import object_ref, page_scope
 from .history_signals import label
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.handler_base import rrf_fuse
@@ -68,11 +67,8 @@ def _identities(event: Event) -> tuple[tuple[str, ...], ...]:
     """Group repeat visits without keeping the original body or URL."""
     ref = object_ref(event)
     identities: list[tuple[str, ...]] = [ref] if ref else []
-    if event["source"] in BROWSERS and (title := label(event)):
-        metadata = event.get("metadata_json") or {}
-        provenance = activity_snapshot_from_metadata(metadata).get("provenance") or {}
-        profile = provenance.get("profile") if isinstance(provenance, dict) else None
-        identities.append((event["source"], str(metadata.get("source_connection_id") or ""), str(profile or ""), title))
+    if (scope := page_scope(event)) and (title := label(event)):
+        identities.append((*scope, title))
     return tuple(identities)
 
 

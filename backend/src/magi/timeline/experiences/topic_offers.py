@@ -7,13 +7,11 @@ from datetime import datetime
 from itertools import combinations
 from math import ceil
 from typing import Any
-from urllib.parse import urlsplit
 
-from ...events.source_activity_snapshot import activity_snapshot_from_metadata
 from ...memory.application_errors import MemoryApplicationError
 from ...memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ...memory.history_governance import governance_revision
-from ...memory.history_objects import BROWSERS
+from ...memory.history_objects import is_page, recall_profile
 from ...memory.history_signals import content_terms, related_pairs
 from ...memory.l1.overview_contracts import EventOverviewQuery
 from ...memory.l2.experiences.authority import evidence
@@ -75,19 +73,8 @@ async def _sample(history: PersonalHistory, start: float | None, cutoff: float) 
 
 
 def _label(row: Row) -> str:
-    if row["source"] in BROWSERS:
-        provenance = activity_snapshot_from_metadata(row.get("metadata_json") or {}).get(
-            "provenance"
-        )
-        url = provenance.get("canonical_url") if isinstance(provenance, dict) else None
-        if isinstance(url, str):
-            try:
-                page = urlsplit(url)
-            except ValueError:
-                return ""
-            # Home and language landing pages frequently share only a site's branding.
-            if not page.query and len(page.path.strip("/")) <= 2:
-                return ""
+    if recall_profile(row).get("relation") == "landing":
+        return ""
     return moment_title(evidence(row)["content_preview"], row["source"])
 
 
@@ -111,7 +98,7 @@ async def _choose(
     pairs = await related_pairs(history, ordered)
     labels = {key: _label(row).casefold() for key, row in rows.items()}
     browser_terms = {
-        key: content_terms(row) for key, row in rows.items() if row["source"] in BROWSERS
+        key: content_terms(row) for key, row in rows.items() if is_page(row)
     }
     edges: dict[str, set[str]] = {}
     offers: dict[str, Row] = {}

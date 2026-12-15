@@ -20,7 +20,7 @@ from magi.awareness.source_output import (
     TimelinePresentation,
 )
 from magi.awareness.source_projection import build_source_projection
-from magi_plugin_sdk.sources import ActivityFacet, ContentBlock
+from magi_plugin_sdk.sources import ActivityFacet, ContentBlock, SourceRecall
 
 
 class _FakeSource(Source):
@@ -159,6 +159,7 @@ async def test_short_source_narration_preserves_authorized_facts_on_disk(tmp_pat
 
     output = _build_output(tags=["news"] * 100)
     output.source_type = source
+    output.recall = SourceRecall(detail_fields=tuple(provenance))
     output.provenance = {**provenance, "private_path": "/home/ignoredneedle"}
     output.content_blocks = [ContentBlock(kind="text", value="privateblockneedle")]
     projection = build_source_projection(_FakeSource(), output)
@@ -193,6 +194,7 @@ async def test_short_source_narration_preserves_authorized_facts_on_disk(tmp_pat
 def test_clues_bound_noisy_labels_and_never_expand_arbitrary_blocks():
     output = _build_output(tags=["https://example.org/?q=secretmarker", "/home/u/private", "news"])
     output.source_type = "git_activity"
+    output.recall = SourceRecall(detail_fields=("representative_messages",))
     output.provenance = {"representative_messages": ["fix", "update", "x" * 1000, "x" * 1000, "build graph"] * 100}
     output.content_blocks = [
         ContentBlock(kind="retrieval_term", value="specific detail"),
@@ -203,3 +205,42 @@ def test_clues_bound_noisy_labels_and_never_expand_arbitrary_blocks():
     assert terms == ["x" * 160, "build graph", "specific detail", "news"]
     output.provenance["sensitive_redacted"] = True
     assert "build graph" not in _retrieval_terms(build_source_projection(_FakeSource(), output).metadata)
+
+
+def test_unregistered_source_can_declare_scoped_lexical_clues_through_ipc():
+    import json
+
+    from magi_plugin_sdk.storage_models.event_text import build_l1_projection_text
+    from magi_plugin_sdk.transport import decode, encode
+
+    output = _build_output(tags=["tag"])
+    output.provenance = {
+        "edition": "Eastern winter", "isbn": "555-666-777", "branch": "home",
+        "private": "should stay hidden", "path": "/secret/diary",
+    }
+    output.recall = SourceRecall(
+        detail_fields=("edition", "path"), index="lexical",
+        object_fields=("isbn",), scope_field="branch", label_zh="借书",
+    )
+    parsed = SourceOutput.from_dict(json.loads(json.dumps(output.to_dict())))
+    assert parsed == decode(encode(output)) == output
+    projected = build_source_projection(_FakeSource(), parsed).metadata["projection"]
+    assert projected["retrieval_terms"] == ["Eastern winter", "tag"]
+    assert "Eastern winter" not in build_l1_projection_text("Borrowed", projected)
+    assert projected["recall"]["kind"] == "object"
+    for forbidden in ("555-666-777", "home", "hidden", "secret"):
+        assert forbidden not in str(projected)
+    output.recall = None
+    output.source_type = "git_activity"
+    output.provenance = {"repo_name": "not declared"}
+    assert _retrieval_terms(build_source_projection(_FakeSource(), output).metadata) == ["tag"]
+
+
+@pytest.mark.parametrize("values", [
+    {"detail_fields": ("data.secret",)}, {"scope_field": "a/b"},
+    {"object_fields": ("one",) * 5}, {"index": "raw"}, {"relation": "always_match"},
+    {"object_kind": "continuation"}, {"duration_field": "seconds"},
+])
+def test_source_recall_rejects_invalid_contracts(values):
+    with pytest.raises(ValueError):
+        SourceRecall(**values)

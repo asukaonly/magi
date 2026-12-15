@@ -195,6 +195,9 @@ async def add_visit(memory, day, index):
             source="chrome_history",
             metadata_json={
                 "source_connection_id": "default",
+                "projection": {"recall": {
+                    "scope": "main", "key": "research", "kind": "url", "relation": "reading",
+                }},
                 "activity_snapshot": {
                     "provenance": {
                         "profile": "main",
@@ -1179,7 +1182,9 @@ async def test_portals_do_not_displace_readable_revisits(timeline):
             await memory.l1.store(replace(
                 _event(key, content=title), timestamp=1704103300 + day * 86400 + index,
                 user_id=CANONICAL_LOCAL_USER, source="chrome_history",
-                metadata_json={"source_connection_id": "default", "activity_snapshot": {
+                metadata_json={"source_connection_id": "default", "projection": {"recall": {
+                    "scope": "main", "key": f"page-{index}", "kind": "url", "relation": "reading",
+                }}, "activity_snapshot": {
                     "title": title, "provenance": {
                         "profile": "main", "canonical_url": f"https://example.org/page-{index}", "visit_id": key,
                     },

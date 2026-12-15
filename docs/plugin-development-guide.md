@@ -41,7 +41,7 @@ This keeps plugin code portable when only `magi-plugin-sdk` is installed.
 Import host and worker contracts from `magi_plugin_sdk`. Relational storage
 providers can also import the separately packaged `magi_chat_storage` workflows.
 Both libraries run without the host backend. The current contract is SDK
-`0.2.9`, protocol `2`. The Source naming and host-service
+`0.2.10`, protocol `2`. The Source naming and host-service
 boundaries are part of this unreleased contract. There are no old-name aliases,
 protocol-1 branches or historical data migrations. Both host and worker compare
 `min_sdk_version` numerically and still require exact SDK agreement with each
@@ -1059,6 +1059,39 @@ Required truth fields inside `SourceOutput`:
 - `narration.body`: factual event narration without host-owned source/action prefix
 - optional `narration.title`: short source-owned headline that the host may reuse in timeline titles
 - optional `timeline_presentation`: display policy for the primary timeline surface
+- optional `recall` from `magi_plugin_sdk.sources.SourceRecall` (minimum SDK
+  `0.2.10`), resolved once by the host at capture. For example, on a library
+  loan with an edition, account and stable item number in `provenance`, pass
+  this value to `self._build_output(..., recall=recall)`.
+
+```python
+from magi_plugin_sdk.sources import SourceRecall
+
+recall = SourceRecall(
+    detail_fields=("edition",), include_title=True,
+    object_fields=("item_number",), scope_field="account",
+    label_en="Loans", label_zh="借阅",
+)
+```
+
+Use up to eight named top-level provenance fields for short authorized details.
+`index="hybrid"` adds the sanitized details and tags to lexical and vector
+input. `"lexical"` keeps these supplemental terms out of the embedding text.
+The original narration still follows host indexing and privacy policy. This is
+not a cloud privacy control. `SourceMemoryPolicy.retention_class` remains the
+retention request. The host owns lifecycle, access, deletion and physical
+placement. Plugins cannot request custom SQL, indexes, storage tiers or
+additional access through these hints.
+
+Use `object_fields` only when every part (up to four) names a stable identifier.
+The optional `namespace` separates different object types sharing an ID space.
+The host hashes the values and applies source, connection and optional
+`scope_field` boundaries. Use the generic `object` kind unless a predefined
+explanation (`url`, `track`, `github`) is accurate. Page providers must supply a
+scope and validate page identity before declaring a URL key. `relation` defaults
+to `standard`. Use `distinct` for independent items, `page` for templated pages,
+`landing` to exclude home pages from topic offers and `reading` for meaningful
+pages eligible for cross-script comparison. A relation never proves membership.
 
 Important ownership rule:
 
