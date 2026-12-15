@@ -2785,10 +2785,10 @@ async def test_vector_edge_search_filters_independent_status_and_readiness(
             )
             await db.commit()
     embedding = EmbeddingResult(model_name="test", dimension=2, vector=[1.0, 0.0])
-    index = AsyncMock()
-    index.search.return_value = [
+    index = AsyncMock(spec=["distances"])
+    index.distances = AsyncMock(return_value=[
         VectorSearchHit(entity_id=ids[name], distance=distances[name]) for name in reversed(ids)
-    ]
+    ])
 
     rows = await store.search_edges_by_embedding(
         vector_index=index,
@@ -2797,7 +2797,11 @@ async def test_vector_edge_search_filters_independent_status_and_readiness(
         status_filters=statuses,
         predicates=predicates,
     )
-    index.search.assert_awaited_once_with(embedding=embedding, limit=30)
+    index.distances.assert_awaited_once_with(
+        embedding=embedding,
+        entity_ids=sorted(ids[name] for name in expected),
+        partition_value=None,
+    )
     assert [(row["triple_id"], row["vector_distance"], row["evidence_text"]) for row in rows] == [
         (ids[name], distances[name], f"Evidence for {name}") for name in expected
     ]
@@ -2805,7 +2809,7 @@ async def test_vector_edge_search_filters_independent_status_and_readiness(
     index.reset_mock()
     assert await store.search_edges_by_embedding(vector_index=None, embedding=embedding) == []
     assert await store.search_edges_by_embedding(vector_index=index, embedding=None) == []
-    index.search.assert_not_awaited()
+    index.distances.assert_not_awaited()
 
 
 # -----------------------------------------------------------------------

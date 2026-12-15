@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, cast
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any, Dict, List, Optional
 
 import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
+from ...embedding.scoped_search import search_scoped_vectors
 from ..storage.database import CognitionDatabase
 from ..storage.rows import relation_row_to_dict
 
 logger = get_logger(__name__)
-_MAX_SQL_IN_PARAMS = 900
+_EDGE_BATCH_SIZE = 256
 
 
 class EdgeEmbeddingRepository:
@@ -61,122 +64,51 @@ class EdgeEmbeddingRepository:
         limit: int = 20,
         status_filters: Optional[List[str]] = None,
         predicates: Optional[List[str]] = None,
+        eligible_ids: Callable[[list[str]], Awaitable[set[str]]] | None = None,
     ) -> List[Dict[str, Any]]:
-        """Find graph edges similar to *embedding* via the edge vector index."""
-        if vector_index is None or embedding is None:
+        """Rank ready edges within the caller's governed scope, then re-read them."""
+        if vector_index is None or embedding is None or limit <= 0:
             return []
         await self._database.initialize()
+        where = "embedding_status = 'ready' AND status IN (SELECT value FROM json_each(?))"
+        args = [json.dumps([str(s).strip() for s in (status_filters or ["active"])])]
+        if predicates:
+            where += " AND predicate IN (SELECT value FROM json_each(?))"
+            args.append(json.dumps([str(p).strip().upper() for p in predicates]))
+
+        # Page IDs, not embeddings. The governance reader also resolves corrected
+        # versions, whose validity or context can differ from the current row.
+        parents: dict[str, str] = {}
+        async with sqlite_connection_async(self._database.db_path) as db:
+            async with db.execute(
+                f"SELECT triple_id FROM knowledge_graph WHERE {where} ORDER BY triple_id", args
+            ) as cursor:
+                while batch := await cursor.fetchmany(_EDGE_BATCH_SIZE):
+                    keys = [str(row[0]) for row in batch]
+                    allowed = await eligible_ids(keys) if eligible_ids else set(keys)
+                    parents.update((key, key) for key in keys if key in allowed)
+
         try:
-            hits = await self._search_edge_vectors(vector_index, embedding, limit)
+            hits = await search_scoped_vectors(
+                vector_index, embedding=embedding, parents=parents, limit=limit
+            )
         except Exception as exc:
             logger.debug("Edge vector search failed: %s", exc)
             return []
         if not hits:
             return []
 
-        triple_ids, status_filters, predicates = self._bounded_edge_search_inputs(
-            triple_ids=[hit.entity_id for hit in hits],
-            status_filters=status_filters,
-            predicates=predicates,
-        )
-        distance_by_id = {hit.entity_id: hit.distance for hit in hits}
-        query, args = self._build_edge_search_query(
-            triple_ids=triple_ids,
-            status_filters=status_filters,
-            predicates=predicates,
-        )
-        rows = await self._fetch_edge_search_rows(query, args)
-        return self._rank_edge_search_rows(rows, distance_by_id, limit)
-
-    async def _search_edge_vectors(
-        self, vector_index: Any, embedding: Any, limit: int
-    ) -> list[Any]:
-        return cast(list[Any], await vector_index.search(embedding=embedding, limit=limit * 3))
-
-    def _bounded_edge_search_inputs(
-        self,
-        *,
-        triple_ids: List[str],
-        status_filters: Optional[List[str]],
-        predicates: Optional[List[str]],
-    ) -> tuple[List[str], Optional[List[str]], Optional[List[str]]]:
-        if len(triple_ids) > _MAX_SQL_IN_PARAMS:
-            logger.warning(
-                "edge_embeddings: truncating %d triple_ids to %d (SQLite IN limit)",
-                len(triple_ids),
-                _MAX_SQL_IN_PARAMS,
-            )
-            triple_ids = triple_ids[:_MAX_SQL_IN_PARAMS]
-        if status_filters and len(status_filters) > _MAX_SQL_IN_PARAMS:
-            logger.warning(
-                "edge_embeddings: truncating %d status_filters to %d",
-                len(status_filters),
-                _MAX_SQL_IN_PARAMS,
-            )
-            status_filters = list(status_filters)[:_MAX_SQL_IN_PARAMS]
-        if predicates and len(predicates) > _MAX_SQL_IN_PARAMS:
-            logger.warning(
-                "edge_embeddings: truncating %d predicates to %d",
-                len(predicates),
-                _MAX_SQL_IN_PARAMS,
-            )
-            predicates = list(predicates)[:_MAX_SQL_IN_PARAMS]
-        return triple_ids, status_filters, predicates
-
-    def _build_edge_search_query(
-        self,
-        *,
-        triple_ids: List[str],
-        status_filters: Optional[List[str]],
-        predicates: Optional[List[str]],
-    ) -> tuple[str, list[Any]]:
-        placeholders = ", ".join("?" for _ in triple_ids)
-        args: list[Any] = list(triple_ids)
-
-        if status_filters:
-            status_filter_placeholders = ", ".join("?" for _ in status_filters)
-            status_clause = f" AND status IN ({status_filter_placeholders})"
-            args.extend(str(status_value).strip() for status_value in status_filters)
-        else:
-            status_clause = " AND status = 'active'"
-
-        if predicates:
-            predicate_placeholders = ", ".join("?" for _ in predicates)
-            predicate_clause = f" AND predicate IN ({predicate_placeholders})"
-            args.extend(str(predicate).strip().upper() for predicate in predicates)
-        else:
-            predicate_clause = ""
-
-        query = (
-            f"SELECT * FROM knowledge_graph WHERE triple_id IN ({placeholders})"
-            f" AND embedding_status = 'ready'{status_clause}{predicate_clause}"
-        )
-        return query, args
-
-    async def _fetch_edge_search_rows(
-        self,
-        query: str,
-        args: list[Any],
-    ) -> list[aiosqlite.Row]:
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
-            async with db.execute(query, tuple(args)) as cursor:
-                return cast(list[aiosqlite.Row], await cursor.fetchall())
+            async with db.execute(
+                f"SELECT * FROM knowledge_graph WHERE {where} AND triple_id IN (SELECT value FROM json_each(?))",
+                (*args, json.dumps([hit.entity_id for hit in hits])),
+            ) as cursor:
+                rows = {str(row["triple_id"]): relation_row_to_dict(row) for row in await cursor.fetchall()}
+        return [
+            {**rows[hit.entity_id], "vector_distance": hit.distance}
+            for hit in hits if hit.entity_id in rows
+        ]
 
-    def _rank_edge_search_rows(
-        self,
-        rows: list[aiosqlite.Row],
-        distance_by_id: dict[str, Any],
-        limit: int,
-    ) -> List[Dict[str, Any]]:
-        edges = [relation_row_to_dict(row) for row in rows]
-        for edge in edges:
-            edge["vector_distance"] = distance_by_id.get(edge["triple_id"])
-        edges.sort(
-            key=lambda edge: (
-                edge["vector_distance"]
-                if edge["vector_distance"] is not None
-                else float("inf")
-            )
-        )
-        return edges[:limit]
+
+__all__ = ["EdgeEmbeddingRepository"]

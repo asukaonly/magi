@@ -25,6 +25,13 @@ L2 holds:
 
 Source-derived relation candidates reach the L2 knowledge graph through the awareness-owned knowledge graph write queue. That queue is the backpressure boundary for bursty source catch-up runs: it batches edge writes before calling the unified memory facade, while the memory layer remains the owner of graph schema, conflict resolution, evidence merging, and embedding status updates.
 
+For relationship recall, ready edge IDs are checked in bounded batches against
+the same governed current or historical view as structured reads. Predicate,
+effective time, context, and ownership checks precede the vector result limit.
+The batch size limits a single governance read, not the lifetime of a matching
+edge. The ranking pass keeps ascending distance across the eligible set. Final
+hydration rechecks the selected edges against lifecycle and evidence changes.
+
 Optional entity-scoped semantic edges connect events that share an entity and
 meet the embedding-similarity threshold. The per-event edge budget bounds
 successful entity-pair writes across all selected siblings, not just the

@@ -1096,7 +1096,7 @@ async def test_graph_spread_keeps_scoped_relationship_out_of_global_query(
 
 
 @pytest.mark.asyncio
-async def test_edge_vector_overfetch_fills_limit_after_governance(
+async def test_edge_vectors_recheck_governance_after_scoring_stale_candidates(
     l2_store_with_schema,
 ):
     store = l2_store_with_schema
@@ -1141,13 +1141,13 @@ async def test_edge_vector_overfetch_fills_limit_after_governance(
     )
 
     assert [item["triple_id"] for item in results] == [global_id]
-    requested_candidates = store.search_edges_by_embedding.call_args.kwargs["limit"]
-    assert requested_candidates >= 4
-    assert requested_candidates <= 256
+    kwargs = store.search_edges_by_embedding.call_args.kwargs
+    assert kwargs["limit"] == 1
+    assert await kwargs["eligible_ids"]([scoped_id, future_id, rejected_id, global_id]) == {global_id}
 
 
 @pytest.mark.asyncio
-async def test_edge_vector_overfetch_grows_within_cap_when_first_window_is_filtered(
+async def test_edge_vector_filter_runs_before_the_index_applies_limit(
     l2_store_with_schema,
 ):
     store = l2_store_with_schema
@@ -1186,7 +1186,9 @@ async def test_edge_vector_overfetch_grows_within_cap_when_first_window_is_filte
     ]
 
     async def vector_search(**kwargs):  # type: ignore[no-untyped-def]
-        return raw_candidates[: int(kwargs["limit"])]
+        allowed = await kwargs["eligible_ids"]([*scoped_ids, global_id])
+        assert allowed == {global_id}
+        return [row for row in raw_candidates if row["triple_id"] in allowed][: int(kwargs["limit"])]
 
     store.search_edges_by_embedding = AsyncMock(side_effect=vector_search)
     view = GovernedL2RecallView(store, context_scope=None, effective_at=now)
@@ -1198,11 +1200,8 @@ async def test_edge_vector_overfetch_grows_within_cap_when_first_window_is_filte
     )
 
     assert [item["triple_id"] for item in results] == [global_id]
-    requested_limits = [
-        int(call.kwargs["limit"]) for call in store.search_edges_by_embedding.call_args_list
-    ]
-    assert requested_limits == [9, 18]
-    assert max(requested_limits) <= 256
+    store.search_edges_by_embedding.assert_awaited_once()
+    assert store.search_edges_by_embedding.call_args.kwargs["limit"] == 1
 
 
 @pytest.mark.asyncio

@@ -40,7 +40,10 @@ async def retrieve_knowledge(
     """
     tasks = [
         _structured_graph_channel(plan, store, limit=limit),
-        _edge_vector_channel(plan, store, embedding_service, edge_vector_index, limit=limit),
+        _edge_vector_channel(
+            plan, store, embedding_service, edge_vector_index,
+            limit=limit, user_id=user_id, l1_store=l1_store,
+        ),
         _topology_channel(plan, store, limit=limit),
     ]
 
@@ -212,6 +215,8 @@ async def _edge_vector_channel(
     embedding_service: Any,
     edge_vector_index: Any,
     *,
+    l1_store: Any = None,
+    user_id: str | None = None,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     """Search edge vectors by query embedding, then re-score with grounding plan."""
@@ -255,11 +260,18 @@ async def _edge_vector_channel(
             text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
         )
 
+    async def filter_edges(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        selected = [edge for edge in rows if edge.get("predicate") != SEMANTIC_EDGE_PREDICATE]
+        if user_id and l1_store is not None:
+            return await _filter_edges_by_l1_user_scope(selected, l1_store, user_id)
+        return selected
+
     results = await store.search_edges_by_embedding(
         vector_index=edge_vector_index,
         embedding=embedding,
         limit=limit * 2,
         status_filters=["active"],
+        filter_edges=filter_edges,
     )
     # RFC #65 P2: soft edges enter only via the deliberate traversal sparse-fallback,
     # never incidentally by vector similarity here.

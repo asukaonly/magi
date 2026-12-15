@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from .models import TimeRange
 
-_EDGE_VECTOR_OVERFETCH_FACTOR = 8
-_EDGE_VECTOR_CANDIDATE_CAP = 256
+EdgeFilter = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
 
 
 @dataclass(frozen=True)
@@ -236,81 +235,59 @@ class GovernedL2RecallView:
         limit: int,
         status_filters: list[str] | None = None,
         predicates: list[str] | None = None,
+        filter_edges: EdgeFilter | None = None,
     ) -> list[dict[str, Any]]:
-        """Hydrate vector candidates through the governed relationship read."""
+        """Apply lifecycle, time and ownership before scoring and recheck after."""
         del status_filters
-        requested_limit = max(1, int(limit))
-        candidate_limit = (
-            requested_limit
-            if requested_limit >= _EDGE_VECTOR_CANDIDATE_CAP
-            else min(
-                _EDGE_VECTOR_CANDIDATE_CAP,
-                max(
-                    requested_limit * _EDGE_VECTOR_OVERFETCH_FACTOR,
-                    requested_limit + _EDGE_VECTOR_OVERFETCH_FACTOR,
-                ),
-            )
-        )
-        while True:
-            candidates = await self._store.search_edges_by_embedding(
-                vector_index=vector_index,
-                embedding=embedding,
-                limit=candidate_limit,
-                status_filters=["active", "deprecated"],
-                predicates=predicates,
-            )
-            results = await self._hydrate_vector_candidates(
-                candidates,
-                predicates=predicates,
-                requested_limit=requested_limit,
-            )
-            if (
-                len(results) >= requested_limit
-                or len(candidates) < candidate_limit
-                or candidate_limit >= _EDGE_VECTOR_CANDIDATE_CAP
-            ):
-                return results
-            candidate_limit = min(_EDGE_VECTOR_CANDIDATE_CAP, candidate_limit * 2)
-
-    async def _hydrate_vector_candidates(
-        self,
-        candidates: list[dict[str, Any]],
-        *,
-        predicates: list[str] | None,
-        requested_limit: int,
-    ) -> list[dict[str, Any]]:
-        triple_ids = list(
-            dict.fromkeys(
-                str(item.get("triple_id")) for item in candidates if item.get("triple_id")
-            )
-        )
-        if not triple_ids:
+        if limit <= 0:
             return []
-        governed = await self._store.list_current_relationships(
-            triple_ids=triple_ids,
+
+        async def eligible_ids(keys: list[str]) -> set[str]:
+            rows = await self._governed_edges(keys, predicates)
+            if filter_edges:
+                rows = await filter_edges(rows)
+            return {row["triple_id"] for row in rows}
+
+        candidates = await self._store.search_edges_by_embedding(
+            vector_index=vector_index,
+            embedding=embedding,
+            limit=limit,
+            status_filters=["active", "deprecated"],
+            predicates=predicates,
+            eligible_ids=eligible_ids,
+        )
+        keys = list(dict.fromkeys(str(row["triple_id"]) for row in candidates if row.get("triple_id")))
+        if not keys:
+            return []
+        governed = await self._governed_edges(keys, predicates)
+        if filter_edges:
+            governed = await filter_edges(governed)
+        by_id: dict[str, list[dict[str, Any]]] = {}
+        for edge in governed:
+            by_id.setdefault(edge["triple_id"], []).append(edge)
+        results = []
+        for candidate in candidates:
+            for row in by_id.get(candidate["triple_id"], []):
+                # The authoritative read wins over potentially stale vector metadata.
+                results.append({**candidate, **row})
+                if len(results) >= limit:
+                    return results
+        return results
+
+    async def _governed_edges(
+        self, keys: list[str], predicates: list[str] | None
+    ) -> list[dict[str, Any]]:
+        rows = await self._store.list_current_relationships(
+            triple_ids=keys,
             predicates=predicates,
             context_scope=self._context_scope,
             effective_at=self._effective_at,
             effective_range=self._effective_range,
             include_history=self._include_relationship_history,
             committed_only=not self._include_relationship_history,
-            limit=max(len(triple_ids), requested_limit),
+            limit=len(keys),
         )
-        governed_by_id: dict[str, list[dict[str, Any]]] = {}
-        for item in governed:
-            governed_by_id.setdefault(str(item.get("triple_id")), []).append(
-                self._mark_governed(item)
-            )
-        results: list[dict[str, Any]] = []
-        for candidate in candidates:
-            triple_id = str(candidate.get("triple_id") or "")
-            for relationship in governed_by_id.get(triple_id, []):
-                # Vector metadata may be stale across a concurrent correction.
-                # Governed lifecycle, validity, and scope fields always win.
-                results.append({**candidate, **relationship})
-                if len(results) >= requested_limit:
-                    return results
-        return results
+        return [self._mark_governed(row) for row in rows]
 
     def _mark_governed(self, item: Mapping[str, Any]) -> dict[str, Any]:
         result = dict(item)

@@ -10,6 +10,7 @@ longer access store internals.  The protocols below cover L1-L4 stores.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
 
@@ -196,6 +197,7 @@ class L2StoreProtocol(Protocol):
         limit: int,
         status_filters: List[str] | None = ...,
         predicates: List[str] | None = ...,
+        eligible_ids: Callable[[list[str]], Awaitable[set[str]]] | None = ...,
     ) -> List[Dict[str, Any]]: ...
 
 
