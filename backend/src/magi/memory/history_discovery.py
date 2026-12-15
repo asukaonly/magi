@@ -63,6 +63,24 @@ async def _ranking_step(work: Coroutine[Any, Any, _T]) -> _T:
     return worker.result()
 
 
+async def _rank_batch(
+    scan: HistoryScan, session: HistoryVectorSession, ranking: HistoryRanking, rows: list[Event],
+) -> str:
+    """Prefer owner-scoped exact scores. Retained or unsupported batches use local vectors."""
+    if scan.history:
+        try:
+            result = await scan.history.memory.l1.score_history_batch(rows, session=session)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
+            result = None
+        if result is not None:
+            scores, state = result
+            await _ranking_step(asyncio.to_thread(ranking.add, rows, scores))
+            return state
+    raw, encoded, state = await read_vectors(scan.history, rows, session.query, session=session)
+    await _ranking_step(asyncio.to_thread(_score, ranking, rows, raw, encoded))
+    return state
+
+
 async def _query(
     scan: HistoryScan, session: HistoryVectorSession, limit: int, separate_literals: bool,
 ) -> tuple[Ranked, set[str]]:
@@ -77,9 +95,7 @@ async def _query(
     coverage: set[str] = set()
     try:
         async for rows in scan.batches():
-            raw, encoded, state = await read_vectors(scan.history, rows, session.query, session=session)
-            coverage.add(state)
-            await _ranking_step(asyncio.to_thread(_score, ranking, rows, raw, encoded))
+            coverage.add(await _rank_batch(scan, session, ranking, rows))
         ranked = await _ranking_step(asyncio.to_thread(ranking.finish))
     finally:
         ranking.close()
