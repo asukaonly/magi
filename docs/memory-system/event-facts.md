@@ -131,6 +131,17 @@ issuance never bypasses the active-owner and deletion checks described above.
 Tickets are not stored in memory records, timeline projections, experience
 drafts, chat payloads, or plugin state.
 
+A source image has a separate opaque `source-object://` locator. Discovery
+uses the registered source types and the source's image projection. A read
+requires the exact device-visible, uncorrected original and a matching
+current journal object, accepted event receipt, evidence and enabled
+connection. The source owns byte resolution and checks its active selection.
+Magi repeats authorization after I/O, sends private non-cacheable image
+responses, and treats withdrawn or unavailable objects as missing. A saved
+cover never grants access to source bytes. No L1 metadata path is opened by
+the timeline and there is no fallback to searching recent events. Clearing a
+reference does not imply erasing an original outside Magi.
+
 #### Manual entry ownership and recovery
 
 Manual entries are authored by the canonical local user. Their immutable L1

@@ -212,7 +212,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/mood-calendar": {"GET"},
         # The route is declared with `:path` so the asset_ref can contain
         # both ":" and "/" (e.g. ``manual-entry-asset://<sha>.jpg``,
-        # ``photo-library://...``). The gateway's allowlist matches
+        # ``source-object://...``). The gateway's allowlist matches
         # FastAPI's `route.path` string verbatim, so the converter
         # suffix has to be included here too — otherwise the route
         # silently doesn't get mounted on the public router.

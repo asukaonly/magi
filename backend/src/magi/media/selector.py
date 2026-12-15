@@ -19,10 +19,10 @@ class MediaSelector:
         self,
         *,
         registry: MediaSourceRegistry,
-        source_priority: Sequence[str] = ("photo-library", "chat-attachments"),
+        source_priority: Sequence[str] | None = None,
     ) -> None:
         self._registry = registry
-        self._source_priority = tuple(source_priority)
+        self._source_priority = tuple(source_priority) if source_priority is not None else None
 
     async def pick_representative(
         self,
@@ -37,7 +37,10 @@ class MediaSelector:
         the Plan 1 policy ignores it.
         """
         # Walk priority order, take earliest from the first source that has any.
-        for source_id in self._source_priority:
+        order = self._source_priority
+        if order is None:
+            order = tuple(source.source_id for source in self._registry.iter_sources())
+        for source_id in order:
             src = self._registry.get(source_id)
             if src is None:
                 continue

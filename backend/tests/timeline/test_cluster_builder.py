@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from _shared.source_images import image_event, image_ref
+
 from magi.timeline.cluster_builder import TimelineClusterBuilder
 
 
@@ -148,17 +150,7 @@ async def test_cluster_cover_uses_photo_asset_in_both_projection_paths(episode_b
     builder = TimelineClusterBuilder()
 
     clusters = builder.build(
-        [
-            {
-                "event_id": "photo-1",
-                "timestamp": 150.0,
-                "source": "photo_library_apple_photos",
-                "metadata": {
-                    "representative_photos": [{"asset_local_id": "apple-photos:asset-1"}],
-                    "activity_snapshot": {"tags": ["photo_library"]},
-                },
-            }
-        ],
+        [image_event(when=150.0)],
         scale="day",
         episodes=(
             [
@@ -175,7 +167,7 @@ async def test_cluster_cover_uses_photo_asset_in_both_projection_paths(episode_b
         ),
     )
 
-    assert clusters[0]["representative_asset_ref"] == "photo-library://apple-photos:asset-1"
+    assert clusters[0]["representative_asset_ref"] == image_ref()
 
 
 # ──────────────────────────────────────────────────────────────────────

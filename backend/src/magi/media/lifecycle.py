@@ -14,23 +14,18 @@ logger = get_logger("magi.media.lifecycle")
 
 
 class MediaRegistryModule(LifecycleModule):
-    """Instantiate MediaSourceRegistry and register built-in source adapters.
-
-    Must run AFTER MemoryStoreModule so unified_memory.l1 is available.
-    Plan 2 registers only the photo-library adapter; future sources
-    (chat attachments, screen capture) can register here too.
-    """
+    """Bind dynamic source discovery after the plugin registry and L1 exist."""
 
     def __init__(self, context: "RuntimeBootstrapContext") -> None:
         super().__init__(
             name="runtime_media_registry",
-            dependencies=("runtime_memory",),
+            dependencies=("runtime_memory", "runtime_plugin_system"),
         )
         self._context = context
 
     async def init(self) -> None:
         from .source_registry import MediaSourceRegistry
-        from .adapters.photo_library import PhotoLibraryMediaSource
+        from .adapters import ObjectMediaSource
 
         unified_memory = getattr(self._context.memory, "unified_memory", None)
         l1_store = getattr(unified_memory, "l1", None) if unified_memory else None
@@ -41,9 +36,11 @@ class MediaRegistryModule(LifecycleModule):
             return
 
         registry = MediaSourceRegistry()
-        registry.register(PhotoLibraryMediaSource(l1_store=l1_store))
+        sources = self._context.plugins.source_objects
+        if sources is not None:
+            registry.register(ObjectMediaSource(l1_store=l1_store, source_types=sources.source_types))
         self._context.memory.media_source_registry = registry
-        logger.info("MediaSourceRegistry initialized with photo-library adapter")
+        logger.info("MediaSourceRegistry initialized with source object discovery")
 
     async def shutdown(self) -> None:
         self._context.memory.media_source_registry = None

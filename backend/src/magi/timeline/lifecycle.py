@@ -45,6 +45,7 @@ class TimelineModule(LifecycleModule):
             location_resolver=self._context.location.resolver,
             read_batch=share_sqlite_reads,
             manual_entry_asset_store=self._context.manual_entries.asset_store,
+            source_objects=self._context.plugins.source_objects,
             cover_repository=SqliteTimelineCoverRepository(db_path=str(runtime_paths.memory_db_path)),
         )
         logger.info("TimelineService initialized (L12)")

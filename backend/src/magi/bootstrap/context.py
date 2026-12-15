@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from ..personality.self_memory import SelfMemory
     from ..awareness.scheduler_contrib import SourceSchedulerContrib
     from ..awareness.source_hub import SourceHub
+    from ..awareness.source_objects import SourceObjects
     from ..agent.runtime import AgentRuntime, TaskAgentManager
     from ..awareness.event_emitter import RuntimeEventEmitter
     from ..timeline.service import TimelineService
@@ -131,6 +132,7 @@ class PluginBootstrapState:
     history_importer_registry: HistoryImporterRegistry | None = None
     user_content_clear_coordinator: PluginUserContentClearCoordinator | None = None
     source_store: Any = None
+    source_objects: SourceObjects | None = None
     operation_registry: Any = None
     provider_registry: Any = None
 

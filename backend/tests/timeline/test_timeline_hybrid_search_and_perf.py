@@ -205,41 +205,20 @@ async def test_cross_viewport_hybrid_search_and_five_month_old_day_state_bands(
 
 
 @pytest.mark.asyncio
-async def test_photo_library_asset_uses_single_indexed_lookup_and_async_io(tmp_path: Path) -> None:
-    photo_file = tmp_path / "sunset.jpg"
-    photo_file.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+async def test_source_image_uses_exact_original_and_rechecks_visibility(monkeypatch) -> None:
+    from _shared.source_images import image_event, image_ref
 
-    asset_id = "PH-ASSET-9988"
-    photo_event = {
-        "event_id": "evt-photo-1",
-        "source": "photo_library",
-        "source_item_id": asset_id,
-        "metadata_json": {
-            "representative_photos": [
-                {
-                    "asset_local_id": asset_id,
-                    "path": str(photo_file),
-                    "mime_type": "image/jpeg",
-                }
-            ]
-        },
-    }
-
-    fake_l1 = SimpleNamespace(
-        find_event_by_photo_asset_id=AsyncMock(return_value=photo_event),
-        query_events=AsyncMock(side_effect=AssertionError("must not scan 5000 rows")),
-    )
-    service = TimelineService(
-        SimpleNamespace(l1=fake_l1, l2=None, l3=None, l4=None),
-    )
-
-    served = await service.serve_asset(asset_ref=f"photo-library://{asset_id}")
-    assert served is not None
-    data, content_type = served
-    assert data == b"\xff\xd8\xff\xe0fake-jpeg-bytes"
-    assert content_type == "image/jpeg"
-    fake_l1.find_event_by_photo_asset_id.assert_awaited_once()
+    originals = AsyncMock(side_effect=[[image_event()], []])
+    sources = SimpleNamespace(read=AsyncMock(return_value=(b"jpeg", "image/jpeg")))
+    fake_l1 = SimpleNamespace(query_events=AsyncMock(side_effect=AssertionError("unexpected history scan")))
+    service = TimelineService(SimpleNamespace(l1=fake_l1), source_objects=sources)
+    monkeypatch.setattr(service, "_history", lambda _: SimpleNamespace(originals=originals))
+    assert await service.serve_asset(asset_ref=image_ref()) is None
+    assert originals.await_count == 2
+    for call in originals.await_args_list:
+        assert call.args == (["photo-one"],)
     fake_l1.query_events.assert_not_awaited()
+    sources.read.assert_awaited_once()
 
 
 @pytest.mark.asyncio

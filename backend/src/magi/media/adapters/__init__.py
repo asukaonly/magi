@@ -1,5 +1,5 @@
 """Adapters that bridge plugin/domain L1 events to the MediaSource protocol."""
 
-from .photo_library import PhotoLibraryMediaSource
+from .source_objects import ObjectMediaSource
 
-__all__ = ["PhotoLibraryMediaSource"]
+__all__ = ["ObjectMediaSource"]

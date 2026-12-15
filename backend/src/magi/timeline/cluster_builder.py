@@ -9,7 +9,7 @@ from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 
-from ..media.adapters.photo_library import extract_photo_library_asset_ref
+from ..media.objects import EventImage
 from .presentation_text import display_text, readable_label
 
 # Tag values that just restate the source name — surfacing them as the
@@ -374,9 +374,8 @@ class TimelineClusterBuilder:
     @staticmethod
     def _extract_representative_asset_ref(events: list[dict[str, Any]]) -> str:
         for event in events:
-            ref = extract_photo_library_asset_ref(event)
-            if ref:
-                return ref
+            if image := EventImage.from_event(event):
+                return image.asset_ref
         return ""
 
     def _shares_theme(self, left: dict[str, Any], right: dict[str, Any]) -> bool:

@@ -48,10 +48,24 @@ The store shares that source's connection, replacement and disposal lifetime.
 `read(ref)` returns bytes and media type or no result. `release(ref)` reports
 `removed`, `absent` or `retained` according to the implementation's ownership
 policy and must be idempotent. A failed operation raises. Source references
-contain the connection-local object ID, immutable version and original journal
-evidence. They are internal to the host and that source. Workers expose only
+contain the connection-local object ID and immutable version. Reads also receive
+the original journal evidence (up to 512 KiB), while release receives an empty
+evidence map. They are internal to the host and that source. Workers expose only
 a pull stream (512 KiB chunks, 16 MiB total) and release on a target bound to
 the source slot. There is no path lookup or object deletion API for clients.
+
+For one representative image per source revision, set `domain_payload.media_object`
+to `{"kind":"image"}` with an optional `location`. The timeline derives its
+locator from host-stamped event and revision identities. The owner must verify
+the object against its current selection at read time. For example, Apple
+Photos re-resolves a visible UUID in the configured library and Local Photos
+checks the configured folders, exclusions and scan identity. Both retain the
+original on release. A source tombstone or exact memory withdrawal revokes
+the host reference first and then notifies an available, still-authorized
+store. A blocked or failed notification cannot restore access. Bulk clear and
+disconnect use the existing connection lifecycle and user-content cleanup
+contract. A source must not depend on individual release delivery to erase
+its own cache.
 
 Storage contributions use the versioned `StorageOpen`, `StorageOpened`,
 `StorageCall`, and `StorageResult` SDK values. Their worker dispatch exposes only

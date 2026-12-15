@@ -176,7 +176,7 @@ async def get_mood_calendar_endpoint(
 
 @timeline_router.get("/asset/{asset_ref:path}", dependencies=[Depends(memory_operation_boundary)])
 async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
-    """Serve a timeline asset (e.g. a photo from photo-library://...) as binary."""
+    """Serve an authorized image through its opaque timeline reference."""
     service = get_timeline_service()
     result = await service.serve_asset(asset_ref=asset_ref, client_id=owner_device(request))
     if result is None:
@@ -185,7 +185,10 @@ async def get_timeline_asset(request: Request, asset_ref: str) -> Response:
             detail=core_i18n.t("timeline.errors.asset_not_found", fallback="Asset not found"),
         )
     body, content_type = result
-    return Response(content=body, media_type=content_type)
+    return Response(
+        content=body, media_type=content_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @timeline_router.get("/context/{anchor_id}")

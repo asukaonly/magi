@@ -80,10 +80,20 @@ async def forget_source_evidence(
                     f"DELETE FROM {table} WHERE connection_id = ? AND source_id = ? AND object_id = ? AND version = ?",
                     key,
                 )
+        released = []
         for connection, removed in revisions.items():
+            if store.on_object_release is not None:
+                sources = await db.execute_fetchall(
+                    "SELECT source_type FROM source_checkpoints WHERE connection_id=? AND source_id=?", connection,
+                )
+                if sources:
+                    released.extend((connection[0], sources[0][0], connection[1], *ref) for ref in removed)
             await _remove_pending_copies(db, connection, removed)
             await _remove_coverage_identifiers(db, connection, removed)
         await db.commit()
+    if store.on_object_release is not None:
+        for args in released:
+            await store.on_object_release(*args)
 
 
 async def _remove_pending_copies(

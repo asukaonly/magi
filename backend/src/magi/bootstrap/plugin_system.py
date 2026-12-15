@@ -60,6 +60,7 @@ class PluginSystemModule(LifecycleModule):
         self._context.runtime_commands.full_clear_recovery_pending = full_clear_recovery_pending
 
         from ..awareness.source_store import SourceStore
+        from ..awareness.source_objects import SourceObjects
         from ..skills.indexer import SkillIndexer
         from ..skills.loader import SkillLoader
         from ..hooks.registry import HookRegistry
@@ -184,6 +185,9 @@ class PluginSystemModule(LifecycleModule):
         self._context.plugins.source_registry = bindings.source_registry
         self._context.plugins.history_importer_registry = bindings.history_importer_registry
         self._context.plugins.source_store = source_store
+        source_objects = SourceObjects(bindings.source_registry, bindings.plugin_manager.connection_store, source_store)
+        self._context.plugins.source_objects = source_objects
+        source_store.on_object_release = source_objects.release
         self._context.plugins.operation_registry = operations
         self._context.plugins.provider_registry = providers
         if not full_clear_recovery_pending:
@@ -240,6 +244,7 @@ class PluginSystemModule(LifecycleModule):
         self._context.plugins.source_registry = None
         self._context.plugins.history_importer_registry = None
         self._context.plugins.source_store = None
+        self._context.plugins.source_objects = None
         self._context.plugins.operation_registry = None
         self._context.plugins.provider_registry = None
         self._context.runtime_commands.full_clear_recovery_pending = False

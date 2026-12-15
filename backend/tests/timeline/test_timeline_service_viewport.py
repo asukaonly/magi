@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.source_images import image_metadata, image_ref
+
 from magi.timeline.viewport_clusters import TimelineClusterPresentationBuilder
 from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from _shared.timeline import build_timeline_service
@@ -332,10 +334,10 @@ async def test_timeline_service_returns_cover_candidates_and_auto_asset(tmp_path
                 {
                     "event_id": "photo-a",
                     "timestamp": 100.0,
-                    "source": "photo_library",
+                    "source": "album",
                     "content": "Took a photo.",
-                    "asset_ref": "photo-library://asset-a",
                     "metadata": {
+                        **image_metadata("a"),
                         "activity_snapshot": {
                             "title": "Photo walk",
                             "summary": "A bright photo from the walk.",
@@ -346,10 +348,10 @@ async def test_timeline_service_returns_cover_candidates_and_auto_asset(tmp_path
                 {
                     "event_id": "photo-b",
                     "timestamp": 200.0,
-                    "source": "photo_library",
+                    "source": "album",
                     "content": "Took another photo.",
-                    "asset_ref": "photo-library://asset-b",
                     "metadata": {
+                        **image_metadata("b"),
                         "activity_snapshot": {
                             "title": "Desk photo",
                             "summary": "A later photo at the desk.",
@@ -372,10 +374,10 @@ async def test_timeline_service_returns_cover_candidates_and_auto_asset(tmp_path
     viewport = await service.get_viewport(scale="day", start=0.0, end=300.0, focus="self")
 
     assert viewport["cover"]["mode"] == "auto"
-    assert viewport["cover"]["asset_ref"] == "photo-library://asset-a"
+    assert viewport["cover"]["asset_ref"] == image_ref("a")
     assert [item["asset_ref"] for item in viewport["cover"]["candidates"]] == [
-        "photo-library://asset-a",
-        "photo-library://asset-b",
+        image_ref("a"),
+        image_ref("b"),
     ]
 
 
@@ -387,20 +389,20 @@ async def test_timeline_service_persists_selected_and_hidden_cover(tmp_path) -> 
                 {
                     "event_id": "photo-a",
                     "timestamp": 100.0,
-                    "source": "photo_library",
+                    "source": "album",
                     "content": "Took a photo.",
-                    "asset_ref": "photo-library://asset-a",
                     "metadata": {
+                        **image_metadata("a"),
                         "activity_snapshot": {"summary": "A bright photo.", "tags": ["photo"]}
                     },
                 },
                 {
                     "event_id": "photo-b",
                     "timestamp": 200.0,
-                    "source": "photo_library",
+                    "source": "album",
                     "content": "Took another photo.",
-                    "asset_ref": "photo-library://asset-b",
                     "metadata": {
+                        **image_metadata("b"),
                         "activity_snapshot": {"summary": "A later photo.", "tags": ["desk"]}
                     },
                 },
@@ -421,13 +423,13 @@ async def test_timeline_service_persists_selected_and_hidden_cover(tmp_path) -> 
         start=0.0,
         end=300.0,
         mode="asset",
-        asset_ref="photo-library://asset-b",
+        asset_ref=image_ref("b"),
     )
     assert selected["mode"] == "asset"
-    assert selected["asset_ref"] == "photo-library://asset-b"
+    assert selected["asset_ref"] == image_ref("b")
 
     viewport = await service.get_viewport(scale="day", start=0.0, end=300.0, focus="self")
-    assert viewport["cover"]["asset_ref"] == "photo-library://asset-b"
+    assert viewport["cover"]["asset_ref"] == image_ref("b")
 
     hidden = await service.set_cover_preference(
         scale="day",
@@ -445,7 +447,7 @@ async def test_timeline_service_persists_selected_and_hidden_cover(tmp_path) -> 
         mode="auto",
     )
     assert restored["mode"] == "auto"
-    assert restored["asset_ref"] == "photo-library://asset-a"
+    assert restored["asset_ref"] == image_ref("a")
 
 
 async def test_timeline_service_keeps_custom_uploaded_cover_available(tmp_path) -> None:

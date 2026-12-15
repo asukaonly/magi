@@ -10,7 +10,7 @@ class MediaSource(Protocol):
     """A contributor of time-anchored media assets.
 
     Implementations describe what kind of source they are (`source_id`,
-    e.g. "photo-library", "chat-attachments") and how to enumerate assets
+    e.g. "source-objects", "chat-attachments") and how to enumerate assets
     within a time window. Each asset is a dict that MUST carry at least
     ``ref`` (a stable asset_ref string) and ``timestamp`` (unix seconds).
     Additional metadata (mime_type, dimensions, location, people, etc.) is

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import mimetypes
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Optional
@@ -13,7 +12,8 @@ from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 
 from .. import i18n as core_i18n
 from ..identity import CANONICAL_LOCAL_USER
-from ..media.adapters.photo_library import PHOTO_LIBRARY_SOURCE_FILTERS
+from ..media.objects import SourceImageReader
+from .assets import TimelineAssets
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 from ..memory.personal_history import PersonalHistory
 from .contracts import TimelineEvent
@@ -79,62 +79,23 @@ def _synthesize_standout_title(
     return f"{weekday} {hh_mm} · {duration_label}"
 
 
-async def _resolve_photo_library_asset(asset_ref: str) -> tuple[Optional[str], Optional[str]]:
-    """Resolve a photo-library:// ref to (file_path, content_type).
-
-    Plan 3 ships a minimal resolver that returns (None, None). Plan 4 (or a
-    later integration step) will plug in the photo-library plugin's actual
-    reader once a stable host-callable resolve API is exposed.
-
-    Tests monkeypatch this function at the module level.
-    """
-    return None, None
-
-
-def _photo_metadata(event: dict[str, Any]) -> dict[str, Any]:
-    for key in ("metadata", "metadata_json"):
-        value = event.get(key)
-        if isinstance(value, dict):
-            return value
-    return {}
-
-
-def _iter_representative_photos(metadata: dict[str, Any]):
-    photos = metadata.get("representative_photos")
-    if not isinstance(photos, list):
-        return
-    for photo in photos:
-        if isinstance(photo, dict):
-            yield photo
-
-
-def _photo_library_asset_id(asset_ref: str) -> str:
-    scheme, _, tail = asset_ref.partition("://")
-    if scheme != "photo-library":
-        return ""
-    return tail.strip()
-
-
-def _guess_image_content_type(path: str) -> str:
-    lowered = path.lower()
-    if lowered.endswith((".heic", ".heif")):
-        return "image/heic"
-    guessed, _ = mimetypes.guess_type(path)
-    return guessed or "application/octet-stream"
-
-
 class TimelineService:
     """Provides timeline-oriented operations over unified memory."""
 
     def __init__(
         self, unified_memory, *, location_resolver=None, manual_entry_asset_store: ImageAssetRepository | None = None,
         cover_repository: TimelineCoverRepository | None = None,
+        source_objects: SourceImageReader | None = None,
         read_batch: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         self._unified_memory = unified_memory
         self._manual_entry_asset_store = manual_entry_asset_store
         self._read_batch = read_batch
         self._cover_store = cover_repository
+        self._assets = TimelineAssets(
+            uploads=manual_entry_asset_store, references=getattr(unified_memory, "asset_references", None),
+            covers=cover_repository, sources=source_objects,
+        )
         self._insight_pipeline = TimelineInsightPipeline(unified_memory)
         self._viewport_builder = TimelineViewportBuilder(
             l1_store=getattr(unified_memory, "l1", None),
@@ -371,50 +332,8 @@ class TimelineService:
         }
 
     async def serve_asset(self, *, asset_ref: str, client_id: str = "local-owner") -> Optional[tuple[bytes, str]]:
-        """Resolve an asset_ref and read its bytes from disk.
-
-        Returns (bytes, content_type) on success, None when the ref is empty,
-        unrecognized, or the file is missing. The route turns None into 404.
-
-        Currently routes two schemes:
-          - ``photo-library://...``      from the photo-library plugin
-          - ``manual-entry-asset://...`` from user-uploaded entry images
-        """
-        if not asset_ref:
-            return None
-
-        asset_ref = unquote(asset_ref)
-        scheme, _, _ = asset_ref.partition("://")
-
-        if scheme == "manual-entry-asset":
-            if self._manual_entry_asset_store is None:
-                return None
-            references = getattr(self._unified_memory, "asset_references", None)
-            history = self._history(client_id)
-            memory_owned = references is not None and await references.is_visible_reference(asset_ref, history=history)
-            timeline_owned = not memory_owned and self._cover_store is not None and await self._cover_store.references_asset(
-                asset_ref, custom_only=client_id != "local-owner",
-            )
-            if not memory_owned and not timeline_owned:
-                return None
-            return await asset_io(self._manual_entry_asset_store.resolve, asset_ref)
-
-        if scheme == "photo-library":
-            file_path, content_type = await self._resolve_photo_library_asset_from_l1(asset_ref, client_id)
-            if not file_path and client_id == "local-owner":
-                file_path, content_type = await _resolve_photo_library_asset(asset_ref)
-            if not file_path:
-                return None
-            try:
-                import aiofiles
-
-                async with aiofiles.open(file_path, "rb") as fh:
-                    data = await fh.read()
-            except OSError:
-                return None
-            return data, content_type or "application/octet-stream"
-
-        return None
+        """Return only bytes from a currently authorized owner."""
+        return await self._assets.read(unquote(asset_ref), self._history(client_id))
 
     async def _get_cover_preference(
         self, *, scale: str, start: float, end: float
@@ -508,69 +427,6 @@ class TimelineService:
                     }
                 )
         return candidates
-
-    async def _resolve_photo_library_asset_from_l1(
-        self,
-        asset_ref: str,
-        client_id: str,
-    ) -> tuple[Optional[str], Optional[str]]:
-        asset_id = _photo_library_asset_id(asset_ref)
-        if not asset_id:
-            return None, None
-        l1_store = getattr(self._unified_memory, "l1", None)
-        if l1_store is None:
-            return None, None
-
-        event: Optional[dict[str, Any]] = None
-        if hasattr(l1_store, "find_event_by_photo_asset_id"):
-            try:
-                event = await l1_store.find_event_by_photo_asset_id(
-                    asset_id,
-                    source_filters=list(PHOTO_LIBRARY_SOURCE_FILTERS),
-                )
-            except Exception:
-                event = None
-        elif hasattr(l1_store, "query_events"):
-            try:
-                events = await l1_store.query_events(
-                    source_filters=list(PHOTO_LIBRARY_SOURCE_FILTERS),
-                    limit=50,
-                    order_by="timestamp_desc",
-                )
-                for candidate_event in events or []:
-                    if self._extract_photo_path(candidate_event, asset_id) != (None, None):
-                        event = candidate_event
-                        break
-            except Exception:
-                event = None
-
-        if event is None:
-            return None, None
-        if client_id != "local-owner":
-            originals = await self._history(client_id).originals([event["event_id"]]) if event.get("event_id") else []
-            if not originals:
-                return None, None
-            event = originals[0]
-        return self._extract_photo_path(event, asset_id)
-
-    @staticmethod
-    def _extract_photo_path(
-        event: dict[str, Any],
-        asset_id: str,
-    ) -> tuple[Optional[str], Optional[str]]:
-        metadata = _photo_metadata(event)
-        for photo in _iter_representative_photos(metadata) or []:
-            candidate = photo.get("asset_local_id") or photo.get("local_identifier")
-            if not isinstance(candidate, str) or candidate.strip() != asset_id:
-                continue
-            path = photo.get("path")
-            if not isinstance(path, str) or not path.strip():
-                return None, None
-            content_type = photo.get("mime_type") or photo.get("content_type")
-            if not isinstance(content_type, str) or not content_type.strip():
-                content_type = _guess_image_content_type(path)
-            return path.strip(), content_type.strip()
-        return None, None
 
     async def get_event_context_bundle(self, event_ids: list[str], *, client_id: str = "local-owner") -> dict:
         """Read the exact visible members selected in a transient timeline group."""

@@ -153,16 +153,14 @@ async def test_timeline_counts_members_story_and_preview_use_all_originals(devic
 @pytest.mark.asyncio
 async def test_paired_cover_and_photo_do_not_bypass_original(device, monkeypatch):
     client, memory, _ = device
-    ref = "photo-library://private"
+    ref = "source-object://b." + "0" * 64
     cover = SimpleNamespace(get_preference=AsyncMock(return_value=SimpleNamespace(
         mode="asset", source="current_period", asset_ref=ref,
     )))
-    service = TimelineService(memory, cover_repository=cover)
+    provider = SimpleNamespace(read=AsyncMock())
+    service = TimelineService(memory, cover_repository=cover, source_objects=provider)
     monkeypatch.setattr(timeline, "get_timeline_service", lambda: service)
-    monkeypatch.setattr(memory.l1, "find_event_by_photo_asset_id", AsyncMock(return_value={"event_id": "b"}))
     result = await client.get("timeline/viewport", params={"scale": "day", "start": _START, "end": _END})
     assert result.status_code == 200 and ref not in result.text
-    fallback = AsyncMock(return_value=(None, None))
-    monkeypatch.setattr("magi.timeline.service._resolve_photo_library_asset", fallback)
     assert (await client.get(f"timeline/asset/{ref}")).status_code == 404
-    fallback.assert_not_called()
+    provider.read.assert_not_called()

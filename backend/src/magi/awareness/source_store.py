@@ -12,10 +12,12 @@ import time
 import hashlib
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from magi_plugin_sdk.objects import SourceObjectRef
 from magi_plugin_sdk.runtime import InvocationIdentity, PluginConnection, ResourceRef, SourceChange, SourceChangeBatch
 
 from ..core.sqlite import sqlite_connection_async
@@ -77,6 +79,7 @@ class SourceStore:
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self._initialized = False
+        self.on_object_release: Callable[[str, str, str, str, str], Awaitable[None]] | None = None
 
     async def initialize(self) -> None:
         if self._initialized:
@@ -449,6 +452,7 @@ class SourceStore:
                 raise SourceCheckpointConflict("Source grant or sync operation changed before acceptance")
             batch = SourceChangeBatch.model_validate_json(rows[0][0])
             progress = checkpoint.cursor if pending.backfill_key is not None else batch.next_cursor
+            retired: list[tuple[str, str]] = []
             excluded = int(batch.stats.get("privacy_dropped") or 0)
             imported = 0
             for change in batch.changes:
@@ -466,6 +470,12 @@ class SourceStore:
                     continue
                 if versions[0][0] and json.loads(versions[0][0]).get("outcome") == "privacy_dropped":
                     continue
+                if change.operation == "delete" and self.on_object_release is not None:
+                    current = await db.execute_fetchall(
+                        "SELECT object_id, version FROM source_objects "
+                        "WHERE connection_id=? AND source_id=? AND object_id=? AND deleted=0", key[:3],
+                    )
+                    retired.extend((row[0], row[1]) for row in current)
                 await db.execute(
                     "INSERT INTO source_objects VALUES (?, ?, ?, ?, ?) ON CONFLICT(connection_id, source_id, object_id) "
                     "DO UPDATE SET version = excluded.version, deleted = excluded.deleted",
@@ -498,6 +508,11 @@ class SourceStore:
                 )
             await db.execute("DELETE FROM source_batches WHERE batch_id = ?", (pending.batch_id,))
             await db.commit()
+        if self.on_object_release is not None:
+            for object_id, version in retired:
+                await self.on_object_release(
+                    checkpoint.connection_id, checkpoint.source_type, checkpoint.source_id, object_id, version,
+                )
         return SourceCheckpoint(checkpoint.connection_id, checkpoint.source_id, checkpoint.source_type, progress, checkpoint.revision + 1, imported, excluded, checkpoint.window_start)
 
     async def coverage(self, connection: PluginConnection, source_id: str) -> SourceCoverage | None:
@@ -511,6 +526,35 @@ class SourceStore:
             )
             await db.commit()
         return SourceCoverage.model_validate_json(rows[0][0]) if rows else None
+
+    async def accepted_object(
+        self, connection: PluginConnection, *, source_type: str, source_id: str, object_id: str,
+        version: str, event_id: str, evidence_id: str,
+    ) -> SourceObjectRef | None:
+        """Require a current upsert, exact receipt and retained evidence for an object read."""
+        await self.initialize()
+        async with sqlite_connection_async(self.db_path) as db:
+            rows = await db.execute_fetchall(
+                """SELECT r.content FROM source_objects o
+                   JOIN source_versions v USING (connection_id,source_id,object_id,version)
+                   JOIN source_connections c USING (connection_id)
+                   JOIN source_checkpoints p USING (connection_id,source_id)
+                   JOIN source_resources r ON r.connection_id=o.connection_id AND r.resource_id=v.evidence_id
+                   WHERE o.connection_id=? AND o.source_id=? AND o.object_id=? AND o.version=?
+                     AND c.plugin_id=? AND c.revision=? AND c.disconnected=0 AND p.source_type=?
+                     AND o.deleted=0 AND v.accepted=1 AND v.operation='upsert'
+                     AND json_extract(v.receipt_json,'$.event_id')=?
+                     AND json_extract(v.receipt_json,'$.outcome') IN ('persisted','duplicate')
+                     AND r.resource_id=? AND r.is_evidence=1 AND length(r.content)<=524288""",
+                (connection.connection_id, source_id, object_id, version,
+                 connection.plugin_id, connection.revision, source_type, event_id, evidence_id),
+            )
+        if not rows:
+            return None
+        evidence = json.loads(rows[0][0])
+        if not isinstance(evidence, dict):
+            return None
+        return {"object_id": object_id, "version": version, "evidence": evidence}
 
     async def current_object(self, checkpoint: SourceCheckpoint, object_id: str) -> dict[str, Any] | None:
         await self.initialize()

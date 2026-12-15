@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from test_process_runtime import plugin_setup as plugin_setup
 from magi_plugin_sdk import Plugin
 from magi_plugin_sdk.objects import MAX_OBJECT_BYTES, OBJECT_CHUNK_BYTES
 from magi_plugin_sdk.transport import decode, encode
@@ -84,3 +85,28 @@ async def test_rejects_invalid_or_truncated_worker_replies(items):
     with pytest.raises(ValueError):
         await proxy.read(REF)
     assert closed
+
+
+@pytest.mark.asyncio
+async def test_registered_store_across_real_worker(plugin_setup):
+    from pathlib import Path
+    from magi.plugins.process_runtime import ProcessPluginProxy
+    from test_process_runtime import PLUGIN
+
+    manifest, _, _ = plugin_setup
+    Path(manifest.plugin_dir, "plugin.py").write_text(PLUGIN + """
+class ObjectStore:
+    async def read(self, ref):
+        return ref['object_id'].encode() * 2000000, 'image/png'
+    async def release(self, ref):
+        return 'retained'
+Source.object_store = ObjectStore()
+""")
+    owner = ProcessPluginProxy(*plugin_setup)
+    try:
+        _, source, _ = owner.get_sources()[0]
+        assert await source.object_store.read(REF) == (b"id" * 2000000, "image/png")
+        assert await source.object_store.release(REF) == "retained"
+        assert not owner._pending
+    finally:
+        await owner.shutdown()

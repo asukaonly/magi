@@ -42,93 +42,18 @@ async def test_serve_asset_ignores_unsupported_ref(unified_memory_for_tests, ass
 
 
 @pytest.mark.asyncio
-async def test_serve_asset_returns_none_when_resolver_returns_no_path(
-    unified_memory_for_tests,
-    monkeypatch,
-):
-    """When the photo-library scheme is recognized but the resolver returns no path,
-    the route should be a clean 404 (None) rather than crashing."""
+async def test_old_path_and_source_local_ids_never_read_host_files(tmp_path):
+    from unittest.mock import AsyncMock
 
-    async def fake_resolver(asset_ref: str):
-        return None, None
-
-    monkeypatch.setattr(
-        "magi.timeline.service._resolve_photo_library_asset",
-        fake_resolver,
-    )
-
-    service = build_timeline_service(unified_memory_for_tests)
-    result = await service.serve_asset(asset_ref="photo-library://2026-05-17/missing.HEIC")
-    assert result is None
-
-
-@pytest.mark.asyncio
-async def test_serve_asset_streams_existing_file(
-    unified_memory_for_tests,
-    tmp_path,
-    monkeypatch,
-):
-    """When the resolver returns a real path, the route reads the bytes and
-    returns them along with the content_type."""
-    fake_file = tmp_path / "IMG.heic"
-    fake_file.write_bytes(b"\x00\x01\x02\x03")
-
-    async def fake_resolver(asset_ref: str):
-        if asset_ref == "photo-library://2026-05-17/IMG.HEIC":
-            return str(fake_file), "image/heic"
-        return None, None
-
-    monkeypatch.setattr(
-        "magi.timeline.service._resolve_photo_library_asset",
-        fake_resolver,
-    )
-
-    service = build_timeline_service(unified_memory_for_tests)
-    result = await service.serve_asset(asset_ref="photo-library://2026-05-17/IMG.HEIC")
-    assert result is not None
-    body_bytes, content_type = result
-    assert body_bytes == b"\x00\x01\x02\x03"
-    assert content_type == "image/heic"
-
-
-@pytest.mark.asyncio
-async def test_serve_asset_streams_apple_photos_metadata_file(tmp_path):
-    fake_file = tmp_path / "IMG.heic"
-    fake_file.write_bytes(b"apple-photo-bytes")
-
-    class _FakeL1:
-        async def query_events(self, **kwargs):
-            assert kwargs["source_filters"] == [
-                "photo_library",
-                "photo_library_apple_photos",
-                "photo_library_directory",
-            ]
-            return [
-                {
-                    "event_id": "evt-apple-photo",
-                    "source": "photo_library_apple_photos",
-                    "timestamp": 1782300426.499,
-                    "metadata_json": {
-                        "representative_photos": [
-                            {
-                                "asset_local_id": (
-                                    "apple-photos:9456A1CD-8623-4061-88F0-13BA88023FAA"
-                                ),
-                                "path": str(fake_file),
-                            }
-                        ]
-                    },
-                }
-            ]
-
-    unified = type("Unified", (), {"l1": _FakeL1()})()
-    service = build_timeline_service(unified)
-
-    result = await service.serve_asset(
-        asset_ref="photo-library://apple-photos:9456A1CD-8623-4061-88F0-13BA88023FAA"
-    )
-
-    assert result == (b"apple-photo-bytes", "image/heic")
+    file = tmp_path / "private.png"
+    file.write_bytes(b"private")
+    memory = SimpleNamespace(l1=SimpleNamespace(query_events=AsyncMock()))
+    provider = SimpleNamespace(read=AsyncMock())
+    service = build_timeline_service(memory, source_objects=provider)
+    for ref in (f"file://{file}", f"photo-library://{file}", "source-object://apple-photos:UUID"):
+        assert await service.serve_asset(asset_ref=ref) is None
+    provider.read.assert_not_awaited()
+    memory.l1.query_events.assert_not_awaited()
 
 
 @pytest.mark.asyncio
