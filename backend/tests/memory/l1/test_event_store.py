@@ -1440,15 +1440,17 @@ async def test_l1_search_events_falls_back_when_semantic_hits_filter_to_empty(tm
             )
         )
 
-        async def fake_semantic_hits(*, query: str, limit: int):
-            _ = (query, limit)
+        async def fake_semantic_hits(*, query: str, limit: int, scope, chunk_budget: int):
+            assert scope["user_id"] == "user-1"
+            assert scope["session_id"] == "session-1"
+            assert limit == 5
             return [object()]
 
         async def fake_fetch_ranked_events(**kwargs):
             _ = kwargs
             return []
 
-        store._semantic_search_event_hits = fake_semantic_hits  # type: ignore[method-assign]
+        store.scoped_vector_search = fake_semantic_hits  # type: ignore[method-assign]
         store._fetch_ranked_events = fake_fetch_ranked_events  # type: ignore[method-assign]
 
         results = await store.search_events(

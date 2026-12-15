@@ -131,6 +131,12 @@ scores batches of permitted row IDs by exact L2 distance with the selected
 identity, dimension and optional partition. The batch size limits transfer,
 not the total number of eligible vectors.
 
+Both hybrid L1 retrieval and the event store's direct `search_events` apply
+the event scope before ranking distinct parents. Direct searches can attach
+more matching excerpts from those parents. Their keyword fallback pages
+through matching records until enough events satisfy all terms or the scope
+is exhausted. The low-level `vector_search` ranks individual chunks.
+
 Chroma uses the local journal to select published, immutable record IDs. For
 up to 256 selected IDs per collection, Magi requests their embeddings by ID
 and computes distances locally without sending the search vector to Chroma.

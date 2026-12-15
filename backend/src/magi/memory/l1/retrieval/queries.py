@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import fields
 from typing import Any, Dict, List, Literal, Optional, cast
 
 from ...event_contracts import MemoryDomain, MemoryEvent
+from ...event_retrieval import EventSearchScope
 from ..ports import EventHistoryQuery, EventQuery, EventEvidenceReference, EventSourceIdentity
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .common import L1EventQueryHostProtocol
 from .idempotency import L1EventIdempotencyMixin
 from .maintenance import L1EventMaintenanceQueryMixin
 from .timeline import L1TimelineQueryMixin
+
+logger = logging.getLogger(__name__)
 
 
 class L1EventQueryMixin(
@@ -32,10 +36,22 @@ class L1EventQueryMixin(
         limit: int = 10,
     ) -> List[Dict[str, Any]]:
         """Search L1 events using the vector index and keyword matching."""
+        if limit <= 0:
+            return []
         host = cast(L1EventQueryHostProtocol, self)
-        semantic_hits = await host._semantic_search_event_hits(
-            query=query, limit=max(limit * 5, 20)
+        scope = EventSearchScope(
+            session_id=session_id, user_id=user_id, event_types=[event_type] if event_type else None,
+            source_filters=source_filters, domain_filters=domain_filters,
+            exclude_domain=None if domain_filters else MemoryDomain.RUNTIME_TELEMETRY.label,
+            time_start=None, time_end=None, l1_retrieval_scopes=l1_retrieval_scopes,
         )
+        try:
+            semantic_hits = await host.scoped_vector_search(
+                query=query, limit=limit, scope=scope, chunk_budget=max(limit * 5, 20),
+            )
+        except Exception as exc:
+            logger.warning("L1 semantic search failed, using keyword search (%s)", type(exc).__name__)
+            semantic_hits = []
         if semantic_hits:
             ranked_events = await host._fetch_ranked_events(
                 hits=semantic_hits,
@@ -50,23 +66,26 @@ class L1EventQueryMixin(
             if ranked_events:
                 return ranked_events
 
-        events = await self.query_events(
-            session_id=session_id,
-            user_id=user_id,
-            event_type=event_type,
-            source_filters=source_filters,
-            l1_retrieval_scopes=l1_retrieval_scopes,
-            limit=max(limit * 5, 20),
-        )
         allowed_domains = {MemoryDomain.from_value(value).label for value in domain_filters or []}
-        query_tokens = [token for token in query.lower().split() if token]
-        filtered = [
-            event
-            for event in events
-            if event["memory_domain"] != MemoryDomain.RUNTIME_TELEMETRY.label
-            and (not allowed_domains or event["memory_domain"] in allowed_domains)
-            and all(token in event["content"].lower() for token in query_tokens)
-        ]
+        query_tokens = query.lower().split()
+        # SQLite LOWER only folds ASCII. Keep the full Unicode check in Python.
+        required = max((t for t in query_tokens if t.lower() == t.upper() or t.isascii()), key=len, default=None)
+        filtered: list[Dict[str, Any]] = []
+        page_size, offset = min(max(limit, 100), 500), 0
+        while len(filtered) < limit:
+            events = await self.query_events(
+                session_id=session_id, user_id=user_id, event_type=event_type, source_filters=source_filters,
+                l1_retrieval_scopes=l1_retrieval_scopes, exclude_memory_domain=scope["exclude_domain"],
+                query=required, limit=page_size, offset=offset,
+            )
+            filtered.extend(
+                event for event in events
+                if (not allowed_domains or event["memory_domain"] in allowed_domains)
+                and all(token in event["content"].lower() for token in query_tokens)
+            )
+            if len(events) < page_size:
+                break
+            offset += len(events)
         return filtered[:limit]
 
 

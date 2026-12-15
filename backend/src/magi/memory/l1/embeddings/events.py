@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from ...embedding.ports import VectorSearchHit
-from ...embedding.scoped_search import search_scoped_vectors
+from ...embedding.scoped_search import search_scoped_chunks
 from ...event_retrieval import EventSearchScope
 
 from ...embedding.embedding_pipeline import (
@@ -44,6 +44,7 @@ class L1EventEmbeddingMixin(
     async def scoped_vector_search(
         self, *, query: str, limit: int, scope: EventSearchScope,
         allows: Callable[[dict[str, Any]], bool] | None = None,
+        chunk_budget: int = 0,
     ) -> list[VectorSearchHit]:
         """Rank distinct eligible events with the original query embedding identity."""
         host = cast(L1EventEmbeddingHostProtocol, self)
@@ -57,8 +58,9 @@ class L1EventEmbeddingMixin(
         profile = self._profile_from_embedding_result(embedding)
         indexed = service.result_for_index(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
         parents = await eligible_chunks(host, scope, profile_id=profile.profile_id, allows=allows)
-        return await search_scoped_vectors(
+        return await search_scoped_chunks(
             index, embedding=indexed, parents=parents, limit=limit, partition_value=scope["user_id"],
+            chunk_budget=chunk_budget,
         )
 
     async def count_pending_embeddings(self) -> int:

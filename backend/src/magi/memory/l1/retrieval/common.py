@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Protocol
 
 from ...event_contracts import MemoryEvent
+from ...event_retrieval import EventSearchScope
 from ..ports import MemoryEventRepository, MemoryEventRecord
 
 
@@ -21,8 +22,8 @@ class L1EventQueryHostProtocol(Protocol):
 
     def _record_to_memory_event(self, record: MemoryEventRecord) -> MemoryEvent: ...
 
-    async def _semantic_search_event_hits(
-        self, *, query: str, limit: int, user_id: str | None = None
+    async def scoped_vector_search(
+        self, *, query: str, limit: int, scope: EventSearchScope, chunk_budget: int = 0,
     ) -> list[Any]: ...
 
     async def _fetch_ranked_events(

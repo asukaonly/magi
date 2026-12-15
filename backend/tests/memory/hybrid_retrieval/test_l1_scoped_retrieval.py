@@ -61,3 +61,31 @@ async def test_lexical_paths_refill_after_disallowed_hits(tmp_path):
         assert paths.bm25_ids == paths.temporal_bm25_ids == paths.keyword_ids == ["target"]
     finally:
         await store.shutdown()
+
+
+async def test_direct_search_applies_scope_before_semantic_and_literal_limits(tmp_path, monkeypatch):
+    store = build_l1_store(
+        db_path=str(tmp_path / "direct.db"), embedding_service=_DeterministicEmbeddingService(),
+        async_embeddings=False,
+    )
+    await store.initialize()
+    try:
+        old = _make_event("old", content="coding with persimmon in autumn", timestamp=1, source="journal")
+        await store.store(old)
+        for i in range(21):
+            await store.store(replace(
+                old, event_id=f"new{i}", timestamp=i + 2, source="chat", content="Travel",
+            ))
+        result = await store.search_events(query="Travel", source_filters=["journal"], limit=1)
+        assert [row["event_id"] for row in result] == ["old"]
+        assert result[0]["matched_chunks"][0]["chunk_id"] == "old::chunk-0"
+
+        async def unavailable(**kwargs):
+            raise TimeoutError
+
+        monkeypatch.setattr(store, "scoped_vector_search", unavailable)
+        keyword = await store.search_events(query="autumn persimmon", limit=1)
+        assert [row["event_id"] for row in keyword] == ["old"]
+        assert not await store.search_events(query="autumn persimmon", source_filters=["chat"], limit=1)
+    finally:
+        await store.shutdown()
