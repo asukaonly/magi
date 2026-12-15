@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from .embedding.embedding_service import MemoryEmbeddingService
 from .embedding.ports import VectorIndexFactory
-from .archives.ports import ArchiveSearchRepository
+from .archives.ports import ArchiveRepository
 from .archives.service import MemoryArchiveSearch
 from .assets import AssetReferenceRepository
 from .l3.daily_mood.ports import DailyMoodRepository
@@ -123,7 +123,7 @@ class UnifiedMemoryStore(
         vector_index_factory: VectorIndexFactory,
         asset_references: AssetReferenceRepository,
         daily_mood: DailyMoodRepository,
-        archive_repository: ArchiveSearchRepository,
+        archive_repository: ArchiveRepository,
         l1_db_path: Optional[str] = None,
         memory_db_path: Optional[str] = None,
         enable_l0: bool = True,
@@ -184,6 +184,7 @@ class UnifiedMemoryStore(
         self._initialize_layer_slots(context.paths.archive_dir, l2_batch_flush_interval_seconds)
         self._build_enabled_layers(context, enabled_layers)
         self._finalize_initial_state()
+        self._archive_storage = archive_repository
         self.archives = MemoryArchiveSearch(
             repository=archive_repository,
             operation_guard=self.memory_operation_guard,

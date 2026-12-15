@@ -1,7 +1,7 @@
 """Archive search and governance contracts independent of archive storage."""
 
 from collections.abc import Callable
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from .progress import ArchiveScan
 from .models import ArchiveEventFilter, ArchiveSearchResult
@@ -30,3 +30,15 @@ class ArchiveSearchRepository(Protocol):
         scan: ArchiveScan | None = None,
         owner_history: Literal["before", "after"] | None = None,
     ) -> ArchiveSearchResult: ...
+
+
+class ArchiveWriter(Protocol):
+    """Retention owns eligibility. The provider owns storage and publication."""
+
+    async def write_events(self, events: list[dict[str, Any]], *, archived_at: float) -> None: ...
+    async def write_summaries(self, payloads: list[dict[str, Any]], *, archived_at: float) -> None: ...
+    async def clear(self) -> None: ...
+
+
+class ArchiveRepository(ArchiveSearchRepository, ArchiveWriter, Protocol):
+    """The read and write sides always refer to the same selected store."""

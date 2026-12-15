@@ -5,21 +5,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import os
-import re
-import stat
 from collections.abc import Callable, Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
-from pathlib import Path
 from typing import Any
 
-from magi_plugin_sdk.fs import (
-    list_managed_directory_names,
-    path_is_link,
-    remove_managed_file,
-)
+from magi_plugin_sdk.fs import remove_managed_file
 
 from ..core.sqlite import secure_compact_sqlite
+from .archives.ports import ArchiveWriter
 from .clear_generation import current_memory_clear_generation
 from .forgetting.redactions import repair_withdrawn_sources
 from .l2.projection.entity_links import (
@@ -29,8 +22,6 @@ from .l2.projection.entity_links import (
 from .shared_clear import clear_shared_structured_memory
 
 logger = logging.getLogger(__name__)
-
-_MEMORY_ARCHIVE_FILE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}\.db(?:-wal|-shm|-journal)?$")
 
 
 class MemoryClearCompletedWithRecoveryError(RuntimeError):
@@ -62,7 +53,7 @@ class UnifiedMemoryLifecycleMixin:
     _edge_embedding_drainer: Any
     _edge_embedding_worker: Any
     _portrait_projection_scheduler: Any
-    _archive_dir: Path
+    _archive_storage: ArchiveWriter
     _write_lock: Any
     _clear_barrier: Any
     _clear_epoch: int
@@ -218,7 +209,7 @@ class UnifiedMemoryLifecycleMixin:
                             l2_count += shared_counts.l2
                             l3_count += shared_counts.l3
                             l4_count += shared_counts.l4
-                            self._clear_archived_memory_files()
+                            await self._archive_storage.clear()
                             await self._run_auxiliary_clearers(auxiliary_clearers)
                             if context_clearer is not None:
                                 context_result = await self._run_clearer(context_clearer)
@@ -460,32 +451,12 @@ class UnifiedMemoryLifecycleMixin:
         worker = getattr(store, "_embedding_worker", None)
         return bool(worker is not None and not worker.done())
 
-    def _clear_archived_memory_files(self) -> None:
-        self._ensure_real_archive_directory()
-        for name in list_managed_directory_names(self._archive_dir):
-            if _MEMORY_ARCHIVE_FILE_PATTERN.fullmatch(name):
-                remove_managed_file(self._archive_dir / name)
-
     def _clear_dormant_l1_database(self) -> int:
         """Remove a persisted L1 database even when L1 is disabled."""
 
         for suffix in ("", "-wal", "-shm", "-journal"):
             remove_managed_file(f"{self.l1_db_path}{suffix}")
         return 0
-
-    def _ensure_real_archive_directory(self) -> None:
-        """Replace an archive-directory link or file without entering its target."""
-
-        try:
-            archive_stat = os.lstat(self._archive_dir)
-        except FileNotFoundError:
-            archive_stat = None
-        if archive_stat is not None:
-            if path_is_link(self._archive_dir, path_stat=archive_stat) or not stat.S_ISDIR(
-                archive_stat.st_mode
-            ):
-                remove_managed_file(self._archive_dir)
-        self._archive_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     async def _run_auxiliary_clearers(

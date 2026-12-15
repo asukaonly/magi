@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Dict
 
-from ..core.sqlite import sqlite_connection_async, sqlite_transaction_async
+from ..core.sqlite import sqlite_connection_async
+from .archives.ports import ArchiveWriter
 from .retention_scan import (
     RETENTION_SCAN_LIMIT,
     advance_retention_scan_cursor,
@@ -411,7 +410,7 @@ class UnifiedMemoryMaintenanceMixin:
     l3: Any
     l4: Any
     memory_db_path: str
-    _archive_dir: Path
+    _archive_storage: ArchiveWriter
     _write_lock: Any
 
     async def search(
@@ -432,103 +431,17 @@ class UnifiedMemoryMaintenanceMixin:
             return await self.l2.get_relationships(limit=limit)
         return []
 
-    def _archive_db_path_for_date(self, archive_date: str) -> Path:
-        return self._archive_dir / f"{archive_date}.db"
-
-    async def _archive_l1_event(self, event: Dict[str, Any], *, archived_at: float) -> None:
+    async def _archive_l1_event(self, event: dict[str, Any], *, archived_at: float) -> None:
         await self._archive_l1_events([event], archived_at=archived_at)
 
     async def _archive_l1_events(self, events: list[dict[str, Any]], *, archived_at: float) -> None:
-        if not events:
-            return
-        archive_date = datetime.fromtimestamp(archived_at, tz=timezone.utc).strftime("%Y-%m-%d")
-        archive_db_path = self._archive_db_path_for_date(archive_date)
-        async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
-            await db.execute("""
-                CREATE TABLE IF NOT EXISTS archived_l1_events (
-                    event_id TEXT PRIMARY KEY,
-                    archived_date TEXT NOT NULL,
-                    archived_at REAL NOT NULL,
-                    event_timestamp REAL NOT NULL,
-                    event_type TEXT NOT NULL,
-                    source TEXT NOT NULL,
-                    session_id TEXT,
-                    user_id TEXT,
-                    payload_json TEXT NOT NULL
-                )
-                """)
-            await db.execute(
-                "CREATE INDEX IF NOT EXISTS idx_archived_l1_events_date ON archived_l1_events(archived_date, event_timestamp)"
-            )
-            await db.executemany(
-                """
-                INSERT OR REPLACE INTO archived_l1_events (
-                    event_id, archived_date, archived_at, event_timestamp,
-                    event_type, source, session_id, user_id, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [(
-                    event["event_id"],
-                    archive_date,
-                    float(archived_at),
-                    float(event.get("timestamp") or archived_at),
-                    str(event.get("event_type") or "unknown"),
-                    str(event.get("source") or "unknown"),
-                    event.get("session_id"),
-                    event.get("user_id"),
-                    json.dumps(event, ensure_ascii=False, separators=(",", ":")),
-                ) for event in events],
-            )
+        await self._archive_storage.write_events(events, archived_at=archived_at)
 
-    async def _archive_l3_summary(
-        self,
-        summary_payload: Dict[str, Any],
-        *,
-        archived_at: float,
-    ) -> None:
+    async def _archive_l3_summary(self, summary_payload: dict[str, Any], *, archived_at: float) -> None:
         await self._archive_l3_summaries([summary_payload], archived_at=archived_at)
 
-    async def _archive_l3_summaries(
-        self, payloads: list[dict[str, Any]], *, archived_at: float,
-    ) -> None:
-        if not payloads:
-            return
-        archive_date = datetime.fromtimestamp(archived_at, tz=timezone.utc).strftime("%Y-%m-%d")
-        archive_db_path = self._archive_db_path_for_date(archive_date)
-        async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
-            await db.execute("""
-                CREATE TABLE IF NOT EXISTS archived_l3_summaries (
-                    summary_id TEXT PRIMARY KEY,
-                    archived_date TEXT NOT NULL,
-                    archived_at REAL NOT NULL,
-                    period_start REAL NOT NULL,
-                    period_end REAL NOT NULL,
-                    summary_type TEXT NOT NULL,
-                    summary_category TEXT NOT NULL,
-                    payload_json TEXT NOT NULL
-                )
-                """)
-            await db.execute(
-                "CREATE INDEX IF NOT EXISTS idx_archived_l3_summaries_date ON archived_l3_summaries(archived_date, period_end)"
-            )
-            await db.executemany(
-                """
-                INSERT OR REPLACE INTO archived_l3_summaries (
-                    summary_id, archived_date, archived_at, period_start,
-                    period_end, summary_type, summary_category, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [(
-                    summary["summary_id"],
-                    archive_date,
-                    float(archived_at),
-                    float(summary.get("period_start") or archived_at),
-                    float(summary.get("period_end") or archived_at),
-                    str(summary.get("summary_type") or "unknown"),
-                    str(summary.get("summary_category") or "unknown"),
-                    json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                ) for payload in payloads if (summary := payload.get("summary")) and summary.get("summary_id")],
-            )
+    async def _archive_l3_summaries(self, payloads: list[dict[str, Any]], *, archived_at: float) -> None:
+        await self._archive_storage.write_summaries(payloads, archived_at=archived_at)
 
     async def cleanup_old_data(
         self,

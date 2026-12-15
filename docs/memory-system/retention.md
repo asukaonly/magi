@@ -27,6 +27,15 @@ Retention policies are defined per event type and purpose, not as a global rule.
   reviewable/user-confirmed insights and episodic summaries attached to stable
   L2 episode or experience objects.
 
+## Retention ownership
+
+The coordinator determines eligibility under its write guard. The selected
+`ArchiveRepository` owns committing batches, the physical layout and clearing
+archive files. Its search side is exposed only through the memory operation
+guard. The local adapter partitions by UTC archival day. Vault validation
+and the writer use the same schema. An event's occurrence time (including
+Unix epoch zero) is independent of when the event was moved.
+
 ## Reading retained history
 
 The chat memory tool can open an archived L1 hit using the same event reference

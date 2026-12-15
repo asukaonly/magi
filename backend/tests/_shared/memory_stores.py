@@ -7,7 +7,7 @@ from magi_plugin_sdk.runtime_paths import get_magi_home
 
 from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
 from magi.memory.assets.sqlite_references import SqliteAssetReferenceRepository
-from magi.memory.archives.reader import ArchiveReader
+from magi.memory.archives.sqlite import SqliteArchiveRepository
 from magi.memory.l3.daily_mood.store import DailyMoodAggregateStore
 from magi.memory.l1.event_store import L1EventStore
 from magi.memory.l1.storage.events import SqliteMemoryEventRepository
@@ -43,7 +43,7 @@ def build_memory_store(*args: Any, **options: Any) -> UnifiedMemoryStore:
     ))
     options.setdefault("asset_references", SqliteAssetReferenceRepository(paths.shared_memory_db_path))
     options.setdefault("daily_mood", DailyMoodAggregateStore(paths.shared_memory_db_path))
-    options.setdefault("archive_repository", ArchiveReader(
+    options.setdefault("archive_repository", SqliteArchiveRepository(
         archive_dir=paths.archive_dir, memory_db_path=paths.shared_memory_db_path,
     ))
     return UnifiedMemoryStore(*args, **options)

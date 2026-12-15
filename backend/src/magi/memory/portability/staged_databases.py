@@ -20,6 +20,7 @@ from ...db.runner import (
     run_upgrade_database,
     validate_migration_revision,
 )
+from ..archives.schema import ARCHIVE_SCHEMA_SQL
 from ..event_contracts import author_type_label, content_type_label
 from ..hybrid_retrieval.fts_utils import tokenize_for_fts
 from ..l3.retrieval.search import fts_backfill_row as l3_fts_backfill_row
@@ -40,47 +41,6 @@ from .storage import (
     snapshot_file_record_count,
 )
 from .vector_snapshot import clear_snapshot_embedding_state
-
-_ARCHIVE_SCHEMA_SQL = {
-    "archived_l1_events": (
-        """
-        CREATE TABLE archived_l1_events (
-            event_id TEXT PRIMARY KEY,
-            archived_date TEXT NOT NULL,
-            archived_at REAL NOT NULL,
-            event_timestamp REAL NOT NULL,
-            event_type TEXT NOT NULL,
-            source TEXT NOT NULL,
-            session_id TEXT,
-            user_id TEXT,
-            payload_json TEXT NOT NULL
-        )
-        """,
-        """
-        CREATE INDEX idx_archived_l1_events_date
-        ON archived_l1_events(archived_date, event_timestamp)
-        """,
-    ),
-    "archived_l3_summaries": (
-        """
-        CREATE TABLE archived_l3_summaries (
-            summary_id TEXT PRIMARY KEY,
-            archived_date TEXT NOT NULL,
-            archived_at REAL NOT NULL,
-            period_start REAL NOT NULL,
-            period_end REAL NOT NULL,
-            summary_type TEXT NOT NULL,
-            summary_category TEXT NOT NULL,
-            payload_json TEXT NOT NULL
-        )
-        """,
-        """
-        CREATE INDEX idx_archived_l3_summaries_date
-        ON archived_l3_summaries(archived_date, period_end)
-        """,
-    ),
-}
-
 
 def prepare_staged_databases(
     extracted_root: Path,
@@ -534,14 +494,14 @@ def _validate_archive_databases(extracted_root: Path, manifest: BackupManifest) 
                     ).fetchall()
                 }
                 tables = {name for object_type, name in objects if object_type == "table"}
-                if not tables or not tables.issubset(_ARCHIVE_SCHEMA_SQL):
+                if not tables or not tables.issubset(ARCHIVE_SCHEMA_SQL):
                     raise MemoryPortabilityError(
                         "archive_schema_invalid",
                         "A memory archive has an unsupported schema.",
                     )
                 with sqlite3.connect(":memory:") as reference:
                     for table in sorted(tables):
-                        reference.executescript(";".join(_ARCHIVE_SCHEMA_SQL[table]))
+                        reference.executescript(";".join(ARCHIVE_SCHEMA_SQL[table]))
                     expected_signature = _archive_schema_signature(reference, tables)
                 if _archive_schema_signature(connection, tables) != expected_signature:
                     raise MemoryPortabilityError(

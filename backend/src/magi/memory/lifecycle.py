@@ -18,7 +18,7 @@ from . import MemoryStoreTuning, UnifiedMemoryStore
 from .embedding.embedding_service import MemoryEmbeddingService
 from .embedding.factory import build_vector_index_factory
 from .assets.sqlite_references import SqliteAssetReferenceRepository
-from .archives.reader import ArchiveReader
+from .archives.sqlite import SqliteArchiveRepository
 from .l3.daily_mood.store import DailyMoodAggregateStore
 from .hybrid_retrieval import HybridRetrievalService, RetrievalConfig
 from .hybrid_retrieval.service import build_retrieval_config_from_app_config
@@ -131,7 +131,7 @@ class MemoryStoreModule(LifecycleModule):
                 str(runtime_paths.memory_db_path), media_root=runtime_paths.memory_dir.parent / "media",
             ),
             daily_mood=DailyMoodAggregateStore(str(runtime_paths.memory_db_path)),
-            archive_repository=ArchiveReader(
+            archive_repository=SqliteArchiveRepository(
                 archive_dir=memory_archive_dir(runtime_paths.memory_dir, memory_config.archive_path),
                 memory_db_path=str(runtime_paths.memory_db_path),
             ),
