@@ -41,6 +41,28 @@ async def _scan(history, **options):
     return scan
 
 
+async def test_projection_preserves_nullable_fields_and_joined_chunk_counts(owner):
+    history, provider, _ = owner
+    store = history.memory.l1
+    await store.store(_event("without", "A plain note", metadata_json=None))
+    await store.store(_event("with", "秋の京都", importance_score=0.85, metadata_json={"title": "嵐山"}))
+    with sqlite3.connect(provider.paths.l1_memory_db_path) as db:
+        db.execute("DELETE FROM l1_event_embedding_state WHERE event_id IN ('with', 'without')")
+        db.execute("""INSERT INTO l1_event_embedding_state(event_id, embedding_chunk_count, updated_at)
+                      VALUES('with', 3, 10)""")
+        db.execute("UPDATE fact_events SET metadata_json=NULL WHERE event_id='without'")
+
+    scan = await _scan(history)
+    projected = {row["event_id"]: row async for page in scan._active() for row in page}
+    assert projected["without"]["embedding_chunk_count"] == 0
+    assert projected["without"]["metadata_json"] is None
+    assert projected["with"]["embedding_chunk_count"] == 3
+    assert projected["with"]["metadata_json"]["title"] == "嵐山"
+    for original in await store.query_event_history(scan.scope):
+        row = projected[original["event_id"]]
+        assert row == {key: original[key] for key in row}
+
+
 async def test_discovery_rechecks_full_metadata_owner_range_and_corrections_before_release(owner):
     history, provider, opened = owner
     store = history.memory.l1

@@ -20,7 +20,7 @@ from .event_filters import L1EventFilterMixin
 from .event_mapping import decode_event_metadata, event_record_from_mapping
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .event_overview import read_event_overview
-from .event_history import history_filter, projected_history_batch
+from .event_history import HISTORY_COLUMNS, history_filter, projected_history_batch
 
 FACT_EVENTS_TABLE = "fact_events"
 
@@ -46,11 +46,7 @@ def _history_statement(
     query: EventHistoryQuery, *, projection: bool = False,
 ) -> tuple[str, tuple[Any, ...]]:
     where, args = history_filter(query)
-    columns = (
-        "id, event_id, timestamp, user_id, event_type, source, source_item_id, idempotency_key, "
-        "session_id, turn_id, content, importance_score, memory_domain, l1_retrieval_scope, metadata_json, "
-        "embedding_chunk_count, deleted_at"
-    ) if projection else select_event_columns()
+    columns = HISTORY_COLUMNS if projection else select_event_columns()
     order = "DESC" if query.direction == "before" else "ASC"
     # The watermark can otherwise make SQLite select the user/rowid index
     # and sort the entire remaining history for every bounded page.
