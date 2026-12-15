@@ -34,6 +34,7 @@ interchangeable.
 | --- | --- | --- |
 | Tools and operations | `get_tools()`, `get_operations()`, `OperationSpec` | Shared authorization, schema checks, effect ledger, cancellation and progress |
 | Sources | `get_sources()`, `Source`, `PullSource`, `SourceSpec`, `SourceChangeBatch`, `ResourceRef` | Durable revision journal, checkpoint acceptance, governed L1 writes |
+| Source objects | `Source.object_store`, `magi_plugin_sdk.objects.ObjectStore[SourceObjectRef]` | Authorize one live source revision, validate bounded reads and dispatch release to its owner |
 | Channels | `get_channel()` returning a messaging or audio output adapter | Shared connection lifecycle; messaging owns ingress/session delivery, audio owns explicit playback targets and receipts |
 | Skills | `get_skills()` and packaged `SKILL.md` | Shared index, loader, execution and owner-safe removal |
 | Hooks | `get_hooks()`, `HookContext`, `HookDecision` | Validated JSON events and existing decision precedence |
@@ -41,6 +42,16 @@ interchangeable.
 | Storage | `get_storage_providers()` and SDK storage requests/results | Startup selection, repository injection, recovery ordering and active-connection lifetime protection |
 | History imports | `get_history_importers()` | User-selected bounded input and host memory governance |
 | Configuration | Manifest fields, setup actions, resources and UI blocks | Forms, write-only credentials, optimistic revisions and setup authority |
+
+A source registers an optional `object_store` on its instance in `get_sources()`.
+The store shares that source's connection, replacement and disposal lifetime.
+`read(ref)` returns bytes and media type or no result. `release(ref)` reports
+`removed`, `absent` or `retained` according to the implementation's ownership
+policy and must be idempotent. A failed operation raises. Source references
+contain the connection-local object ID, immutable version and original journal
+evidence. They are internal to the host and that source. Workers expose only
+a pull stream (512 KiB chunks, 16 MiB total) and release on a target bound to
+the source slot. There is no path lookup or object deletion API for clients.
 
 Storage contributions use the versioned `StorageOpen`, `StorageOpened`,
 `StorageCall`, and `StorageResult` SDK values. Their worker dispatch exposes only
@@ -220,7 +231,7 @@ owned resources before plugin shutdown; a cleanup failure blocks replacement.
 External process connections release resources through their worker lifetime,
 without requiring an RPC to an already exited worker.
 
-The public SDK is version `0.2.9`, with plugin protocol `2`. Disk manifests
+The public SDK is version `0.2.10`, with plugin protocol `2`. Disk manifests
 declare `protocol_version = 2`, `min_sdk_version`, and an execution mode
 (`restricted_process` or `trusted_process`). A package is distinct from its
 host-issued connection instances. The SDK wire contracts in

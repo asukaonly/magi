@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .audio import AudioOutputChannel
+from .objects import ObjectTransfer
 
 SOURCE_METHODS = frozenset(
     {
@@ -161,6 +162,10 @@ class WorkerCatalog:
                         ),
                     }
                 )
+                if name == "get_sources" and (store := getattr(obj, "object_store", None)) is not None:
+                    store_target = f"object-store:{index}"
+                    self.targets[store_target] = (ObjectTransfer(store), frozenset({"stream", "release"}))
+                    entries[-1]["object_store"] = store_target
             catalog[name] = entries
         tools = []
         for index, cls in enumerate(plugin.get_tools()):

@@ -17,6 +17,8 @@ from magi_plugin_sdk.tools import Tool, ToolExecutionContext, ToolResult
 from magi_plugin_sdk.runtime import InvocationIdentity
 from magi_plugin_sdk.worker_catalog import SOURCE_METHODS
 
+from .object_proxy import ObjectStoreProxy
+
 
 class AsyncObjectProxy:
     def __init__(self, owner: Any, target: str, methods: set[str]) -> None:
@@ -43,6 +45,8 @@ class SourceProxy(Source):
         self.owner, self.target = owner, descriptor["target"]
         self._methods = set(descriptor["methods"])
         self.source_id = descriptor["id"]
+        if "object_store" in descriptor:
+            self.object_store = ObjectStoreProxy(owner, self.target, descriptor["object_store"])
         for name, value in descriptor["attributes"].items():
             setattr(self, name, value)
         self.bind_plugin_context(

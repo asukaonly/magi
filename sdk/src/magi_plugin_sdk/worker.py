@@ -335,7 +335,7 @@ class WorkerServer:
                 if len(self.streams) >= self.max_inflight:
                     raise ProtocolError("Worker stream capacity exhausted")
                 if (
-                    not payload["target"].startswith("provider:")
+                    not payload["target"].startswith(("provider:", "object-store:"))
                     or payload["method"] != "stream"
                 ):
                     raise ProtocolError("Worker stream method is not allowed")
