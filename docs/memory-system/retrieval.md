@@ -815,3 +815,29 @@ uses exact order statistics across batches, independent of storage tier.
 Matching chat transcripts do not expand into activities they merely enumerate.
 Feedback and correction checks run before ranking and release. The
 separate literal history endpoint retains its own stable continuation.
+
+#### Bounded text segments
+
+Memory can rank an eligible batch through an immutable `TextSegment` or
+directly from the events. Both paths use the same folded title, newline and
+body, Latin word boundaries, non-Latin substring counts and phrase tests.
+The segment holds the folded text in local memory once per distinct document,
+plus occurrence keys and hashed repeat identities. Treat it as private
+search data subject to the same access and invalidation rules as its inputs.
+The segment has no persistence or authority to admit an event. Selecting a
+subset recomputes its counts and document lengths in the selected order.
+
+Compact character-pair postings narrow the documents to check. Every pair
+of a matching token or literal must occur, and the union across all tokens
+and the literal keeps every possible hit. Hash collisions can add work.
+Verify hits against the folded text. Very short queries, small batches and
+oversized batches can use a direct check of every distinct document. Dense
+scores contribute independently in occurrence order, including those with
+no lexical overlap. Missing scores have no entry in the semantic background.
+
+Every occurrence contributes to the authorized length and document frequency,
+including repeated visits. After a full lexical window of earlier hits with
+equal length, term counts and literal flag, later ties cannot reach a lexical
+list under any final corpus weights. Memory may omit those ties from temporary
+storage while retaining their statistics and any semantic or provider evidence.
+Untracked groups still compete through the ordinary bounded spill path.

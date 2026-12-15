@@ -5,21 +5,21 @@ from __future__ import annotations
 import re
 from array import array
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from math import inf, isfinite, log, sqrt
+from math import inf, log, sqrt
 
 import numpy as np
 
-from .history_lexical import LexicalPool, Match
-from .l2.experiences.curation import digest
-from .history_objects import object_ref, page_scope
-from .history_signals import label
+from .history_lexical import DocumentHit, LexicalPool, Match
+from .history_text import TextSegment, document_text, repeat_identities
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.handler_base import rrf_fuse
-from .personal_history import Event, _title
+from .personal_history import Event
 
 Ranked = list[tuple[str, tuple[str, ...]]]
+SemanticScores = Mapping[str, float] | Sequence[float] | np.ndarray
 _VECTOR_WINDOW = 40
 _CLUE_LIMIT = 5
 
@@ -68,15 +68,6 @@ class SemanticThresholds:
             # substantial cosine headroom before it can stand on its own.
             max((1 + background) / 2, mean + 6 * spread, background + 2.5 * spread),
         )
-
-
-def _identities(event: Event) -> tuple[str, ...]:
-    """Group repeat visits without keeping the original body or URL."""
-    ref = object_ref(event)
-    identities: list[tuple[str, ...]] = [ref] if ref else []
-    if (scope := page_scope(event)) and (title := label(event)):
-        identities.append((*scope, title))
-    return tuple(digest(identity) for identity in identities)
 
 
 def _repetitions(keys: list[str], matches: dict[str, Match]) -> dict[str, str]:
@@ -144,39 +135,70 @@ class HistoryRanking:
     def close(self) -> None:
         self.pool.close()
 
-    def add(self, rows: list[Event], semantic: dict[str, float]) -> None:
-        """Keep exact term evidence and one scalar per scored original, including the long tail."""
-        self.count += len(rows)
+    def _score(self, keys: Sequence[str], semantic: SemanticScores) -> set[int]:
+        """Retain the entire background in occurrence order and the stable global leaders."""
+        if isinstance(semantic, Mapping):
+            values = np.fromiter((semantic.get(key, np.nan) for key in keys), dtype=np.float64)
+        else:
+            values = np.asarray(semantic, dtype=np.float64)
+        if values.shape != (len(keys),):
+            raise ValueError("Expected one semantic score per original")
+        self.count += len(keys)
+        valid = np.flatnonzero(np.isfinite(values))
+        self.background.frombytes(values[valid].tobytes())
+        best = valid[np.argsort(-values[valid], kind="stable")[:_VECTOR_WINDOW]]
         scores = dict(self.neighbors)
-        for event in rows:
-            key = event["event_id"]
-            score = semantic.get(key)
-            if score is not None and isfinite(score):
-                self.background.append(score)
-                scores[key] = score
+        scores.update((keys[i], float(values[i])) for i in best)
         leaders = sorted(scores, key=scores.__getitem__, reverse=True)[:_VECTOR_WINDOW]
         self.neighbors = {key: scores[key] for key in leaders}
         for key in scores:
             if key not in self.neighbors and not (self.indexed and key in self.indexed):
                 self.matches.pop(key, None)
-        for event in rows:
+        keep = {int(i) for i in best if keys[i] in self.neighbors}
+        if self.indexed:
+            keep.update(i for i, key in enumerate(keys) if key in self.indexed)
+        return keep
+
+    def _analyze(self, document: str) -> DocumentHit | None:
+        counts = Counter(match.group() for expression in self.latin for match in expression.finditer(document))
+        counts.update({word: document.count(word) for word in self.other if word in document})
+        literal = bool(self.text) and self.text in document
+        if not counts and not literal:
+            return None
+        length = max((len(a) + len(b) for a, b, pattern in self.phrases
+                      if a in counts and b in counts and pattern.search(document)), default=0)
+        return DocumentHit(counts, literal, length)
+
+    def add(self, rows: list[Event], semantic: SemanticScores) -> None:
+        """Score a direct scan or a not-yet-indexed tail with the same feature semantics."""
+        keep = self._score([row["event_id"] for row in rows], semantic)
+        for i, event in enumerate(rows):
             key = event["event_id"]
-            document = (_title(event) + "\n" + event["content"]).casefold()
+            document = document_text(event)
             self.pool.length += len(document)
-            counts = Counter(match.group() for expression in self.latin for match in expression.finditer(document))
-            counts.update({word: document.count(word) for word in self.other if word in document})
-            hits = set(counts)
-            literal = bool(self.text) and self.text in document
-            keep = key in self.neighbors or (self.indexed is not None and key in self.indexed)
-            if not (hits or literal or keep):
-                continue
-            length = max((len(a) + len(b) for a, b, pattern in self.phrases
-                          if a in hits and b in hits and pattern.search(document)), default=0)
-            item = Match(hits, literal, length, _identities(event))
-            if keep:
-                self.matches[key] = item
-            if hits or literal:
-                self.pool.add(key, item, len(document), counts)
+            hit = self._analyze(document)
+            if hit:
+                match = hit.occurrence(repeat_identities(event))
+                self.pool.add(key, match, len(document), hit.counts)
+                if i in keep:
+                    self.matches[key] = match
+            elif i in keep:
+                self.matches[key] = Match(set(), False, 0, repeat_identities(event))
+
+    def add_segment(self, segment: TextSegment, semantic: SemanticScores) -> None:
+        """Score one eligible indexed batch. Dense scores use NaN for missing originals."""
+        keep = self._score(segment.keys, semantic)
+        hits = {
+            code: hit for code in segment.candidates((self.text, *self.tokens))
+            if (hit := self._analyze(segment.documents[code])) is not None
+        }
+        for i in keep:
+            hit = hits.get(segment.codes[i])
+            identities = segment.identities[i]
+            self.matches[segment.keys[i]] = (
+                hit.occurrence(identities) if hit else Match(set(), False, 0, identities)
+            )
+        self.pool.add_segment(segment, hits)
 
     def finish(self) -> Ranked:
         """Fuse independent rankings only after every allowed page has contributed."""

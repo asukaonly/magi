@@ -10,8 +10,12 @@ from math import log
 from tempfile import TemporaryFile
 from typing import TextIO
 
+from .history_text import TextSegment
+
 # Limit each independent ranking, never the number of documents counted or scored.
 _WINDOW = 2048
+_MAX_TIE_GROUPS = 256
+_Tie = tuple[bool, int, tuple[tuple[str, int], ...]]
 
 
 @dataclass(slots=True)
@@ -20,6 +24,18 @@ class Match:
     literal: bool
     phrase_length: int
     identities: tuple[str, ...]
+
+
+@dataclass(slots=True)
+class DocumentHit:
+    """One exact lexical analysis shared by all occurrences of the same text."""
+
+    counts: dict[str, int]
+    literal: bool
+    phrase_length: int
+
+    def occurrence(self, identities: tuple[str, ...]) -> Match:
+        return Match(set(self.counts), self.literal, self.phrase_length, identities)
 
 
 _Row = tuple[str, Match, int, dict[str, int]]
@@ -48,6 +64,7 @@ class LexicalPool:
         self.length = 0
         self._buffer: list[_Row] = []
         self._file: TextIO | None = None
+        self._ties: Counter[_Tie] = Counter()
 
     def close(self) -> None:
         if self._file is not None:
@@ -56,6 +73,43 @@ class LexicalPool:
 
     def add(self, key: str, match: Match, length: int, counts: dict[str, int]) -> None:
         self.frequency.update(match.tokens)
+        self._store(key, match, length, counts)
+
+    def add_segment(self, segment: TextSegment, hits: dict[int, DocumentHit]) -> None:
+        """Count every document, skipping only provable losers of all lexical ties.
+
+        Equal counts and length yield identical BM25 and specificity for any
+        future corpus statistics. Once a full window of earlier occurrences
+        has the same literal flag too, no later one can enter any lexical
+        list. Provider and semantic candidates are tracked independently.
+        """
+        self.length += segment.length
+        pending: Counter[_Tie] = Counter()
+        retained: set[int] = set()
+        for code, hit in hits.items():
+            count = segment.frequency[code]
+            for word in hit.counts:
+                self.frequency[word] += count
+            # A bounded set of common groups suffices. Untracked groups take
+            # the exact spill path. Commit counts only after this segment so
+            # interleaved equal-scoring documents retain their original order.
+            if len(hit.counts) <= 32:
+                tie = (hit.literal, len(segment.documents[code]), tuple(sorted(hit.counts.items())))
+                if self._ties[tie] >= _WINDOW:
+                    continue
+                if tie in self._ties or len(self._ties) + len(pending) < _MAX_TIE_GROUPS:
+                    pending[tie] += count
+            retained.add(code)
+        self._ties.update(pending)
+        if not retained:
+            return
+        for i, code in enumerate(segment.codes):
+            if code in retained:
+                hit = hits[code]
+                match = hit.occurrence(segment.identities[i])
+                self._store(segment.keys[i], match, len(segment.documents[code]), hit.counts)
+
+    def _store(self, key: str, match: Match, length: int, counts: dict[str, int]) -> None:
         if len(self._buffer) < _WINDOW:
             self._buffer.append((key, match, length, counts))
             return
