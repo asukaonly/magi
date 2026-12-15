@@ -70,7 +70,7 @@ async def expand_generic_structured_recall(
 
     events, incomplete = await read_facets(
         l1_store, request=request, names=[seed["facet_name"]], aliases=seed["aliases"],
-        archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist, multiplier=50,
+        archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist,
     )
     if not events:
         return None

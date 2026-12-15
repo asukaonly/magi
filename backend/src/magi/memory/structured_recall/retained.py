@@ -10,7 +10,6 @@ from ..archives.ports import ArchiveSearchRepository
 from ..archives.progress import ArchiveScan, fingerprint
 from ..hybrid_retrieval.models import RetrievalQuery
 from ..l1.source_facets import extract_source_facets
-from ..retrieval_budget import DEFAULT_BUDGET
 
 
 async def retained_facets(
@@ -24,12 +23,12 @@ async def retained_facets(
     start: float | None,
     end: float | None,
     available: int,
+    remaining: int,
     active: set[str],
     trace: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Collect only approved rows and discard the entire buffer on read failure."""
     matched: list[dict[str, Any]] = []
-    remaining = DEFAULT_BUDGET.max_batch_bytes
     observed = 0
 
     def include(event: dict[str, Any]) -> bool:
@@ -45,13 +44,14 @@ async def retained_facets(
         observed += 1
         if len(matched) >= available or remaining <= 0:
             return
-        remaining -= len(json.dumps(item.event, ensure_ascii=False).encode("utf-8"))
+        event = {**item.event, "archived": True}
+        remaining -= len(json.dumps(event, ensure_ascii=False).encode("utf-8"))
         if remaining >= 0:
-            matched.append({**item.event, "archived": True})
+            matched.append(event)
 
     scan = ArchiveScan(
         scope=fingerprint("structured", request.user_id, request.source_filters, names, sorted(aliases), start, end),
-        bounded=True, observe_l1=collect,
+        bounded=start is None and end is None, observe_l1=collect,
     )
     reason = None
     try:

@@ -62,3 +62,34 @@ def test_worker_rejects_incomplete_provider(tmp_path):
     plugin.get_storage_providers = lambda: [(StorageProviderSpec(provider_id="test", target_identity="test-db", domains=["chat"]), object())]
     with pytest.raises(ValueError, match="public protocol"):
         WorkerCatalog(plugin).describe()
+
+
+def test_optional_facet_scan_checks_selection_and_bounded_progress():
+    from dataclasses import replace
+
+    from pydantic import TypeAdapter
+
+    from magi_plugin_sdk.storage_dispatch import EVENT_SEARCH_METHODS
+    from magi_plugin_sdk.storage_models.event_search import (
+        FACET_PAGE_SIZE, EventFacetPage, EventFacetQuery, EventSearchScope,
+    )
+
+    scope = EventSearchScope(
+        session_id=None, user_id="owner", event_types=None, source_filters=None,
+        domain_filters=None, exclude_domain=None, time_start=10.0, time_end=20.0,
+        l1_retrieval_scopes=["fact_authoritative"],
+    )
+    after = ("browser.domain", "web", "reader", "row")
+    query = EventFacetQuery(scope, ("browser.domain",), ("web",), through=9, after=after)
+    adapter = TypeAdapter(EventFacetQuery)
+    assert adapter.validate_json(adapter.dump_json(query), strict=True) == query
+    assert "scan_source_facets" in EVENT_SEARCH_METHODS["event_search"]
+    with pytest.raises(ValueError):
+        replace(query, through=-1)
+    with pytest.raises(ValueError):
+        replace(query, normalized_text_values=("other",))
+    with pytest.raises(ValueError):
+        EventFacetPage([], after)
+    with pytest.raises(ValueError):
+        EventFacetPage([None] * (FACET_PAGE_SIZE + 1))
+    assert EventFacetPage([], after, oversized=True).next_position == after

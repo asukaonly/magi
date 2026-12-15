@@ -159,6 +159,13 @@ control lexical relaxation and can require additional reads to resolve the
 full scope. Keep production-path validation through the provider session in
 `backend/tests/memory/l1/test_provider_search.py`.
 
+The same optional port offers `scan_source_facets` for aggregate reads.
+The provider applies the typed event scope and watermark, advancing in
+`(facet_name, normalized_text_value, source, event_id)` order. It may repeat
+an original across aliases. The host owns authorization, deduplication and
+[aggregate coverage](./memory-system/retrieval.md). A provider with only
+the base facet lookup can certify a bounded, exhausted prefix.
+
 The current selectable domains are `chat`, `memory_events` (L1), and `channels`
 (including outreach). Other memory projections, vectors, runtime traces, identity,
 scheduler and service authorization retain their existing owners. A storage

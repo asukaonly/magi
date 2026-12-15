@@ -264,6 +264,28 @@ The `HybridRetrievalService` orchestrates cross-layer retrieval with mode-aware 
 - Generic topK recall is representative evidence, not an exhaustive count surface. Queries that ask for counts, totals, or full enumeration need an explicit coverage contract. When a source-backed structured recall provider can answer exhaustively, it must set `coverage.can_claim_total=true`; otherwise downstream prompts and UI must treat returned findings as samples, avoid total-count claims, and keep qualitative summaries bounded to patterns directly supported by the returned findings instead of inferring broader habits, preferences, diversity, or frequency.
 - Structured source-facet recall applies the same correction evidence blocklist before computing totals or claiming coverage. The answer path has no live L1 co-occurrence fallback that can synthesize ungoverned relationship claims.
 
+**Structured observation windows.** The optional `event_search_v1` port
+pages active matches by facet name, normalized value, source and event ID
+under one event watermark. SQLite reads at most 256 index positions plus a
+lookahead, then hydrates at most 8 MiB of original content and metadata in
+the same read transaction. A larger original makes coverage partial.
+The host checks the retained account, model egress and correction policy
+before admitting each distinct original. Multiple aliases can contribute
+only once. The shared active and archived result buffer holds at most 5,000
+authorized observations and 8 MiB of serialized events, independent of the
+display limit. A final correction check precedes the total.
+
+Base providers have no stable continuation across equal timestamps. One
+request for 256 plus one lookahead record can establish exhaustion only
+if the provider returns at most 256. A longer prefix marks coverage partial
+even if authorization removes all its entries. Remaining buffer space is
+available to archived observations in either case. A date or as-of bound
+uses the same archive policy as dated recall, so unrelated archive headers
+cannot exhaust the undated scan's row or file allowance. Read-byte and
+time budgets still apply. An incomplete scan can supply examples but cannot
+support totals or an assertion of absence. Source coverage checks remain
+independent of local aggregate completeness.
+
 **L1 candidate scope.** The hybrid handler builds the same event filters for
 initial candidate selection and final hydration. The vector branch selects
 published children for the current profile, covering all eligible dates, and

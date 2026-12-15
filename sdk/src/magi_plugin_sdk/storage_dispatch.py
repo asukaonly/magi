@@ -34,7 +34,9 @@ CHANNEL_REPOSITORY_CONTRACTS = {
 }
 EVENT_REPOSITORY_CONTRACTS = {"events": EventStorageOperations}
 EVENT_SEARCH_CONTRACTS = {"event_search": EventSearchOperations}
-EVENT_SEARCH_METHODS = {"event_search": ("bm25_in_scope", "search_chunk_parents", "scan_event_history")}
+EVENT_SEARCH_METHODS = {
+    "event_search": ("bm25_in_scope", "search_chunk_parents", "scan_event_history", "scan_source_facets"),
+}
 CHAT_REPOSITORY_CONTRACTS = {"chat": ChatRepository, "reads": ChatStorageReads}
 CHAT_REPOSITORY_METHODS = {
     repository: tuple(dict.fromkeys(
@@ -78,7 +80,7 @@ class RepositoryDispatcher:
                 prototype = getattr(contracts[repository], name)
                 signature = inspect.signature(prototype)
                 hints = get_type_hints(prototype)
-                parameters = {}
+                parameters: dict[str, Any] = {}
                 for key, parameter in signature.parameters.items():
                     if key == "self":
                         continue

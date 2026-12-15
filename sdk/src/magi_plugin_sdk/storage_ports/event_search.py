@@ -4,7 +4,8 @@ from typing import Protocol
 
 from ..storage_models.event_history import EventHistoryQuery
 from ..storage_models.event_search import (
-    EventChunkPage, EventChunkQuery, EventHistoryBatch, EventLexicalPage, EventLexicalQuery,
+    EventChunkPage, EventChunkQuery, EventFacetPage, EventFacetQuery,
+    EventHistoryBatch, EventLexicalPage, EventLexicalQuery,
 )
 
 
@@ -24,6 +25,10 @@ class EventSearchOperations(Protocol):
         ...
 
     async def search_chunk_parents(self, query: EventChunkQuery) -> EventChunkPage: ...
+
+    async def scan_source_facets(self, query: EventFacetQuery) -> EventFacetPage:
+        """Return matching active originals, strictly advancing until the position is absent."""
+        ...
 
     async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:
         """Read an internal scan batch in occurrence order, independent of scope.limit."""

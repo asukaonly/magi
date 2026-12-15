@@ -1,18 +1,67 @@
 """SQLite source-facet indexing and filtered event reads."""
 
 from __future__ import annotations
+
+from collections.abc import Iterator
+import json
 from typing import Any
 import time
 import aiosqlite
 from .connection import event_connection
 from ...event_contracts import MemoryEvent
+from ...retrieval_budget import DEFAULT_BUDGET
 from ..source_facets import SourceFacet, extract_source_facets
-from ..ports import MemoryEventRecord
-from .event_queries import select_event_columns
+from ..ports import FACET_PAGE_SIZE, EventFacetPage, EventFacetQuery, FacetPosition, MemoryEventRecord
+from .event_queries import SqliteEventQueries, select_event_columns
 from .event_mapping import event_record_from_mapping
 
 FACT_EVENTS_TABLE = "fact_events"
 L1_SOURCE_FACETS_TABLE = "l1_source_facets"
+_FACET_KEY = "sf.facet_name, sf.normalized_text_value, sf.source, sf.event_id"
+
+
+def _facet_ranges(
+    query: EventFacetQuery,
+) -> Iterator[tuple[tuple[str, ...], tuple[str, ...], tuple[str, str] | None]]:
+    """Split a continuation into up to three disjoint index ranges in key order."""
+    if query.after is None:
+        yield query.facet_names, query.normalized_text_values, None
+        return
+    name, value, source, event_id = query.after
+    # With IN predicates on the leading columns, SQLite only uses a four-column
+    # tuple comparison as a residual filter and revisits every preceding page.
+    yield (name,), (value,), (source, event_id)
+    if values := tuple(text for text in query.normalized_text_values if text > value):
+        yield (name,), values, None
+    if names := tuple(field for field in query.facet_names if field > name):
+        yield names, query.normalized_text_values, None
+
+
+async def _facet_headers(db: aiosqlite.Connection, query: EventFacetQuery) -> list[aiosqlite.Row]:
+    headers: list[aiosqlite.Row] = []
+    for names, values, after in _facet_ranges(query):
+        sql = f"""
+            SELECT {_FACET_KEY},
+                   length(CAST(content AS BLOB)) + COALESCE(length(CAST(metadata_json AS BLOB)), 0)
+            FROM l1_source_facets AS sf INDEXED BY idx_l1_facet_lookup
+            CROSS JOIN fact_events USING(event_id, source)
+            WHERE sf.facet_name IN (SELECT value FROM json_each(?))
+              AND sf.normalized_text_value IN (SELECT value FROM json_each(?))
+              AND fact_events.deleted_at IS NULL AND fact_events.id <= ?
+        """
+        args: list[Any] = [json.dumps(names), json.dumps(values), query.through]
+        if after:
+            sql += " AND (sf.source, sf.event_id) > (?, ?)"
+            args.extend(after)
+        filtered = SqliteEventQueries._apply_search_filters(sql, args, **query.scope)
+        if filtered is None:
+            return []
+        sql, args = filtered
+        sql += f" ORDER BY {_FACET_KEY} LIMIT ?"
+        headers.extend(await db.execute_fetchall(sql, (*args, FACET_PAGE_SIZE + 1 - len(headers))))
+        if len(headers) > FACET_PAGE_SIZE:
+            break
+    return headers
 
 
 def source_facet_values(facet: SourceFacet) -> tuple[Any, ...]:
@@ -25,6 +74,39 @@ def source_facet_values(facet: SourceFacet) -> tuple[Any, ...]:
 
 class SqliteSourceFacets:
     _db_path: str
+
+    async def scan_source_facets(self, query: EventFacetQuery) -> EventFacetPage:
+        """Walk the covering facet index and hydrate a byte-bounded page in the same snapshot."""
+        async with event_connection(self._db_path, profile="readonly") as db:
+            await db.execute("BEGIN")
+            headers = await _facet_headers(db, query)
+            ids: dict[str, None] = {}
+            remaining = DEFAULT_BUDGET.max_batch_bytes
+            oversized = False
+            position: FacetPosition | None = None
+            for index, (name, value, source, key, size) in enumerate(headers):
+                if index == FACET_PAGE_SIZE:
+                    break
+                if key not in ids:
+                    if size > DEFAULT_BUDGET.max_batch_bytes:
+                        oversized = True
+                    elif size > remaining:
+                        break
+                    else:
+                        remaining -= size
+                        ids[key] = None
+                position = (name, value, source, key)
+            else:
+                position = None
+            if not ids:
+                return EventFacetPage([], position, oversized)
+            rows = await db.execute_fetchall(
+                f"""SELECT {select_event_columns()} FROM json_each(?) AS requested
+                    CROSS JOIN fact_events ON fact_events.event_id=requested.value
+                    LEFT JOIN l1_event_embedding_state USING(event_id)""",
+                (json.dumps(list(ids)),),
+            )
+            return EventFacetPage([event_record_from_mapping(dict(row)) for row in rows], position, oversized)
 
     async def _replace_source_facets_for_event(
         self,

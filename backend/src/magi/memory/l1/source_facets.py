@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, replace
+import json
 from typing import Any, Protocol, cast
 
-from .ports import MemoryEventRecord, MemoryEventRepository
+from ..event_retrieval import EventSearchScope
+from ..retrieval_budget import ReadMeter
+from .ports import FACET_PAGE_SIZE, EventFacetQuery, MemoryEventRecord, MemoryEventRepository, event_search_port
 
 from magi_plugin_sdk.storage_models.source_facets import (
     SourceFacet,
@@ -22,6 +26,61 @@ class _L1SourceFacetHostProtocol(Protocol):
     def _record_to_dict(self, record: MemoryEventRecord, **kwargs: Any) -> dict[str, Any]: ...
 
     async def _resolve_active_embedding_profile_id(self) -> tuple[str | None, dict[str, Any]]: ...
+
+
+async def scan_source_facets(
+    store: Any,
+    *,
+    scope: EventSearchScope,
+    names: list[str],
+    aliases: set[str],
+    consume: Callable[[list[dict[str, Any]]], Awaitable[bool]],
+) -> str | None:
+    """Feed bounded pages to a host authorization step. Return any gap in coverage."""
+    repository = getattr(store, "event_repository", None)
+    search = event_search_port(repository) if repository is not None else None
+    if search is None:
+        # A base port cannot continue past its first page, even at a tied timestamp.
+        rows = await store.find_events_by_source_facets(
+            sources=scope["source_filters"], facet_names=names, normalized_text_values=sorted(aliases),
+            user_id=scope["user_id"], time_start=scope["time_start"], time_end=scope["time_end"],
+            limit=FACET_PAGE_SIZE + 1,
+        )
+        complete = await consume(rows[:FACET_PAGE_SIZE])
+        return None if complete and len(rows) <= FACET_PAGE_SIZE else "facet_window_limit"
+
+    generation, through = await store.history_watermark()
+    query = EventFacetQuery(scope, tuple(names), tuple(sorted(aliases)), through)
+    meter = ReadMeter()
+    scanned = 0
+    reason = None
+    while True:
+        page = await search.scan_source_facets(query)
+        if page.oversized:
+            reason = "facet_record_oversized"
+        rows = []
+        for record in page.records:
+            if record.event.id is None or record.event.id > through:
+                raise ValueError("Facet page exceeded its event watermark")
+            meter.charge(record.event.content)
+            if record.event.metadata_json:
+                meter.charge(json.dumps(record.event.metadata_json, ensure_ascii=False))
+            rows.append(store._record_to_dict(record, include_embedding_fields=False))
+        if not await consume(rows):
+            reason = "facet_window_limit"
+            break
+        if not page.next_position:
+            break
+        if query.after and page.next_position <= query.after:
+            raise ValueError("Facet provider did not advance its position")
+        scanned += max(1, len(page.records))
+        if scanned >= meter.budget.max_records or meter.exhausted():
+            reason = "facet_scan_budget"
+            break
+        query = replace(query, after=page.next_position)
+    if (await store.history_watermark())[0] != generation:
+        raise ValueError("History changed during a facet scan")
+    return reason
 
 
 class L1SourceFacetMixin:
@@ -91,4 +150,5 @@ __all__ = [
     "SourceFacet",
     "extract_source_facets",
     "normalize_facet_text",
+    "scan_source_facets",
 ]

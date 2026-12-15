@@ -9,10 +9,13 @@ from typing import Any, NamedTuple, TypeAlias
 from typing_extensions import TypedDict
 
 from .event_history import EventHistoryQuery
+from .event_records import MemoryEventRecord
 
 SEARCH_PAGE_SIZE = 4096
 LEXICAL_PHASES = 16
 ChunkPosition: TypeAlias = tuple[float, int, int]
+FacetPosition: TypeAlias = tuple[str, str, str, str]
+FACET_PAGE_SIZE = 256
 
 
 class EventSearchScope(TypedDict):
@@ -27,6 +30,38 @@ class EventSearchScope(TypedDict):
     time_start: float | None
     time_end: float | None
     l1_retrieval_scopes: list[str] | None
+
+
+@dataclass(frozen=True, slots=True)
+class EventFacetQuery:
+    """Scan observations by (facet, normalized value, source, event ID) under one watermark."""
+
+    scope: EventSearchScope
+    facet_names: tuple[str, ...]
+    normalized_text_values: tuple[str, ...]
+    through: int
+    after: FacetPosition | None = None
+
+    def __post_init__(self) -> None:
+        if self.through < 0 or not self.facet_names or not self.normalized_text_values:
+            raise ValueError("Invalid facet selection")
+        if self.after and (
+            self.after[0] not in self.facet_names or self.after[1] not in self.normalized_text_values
+        ):
+            raise ValueError("Position outside the facet selection")
+
+
+@dataclass(frozen=True, slots=True)
+class EventFacetPage:
+    """A bounded page of originals. Aliases can repeat an original across pages."""
+
+    records: list[MemoryEventRecord]
+    next_position: FacetPosition | None = None
+    oversized: bool = False
+
+    def __post_init__(self) -> None:
+        if len(self.records) > FACET_PAGE_SIZE or (self.next_position and not self.records and not self.oversized):
+            raise ValueError("Invalid facet page")
 
 
 @dataclass(frozen=True, slots=True)

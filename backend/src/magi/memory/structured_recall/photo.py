@@ -46,7 +46,7 @@ async def expand_photo_structured_recall(
 
     events, incomplete = await read_facets(
         l1_store, request=request, names=facet_names, aliases=aliases,
-        archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist, multiplier=20,
+        archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist,
     )
     if not events:
         return None

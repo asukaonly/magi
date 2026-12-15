@@ -687,7 +687,10 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
     ) -> Callable[[list[str]], Awaitable[set[str]]]:
         """All structured totals assert facts, including those requested in historical modes."""
+        dropped = 0
+
         async def blocklist(event_ids: list[str]) -> set[str]:
+            nonlocal dropped
             decision = await decide_l1_correction_evidence(
                 self._memory,
                 event_ids,
@@ -695,16 +698,9 @@ class HybridRetrievalService(
             payload.trace["structured_recall_correction_governance"] = decision.status
             if decision.reason is not None:
                 payload.trace["structured_recall_correction_governance_reason"] = decision.reason
-            payload.trace["structured_recall_correction_governance_dropped_count"] = (
-                len(event_ids)
-                if decision.drop_all
-                else sum(
-                    1
-                    for event_id in event_ids
-                    if not str(event_id).strip()
-                    or str(event_id).strip() in decision.blocked_event_ids
-                )
-            )
+            # Count rejections by batch. Rejected IDs never enter the final evidence check.
+            dropped += len(event_ids) if decision.drop_all else len(decision.blocked_event_ids)
+            payload.trace["structured_recall_correction_governance_dropped_count"] = dropped
             if decision.drop_all:
                 raise RuntimeError("Structured recall correction governance failed closed")
             return set(decision.blocked_event_ids)

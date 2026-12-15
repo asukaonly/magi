@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from ..archives.ports import ArchiveSearchRepository
+from ..event_retrieval import EventSearchScope
 from ..hybrid_retrieval.intent_time import event_bounds
 from ..hybrid_retrieval.models import RetrievalQuery
 from ..hybrid_retrieval.retained_scope import record_structured_dependencies
+from ..l1.source_facets import scan_source_facets
 from ..recall_events import recall_event_filter
+from ..retrieval_budget import DEFAULT_BUDGET
 from .governance import EventIdBlocklist, exclude_governed_events
 from .retained import retained_facets
 
@@ -28,37 +32,59 @@ async def read_facets(
     names: list[str],
     aliases: set[str],
     event_id_blocklist: EventIdBlocklist | None,
-    multiplier: int,
     archives: ArchiveSearchRepository | None,
     trace: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], str | None]:
-    """Read one extra candidate so an incomplete window cannot claim totals."""
-    limit = min(5000, max(1000, int(request.limit or 10) * multiplier))
+    """Spend the aggregate window on distinct, authorized observations across both stores."""
+    limit = 5000
     start, end = event_bounds(request.time_range)
-    rows = await l1_store.find_events_by_source_facets(
-        sources=list(request.source_filters) if request.source_filters else None,
-        facet_names=names,
-        normalized_text_values=sorted(aliases),
-        user_id=request.user_id,
-        time_start=start, time_end=end,
-        limit=limit + 1,
+    scope = EventSearchScope(
+        user_id=request.user_id, session_id=request.session_id, source_filters=request.source_filters or None,
+        event_types=None, domain_filters=request.domain_filters or None, exclude_domain=None,
+        time_start=start, time_end=end, l1_retrieval_scopes=["fact_authoritative"],
     )
-    reason = "facet_window_limit" if len(rows) > limit else None
     accept = recall_event_filter(request, ("fact_authoritative",))
-    candidates = [row for row in rows[:limit] if accept(row)]
+    active: dict[str, dict[str, Any]] = {}
+    remaining = DEFAULT_BUDGET.max_batch_bytes
+
+    async def consume(rows: list[dict[str, Any]]) -> bool:
+        nonlocal remaining
+        eligible = [row for row in rows if accept(row) and row["event_id"] not in active]
+        if not eligible:
+            return True
+        allowed = await exclude_governed_events(
+            eligible, event_id_blocklist=event_id_blocklist, is_local_llm=request.is_local_llm,
+        )
+        for row in allowed:
+            key = row["event_id"]
+            if key in active:
+                continue
+            size = len(json.dumps(row, ensure_ascii=False).encode())
+            if len(active) >= limit or size > remaining:
+                return False
+            remaining -= size
+            active[key] = row
+        return True
+
+    reason = await scan_source_facets(l1_store, scope=scope, names=names, aliases=aliases, consume=consume)
+    candidates = list(active.values())
     archive_coverage = trace.get("archive_coverage") or {}
     if archive_coverage.get("status") == "stale":
         reason = "facet_archive_stale"
-    if archives is not None and not reason:
-        retained, reason = await retained_facets(
+    elif archives is not None and (len(active) < limit or not reason):
+        retained, archive_reason = await retained_facets(
             archives, l1_store=l1_store, request=request, names=names, aliases=aliases,
             accept=accept, start=start, end=end, available=limit - len(candidates),
-            active={row["event_id"] for row in rows}, trace=trace,
+            active=set(active), remaining=remaining, trace=trace,
         )
+        reason = reason or archive_reason
         candidates.extend(retained)
-        candidates.sort(key=lambda row: (row["timestamp"], row["event_id"]))
+    candidates.sort(key=lambda row: (row["timestamp"], row["event_id"]))
     if reason:
         trace["structured_recall_incomplete"] = reason
+    if not candidates:
+        return [], reason
+    # A correction can land between the first active batch and the last archive callback.
     allowed = await exclude_governed_events(
         candidates, event_id_blocklist=event_id_blocklist, is_local_llm=request.is_local_llm,
     )
