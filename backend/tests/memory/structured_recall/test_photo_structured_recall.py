@@ -141,7 +141,7 @@ async def test_photo_structured_recall_expands_seed_to_complete_stats(tmp_path) 
         l1_store=store,
         request=RetrievalQuery(query="我在天空之城拍过几次照片", query_mode="cross_session"),
         recall_shape=RecallShape(domain_hint="photo", operation="count", desired_coverage="exhaustive"),
-        payload=RetrievalPayload(l1_events=[seed_event.to_dict()]),
+        payload=RetrievalPayload(l1_events=[await store.get_event(seed_event.event_id)]),
     )
 
     assert result is not None
@@ -237,7 +237,7 @@ async def test_service_attaches_photo_structured_recall(tmp_path) -> None:
     payload = await svc._apply_structured_recall(
         request=RetrievalQuery(query="我在天空之城拍过几次照片", query_mode="cross_session"),
         recall_shape=RecallShape(domain_hint="photo", operation="count", desired_coverage="exhaustive"),
-        payload=RetrievalPayload(l1_events=[seed_event.to_dict()]),
+        payload=RetrievalPayload(l1_events=[await store.get_event(seed_event.event_id)]),
     )
 
     assert payload.trace["structured_recall"] == "photo"

@@ -115,7 +115,7 @@ async def test_browser_structured_recall_expands_seed_to_complete_visit_count(tm
         l1_store=store,
         request=RetrievalQuery(query="example.com 浏览过几次", query_mode="cross_session"),
         recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
-        payload=RetrievalPayload(l1_events=[seed.to_dict()]),
+        payload=RetrievalPayload(l1_events=[await store.get_event(seed.event_id)]),
     )
 
     assert result is not None
@@ -183,7 +183,7 @@ async def test_music_structured_recall_expands_artist_seed_to_complete_play_coun
         recall_shape=RecallShape(
             domain_hint="music", operation="count", desired_coverage="exhaustive"
         ),
-        payload=RetrievalPayload(l1_events=[seed.to_dict()]),
+        payload=RetrievalPayload(l1_events=[await store.get_event(seed.event_id)]),
     )
 
     assert result is not None
@@ -240,7 +240,7 @@ async def test_service_attaches_generic_structured_recall(tmp_path) -> None:
     payload = await svc._apply_structured_recall(
         request=RetrievalQuery(query="example.com 浏览过几次", query_mode="cross_session"),
         recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
-        payload=RetrievalPayload(l1_events=[seed.to_dict()]),
+        payload=RetrievalPayload(l1_events=[await store.get_event(seed.event_id)]),
     )
 
     assert payload.trace["structured_recall"] == "browser"
@@ -368,6 +368,7 @@ async def test_updates_and_truncated_windows_do_not_prove_totals(limited):
         facets.append({"name": "music.play_count", "numeric": 2})
     seed = _event("song", source="new_music", content="Playing", timestamp=100.0,
                   metadata_json={"source_facets": facets}).to_dict()
+    seed["l1_retrieval_scope"] = "fact_authoritative"
     rows = [dict(seed, event_id=str(i)) for i in range(1001 if limited else 1)]
     store = SimpleNamespace(find_events_by_source_facets=AsyncMock(return_value=rows))
     result = await expand_generic_structured_recall(

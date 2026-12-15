@@ -237,8 +237,18 @@ correction and model recipient restrictions apply. Online queries never
 invoke a rebuild. The bounded facet query reads an extra row to detect
 truncation and reports partial coverage when truncated or when required
 counts are missing. A track update without a declared play count cannot
-establish a play total. Coverage is limited to the indexed active L1
-observations, independent of retained archive text or vector search.
+establish a play total.
+
+For exhaustive structured requests, the active index is combined with
+a bounded scan of declared fields on retained originals. This scan is
+independent of top-K text/vector results and their display limit. It
+honors source, principal, session, domain, model recipient and correction
+restrictions. Active records shadow duplicate archive entries. Forgotten or
+withdrawn originals are excluded before accumulation. A failed revision
+check discards the retained buffer. Read errors, row or byte limits, and
+incomplete archive coverage cannot yield an exact total or prove absence.
+The scope is the available declared observations, not all real-world
+activity. Source capture coverage is checked separately by personal retrieval.
 
 ## L1 Fact Event Storage
 

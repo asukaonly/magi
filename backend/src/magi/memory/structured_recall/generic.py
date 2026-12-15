@@ -8,6 +8,7 @@ from datetime import datetime
 import re
 from typing import Any
 
+from ..archives.ports import ArchiveSearchRepository
 from ..hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from ..hybrid_retrieval.recall_shape import RecallShape
 from ..l1.source_facets import (
@@ -51,6 +52,7 @@ async def expand_generic_structured_recall(
     recall_shape: RecallShape,
     payload: RetrievalPayload,
     event_id_blocklist: EventIdBlocklist | None = None,
+    archives: ArchiveSearchRepository | None = None,
 ) -> dict[str, Any] | None:
     """Expand an authorized seed into a bounded set of matching observations."""
     spec = _eligible_structured_recall_spec(
@@ -66,9 +68,9 @@ async def expand_generic_structured_recall(
     if seed is None:
         return None
 
-    events, truncated = await read_facets(
+    events, incomplete = await read_facets(
         l1_store, request=request, names=[seed["facet_name"]], aliases=seed["aliases"],
-        event_id_blocklist=event_id_blocklist, multiplier=50,
+        archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist, multiplier=50,
     )
     if not events:
         return None
@@ -79,7 +81,7 @@ async def expand_generic_structured_recall(
         request=request,
         seed=seed,
         events=events,
-        truncated=truncated,
+        incomplete=incomplete,
     )
 
 
@@ -115,7 +117,7 @@ def _build_structured_recall_result(
     request: RetrievalQuery,
     seed: dict[str, Any],
     events: list[dict[str, Any]],
-    truncated: bool,
+    incomplete: str | None,
 ) -> dict[str, Any]:
     items = [_event_to_item(event, spec=spec) for event in events]
     max_items = max(int(request.limit or 10), 20)
@@ -125,10 +127,10 @@ def _build_structured_recall_result(
         "operation": recall_shape.operation,
         "title": f"{spec.domain.title()} structured recall",
         "coverage": facet_coverage(
-            items, returned=len(returned_items), truncated=truncated, metric="metric_value",
+            items, returned=len(returned_items), incomplete=incomplete, metric="metric_value",
             scope={"facet_name": seed["facet_name"], "alias_count": len(seed["aliases"])},
         ),
-        "summary": _structured_recall_summary(spec, seed, items),
+        "summary": _structured_recall_summary(spec, seed, items, incomplete=incomplete),
         "items": returned_items,
     }
 
@@ -137,7 +139,11 @@ def _structured_recall_summary(
     spec: _StructuredRecallSpec,
     seed: dict[str, Any],
     items: list[dict[str, Any]],
+    *,
+    incomplete: str | None,
 ) -> dict[str, Any]:
+    if incomplete:
+        return {"metric_label": spec.metric_label, "metric_total": None, "scope_label": seed.get("label") or ""}
     by_year = Counter(_year_from_timestamp(item["timestamp"]) for item in items)
     by_year.pop(None, None)
     metrics = [float(item["metric_value"]) for item in items if item["metric_value"] is not None]
@@ -243,7 +249,7 @@ def _event_to_item(event: dict[str, Any], *, spec: _StructuredRecallSpec) -> dic
         "source": str(event.get("source") or ""),
         "content": str(event.get("content") or ""),
         "metric_value": _clean_number(metric_value) if metric_value is not None else None,
-        "metadata_json": event.get("metadata_json"),
+        **({"archived": True} if event.get("archived") else {}),
     }
     if spec.duration_facet_name:
         item["duration_sec"] = _clean_number(duration_sec) if duration_sec is not None else None

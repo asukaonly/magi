@@ -7,6 +7,7 @@ from datetime import datetime
 import re
 from typing import Any
 
+from ..archives.ports import ArchiveSearchRepository
 from ..hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from ..hybrid_retrieval.recall_shape import RecallShape
 from ..l1.source_facets import (
@@ -27,6 +28,7 @@ async def expand_photo_structured_recall(
     recall_shape: RecallShape,
     payload: RetrievalPayload,
     event_id_blocklist: EventIdBlocklist | None = None,
+    archives: ArchiveSearchRepository | None = None,
 ) -> dict[str, Any] | None:
     """Expand an authorized location seed into matching photo observations."""
     if recall_shape.domain_hint != "photo" or recall_shape.desired_coverage != "exhaustive":
@@ -42,9 +44,9 @@ async def expand_photo_structured_recall(
     if not aliases:
         return None
 
-    events, truncated = await read_facets(
+    events, incomplete = await read_facets(
         l1_store, request=request, names=facet_names, aliases=aliases,
-        event_id_blocklist=event_id_blocklist, multiplier=20,
+        archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist, multiplier=20,
     )
     if not events:
         return None
@@ -62,10 +64,10 @@ async def expand_photo_structured_recall(
         "operation": recall_shape.operation,
         "title": "Photo structured recall",
         "coverage": facet_coverage(
-            items, returned=len(returned_items), truncated=truncated, metric="photo_count",
+            items, returned=len(returned_items), incomplete=incomplete, metric="photo_count",
             scope={"facet_names": facet_names, "alias_count": len(aliases)},
         ),
-        "summary": {
+        "summary": {"photo_count": None} if incomplete else {
             "session_count": len(items),
             "photo_count": sum(counts) if len(counts) == len(items) else None,
             "first_timestamp": min(item["timestamp"] for item in items),
@@ -149,7 +151,7 @@ def _event_to_item(event: dict[str, Any]) -> dict[str, Any]:
         "source": str(event.get("source") or ""),
         "content": str(event.get("content") or ""),
         "photo_count": photo_count,
-        "metadata_json": event.get("metadata_json"),
+        **({"archived": True} if event.get("archived") else {}),
     }
 
 

@@ -645,10 +645,7 @@ class HybridRetrievalService(
             payload.trace["structured_recall"] = "skipped:l1_missing"
             return payload
         try:
-            event_id_blocklist = self._structured_recall_event_id_blocklist(
-                payload,
-                query_mode=request.query_mode,
-            )
+            event_id_blocklist = self._structured_recall_event_id_blocklist(payload)
             if recall_shape.domain_hint == "photo":
                 from ..structured_recall.photo import expand_photo_structured_recall
 
@@ -658,6 +655,7 @@ class HybridRetrievalService(
                     recall_shape=recall_shape,
                     payload=payload,
                     event_id_blocklist=event_id_blocklist,
+                    archives=getattr(self._memory, "archives", None),
                 )
             else:
                 from ..structured_recall.generic import expand_generic_structured_recall
@@ -668,10 +666,12 @@ class HybridRetrievalService(
                     recall_shape=recall_shape,
                     payload=payload,
                     event_id_blocklist=event_id_blocklist,
+                    archives=getattr(self._memory, "archives", None),
                 )
         except Exception as exc:  # noqa: BLE001
             logger.warning("structured recall failed: %s", exc, exc_info=True)
             payload.trace["structured_recall"] = "failed"
+            payload.trace["structured_recall_incomplete"] = "facet_lookup_failed"
             return payload
         if result is None:
             payload.trace["structured_recall"] = "miss"
@@ -683,20 +683,8 @@ class HybridRetrievalService(
     def _structured_recall_event_id_blocklist(
         self,
         payload: RetrievalPayload,
-        *,
-        query_mode: str | None,
-    ) -> Callable[[list[str]], Awaitable[set[str]]] | None:
-        mode = str(
-            payload.trace.get("resolved_query_mode")
-            or payload.trace.get("query_mode")
-            or normalize_query_mode(query_mode)
-            or ""
-        )
-        mode_plan = MODE_REGISTRY.get(mode)
-        retrieval_scopes = set(getattr(mode_plan, "l1_retrieval_scopes", None) or [])
-        if "fact_authoritative" not in retrieval_scopes:
-            return None
-
+    ) -> Callable[[list[str]], Awaitable[set[str]]]:
+        """All structured totals assert facts, including those requested in historical modes."""
         async def blocklist(event_ids: list[str]) -> set[str]:
             decision = await decide_l1_correction_evidence(
                 self._memory,

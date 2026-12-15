@@ -101,12 +101,14 @@ async def test_structured_counts_and_details_obey_destination(local):
         {
             "event_id": "a",
             "source": "chrome_history",
+            "l1_retrieval_scope": "fact_authoritative",
             "content": "Public rehearsal",
             "timestamp": 1,
         },
         {
             "event_id": "b",
             "source": "chrome_history",
+            "l1_retrieval_scope": "fact_authoritative",
             "content": PRIVATE,
             "timestamp": 2,
             "metadata_json": {"exclude_from_llm": True},

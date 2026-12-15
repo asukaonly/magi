@@ -102,6 +102,12 @@ def project_historical_recall(
                 status = "ambiguous"
                 coverage["reason"] = archive.get("reason") or "incomplete_archive_search"
                 summary = "Historical coverage is incomplete. Continue or retry the search before inferring absence."
+    if not parts.structured_results and (reason := normalized_payload.trace.get("structured_recall_incomplete")):
+        coverage.update(kind="partial", can_claim_total=False, total_count=None, reason=reason)
+        if not parts.findings:
+            incomplete = True
+            status = "ambiguous"
+            summary = "The structured search was incomplete. No exact total or absence can be established."
     if normalized_payload.trace.get("local_retrieval_incomplete"):
         incomplete = True
         status = "ambiguous"
