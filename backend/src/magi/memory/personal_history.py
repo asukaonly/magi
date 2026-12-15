@@ -178,7 +178,7 @@ class PersonalHistory:
                 except (OSError, ArchiveGovernanceUnavailable):
                     continue
                 events.extend(await governed_history(self.memory, [
-                    {**item.event, "archived": True} for item in result.items
+                    {**item.event, "archived": True, "archived_at": item.archived_at} for item in result.items
                     if isinstance(item, ArchivedL1Evidence) and item.record_id in archived and self.allowed(item.event)
                 ]))
         await self._links(events)
@@ -210,7 +210,7 @@ class PersonalHistory:
             event_ids=(anchor,) if anchor else None, start_time=query.start, end_time=query.end,
             accept_l1=lambda item: self.allowed(item) and _matches(item, query),
         )
-        return [{**item.event, "archived": True} for item in result.items if isinstance(item, ArchivedL1Evidence)], result.partial
+        return [{**item.event, "archived": True, "archived_at": item.archived_at} for item in result.items if isinstance(item, ArchivedL1Evidence)], result.partial
 
     async def _scan(self, query: EventHistoryQuery, *, archived: bool) -> tuple[list[Event], bool]:
         visible: list[Event] = []

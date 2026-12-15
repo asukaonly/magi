@@ -7,6 +7,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable
 
+from ..archives.vectors import RetainedVectorReader
 from ..embedding.batch_worker import EMBEDDING_BATCH_SIZE, EMBEDDING_BATCH_WAIT_SECONDS
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..embedding.ports import VectorIndex, VectorIndexFactory
@@ -50,6 +51,7 @@ class L1EventStore(
         self,
         *,
         event_repository: MemoryEventRepository,
+        retained_vectors: RetainedVectorReader | None = None,
         embedding_service: MemoryEmbeddingService | None = None,
         vector_index_factory: VectorIndexFactory,
         memory_config_getter: Callable[[], Any] | None = None,
@@ -58,6 +60,7 @@ class L1EventStore(
         embedding_worker_count: int = DEFAULT_EMBEDDING_WORKER_COUNT,
     ) -> None:
         self.event_repository = event_repository
+        self._retained_vectors = retained_vectors
         self._vector_indexes = vector_index_factory
         self._embedding_service = embedding_service
         if isinstance(embedding_service, MemoryEmbeddingService):

@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, cast
 
+from ...archives.vectors import RetainedVectors
 from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
 from ..embedding_contracts import EventChunkRecord
 from ..ports import MemoryEventRecord
@@ -37,6 +38,22 @@ class _RankedEventChunks:
 
 class L1EventEmbeddingSearchMixin:
     """Own semantic search over L1 event chunks and ranked event hydration."""
+
+    async def snapshot_local_vectors(self, events: list[dict[str, Any]]) -> RetainedVectors | None:
+        """Transfer complete local projections without invoking a document encoder."""
+        ready = [row for row in events if row.get("embedding_chunk_count") and not row.get("archived")]
+        if not ready:
+            return None
+        state = HistoryVectorSession("")
+        vectors, _ = await self.history_vectors(ready, session=state)
+        if not state.identity:
+            return None
+        documents = {
+            row["event_id"]: vectors[row["event_id"]] for row in ready
+            if len(vectors.get(row["event_id"], ())) == row["embedding_chunk_count"]
+            and row.get("embedding_profile_id") == state.identity[0]
+        }
+        return RetainedVectors(*state.identity, documents) if documents else None
 
     async def history_vectors(
         self, events: list[dict[str, Any]], *, query: str = "", session: HistoryVectorSession | None = None,
@@ -93,6 +110,12 @@ class L1EventEmbeddingSearchMixin:
         if chunks:
             await fetch()
         archived = [event for event in events if event.get("archived")]
+        if archived and host._retained_vectors is not None:
+            revisions = {row["event_id"]: row["archived_at"] for row in archived if "archived_at" in row}
+            vectors.update(await host._retained_vectors.read_vectors(
+                revisions, profile_id=profile.profile_id, dimension=profile.dimension,
+            ))
+            archived = [row for row in archived if row["event_id"] not in vectors]
         if archived:
             start = time.monotonic()
             saved = await retained_vectors(

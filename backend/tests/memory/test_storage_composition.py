@@ -50,6 +50,6 @@ async def test_retention_commits_to_the_selected_archive_owner(tmp_path):
     summary = {"summary": {"summary_id": "summary"}}
     await memory._archive_l1_event(event, archived_at=1)
     await memory._archive_l3_summary(summary, archived_at=2)
-    archives.write_events.assert_awaited_once_with([event], archived_at=1)
+    archives.write_events.assert_awaited_once_with([event], archived_at=1, vectors=None)
     archives.write_summaries.assert_awaited_once_with([summary], archived_at=2)
     assert not list(tmp_path.rglob("*.db"))

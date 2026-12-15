@@ -43,7 +43,7 @@ class ArchivedOriginalRanker:
         from ..l1.embeddings.search import HistoryVectorSession
 
         session = HistoryVectorSession(self.query, identity=self.identity)
-        events = [{**row.event, "archived": True} for row in records]
+        events = [{**row.event, "archived": True, "archived_at": row.archived_at} for row in records]
         try:
             vectors, query = await self.store.history_vectors(events, query=self.query, session=session)
             if not query or not vectors:

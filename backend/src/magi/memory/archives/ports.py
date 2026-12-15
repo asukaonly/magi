@@ -5,6 +5,7 @@ from typing import Any, Literal, Protocol
 
 from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
 
+from .vectors import RetainedVectorReader, RetainedVectors
 from .progress import ArchiveScan
 from .models import ArchiveEventFilter, ArchiveSearchResult
 
@@ -37,11 +38,13 @@ class ArchiveSearchRepository(Protocol):
 class ArchiveWriter(Protocol):
     """Retention owns eligibility. The provider owns storage and publication."""
 
-    async def write_events(self, events: list[dict[str, Any]], *, archived_at: float) -> None: ...
+    async def write_events(
+        self, events: list[dict[str, Any]], *, archived_at: float, vectors: RetainedVectors | None,
+    ) -> None: ...
     async def write_summaries(self, payloads: list[dict[str, Any]], *, archived_at: float) -> None: ...
     async def clear(self) -> None: ...
     async def close(self) -> None: ...
 
 
-class ArchiveRepository(ArchiveSearchRepository, ArchiveWriter, Protocol):
+class ArchiveRepository(ArchiveSearchRepository, ArchiveWriter, RetainedVectorReader, Protocol):
     """The read and write sides always refer to the same selected store."""

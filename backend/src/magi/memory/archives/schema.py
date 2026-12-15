@@ -39,3 +39,23 @@ ARCHIVE_SCHEMA_SQL = {
         """,
     ),
 }
+
+DEVICE_INDEX_SQL = {
+    "retained_vectors": (
+        """
+        CREATE TABLE IF NOT EXISTS retained_vectors (
+            event_id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL,
+            dimension INTEGER NOT NULL,
+            chunks INTEGER NOT NULL,
+            embedding BLOB NOT NULL
+        ) WITHOUT ROWID
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS release_retained_vectors AFTER DELETE ON archived_l1_events
+        BEGIN
+            DELETE FROM retained_vectors WHERE event_id=OLD.event_id;
+        END
+        """,
+    ),
+}

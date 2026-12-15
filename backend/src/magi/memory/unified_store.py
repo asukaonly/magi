@@ -90,6 +90,7 @@ class _EnabledMemoryLayers:
 
 @dataclass(frozen=True)
 class _MemoryStoreBuildContext:
+    archive_repository: ArchiveRepository
     event_repository: MemoryEventRepository | None
     paths: _MemoryStorePaths
     tuning: MemoryStoreTuning
@@ -157,6 +158,7 @@ class UnifiedMemoryStore(
         )
         self.vector_indexes = vector_index_factory
         context = _MemoryStoreBuildContext(
+            archive_repository=archive_repository,
             event_repository=event_repository,
             paths=paths,
             vector_indexes=self.vector_indexes,
@@ -304,6 +306,7 @@ class UnifiedMemoryStore(
         if context.event_repository is None:
             raise ValueError("Enabled L1 memory requires an event repository")
         return L1EventStore(
+            retained_vectors=context.archive_repository,
             event_repository=context.event_repository,
             embedding_service=context.embedding_service,
             vector_index_factory=context.vector_indexes,

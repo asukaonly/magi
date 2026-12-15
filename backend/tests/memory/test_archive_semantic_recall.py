@@ -205,3 +205,54 @@ async def test_dated_continuation_does_not_repeat_a_full_lexical_scan(local):
     second = (await retrieval.query(replace(request, archive_cursor=first["next_cursor"]))).trace["archive_coverage"]
     assert second["scanned_rows"] < 100 and second["next_cursor"]
     assert len(set(emitted)) == len(emitted) == 32
+
+
+async def test_retirement_preserves_local_vectors_without_reencoding_and_forgetting_reclaims_them(local):
+    import sqlite3
+    from contextlib import closing
+
+    memory, _, retrieval, emitted = local
+    await memory.l1.store(replace(_event("bird", content=_ORIGINAL, timestamp=_OLD), source="manual_entry"))
+    history = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    before = await discover(history, query=_QUERY, include_archived=True)
+    event = (await memory.l1.get_active_events(["bird"]))[0]
+    assert event["embedding_chunk_count"] > 0 and before["vectors"] == "available"
+    await memory._archive_l1_event(event, archived_at=time.time())
+    await memory.l1.mark_deleted("bird")
+    emitted.clear()
+    after = await discover(history, query=_QUERY, include_archived=True)
+    for page in (before, after):
+        assert [(r["event"]["event_id"], r["reasons"]) for r in page["candidates"]] == [
+            ("bird", ["semantic", "possible"])
+        ]
+    result = await retrieval.query(_request())
+    assert [row["event_id"] for row in result.l1_events] == ["bird"]
+    assert not emitted
+    path = next(memory._archive_dir.glob("*.db"))
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT event_id FROM retained_vectors").fetchall() == [("bird",)]
+    from magi.memory.portability.storage import _sanitize_archive_snapshot, _sqlite_online_backup
+    snapshot = path.parent.parent / "snapshot.db"
+    _sqlite_online_backup(path, snapshot)
+    _sanitize_archive_snapshot(snapshot)
+    with closing(sqlite3.connect(snapshot)) as db:
+        assert not db.execute("SELECT name FROM sqlite_master WHERE name LIKE '%retained_vectors'").fetchall()
+        assert db.execute("SELECT event_id FROM archived_l1_events").fetchall() == [("bird",)]
+    await memory.forget_source_events(["bird"])
+    with closing(sqlite3.connect(path)) as db:
+        assert not db.execute("SELECT event_id FROM retained_vectors").fetchall()
+    assert not (await discover(history, query=_QUERY, include_archived=True))["candidates"]
+
+
+async def test_replacement_cannot_reuse_previous_revision_vectors(local):
+    memory, _, _, emitted = local
+    await memory.l1.store(replace(_event("bird", content=_ORIGINAL, timestamp=_OLD), source="manual_entry"))
+    event = await memory.l1.get_event("bird")
+    stamp = time.time()
+    await memory._archive_l1_event(event, archived_at=stamp)
+    await memory.l1.mark_deleted("bird")
+    await memory._archive_l1_event({**event, "content": "Routine"}, archived_at=stamp)
+    emitted.clear()
+    page = await discover(PersonalHistory(memory, user_id="u1", client_id="local-owner"),
+                          query=_QUERY, include_archived=True)
+    assert not page["candidates"] and emitted == ["Routine"]

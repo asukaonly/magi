@@ -106,7 +106,8 @@ contract.
 Snapshot creation holds the unified memory maintenance boundary, drains writers
 and uses SQLite's online backup API. It checkpoints persisted L0 for a vault
 and for an explicitly selected L0 export. It omits WAL, shared-memory and
-journal sidecars. Raw history-import content, speaker and message identifiers,
+journal sidecars. Retained vector blocks and their cleanup trigger are removed
+from the private archive copy. Raw history-import content, speaker and message identifiers,
 and source-file lists are redacted from the snapshot. Opaque batch-to-event
 lineage supports later batch deletion. L2 frequency-admission counters and event
 receipts are device-local. Snapshot creation and restore inspection clear them

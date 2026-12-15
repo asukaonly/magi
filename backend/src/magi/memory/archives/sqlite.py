@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import stat
-from datetime import datetime, timezone
+from collections.abc import Mapping
 from typing import Any
 
 from magi_plugin_sdk.fs import list_managed_directory_names, path_is_link, remove_managed_file
 
 from ...core.sqlite import sqlite_transaction_async
+from ..embedding.ports import LocalVector
+from .vectors import RetainedVectors
+from .sqlite_vectors import batch_day, encode_blocks, read_local
 from .reader import ArchiveReader
-from .schema import ARCHIVE_SCHEMA_SQL
+from .schema import ARCHIVE_SCHEMA_SQL, DEVICE_INDEX_SQL
 
 
 _MEMORY_ARCHIVE_FILE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}\.db(?:-wal|-shm|-journal)?$")
@@ -22,17 +26,32 @@ _MEMORY_ARCHIVE_FILE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}\.db(?:-wal|-shm|-
 class SqliteArchiveRepository(ArchiveReader):
     """Commit retained rows before the coordinator retires their active revisions."""
 
-    async def write_events(self, events: list[dict[str, Any]], *, archived_at: float) -> None:
+    async def read_vectors(
+        self, versions: Mapping[str, float], *, profile_id: str, dimension: int,
+    ) -> dict[str, list[LocalVector]]:
+        return await asyncio.to_thread(read_local, self._archive_dir, versions, profile_id, dimension)
+
+    async def write_events(
+        self, events: list[dict[str, Any]], *, archived_at: float, vectors: RetainedVectors | None,
+    ) -> None:
         if not events:
             return
-        archive_date = datetime.fromtimestamp(archived_at, tz=timezone.utc).strftime("%Y-%m-%d")
+        archive_date = batch_day(archived_at)
         archive_db_path = self._archive_dir / f"{archive_date}.db"
         async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
             for statement in ARCHIVE_SCHEMA_SQL["archived_l1_events"]:
                 await db.execute(statement)
+            blocks = encode_blocks(vectors) if vectors else []
+            if blocks:
+                for statement in DEVICE_INDEX_SQL["retained_vectors"]:
+                    await db.execute(statement)
+            # REPLACE does not fire delete triggers with recursive triggers off.
+            # Delete explicitly, including when a replacement has no vectors.
+            await db.executemany("DELETE FROM archived_l1_events WHERE event_id=?",
+                                 [(event["event_id"],) for event in events])
             await db.executemany(
                 """
-                INSERT OR REPLACE INTO archived_l1_events (
+                INSERT INTO archived_l1_events (
                     event_id, archived_date, archived_at, event_timestamp,
                     event_type, source, session_id, user_id, payload_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -50,10 +69,15 @@ class SqliteArchiveRepository(ArchiveReader):
                 ) for event in events],
             )
 
+            if blocks:
+                if not {row[0] for row in blocks}.issubset({event["event_id"] for event in events}):
+                    raise ValueError("Vector block has no archived original")
+                await db.executemany("INSERT INTO retained_vectors VALUES (?,?,?,?,?)", blocks)
+
     async def write_summaries(self, payloads: list[dict[str, Any]], *, archived_at: float) -> None:
         if not payloads:
             return
-        archive_date = datetime.fromtimestamp(archived_at, tz=timezone.utc).strftime("%Y-%m-%d")
+        archive_date = batch_day(archived_at)
         archive_db_path = self._archive_dir / f"{archive_date}.db"
         async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
             for statement in ARCHIVE_SCHEMA_SQL["archived_l3_summaries"]:

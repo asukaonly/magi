@@ -77,13 +77,15 @@ older versions reappearing, with at most 32 cursors and 262,144 identities
 across them. Reaching the identity limit requires narrowing the search. No
 second persistent text index or raw record cache is created.
 
-The L1 retained-vector reader accepts already authorized originals. It rebuilds
-their standard text projection and sentence chunks in native on-device batches
-of up to 16, under the active local embedding identity. A document contributes
-vectors only when all chunks succeed. This path requires enabled local vectors,
-never calls an external embedding adapter, and writes neither raw records nor
-vectors to an additional archive index. Each read uses current original content,
-so nothing has to be detached from a separate cache after withdrawal or correction.
+The selected archive owner can store complete local L1 chunk vectors under
+the same model and text-builder identity when moving an original. The SQLite
+adapter writes these blocks with the original in one transaction. Replacing
+or deleting the row also removes its block. A separate reader accepts only
+authorized event IDs and archive revisions, verifies the active profile and
+dimension, and falls back to native document encoding in batches of 16 for
+missing projections. No external adapter receives an archived document.
+An incomplete chunk set cannot stand in for the full document. Device-local
+projections stay out of portable backups and readable exports.
 
 Timeline discovery can include these vectors when the owner explicitly includes
 the archive. Hybrid recall keeps the existing lexical search window first.

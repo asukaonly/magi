@@ -411,6 +411,7 @@ def _create_memory_snapshot_sync(
     for source in _iter_archive_databases(archive_dir):
         destination = archive_output_dir / source.name
         _sqlite_online_backup(source, destination)
+        _sanitize_archive_snapshot(destination)
         archived_outputs.append(destination)
         snapshot_files.append(
             SnapshotFile(
@@ -504,6 +505,19 @@ def _sqlite_online_backup(source: Path, destination: Path, *, chat_snapshot: boo
             status_code=500,
         ) from exc
     sqlite_quick_check(destination)
+
+
+def _sanitize_archive_snapshot(path: Path) -> None:
+    """Discard device-local projections only in the private archive copy."""
+    with closing(sqlite3.connect(path)) as connection:
+        if not connection.execute("SELECT 1 FROM sqlite_master WHERE name='retained_vectors'").fetchone():
+            return
+        connection.execute("PRAGMA secure_delete = ON")
+        connection.execute("DROP TRIGGER IF EXISTS release_retained_vectors")
+        connection.execute("DROP TABLE retained_vectors")
+        connection.commit()
+        connection.execute("VACUUM")
+    sqlite_quick_check(path)
 
 
 def _sanitize_l1_snapshot(path: Path) -> None:

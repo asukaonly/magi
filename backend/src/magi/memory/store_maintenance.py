@@ -435,7 +435,8 @@ class UnifiedMemoryMaintenanceMixin:
         await self._archive_l1_events([event], archived_at=archived_at)
 
     async def _archive_l1_events(self, events: list[dict[str, Any]], *, archived_at: float) -> None:
-        await self._archive_storage.write_events(events, archived_at=archived_at)
+        vectors = await self.l1.snapshot_local_vectors(events) if self.l1 is not None else None
+        await self._archive_storage.write_events(events, archived_at=archived_at, vectors=vectors)
 
     async def _archive_l3_summary(self, summary_payload: dict[str, Any], *, archived_at: float) -> None:
         await self._archive_l3_summaries([summary_payload], archived_at=archived_at)

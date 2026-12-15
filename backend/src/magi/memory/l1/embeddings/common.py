@@ -6,6 +6,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Protocol
 
+from ...archives.vectors import RetainedVectorReader
 from ...embedding.embedding_service import MemoryEmbeddingService
 from ...embedding.ports import VectorIndex, VectorSearchHit
 from ...event_contracts import MemoryEvent
@@ -38,6 +39,7 @@ logger = logging.getLogger("magi.memory.l1.embeddings.events")
 
 class L1EventEmbeddingHostProtocol(Protocol):
     event_repository: MemoryEventRepository
+    _retained_vectors: RetainedVectorReader | None
     _embedding_service: MemoryEmbeddingService | None
     _vector_index: VectorIndex | None
     _embedding_queue: asyncio.Queue[MemoryEvent | None] | None
