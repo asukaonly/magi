@@ -133,6 +133,12 @@ experiences and drafts open at `/timeline/experiences/:id` and
   expands the record search without dropping active experience matches. Date
   and source filters must match the same original in an experience. The
   reader explicitly reports when experience lookup is unavailable.
+- Add another search to look for two distinct items. Each text has its
+  own exact pages and suggestions under the same date, source and archive
+  controls. Switching between results preserves both searches and the
+  records the reader selected. Changing a query or filter clears the results.
+  Access changes also clear selections. The reader never splits text on
+  conjunctions or assumes the two items happened together.
 - The Related records view shows up to 30 ranked candidates with reasons such as
   shared terms or similar content. Originals already shown in the loaded
   exact results are omitted. The reader offers a switch only when both

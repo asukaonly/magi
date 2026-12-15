@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { Link } from 'react-router';
-import { historyApi, type DiscoveryReasons, type HistoryEvent, type HistoryFilter, type HistoryQuery, type HistoryResults, type HistoryWindow } from '@/api/modules/timelineHistory';
+import { historyApi, type DiscoveryReasons, type HistoryEvent, type HistoryFilter, type HistoryQuery, type HistoryWindow } from '@/api/modules/timelineHistory';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { searchClues } from './searchClues';
 import { DiscoveryCoverage, DiscoveryRecords, useHistoryDiscovery } from './HistoryDiscovery';
+import { useHistoryTarget } from './useHistoryTarget';
 import { RecordCaption } from './RecordCaption';
 import { cn } from '@/lib/utils';
 import { useSourceTypes } from './immersive/SourceIconProvider';
@@ -51,24 +52,20 @@ interface Props {
 
 const isConversation = (row: HistoryEvent) => ['chat', 'conversation', 'chat_message', 'chat_projector'].includes(row.source_type);
 
-function mergeExperiences(previous: HistoryResults, page: HistoryResults) {
-  if (page.experience_search === 'unavailable') return [];
-  const encounters = new Map(previous.experiences.map(item => [item.experience_id, item]));
-  for (const item of page.experiences) {
-    const first = encounters.get(item.experience_id);
-    // Refresh the title but retain the earliest search hit. A title-only
-    // encounter has no anchor until a later page includes a matching record.
-    encounters.set(item.experience_id, {...item, focus_event_id:first?.focus_event_id ?? item.focus_event_id});
-  }
-  return [...encounters.values()];
-}
-
 export function HistoryReader({ onClose, initialSearch, initialSelecting, initialAnchor, range, sources, calendar, onChoose, busy, disabledEventIds, excludedEventIds }: Props) {
   useReaderLifetime();
   const { t, i18n } = useTranslation('app');
   const installedSources = useSourceTypes();
   const [foundSources, setFoundSources] = useState<string[]>([]);
-  const {state: discovery, run: discover, reset: clearDiscovery, refresh: refreshSearch} = useHistoryDiscovery();
+  const primary = useHistoryTarget();
+  const secondary = useHistoryTarget();
+  const {read: readFirst, reset: resetFirst} = primary;
+  const {read: readSecond, reset: resetSecond} = secondary;
+  const [secondQuery, setSecondQuery] = useState<string>();
+  const [secondActive, setSecondActive] = useState(false);
+  const [targets, setTargets] = useState<HistoryQuery[]>([]);
+  const active = secondActive ? secondary : primary;
+  const {results, discovery, discover, refresh: refreshSearch} = active;
   const {state: related, run: relate, reset: clearRelated} = useHistoryDiscovery();
   const [preferDiscovery, setShowDiscovery] = useState(false);
   const members = new Set(disabledEventIds);
@@ -84,7 +81,6 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const [startDate, setStartDate] = useState(() => dateInput(initial?.start));
   const [endDate, setEndDate] = useState(() => dateInput(initial?.end === undefined ? undefined : initial.end - 1));
   const filter = useRef<HistoryQuery | null>(null);
-  const [results, setResults] = useState<HistoryResults | null>(null);
   const [nearby, setNearby] = useState<HistoryWindow | null>(null);
   const [selecting, setSelecting] = useState(Boolean(initialSelecting));
   const [selected, setSelected] = useState<Pick<HistoryEvent, 'event_id' | 'title' | 'timestamp'>[]>([]);
@@ -125,50 +121,48 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
       scrollArea.current.scrollTop = savedScroll.current;
     }
   }, [activeId, showingRelated, awaitingRelated]);
-  const [loading, setLoading] = useState(false);
+  const [readingWindow, setLoading] = useState(false);
+  const loading = readingWindow || active.pending;
   const [failed, setFailed] = useState(false);
   const clear = useCallback(() => {
     begin('read');
-    clearDiscovery(); clearRelated(); setShowDiscovery(false);
+    resetFirst(); resetSecond(); clearRelated(); setShowDiscovery(false);
+    setTargets([]); setSecondActive(false);
     widenNearby.current = false;
     filter.current = null;
-    savedScroll.current = 0; setResults(null); setNearby(null); setLoading(false); setFailed(false);
-  }, [begin, clearDiscovery, clearRelated]);
+    savedScroll.current = 0; setNearby(null); setLoading(false); setFailed(false);
+  }, [begin, resetFirst, resetSecond, clearRelated]);
   const invalidate = useCallback(() => {
     clear(); setFoundSources([]); setSource(''); setSelected([]); setSelecting(false); setExpanded(false); setFailed(true);
   }, [clear]);
   useTimelineInvalidation(invalidate);
-  const read = useCallback(async (request: HistoryQuery, cursor?: string) => {
-    if (!cursor) {
-      clear();
-      filter.current = request;
-    }
-    if (!filter.current) return;
-    const current = begin('read');
-    setLoading(true);
-    try {
-      const reading = historyApi.find(filter.current, cursor);
-      if (!cursor && request.query) void discover(request, invalidate);
-      const page = await reading;
-      if (!current()) return;
-      setFoundSources(prev => [...new Set([...prev, ...page.events.map(row => row.source_type)])]);
-      setResults(prev => prev && cursor ? {
-        ...page,
-        coverage: prev.coverage === 'partial' ? 'partial' : page.coverage,
-        events: [...prev.events, ...page.events],
-        experiences: mergeExperiences(prev, page),
-      } : page);
-    } catch {
-      if (current()) invalidate();
-    } finally { if (current()) setLoading(false); }
-  }, [begin, clear, discover, invalidate]);
+  const rememberSources = useCallback((values: string[]) => {
+    setFoundSources(prev => [...new Set([...prev, ...values])]);
+  }, []);
+  const search = useCallback((request: HistoryQuery, other?: string) => {
+    clear();
+    filter.current = request;
+    const second = other ? {...request, query:other} : undefined;
+    setTargets(second ? [request, second] : [request]);
+    void readFirst(request, invalidate, rememberSources);
+    if (second) void readSecond(second, invalidate, rememberSources);
+  }, [clear, invalidate, readFirst, readSecond, rememberSources]);
   useEffect(() => {
-    if (initial) void read({...initial, include_archived: false});
-  }, [initial, read]);
-  const find = (text = query) => read({
+    if (initial) search({...initial, include_archived:false});
+  }, [initial, search]);
+  const invalidPair = secondQuery !== undefined &&
+    (!query.trim() || !secondQuery.trim() || query.trim() === secondQuery.trim());
+  const find = (text = query) => search({
     query: text.trim(), source_type: source || undefined, include_archived: archived,
     ...(scope === 'current' ? range : scope === 'dates' ? localDateBounds(startDate, endDate) : {}),
-  });
+  }, secondQuery?.trim());
+  const switchTarget = (target: HistoryQuery, second: boolean) => {
+    filter.current = target;
+    setSecondActive(second);
+    setShowDiscovery(false);
+    savedScroll.current = 0;
+    scrollArea.current?.scrollTo?.(0, 0);
+  };
   const around = useCallback(async (key: string, direction?: 'before' | 'after', cursor?: string) => {
     const current = begin('read');
     if (!direction) clearRelated();
@@ -266,7 +260,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
       ? 'timeline.find.noneChecked'
       : results.experience_search === 'available' ? 'timeline.find.empty' : 'timeline.find.noRecords'
     : undefined;
-  const shorter = results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
+  const shorter = secondQuery === undefined && results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
     ? searchClues(query.trim(), i18n.language) : [];
   const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
@@ -276,10 +270,22 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
         <DialogDescription>{t(related ? 'timeline.find.relatedHint' : nearby || initialAnchor ? 'timeline.find.nearHint' : 'timeline.find.hint')}</DialogDescription>
       </DialogHeader>
       {!nearby && !initialAnchor && <form className="flex flex-wrap items-center gap-2 px-6 pb-3 text-sm"
-        onSubmit={event => {event.preventDefault(); void find();}}>
+        onSubmit={event => {event.preventDefault(); if (!invalidPair && !loading) find();}}>
         <Input type="search" maxLength={256} autoFocus aria-label={t('timeline.find.query')} placeholder={t('timeline.find.query')} value={query}
           onChange={e => {clear(); setQuery(e.target.value);}} className="min-w-36 flex-1"/>
-        <Button type="submit" disabled={loading}>{t('timeline.find.search')}</Button>
+        {secondQuery === undefined && <Button type="button" size="sm" variant="ghost"
+          onClick={() => setSecondQuery('')}>{t('timeline.find.addTarget')}</Button>}
+        <Button type="submit" disabled={loading || invalidPair}>{t('timeline.find.search')}</Button>
+        {secondQuery !== undefined && <div className="w-full space-y-1">
+          <div className="flex items-center gap-2">
+            <Input type="search" maxLength={256} autoFocus aria-label={t('timeline.find.secondTarget')}
+              placeholder={t('timeline.find.secondTarget')} value={secondQuery}
+              onChange={e => { clear(); setSecondQuery(e.target.value); }}/>
+            <Button type="button" size="icon" variant="ghost" aria-label={t('timeline.find.removeTarget')}
+              onClick={() => {clear(); setSecondQuery(undefined);}}><X size={16}/></Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t('timeline.find.separateTargets')}</p>
+        </div>}
         <div className="flex w-full flex-wrap items-center gap-3">
           <select aria-label={t('timeline.find.scope')} value={scope} onChange={e => {clear(); setScope(e.target.value);}} className="rounded-md border bg-background p-2">
             <option value="all">{t('timeline.find.all')}</option>
@@ -298,6 +304,15 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           <label className="flex items-center gap-2"><input type="checkbox" checked={archived} onChange={e => {clear(); setArchived(e.target.checked);}}/>{t('timeline.find.includeArchive')}</label>
         </div>
       </form>}
+      {!nearby && targets.length > 1 && <div className="mx-6 mb-2 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+        role="group" aria-label={t('timeline.find.byTarget')}>
+        {targets.map((target, index) => <button key={target.query} type="button"
+          aria-pressed={secondActive === (index === 1)} title={target.query} disabled={readingWindow}
+          onClick={() => switchTarget(target, index === 1)}
+          className="truncate rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-sm">
+          {target.query}
+        </button>)}
+      </div>}
       <div className="flex flex-wrap items-center gap-1 px-5 pb-1">
         {!nearby && results && discovery && hasLiteral && extraCount > 0 && <>
           <Button size="sm" variant={showDiscovery ? 'ghost' : 'secondary'} aria-pressed={!showDiscovery}
@@ -358,12 +373,12 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
               {events.filter(isConversation).map(row => renderRecord(row))}
             </> : events.map(row => renderRecord(row))}
             {empty && <p role="status" className="p-3 text-sm">{t(empty)}</p>}
-            {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => {if (filter.current && results.next_cursor) void read(filter.current, results.next_cursor);}}>{t('timeline.find.more')}</Button>}
+            {results.next_cursor && <Button variant="outline" disabled={loading} onClick={() => {if (filter.current && results.next_cursor) void active.read(filter.current, invalidate, rememberSources, results.next_cursor);}}>{t('timeline.find.more')}</Button>}
           </>}
           {shorter.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 text-sm">
             <span className="text-muted-foreground">{t('timeline.find.tryClues')}</span>
             {shorter.map(term => <Button key={term} variant="outline" size="sm" onClick={() => {
-              setQuery(term); void find(term);
+              setQuery(term); find(term);
             }}>{term}</Button>)}
           </div>}
         </>}

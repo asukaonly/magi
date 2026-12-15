@@ -917,6 +917,11 @@
       "visits": "{{count}} visits"
     },
     "find": {
+      "addTarget": "+ Add a search",
+      "secondTarget": "Another thing to find",
+      "removeTarget": "Remove second search",
+      "separateTargets": "Enter two different searches. Results are separate and may come from different occasions.",
+      "byTarget": "Results by search",
       "tryClues": "Try a shorter clue",
       "alreadyIn": "Already included",
       "excluded": "Previously removed",

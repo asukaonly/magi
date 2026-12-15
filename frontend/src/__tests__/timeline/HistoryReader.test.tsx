@@ -636,3 +636,54 @@ it('reports incomplete local archive scoring without directing the reader to reb
   await find('River');
   expect(await screen.findByText(i18n.t('timeline.find.discoveryFailed'), {exact:false})).toBeVisible();
 });
+
+it('keeps the two user-supplied searches, cursors and clues independent while sharing selection', async () => {
+  const {user, choose} = setup();
+  transport.post.mockImplementation((_url: string, {query, cursor}: {query:string; cursor?:string}) => {
+    const page = result(cursor ? 'Later shop' : query === 'coffee' ? 'Shop map' : 'Recipe');
+    return {...page, data:{...page.data, next_cursor:query === 'coffee' && !cursor ? 'shops' : null}};
+  });
+  transport.discover.mockImplementation(({query}: {query:string}) =>
+    discovery(possible(query === 'coffee' ? 'Possible shop' : 'Possible cake')));
+  await user.type(screen.getByRole('searchbox'), 'coffee');
+  await user.click(screen.getByRole('button',{name:i18n.t('timeline.find.addTarget')}));
+  const second = screen.getByRole('searchbox',{name:i18n.t('timeline.find.secondTarget')});
+  await user.type(second, 'coffee');
+  expect(screen.getByRole('button',{name:'Search'})).toBeDisabled();
+  await user.clear(second);
+  await user.type(second, 'cake');
+  await user.click(screen.getByRole('button',{name:'Search'}));
+  await user.click(await screen.findByRole('button',{name:'Select records'}));
+  await user.click(screen.getByRole('checkbox',{name:'Shop map'}));
+  await user.click(screen.getByRole('button',{name:'cake'}));
+  expect(screen.getByRole('checkbox',{name:'Recipe'})).toBeVisible();
+  expect(screen.queryByText('Shop map')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Load more'})).toBeNull();
+  await user.click(screen.getByRole('checkbox',{name:'Recipe'}));
+  await user.click(screen.getByRole('button',{name:/Possible matches/}));
+  expect(screen.getByText('Possible cake')).toBeVisible();
+  expect(screen.queryByText('Possible shop')).toBeNull();
+  await user.click(screen.getByRole('button',{name:'coffee'}));
+  await user.click(screen.getByRole('button',{name:'Load more'}));
+  expect(await screen.findByText('Later shop')).toBeVisible();
+  expect(transport.post).toHaveBeenLastCalledWith('/timeline/find',expect.objectContaining({query:'coffee', cursor:'shops'}));
+  expect(transport.discover).toHaveBeenCalledTimes(2);
+  await user.click(screen.getByRole('button',{name:'Organize selected records (2)'}));
+  expect(choose).toHaveBeenCalledWith(['Shop map','Recipe']);
+});
+
+it('invalidates both queries on access changes and drops late secondary results', async () => {
+  const {user} = setup();
+  let finish!: (value:unknown) => void;
+  transport.post.mockResolvedValueOnce(result('First')).mockImplementationOnce(() => new Promise(resolve => {finish=resolve;}));
+  await user.type(screen.getByRole('searchbox'),'京都');
+  await user.click(screen.getByRole('button',{name:i18n.t('timeline.find.addTarget')}));
+  await user.type(screen.getByRole('searchbox',{name:i18n.t('timeline.find.secondTarget')}),'カフェ');
+  await user.click(screen.getByRole('button',{name:'Search'}));
+  expect(await screen.findByText('First')).toBeVisible();
+  await act(async () => { window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED)); });
+  await act(async () => { finish(result('Withdrawn')); });
+  expect(screen.queryByText('First')).toBeNull();
+  expect(screen.queryByText('Withdrawn')).toBeNull();
+  expect(screen.queryByRole('group',{name:i18n.t('timeline.find.byTarget')})).toBeNull();
+});

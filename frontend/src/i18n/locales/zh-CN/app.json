@@ -917,6 +917,11 @@
       "visits": "访问 {{count}} 次"
     },
     "find": {
+      "addTarget": "＋ 再找一项",
+      "secondTarget": "想找的另一件事",
+      "removeTarget": "移除第二项",
+      "separateTargets": "请填写两项不同的内容。结果分开显示，可能来自不同时间。",
+      "byTarget": "按查找内容切换结果",
       "tryClues": "试试更短的线索",
       "alreadyIn": "已在这段经历中",
       "excluded": "曾从这段经历移出",
