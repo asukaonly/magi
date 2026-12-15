@@ -186,8 +186,11 @@ class PersonalHistory:
             raise HistoryChanged
         return events
 
-    async def derivatives(self, rows: list[Event], *, field: str = "source_event_ids") -> list[Event]:
-        """Require all cited originals, including those outside the visible page."""
+    async def derivatives(
+        self, rows: list[Event], *, field: str = "source_event_ids",
+        accept: Callable[[Event], bool] | None = None,
+    ) -> list[Event]:
+        """Verify complete lineage while retaining only the identities of eligible originals."""
         candidates = [
             row for row in rows if isinstance(row.get(field), list) and row[field]
             and all(isinstance(ref, str) and ref for ref in row[field])
@@ -195,8 +198,16 @@ class PersonalHistory:
         if not candidates:
             return []
         ids = list(dict.fromkeys(ref for row in candidates for ref in row[field]))
-        originals = await self.originals(ids, include_archived=True)
-        allowed = {row["event_id"] for row in originals if row["correction_status"] == "uncorrected"}
+        revision = await governance_revision(self.memory) if len(ids) > 100 else None
+        allowed: set[str] = set()
+        for offset in range(0, len(ids), 100):
+            originals = await self.originals(ids[offset:offset + 100], include_archived=True)
+            allowed.update(
+                row["event_id"] for row in originals
+                if row["correction_status"] == "uncorrected" and (accept is None or accept(row))
+            )
+        if revision is not None and revision != await governance_revision(self.memory):
+            raise HistoryChanged
         return [row for row in candidates if allowed.issuperset(row[field])]
 
     async def _batch(

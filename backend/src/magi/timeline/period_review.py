@@ -13,7 +13,9 @@ from zoneinfo import ZoneInfo
 from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from magi.memory.l1.overview_contracts import EventOverview, EventOverviewQuery
 
-from ..memory.personal_history import PersonalHistory
+from ..core.persistence_errors import PersistenceUnavailableError
+from ..memory.history_governance import governance_revision
+from ..memory.personal_history import HistoryChanged, PersonalHistory
 from .period_samples import period_samples
 from .period_text import moment_title, preview_text
 from .period_moments import Reading, pick_moments
@@ -102,17 +104,24 @@ class TimelinePeriodReviewBuilder:
             boundaries=tuple(boundaries), retrieval_scopes=tuple(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
             term_groups=tuple(groups),
         )
-        facts = await period_samples(self._l1, history, spec, cutoff=cutoff, timezone=timezone)
-        summaries = await self._load_summaries(query, cutoff) if not query.has_filters else []
-        if history and history.client_id != "local-owner":
-            summaries = await history.derivatives(summaries)
-        reading = Reading([], None)
-        if history and cutoff > query.start:
-            async with history.memory.memory_operation_guard():
-                facts, reading = await pick_moments(
-                    history, facts, start=query.start, cutoff=cutoff,
-                    monthly=scale == 'month', filtered=query.has_filters,
+        try:
+            revision = await governance_revision(history.memory) if history else None
+            facts = await period_samples(self._l1, history, spec, cutoff=cutoff, timezone=timezone)
+            summaries = await self._load_summaries(query, cutoff) if not query.has_filters else []
+            reading = Reading([], None)
+            if history and cutoff > query.start:
+                summaries = await history.derivatives(
+                    summaries, accept=lambda row: query.start <= row["timestamp"] < cutoff,
                 )
+                async with history.memory.memory_operation_guard():
+                    facts, reading = await pick_moments(
+                        history, facts, start=query.start, cutoff=cutoff,
+                        monthly=scale == 'month', filtered=query.has_filters,
+                    )
+                if revision != await governance_revision(history.memory):
+                    raise HistoryChanged
+        except (HistoryChanged, PersistenceUnavailableError):
+            facts, summaries, reading = EventOverview(partial=True), [], Reading([], None)
         days = [day for day in self._days(boundaries, facts, summaries) if day.start < cutoff]
         periods = days if scale == 'week' else self._weeks(days, summaries, timezone)
         usable = [item for item in summaries if any(
@@ -121,21 +130,24 @@ class TimelinePeriodReviewBuilder:
         )]
         top = self._matching_summary(usable, scale, query.start, query.end)
         topics = self._topics(usable, periods, facts)
-        status = 'ready' if top else 'partial' if any(period.has_summary for period in periods) else 'pending'
+        status: Literal['ready', 'partial', 'pending'] = (
+            'ready' if top else 'partial' if any(period.has_summary for period in periods) else 'pending'
+        )
         overview = summary_text(top) if top else ''
         # Partial coverage gets an honest short overview from existing child summaries.
         if not overview:
             overview = short_text(' · '.join(topic.title for topic in topics))
-        updated = [float(item.get('updated_at') or 0) for item in usable]
+        updated = max((float(item.get('updated_at') or 0) for item in usable), default=0.0)
         review = PeriodReview(
             periods=periods, topics=topics, summary_status=status,
-            summary_updated_at=max(updated) if updated and max(updated) else None,
+            summary_updated_at=updated or None,
             active_days=sum(day.event_count > 0 for day in days), reading=reading,
         )
         source_counts: Counter[str] = Counter()
         for count in facts.counts:
             source_counts[count.source] += count.count
         return {
+            'coverage': 'partial' if facts.partial else 'complete',
             'viewport': {'scale': scale, 'start': query.start, 'end': query.end,
                          'focus': focus, 'query': query_text, 'timezone': timezone, 'locale': locale},
             'summary': {'cluster_count': 0, 'event_count': sum(source_counts.values()), 'dominant_modes': []},

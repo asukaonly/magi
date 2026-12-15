@@ -74,7 +74,10 @@ Expected product behavior:
   Day-to-experience links carry the verified member to its chapter. Returning
   resolves it against the refreshed authorized rows, with an unavailable
   message if the member is gone.
-- Week/month reviews draw from bounded previews and existing summaries.
+- Week/month reviews count readable active and archived originals once,
+  using the same date and source rules. A restricted device sees only its
+  allowed records. A partial coverage notice means some records could not
+  be checked. Summary availability is shown independently.
   The calendar remains usable without summaries or suggestions. Reading
   requires no model. Timeline omits the initial model-selection reminder
   and still reports invalid configuration. Light and dark modes follow

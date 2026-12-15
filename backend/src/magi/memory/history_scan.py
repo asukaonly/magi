@@ -50,7 +50,7 @@ class HistoryScan:
         if self.archived:
             try:
                 self.archive_revision = await self.history.memory.archives.history_revision()
-            except (AttributeError, OSError, ArchiveGovernanceUnavailable):
+            except (AttributeError, OSError, ArchiveGovernanceUnavailable, PersistenceUnavailableError):
                 self.partial = True
 
     async def verify(self) -> None:
@@ -93,8 +93,19 @@ class HistoryScan:
                 if page.seek and key >= page.seek:
                     raise HistoryChanged
                 page = replace(page, seek=key)
-        except (OSError, ArchiveGovernanceUnavailable):
+        except (OSError, ArchiveGovernanceUnavailable, PersistenceUnavailableError):
             self.partial = True
+
+    async def overview_rows(self, *, include_active: bool) -> AsyncIterator[Event]:
+        """Stream governed counts, leaving corrected records eligible for the date grid."""
+        if self.generation is None:
+            return
+        if include_active:
+            async for page in self._active():
+                for row in await governed_history(self.history.memory, page):
+                    yield row
+        async for row in self._saved():
+            yield row
 
     async def _pages(self) -> AsyncIterator[list[Event]]:
         """Merge by occurrence without reopening archives for each active page."""

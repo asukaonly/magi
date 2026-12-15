@@ -48,7 +48,7 @@ def _history_statement(
     where, args = history_filter(query)
     columns = (
         "id, event_id, timestamp, user_id, event_type, source, source_item_id, idempotency_key, "
-        "session_id, turn_id, content, memory_domain, l1_retrieval_scope, metadata_json, "
+        "session_id, turn_id, content, importance_score, memory_domain, l1_retrieval_scope, metadata_json, "
         "embedding_chunk_count, deleted_at"
     ) if projection else select_event_columns()
     order = "DESC" if query.direction == "before" else "ASC"

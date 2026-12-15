@@ -297,7 +297,14 @@ class L1EventQueryMixin(
         """Read counts and bounded previews without loading raw event payloads."""
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
+        if query.owner_id is not None and not self.supports_owner_overview():
+            raise NotImplementedError("Storage session cannot aggregate owner history")
         return await host.event_repository.read_event_overview(query)
+
+    def supports_owner_overview(self) -> bool:
+        """An unscoped provider aggregate must never supply an owner's counts."""
+        host = cast(L1EventQueryHostProtocol, self)
+        return event_search_port(host.event_repository) is not None
 
     async def query_events(
         self,

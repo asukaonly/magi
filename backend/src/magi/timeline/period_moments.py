@@ -130,7 +130,8 @@ async def pick_moments(
     version = await governance_revision(history.memory)
     previews = {row.event_id: row for row in facts.previews if start <= row.timestamp < cutoff}
     verified = []
-    for event in await history.originals(list(previews)) if previews else ():
+    originals = await history.originals(list(previews), include_archived=True) if previews else []
+    for event in originals:
         row = previews[event["event_id"]]
         if not personal_record(event) or event["timestamp"] != row.timestamp:
             continue
@@ -140,7 +141,7 @@ async def pick_moments(
                 row, source=event["source"], title=original["title"], summary=original["summary"]
             )
         )
-    facts = replace(facts, previews=verified)
+    facts = replace(facts, previews=verified, partial=facts.partial or len(originals) != len(previews))
     if filtered or not getattr(history.memory, "l2", None):
         require_version(version, await governance_revision(history.memory))
         return facts, Reading([], None)

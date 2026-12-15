@@ -9,9 +9,9 @@ from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ..memory.l1.overview_contracts import EventOverview, EventOverviewCount, EventOverviewQuery
+from ..memory.history_overview import readable_overviews
+from ..memory.l1.overview_contracts import EventOverview, EventOverviewCount, EventOverviewPreview, EventOverviewQuery
 from ..memory.personal_history import PersonalHistory
-from .device_reads import readable_overview
 
 
 def sample_windows(
@@ -59,15 +59,15 @@ async def period_samples(
     else:
         windows = sample_windows(spec.boundaries, cutoff, ZoneInfo(timezone or "UTC"))
     counts: Counter[tuple[int, str]] = Counter()
-    previews = []
-    for boundaries, days in windows:
-        query = replace(spec, boundaries=boundaries)
-        if history and history.client_id != "local-owner":
-            overview = await readable_overview(history, query)
-        elif l1 is not None:
-            overview = await l1.read_event_overview(query)
-        else:
-            continue
+    previews: list[EventOverviewPreview] = []
+    queries = [replace(spec, boundaries=boundaries) for boundaries, _ in windows]
+    if history is not None:
+        overviews = await readable_overviews(history, queries)
+    elif l1 is not None:
+        overviews = [await l1.read_event_overview(query) for query in queries]
+    else:
+        return EventOverview(partial=True)
+    for (boundaries, days), overview in zip(windows, overviews, strict=True):
         for row in overview.counts:
             counts[days[row.bucket], row.source] += row.count
         previews.extend(
@@ -78,4 +78,5 @@ async def period_samples(
     return EventOverview(
         counts=[EventOverviewCount(day, source, count) for (day, source), count in counts.items()],
         previews=previews,
+        partial=any(overview.partial for overview in overviews),
     )

@@ -486,6 +486,25 @@ sources within each bucket. Other providers retain their own ordering.
 The filtered path uses day buckets. Counts cover the eligible range
 independently of preview limits.
 
+Memory owns the cross-tier read in `history_overview.py`. All windows of
+one review share the same owner, high-water mark, governance checks and
+archive revision. For a local owner without extra predicates or withdrawal
+barriers, `event_search_v1` providers apply the owner and watermark to
+`read_event_overview` before returning active counts and scored previews.
+Paired devices, custom scopes, applicable withdrawal barriers and providers
+without that capability require a governed page scan. The host visits the
+requested archive interval once. A live ID masks its retained copy even
+when the current row is unreadable or outside the interval.
+
+The host combines counts by source, interleaves previews by source rank,
+importance, occurrence time and ID, then reopens the selected originals.
+Published summaries require readable, uncorrected lineage entirely inside
+the elapsed interval. Checks fetch at most 100 original IDs together.
+The top-level `coverage` reports incomplete original reads independently of
+`period_review.summary_status`. Failed archive access can still leave verified
+active records visible. Retained L1 originals contribute to the calendar even
+when the active L3 store has no corresponding summary.
+
 For unfiltered reads, Memory pages active experiences in sets of eight by
 pinned status and latest non-excluded member in the elapsed interval.
 It verifies full access and actual original timestamps. A saved story

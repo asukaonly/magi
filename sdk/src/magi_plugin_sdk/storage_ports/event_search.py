@@ -7,6 +7,12 @@ from ..storage_models.event_search import EventChunkPage, EventChunkQuery, Event
 
 
 class EventSearchOperations(Protocol):
+    """Offer scoped retrieval and honor owner bounds on the base overview read.
+
+    Owner overviews apply the same owner, watermark and visibility checks as
+    history pages. Return source-diverse previews with their importance scores.
+    """
+
     async def bm25_in_scope(self, query: EventLexicalQuery) -> list[tuple[str, float]]: ...
 
     async def search_chunk_parents(self, query: EventChunkQuery) -> EventChunkPage: ...

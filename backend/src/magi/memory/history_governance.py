@@ -9,6 +9,21 @@ from .l2.corrections.repository import get_subject_revision_generation
 from .retained_governance import history_references, source_forget_ranges, withdrawn_source_references
 
 
+async def needs_withdrawal_checks(memory: Any, start: float, end: float) -> bool:
+    """A count without lineage is safe only in the absence of withdrawal barriers."""
+    async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
+        (state,) = await db.execute_fetchall(
+            """SELECT EXISTS(SELECT 1 FROM memory_source_event_tombstones)
+                OR EXISTS(SELECT 1 FROM memory_projection_blocks)
+                OR EXISTS(SELECT 1 FROM memory_forget_evidence_events)
+                OR EXISTS(SELECT 1 FROM memory_forget_claim_rules WHERE evidence_fail_closed = 1)
+                OR EXISTS(SELECT 1 FROM memory_time_range_forget_barriers
+                          WHERE range_start < ? AND range_end >= ?)""",
+            (end, start),
+        )
+    return bool(state[0])
+
+
 async def governance_revision(memory: Any) -> tuple[Any, ...]:
     """Fence continuations against clears, source withdrawals and correction changes."""
     async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:

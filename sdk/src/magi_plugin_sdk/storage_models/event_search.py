@@ -101,6 +101,7 @@ class EventHistoryRow(NamedTuple):
     session_id: str | None
     turn_id: str | None
     content: str
+    importance_score: float
     memory_domain: str
     l1_retrieval_scope: str
     metadata_json: dict[str, Any] | None
