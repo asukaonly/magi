@@ -7,10 +7,14 @@ from .events import MemoryEvent
 
 def build_l1_embedding_text(event: MemoryEvent) -> str:
     """Return the canonical L1 text used for embedding."""
-    content = str(event.content or "").strip()
-    projection = _get_l1_projection(event)
+    return build_l1_projection_text(event.content, _get_l1_projection(event))
+
+
+def build_l1_projection_text(content: str, projection: dict[str, Any]) -> str:
+    """Render the same embedding input from a hot event or a retained projection."""
+    content = str(content or "").strip()
     embedding_head = str(projection.get("embedding_head") or "").strip()
-    retrieval_terms_text = build_l1_retrieval_terms_text(event)
+    retrieval_terms_text = _projection_terms(projection)
 
     parts: list[str] = []
     if embedding_head:
@@ -26,7 +30,10 @@ def build_l1_embedding_text(event: MemoryEvent) -> str:
 
 def build_l1_retrieval_terms_text(event: MemoryEvent) -> str:
     """Return auxiliary retrieval terms stored in the L1 projection metadata."""
-    projection = _get_l1_projection(event)
+    return _projection_terms(_get_l1_projection(event))
+
+
+def _projection_terms(projection: dict[str, Any]) -> str:
     values = projection.get("retrieval_terms") or []
     terms: list[str] = []
     seen: set[str] = set()

@@ -217,6 +217,12 @@ class MemoryEmbeddingService:
             return None
         return await self._embed_text_local(text, history_query=True)
 
+    async def embed_local_documents(self, texts: list[str]) -> list[EmbeddingResult | None]:
+        """Encode retained originals natively without query instructions or remote fallback."""
+        if not self._is_local_mode():
+            return [None] * len(texts)
+        return await self._embed_texts_local(texts)
+
     async def embed_text(self, text: str) -> Optional[EmbeddingResult]:
         if self._is_local_mode():
             return await self._embed_text_local(text)

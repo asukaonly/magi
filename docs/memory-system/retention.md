@@ -60,6 +60,14 @@ older versions reappearing, with at most 32 cursors and 262,144 identities
 across them. Reaching the identity limit requires narrowing the search. No
 second persistent text index or raw record cache is created.
 
+The L1 retained-vector reader accepts already authorized originals. It rebuilds
+their standard text projection and sentence chunks in native on-device batches
+of up to 16, under the active local embedding identity. A document contributes
+vectors only when all chunks succeed. This path requires enabled local vectors,
+never calls an external embedding adapter, and writes neither raw records nor
+vectors to an additional archive index. Each read uses current original content,
+so nothing has to be detached from a separate cache after withdrawal or correction.
+
 The normal Memory Recall page sends the same query and optional
 `archive_cursor` to `POST /api/memory/search` for the next bounded pass.
 Each response replaces the previous evidence. Changing the query, opting into
