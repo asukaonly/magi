@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, TypeAlias, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,7 +13,7 @@ from .embedding_service import EmbeddingResult
 EntityVisibility = Callable[[list[str]], Awaitable[set[str]]]
 MutationGuard = Callable[[], AbstractAsyncContextManager[None]]
 VectorLayer = Literal["l1", "l2_entities", "l2_edges", "l3", "l4"]
-LocalVector = NDArray[np.float32]
+LocalVector: TypeAlias = NDArray[np.float32]
 
 
 @runtime_checkable

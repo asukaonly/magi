@@ -97,7 +97,7 @@ TYPE_GATE_FILES=(
   magi/chat/asset_gc.py
   magi/memory/l1/ports.py
   magi/memory/l1/storage_snapshot.py
-  magi/memory/embedding/ports.py
+  magi/memory/embedding/ports.py magi/memory/embedding/scoped_search.py
   magi/memory/l2/entity_names.py
   magi/memory/l2/assertion_display.py
   magi/memory/l2/corrections/history.py
@@ -300,6 +300,8 @@ BOUNDARY_TARGETS=(
   magi/memory/experience_evidence.py magi/memory/forgetting/cleanup.py
   magi/memory/personal_history.py magi/memory/privacy_filter.py
   magi/memory/history_imports/models.py magi/memory/hybrid_retrieval/evidence
+  magi/memory/history_discovery.py magi/memory/history_scan.py magi/memory/history_ranking.py
+  magi/memory/history_anchor.py magi/memory/history_signals.py
   magi/memory/hybrid_retrieval/models.py magi/memory/hybrid_retrieval/protocols.py
   magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
   magi/memory/l1/embedding_contracts.py magi/memory/l1/maintenance_contracts.py
