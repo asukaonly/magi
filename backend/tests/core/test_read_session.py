@@ -4,6 +4,7 @@ import asyncio
 from contextlib import closing
 import sqlite3
 import sys
+import threading
 
 import aiosqlite
 import pytest
@@ -83,6 +84,51 @@ async def test_replaced_file_never_returns_its_old_data(path):
         with pytest.raises(sqlite3.OperationalError, match="replaced"):
             async with _borrow(path):
                 pytest.fail("Cannot serve a stale database")
+
+
+async def test_cancel_busy_reader_retires_it_before_next_borrow(path):
+    started, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    retired = []
+
+    def slow_read():
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(5):
+            raise RuntimeError("Test did not release the in-flight read")
+        return 1
+
+    async def request():
+        async with read_session():
+            async with _borrow(path) as first:
+                await first.create_function("slow_read", 0, slow_read)
+            try:
+                async with _borrow(path) as busy:
+                    assert busy is first
+                    await busy.execute_fetchall("SELECT slow_read()")
+            except asyncio.CancelledError:
+                with pytest.raises(ValueError, match="no active connection"):
+                    await first.execute("SELECT 1")
+                async with _borrow(path) as fresh:
+                    assert fresh is not first
+                    retired.append(first)
+                raise
+
+    task = asyncio.create_task(request())
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        for _ in range(2):
+            task.cancel()
+            await asyncio.sleep(0)
+            assert not task.done()
+        async with _borrow(path) as independent:
+            assert (await independent.execute_fetchall("SELECT 1"))[0][0] == 1
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(retired) == 1
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_exit_drains_all_idle_readers_before_propagating_cancellation(path, monkeypatch):
