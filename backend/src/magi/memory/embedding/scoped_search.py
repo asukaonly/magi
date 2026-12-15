@@ -68,3 +68,25 @@ async def search_scoped_vectors(
         if len(best) == target or len(hits) < count:
             return best
         count *= 2
+
+
+async def search_scoped_chunks(
+    index: VectorIndex, *, embedding: EmbeddingResult, parents: dict[str, str],
+    limit: int, chunk_budget: int, partition_value: str | None = None,
+) -> list[VectorSearchHit]:
+    """Find distinct parents first, then fill the remaining excerpt budget."""
+    hits = await search_scoped_vectors(
+        index, embedding=embedding, parents=parents, limit=limit, partition_value=partition_value,
+    )
+    if not hits or len(hits) >= chunk_budget:
+        return hits
+    selected = {hit.entity_id for hit in hits}
+    winners = {parents[key] for key in selected}
+    other = {key: key for key, parent in parents.items() if parent in winners and key not in selected}
+    if other:
+        hits.extend(await search_scoped_vectors(
+            index, embedding=embedding, parents=other, limit=chunk_budget - len(hits),
+            partition_value=partition_value,
+        ))
+        hits.sort(key=lambda hit: (hit.distance, hit.entity_id))
+    return hits

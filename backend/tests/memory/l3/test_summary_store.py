@@ -1642,14 +1642,14 @@ async def test_l3_semantic_search_folds_chunk_hits_to_parent_summary(tmp_path):
         await store._store_summary(summary)
         await store._maybe_upsert_summary_embeddings([summary])
 
-        async def _fake_search(*, embedding, limit: int, max_distance=None):  # type: ignore[no-untyped-def]
-            _ = (embedding, limit, max_distance)
+        async def _fake_distances(*, embedding, entity_ids, partition_value):  # type: ignore[no-untyped-def]
+            distances = {"summary-ranked::chunk-1": 0.04, "summary-ranked::chunk-0": 0.08}
             return [
-                VectorSearchHit(entity_id="summary-ranked::chunk-1", distance=0.04),
-                VectorSearchHit(entity_id="summary-ranked::chunk-0", distance=0.08),
+                VectorSearchHit(entity_id=key, distance=distances[key])
+                for key in entity_ids if key in distances
             ]
 
-        store._vector_index.search = _fake_search  # type: ignore[method-assign]
+        store._vector_index.distances = _fake_distances  # type: ignore[method-assign]
         ranked = await store.vector_search(
             query="career recovery summary",
             summary_type="thematic",

@@ -30,6 +30,7 @@ class L3Handler(RRFSearchHandler):
             return []
         summary_type = conditions.summary_types[0] if conditions.summary_types else None
         summary_category = conditions.summary_categories[0] if conditions.summary_categories else None
+        period = (time_range.start, time_range.end) if time_range else None
         cfg = self._config
         fetch_k = max(conditions.limit * cfg.rrf_over_fetch_multiplier, cfg.rrf_over_fetch_minimum)
         adjuster: Optional[Callable[[List[Dict[str, Any]], Dict[str, float]], Dict[str, float]]] = None
@@ -42,9 +43,9 @@ class L3Handler(RRFSearchHandler):
         return await self._rrf_execute(
             content_query=conditions.content_query,
             limit=conditions.limit,
-            bm25_coro=self._bm25_path(conditions.content_query, summary_type, None, fetch_k),
-            vector_coro=self._vector_path(conditions.content_query, summary_type, None, fetch_k),
-            keyword_coro=self._keyword_path(conditions.content_query, summary_type, None, fetch_k),
+            bm25_coro=self._bm25_path(conditions.content_query, summary_type, period, fetch_k),
+            vector_coro=self._vector_path(conditions.content_query, summary_type, period, fetch_k),
+            keyword_coro=self._keyword_path(conditions.content_query, summary_type, period, fetch_k),
             hydrate_coro_fn=lambda ids: self._fetch_by_ids(ids, summary_type, None),
             time_range=time_range,
             fetch_k_multiplier=fetch_k_multiplier,
@@ -83,14 +84,14 @@ class L3Handler(RRFSearchHandler):
         self,
         query: str,
         summary_type: Optional[str],
-        summary_category: Optional[str],
+        period: tuple[float | None, float | None] | None,
         limit: int,
     ) -> List[str]:
         try:
             hits = await self._store.bm25_search(
                 query,
                 summary_type=summary_type,
-                summary_category=summary_category,
+                period=period,
                 limit=limit,
             )
             return [sid for sid, _score in hits]
@@ -102,14 +103,14 @@ class L3Handler(RRFSearchHandler):
         self,
         query: str,
         summary_type: Optional[str],
-        summary_category: Optional[str],
+        period: tuple[float | None, float | None] | None,
         limit: int,
     ) -> List[str]:
         try:
             results = await self._store.vector_search(
                 query=query,
                 summary_type=summary_type,
-                summary_category=summary_category,
+                period=period,
                 limit=limit,
             )
             return [result["summary_id"] for result in results]
@@ -121,14 +122,14 @@ class L3Handler(RRFSearchHandler):
         self,
         query: str,
         summary_type: Optional[str],
-        summary_category: Optional[str],
+        period: tuple[float | None, float | None] | None,
         limit: int,
     ) -> List[str]:
         try:
             return await self._store.keyword_search(
                 query=query,
                 summary_type=summary_type,
-                summary_category=summary_category,
+                period=period,
                 limit=limit,
             )
         except Exception as exc:
@@ -151,9 +152,9 @@ class L3Handler(RRFSearchHandler):
     def _filter_by_time(results: List[Dict[str, Any]], time_range: TimeRange) -> List[Dict[str, Any]]:
         filtered = []
         for result in results:
-            if time_range.start and result.get("period_end", 0) < time_range.start:
+            if time_range.start is not None and result.get("period_end", 0) < time_range.start:
                 continue
-            if time_range.end and result.get("period_start", float("inf")) > time_range.end:
+            if time_range.end is not None and result.get("period_start", float("inf")) > time_range.end:
                 continue
             filtered.append(result)
         return filtered

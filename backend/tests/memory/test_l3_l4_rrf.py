@@ -236,6 +236,60 @@ class TestL3HandlerTriplePath:
         assert "s-new" in ids
         assert "s-old" not in ids
 
+    async def test_period_precedes_every_summary_candidate_limit(self, tmp_path):
+        from memory.l3.test_summary_store import _BatchTrackingEmbeddingService
+
+        store = L3SummaryStore(
+            db_path=str(tmp_path / "period.db"),
+            embedding_service=_BatchTrackingEmbeddingService(),
+            async_embeddings=False,
+        )
+        await store.initialize()
+        try:
+            for i in range(69):
+                await _seed_summary(
+                    store, summary_id=f"item-{i}", period_start=i, period_end=i + 1,
+                    updated_at=i, content="special prior record for planning" if not i else "career special",
+                    source_event_ids=[f"event-{i}"], source_event_count=1,
+                )
+            ranked = await store.vector_search(query="career", limit=69)
+            assert len(ranked) == 69 and ranked[-1]["summary_id"] == "item-0"
+
+            # This date includes zero. Neither the lexical nor the semantic
+            # path may spend its first slot on a newer summary.
+            period = (None, 0.0)
+            assert await store.keyword_search(query="special", period=period, limit=1) == ["item-0"]
+            matches = await store.bm25_search("special", period=period, limit=1)
+            assert [key for key, _ in matches] == ["item-0"]
+            output = await L3Handler(store).execute(
+                L3Conditions(content_query="career", limit=1), time_range=TimeRange(end=0.0),
+            )
+            assert [row["summary_id"] for row in output] == ["item-0"]
+            assert await store.vector_search(query="career", period=(70.0, None), limit=1) == []
+        finally:
+            await store.shutdown()
+
+    async def test_summary_chunks_share_one_parent_slot(self, tmp_path):
+        from memory.l3.test_summary_store import _BatchTrackingEmbeddingService
+
+        store = L3SummaryStore(
+            db_path=str(tmp_path / "chunked.db"),
+            embedding_service=_BatchTrackingEmbeddingService(),
+            async_embeddings=False,
+        )
+        await store.initialize()
+        try:
+            for key, text in [("long", "career " * 1500), ("short", "planning note")]:
+                await _seed_summary(
+                    store, summary_id=key, content=text, source_event_ids=[key], source_event_count=1,
+                )
+            rows = await store.vector_search(query="career", limit=2)
+            assert [row["summary_id"] for row in rows] == ["long", "short"]
+            assert rows[0]["embedding_chunk_count"] > 10
+            assert len(rows[0]["matched_chunks"]) > 1
+        finally:
+            await store.shutdown()
+
     async def test_no_match_returns_empty(self, l3_store: L3SummaryStore) -> None:
         await l3_store.initialize()
         await _seed_summary(l3_store, content="hello world")

@@ -23,6 +23,12 @@ Typical outputs:
 
 `L3` vector index uses `summary` as the parent object and `chunk` as the retrieval unit.
 
+Hybrid summary retrieval applies the requested period overlap in the BM25,
+keyword and vector paths before limiting candidates. Both endpoints use the
+inclusive hybrid `TimeRange` contract. Ranking spends one slot per distinct
+eligible summary. Additional excerpts from those summaries can fill the
+remaining chunk budget. The requested category remains a soft preference.
+
 The summary list applies text, type, and category filters before pagination.
 Its total counts the same filtered, active population as the returned page.
 

@@ -12,6 +12,8 @@ from ....core.sqlite import sqlite_connection_async
 from ...hybrid_retrieval.fts_utils import escape_fts_query, tokenize_for_fts
 from ..source_event_governance import active_summary_predicate
 from .search import (
+    SummaryPeriod,
+    summary_period_sql,
     build_fetch_by_ids_query,
     build_keyword_search_query,
     fts_backfill_row,
@@ -118,6 +120,7 @@ class L3SummarySearchMixin:
         summary_type: Optional[str] = None,
         summary_category: Optional[str] = None,
         limit: int = 20,
+        period: SummaryPeriod | None = None,
     ) -> List[Tuple[str, float]]:
         """Search L3 summaries via FTS5 BM25 ranking.
 
@@ -131,6 +134,7 @@ class L3SummarySearchMixin:
         escaped = escape_fts_query(tokenized)
         if not escaped:
             return []
+        period_sql, bounds = summary_period_sql(period)
         async with sqlite_connection_async(host.db_path) as db:
             try:
                 async with db.execute(
@@ -142,7 +146,8 @@ class L3SummarySearchMixin:
                       AND {active_summary_predicate("summaries")}
                       AND (? IS NULL OR summaries.summary_type = ?)
                       AND (? IS NULL OR summaries.summary_category = ?)
-                    ORDER BY score
+                      {period_sql}
+                    ORDER BY score, summaries.summary_id
                     LIMIT ?
                     """,
                     (
@@ -151,6 +156,7 @@ class L3SummarySearchMixin:
                         summary_type,
                         summary_category,
                         summary_category,
+                        *bounds,
                         limit,
                     ),
                 ) as cursor:
@@ -198,6 +204,7 @@ class L3SummarySearchMixin:
         summary_type: Optional[str] = None,
         summary_category: Optional[str] = None,
         limit: int = 50,
+        period: SummaryPeriod | None = None,
     ) -> List[str]:
         """Return summary IDs matching *query* via LIKE keyword search."""
         host = cast(_L3SummarySearchHostProtocol, self)
@@ -206,6 +213,7 @@ class L3SummarySearchMixin:
             summary_type=summary_type,
             summary_category=summary_category,
             limit=limit,
+            period=period,
         )
         async with sqlite_connection_async(host.db_path) as db:
             async with db.execute(sql, tuple(args)) as cursor:

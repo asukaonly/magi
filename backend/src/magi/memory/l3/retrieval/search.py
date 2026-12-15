@@ -20,12 +20,32 @@ def ids_from_rows(rows: Sequence[Sequence[Any]]) -> list[str]:
     return [str(row[0]) for row in rows]
 
 
+SummaryPeriod = tuple[float | None, float | None]
+
+
+def summary_period_sql(period: SummaryPeriod | None) -> tuple[str, list[float]]:
+    """Match summaries overlapping the inclusive hybrid retrieval range."""
+    if period is None:
+        return "", []
+    start, end = period
+    sql = ""
+    args: list[float] = []
+    if start is not None:
+        sql += " AND summaries.period_end >= ?"
+        args.append(start)
+    if end is not None:
+        sql += " AND summaries.period_start <= ?"
+        args.append(end)
+    return sql, args
+
+
 def build_keyword_search_query(
     *,
     query: str,
     summary_type: str | None,
     summary_category: str | None,
     limit: int,
+    period: SummaryPeriod | None = None,
 ) -> tuple[str, tuple[Any, ...]]:
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     like_value = f"%{escaped}%"
@@ -48,7 +68,9 @@ def build_keyword_search_query(
     if summary_category:
         sql += " AND summary_category = ?"
         args.append(summary_category)
-    sql += " ORDER BY updated_at DESC LIMIT ?"
+    period_sql, bounds = summary_period_sql(period)
+    sql += period_sql + " ORDER BY updated_at DESC, summary_id LIMIT ?"
+    args.extend(bounds)
     args.append(int(limit))
     return sql, tuple(args)
 

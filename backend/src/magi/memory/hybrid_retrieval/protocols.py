@@ -249,6 +249,7 @@ class L3StoreProtocol(Protocol):
         summary_type: Optional[str] = ...,
         summary_category: Optional[str] = ...,
         limit: int = ...,
+        period: tuple[float | None, float | None] | None = ...,
     ) -> List[Tuple[str, float]]: ...
 
     async def vector_search(
@@ -258,6 +259,7 @@ class L3StoreProtocol(Protocol):
         summary_type: Optional[str] = ...,
         summary_category: Optional[str] = ...,
         limit: int = ...,
+        period: tuple[float | None, float | None] | None = ...,
     ) -> List[Dict[str, Any]]: ...
 
     async def keyword_search(
@@ -267,6 +269,7 @@ class L3StoreProtocol(Protocol):
         summary_type: Optional[str] = ...,
         summary_category: Optional[str] = ...,
         limit: int = ...,
+        period: tuple[float | None, float | None] | None = ...,
     ) -> List[str]: ...
 
     async def fetch_by_ids(

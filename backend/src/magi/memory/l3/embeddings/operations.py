@@ -21,8 +21,9 @@ from ...embedding.embedding_pipeline import (
 )
 from ...embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
 from ...embedding.ports import VectorIndex
+from ...embedding.scoped_search import search_scoped_chunks
 from ...operation_barrier import optional_operation_guard
-from ..retrieval.search import ranked_vector_summaries
+from ..retrieval.search import SummaryPeriod, ranked_vector_summaries, summary_period_sql
 from ..source_event_governance import active_summary_predicate
 from ..storage.schema import (
     EMBEDDING_STATUS_DISABLED,
@@ -450,6 +451,7 @@ class L3SummaryEmbeddingMixin:
         summary_type: Optional[str] = None,
         summary_category: Optional[str] = None,
         limit: int = 50,
+        period: SummaryPeriod | None = None,
     ) -> List[Dict[str, Any]]:
         host = cast(_L3SummaryEmbeddingHostProtocol, self)
         if (
@@ -466,8 +468,27 @@ class L3SummaryEmbeddingMixin:
             embedding,
             text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
         )
+        period_sql, bounds = summary_period_sql(period)
+        async with sqlite_connection_async(host.db_path) as db:
+            async with db.execute(
+                f"""
+                SELECT chunks.chunk_id, summaries.summary_id
+                FROM summaries
+                JOIN {SUMMARY_CHUNKS_TABLE} AS chunks ON chunks.summary_id = summaries.summary_id
+                WHERE {active_summary_predicate("summaries")}
+                  AND summaries.embedding_status = ?
+                  AND (? IS NULL OR summaries.summary_type = ?)
+                  AND (? IS NULL OR summaries.summary_category = ?)
+                  {period_sql}
+                """,
+                (EMBEDDING_STATUS_READY, summary_type, summary_type, summary_category, summary_category, *bounds),
+            ) as cursor:
+                parents = {str(row[0]): str(row[1]) async for row in cursor}
         try:
-            hits = await host._vector_index.search(embedding=embedding, limit=max(limit * 3, 10))
+            hits = await search_scoped_chunks(
+                host._vector_index, embedding=embedding, parents=parents, limit=limit,
+                chunk_budget=max(limit * 3, 10),
+            )
         except Exception as exc:
             logger.warning("Failed semantic search over summaries: %s", exc)
             return []
