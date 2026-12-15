@@ -110,7 +110,9 @@ def _reading_sections(item: Row, originals: dict[str, Row], focus: str | None) -
         if len(refs) <= SHORT_SECTION_SIZE:
             selected = set(refs)
         else:
-            selected = {refs[0], refs[len(refs) // 3], refs[2 * len(refs) // 3], refs[-1], focus}
+            selected = {refs[0], refs[len(refs) // 3], refs[2 * len(refs) // 3], refs[-1]}
+            if focus is not None:
+                selected.add(focus)
         result.append(
             {
                 "chapter_id": chapter,
