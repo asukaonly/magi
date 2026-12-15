@@ -1,4 +1,5 @@
 from functools import partial
+import json
 
 import httpx
 import pytest
@@ -141,3 +142,23 @@ async def test_invalid_query_results_are_rejected(chroma, distances):
 
     with pytest.raises(ValueError):
         await chroma(reply).search("collection", [1.0], 1, None)
+
+
+async def test_chroma_restricts_neighbors_by_opaque_ids_and_partition(chroma):
+    calls = []
+
+    def reply(request):
+        if request.method == "GET":
+            if request.url.path.endswith("/count"):
+                return httpx.Response(200, json=999)
+            return httpx.Response(200, json={"id": "12345678-1234-1234-1234-123456789abc"})
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"ids": [[]], "metadatas": [[]], "distances": [[]]})
+
+    client = chroma(reply)
+    assert not await client.search("collection", [1.0], 500, "owner", record_ids=[])
+    assert not await client.search("collection", [1.0], 500, "owner", record_ids=["opaque-a", "opaque-b"])
+    assert calls == [{
+        "where": {"partition": "owner"}, "query_embeddings": [[1.0]], "n_results": 2,
+        "ids": ["opaque-a", "opaque-b"], "include": ["distances", "metadatas"],
+    }]

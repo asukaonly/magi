@@ -18,7 +18,15 @@ class _ExactDistanceReader(Protocol):
     ) -> list[VectorSearchHit]: ...
 
 
-def _nearest(
+@runtime_checkable
+class _ScopedNeighborReader(Protocol):
+    async def scoped_neighbors(
+        self, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+        partition_value: str | None, max_distance: float | None,
+    ) -> list[VectorSearchHit]: ...
+
+
+def nearest_parents(
     hits: Iterable[VectorSearchHit], parents: dict[str, str], limit: int, max_distance: float | None,
 ) -> list[VectorSearchHit]:
     best: dict[str, VectorSearchHit] = {}
@@ -42,11 +50,15 @@ async def search_scoped_vectors(
 
     The caller owns the current child-to-parent mapping and authorizes parents
     again after retrieval. Keep the best parents across *all* local batches.
-    For nearest-neighbor providers, extend the prefix until enough distinct
-    eligible parents have actually been found or the collection is exhausted.
+    Remote readers own their request budgets and projection-journal checks.
     """
     if not parents or limit <= 0:
         return []
+    if isinstance(index, _ScopedNeighborReader):
+        return await index.scoped_neighbors(
+            embedding=embedding, parents=parents, limit=limit,
+            partition_value=partition_value, max_distance=max_distance,
+        )
     if isinstance(index, _ExactDistanceReader):
         keys = iter(parents)
         best: list[VectorSearchHit] = []
@@ -54,20 +66,20 @@ async def search_scoped_vectors(
             rows = await index.distances(
                 embedding=embedding, entity_ids=batch, partition_value=partition_value,
             )
-            best = _nearest((*best, *rows), parents, limit, max_distance)
+            best = nearest_parents((*best, *rows), parents, limit, max_distance)
         return best
 
     target = min(limit, len(set(parents.values())))
-    count = max(32, target)
+    count = min(4096, max(32, target))
     while True:
         hits = await index.search(
             embedding=embedding, limit=count, partition_value=partition_value,
             max_distance=max_distance,
         )
-        best = _nearest(hits, parents, target, max_distance)
-        if len(best) == target or len(hits) < count:
+        best = nearest_parents(hits, parents, target, max_distance)
+        if len(best) == target or len(hits) < count or count >= 4096:
             return best
-        count *= 2
+        count = min(4096, count * 2)
 
 
 async def search_scoped_chunks(

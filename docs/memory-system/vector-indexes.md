@@ -129,10 +129,18 @@ For a scoped search the layer owner supplies the current vector ID to parent
 mapping. Each parent competes once with its closest eligible child. SQLite
 scores batches of permitted row IDs by exact L2 distance with the selected
 identity, dimension and optional partition. The batch size limits transfer,
-not the total number of eligible vectors. The nearest-neighbor provider path
-grows its prefix until it covers enough eligible parents or exhausts results.
-It still depends on provider recall and availability. Final authorization and
-the interpretation of relevance remain with the caller.
+not the total number of eligible vectors.
+
+Chroma uses the local journal to select published, immutable record IDs. For
+up to 256 selected IDs per collection, Magi requests their embeddings by ID
+and computes distances locally without sending the search vector to Chroma.
+Larger batches use the [Chroma v2 query API](https://docs.trychroma.com/reference/chroma-api/record/query-collection)
+with an ID filter. For more than 1,024 candidates a single bounded neighbor
+prefix per collection can satisfy a broad request. If it does not contain
+enough eligible parents, search scoped batches of at most 1,024 IDs under
+one configured remote deadline. Recheck returned IDs against the local
+journal. Broad search still depends on provider recall and availability.
+Final authorization and the interpretation of relevance remain with the caller.
 
 Owner history reads use the active local profile and fetch visible L1
 chunks in batches of at most 500 IDs. This is a transport batch size.

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from itertools import islice
+import math
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -18,6 +20,7 @@ from .ports import (
     MutationGuard,
     VectorSearchHit,
 )
+from .scoped_search import nearest_parents
 from .projection import VectorProjectionOperation, VectorProjectionRepository, embedding_model_key
 
 logger = logging.getLogger(__name__)
@@ -36,7 +39,8 @@ CurrentVectorRecords = Callable[[list[str]], Awaitable[set[str]]]
 class RemoteVectorClient(Protocol):
     async def apply(self, operation: VectorProjectionOperation) -> None: ...
     async def search(
-        self, collection: str, vector: list[float], limit: int, partition: str | None
+        self, collection: str, vector: list[float], limit: int, partition: str | None,
+        *, record_ids: list[str] | None = None,
     ) -> list[RemoteVectorHit]: ...
     async def vectors(self, collection: str, record_ids: list[str]) -> dict[str, list[float]]: ...
     async def reconcile(self, collection: str, current_ids: CurrentVectorRecords | None) -> None: ...
@@ -362,6 +366,7 @@ class RemoteVectorIndex:
         limit: int,
         max_distance: float | None = None,
         partition_value: str | None = None,
+        _prefix_only: bool = False,
     ) -> list[VectorSearchHit]:
         if limit <= 0:
             return []
@@ -394,7 +399,7 @@ class RemoteVectorIndex:
                     if (hit.record_id, hit.entity_id) in current
                     and (max_distance is None or hit.distance <= max_distance)
                 ]
-                if len(visible) >= limit or len(remote) < count:
+                if _prefix_only or len(visible) >= limit or len(remote) < count:
                     hits.extend(visible)
                     break
                 if not visible and collection not in await self._repository.search_collections(
@@ -411,6 +416,63 @@ class RemoteVectorIndex:
             for hit in sorted(hits, key=lambda hit: (hit.distance, hit.entity_id))
             if hit.record_id in published
         ][:limit]
+
+    async def scoped_neighbors(
+        self, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+        partition_value: str | None, max_distance: float | None,
+    ) -> list[VectorSearchHit]:
+        """Use one remote deadline and bounded responses even for sparse scopes."""
+        await self.initialize()
+        async with asyncio.timeout(self._request_timeout):
+            if len(parents) > 1024:
+                # A bounded prefix can satisfy a broad request in one pass.
+                # Missing eligible parents trigger a scoped search, never a
+                # request to return the entire collection.
+                prefix = await self.search(
+                    embedding=embedding, limit=min(limit * 4, 512),
+                    partition_value=partition_value, _prefix_only=True,
+                )
+                best = nearest_parents(prefix, parents, limit, max_distance)
+                if len(best) == limit:
+                    return best
+            keys = iter(parents)
+            best = []
+            while batch := list(islice(keys, 1024)):
+                rows = await self._scoped_distances(embedding, batch, partition_value)
+                best = nearest_parents((*best, *rows), parents, limit, max_distance)
+            return best
+
+    async def _scoped_distances(
+        self, embedding: EmbeddingResult, ids: list[str], partition: str | None,
+    ) -> list[VectorSearchHit]:
+        """Only published immutable record IDs may cross the remote boundary."""
+        key = embedding_model_key(embedding)
+        selected: dict[str, dict[str, str]] = {}
+        for row in await self._repository.current(self._namespace, entity_ids=ids):
+            if (row.published and row.model_key == key and row.dimension == embedding.dimension
+                    and (partition is None or row.partition_value == partition)):
+                selected.setdefault(row.collection_id, {})[row.record_id] = row.entity_id
+        distances: dict[str, float] = {}
+        for collection, requested in selected.items():
+            if len(requested) <= 256:
+                # Narrow lookups need not send even the query vector.
+                vectors = await self._client.vectors(collection, list(requested))
+                for record, vector in vectors.items():
+                    if record in requested:
+                        distances[record] = math.dist(embedding.vector, vector)
+            else:
+                hits = await self._client.search(
+                    collection, embedding.vector, len(requested), partition,
+                    record_ids=list(requested),
+                )
+                for hit in hits:
+                    if requested.get(hit.record_id) == hit.entity_id:
+                        distances[hit.record_id] = hit.distance
+        current = await self._repository.current(self._namespace, entity_ids=ids)
+        return [
+            VectorSearchHit(row.entity_id, distances[row.record_id])
+            for row in current if row.published and row.record_id in distances
+        ]
 
     async def get_vectors(
         self, *, entity_ids: list[str], model_key: str | None = None, dimension: int | None = None

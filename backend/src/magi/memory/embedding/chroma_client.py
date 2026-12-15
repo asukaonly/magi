@@ -165,8 +165,11 @@ class ChromaVectorClient:
             raise ValueError("Unknown vector projection operation")
 
     async def search(
-        self, collection: str, vector: list[float], limit: int, partition: str | None
+        self, collection: str, vector: list[float], limit: int, partition: str | None,
+        *, record_ids: list[str] | None = None,
     ) -> list[RemoteVectorHit]:
+        if record_ids == []:
+            return []
         target = await self._named_collection("GET", collection)
         if target is None:
             return []
@@ -184,6 +187,9 @@ class ChromaVectorClient:
             "n_results": min(limit, count),
             "include": ["distances", "metadatas"],
         }
+        if record_ids is not None:
+            body["ids"] = record_ids
+            body["n_results"] = min(limit, count, len(record_ids))
         if partition is not None:
             body["where"] = {"partition": partition}
         response = await self._collection_request("POST", f"{path}/query", body=body)

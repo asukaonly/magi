@@ -11,6 +11,7 @@ from magi.memory.embedding.chroma_client import ChromaVectorClient
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.embedding.ports import EmbeddingRebuildIdentityChangedError
 from magi.memory.embedding.remote_index import RemoteVectorHit, RemoteVectorIndex
+from magi.memory.embedding.scoped_search import search_scoped_vectors
 from magi.memory.embedding.sqlite_projection import SqliteVectorProjectionRepository
 
 
@@ -33,11 +34,12 @@ class FakeRemote:
         else:
             self.data.pop(operation.collection_id, None)
 
-    async def search(self, collection, vector, limit, partition):
+    async def search(self, collection, vector, limit, partition, *, record_ids=None):
         hits = [
             RemoteVectorHit(key, value["entity_id"], math.dist(vector, value["vector"]))
             for key, value in self.data.get(collection, {}).items()
-            if partition is None or value["metadata"].get("partition_value") == partition
+            if (record_ids is None or key in record_ids)
+            and (partition is None or value["metadata"].get("partition_value") == partition)
         ]
         return sorted(hits, key=lambda hit: hit.distance)[:limit]
 
@@ -425,3 +427,47 @@ async def test_clean_recovery_ticks_skip_the_journal(setup_index):
     await index.initialize()
     await asyncio.wait_for(elapsed.wait(), 2)
     assert repository.pending.await_count == 1
+
+
+async def test_narrow_search_requests_only_current_partition_ids_and_checks_withdrawal(setup_index, monkeypatch):
+    create, remote, repository = setup_index
+    index = create()
+    for key, owner in (("target", "me"), ("other", "them"), ("hidden", "me")):
+        await index.upsert(entity_id=key, embedding=embedding(), metadata={"partition_value": owner})
+    selected = await repository.current("l1", entity_ids=["target"])
+    get = remote.vectors
+
+    async def read_then_withdraw(collection, record_ids):
+        assert record_ids == [selected[0].record_id]
+        vectors = await get(collection, record_ids)
+        await index.delete_entity(entity_id="target")
+        return vectors
+
+    monkeypatch.setattr(remote, "vectors", read_then_withdraw)
+    assert not await search_scoped_vectors(
+        index, embedding=embedding(), parents={"target": "a", "other": "b"}, limit=1,
+        partition_value="me",
+    )
+    assert not await repository.current("l1", entity_ids=["target"])
+
+
+async def test_wide_remote_scope_refills_short_prefix_with_bounded_ids(setup_index, monkeypatch):
+    create, remote, _ = setup_index
+    index = create()
+    await index.upsert_many([
+        {"entity_id": str(i), "embedding": embedding(i + 1)} for i in range(258)
+    ])
+    calls = []
+    read = remote.search
+
+    async def tracked(collection, vector, limit, partition, *, record_ids=None):
+        calls.append((limit, len(record_ids) if record_ids is not None else None))
+        return await read(collection, vector, limit, partition, record_ids=record_ids)
+
+    monkeypatch.setattr(remote, "search", tracked)
+    parents = {str(i): "long" for i in range(257)}
+    parents["257"] = "target"
+    parents.update({f"missing{i}": "missing" for i in range(800)})
+    hits = await search_scoped_vectors(index, embedding=embedding(), parents=parents, limit=2)
+    assert [hit.entity_id for hit in hits] == ["0", "257"]
+    assert calls == [(32, None), (258, 258)]
