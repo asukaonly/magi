@@ -11,6 +11,8 @@ from math import inf, isfinite, log, sqrt
 
 import numpy as np
 
+from .history_lexical import LexicalPool, Match
+from .l2.experiences.curation import digest
 from .history_objects import object_ref, page_scope
 from .history_signals import label
 from .hybrid_retrieval.answerability import extract_query_tokens
@@ -68,25 +70,17 @@ class SemanticThresholds:
         )
 
 
-@dataclass(slots=True)
-class _Match:
-    tokens: set[str]
-    literal: bool
-    phrase_length: int
-    identities: tuple[tuple[str, ...], ...]
-
-
-def _identities(event: Event) -> tuple[tuple[str, ...], ...]:
+def _identities(event: Event) -> tuple[str, ...]:
     """Group repeat visits without keeping the original body or URL."""
     ref = object_ref(event)
     identities: list[tuple[str, ...]] = [ref] if ref else []
     if (scope := page_scope(event)) and (title := label(event)):
         identities.append((*scope, title))
-    return tuple(identities)
+    return tuple(digest(identity) for identity in identities)
 
 
-def _repetitions(keys: list[str], matches: dict[str, _Match]) -> dict[str, str]:
-    first: dict[tuple[str, ...], str] = {}
+def _repetitions(keys: list[str], matches: dict[str, Match]) -> dict[str, str]:
+    first: dict[str, str] = {}
     repeats = {}
     for key in keys:
         for identity in matches[key].identities:
@@ -96,7 +90,7 @@ def _repetitions(keys: list[str], matches: dict[str, _Match]) -> dict[str, str]:
     return repeats
 
 
-def _diverse(candidates: Ranked, matches: dict[str, _Match]) -> Ranked:
+def _diverse(candidates: Ranked, matches: dict[str, Match]) -> Ranked:
     """Keep the best hit, then cover recurring objects and new query terms."""
     repeats = _repetitions([key for key, _ in candidates], matches)
     # For a purely semantic query, retain the model's order across objects.
@@ -124,7 +118,7 @@ def _diverse(candidates: Ranked, matches: dict[str, _Match]) -> Ranked:
 class HistoryRanking:
     """Accumulate scoped statistics across pages without retaining original text or vectors."""
 
-    def __init__(self, query: str, indexed: list[str]) -> None:
+    def __init__(self, query: str, indexed: list[str] | None) -> None:
         self.text = query.casefold().strip()
         ordered = [
             word for word in extract_query_tokens(self.text, stem_latin=False)
@@ -140,11 +134,15 @@ class HistoryRanking:
             (a, b, re.compile(re.escape(a) + r"[\W_]*" + re.escape(b)))
             for a, b in pairwise(ordered) if a != b
         ]
-        self.indexed = dict.fromkeys(indexed)
+        self.pool = LexicalPool(self.tokens)
+        self.indexed = dict.fromkeys(indexed) if indexed is not None else None
         self.count = 0
-        self.matches: dict[str, _Match] = {}
+        self.matches: dict[str, Match] = {}
         self.neighbors: dict[str, float] = {}
         self.background = array("d")
+
+    def close(self) -> None:
+        self.pool.close()
 
     def add(self, rows: list[Event], semantic: dict[str, float]) -> None:
         """Keep exact term evidence and one scalar per scored original, including the long tail."""
@@ -159,34 +157,36 @@ class HistoryRanking:
         leaders = sorted(scores, key=scores.__getitem__, reverse=True)[:_VECTOR_WINDOW]
         self.neighbors = {key: scores[key] for key in leaders}
         for key in scores:
-            if key not in self.neighbors and key in self.matches:
-                item = self.matches[key]
-                if not item.tokens and not item.literal and key not in self.indexed:
-                    del self.matches[key]
+            if key not in self.neighbors and not (self.indexed and key in self.indexed):
+                self.matches.pop(key, None)
         for event in rows:
             key = event["event_id"]
             document = (_title(event) + "\n" + event["content"]).casefold()
-            hits = {word for word in self.other if word in document}
-            hits.update(match.group() for expression in self.latin for match in expression.finditer(document))
-            literal = self.text in document
-            if not (hits or literal or key in self.neighbors or key in self.indexed):
+            self.pool.length += len(document)
+            counts = Counter(match.group() for expression in self.latin for match in expression.finditer(document))
+            counts.update({word: document.count(word) for word in self.other if word in document})
+            hits = set(counts)
+            literal = bool(self.text) and self.text in document
+            keep = key in self.neighbors or (self.indexed is not None and key in self.indexed)
+            if not (hits or literal or keep):
                 continue
             length = max((len(a) + len(b) for a, b, pattern in self.phrases
                           if a in hits and b in hits and pattern.search(document)), default=0)
-            self.matches[key] = _Match(hits, literal, length, _identities(event))
+            item = Match(hits, literal, length, _identities(event))
+            if keep:
+                self.matches[key] = item
+            if hits or literal:
+                self.pool.add(key, item, len(document), counts)
 
     def finish(self) -> Ranked:
         """Fuse independent rankings only after every allowed page has contributed."""
         if not self.text:
             return []
-        frequency = Counter(token for item in self.matches.values() for token in item.tokens)
-        weight = {word: log((self.count + 1) / count) for word, count in frequency.items()}
-        evidence = {key: sum(weight[w] for w in sorted(item.tokens))
-                    for key, item in self.matches.items() if item.tokens}
+        try:
+            literal, terms, bm25, weights = self.pool.rank(self.count, self.matches, self.indexed)
+        finally:
+            self.close()
         threshold = 2 * log(min(100, (self.count + 1) / 2))
-        literal = [key for key, item in self.matches.items() if item.literal]
-        terms = sorted(evidence, key=evidence.__getitem__, reverse=True)
-        bm25 = [key for key in self.indexed if key in self.matches]
         vectors = list(self.neighbors)
         fused = rrf_fuse([literal, terms, bm25, vectors], [2., 1., .65, 1.35], k=10)
         repeats = _repetitions(vectors, self.matches)
@@ -197,7 +197,7 @@ class HistoryRanking:
             match = self.matches[key]
             exact = match.literal or bool(match.tokens and (
                 len(self.tokens) == 1 or (len(self.tokens) < 4 and len(match.tokens) >= 2)
-                or (match.phrase_length and (match.phrase_length >= 5 or evidence[key] >= threshold))
+                or (match.phrase_length and (match.phrase_length >= 5 or sum(weights[w] for w in sorted(match.tokens)) >= threshold))
             ))
             score = self.neighbors.get(key, -inf)
             similar = score >= tail.clue

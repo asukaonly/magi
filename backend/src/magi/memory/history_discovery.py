@@ -43,18 +43,23 @@ def _score(ranking: HistoryRanking, events: list[Event], vectors: Vectors, encod
 async def _query(
     scan: HistoryScan, session: HistoryVectorSession, limit: int, separate_literals: bool,
 ) -> tuple[Ranked, set[str]]:
-    try:
-        indexed = await lexical_ids(scan.history.memory.l1, session.query, scan.scope)
-    except (NotImplementedError, PersistenceUnavailableError, sqlite3.Error):
-        indexed = []
-        scan.partial = True
+    indexed = None
+    if not scan.archived:
+        try:
+            indexed = await lexical_ids(scan.history.memory.l1, session.query, scan.scope)
+        except (NotImplementedError, PersistenceUnavailableError, sqlite3.Error):
+            indexed = []
+            scan.partial = True
     ranking = HistoryRanking(session.query, indexed)
     coverage: set[str] = set()
-    async for rows in scan.batches():
-        raw, encoded, state = await read_vectors(scan.history, rows, session.query, session=session)
-        coverage.add(state)
-        await asyncio.to_thread(_score, ranking, rows, raw, encoded)
-    ranked = await asyncio.to_thread(ranking.finish)
+    try:
+        async for rows in scan.batches():
+            raw, encoded, state = await read_vectors(scan.history, rows, session.query, session=session)
+            coverage.add(state)
+            await asyncio.to_thread(_score, ranking, rows, raw, encoded)
+        ranked = await asyncio.to_thread(ranking.finish)
+    finally:
+        ranking.close()
     if separate_literals:
         ranked = _reader_window(ranked, ranking, limit)
     return ranked[:limit], coverage
@@ -87,23 +92,24 @@ async def ranked_originals(
     separate_literals: bool = False,
 ) -> RankedHistory:
     """Read, rank, then reauthorize originals. No model answer policy or draft writes."""
-    revision = await governance_revision(history.memory)
-    spec = EventHistoryQuery(
-        user_id=history.user_id, watermark=0, start=start, end=end, source_type=source_type,
-        source_connection_id=source_connection_id,
-    )
-    store = OrganizationStore(history.memory.l2.db_path, history.user_id) if getattr(history.memory.l2, "db_path", None) else None
-    scan = HistoryScan(history, spec, include_archived, store)
-    await scan.pin()
-    session = HistoryVectorSession(query)
-    if anchor_event_id:
-        originals = await history.originals([anchor_event_id], include_archived=include_archived)
-        if (not originals or originals[0]["correction_status"] != "uncorrected"
-                or not _matches(originals[0], spec)):
-            raise AnchorUnavailable
-        ranked, states = await related_to(scan, session, originals[0], limit)
-    else:
-        ranked, states = await _query(scan, session, limit, separate_literals)
+    async with history.memory.history_search_slots:
+        revision = await governance_revision(history.memory)
+        spec = EventHistoryQuery(
+            user_id=history.user_id, watermark=0, start=start, end=end, source_type=source_type,
+            source_connection_id=source_connection_id,
+        )
+        store = OrganizationStore(history.memory.l2.db_path, history.user_id) if getattr(history.memory.l2, "db_path", None) else None
+        scan = HistoryScan(history, spec, include_archived, store)
+        await scan.pin()
+        session = HistoryVectorSession(query)
+        if anchor_event_id:
+            originals = await history.originals([anchor_event_id], include_archived=include_archived)
+            if (not originals or originals[0]["correction_status"] != "uncorrected"
+                    or not _matches(originals[0], spec)):
+                raise AnchorUnavailable
+            ranked, states = await related_to(scan, session, originals[0], limit)
+        else:
+            ranked, states = await _query(scan, session, limit, separate_literals)
     selected = dict(ranked)
     vectors = "partial"
     if states == {"available"}:

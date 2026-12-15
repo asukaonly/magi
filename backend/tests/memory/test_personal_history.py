@@ -284,3 +284,22 @@ async def test_unreadable_newer_archive_cannot_resurrect_an_earlier_original(his
     (history.memory._archive_dir / "2026-01-02.db").write_bytes(b"broken")
     page = await history.find(include_archived=True)
     assert not page["events"] and page["coverage"] == "partial"
+
+
+async def test_storage_placement_does_not_change_mixed_scope_lexical_ranking(history, monkeypatch):
+    for index in range(16):
+        await add(history, f"entry-{index}", 1000 + index, content="forest " + ("walk " * (index + 1)))
+    await add(history, "local", 1018, content="forest forest forest", local_only=True)
+    remote = PersonalHistory(history.memory, user_id="u1", client_id="paired")
+
+    async def ranked():
+        page = await discover(remote, query="forest", include_archived=True)
+        assert page["coverage"] == "complete"
+        return [(hit["event"]["event_id"], hit["reasons"]) for hit in page["candidates"]]
+
+    before = await ranked()
+    assert len(before) == 16 and all(key != "local" for key, _ in before)
+    for key in ("entry-0", "entry-5", "entry-15", "local"):
+        await history.memory._archive_l1_event(await history.memory.l1.get_event(key), archived_at=time.time())
+        await history.memory.l1.mark_deleted(key)
+    assert await ranked() == before

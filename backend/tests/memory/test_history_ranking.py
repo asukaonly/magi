@@ -142,3 +142,25 @@ def test_scoped_background_is_not_replaced_by_the_top_forty():
         ranking.add(rows[offset:offset + 47], scores)
     assert ranking.finish()[0] == ("999", ("semantic", "possible"))
     assert not rank(rows, "railway", [], ranking.neighbors)
+
+
+def test_common_words_spill_numeric_evidence_and_late_originals_can_still_win(monkeypatch):
+    from magi.memory import history_lexical
+    from magi.memory.history_ranking import HistoryRanking
+
+    monkeypatch.setattr(history_lexical, "_WINDOW", 64)
+    ranking = HistoryRanking("privateword", None)
+    for start in range(0, 2000, 100):
+        rows = [{"event_id": str(i), "source": "manual_entry", "content": "privateword " + "padding " * 5}
+                for i in range(start, start + 100)]
+        ranking.add(rows, {})
+    ranking.add([{"event_id": "old", "source": "manual_entry", "content": "privateword privateword"}], {})
+    file = ranking.pool._file
+    assert file is not None
+    file.seek(0)
+    saved = file.read()
+    assert "privateword" not in saved and "padding" not in saved
+    ranked = ranking.finish()
+    assert file.closed
+    assert ("old", ("terms",)) in ranked
+    assert len(ranking.matches) <= 3 * 64

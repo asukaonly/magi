@@ -725,7 +725,16 @@ documents and report `archive_partial`
 when some archive documents could not be compared. Narrowing the dates or
 source limits this work. The literal reader remains independently pageable.
 
-Literal matches, term specificity, L1 BM25 and the leading 40 local
+Merged reads compute BM25 from authorized title and body text across both
+tiers, with character length and query-token frequency. Active-only reads
+can use provider BM25. Up to two ranked scans run per memory store. Direct
+lookups and exact history paging remain independent. Very common queries spill
+numeric term features, opaque event IDs and hashed repeat identities into
+a request-local temporary file. Every eligible record contributes statistics
+and competes before the top 2,048 literal, 2,048 specificity, 500 BM25 and
+40 vector candidates enter fusion. Exact history paging has no such cap.
+
+Literal matches, term specificity, BM25 and the leading 40 local
 neighbors enter reciprocal rank fusion independently, within the authorized
 set. Missing keyword overlap cannot veto a vector candidate. Only after
 fusion does Memory decide whether to show an original. The cosine background,
