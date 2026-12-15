@@ -7,7 +7,7 @@ import json
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .archives.ports import ArchiveGovernanceUnavailable
-from .history_governance import governed_history
+from .history_governance import governed_history, search_visibility
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
@@ -38,6 +38,12 @@ class HistoryScan:
     partial: bool = False
     generation: int | None = None
     archive_revision: bytes | None = None
+    visibility: tuple[int, bool] | None = None
+
+    async def pin_discovery(self) -> None:
+        """Pin the feedback fence before inspecting event or archive membership."""
+        self.visibility = await search_visibility(self.history.memory)
+        await self.pin()
 
     async def pin(self) -> None:
         """Use one snapshot boundary for lexical ranking and every vector pass."""
@@ -54,6 +60,8 @@ class HistoryScan:
                 self.partial = True
 
     async def verify(self) -> None:
+        if self.visibility is not None and self.visibility != await search_visibility(self.history.memory):
+            raise HistoryChanged
         if self.generation is not None and self.generation != (await self.history.memory.l1.history_watermark())[0]:
             raise HistoryChanged
         if self.archive_revision is not None:
@@ -127,6 +135,10 @@ class HistoryScan:
             pending = await anext(saved, None)
 
     async def _allowed(self, rows: list[Event], anchor: str | None) -> list[Event]:
+        if self.visibility and self.visibility[1]:
+            for row in rows:
+                row.update(correction_status="uncorrected", correction_event_id=None)
+            return rows
         rows = await governed_history(self.history.memory, rows)
         rows = [row for row in rows if row["correction_status"] == "uncorrected"]
         if self.store:

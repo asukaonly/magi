@@ -122,7 +122,7 @@ async def ranked_originals(
         )
         store = OrganizationStore(history.memory.l2.db_path, history.user_id) if getattr(history.memory.l2, "db_path", None) else None
         scan = HistoryScan(history, spec, include_archived, store)
-        await scan.pin()
+        await scan.pin_discovery()
         session = HistoryVectorSession(query)
         if anchor_event_id:
             originals = await history.originals([anchor_event_id], include_archived=include_archived)

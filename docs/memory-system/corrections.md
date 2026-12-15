@@ -566,3 +566,14 @@ remain for cleaning up remote requests that finish late. Full clear fences all
 layers locally before attempting remote cleanup, and reports failure if the remote
 service cannot confirm cleanup. The remote provider controls physical deletion and
 backup retention; a local SQLite compaction cannot prove remote media erasure.
+
+### Discovery visibility revision
+
+Shared memory revision `v73_search_visibility` advances a content-free
+counter in the same transaction as changes to withdrawal, correction,
+feedback and experience membership. Discovery pins this value before it
+reads the corpus and checks it again before releasing results. Removing
+one restriction and adding another with the same count invalidates the
+read. An empty set of applicable barriers allows the reader to skip
+per-batch lineage and omission probes. Owner, device, source, watermark
+and final original checks still apply.

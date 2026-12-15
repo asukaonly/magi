@@ -77,3 +77,22 @@ async def governed_history(memory: Any, events: list[dict[str, Any]]) -> list[di
         status = "later_corrected" if identity in corrections else "unknown" if unknown else "uncorrected"
         kept.append({**event, "correction_status": status, "correction_event_id": corrections.get(identity)})
     return kept
+
+
+async def search_visibility(memory: Any) -> tuple[int, bool]:
+    """Pin discovery feedback and prove when no per-record checks can exclude a row."""
+    async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
+        (state,) = await db.execute_fetchall(
+            """SELECT revision,
+                   EXISTS(SELECT 1 FROM memory_source_event_tombstones)
+                OR EXISTS(SELECT 1 FROM memory_projection_blocks)
+                OR EXISTS(SELECT 1 FROM memory_forget_evidence_events)
+                OR EXISTS(SELECT 1 FROM memory_forget_claim_rules WHERE evidence_fail_closed = 1)
+                OR EXISTS(SELECT 1 FROM memory_time_range_forget_barriers)
+                OR EXISTS(SELECT 1 FROM memory_corrections
+                          WHERE state = 'active' AND transition_cancelled_at IS NULL)
+                OR EXISTS(SELECT 1 FROM experience_feedback)
+                OR EXISTS(SELECT 1 FROM experience_members)
+               FROM history_visibility WHERE singleton_id=1"""
+        )
+    return int(state[0]), not bool(state[1])
