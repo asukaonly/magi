@@ -1,6 +1,6 @@
 # magi-plugin-sdk
 
-Magi's standalone Python SDK, version **0.2.9**, protocol **2**. External plugins
+Magi's standalone Python SDK, version **0.2.10**, protocol **2**. External plugins
 use `magi_plugin_sdk` for host and worker contracts. Relational storage providers
 can also import `magi_chat_storage`, which ships shared chat persistence workflows
 as a separate distribution. Both packages run without the Magi backend.

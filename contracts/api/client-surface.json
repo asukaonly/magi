@@ -1832,6 +1832,11 @@
       "surface": "product"
     },
     {
+      "method": "POST",
+      "path": "/api/timeline/discover",
+      "surface": "product"
+    },
+    {
       "method": "GET",
       "path": "/api/timeline/drafts",
       "surface": "product"
