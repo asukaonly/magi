@@ -104,6 +104,12 @@ async def test_apple_photos_worker_ingestion_to_timeline_and_forgetting(tmp_path
         )
         event, = await memory.l1.query_events(source_filters=[kind], limit=10)
         assert str(file) not in str(event)
+        projection = event["metadata_json"]["projection"]
+        assert projection["recall"]["label_en"] == "Photos"
+        # The rendered title also carries the action prefix. The package
+        # contributes only the original title to searchable details.
+        detail, = projection["source_details"]
+        assert detail and event["metadata_json"]["activity_snapshot"]["title"].endswith(detail)
         service = TimelineService(memory, source_objects=objects)
         view = await service.get_viewport(scale="day", start=1709999000, end=1710001000, focus="self")
         ref = view["cover"]["asset_ref"]

@@ -22,7 +22,7 @@ async def test_pathless_memory_repositories_serve_mood_and_visible_assets():
             side_effect=AssertionError("Memory owner already granted visibility")
         )
     )
-    assets = SimpleNamespace(resolve=lambda _: (b"image", "image/png"))
+    assets = SimpleNamespace(read=AsyncMock(return_value=(b"image", "image/png")))
     service = TimelineService(memory, cover_repository=covers, manual_entry_asset_store=assets)
     mood = await service.list_mood_calendar(month="2026-01")
     assert mood["days"][0]["date"] == "2026-01-04"
@@ -34,6 +34,8 @@ async def test_pathless_memory_repositories_serve_mood_and_visible_assets():
         "image/png",
     )
     covers.references_asset.assert_not_awaited()
+    assets.read.assert_awaited_once_with("manual-entry-asset://image")
+    assert memory.asset_references.is_visible_reference.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -42,10 +44,11 @@ async def test_timeline_cover_owner_is_consulted_separately_from_memory():
         asset_references=SimpleNamespace(is_visible_reference=AsyncMock(return_value=False))
     )
     covers = SimpleNamespace(references_asset=AsyncMock(return_value=True))
+    assets = SimpleNamespace(read=AsyncMock(return_value=(b"image", "image/png")))
     service = TimelineService(
         memory,
         cover_repository=covers,
-        manual_entry_asset_store=SimpleNamespace(resolve=lambda _: (b"image", "image/png")),
+        manual_entry_asset_store=assets,
     )
     assert await service.serve_asset(asset_ref="manual-entry-asset://cover") == (
         b"image",
@@ -53,3 +56,4 @@ async def test_timeline_cover_owner_is_consulted_separately_from_memory():
     )
     covers.references_asset.return_value = False
     assert await service.serve_asset(asset_ref="manual-entry-asset://cover") is None
+    assets.read.assert_awaited_once_with("manual-entry-asset://cover")

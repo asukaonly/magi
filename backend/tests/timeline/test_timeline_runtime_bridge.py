@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 from magi_plugin_sdk.context import PluginContext
 from magi_plugin_sdk.runtime import PluginConnection
-from magi_plugin_sdk.sources import SourceSpec
+from magi_plugin_sdk.sources import SourceRecall, SourceSpec
 
 from magi.awareness.ingestion_gateway import SourceIngestionGateway
 from magi.awareness.kg_write_queue import KnowledgeGraphWriteQueue
@@ -83,6 +83,7 @@ class _FakePhotoLibrarySource(Source):
         source_item_id = str(payload["source_item_id"])
         summary = str(payload["summary"])
         return self._build_output(
+            recall=SourceRecall(include_title=True),
             source_item_id=source_item_id,
             activity=SourceActivity(
                 source=ActivityFacet(
@@ -100,7 +101,7 @@ class _FakePhotoLibrarySource(Source):
             occurred_at=float(payload["timestamp"]),
             content_blocks=[ContentBlock(kind="text", value=summary)],
             tags=["photo_library"],
-            domain_payload={"retention_mode": "retain_raw", "path": str(payload.get("path") or "")},
+            domain_payload={"media_object": {"kind": "image"}},
         )
 
     async def extract_metadata(self, payload):
@@ -189,7 +190,6 @@ async def test_runtime_timeline_handler_persists_photo_library_entry_and_user_gr
                 "occurred_at": 1710000000.0,
                 "payload": {
                     "source_item_id": "photo-1",
-                    "path": "/tmp/photos/asuka.jpg",
                     "title": "Asuka photo",
                     "summary": "I still like Asuka best.",
                     "timestamp": 1710000000.0,

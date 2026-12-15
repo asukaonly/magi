@@ -1,7 +1,7 @@
 import { getRuntimeConfig } from '@/runtime/config';
 
 /**
- * Resolve a timeline asset_ref (e.g. "photo-library://2026-05-17/IMG.HEIC",
+ * Resolve a timeline asset_ref (e.g. "source-object://<event>.<binding>",
  * "manual-entry-asset://<sha>.jpg") into an absolute URL the browser can
  * <img src> from.
  *
