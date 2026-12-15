@@ -154,3 +154,26 @@ async def test_restriction_change_while_building_cannot_poison_a_new_read(local,
     with pytest.raises(HistoryChanged):
         await paused
     assert current == await discover(owner, query="京都", include_archived=True)
+
+
+async def test_background_prepares_without_encoding_or_blocking_exact_new_tail(local, monkeypatch):
+    memory, *_, emitted = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "a", 1)
+    await _add(memory, "b", 2*_WEEK)
+    emitted.clear()
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    assert await memory.history_preparation.prepare(owner)
+    assert not emitted
+    assert scan.await_count == 2
+    scan.reset_mock()
+    assert await memory.history_preparation.prepare(owner)
+    assert len((await discover(owner, query="京都", include_archived=True))["candidates"]) == 2
+    scan.assert_not_called()
+    await _add(memory, "c", 2*_WEEK+1)
+    assert len((await discover(owner, query="京都", include_archived=True))["candidates"]) == 3
+    assert scan.await_count == 1
+    memory.history_preparation.start(memory)
+    await memory.history_preparation.stop()
+    assert memory.history_preparation._task is None

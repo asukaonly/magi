@@ -860,3 +860,10 @@ dates. Entries are private to a storage session, clear and governance
 generation, user, device, source, connection, interval and segment revision.
 A stale concurrent build cannot publish into a newer generation. Closing
 or clearing the store discards these derived inputs. They are never exported.
+
+The normal worker lifecycle schedules local-owner preparation after startup.
+After the initial pass it checks the input revision once per minute. Work
+yields between bounded batches, pauses during foreground contention and
+stops before shutdown. It reads active projections and validates chunk
+membership without encoding or sending queries. Unprepared windows and
+new data participate immediately via the same online read contract.

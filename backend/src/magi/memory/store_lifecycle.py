@@ -60,6 +60,7 @@ class UnifiedMemoryLifecycleMixin:
     _clear_request_count: int
     _post_turn_forget_operations: set[str]
     history_index: Any
+    history_preparation: Any
     _initialized: bool
 
     async def initialize(
@@ -114,10 +115,13 @@ class UnifiedMemoryLifecycleMixin:
             await self.vector_indexes.start_recovery()
 
         self._initialized = True
+        if start_workers and self.l1 is not None:
+            self.history_preparation.start(self)
         logger.info("Unified memory store initialized")
 
     async def shutdown(self) -> None:
         """Drain asynchronous workers and close store resources."""
+        await self.history_preparation.stop()
         if self.l2_pipeline is not None:
             await self.l2_pipeline.shutdown()
         if self._portrait_projection_scheduler is not None:
@@ -350,6 +354,7 @@ class UnifiedMemoryLifecycleMixin:
         try:
             async with self._clear_barrier.exclusive():
                 self._clear_epoch += 1
+                self.history_index.clear()
                 async with self._write_lock:
                     pipeline_was_running = bool(
                         self.l2_pipeline is not None
