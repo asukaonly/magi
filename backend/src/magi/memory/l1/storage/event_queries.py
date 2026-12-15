@@ -16,6 +16,7 @@ from ..ports import (
     EventHistoryBatch, EventHistoryQuery,
     EventQuery, EventSourceIdentity, MemoryEventRecord,
 )
+from .history_segments import SqliteHistorySegments
 from .event_filters import L1EventFilterMixin
 from .event_mapping import decode_event_metadata, event_record_from_mapping
 from ..overview_contracts import EventOverview, EventOverviewQuery
@@ -58,7 +59,7 @@ def _history_statement(
     return sql, (*args, HISTORY_SCAN_SIZE + 1 if projection else query.limit)
 
 
-class SqliteEventQueries:
+class SqliteEventQueries(SqliteHistorySegments):
     _db_path: str
 
     async def history_watermark(self) -> tuple[int, int]:

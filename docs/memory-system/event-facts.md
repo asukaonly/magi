@@ -334,3 +334,14 @@ operation barrier, including asset writes. Non-HTTP callers use the same command
 and workflow; routes only resolve dependencies, validate HTTP parameters, and
 translate application failures. Errors retain stable reason/detail values and are
 mapped to HTTP status codes by the API adapter.
+
+### History segment catalogue
+
+L1 revision `v10_history_segments` records nonempty seven-day UTC windows
+anchored at Unix time zero. Existing facts populate the initial counts.
+Fact changes, embedding metadata and chunk membership advance the window
+revision within the writer transaction. A move dirties both windows. The
+last removal drops the empty entry. A separate mutation fence distinguishes
+changes to existing facts from new arrivals beyond the pinned high-water
+mark. A segment revision is an invalidation hint, never an authorization
+decision, a returned count or a date limit.

@@ -36,6 +36,10 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         self._payloads = SqliteEventPayloadRepository(db_path)
 
     @property
+    def local_history(self) -> SqliteMemoryEventRepository:
+        return self
+
+    @property
     def scoped_search(self) -> EventSearchOperations:
         return self
 
