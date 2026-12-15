@@ -428,19 +428,25 @@ class TimelineService:
                 )
         return candidates
 
+    def _context_history(self, client_id: str) -> PersonalHistory | None:
+        """Resolve retained evidence with the same device policy as the calendar."""
+        if client_id == "local-owner" and getattr(self._unified_memory, "archives", None) is None:
+            return None
+        return self._history(client_id)
+
     async def get_event_context_bundle(self, event_ids: list[str], *, client_id: str = "local-owner") -> dict:
         """Read the exact visible members selected in a transient timeline group."""
         return await self._viewport_builder.build_context_bundle(anchor={
             "anchor_id": "selection", "anchor_type": "cluster", "title": "", "summary": "",
             "source_event_ids": list(dict.fromkeys(event_ids)),
-        }, history=self._history(client_id) if client_id != "local-owner" else None)
+        }, history=self._context_history(client_id))
 
     async def get_context_bundle(self, anchor_id: str, *, client_id: str = "local-owner") -> Optional[dict]:
         if getattr(self._unified_memory, "l1", None) is None:
             return None
-        history = self._history(client_id) if client_id != "local-owner" else None
+        history = self._context_history(client_id)
         if history:
-            originals = await history.originals([anchor_id])
+            originals = await history.originals([anchor_id], include_archived=True)
             event = originals[0] if originals else None
             if event is None and not anchor_id.startswith("episode:"):
                 return None

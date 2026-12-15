@@ -70,7 +70,7 @@ describe('nearby moments', () => {
   });
 
   it('keeps individual visit times available after collapsing repeats in the mounted reading mode', async () => {
-    const visit = {...route, url:'https://example.org/route'};
+    const visit = {...route, page_key:'visit', url:'https://example.org/route'};
     vi.mocked(historyApi.around).mockResolvedValue(page(route, [], []));
     render(<EvidenceReader cluster={{
       block_id:'route', time_start:route.timestamp, time_end:route.timestamp + 120, duration_seconds:120, label:'查询路线',

@@ -23,6 +23,7 @@ from magi.memory.event_contracts import (
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l3.models import L3Candidate
+from magi.memory.personal_history import PersonalHistory
 from magi.memory.unified_store import MemoryStoreTuning
 from magi.timeline.viewport_builder import TimelineViewportBuilder
 from _shared.memory_stores import build_memory_store
@@ -152,6 +153,7 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
         )
         viewport = await builder.build_viewport(
             scale="hour",
+            history=PersonalHistory(store, user_id="local_user", client_id="local-owner"),
             start=old_ts - 1800,
             end=old_ts + 1800,
             locale="en",
@@ -228,6 +230,7 @@ async def test_archived_100_day_event_is_retrievable_in_timeline_and_hybrid_and_
 
         viewport_after = await builder.build_viewport(
             scale="hour",
+            history=PersonalHistory(store, user_id="local_user", client_id="local-owner"),
             start=old_ts - 1800,
             end=old_ts + 1800,
             locale="en",

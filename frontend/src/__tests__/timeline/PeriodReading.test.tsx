@@ -30,6 +30,7 @@ function setup(scale: 'week' | 'month', options: {filtered?: boolean; empty?: bo
   const future = Date.now() / 1000 + 7 * 86400;
   const calendar = {scale, start, scrollTop:0, trail:[], timezone:'Asia/Shanghai'};
   const viewport: TimelineViewportResponse = {
+    coverage:'complete',
     viewport: {scale, start, end, focus:'self', query: options.filtered ? 'Train' : ''},
     summary: {cluster_count:0, event_count:options.empty ? 0 : 6, dominant_modes: []},
     overview: {title:'',summary:'',key_takeaways:[],confidence:0},

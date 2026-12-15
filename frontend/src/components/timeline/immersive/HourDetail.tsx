@@ -75,7 +75,8 @@ export const HourDetail: React.FC<HourDetailProps> = ({
                 {title !== source && <span>{source}</span>}
                 {onAround && <button type="button" className="py-1 text-primary hover:underline"
                   onClick={() => { onFocusMoment?.(ev.timestamp, ev.event_id); onAround(ev.event_id); }}>{t('timeline.find.around')}</button>}
-                {onOrganize && <button type="button" className="py-1 hover:text-foreground hover:underline"
+                {ev.archived && <span>{t('timeline.find.archived')}</span>}
+                {onOrganize && !ev.archived && <button type="button" className="py-1 hover:text-foreground hover:underline"
                   onClick={() => onOrganize(ev.event_id)}>{t('timeline.immersive.scene.relation.organize')}</button>}
               </div>
             </div>

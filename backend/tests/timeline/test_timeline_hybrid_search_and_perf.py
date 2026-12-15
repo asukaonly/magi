@@ -284,4 +284,50 @@ async def test_unlabelled_viewport_excludes_tentative_matches(monkeypatch):
                         AsyncMock(return_value=RankedHistory(hits, "complete", "available")))
     viewport = TimelineViewportBuilder(l1_store=object())
     request = SimpleNamespace(search_query="sketchbook", start=0, end=100)
-    assert await viewport._search_events_hybrid(request, object()) == [strong]
+    assert await viewport._search_events_hybrid(request, object()) == ([strong], False)
+
+
+@pytest.mark.asyncio
+async def test_hour_window_and_details_share_governed_history_across_pages(tmp_path, monkeypatch):
+    from magi.timeline import viewport_builder
+    from magi.identity import CANONICAL_LOCAL_USER
+    from dataclasses import replace
+
+    store = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), l1_db_path=str(tmp_path / "l1.db"),
+        memory_db_path=str(tmp_path / "memory.db"), enable_l2=False, enable_l3=False, enable_l4=False,
+    )
+    await store.initialize(start_workers=False)
+    try:
+        visible = _make_event(event_id="current", timestamp=100, source="music", content="Newest active")
+        await store.l1.store(replace(visible, user_id=CANONICAL_LOCAL_USER))
+        original = await store.l1.get_event("current")
+        retained = [
+            {**original, "event_id": f"old-{i}", "timestamp": i + .5, "content": f"Retained {i}",
+             "metadata_json": {"activity_snapshot": {"title": f"Earlier song {i}"}}}
+            for i in range(124)
+        ]
+        await store._archive_l1_events([
+            *retained, {**original, "timestamp": 120, "content": "Shadowed"},
+            {**original, "event_id": "private", "metadata_json": {"local_only": True}},
+            {**original, "event_id": "other", "user_id": "other"},
+        ], archived_at=time.time())
+        service = TimelineService(store)
+        result = await service.get_viewport(scale="hour", start=0, end=124, client_id="paired")
+        assert result["coverage"] == "complete"
+        assert result["summary"]["event_count"] == 125
+        events = {item["event_id"]: item for item in result["raw_events"]}
+        assert "other" not in events and "private" not in events
+        assert not events["current"]["archived"]
+        assert events["old-0"]["archived"] and events["old-0"]["title"] == "Earlier song 0"
+        for device in ("local-owner", "paired"):
+            context = await service.get_event_context_bundle(["old-0", "current"], client_id=device)
+            assert [row["archived"] for row in context["l1_events"]] == [True, False]
+            detail = await service.get_context_bundle("old-1", client_id=device)
+            assert detail["l1_events"][0]["title"] == "Earlier song 1"
+        monkeypatch.setattr(viewport_builder, "EVENT_QUERY_LIMIT", 4)
+        limited = await service.get_viewport(scale="hour", start=0, end=124)
+        assert limited["coverage"] == "partial"
+        assert {row["event_id"] for row in limited["raw_events"]} == {f"old-{i}" for i in range(120, 124)}
+    finally:
+        await store.shutdown()

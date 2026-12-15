@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { render, screen, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 
+import i18n from '@/i18n';
 import { HourDetail } from "@/components/timeline/immersive/HourDetail";
 import type { TimelineClusterBlock, TimelineViewportResponse } from "@/api/modules/timeline";
 
@@ -24,7 +25,7 @@ function makeViewport(clusters: TimelineClusterBlock[] = []): TimelineViewportRe
 describe("HourDetail", () => {
   it("renders an empty state when there are no clusters or events", () => {
     render(<HourDetail viewport={makeViewport([])} />);
-    expect(screen.getByText(/这个小时|动静|empty/i)).toBeInTheDocument();
+    expect(screen.getByText(/这个小时|动静|empty|Nothing much this hour/i)).toBeInTheDocument();
   });
 
   it("renders one row per cluster with time and label", () => {
@@ -111,8 +112,19 @@ describe("HourDetail", () => {
 
 it("renders a page once without dropping the recorded visit count", () => {
   const viewport = makeViewport();
-  viewport.raw_events = [{event_id:'page', title:'当地小吃', timestamp:100, summary:'当地小吃（访问 2 次）', source_type:'chrome_history'}];
+  viewport.raw_events = [{archived:false,event_id:'page', title:'当地小吃', timestamp:100, summary:'当地小吃（访问 2 次）', source_type:'chrome_history'}];
   render(<HourDetail viewport={viewport}/>);
   expect(screen.getAllByText(/当地小吃/)).toHaveLength(1);
   expect(screen.getByText('访问 2 次')).toBeVisible();
+});
+
+it('allows reading a retained original but does not offer a draft write', async () => {
+  const viewport = makeViewport();
+  viewport.raw_events = [{event_id:'old', archived:true, timestamp:100, title:'Concert', summary:'Music', source_type:'music'}];
+  await i18n.changeLanguage('zh-CN');
+  const around = vi.fn();
+  render(<HourDetail viewport={viewport} onAround={around} onOrganize={vi.fn()}/>);
+  expect(screen.getByText(/已归档|Archived/)).toBeVisible();
+  await userEvent.setup().click(screen.getByRole('button'));
+  expect(around).toHaveBeenCalledWith('old');
 });

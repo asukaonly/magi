@@ -11,7 +11,7 @@ const context = (events: Array<Record<string, unknown>>): TimelineContextBundle 
 beforeEach(async()=>{vi.clearAllMocks();await i18n.changeLanguage('zh-CN');});
 describe('readable source evidence',()=>{
   it('merges repeated URLs, keeps the earliest title and displays recorded visits without repeated prose',async()=>{
-    const event={source_type:'chrome_history',url:'https://example.com/a',title:'Page',summary:'Page (2 visits)',visit_count:2};
+    const event={source_type:'browser_x',page_key:'work-visit',url:'https://example.com/a',title:'Page',summary:'Page (2 visits)',visit_count:2};
     render(<EvidenceReader cluster={cluster} context={context([{...event,event_id:'later',timestamp:200,title:'Later title'},{...event,event_id:'first',timestamp:100}])} loading={false} failed={false} onClose={vi.fn()} onRetry={vi.fn()}/>);
     expect(screen.getByRole('button',{name:'Page'})).toBeInTheDocument();
     expect(screen.queryByText('Later title')).not.toBeInTheDocument();
@@ -44,4 +44,18 @@ describe('readable source evidence',()=>{
     await userEvent.click(screen.getByRole('button',{name:'重试'}));
     expect(retry).toHaveBeenCalledOnce();
   });
+});
+
+it('keeps read-only visits visible without placing them in a selection', async () => {
+  const event = {source_type:'browser_x',page_key:'visit',url:'https://example.org/page',summary:''};
+  const rows = [
+    {...event,event_id:'old',title:'Archived visit',timestamp:100,archived:true},
+    {...event,event_id:'new',title:'New visit',timestamp:200,archived:false},
+  ];
+  render(<EvidenceReader cluster={cluster} context={context(rows)} onOrganizeExperience={vi.fn()}
+    loading={false} failed={false} onClose={vi.fn()} onRetry={vi.fn()}/>);
+  expect(screen.getByText('已归档 · 只读')).toBeVisible();
+  await userEvent.click(screen.getByRole('button',{name:i18n.t('timeline.readDay.select')}));
+  expect(screen.queryByRole('checkbox',{name:'Archived visit'})).toBeNull();
+  expect(screen.getByRole('checkbox',{name:'New visit'})).toBeVisible();
 });

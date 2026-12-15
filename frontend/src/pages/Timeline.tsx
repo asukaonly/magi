@@ -552,6 +552,10 @@ export const TimelinePage: React.FC = () => {
             <span>{t('timeline.period.inProgress', { defaultValue: '进行中' })}</span>
           </div>
         ) : null}
+        {viewport?.coverage === 'partial' && <p role="status"
+          className="mx-auto w-full max-w-[1180px] px-5 pt-4 text-sm text-muted-foreground sm:px-8 lg:px-10">
+          {t('timeline.find.partial')}
+        </p>}
         {loading && !viewport ? (
           <div className="flex h-full w-full items-center justify-center gap-2 text-sm text-muted-foreground">
             <LoadingSpinner className="h-4 w-4" />

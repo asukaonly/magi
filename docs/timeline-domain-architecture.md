@@ -219,6 +219,13 @@ all date, source and connection filters together. Archive hits do not grant
 access to an experience. `experience_search` distinguishes available lookup
 from disabled experience storage independently of L1 coverage.
 
+Calendar responses expose `coverage` independently of generated summary
+status. Day and hour views merge original pages in occurrence order before
+the 5,000-record display cap. Truncation or unavailable originals surface as
+partial coverage. Detail and nearby reads recheck archived records, which
+remain read-only even inside mixed groups. Source-declared page identities
+scope repeat grouping to the source, connection and profile.
+
 `POST /api/timeline/discover` accepts a description or one readable, uncorrected original
 as an anchor. Memory ranks authorized candidates using its shared local
 history signals. Results report search coverage separately from vector

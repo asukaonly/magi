@@ -40,6 +40,7 @@ const contextSchema = z.object({
   anchor: z.object({ anchor_id: z.string(), anchor_type: z.string(), title: z.string(), summary: z.string() }).passthrough(),
   l1_events: z.array(z.object({
     event_id: z.string(), timestamp: z.number().finite(), title: z.string(), summary: z.string(), source_type: z.string(),
+    archived: z.boolean(), page_key: z.string().min(1).nullable().optional(),
     source_item_id: z.string().optional(), url: z.string().nullable().optional(), user_prompts: z.array(z.string()).optional(), visit_count: z.number().int().positive().nullable().optional(),
   }).passthrough()),
   l2_state_evidence: z.array(z.record(z.string(), z.unknown())),
@@ -154,6 +155,7 @@ export interface TimelineReflectionWindow {
 }
 
 export interface TimelineRawEvent {
+  archived: boolean;
   event_id: string;
   timestamp: number;
   title: string;
@@ -213,6 +215,7 @@ export interface TimelineThemeCard {
 }
 
 export interface TimelineViewportResponse {
+  coverage: 'complete' | 'partial';
   viewport: {
     scale: 'month' | 'week' | 'day' | 'hour';
     start: number;
@@ -288,6 +291,10 @@ export const timelineApi = {
       },
     });
     const viewport = unwrapGatewayPayload(response);
+    z.enum(['complete', 'partial']).parse(viewport.coverage);
+    if (options.scale === 'hour') {
+      z.array(z.object({archived:z.boolean()})).parse(viewport.raw_events);
+    }
     if (options.scale === 'week' || options.scale === 'month') {
       return { ...viewport, period_review: periodReviewSchema.parse(viewport.period_review) };
     }

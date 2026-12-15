@@ -6,6 +6,7 @@ from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from ..memory.history_objects import is_page, object_ref
 from ..memory.personal_history import PersonalHistory
 
 from .. import i18n as core_i18n
@@ -143,16 +144,20 @@ class TimelineContextBundleBuilder:
         metadata = self._event_metadata(event)
         activity_snapshot = activity_snapshot_from_metadata(metadata)
         source = str(activity_snapshot.get("source_type") or event.get("source") or "memory")
+        snapshot = {**event, "metadata_json": metadata}
+        page = is_page(snapshot)
+        identity = object_ref(snapshot) if page else None
         content_blocks = activity_snapshot.get("content_blocks") or []
         url = next((block.get("value") for block in content_blocks
-                    if isinstance(block, dict) and source == "chrome_history"
+                    if isinstance(block, dict) and page
                     and isinstance(block.get("value"), str)
                     and block["value"].startswith(("https://", "http://"))), None)
         provenance = activity_snapshot.get("provenance") or {}
-        visits = provenance.get("merged_visit_count") if isinstance(provenance, dict) and source == "chrome_history" else None
+        visits = provenance.get("merged_visit_count") if isinstance(provenance, dict) and page else None
         visit_count = visits if isinstance(visits, int) and not isinstance(visits, bool) and visits > 0 else None
         return {
             "event_id": str(event.get("event_id")),
+            "archived": bool(event.get("archived")),
             "timestamp": float(event.get("timestamp") or 0.0),
             "title": display_text(
                 activity_snapshot.get("title")
@@ -163,6 +168,7 @@ class TimelineContextBundleBuilder:
             ),
             "summary": display_text(activity_snapshot.get("summary") or event.get("content"), source),
             "url": url,
+            "page_key": identity[1] if identity and identity[0] == "url" else None,
             "visit_count": visit_count,
             "user_prompts": [],
             "source_type": str(

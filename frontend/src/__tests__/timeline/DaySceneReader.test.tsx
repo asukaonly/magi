@@ -26,6 +26,7 @@ function makeViewport(
 ): TimelineViewportResponse {
   const sceneStart = Math.floor(new Date(2026, 6, 23, 22, 31).getTime() / 1000);
   return {
+    coverage: "complete",
     viewport: {
       scale: "day",
       start: 1_700_000_000,
@@ -409,7 +410,7 @@ it('links an empty day to the latest authorized record day only after notes are 
 it('opens the original visit after the thirtieth record at its own hour, including repeat URLs', async () => {
   const records = Array.from({length:63}, (_,index) => ({
     event_id:'visit-' + index, timestamp:1700000000 + 100*index,
-    source_type:'chrome_history', title:'Visit ' + index, summary:'', url:'https://example.com/page',
+    source_type:'chrome_history', page_key:'visit', title:'Visit ' + index, summary:'', url:'https://example.com/page',
   }));
   const target = records.at(-1)!;
   const viewport = makeViewport({episode_id:undefined, source_event_ids:records.map(item => item.event_id)});

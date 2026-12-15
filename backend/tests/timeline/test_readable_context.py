@@ -21,7 +21,10 @@ def test_authored_examples_are_preserved():
 async def test_complete_membership_and_visible_pinned_prompts():
     records = {
         "a": {"event_id": "a", "source": "codex_agent_history", "content": "Codex conversed <environment_context>"},
-        "b": {"event_id": "b", "source": "chrome_history", "content": "Chrome Browsing Page", "metadata": {
+        "b": {"event_id": "b", "source": "chrome_history", "content": "Chrome Browsing Page",
+              "correction_status": "uncorrected", "metadata": {
+            "source_connection_id": "main",
+            "projection": {"recall": {"relation": "reading", "kind": "url", "key": "same", "scope": "work"}},
             "activity_snapshot": {"title": "Chrome Browsing · Page", "provenance": {"merged_visit_count": 2}, "content_blocks": [
                 {"kind": "text", "value": "https://example.com/page"},
             ]},
@@ -39,6 +42,7 @@ async def test_complete_membership_and_visible_pinned_prompts():
     assert bundle["l1_events"][1]["title"] == "Page"
     assert bundle["l1_events"][1]["url"] == "https://example.com/page"
     assert bundle["l1_events"][1]["visit_count"] == 2
+    assert bundle["l1_events"][1]["page_key"]
     store.get_pinned_payloads.assert_awaited_once_with(["a"])
 
 

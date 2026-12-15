@@ -4,7 +4,7 @@ vi.mock('@/api/client', () => ({api: transport, unwrapGatewayPayload: (value: un
 import {timelineApi} from '@/api/modules/timeline';
 const bundle = {
   anchor: {anchor_id:'episode:a/b', anchor_type:'episode', title:'Review', summary:''},
-  l1_events:[{event_id:'a',timestamp:12,title:'Codex session',summary:'Request',source_type:'codex_agent_history',user_prompts:['Request']}],
+  l1_events:[{event_id:'a',archived:false,timestamp:12,title:'Codex session',summary:'Request',source_type:'codex_agent_history',user_prompts:['Request']}],
   l2_state_evidence:[],l3_reflections:[],l4_related_procedures:[],chat_excerpts:[],runtime_trace:[],
 };
 beforeEach(() => vi.resetAllMocks());
@@ -31,25 +31,25 @@ describe('timeline detail transport', () => {
 });
 
 it('rejects invalid navigation timestamps for empty days', async () => {
-  transport.get.mockResolvedValue({latest_record_at: 'last day'});
+  transport.get.mockResolvedValue({coverage:'complete',latest_record_at: 'last day'});
   await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
 });
 
 
 it('rejects invalid latest record previews', async () => {
-  transport.get.mockResolvedValue({latest_record_at: 1200, latest_record_preview: {title:'oops'}});
+  transport.get.mockResolvedValue({coverage:'complete',latest_record_at: 1200, latest_record_preview: {title:'oops'}});
   await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
 });
 
 it('rejects malformed extra members on day links', async () => {
-  transport.get.mockResolvedValue({clusters:[{experiences:[
+  transport.get.mockResolvedValue({coverage:'complete',clusters:[{experiences:[
     {experience_id:'trip',title:'Trip',event_id:'song',other_event_ids:['']},
   ]}]});
   await expect(timelineApi.getViewport({scale:'day',start:86400,end:172800})).rejects.toThrow();
 });
 
 it('drops unsupported daily prose without losing authorized activities', async () => {
-  const response = {clusters:[{block_id:'piano'}], overview:{summary:'Same day', essence_prose:'Practice'}};
+  const response = {coverage:'complete',clusters:[{block_id:'piano'}], overview:{summary:'Same day', essence_prose:'Practice'}};
   const options = {scale:'day' as const,start:86400,end:172800};
   const origin = {status:'available',category:'day',start:86400,end:172800};
   for (const value of [undefined,{status:'unavailable'},{...origin,category:'week'},
@@ -61,4 +61,12 @@ it('drops unsupported daily prose without losing authorized activities', async (
   }
   transport.get.mockResolvedValue({...response,overview:{...response.overview,day_summary:origin}});
   expect((await timelineApi.getViewport(options)).overview.summary).toBe('Same day');
+});
+
+it('requires explicit coverage and read-only state for calendar originals', async () => {
+  transport.get.mockResolvedValueOnce({raw_events:[]})
+    .mockResolvedValueOnce({coverage:'complete', raw_events:[{archived:'false'}]});
+  const options = {scale:'hour' as const,start:0,end:3600};
+  await expect(timelineApi.getViewport(options)).rejects.toThrow();
+  await expect(timelineApi.getViewport(options)).rejects.toThrow();
 });

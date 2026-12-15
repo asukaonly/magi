@@ -35,12 +35,7 @@ from .period_review import TimelinePeriodReviewBuilder
 logger = get_logger("magi.timeline.viewport_builder")
 _CANONICAL_SELF_ENTITY_ID = f"user:{CANONICAL_LOCAL_USER}"
 
-# Upper bound on raw L1 events pulled per viewport window. Previously
-# hardcoded at 500, which silently truncated power-user days (screen-time
-# source at 1 event / 30s = 2880/day). 5000 covers the realistic worst
-# case for a single day and is still cheap to pull from sqlite + send to
-# the frontend. When we hit the cap we log a warning so it's visible in
-# ops — the viewport itself doesn't surface this to the UI yet.
+# Bound the calendar display independently of full-history search and exact paging.
 EVENT_QUERY_LIMIT = 5000
 
 
@@ -202,7 +197,7 @@ class TimelineViewportBuilder:
         if scale == "day" and history and not query and not sources.events and not derived.clusters:
             # Preview only the single latest authorized record and respect hidden activity.
             try:
-                rows, _, partial = await history.page(end=time.time(), limit=1)
+                rows, _, partial = await history.page(end=time.time(), limit=1, include_archived=True)
                 if rows and not partial:
                     timestamp = float(rows[0]["timestamp"])
                     if not start <= timestamp < end:
@@ -221,15 +216,16 @@ class TimelineViewportBuilder:
         history: PersonalHistory | None,
     ) -> ViewportSourceData:
         window = {"start": query.start, "end": query.end}
-        event_result, summaries, assertions, snapshots, episodes, hybrid_events = await asyncio.gather(
-            self._load_events(**window),
+        event_result, summaries, assertions, snapshots, episodes, hybrid_result = await asyncio.gather(
+            self._load_events(**window, history=history),
             self._load_summaries(**window),
             self._load_assertions(**window),
             self._load_snapshots(**window),
             self._load_episodes(**window) if scale in ("day", "week") else asyncio.sleep(0, result=[]),
-            self._search_events_hybrid(query, history) if history and query.search_query else asyncio.sleep(0, result=[]),
+            self._search_events_hybrid(query, history) if history and query.search_query else asyncio.sleep(0, result=([], False)),
         )
         events, events_truncated = event_result
+        hybrid_events, partial_ranking = hybrid_result
         hybrid_matched_ids: set[str] = set()
         if hybrid_events:
             seen_ids = {str(ev.get("event_id") or "") for ev in events}
@@ -248,7 +244,7 @@ class TimelineViewportBuilder:
             assertions=assertions,
             snapshots=snapshots,
             episodes=episodes,
-            events_truncated=events_truncated,
+            events_truncated=events_truncated or partial_ranking,
             hybrid_matched_event_ids=frozenset(hybrid_matched_ids),
         )
 
@@ -444,6 +440,7 @@ class TimelineViewportBuilder:
         derived: ViewportDerivedData,
     ) -> dict[str, Any]:
         return {
+            "coverage": "partial" if sources.events_truncated else "complete",
             "viewport": {
                 "scale": scale,
                 "start": float(query.start),
@@ -478,76 +475,49 @@ class TimelineViewportBuilder:
     ) -> dict[str, Any]:
         return await self._context_bundle_builder.build(anchor=anchor, history=history)
 
-    async def _load_events(self, *, start: float, end: float) -> tuple[list[dict[str, Any]], bool]:
+    async def _load_events(
+        self, *, start: float, end: float, history: PersonalHistory | None,
+    ) -> tuple[list[dict[str, Any]], bool]:
         if self._l1 is None:
             return [], False
-        events = list(
-            await self._l1.query_events(
-                start_time=start,
-                end_time=end,
-                limit=EVENT_QUERY_LIMIT,
+        if history is None or self._archives is None:
+            events = list(await self._l1.query_events(
+                start_time=start, end_time=end, limit=EVENT_QUERY_LIMIT,
                 l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-            )
-        )
-        truncated = len(events) >= EVENT_QUERY_LIMIT
-        if truncated:
-            logger.warning(
-                "Timeline viewport hit event-query limit; clusters and themes may be incomplete",
-                limit=EVENT_QUERY_LIMIT,
-                window_start=start,
-                window_end=end,
-                window_hours=round((end - start) / 3600, 1),
-            )
-        if self._archives is not None and not truncated:
-            archived_events = await self._load_archived_l1_events(start=start, end=end)
-            if archived_events:
-                seen_ids = {str(ev.get("event_id") or "") for ev in events}
-                for archived in archived_events:
-                    if archived["event_id"] not in seen_ids:
-                        events.append(archived)
-                        seen_ids.add(archived["event_id"])
-                events.sort(key=lambda item: float(item.get("timestamp") or 0.0), reverse=True)
-        return events, truncated
+            ))
+            return events, len(events) >= EVENT_QUERY_LIMIT
+
+        # Apply device access, withdrawal and active shadowing before the display cap.
+        events = []
+        token = None
+        partial = False
+        try:
+            while len(events) < EVENT_QUERY_LIMIT:
+                rows, token, incomplete = await history.page(
+                    start=start, end=end, include_archived=True, cursor=token,
+                    limit=min(100, EVENT_QUERY_LIMIT - len(events)),
+                )
+                partial |= incomplete
+                events.extend(rows)
+                if not token:
+                    break
+        except HistoryChanged:
+            return [], True
+        return events, partial or token is not None
 
     async def _search_events_hybrid(
         self, query: TimelineQueryInterpretation, history: PersonalHistory,
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], bool]:
         """Use the same scoped owner ranking as the reader, without chat processing."""
         try:
             page = await ranked_originals(
                 history, query=query.search_query, start=query.start, end=query.end, limit=100, include_archived=True,
             )
         except HistoryChanged:
-            return []
+            return [], True
         # The viewport cannot display tentative evidence separately.
-        return [row for row, why in page.rows if "possible" not in why]
-
-    async def _load_archived_l1_events(self, *, start: float, end: float) -> list[dict[str, Any]]:
-        if self._archives is None:
-            return []
-        try:
-            result = await self._archives.search(
-                query="",
-                layer="l1",
-                start_time=start,
-                end_time=end,
-                limit=100,
-            )
-        except Exception as exc:
-            logger.debug("Cold archive L1 viewport read skipped", error=str(exc))
-            return []
-        return [
-            {
-                "event_id": item.record_id,
-                "timestamp": float(item.occurred_at),
-                "source": item.source,
-                "event_type": item.event_type,
-                "content": item.content,
-                "metadata_json": {"archived": True},
-                "archived": True,
-            }
-            for item in result.items
-        ]
+        rows = [row for row, why in page.rows if "possible" not in why]
+        return rows, page.coverage == "partial" or page.vectors in ("partial", "archive_partial")
 
     async def _resolve_place_hints(
         self,
@@ -813,6 +783,7 @@ class TimelineViewportBuilder:
         summary = display_text(activity_snapshot.get("summary") or event.get("content"), source)
         return {
             "event_id": str(event.get("event_id")),
+            "archived": bool(event.get("archived")),
             "timestamp": float(event.get("timestamp") or 0.0),
             "title": title or summary or source_label(source, locale),
             "summary": summary,

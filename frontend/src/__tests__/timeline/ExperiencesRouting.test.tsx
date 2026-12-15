@@ -39,6 +39,7 @@ const detail = {
 };
 const page = <T,>(items:T[], next_cursor:string|null = null) => ({items, next_cursor, previous_cursor:null});
 const viewport = {
+  coverage:'complete',
   viewport:{start:stamp-80000,end:stamp+6400,scale:'day'}, overview:{}, summary:{event_count:2},
   clusters:[{block_id:'night', label:'An evening', time_start:stamp-300, time_end:stamp, dominant_mode:'activity',
     source_types:['system_media'], event_count:2, source_event_ids:['directions','song'], representative_event_ids:['directions']}],
@@ -46,7 +47,7 @@ const viewport = {
 };
 const bundle = {
   anchor:{anchor_id:'night',anchor_type:'cluster',title:'',summary:''},
-  l1_events:[other, original].map(record => ({...record,source_type:record.source,title:record.content_preview,summary:''})),
+  l1_events:[other, original].map(record => ({...record,archived:false,source_type:record.source,title:record.content_preview,summary:''})),
   l2_state_evidence:[], l3_reflections:[], l4_related_procedures:[], chat_excerpts:[], runtime_trace:[],
 };
 const ok = (data:unknown) => ({success:true,message:'ok',data});

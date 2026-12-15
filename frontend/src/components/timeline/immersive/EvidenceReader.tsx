@@ -28,6 +28,7 @@ interface Props {
 }
 
 interface EvidenceItem {
+  archived: boolean;
   id: string;
   source: string;
   title: string;
@@ -55,14 +56,14 @@ function evidenceItems(context: TimelineContextBundle | null, individual: boolea
     const prompts = Array.isArray(record.user_prompts)
       ? record.user_prompts.filter((text): text is string => typeof text === 'string' && Boolean(text.trim())) : [];
     const item: EvidenceItem = {
-      id: cleanText(record.event_id), source,
+      id: cleanText(record.event_id), source, archived: record.archived === true,
       title: readableText(record.title), summary: readableText(record.summary) || readableText(record.content),
       timestamp: typeof record.timestamp === 'number' ? record.timestamp : 0,
       url, prompts, count: 1,
       visitCount: typeof record.visit_count === 'number' && record.visit_count > 0 ? record.visit_count : null,
     };
-    const page = ['chrome_history', 'chrome', 'browser_history'].includes(source);
-    const key = !individual && url && page ? `${source}:${url}` : '';
+    const page = cleanText(record.page_key);
+    const key = !individual && url && page ? `${source}:${String(item.archived)}:${page}` : '';
     const existing = key ? pages.get(key) : undefined;
     if (existing) {
       existing.count += 1;
@@ -88,7 +89,7 @@ export function EvidenceReader({ cluster, context, targetId, targetTime, loading
   const grouped = useMemo(() => evidenceItems(context, false), [context]);
   const items = useMemo(() => selecting || expanded ? evidenceItems(context, true) : grouped,
     [grouped, context, selecting, expanded]);
-  const choices = selected.filter(key => items.some(item => item.id === key));
+  const choices = selected.filter(key => items.some(item => item.id === key && !item.archived));
   const source = cluster.source_types?.[0] || 'memory';
   const title = sceneTitle(cluster, labelForSource(source, t));
   const body = sceneBody(cluster, title);
@@ -160,11 +161,11 @@ export function EvidenceReader({ cluster, context, targetId, targetTime, loading
             className="text-primary hover:underline" onClick={() => setExpanded(value => !value)}>
             {t(expanded ? 'timeline.readDay.collapse' : 'timeline.readDay.expand')}
           </button>}
-          {onOrganizeExperience && single && items[0]?.id && <button type="button" disabled={pendingDraft}
+          {onOrganizeExperience && single && !items[0].archived && items[0].id && <button type="button" disabled={pendingDraft}
             className="text-primary hover:underline" onClick={() => onOrganizeExperience([items[0].id])}>
             {t('timeline.readDay.keep')}
           </button>}
-          {onOrganizeExperience && !single && (selecting ? <>
+          {onOrganizeExperience && !single && items.some(item => !item.archived) && (selecting ? <>
             <button type="button" onClick={() => { setSelecting(false); setSelected([]); }} disabled={pendingDraft}
               className="text-muted-foreground hover:underline">{t('common.cancel')}</button>
             <button type="button" onClick={() => onOrganizeExperience(choices)} disabled={pendingDraft || !choices.length}
@@ -181,7 +182,7 @@ export function EvidenceReader({ cluster, context, targetId, targetTime, loading
         <div className="divide-y divide-border/55">
           {items.slice(lower, upper).map(item => <EvidenceRecord key={item.id} item={item} current={targetId === item.id}
             compact={single && !selecting && item.title === title} onAround={single || selecting ? undefined : onAround}
-            selected={choices.includes(item.id)} toggle={selecting && onOrganizeExperience ? (() => setSelected(choices.includes(item.id)
+            selected={choices.includes(item.id)} toggle={selecting && onOrganizeExperience && !item.archived ? (() => setSelected(choices.includes(item.id)
               ? choices.filter(id => id !== item.id) : [...choices, item.id])) : undefined} />)}
         </div>
         {items.length > upper ? <button type="button" onClick={() => setVisibleCount(count => count + 30)} className="my-4 rounded-md px-3 py-2 text-[13px] text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
@@ -206,7 +207,7 @@ function EvidenceRecord({ item, current, compact, selected, toggle, onAround }: 
     catch { toast.error(t('timeline.review.openFailed')); }
     finally { setOpening(false); }
   };
-  if (compact && !item.url && !item.prompts.length && !summary && !agent) return null;
+  if (compact && !item.archived && !item.url && !item.prompts.length && !summary && !agent) return null;
   return <article aria-current={current || undefined} tabIndex={current ? -1 : undefined}
     className="scroll-m-10 py-3 wrap-anywhere aria-[current=true]:rounded-lg aria-[current=true]:bg-primary/5 aria-[current=true]:px-3 focus-visible:ring-2 focus-visible:ring-ring">
     <div className="flex items-start gap-2.5">
@@ -216,7 +217,8 @@ function EvidenceRecord({ item, current, compact, selected, toggle, onAround }: 
         {item.url ? <button type="button" onClick={() => void open()} disabled={opening} className="inline-flex items-start gap-1.5 rounded-sm text-left text-[14px] font-medium leading-6 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring">
           {compact ? t('timeline.readDay.viewSource') : title}<ArrowUpRight className="mt-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         </button> : !compact && <h3 className="text-[14px] font-medium leading-6">{title}</h3>}
-        {(!compact || item.url) && <p className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-muted-foreground">
+        {(!compact || item.url || item.archived) && <p className="mt-1 flex flex-wrap gap-x-2 text-[12px] text-muted-foreground">
+          {item.archived && <span>{t('timeline.find.archived')}</span>}
           {item.url ? <span>{new URL(item.url).hostname}</span> : null}
           {!item.url || isCalendarSource(item.source) ? <span>{observationLabel(item.source, item.timestamp, t)}</span> : null}
           {item.timestamp > 0 ? <time>{formatClock(item.timestamp)}</time> : null}
