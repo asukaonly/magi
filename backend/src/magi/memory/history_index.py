@@ -43,6 +43,9 @@ class Segment:
     size: int
 
 
+WINDOW_LIMIT = 16 * 1024**2
+
+
 class HistoryIndex:
     """Only complete windows are reusable. On eviction a query streams the original scope."""
 
@@ -53,6 +56,7 @@ class HistoryIndex:
         self.generation = object()
         self._reader: object | None = None
         self._epoch: tuple[Any, ...] = ()
+        self.evictions = 0
         self._entries: OrderedDict[Window, Segment] = OrderedDict()
 
     def clear(self) -> None:
@@ -78,6 +82,7 @@ class HistoryIndex:
         for key in list(self._entries):
             if key.start >= first and (last is None or key.start < last) and stamps.get(key.start) != key.revision:
                 self.used -= self._entries.pop(key).size
+                self.evictions += 1
 
     def get(self, key: Window) -> Segment | None:
         entry = self._entries.get(key)
@@ -93,6 +98,7 @@ class HistoryIndex:
             self.used -= previous.size
         while self.used + size > self.limit:
             self.used -= self._entries.popitem(last=False)[1].size
+            self.evictions += 1
         self._entries[key] = Segment(tuple(blocks), size)
         self.used += size
 
@@ -143,7 +149,7 @@ async def build_window(
             yield rows
             continue
         size += block.size
-        if complete and size <= min(remaining, 16 * 1024**2):
+        if complete and size <= min(remaining, WINDOW_LIMIT):
             blocks.append(block)
         else:
             blocks.clear()

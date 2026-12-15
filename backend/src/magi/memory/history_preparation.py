@@ -10,7 +10,7 @@ from typing import Any
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.read_session import read_session
 from ..identity import CANONICAL_LOCAL_USER
-from .history_index import HistoryIndex, build_window, windows
+from .history_index import WINDOW_LIMIT, HistoryIndex, build_window, windows
 from .history_scan import HistoryScan
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
@@ -69,7 +69,7 @@ class HistoryPreparation:
                 return True
             index.bind(scan)
             stamp = (index.generation, scan.revisions, history.user_id, history.client_id)
-            if self._through == stamp:
+            if self._through == (*stamp, index.evictions):
                 return True
             plan = await windows(scan)
             if not plan:
@@ -90,11 +90,14 @@ class HistoryPreparation:
                         await asyncio.sleep(.005)
                     existing = index.get(key)
                     if existing is None:
-                        # Oversized and incomplete windows always use exact online reads.
-                        break
+                        # A hole or oversized week must not block all earlier weeks.
+                        # Stop at capacity instead of rereading the uncached tail.
+                        if remaining < WINDOW_LIMIT:
+                            break
+                        continue
                 remaining -= existing.size
             await scan.verify()
             if scan.partial:
                 return False
-            self._through = stamp
+            self._through = (*stamp, index.evictions)
             return True

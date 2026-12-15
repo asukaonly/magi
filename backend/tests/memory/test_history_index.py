@@ -224,3 +224,28 @@ async def test_removing_a_chunk_invalidates_in_flight_and_cached_scores(local, m
     after = await discover(owner, **params)
     assert after["vectors"] == "unavailable"
     assert after["candidates"][0]["reasons"] == ["terms"]
+
+
+async def test_preparation_skips_incomplete_week_and_rewarms_evicted_inputs(local, monkeypatch):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "older", 1)
+    await _add(memory, "gap", 2*_WEEK)
+    with sqlite3.connect(memory.l1_db_path) as db:
+        db.execute("DELETE FROM l1_event_chunks WHERE event_id='gap'")
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    worker = memory.history_preparation
+    assert await worker.prepare(owner)
+    assert scan.await_count == 2
+    assert memory.history_index.used > 0
+    assert await worker.prepare(owner)
+    assert scan.await_count == 2
+    memory.history_index.limit = memory.history_index.used
+    await discover(owner, query="京都", start=.5, end=2, include_archived=True)
+    assert memory.history_index.evictions > 0
+    scan.reset_mock()
+    assert await worker.prepare(owner)
+    assert scan.await_count > 0
+    after = await discover(owner, query="京都", include_archived=True)
+    assert after == await _reference(owner, query="京都", include_archived=True)
