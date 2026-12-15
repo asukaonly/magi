@@ -172,18 +172,19 @@ async def test_l3_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
 
         assert store._vector_index is not None
         search_calls = []
-        search = store._vector_index.search
+        search = store._vector_index.distances
 
         async def observed_search(**kwargs):
             hits = await search(**kwargs)
             search_calls.append(hits)
             return hits
 
-        monkeypatch.setattr(store._vector_index, "search", observed_search)
+        monkeypatch.setattr(store._vector_index, "distances", observed_search)
         results = await store.search_summaries(query=query, limit=2)
 
         assert len(search_calls) == 1
-        assert search_calls[0][0].distance == pytest.approx(0.0)
+        assert len(search_calls[0]) == 2
+        assert min(hit.distance for hit in search_calls[0]) == pytest.approx(0.0)
         assert results
         assert results[0]["summary_id"] == expected
     finally:
