@@ -34,6 +34,8 @@ from .executor import SourceQueryExecutor, check_cancellation
 from .policy import assess_coverage
 
 
+_LOCAL_QUERY_SECONDS = 25.0
+_FINALIZATION_SECONDS = 5.0
 _ARCHIVE_CURSOR = re.compile(r"[A-Za-z0-9_-]{32}")
 
 
@@ -139,7 +141,13 @@ class PersonalRetrievalService:
         await check_cancellation(cancellation)
         selected = self.candidates(explicit)
         # A fixed bounded candidate set keeps page boundaries independent of page size.
-        local_request = replace(request, limit=100 if not request.read_event_id else 1, for_finding_projection=True)
+        # Share one absolute deadline across fallback passes. Keep time for
+        # correction checks, final ranking and packing already retrieved evidence.
+        deadline = time.monotonic() + _LOCAL_QUERY_SECONDS - _FINALIZATION_SECONDS
+        local_request = replace(
+            request, limit=100 if not request.read_event_id else 1, for_finding_projection=True,
+            fallback_deadline=deadline if request.fallback_deadline is None else min(request.fallback_deadline, deadline),
+        )
         source_boundary = None
         if explicit.domain or explicit.provider or explicit.account:
             source_boundary = self._retained_scope(explicit, selected)
@@ -150,8 +158,8 @@ class PersonalRetrievalService:
             capture_structured_dependencies() as dependencies,
         ):
             try:
-                payload = await asyncio.wait_for(self.memory.query(local_request), timeout=25)
-            except TimeoutError:
+                payload = await asyncio.wait_for(self.memory.query(local_request), timeout=_LOCAL_QUERY_SECONDS)
+            except (asyncio.TimeoutError, TimeoutError):
                 payload = RetrievalPayload(trace={"local_retrieval_incomplete": True, "timing_ms": dict(durations)})
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
         scope = SourceScope(

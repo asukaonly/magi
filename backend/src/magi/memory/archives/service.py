@@ -3,12 +3,13 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
+import time
 from typing import Literal
 
 from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
 
 from ..retrieval_budget import DEFAULT_BUDGET
-from .progress import ArchiveScan
+from .progress import ArchiveScan, ArchiveScanTimeout
 from .models import ArchiveEventFilter, ArchiveSearchResult
 from .ports import ArchiveGovernanceUnavailable, ArchiveSearchRepository
 
@@ -53,24 +54,38 @@ class MemoryArchiveSearch:
         self._check_epoch(epoch)
         # Exact references must not queue behind a long fallback pass.
         slot = self._scan_slots if scan is not None else nullcontext()
-        async with slot, self._operation_guard():
-            self._check_epoch(epoch)
-            result = await self._repository.search(
-                query=query,
-                limit=limit,
-                offset=offset,
-                event_ids=event_ids,
-                start_time=start_time,
-                end_time=end_time,
-                layer=layer,
-                source_filters=source_filters,
-                accept_l1=accept_l1,
-                match_l1_text=match_l1_text,
-                scan=scan,
-                owner_history=owner_history,
-            )
-            self._check_epoch(epoch)
-            return result
+
+        async def read() -> ArchiveSearchResult:
+            async with slot, self._operation_guard():
+                self._check_epoch(epoch)
+                result = await self._repository.search(
+                    query=query,
+                    limit=limit,
+                    offset=offset,
+                    event_ids=event_ids,
+                    start_time=start_time,
+                    end_time=end_time,
+                    layer=layer,
+                    source_filters=source_filters,
+                    accept_l1=accept_l1,
+                    match_l1_text=match_l1_text,
+                    scan=scan,
+                    owner_history=owner_history,
+                )
+                self._check_epoch(epoch)
+                return result
+
+        if scan is None or scan.deadline is None:
+            return await read()
+        try:
+            # Include queueing and the storage operation in the same allowance.
+            return await asyncio.wait_for(read(), timeout=scan.deadline - time.monotonic())
+        except asyncio.TimeoutError as exc:
+            if time.monotonic() < scan.deadline:
+                raise
+            scan.budget_exhausted = True
+            scan.next_cursor = None
+            raise ArchiveScanTimeout("Archive scan deadline exceeded") from exc
 
     def _check_epoch(self, epoch: int) -> None:
         if self._clear_in_progress() or epoch != self._operation_epoch():

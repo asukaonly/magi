@@ -353,7 +353,7 @@ class ArchiveReader:
                     resume = revisions.cursors.resume(scan, signature)
                 reader = _BatchReader(
                     governance, ranges, policy, window, issues, revisions if len(paths) > 1 else None,
-                    _RECALL_MAX_L1_ROWS if bounded else None, ReadMeter(),
+                    _RECALL_MAX_L1_ROWS if bounded else None, ReadMeter(deadline=scan.deadline if scan else None),
                 )
                 if self._archive_dir.is_symlink():
                     raise ArchiveGovernanceUnavailable("Archive root unavailable")

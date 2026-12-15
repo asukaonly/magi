@@ -61,6 +61,8 @@ class RetrievalQuery:
     archive_cursor: str | None = None
     # Host-only. Personal retrieval projects, verifies and packs its own result page.
     for_finding_projection: bool = False
+    # Host monotonic time. Never part of the query identity or a continuation.
+    fallback_deadline: float | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass

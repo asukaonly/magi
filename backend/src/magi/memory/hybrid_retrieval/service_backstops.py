@@ -6,7 +6,7 @@ from inspect import iscoroutinefunction
 from typing import Any, Optional, cast
 
 from ..archives.models import ArchivedL1Evidence
-from ..archives.progress import ArchiveCursorExpired, ArchiveScan, fingerprint
+from ..archives.progress import ArchiveCursorExpired, ArchiveScan, ArchiveScanTimeout, fingerprint
 from ..evidence.recall import is_conversation_only, requests_conversation
 from ..privacy_filter import is_active_chat_llm_local, resolve_privacy_filter_settings
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
@@ -201,7 +201,7 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
                 *([retained.key] if retained else []),
             ),
             bounded=not has_historical_range, cursor=request.archive_cursor,
-            ranker=ranker, active_states=active_states,
+            ranker=ranker, active_states=active_states, deadline=request.fallback_deadline,
         )
         try:
             result = await archives.search(
@@ -221,7 +221,9 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
                 not result.items and not result.partial and start_time is not None and (request.query or "").strip()
                 and not request.archive_cursor and (ranker is None or browse)
             ):
-                scan = ArchiveScan(scope=scan.scope, bounded=False, active_states=active_states)
+                scan = ArchiveScan(
+                    scope=scan.scope, bounded=False, active_states=active_states, deadline=request.fallback_deadline,
+                )
                 result = await archives.search(
                     query="",
                     start_time=float(start_time),
@@ -231,6 +233,9 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
                     limit=limit,
                     scan=scan,
                 )
+        except ArchiveScanTimeout:
+            payload.trace["archive_coverage"] = scan.report("partial", "scan_budget")
+            return
         except ArchiveCursorExpired:
             payload.trace["archive_coverage"] = scan.report("stale", "restart_search")
             return

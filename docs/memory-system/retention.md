@@ -77,6 +77,16 @@ an out-of-range identity shadows its older revisions. The fallback encoder
 checks its own accumulated input between groups. These are soft work thresholds. Exact references can bypass the
 scan queue. A batch date describes archival, never occurrence.
 
+A caller can supply a shorter monotonic deadline shared across archive
+operations, including queueing and structured aggregation. Personal retrieval
+reserves five of its 25 local seconds for governance and result processing.
+The SQLite reader attempts to checkpoint a second before the fallback deadline.
+A continuation gets a fresh allowance and rechecks its original scope. If I/O
+is still blocked at the deadline, discard the unfinished archive pass, keep
+independently verified active evidence and mark coverage partial. Retry when
+there is no safe checkpoint. An outer timeout can still interrupt the whole
+query. A deadline never changes the requested dates.
+
 The retrieval trace includes `archive_coverage` with a stage status, the window's
 file and row counts, the candidate file count, earliest archival timestamp
 examined, aggregate errors and an optional opaque `next_cursor`. A partial,

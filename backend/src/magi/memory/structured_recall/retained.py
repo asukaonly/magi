@@ -7,7 +7,7 @@ from typing import Any
 
 from ..archives.models import ArchivedL1Evidence, ArchiveEventFilter
 from ..archives.ports import ArchiveSearchRepository
-from ..archives.progress import ArchiveScan, fingerprint
+from ..archives.progress import ArchiveScan, ArchiveScanTimeout, fingerprint
 from ..hybrid_retrieval.models import RetrievalQuery
 from ..l1.source_facets import extract_source_facets
 
@@ -51,7 +51,7 @@ async def retained_facets(
 
     scan = ArchiveScan(
         scope=fingerprint("structured", request.user_id, request.source_filters, names, sorted(aliases), start, end),
-        bounded=start is None and end is None, observe_l1=collect,
+        bounded=start is None and end is None, observe_l1=collect, deadline=request.fallback_deadline,
     )
     reason = None
     try:
@@ -65,6 +65,9 @@ async def retained_facets(
             reason = "facet_archive_incomplete"
         elif len(matched) != observed:
             reason = "facet_window_limit"
+    except ArchiveScanTimeout:
+        matched.clear()
+        reason = "facet_archive_incomplete"
     except Exception:
         # The clear epoch or archive revision may have changed after the last
         # callback. Do not publish anything accumulated during a failed read.

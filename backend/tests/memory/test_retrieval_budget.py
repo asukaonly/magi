@@ -15,3 +15,10 @@ def test_meter_counts_utf8_bytes_and_allows_short_scans(monkeypatch):
 def test_meter_can_stop_a_slow_pass_with_little_payload(monkeypatch):
     monkeypatch.setattr(budgets.time, "monotonic", lambda: 150)
     assert budgets.ReadMeter(started=100).exhausted()
+
+
+def test_checkpoint_respects_the_callers_remaining_allowance(monkeypatch):
+    monkeypatch.setattr(budgets.time, "monotonic", lambda: 119.5)
+    assert budgets.ReadMeter(started=110, deadline=120).exhausted()
+    assert not budgets.ReadMeter(started=110, deadline=130).exhausted()
+    assert not budgets.ReadMeter(started=110).exhausted()

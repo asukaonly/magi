@@ -260,3 +260,49 @@ async def test_replaying_a_position_does_not_suppress_same_file_or_revive_older_
         last = await retrieval.query(_query(archive_cursor=middle.trace["archive_coverage"]["next_cursor"]))
         assert not [e for e in last.l1_events if e.get("archived")]
         assert last.trace["archive_coverage"]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+async def test_chat_keeps_a_verified_active_hit_if_the_archive_has_no_time_left(world):
+    from _shared.personal_retrieval import personal_port
+
+    store, template, retrieval = world
+    await store.l1.store(replace(
+        _event("recent", content="Night ferry boarding at the dock."), source="manual_entry",
+    ))
+    await _batches(store, template, 1)
+    port = personal_port(SimpleNamespace(query=retrieval.query, get_canonical_names=AsyncMock(return_value={})))
+    result = await port.retrieve(_query(fallback_deadline=0.), retrieval_policy="memory_only", source_scope={}, context=None)
+    recall = result["recall"]
+    assert [row["memory_ref"] for row in recall["findings"]] == ["recent"]
+    report = recall["coverage"]["archive_coverage"]
+    assert report["status"] == "partial" and report["budget_exhausted"]
+    assert not recall["coverage"]["can_claim_total"]
+    assert recall["answering_hints"]["must_not_claim_absence"]
+    assert "next_archive_cursor" not in recall["pagination"]
+    retry = await port.retrieve(_query(), retrieval_policy="memory_only", source_scope={}, context=None)
+    assert {row["memory_ref"] for row in retry["recall"]["findings"]} == {"recent", "archive-0"}
+
+
+@pytest.mark.asyncio
+async def test_callers_checkpoint_can_resume_under_a_fresh_deadline(world, monkeypatch):
+    from functools import partial
+
+    from magi.memory.retrieval_budget import ReadMeter, RetrievalBudget
+
+    store, template, retrieval = world
+    await _batches(store, template, 2)
+    # Force a checkpoint after the first batch without sleeping in the test.
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            "magi.memory.archives.reader.ReadMeter",
+            partial(ReadMeter, budget=RetrievalBudget(checkpoint_seconds=120.)),
+        )
+        page = await retrieval.query(_query(fallback_deadline=time.monotonic() + 60))
+    progress = page.trace["archive_coverage"]
+    assert progress["next_cursor"] and progress["scanned_rows"] == 1
+    later = await retrieval.query(_query(
+        archive_cursor=progress["next_cursor"], fallback_deadline=time.monotonic() + 90,
+    ))
+    assert later.trace["archive_coverage"]["status"] == "complete"
+    assert [row["event_id"] for row in later.l1_events if row.get("archived")] == ["archive-1"]

@@ -142,9 +142,9 @@ async def test_retained_source_fields_reach_chat_after_cleanup(tmp_path, monkeyp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["complete", "limited", "failed"])
+@pytest.mark.parametrize("outcome", ["complete", "limited", "failed", "timeout"])
 async def test_retained_list_obeys_scan_progress_and_discards_stale_rows(tmp_path, monkeypatch, outcome):
-    from magi.memory.archives.progress import ArchiveCursorExpired
+    from magi.memory.archives.progress import ArchiveCursorExpired, ArchiveScanTimeout
     from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
     from magi.memory.hybrid_retrieval.recall_shape import RecallShape
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
@@ -166,6 +166,8 @@ async def test_retained_list_obeys_scan_progress_and_discards_stale_rows(tmp_pat
             result = await read(**kwargs)
             if outcome == "failed":
                 raise ArchiveCursorExpired
+            if outcome == "timeout":
+                raise ArchiveScanTimeout
             if outcome == "limited":
                 return result.model_copy(update={"partial": True})
             return result
@@ -183,14 +185,14 @@ async def test_retained_list_obeys_scan_progress_and_discards_stale_rows(tmp_pat
         payload = await recall()
         result, = payload.structured_results
         items = {row["event_id"] for row in result["items"]}
-        assert items == ({"recent"} if outcome == "failed" else {"recent", "old-0", "old-1", "old-2"})
+        assert items == ({"recent"} if outcome in {"failed", "timeout"} else {"recent", "old-0", "old-1", "old-2"})
         assert result["summary"]["metric_total"] == (8 if outcome == "complete" else None)
         assert result["coverage"]["can_claim_total"] is (outcome == "complete")
         assert ("Total visits" in _chat(payload)) is (outcome == "complete")
 
         request.time_range = {"end": time.time() - 5 * 86400}
         payload = await recall()
-        if outcome == "failed":
+        if outcome in {"failed", "timeout"}:
             assert not payload.structured_results
             projection = project_historical_recall(payload=payload, request=request)
             assert projection.status == "ambiguous"

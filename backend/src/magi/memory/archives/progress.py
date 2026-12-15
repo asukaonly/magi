@@ -18,6 +18,10 @@ _MAX_CURSORS = 32
 _MAX_AGE_SECONDS = 600
 
 
+class ArchiveScanTimeout(TimeoutError):
+    """The caller ran out of time for a governed fallback scan."""
+
+
 class ArchiveCursorExpired(ValueError):
     """The query, archive set or access scope changed, or the worker restarted."""
 
@@ -67,6 +71,7 @@ class ArchiveScan:
     # Internal bounded aggregators consume only authorized matches. Callers
     # discard the accumulator if the scan fails its final revision check.
     observe_l1: Callable[[ArchivedL1Evidence], None] | None = field(default=None, repr=False)
+    deadline: float | None = None
     semantic_incomplete: bool = False
     semantic_ids: set[str] = field(default_factory=set, repr=False)
 

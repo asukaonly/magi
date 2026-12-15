@@ -52,3 +52,34 @@ async def test_pathless_archive_repository_is_fenced_before_and_after_read():
     with pytest.raises(ArchiveGovernanceUnavailable):
         await service.search()
     assert not guarded
+
+
+@pytest.mark.asyncio
+async def test_scan_deadline_cancels_blocked_io_and_releases_the_operation_guard():
+    import asyncio
+    import time
+
+    from magi.memory.archives.progress import ArchiveScan, ArchiveScanTimeout
+
+    closed = asyncio.Event()
+
+    @asynccontextmanager
+    async def guard():
+        try:
+            yield
+        finally:
+            closed.set()
+
+    async def stall(**kwargs):
+        await asyncio.Event().wait()
+
+    repository = AsyncMock()
+    repository.search.side_effect = stall
+    service = MemoryArchiveSearch(
+        repository=repository, operation_guard=guard,
+        operation_epoch=lambda: 0, clear_in_progress=lambda: False,
+    )
+    scan = ArchiveScan(b"test", True, deadline=time.monotonic() + .1)
+    with pytest.raises(ArchiveScanTimeout):
+        await service.search(scan=scan)
+    assert closed.is_set() and scan.budget_exhausted and not scan.next_cursor
