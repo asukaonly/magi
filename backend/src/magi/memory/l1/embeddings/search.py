@@ -16,6 +16,15 @@ from .common import (
 
 
 @dataclass(slots=True)
+class HistoryVectorSession:
+    """Share a single query encoding and local index identity within a scan."""
+
+    query: str
+    identity: tuple[str, int] | None = None
+    encoded: list[float] | None = None
+
+
+@dataclass(slots=True)
 class _RankedEventChunks:
     event_id_order: list[str] = field(default_factory=list)
     chunks_by_event: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -26,7 +35,7 @@ class L1EventEmbeddingSearchMixin:
     """Own semantic search over L1 event chunks and ranked event hydration."""
 
     async def history_vectors(
-        self, events: list[dict[str, Any]], *, query: str = "",
+        self, events: list[dict[str, Any]], *, query: str = "", session: HistoryVectorSession | None = None,
     ) -> tuple[dict[str, list[LocalVector]], list[float] | None]:
         """Read only the authorized chunks, before any similarity cutoff.
 
@@ -38,42 +47,48 @@ class L1EventEmbeddingSearchMixin:
         if (not events or not host._vectors_enabled() or service is None
                 or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True):
             return {}, None
-        chunks: dict[str, str] = {}
-        for event in events:
-            if event.get("archived"):
-                continue
-            for i in range(min(32, event.get("embedding_chunk_count") or 0)):
-                chunks[host._chunk_id_for_event(event["event_id"], i)] = event["event_id"]
-                if len(chunks) >= 8192:
-                    break
-            if len(chunks) >= 8192:
-                break
-        if not chunks:
-            return {}, None
         profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
         if profile is None or profile.identity_kind != "local":
             return {}, None
-        encoded = None
-        if query:
+        state = session or HistoryVectorSession(query)
+        identity = (profile.profile_id, profile.dimension)
+        if state.query != query or (state.identity is not None and state.identity != identity):
+            # Never compare scores from different spaces in one request.
+            return {}, None
+        state.identity = identity
+        if query and state.encoded is None:
             result = await service.embed_local_query(query)
             if result is None or service.result_for_index(
                 result, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
             ).index_identity != profile.profile_id:
                 return {}, None
-            encoded = result.vector
+            state.encoded = result.vector
 
-        visible = await host.event_repository.visible_embedding_chunk_ids(list(chunks))
-        ids = [key for key in chunks if key in visible]
         vectors: dict[str, list[LocalVector]] = {}
-        for offset in range(0, len(ids), 500):
-            batch = ids[offset:offset + 500]
-            raw = await index.get_local_vectors(
-                entity_ids=batch, model_key=profile.profile_id, dimension=profile.dimension,
-            )
-            for key in batch:
-                if key in raw and len(raw[key]) == profile.dimension:
-                    vectors.setdefault(chunks[key], []).append(raw[key])
-        return vectors, encoded
+        chunks: dict[str, str] = {}
+
+        async def fetch() -> None:
+            visible = await host.event_repository.visible_embedding_chunk_ids(list(chunks))
+            ids = [key for key in chunks if key in visible]
+            if ids:
+                raw = await index.get_local_vectors(
+                    entity_ids=ids, model_key=profile.profile_id, dimension=profile.dimension,
+                )
+                for key in ids:
+                    if key in raw and len(raw[key]) == profile.dimension:
+                        vectors.setdefault(chunks[key], []).append(raw[key])
+            chunks.clear()
+
+        for event in events:
+            if event.get("archived"):
+                continue
+            for i in range(event.get("embedding_chunk_count") or 0):
+                chunks[host._chunk_id_for_event(event["event_id"], i)] = event["event_id"]
+                if len(chunks) == 500:
+                    await fetch()
+        if chunks:
+            await fetch()
+        return vectors, state.encoded
 
     async def vector_search(
         self,

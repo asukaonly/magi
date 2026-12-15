@@ -79,3 +79,37 @@ async def test_generic_vector_reads_are_never_used_for_owner_history():
     assert await L1EventEmbeddingSearchMixin.history_vectors(host, events, query="query") == ({}, None)
     service.get_active_profile.assert_not_awaited()
     generic.get_vectors.assert_not_awaited()
+
+
+async def test_history_vectors_reuse_one_encoding_and_read_past_long_documents():
+    from magi.memory.l1.embeddings.search import HistoryVectorSession
+
+    profile = SimpleNamespace(profile_id="current", identity_kind="local", dimension=2)
+    encode = AsyncMock(return_value=EmbeddingResult("model", 2, [1., 0.]))
+    service = SimpleNamespace(
+        get_active_profile=AsyncMock(return_value=profile), embed_local_query=encode,
+        result_for_index=lambda *a, **kw: SimpleNamespace(index_identity="current"),
+    )
+    calls = []
+
+    async def lookup(*, entity_ids, **kwargs):
+        calls.append(len(entity_ids))
+        return {key: [1., 0.] if key == "book:8192" else [0., 1.] for key in entity_ids}
+
+    host = SimpleNamespace(
+        _embedding_service=service, _vectors_enabled=lambda: True,
+        _vector_index=SimpleNamespace(local_vector_reads=True, get_local_vectors=lookup),
+        event_repository=SimpleNamespace(visible_embedding_chunk_ids=AsyncMock(side_effect=set)),
+        _chunk_id_for_event=lambda key, n: f"{key}:{n}",
+    )
+    read = L1EventEmbeddingSearchMixin.history_vectors
+    session = HistoryVectorSession("topic")
+    rows = [{"event_id": "book", "embedding_chunk_count": 8193}]
+    vectors, query = await read(host, rows, query="topic", session=session)
+    assert sum(calls) == 8193 and max(calls) <= 500
+    assert Similarities.build(vectors).scores(query=query) == {"book": 1.}
+    other = [{"event_id": "older", "embedding_chunk_count": 1}]
+    assert (await read(host, other, query="topic", session=session))[1] == query
+    profile.profile_id = "next"
+    assert await read(host, other, query="topic", session=session) == ({}, None)
+    encode.assert_awaited_once_with("topic")
