@@ -286,7 +286,9 @@ class HybridRetrievalBackstopMixin:
                 existing_l3_ids.add(record.record_id)
                 added += 1
         if originals and l1 is not None:
-            originals = await l1.rank_archived_originals(originals, query=request.query)
+            originals = await l1.rank_archived_originals(
+                originals, query=request.query, vectors=ranker.window if ranker and scan.ranker is ranker else None,
+            )
         # A lexical reranker can push every independent semantic lead out
         # of a small window. Keep one inspectable clue below direct hits.
         window = originals[:limit]

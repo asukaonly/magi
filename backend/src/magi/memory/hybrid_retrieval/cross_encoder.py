@@ -21,6 +21,7 @@ from .cross_encoder_scorer import CrossEncoderScorer, _find_onnx_model
 from .explicit_intent import explicit_record_intent
 from .models import RetrievalConfig
 from .recorded_value import observation_timestamp
+from .vector_window import L1VectorWindow
 from .reranker import (
     BaseRetrievalReranker,
     HeuristicRetrievalReranker,
@@ -166,14 +167,14 @@ class CrossEncoderReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vector_distances: dict[str, float] | None = None,
+        l1_vectors: L1VectorWindow | None = None,
     ) -> List[Dict[str, Any]]:
         heuristic_results = await self._heuristic.rerank(
             layer=layer,
             results=results,
             query=query,
             fused_scores=fused_scores,
-            l1_vector_distances=l1_vector_distances,
+            l1_vectors=l1_vectors,
         )
         if not heuristic_results or not self._enabled_for_layer(layer):
             return heuristic_results

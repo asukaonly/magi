@@ -9,6 +9,7 @@ from typing import Any
 
 from ...core.persistence_errors import PersistenceUnavailableError
 from ..archives.models import ArchivedL1Evidence
+from .vector_window import L1VectorWindow
 from ..l1.embeddings.search import HistoryVectorSession
 
 
@@ -22,6 +23,7 @@ class ArchivedOriginalRanker:
         self._population = array("d")
         self._leaders: list[tuple[float, ArchivedL1Evidence]] = []
         self._incomplete = False
+        self.window: L1VectorWindow | None = None
 
     @classmethod
     async def prepare(cls, store: Any, query: str) -> ArchivedOriginalRanker | None:
@@ -67,8 +69,14 @@ class ArchivedOriginalRanker:
         return [row for row in records if row.record_id not in scores]
 
     async def finish(self, fallback: list[ArchivedL1Evidence]) -> tuple[list[ArchivedL1Evidence], bool]:
+        missing = await self.add(fallback, encode=True)
+        matches, self.window = await asyncio.to_thread(self._select)
+        return matches, bool(missing or self._incomplete)
+
+    def _select(self) -> tuple[list[ArchivedL1Evidence], L1VectorWindow]:
         from ..history_ranking import SemanticThresholds
 
-        missing = await self.add(fallback, encode=True)
-        threshold = (await asyncio.to_thread(SemanticThresholds.estimate, self._population, {}, {})).clue
-        return [row for score, row in self._leaders if score >= threshold], bool(missing or self._incomplete)
+        threshold = SemanticThresholds.estimate(self._population, {}, {}).clue
+        hits = [(score, row) for score, row in self._leaders if score >= threshold]
+        window = L1VectorWindow.from_cosines({row.record_id: score for score, row in hits}, self._population)
+        return [row for _, row in hits], window

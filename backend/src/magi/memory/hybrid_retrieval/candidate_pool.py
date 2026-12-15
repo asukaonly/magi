@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 
 def merge_reviewed_matches(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -31,7 +31,7 @@ def merge_reviewed_matches(events: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def protected_head(
-    ordered: list[str], paths: dict[str, Sequence[str]], weights: dict[str, float], size: int,
+    ordered: list[str], paths: Mapping[str, Sequence[str]], weights: dict[str, float], size: int,
 ) -> list[str]:
     """Reserve a quarter of a full window per primary channel, filling the rest by RRF."""
     if len(ordered) <= size or size < 2:
@@ -75,3 +75,22 @@ def review_candidates(
         if index < size else by_id[key]
         for index, key in enumerate(order)
     ]
+
+
+def prefer_qualified_lead(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep one qualified clue ahead of undifferentiated vector neighbors.
+
+    A singleton archive has no distance spread. Never manufacture a score
+    for it or override independent evidence and cross-encoder decisions.
+    """
+    start = 0
+    for index, event in enumerate(events):
+        if event.get("reranker_backend") == "heuristic":
+            if event.get("retrieval_source") == "archive_lead":
+                if start == index or float(event.get("retrieval_score") or 0) <= 0:
+                    break
+                return events[:start] + [event] + events[start:index] + events[index + 1:]
+            if (event.get("retrieval_trace") or {}).get("unseparated_neighbor"):
+                continue
+        start = index + 1
+    return events

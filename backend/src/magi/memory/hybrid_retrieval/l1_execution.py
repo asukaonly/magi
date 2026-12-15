@@ -12,6 +12,7 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from .candidate_pool import protected_head, review_candidates
 from .handler_base import rrf_fuse
 from .debug_detail import DETAIL_LIMIT, event_record, event_records, log_detail
+from .vector_window import L1VectorWindow
 from .models import L1Conditions, TimeRange
 from .l1_paths import search_scope
 
@@ -542,7 +543,7 @@ class L1ExecutionMixin:
             results=results,
             query=conditions.content_query,
             fused_scores=dict(fused),
-            l1_vector_distances=vector_distances,
+            l1_vectors=L1VectorWindow(vector_distances),
         )
         final = reranked[: conditions.limit]
         log_detail(

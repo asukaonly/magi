@@ -16,6 +16,7 @@ from .answerability import (
 from ..evidence.recall import is_conversation_only, requests_conversation
 from magi.memory.answering.window import newest_timeline_first
 from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
+from .vector_window import L1VectorWindow
 from .reranker_base import BaseRetrievalReranker, NoopRetrievalReranker
 from .reranker_utils import (
     _best_distance,
@@ -73,28 +74,6 @@ def _l1_evidence_weight(label: str | None) -> float:
     return float(decision.evidence_weight) if decision is not None else 1.0
 
 
-def _l1_vector_relevance(
-    candidates: list[dict[str, Any]], distances: dict[str, float],
-) -> dict[str, float]:
-    """Compare distances within the filtered rerank window on the current query."""
-    usable = {}
-    for item in candidates:
-        event_id = str(item.get("event_id") or "")
-        distance = distances.get(event_id)
-        if distance is not None and math.isfinite(distance) and distance >= 0:
-            usable[event_id] = distance
-    if not usable:
-        return {}
-    # A farther tail should not inflate similarity for the same nearest neighbors.
-    ordered = sorted(usable.values())
-    worst = ordered[min(len(ordered), 20) - 1]
-    if math.isclose(min(usable.values()), worst, rel_tol=1e-6):
-        return {}
-    # Distances from a single hit or an equidistant set provide no separation.
-    # Near-ties stay near-ties regardless of the vector backend's distance units.
-    return {event_id: max(0.0, (worst - distance) / worst) for event_id, distance in usable.items()}
-
-
 class HeuristicRetrievalReranker(BaseRetrievalReranker):
     """Rule-based reranker shared across memory layers."""
 
@@ -105,7 +84,7 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vector_distances: dict[str, float] | None = None,
+        l1_vectors: L1VectorWindow | None = None,
     ) -> List[Dict[str, Any]]:
         if not results:
             return []
@@ -122,7 +101,7 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         rerank_slice = list(results[:top_k])
         remainder = list(results[top_k:])
         if layer == "L1":
-            vector_relevance = _l1_vector_relevance(rerank_slice, l1_vector_distances or {})
+            vector_relevance = l1_vectors.relevance(rerank_slice) if l1_vectors else {}
             scored = [
                 self._score_l1_item(
                     item=item, query=query, fused_scores=fused_scores,
@@ -250,6 +229,11 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         if vector_relevance is not None:
             trace["vector_relevance"] = round(vector_relevance, 6)
             trace["semantic_score"] = round(semantic, 6)
+        if (
+            vector_rank and len(path_ranks) == 1 and not (lexical or semantic or phrase_hits or quoted_phrase_hits)
+            and item.get("retrieval_source") != "archive_lead"
+        ):
+            trace["unseparated_neighbor"] = True
         trace.update({f"{name}_rank": rank for name, rank in path_ranks.items()})
         enriched = dict(item)
         enriched.pop("_path_ranks", None)
@@ -344,7 +328,8 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         content_tokens = set(extract_query_tokens(text))
         matched_tokens = [token for token in query_tokens if token in content_tokens]
         phrase_hits = [phrase for phrase in query_phrases if phrase and phrase in lowered]
-        matched_chunks = item.get("matched_chunks") if isinstance(item.get("matched_chunks"), list) else []
+        chunks = item.get("matched_chunks")
+        matched_chunks = chunks if isinstance(chunks, list) else []
         best_distance = _best_distance(item, matched_chunks)
         token_overlap = (len(matched_tokens) / len(query_tokens)) if query_tokens else 0.0
         phrase_score = min(len(phrase_hits), 3) * 0.22

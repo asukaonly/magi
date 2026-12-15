@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from .vector_window import L1VectorWindow
 from .models import RetrievalConfig
 from .reranker_utils import _identifier_key_for_layer
 
@@ -21,7 +22,7 @@ class BaseRetrievalReranker:
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vector_distances: dict[str, float] | None = None,
+        l1_vectors: L1VectorWindow | None = None,
     ) -> List[Dict[str, Any]]:
         raise NotImplementedError
 
@@ -39,7 +40,7 @@ class NoopRetrievalReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vector_distances: dict[str, float] | None = None,
+        l1_vectors: L1VectorWindow | None = None,
     ) -> List[Dict[str, Any]]:
         _ = query
         identifier_key = _identifier_key_for_layer(layer)

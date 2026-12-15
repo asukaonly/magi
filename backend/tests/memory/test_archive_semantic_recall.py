@@ -290,3 +290,53 @@ async def test_a_full_literal_window_cannot_evict_every_independent_semantic_lea
     assert any(row["event_id"].startswith("hit-") for row in rows)
     assert len(rows) <= 5
     assert _ORIGINAL in emitted
+
+
+async def test_same_history_keeps_lexical_and_semantic_results_across_placements(local):
+    memory, _, retrieval, emitted = local
+    history = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    for index in range(48):
+        content = _ORIGINAL if index == 0 else f"Routine errand {index}"
+        if index in {1, 24, 47}:
+            content = f"avian exhibition {index}"
+        await memory.l1.store(replace(
+            _event(f"placement-{index}", content=content, timestamp=_OLD + index), source="manual_entry",
+        ))
+    emitted.clear()
+    expected = {"placement-0", "placement-1", "placement-24", "placement-47"}
+
+    port = personal_port(SimpleNamespace(query=retrieval.query, get_canonical_names=AsyncMock(return_value={})))
+
+    async def snapshot(archived_count):
+        page = await discover(history, query=_QUERY, include_archived=True, limit=10)
+        assert (page["coverage"], page["vectors"]) == ("complete", "available")
+        ranked = [(item["event"]["event_id"], item["reasons"]) for item in page["candidates"]]
+        assert {key for key, _ in ranked} == expected
+        for projection in (False, True):
+            chat = await retrieval.query(_request(limit=4, for_finding_projection=projection))
+            rows = {row["event_id"]: row for row in chat.l1_events}
+            assert expected <= rows.keys()
+            lead = rows["placement-0"]
+            assert lead["retrieval_trace"]["vector_rank"] == 1
+            if archived_count == 1:
+                assert "vector_relevance" not in lead["retrieval_trace"]
+            else:
+                assert lead["retrieval_trace"]["vector_relevance"] == pytest.approx(1.)
+            if archived_count:
+                assert lead["retrieval_source"] == "archive_lead"
+        data = await port.retrieve(_request(limit=4), retrieval_policy="memory_only", source_scope={}, context=None)
+        findings = {row["memory_ref"]: row for row in data["recall"]["findings"]}
+        assert set(findings) == expected
+        if archived_count:
+            assert findings["placement-0"]["evidence_semantics"] == "archive_lead"
+        return ranked
+
+    original = await snapshot(0)
+    for offset, end in ((0, 1), (1, 24), (24, 48)):
+        ids = [f"placement-{i}" for i in range(offset, end)]
+        rows = await memory.l1.get_active_events(ids)
+        assert len(rows) == len(ids)
+        await memory._archive_l1_events(rows, archived_at=_OLD + (offset + 1) * 86400)
+        await memory.l1.event_repository.soft_delete_events(ids, deleted_at=time.time())
+        assert await snapshot(end) == original
+    assert emitted == []

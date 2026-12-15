@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from .handler_base import RRFSearchHandler
+from .candidate_pool import review_candidates
+from .handler_base import RRFSearchHandler, rrf_fuse
 from .l1_execution import L1ExecutionMixin
 from .l1_graph_spreading import L1GraphSpreadingMixin
 from .l1_paths import L1SearchPathMixin
+from .vector_window import L1VectorWindow
 from .models import RetrievalConfig
 from .retained_scope import RetainedSourceScope
 from .protocols import L1StoreProtocol
@@ -50,12 +52,24 @@ class L1Handler(
         )
 
     async def rank_archived_originals(
-        self, events: list[dict[str, Any]], *, query: str,
+        self, events: list[dict[str, Any]], *, query: str, vectors: L1VectorWindow | None,
     ) -> list[dict[str, Any]]:
         """Score retained originals with the L1 ranker used for active evidence."""
         if self._retained_scope:
             events = [row for row in events if self._retained_scope.allows(row)]
-        return await self._reranker.rerank(layer=self.layer_name, results=events, query=query, fused_scores={})
+        cfg = self._config
+        fused = {}
+        if vectors and vectors.distances and cfg.rrf_weight_vector > 0:
+            eligible = {row["event_id"] for row in events}
+            path = [key for key in vectors.distances if key in eligible]
+            fused = dict(rrf_fuse([path], [cfg.rrf_weight_vector], k=cfg.rrf_k))
+            if self.layer_name in cfg.reranker_layers:
+                debug = {"paths": {"vector": path}, "weights": {"vector": cfg.rrf_weight_vector}}
+                events = review_candidates(events, debug, max(1, cfg.reranker_top_k))
+        return await self._reranker.rerank(
+            layer=self.layer_name, results=events, query=query, fused_scores=fused,
+            l1_vectors=vectors if fused else None,
+        )
 
     def with_retained_scope(self, scope: RetainedSourceScope) -> "L1Handler":
         """Bind exact ownership to this query without changing shared handlers."""

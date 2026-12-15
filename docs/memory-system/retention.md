@@ -118,9 +118,15 @@ the lexical scan, so this count is not an embedding count. A local encoding
 failure or timeout yields partial coverage (`archive_semantic_incomplete`).
 Retry with a narrower range to review the affected records. A pass can expose
 up to five `archive_lead` findings with the original references. These are
-possible matches requiring inspection. If lexical hits would crowd out all
-qualified leads, a multi-result window retains one clue. The single-result
-case keeps its direct hit. Leads do not establish a fact, a latest
+possible matches requiring inspection. The L1 ranker receives the qualified
+vector ranks and distance separation from the authorized neighborhood, even
+when only one original qualified. Like active retrieval, the comparison
+stops at the twentieth neighbor. A singleton has no measurable gap. A
+qualified clue can precede a run of otherwise indistinguishable vector-only
+neighbors without overriding direct hits or cross-encoder decisions.
+When the archive candidate window is filled with lexical hits, a multi-result
+window retains one clue. The single-result case keeps its direct hit.
+Leads do not establish a fact, a latest
 observation or exhaustive coverage. A dated exact question with no qualifying
 semantic match does not fall back to arbitrary records from the day.
 

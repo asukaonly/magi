@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 
 from magi.llm.window_budget import estimate_context_tokens
 from magi.memory.answering.window import memory_window_budget
-from .candidate_pool import merge_reviewed_matches
+from .candidate_pool import merge_reviewed_matches, prefer_qualified_lead
 from .evidence_selection import select_fact_leads
 from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
@@ -91,7 +91,7 @@ class ResultFusion:
         window = memory_window_budget(self._config.answer_model_context)
         budget = min(ceiling, max(0, window.input_capacity - estimate_context_tokens(question)))
         ranked = self._rank_l1_items(payload.l1_events)
-        selected = select_fact_leads(ranked, question, payload.trace)
+        selected = select_fact_leads(prefer_qualified_lead(ranked), question, payload.trace)
         if selected is not ranked:
             payload.trace["ordered_l1_evidence"] = True
             ranked = selected
