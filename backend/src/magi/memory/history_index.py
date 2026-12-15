@@ -11,7 +11,7 @@ from typing import Any
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_scan import HistoryScan
 from .history_results import HistoryResults
-from .history_text import TextSegment
+from .history_text import PackedText, TextSegment
 from .l1.embeddings.history_children import HistoryChildren
 from .personal_history import Event, HistoryChanged
 
@@ -38,8 +38,32 @@ class Window:
 
 
 @dataclass(frozen=True, slots=True)
+class _PackedBlock:
+    text: PackedText
+    children: HistoryChildren
+
+    @property
+    def size(self) -> int:
+        return self.text.size_bytes + len(self.children.counts) + 256
+
+    def expand(self) -> SearchBlock:
+        return SearchBlock(self.text.expand(), self.children)
+
+
+_StoredBlock = SearchBlock | _PackedBlock
+
+
+async def _store(block: SearchBlock) -> _StoredBlock:
+    # Keep small inputs and already compact repeated visits directly accessible.
+    if block.size < max(16 * 1024, 128 * len(block.text.keys)):
+        return block
+    packed = _PackedBlock(await asyncio.to_thread(PackedText.pack, block.text), block.children)
+    return packed if packed.size < block.size else block
+
+
+@dataclass(frozen=True, slots=True)
 class Segment:
-    blocks: tuple[SearchBlock, ...]
+    blocks: tuple[_StoredBlock, ...]
     size: int
 
 
@@ -90,7 +114,7 @@ class HistoryIndex:
             self._entries.move_to_end(key)
         return entry
 
-    def publish(self, key: Window, blocks: list[SearchBlock], size: int) -> None:
+    def publish(self, key: Window, blocks: list[_StoredBlock], size: int) -> None:
         if size > self.limit:
             return
         previous = self._entries.pop(key, None)
@@ -140,7 +164,7 @@ async def build_window(
     child = replace(scan, scope=replace(scan.scope, start=key.start, end=key.end), archive_revision=None)
     generation = index.generation
     size = 512
-    blocks: list[SearchBlock] = []
+    blocks: list[_StoredBlock] = []
     complete = True
     async for rows in child.batches():
         block = await prepare_block(scan.history.memory.l1, rows)
@@ -148,11 +172,15 @@ async def build_window(
             complete = False
             yield rows
             continue
-        size += block.size
-        if complete and size <= min(remaining, WINDOW_LIMIT):
-            blocks.append(block)
+        if complete and remaining >= size:
+            stored = await _store(block)
+            size += stored.size
+            if size <= min(remaining, WINDOW_LIMIT):
+                blocks.append(stored)
+            else:
+                blocks.clear()
+                complete = False
         else:
-            blocks.clear()
             complete = False
         yield block
     scan.partial |= child.partial
@@ -204,7 +232,7 @@ async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[E
         if segment is not None:
             remaining -= segment.size
             for block in segment.blocks:
-                yield block
+                yield await asyncio.to_thread(block.expand) if isinstance(block, _PackedBlock) else block
         else:
             async for item in build_window(scan, index, key, remaining):
                 yield item

@@ -249,3 +249,20 @@ async def test_preparation_skips_incomplete_week_and_rewarms_evicted_inputs(loca
     assert scan.await_count > 0
     after = await discover(owner, query="京都", include_archived=True)
     assert after == await _reference(owner, query="京都", include_archived=True)
+
+
+async def test_large_text_is_reused_losslessly_for_new_queries(local, monkeypatch):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "a", 1)
+    with sqlite3.connect(memory.l1_db_path) as db:
+        db.execute("UPDATE fact_events SET content=? WHERE event_id='a'", ("京都・音楽 " * 5000,))
+    assert await memory.history_preparation.prepare(owner)
+    assert 0 < memory.history_index.used < 16000
+    scan = AsyncMock(wraps=memory.l1.scan_history_batch)
+    monkeypatch.setattr(memory.l1, "scan_history_batch", scan)
+    query = dict(query="音楽", include_archived=True)
+    actual = await discover(owner, **query)
+    scan.assert_not_called()
+    assert actual["candidates"][0]["event"]["event_id"] == "a"
+    assert actual == await _reference(owner, **query)

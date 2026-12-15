@@ -146,3 +146,23 @@ def test_dense_scores_must_be_aligned_before_changing_statistics():
     ranking.add_segment(segment, [float("nan"), .9])
     assert list(ranking.background) == [.9]
     assert [key for key, _ in ranking.finish()] == ["0", "1"]
+
+
+def test_packed_features_restore_postings_lengths_and_repeat_identities():
+    rows = [_row(i, f"京都・音楽 🎵 {i} \x00 café\n\t𐐀") for i in range(1000)]
+    for row in rows[::3]:
+        row.update(
+            source="browser", correction_status="uncorrected",
+            metadata_json={
+                "title": "Music",
+                "source_connection_id": "laptop",
+                "projection": {"recall": {
+                    "scope": "one", "relation": "reading", "kind": "url", "key": "page",
+                }},
+            },
+        )
+    text = TextSegment.build(rows)
+    packed = history_text.PackedText.pack(text)
+    assert packed.size_bytes < text.size_bytes
+    assert packed.expand() == text
+    assert text._postings and any(text.identities)

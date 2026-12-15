@@ -854,7 +854,9 @@ Archive gaps and earlier retained-only intervals remain eligible. All
 windows feed one global ranking, including its full background population.
 
 A store budgets 160 MiB for prepared text and child selections and at most
-16 MiB per window. The newest fitting prefix is protected during a wide
+16 MiB per window. Large batches with many distinct texts may keep
+the feature columns and postings compressed in memory when that saves
+space. Only the current bounded batch needs expansion. The newest fitting prefix is protected during a wide
 scan. Overflow streams immediately. Neither limit restricts the requested
 dates. Entries are private to a storage session, clear and governance
 generation, user, device, source, connection, interval and segment revision.
@@ -862,7 +864,9 @@ A stale concurrent build cannot publish into a newer generation. Closing
 or clearing the store discards these derived inputs. They are never exported.
 
 The normal worker lifecycle schedules local-owner preparation after startup.
-After the initial pass it checks the input revision once per minute. Work
+After the initial pass it checks input revisions and evictions once per
+minute. An incomplete or oversized week does not block preparation of
+older windows while another full window fits. Work
 yields between bounded batches, pauses during foreground contention and
 stops before shutdown. It reads active projections and validates chunk
 membership without encoding or sending queries. Unprepared windows and

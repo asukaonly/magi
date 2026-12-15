@@ -4,7 +4,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+import json
 from sys import getsizeof
+import zlib
 
 import numpy as np
 
@@ -128,3 +130,31 @@ class TextSegment:
             bit = found & -found
             yield bit.bit_length() - 1
             found ^= bit
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PackedText:
+    """Lossless, process-local representation for batches with many distinct documents."""
+
+    columns: bytes
+    postings: bytes
+    length: int
+    expanded_size: int
+
+    @property
+    def size_bytes(self) -> int:
+        return getsizeof(self.columns) + getsizeof(self.postings) + 256
+
+    @classmethod
+    def pack(cls, text: TextSegment) -> PackedText:
+        columns = (text.keys, text.identities, text.documents, text.codes, text.frequency)
+        encoded = json.dumps(columns, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
+        return cls(zlib.compress(encoded, 1), zlib.compress(text._postings, 1), text.length, text.size_bytes)
+
+    def expand(self) -> TextSegment:
+        payload = zlib.decompress(self.columns).decode("utf-8", "surrogatepass")
+        keys, refs, documents, codes, frequency = json.loads(payload)
+        return TextSegment(
+            tuple(keys), tuple(map(tuple, refs)), tuple(documents), tuple(codes), tuple(frequency),
+            self.length, self.expanded_size, zlib.decompress(self.postings),
+        )
