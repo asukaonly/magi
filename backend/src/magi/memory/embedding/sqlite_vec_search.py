@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 from typing import Any, cast
 
 import numpy as np
@@ -10,6 +11,7 @@ import sqlite_vec
 
 from .embedding_service import EmbeddingResult
 from .ports import LocalVector, VectorSearchHit
+from .scoped_search import nearest_parents, scan_distances
 from .sqlite_vec_types import _deserialize_float32_blob
 
 
@@ -72,6 +74,30 @@ class SqliteVecSearchMixin:
                 continue
             hits.append(VectorSearchHit(entity_id=entity_id, distance=float(row["distance"])))
         return hits
+
+    async def scoped_neighbors(
+        self, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
+        partition_value: str | None, max_distance: float | None,
+    ) -> list[VectorSearchHit]:
+        """Use a short exact vec0 prefix only when it proves the scoped result."""
+        if not parents or limit <= 0:
+            return []
+        if len(parents) > _SQLITE_VEC_MAX_K and limit < _SQLITE_VEC_MAX_K:
+            # Both readers use L2. vec0 may choose arbitrarily among equal
+            # distances. A strictly worse last row rules out unseen ties at K.
+            # A short registry join alone never proves the scope was exhausted.
+            pool = await self.search(
+                embedding=embedding, partition_value=partition_value,
+                limit=min(_SQLITE_VEC_MAX_K, max(96, 4 * limit)),
+            )
+            if pool and isfinite(pool[-1].distance):
+                best = nearest_parents(pool, parents, limit, max_distance)
+                if len(best) == limit and best[-1].distance < pool[-1].distance:
+                    return best
+        return await scan_distances(
+            self, embedding=embedding, parents=parents, limit=limit,
+            partition_value=partition_value, max_distance=max_distance,
+        )
 
     async def distances(
         self, *, embedding: EmbeddingResult, entity_ids: list[str], partition_value: str | None,

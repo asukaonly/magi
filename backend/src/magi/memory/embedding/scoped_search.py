@@ -42,6 +42,21 @@ def nearest_parents(
     return nsmallest(limit, best.values(), key=lambda hit: (hit.distance, hit.entity_id))
 
 
+async def scan_distances(
+    index: _ExactDistanceReader, *, embedding: EmbeddingResult, parents: dict[str, str],
+    limit: int, partition_value: str | None, max_distance: float | None,
+) -> list[VectorSearchHit]:
+    """Score all eligible children with a bounded working set."""
+    keys = iter(parents)
+    best: list[VectorSearchHit] = []
+    while batch := list(islice(keys, 2048)):
+        rows = await index.distances(
+            embedding=embedding, entity_ids=batch, partition_value=partition_value,
+        )
+        best = nearest_parents((*best, *rows), parents, limit, max_distance)
+    return best
+
+
 async def search_scoped_vectors(
     index: VectorIndex, *, embedding: EmbeddingResult, parents: dict[str, str], limit: int,
     partition_value: str | None = None, max_distance: float | None = None,
@@ -60,14 +75,10 @@ async def search_scoped_vectors(
             partition_value=partition_value, max_distance=max_distance,
         )
     if isinstance(index, _ExactDistanceReader):
-        keys = iter(parents)
-        best: list[VectorSearchHit] = []
-        while batch := list(islice(keys, 2048)):
-            rows = await index.distances(
-                embedding=embedding, entity_ids=batch, partition_value=partition_value,
-            )
-            best = nearest_parents((*best, *rows), parents, limit, max_distance)
-        return best
+        return await scan_distances(
+            index, embedding=embedding, parents=parents, limit=limit,
+            partition_value=partition_value, max_distance=max_distance,
+        )
 
     target = min(limit, len(set(parents.values())))
     count = min(4096, max(32, target))

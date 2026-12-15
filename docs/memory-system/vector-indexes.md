@@ -129,7 +129,13 @@ For a scoped search the layer owner supplies the current vector ID to parent
 mapping. Each parent competes once with its closest eligible child. SQLite
 scores batches of permitted row IDs by exact L2 distance with the selected
 identity, dimension and optional partition. The batch size limits transfer,
-not the total number of eligible vectors.
+not the total number of eligible vectors. Above 4,096 eligible IDs SQLite
+may first check a short exact vec0 prefix in that partition. After filtering
+to permitted children and collapsing parents, the Kth winner must be
+strictly closer than the prefix boundary. Missing winners, a tie at the
+boundary or an inconclusive prefix require a full scoped distance scan.
+This shortcut never estimates the background distribution used by owner
+history and does not apply to approximate or remote providers.
 
 Both hybrid L1 retrieval and the event store's direct `search_events` apply
 the event scope before ranking distinct parents. Direct searches can attach

@@ -66,3 +66,41 @@ async def test_neighbor_search_grows_until_enough_distinct_allowed_parents():
     )
     assert calls == [32, 64]
     assert result == [VectorSearchHit("a-0", 0.0), VectorSearchHit("b", 1.0)]
+
+
+@pytest.mark.parametrize("case", ["strict", "ties", "crowded"])
+async def test_sqlite_large_scope_needs_a_strict_boundary_for_early_exit(tmp_path, monkeypatch, case):
+    from unittest.mock import AsyncMock
+
+    path = str(tmp_path / "prefix.db")
+    factory = SqliteVectorIndexFactory(l1_db_path=path, memory_db_path=path)
+    index = factory.create("l1")
+    try:
+        parents = {f"missing-{i}": "absent" for i in range(4097)}
+        for key, x, parent in [
+            ("hidden", 0.0, None), ("another-owner", 0.0, "another-owner"),
+            ("first", 0.1, "a"), ("duplicate", 0.2, "a"),
+            ("winner-b", 0.5, "b"), ("winner-c", 0.5, "c"),
+        ]:
+            owner = "them" if key == "another-owner" else "me"
+            await index.upsert(entity_id=key, embedding=_point(x), metadata={"partition_value": owner})
+            if parent:
+                parents[key] = parent
+        for i in range(100):
+            key = f"z-{i}"
+            if case != "crowded":
+                parents[key] = key
+            value = {"strict": 0.8, "ties": 0.5, "crowded": 0.01}[case]
+            await index.upsert(entity_id=key, embedding=_point(value), metadata={"partition_value": "me"})
+        search = AsyncMock(wraps=index.search)
+        distance = AsyncMock(wraps=index.distances)
+        monkeypatch.setattr(index, "search", search)
+        monkeypatch.setattr(index, "distances", distance)
+        hits = await search_scoped_vectors(
+            index, embedding=_point(0), parents=parents, partition_value="me", limit=2, max_distance=0.5,
+        )
+        assert [hit.entity_id for hit in hits] == ["first", "winner-b"]
+        assert search.await_count == 1
+        assert bool(distance.await_count) == (case != "strict")
+    finally:
+        await factory.close()
