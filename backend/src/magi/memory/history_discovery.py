@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import sqlite3
 from typing import Any, TypeVar
 
+from ..core.read_session import read_session
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_anchor import related_to
 from .history_governance import governance_revision
@@ -114,7 +115,7 @@ async def ranked_originals(
     separate_literals: bool = False,
 ) -> RankedHistory:
     """Read, rank, then reauthorize originals. No model answer policy or draft writes."""
-    async with history.memory.history_search_slots:
+    async with history.memory.history_search_slots, read_session():
         revision = await governance_revision(history.memory)
         spec = EventHistoryQuery(
             user_id=history.user_id, watermark=0, start=start, end=end, source_type=source_type,

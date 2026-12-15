@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional, cast
 
 from ...event_contracts import MemoryDomain, MemoryEvent
 from ...event_retrieval import EventSearchScope
-from ..ports import EventHistoryQuery, EventQuery, EventEvidenceReference, EventSourceIdentity, event_search_port
+from ..ports import EventHistoryQuery, EventQuery, EventEvidenceReference, EventSourceIdentity, event_search_port, local_history_port, LocalHistoryReader
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .common import L1EventQueryHostProtocol
 from .idempotency import L1EventIdempotencyMixin
@@ -278,13 +278,17 @@ class L1EventQueryMixin(
         records = await host.event_repository.query_event_history(query)
         return [host._record_to_dict(record, include_embedding_fields=False) for record in records]
 
+    def local_history_reader(self) -> LocalHistoryReader | None:
+        host = cast(L1EventQueryHostProtocol, self)
+        return local_history_port(host.event_repository)
+
     async def scan_history_batch(
         self, scope: EventHistoryQuery, *, full_records: bool,
     ) -> tuple[list[dict[str, Any]], bool]:
         """Read ranking inputs. An arbitrary host predicate may require every field."""
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
-        search = event_search_port(host.event_repository)
+        search = self.local_history_reader() or event_search_port(host.event_repository)
         if search is None or full_records:
             rows = await self.query_event_history(scope)
             return rows, len(rows) == scope.limit

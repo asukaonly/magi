@@ -32,7 +32,9 @@ from magi_plugin_sdk.storage_models.event_search import (
     HISTORY_SCAN_SIZE as HISTORY_SCAN_SIZE,
     SEARCH_PAGE_SIZE as SEARCH_PAGE_SIZE,
 )
-from magi_plugin_sdk.storage_ports.event_search import EventSearchOperations as EventSearchOperations
+from magi_plugin_sdk.storage_ports.event_search import (
+    EventSearchOperations as EventSearchOperations, LocalHistoryReader as LocalHistoryReader,
+)
 from magi_plugin_sdk.storage_ports.events import EventStorageOperations
 
 
@@ -49,3 +51,14 @@ class _EventSearchBinding(Protocol):
 def event_search_port(repository: MemoryEventRepository) -> EventSearchOperations | None:
     """Use only a declared query port. Base providers need no optional methods."""
     return repository.scoped_search if isinstance(repository, _EventSearchBinding) else None
+
+
+@runtime_checkable
+class _LocalHistoryBinding(Protocol):
+    @property
+    def local_history(self) -> LocalHistoryReader | None: ...
+
+
+def local_history_port(repository: MemoryEventRepository) -> LocalHistoryReader | None:
+    """Obtain a session-bound projection reader without assuming the database kind."""
+    return repository.local_history if isinstance(repository, _LocalHistoryBinding) else None
