@@ -225,3 +225,51 @@ async def test_extra_excerpts_only_revisit_winning_originals(storage):
     assert len(rows[0]["matched_chunks"]) > 1
     requests = [call.arguments["event_ids"] for call in provider.calls if call.operation == "fetch_events"]
     assert requests and all(ids == ["winner::nested"] for ids in requests)
+
+
+async def test_host_rejected_phase_advances_only_after_exhaustion_and_never_relaxes_strict(storage):
+    from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope
+
+    provider, _, store = storage
+    await store.store(_event("allowed", "persimmon"))
+    for n in range(33):
+        await store.store(_event(f"blocked-{n}", "persimmon in autumn"))
+    access = RetainedSourceScope(("allowed",), lambda row: row["event_id"] == "allowed")
+    handler = L1Handler(store, retained_scope=access)
+    provider.calls.clear()
+    assert await handler._bm25_path("persimmon autumn", 1, scope=_scope()) == ["allowed"]
+    attempts = [call.arguments["query"] for call in provider.calls if call.operation == "bm25_in_scope"]
+    assert any(item["offset"] for item in attempts)
+    assert attempts[-1]["phase"] > 0
+    assert all("authorize" not in item for item in attempts)
+    assert not await handler._temporal_bm25_path("persimmon autumn", 1, scope=_scope())
+
+    await store.store(_event("winner", "persimmon in autumn"))
+    handler = L1Handler(store, retained_scope=RetainedSourceScope(
+        ("both",), lambda row: row["event_id"] in {"allowed", "winner"},
+    ))
+    assert await handler._bm25_path("persimmon autumn", 5, scope=_scope()) == ["winner"]
+    assert await handler._temporal_bm25_path("persimmon autumn", 5, scope=_scope()) == ["winner"]
+
+
+async def test_base_provider_prefix_is_bounded_and_incomplete_authorized_hits_are_explicit(storage, monkeypatch):
+    from magi.memory.event_retrieval import LexicalWindowIncomplete
+    from magi.memory.hybrid_retrieval.retained_scope import capture_lexical_gaps
+    from magi.memory.l1.retrieval import fts
+
+    provider, opened, store = storage
+    for n in range(8):
+        await store.store(_event(f"e{n}", "persimmon", source="chat" if n else "diary"))
+    store.event_repository = EventRepositoryProxy(provider, opened.model_copy(update={"capabilities": frozenset()}))
+    monkeypatch.setattr(fts, "SEARCH_PAGE_SIZE", 4)
+    provider.calls.clear()
+    with pytest.raises(LexicalWindowIncomplete, match="lexical_prefix_budget") as failure:
+        await store.bm25_search("persimmon", limit=2, scope=_scope())
+    assert [key for key, _ in failure.value.hits] == ["e0"]
+    assert [call.arguments["limit"] for call in provider.calls if call.operation == "bm25_search"] == [2, 4]
+    with capture_lexical_gaps() as gaps:
+        assert await L1Handler(store)._bm25_path("persimmon", 2, scope=_scope()) == ["e0"]
+    assert gaps == {"lexical_prefix_budget"}
+    with capture_lexical_gaps() as gaps:
+        assert await L1Handler(store)._bm25_path("persimmon", 1, scope=_scope()) == ["e0"]
+    assert not gaps

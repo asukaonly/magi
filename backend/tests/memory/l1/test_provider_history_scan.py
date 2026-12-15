@@ -170,3 +170,30 @@ async def test_sqlite_literal_history_matches_retained_unicode_substrings_across
     for key in ids:
         await store.mark_deleted(key)
     await literals()
+
+
+async def test_service_reports_base_lexical_gap_without_leaking_into_next_request(owner):
+    from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+
+    history, provider, opened = owner
+    store = history.memory.l1
+    await store.store(_event("visible", "persimmon"))
+    await store.store(_event("other", "persimmon in autumn"))
+    store.event_repository = EventRepositoryProxy(provider, opened.model_copy(update={"capabilities": frozenset()}))
+    service = HybridRetrievalService(history.memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
+    request = RetrievalQuery(
+        query="persimmon autumn", query_mode="event_stream", user_id="me",
+        include_conversation=True, is_local_llm=True,
+    )
+    with bind_retained_scope(RetainedSourceScope(("visible",), lambda row: row["event_id"] == "visible")):
+        partial = await service.query(request)
+        assert partial.trace["l1_lexical_coverage"] == {
+            "status": "partial", "reasons": ["lexical_phase_unavailable"],
+        }
+        assert not partial.l1_events
+
+        store.event_repository = EventRepositoryProxy(provider, opened)
+        complete = await service.query(request)
+        assert "l1_lexical_coverage" not in complete.trace
+        assert [row["event_id"] for row in complete.l1_events] == ["visible"]

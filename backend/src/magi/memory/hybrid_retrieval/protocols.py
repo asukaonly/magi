@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
-from ..event_retrieval import EventSearchScope
+from ..event_retrieval import EventSearchScope, LexicalAuthorization
 
 
 # ---------------------------------------------------------------------------
@@ -24,8 +24,6 @@ from ..event_retrieval import EventSearchScope
 @runtime_checkable
 class L1StoreProtocol(Protocol):
     """Interface expected by :class:`L1Handler` from the L1 event store."""
-
-    db_path: str
 
     async def bm25_search(
         self,
@@ -38,6 +36,7 @@ class L1StoreProtocol(Protocol):
         end_time: Optional[float] = ...,
         strict: bool = ...,
         scope: EventSearchScope | None = ...,
+        authorize: LexicalAuthorization | None = ...,
         l1_retrieval_scopes: Optional[List[str]] = ...,
     ) -> List[Tuple[str, float]]: ...
 

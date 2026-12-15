@@ -11,6 +11,7 @@ from typing_extensions import TypedDict
 from .event_history import EventHistoryQuery
 
 SEARCH_PAGE_SIZE = 4096
+LEXICAL_PHASES = 16
 ChunkPosition: TypeAlias = tuple[float, int, int]
 
 
@@ -38,12 +39,28 @@ class EventLexicalQuery:
     offset: int = 0
     scope: EventSearchScope | None = None
     history: EventHistoryQuery | None = None
+    phase: int = 0
 
     def __post_init__(self) -> None:
         if (self.scope is None) == (self.history is None):
             raise ValueError("Exactly one lexical scope is required")
-        if not 1 <= self.limit <= SEARCH_PAGE_SIZE or self.offset < 0:
+        if not 1 <= self.limit <= SEARCH_PAGE_SIZE or self.offset < 0 or not 0 <= self.phase < LEXICAL_PHASES:
             raise ValueError("Invalid lexical page")
+
+
+@dataclass(frozen=True, slots=True)
+class EventLexicalPage:
+    """Provider-owned matching stages, retried only after host authorization."""
+
+    hits: list[tuple[str, float]]
+    phase: int
+    next_phase: int | None = None
+
+    def __post_init__(self) -> None:
+        if len(self.hits) > SEARCH_PAGE_SIZE or not 0 <= self.phase < LEXICAL_PHASES:
+            raise ValueError("Invalid lexical result")
+        if self.next_phase is not None and not self.phase < self.next_phase < LEXICAL_PHASES:
+            raise ValueError("Lexical phase must advance")
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,8 +8,10 @@ from typing import Any, Dict, List, Optional
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .answerability import extract_query_tokens, extract_quoted_spans
 from .debug_detail import DETAIL_LIMIT, event_record, log_detail
-from ..event_retrieval import EventSearchScope
+from ..event_retrieval import EventSearchScope, LexicalWindowIncomplete
 from .models import L1Conditions, TimeRange
+from .protocols import L1StoreProtocol
+from .retained_scope import RetainedSourceScope, record_lexical_gap
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,9 @@ def search_scope(
 class L1SearchPathMixin:
     """Run the BM25, vector, keyword, and temporal L1 search paths."""
 
+    _store: L1StoreProtocol
+    _retained_scope: RetainedSourceScope | None
+
     async def _bm25_path(self, query: str, limit: int, *, scope: EventSearchScope) -> list[str]:
         ids, self._last_bm25_path_details = await self._bm25_path_with_details(query, limit, scope, strict=False)
         return ids
@@ -49,27 +54,20 @@ class L1SearchPathMixin:
     ) -> tuple[list[str], dict[str, dict[str, Any]]]:
         """Constrain lexical ranking to the requested dates, then refill after authorization."""
         try:
-            count, offset = min(limit, 500), 0
-            accepted: list[tuple[str, float]] = []
-            while len(accepted) < limit:
-                hits = await self._store.bm25_search(
-                    query, limit=count, offset=offset, strict=strict, scope=scope,
-                )
-                if not hits:
-                    break
-                allowed = await self._eligible_ids([key for key, _ in hits], scope)
-                accepted.extend((key, score) for key, score in hits if key in allowed)
-                if len(hits) < count:
-                    break
-                offset += len(hits)
-                count = min(500, count * 2)
-            accepted = accepted[:limit]
-            return [key for key, _ in accepted], {
-                key: {"rank": rank, "score": score} for rank, (key, score) in enumerate(accepted, 1)
-            }
+            accepted = await self._store.bm25_search(
+                query, limit=limit, strict=strict, scope=scope,
+                authorize=lambda ids: self._eligible_ids(ids, scope),
+            )
+        except LexicalWindowIncomplete as exc:
+            record_lexical_gap(exc.reason)
+            accepted = exc.hits
         except Exception as exc:
+            record_lexical_gap("lexical_read_failed")
             logger.warning("BM25 path failed: %s", exc)
             return [], {}
+        return [key for key, _ in accepted], {
+            key: {"rank": rank, "score": score} for rank, (key, score) in enumerate(accepted, 1)
+        }
 
     async def _eligible_ids(self, ids: list[str], scope: EventSearchScope) -> set[str]:
         accepted: set[str] = set()
@@ -110,7 +108,7 @@ class L1SearchPathMixin:
     ) -> list[str]:
         """Read matching pages until the visible keyword window is full."""
         try:
-            events = []
+            events: list[dict[str, Any]] = []
             offset = 0
             event_types = scope["event_types"] or []
             while len(events) < limit:

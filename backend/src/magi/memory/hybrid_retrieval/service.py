@@ -29,7 +29,7 @@ from ..privacy_filter import (
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
-from .retained_scope import current_retained_scope
+from .retained_scope import capture_lexical_gaps, current_retained_scope
 from .models import (
     IntentDeciderInput,
     RetrievalConfig,
@@ -193,9 +193,11 @@ class HybridRetrievalService(
 
     async def query(self, request: RetrievalQuery) -> RetrievalPayload:
         """Execute a layer-aware retrieval query."""
-        with timing_scope() as durations:
+        with timing_scope() as durations, capture_lexical_gaps() as gaps:
             result = await measure("total", self._query(request))
             result.trace["timing_ms"] = dict(durations)
+            if gaps:
+                result.trace["l1_lexical_coverage"] = {"status": "partial", "reasons": sorted(gaps)}
             return result
 
     async def _query(self, request: RetrievalQuery) -> RetrievalPayload:
@@ -291,7 +293,7 @@ class HybridRetrievalService(
         )
         resolved_mode = normalize_query_mode(request.query_mode)
         mode_explicit = resolved_mode is not None and resolved_mode in VALID_MODES
-        if not mode_explicit:
+        if resolved_mode is None or not mode_explicit:
             resolved_mode = "exact_fact"
         raw_query_mode = str(request.query_mode or "").strip().lower()
         intent_query_mode_hint = (
@@ -747,7 +749,7 @@ class HybridRetrievalService(
         catalog = getattr(memory, "l2_entity_catalog", None)
         embedding_service = getattr(catalog, "embedding_service", None) if catalog else None
         edge_vector_index = None
-        if embedding_service is not None:
+        if catalog is not None and embedding_service is not None:
             try:
                 edge_vector_index = catalog.edge_vector_index
             except Exception:

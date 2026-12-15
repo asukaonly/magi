@@ -21,6 +21,7 @@ from magi_plugin_sdk.storage_models.event_search import (
     ChunkPosition as ChunkPosition,
     EventChunkPage as EventChunkPage,
     EventChunkQuery as EventChunkQuery,
+    EventLexicalPage as EventLexicalPage,
     EventLexicalQuery as EventLexicalQuery,
     EventHistoryBatch as EventHistoryBatch,
     EventHistoryRow as EventHistoryRow,

@@ -274,8 +274,20 @@ providers use paged reads and visible-chunk verification through the event
 port. SQLite applies event filters inside each BM25 phase, before deciding
 whether a relaxed match is needed. History BM25 uses the same owner, source
 connection, watermark and half-open time constraints as the original reader.
-Structured plugins retain their own FTS phase selection. BM25 and keyword
-paths replenish candidates after event or device filtering.
+Providers offering `event_search_v1` name the current matching stage and
+the next permitted stage in `EventLexicalPage`. Host-only device and source
+checks run on bounded pages, outside the plugin. The host advances to the
+next stage only after exhausting a stage without a single authorized match.
+Strict queries never enter an OR fallback. An authorized match ends stage
+selection even when it cannot fill the requested result count.
+
+The base event port has no FTS offset or stage control. Its scoped fallback
+requests at most a 4,096-hit prefix at a time and observes the fallback
+deadline. An exhausted prefix or an entirely filtered stage with no way to
+inspect later stages reports an incomplete lexical read. Hybrid retrieval
+can retain verified hits and records `l1_lexical_coverage.status=partial`
+in its request trace. Active-only owner discovery reports partial coverage.
+Neither result establishes absence or an exhaustive count.
 TimeRange endpoints are inclusive. Calendar
 operations already translate exclusive civil endpoints at query resolution.
 See [scoped nearest neighbors](vector-indexes.md#scoped-nearest-neighbors)

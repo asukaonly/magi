@@ -57,6 +57,24 @@ class RetainedSourceScope:
 
 
 _current: ContextVar[RetainedSourceScope | None] = ContextVar("retained_source_scope", default=None)
+_lexical_gaps: ContextVar[set[str] | None] = ContextVar("lexical_gaps", default=None)
+
+
+@contextmanager
+def capture_lexical_gaps() -> Iterator[set[str]]:
+    """Collect incomplete paths from concurrent plans without sharing handler state."""
+    gaps: set[str] = set()
+    token = _lexical_gaps.set(gaps)
+    try:
+        yield gaps
+    finally:
+        _lexical_gaps.reset(token)
+
+
+def record_lexical_gap(reason: str) -> None:
+    gaps = _lexical_gaps.get()
+    if gaps is not None:
+        gaps.add(reason)
 
 
 def current_retained_scope() -> RetainedSourceScope | None:
