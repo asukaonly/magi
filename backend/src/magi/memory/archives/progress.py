@@ -65,6 +65,9 @@ class ArchiveScan:
     next_cursor: str | None = None
     ranker: ArchiveRanker | None = field(default=None, repr=False)
     active_states: Callable[[list[str]], Awaitable[dict[str, bool]]] | None = field(default=None, repr=False)
+    # Internal bounded aggregators consume only authorized matches. Callers
+    # discard the accumulator if the scan fails its final revision check.
+    observe_l1: Callable[[ArchivedL1Evidence], None] | None = field(default=None, repr=False)
     semantic_incomplete: bool = False
     semantic_ids: set[str] = field(default_factory=set, repr=False)
 

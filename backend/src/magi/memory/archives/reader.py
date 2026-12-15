@@ -366,6 +366,8 @@ class ArchiveReader:
                                                     continue
                                             if not lexical:
                                                 continue
+                                            if scan and scan.observe_l1 and isinstance(item, ArchivedL1Evidence):
+                                                scan.observe_l1(item)
                                             total += 1
                                             entry = (
                                                 bool(scan and normalized_query and normalized_query in item.content.casefold()),
