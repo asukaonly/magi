@@ -813,7 +813,8 @@ async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope
                 "event_id": f"{account}-{number}", "content": f"Page {number}", "timestamp": number,
                 "source": "reader", "l1_retrieval_scope": "fact_authoritative", "user_id": "u1",
                 "metadata_json": {
-                    "source_domain": "browser", "source_provider": "reader", "source_connection_id": account,
+                    "source_domain": "timeline", "source_provider": "", "source_connection_id": account,
+                    "source_plugin_id": "reader",
                     "source_id": "history", "source_object_id": str(number), "source_object_version": "v1",
                     "source_facets": [
                         {"name": "browser.domain", "text": "example.com"},
@@ -841,7 +842,8 @@ async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope
     async def recall():
         result = await service.retrieve(
             RetrievalQuery(query="Count visits to example.com", user_id="u1"),
-            source_scope={"account": "work"}, retrieval_policy="memory_only",
+            source_scope={"account": "work", "domain": "browser", "provider": "reader"},
+            retrieval_policy="memory_only",
         )
         return result["recall"]
 
@@ -877,3 +879,105 @@ async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope
     result = await recall()
     assert result["coverage"]["reason"] == "memory_changed"
     assert not result.get("structured_results")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "plugin", "domain", "facets"), [
+    ("chrome_history", "chrome-history", "browser", [{"name": "browser.domain", "text": "example.com"}]),
+    ("edge_history", "edge-history", "browser", [{"name": "browser.visit_count", "numeric": 1}]),
+    ("netease_music", "netease-music", "music", [{"name": "music.track", "text": "Ferry"}]),
+    ("system_media", "system-media", "music", [{"name": "music.artist", "text": "Anne"}]),
+    ("photo_library_apple_photos", "apple-photos", "photo", [{"name": "photo.count", "numeric": 2}]),
+    ("calendar", "calendar", "calendar", []),
+    ("third_party_2026", "test-import", "browser", [{"name": "browser.domain", "text": "example.com"}]),
+])
+async def test_scoped_timeline_original_uses_host_identity_before_and_after_planning(
+    tmp_path, source, plugin, domain, facets,
+):
+    from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
+
+    event = local_event("work", "Ferry at the harbor")
+    event.update(source=source, archived=True)
+    event["metadata"].update(
+        source_domain="timeline", source_id=f"timeline.{source}", source_provider="", source_plugin_id=plugin,
+        source_facets=facets,
+    )
+    service, _, connections = setup_service(tmp_path, None)
+    connections["work"] = PluginConnection(connection_id="work", plugin_id=plugin, display_name="Work", enabled=False)
+
+    async def query(request):
+        predicate = current_retained_scope()
+        assert predicate and predicate.allows(event)
+        assert not predicate.allows(dict(event, metadata={**event["metadata"], "source_plugin_id": "other"}))
+        return local_payload([event], domain_hint=domain)
+
+    service.memory.query = query
+    for scope in ({"account": "work"}, {"domain": domain}, {"provider": plugin},
+                  {"account": "work", "domain": domain, "provider": plugin}):
+        result = await service.retrieve(
+            RetrievalQuery(query="Where was the ferry?"), source_scope=scope, retrieval_policy="memory_only",
+        )
+        assert [row["memory_ref"] for row in result["recall"]["findings"]] == ["event-work"]
+
+
+@pytest.mark.asyncio
+async def test_scoped_timeline_does_not_guess_source_authority_from_labels_or_short_names(tmp_path):
+    from magi_plugin_sdk.source_query import SourceScope
+
+    event = local_event("work", "Chrome music calendar")
+    event["source"] = "chrome_history"
+    event["metadata"].update(
+        source_domain="timeline", source_provider="", source_plugin_id="chrome-history",
+        projection={"recall": {"label_en": "Music"}},
+        source_facets=[{"name": "browser.domain", "text": "example.com"}],
+    )
+    service, _, connections = setup_service(tmp_path, local_payload([event], domain_hint="music"))
+    connections["work"] = PluginConnection(
+        connection_id="work", plugin_id="chrome-history", display_name="Work", enabled=False,
+    )
+    request = RetrievalQuery(query="Chrome")
+    account = await service.retrieve(request, source_scope={"account": "work"}, retrieval_policy="memory_only")
+    assert account["recall"]["findings"]
+    for scope in (
+        {"provider": "chrome"}, {"domain": "music"}, {"account": "other"},
+        {"account": "work", "object_id": "another"}, {"account": "work", "thread_id": "another"},
+        {"account": "work", "domain": "music", "provider": "chrome-history"},
+    ):
+        result = await service.retrieve(request, source_scope=scope, retrieval_policy="memory_only")
+        assert not result["recall"]["findings"]
+
+    scope = service._retained_scope(SourceScope(domain="browser", provider="chrome-history"), [])
+    assert scope.allows(event)
+    for changed in (
+        {"source_domain": "mail"}, {"source_provider": "different"}, {"source_plugin_id": None},
+        {"source_facets": []}, {"source_facets": [{"name": "browser.domain", "text": ""}]},
+        {"source_facets": [{"name": "browser.custom", "text": "other"}]},
+        {"source_facets": [], "_facet_domains": ["browser"]},
+    ):
+        assert not scope.allows({**event, "metadata": {**event["metadata"], **changed}})
+
+
+@pytest.mark.asyncio
+async def test_queryable_source_types_do_not_hide_other_retained_owners_in_the_domain(tmp_path):
+    from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
+
+    event = local_event("old")
+    event["source"] = "retained_letters"
+    event["metadata"].update(source_id="old_letters", source_domain="mail", source_plugin_id="letters")
+    service, registry, connections = setup_service(tmp_path, None)
+    make_source(registry, connections)
+    connections["old"] = PluginConnection(
+        connection_id="old", plugin_id="letters", display_name="Old", enabled=False,
+    )
+
+    async def query(request):
+        assert request.source_filters == ["mail", "retained_letters"]
+        assert current_retained_scope().allows(event)
+        return local_payload([event])
+
+    service.memory.query = query
+    result = await service.retrieve(
+        RetrievalQuery(query="Travel", source_filters=["mail", "retained_letters"]),
+        source_scope={"domain": "mail"}, retrieval_policy="memory_only",
+    )
+    assert [row["memory_ref"] for row in result["recall"]["findings"]] == ["event-old"]

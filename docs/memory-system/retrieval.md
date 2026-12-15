@@ -421,6 +421,16 @@ together. Unknown ownership fails closed. Known unloaded connections can still
 match retained metadata. Archive reads apply the same check, with continuation
 bound to the requested scope.
 
+The planner's domain hint selects possible follow-up reads. Only an
+explicit domain constrains ownership. Live-query registrations never
+enumerate the entire retained corpus. A timeline original can establish
+a narrower domain through its exact source type or validated browser,
+music or photo facets. This requires the host-recorded plugin ID to match
+the connection. A declared provider must match as declared. Without one,
+only the exact bound plugin ID can substitute for it. Display labels and
+abbreviated names do not prove ownership. The same checks cover every
+counted original, including those outside the displayed page.
+
 Scoped plans use original events and skip cross-source graph expansion and
 derived-layer ranking, which cannot prove ownership before scoring. A retained
 derivative must have all its originals in scope. Queries without an explicit

@@ -19,7 +19,7 @@ from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.finding_window import fit_finding_page
 from ...memory.hybrid_retrieval.models import RetrievalPayload
 from ...memory.hybrid_retrieval.retained_scope import (
-    RetainedSourceScope, bind_retained_scope, capture_structured_dependencies,
+    RetainedSourceScope, bind_retained_scope, capture_structured_dependencies, retained_facet_domains,
 )
 from ...memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from ...memory.retrieval_projection import named_subject_unconfirmed, project_historical_recall
@@ -89,12 +89,23 @@ class PersonalRetrievalService:
             # A disabled or unloaded historical source must prove its own domain/provider.
             registered = (ref["connection_id"], ref["source_id"]) in owners
             metadata = event_metadata(event)
+            plugin_id = metadata.get("source_plugin_id")
+            if plugin_id is not None and plugin_id != connection.plugin_id:
+                return False
             domain = metadata.get("source_domain")
-            provider = metadata.get("source_provider")
             if scope.domain and (domain or not registered) and domain != scope.domain:
-                return False
-            if scope.provider and (provider or not registered) and str(provider or "").casefold() != scope.provider.casefold():
-                return False
+                # A timeline registration describes a surface. Only host-bound
+                # originals may prove a narrower domain through their exact
+                # source type or their declared structured observation fields.
+                if domain != "timeline" or not plugin_id:
+                    return False
+                if scope.domain != event.get("source") and scope.domain not in retained_facet_domains(event):
+                    return False
+            provider = metadata.get("source_provider")
+            if scope.provider and (provider or not registered):
+                if provider:
+                    return isinstance(provider, str) and provider.casefold() == scope.provider.casefold()
+                return plugin_id == scope.provider
             return True
 
         return RetainedSourceScope(
@@ -132,11 +143,8 @@ class PersonalRetrievalService:
         source_boundary = None
         if explicit.domain or explicit.provider or explicit.account:
             source_boundary = self._retained_scope(explicit, selected)
-        if selected:
-            sources = {c.source.source_type for c in selected}
-            if request.source_filters:
-                sources.intersection_update(request.source_filters)
-            local_request.source_filters = sorted(sources) or request.source_filters
+        # Queryable providers are a subset of the retained sources. Preserve
+        # caller filters and check each original under the bound scope.
         with (
             bind_retained_scope(source_boundary), timing_scope() as durations,
             capture_structured_dependencies() as dependencies,
@@ -156,7 +164,8 @@ class PersonalRetrievalService:
         # Semantic domain hints choose follow-up, while explicitly named sources constrain evidence.
         restricted = bool(explicit.domain or scope.provider or scope.account or scope.object_id or scope.thread_id)
         if restricted:
-            source_boundary = self._retained_scope(scope, selected)
+            authority = scope.model_copy(update={"domain": explicit.domain})
+            source_boundary = self._retained_scope(authority, self.candidates(authority))
             structured = payload.structured_results
             payload = await source_boundary.restrict_verified(
                 payload, memory=self.memory, request=local_request,

@@ -7,6 +7,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
+from magi_plugin_sdk.storage_models.source_facets import extract_source_facets
+
 from .models import RetrievalPayload, RetrievalQuery
 
 
@@ -106,6 +108,27 @@ def capture_structured_dependencies() -> Iterator[list[dict[str, Any]]]:
         _dependencies.reset(token)
 
 
+_DOMAIN_FIELDS = frozenset({
+    "browser.domain", "browser.visit_count",
+    "music.track", "music.track_alias", "music.artist", "music.album", "music.play_count",
+    "photo.primary_location", "photo.location_name", "photo.location_alias", "photo.count",
+})
+
+
+def retained_facet_domains(event: dict[str, Any]) -> frozenset[str]:
+    """Return only validated observation domains, independent of localized labels."""
+    # Only the in-memory dependency projection below can supply a frozenset.
+    # A persisted event or a source-provided JSON field cannot supply it.
+    cached = event.get("_facet_domains")
+    if isinstance(cached, frozenset):
+        return cached
+    return frozenset(
+        facet.facet_name.partition(".")[0]
+        for facet in extract_source_facets(event)
+        if facet.facet_name in _DOMAIN_FIELDS
+    )
+
+
 def record_structured_dependencies(events: list[dict[str, Any]]) -> None:
     """Remember ownership for every counted event, even those omitted from the item list."""
     from ..privacy_filter import parse_event_metadata
@@ -117,10 +140,11 @@ def record_structured_dependencies(events: list[dict[str, Any]]) -> None:
         metadata = parse_event_metadata(event.get("metadata_json") or event.get("metadata"))
         dependencies.append({
             "event_id": event["event_id"], "timestamp": event["timestamp"], "source": event["source"],
+            "_facet_domains": retained_facet_domains(event),
             "metadata": {
                 name: metadata[name] for name in (
                     "source_connection_id", "source_id", "source_object_id", "source_object_version",
-                    "source_domain", "source_provider", "thread_id",
+                    "source_domain", "source_provider", "source_plugin_id", "thread_id",
                 ) if isinstance(metadata.get(name), str)
             },
         })
