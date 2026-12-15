@@ -10,7 +10,6 @@ import sys
 import aiosqlite
 import numpy as np
 from numpy.typing import NDArray
-import sqlite_vec
 
 from .ports import LocalVector
 
@@ -42,7 +41,8 @@ class BlockPlan:
 class BlockPlans:
     """An index handle owns only hashes and physical offsets, never raw blobs."""
 
-    def __init__(self) -> None:
+    def __init__(self, extension_version: str) -> None:
+        self.extension_version = extension_version
         self._entries: OrderedDict[Key, BlockPlan] = OrderedDict()
         self._size = 0
 
@@ -92,7 +92,7 @@ async def read_blocks(
     block_bytes = _BLOCK_ROWS * dimension * 4
     max_blocks = min(_WORK_BYTES // block_bytes, max(1, len(ids) // 128))
     if (not max_blocks or sys.byteorder != "little"
-            or sqlite_vec.__version__ != _BLOCK_VERSION):
+            or plans.extension_version != _BLOCK_VERSION):
         return None
     encoded = json.dumps(ids)
     key = (table, model_key, dimension, hashlib.sha256(encoded.encode()).digest())

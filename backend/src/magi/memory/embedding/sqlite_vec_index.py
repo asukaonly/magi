@@ -126,7 +126,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoring
                 raise
             self._db = db
             self._read_token = object()
-            self._block_plans = BlockPlans()
+            self._block_plans = BlockPlans(sqlite_vec.__version__)
             self._initialized = True
 
     @asynccontextmanager
@@ -287,7 +287,7 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoring
                 return
             await self._db.close()
             self._db = None
-            self._block_plans = BlockPlans()
+            self._block_plans = BlockPlans(sqlite_vec.__version__)
             self._initialized = False
 
     async def _ensure_registry_schema(self, db: aiosqlite.Connection) -> None:
