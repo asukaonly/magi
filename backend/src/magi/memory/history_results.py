@@ -32,7 +32,8 @@ class _Page:
 class HistoryResults:
     """Reuse a full-coverage page only within one verifiable local ranking space."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, enabled: bool = True) -> None:
+        self._enabled = enabled
         self._pages: OrderedDict[tuple[Any, ...], _Page] = OrderedDict()
 
     async def lookup(
@@ -43,7 +44,7 @@ class HistoryResults:
         l1 = scan.history.memory.l1
         try:
             scan.vector_revision = await l1.history_vector_revision()
-            if scan.vector_revision is None or not scan.archived or limit > 100:
+            if not self._enabled or scan.vector_revision is None or not scan.archived or limit > 100:
                 return None, None
             key = (
                 scan.scope, scan.history.client_id, scan.generation, scan.visibility,

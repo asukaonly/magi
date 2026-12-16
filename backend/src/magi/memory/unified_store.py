@@ -258,7 +258,7 @@ class UnifiedMemoryStore(
 
         self._initialized = False
         self._write_lock = asyncio.Lock()
-        self.history_index = HistoryIndex()
+        self.history_index = HistoryIndex(config_getter=self._memory_config_getter)
         self.history_preparation = HistoryPreparation()
         self.history_search_slots = asyncio.Semaphore(DEFAULT_BUDGET.concurrent_scans)
         self._clear_barrier = AsyncOperationBarrier()

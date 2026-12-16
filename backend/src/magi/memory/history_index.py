@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
 import sqlite3
 from typing import Any
 
 from ..core.persistence_errors import PersistenceUnavailableError
+from .history_policy import HistoryPolicy
 from .history_scan import HistoryScan
 from .history_results import HistoryResults
 from .history_text import PackedText, TextSegment
@@ -73,25 +74,57 @@ WINDOW_LIMIT = 16 * 1024**2
 class HistoryIndex:
     """Only complete windows are reusable. On eviction a query streams the original scope."""
 
-    def __init__(self, max_bytes: int = 160 * 1024**2) -> None:
-        self.limit = max_bytes
-        self.results = HistoryResults()
-        self.used = 0
+    def __init__(
+        self, max_bytes: int = 160 * 1024**2, *, config_getter: Callable[[], Any] | None = None,
+    ) -> None:
+        self._config = config_getter
+        self._policy = HistoryPolicy(max_bytes, max_bytes > 0)
+        self.results = HistoryResults(enabled=max_bytes > 0)
+        self._used = 0
         self.generation = object()
         self._reader: object | None = None
         self._epoch: tuple[Any, ...] = ()
         self.evictions = 0
         self._entries: OrderedDict[Window, Segment] = OrderedDict()
 
+    def configure(self) -> HistoryPolicy:
+        """Read live preferences at request, idle-work and statistics boundaries."""
+        if self._config is not None:
+            policy = HistoryPolicy.resolve(self._config())
+            if self._policy != policy:
+                self.limit = policy.cache_bytes
+                self._policy = policy
+        return self._policy
+
+    @property
+    def limit(self) -> int:
+        return self.configure().cache_bytes
+
+    @limit.setter
+    def limit(self, value: int) -> None:
+        """Resize a manually budgeted index without losing its newest prefix."""
+        self._policy = replace(self._policy, cache_bytes=value)
+        self.generation = object()
+        self.results = HistoryResults(enabled=value > 0)
+        while self._entries and self._used > value:
+            self._used -= self._entries.popitem(last=False)[1].size
+            self.evictions += 1
+
+    @property
+    def used(self) -> int:
+        self.configure()
+        return self._used
+
     def clear(self) -> None:
         self.generation = object()
-        self.results = HistoryResults()
+        self.results = HistoryResults(enabled=self._policy.cache_bytes > 0)
         self._reader = None
         self._epoch = ()
         self._entries.clear()
-        self.used = 0
+        self._used = 0
 
     def bind(self, scan: HistoryScan) -> None:
+        self.configure()
         epoch = (scan.generation, scan.visibility, scan.history.memory.memory_operation_epoch())
         if self._reader is not scan.reader or self._epoch != epoch:
             self.clear()
@@ -105,7 +138,7 @@ class HistoryIndex:
         stamps = {w.start: w.revision for w in plan}
         for key in list(self._entries):
             if key.start >= first and (last is None or key.start < last) and stamps.get(key.start) != key.revision:
-                self.used -= self._entries.pop(key).size
+                self._used -= self._entries.pop(key).size
                 self.evictions += 1
 
     def get(self, key: Window) -> Segment | None:
@@ -115,16 +148,16 @@ class HistoryIndex:
         return entry
 
     def publish(self, key: Window, blocks: list[_StoredBlock], size: int) -> None:
-        if size > self.limit:
+        if size > self._policy.cache_bytes:
             return
         previous = self._entries.pop(key, None)
         if previous:
-            self.used -= previous.size
-        while self.used + size > self.limit:
-            self.used -= self._entries.popitem(last=False)[1].size
+            self._used -= previous.size
+        while self._used + size > self._policy.cache_bytes:
+            self._used -= self._entries.popitem(last=False)[1].size
             self.evictions += 1
         self._entries[key] = Segment(tuple(blocks), size)
-        self.used += size
+        self._used += size
 
 
 async def windows(scan: HistoryScan) -> list[Window]:

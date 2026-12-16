@@ -60,6 +60,8 @@ class HistoryPreparation:
         if memory.memory_clear_in_progress() or memory.history_search_slots.locked():
             return False
         index: HistoryIndex = memory.history_index
+        if not index.configure().prewarm:
+            return True
         async with memory.memory_operation_guard(), memory.history_search_slots, read_session():
             path = getattr(memory.l2, "db_path", None)
             store = OrganizationStore(path, history.user_id) if path else None

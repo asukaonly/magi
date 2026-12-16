@@ -853,8 +853,14 @@ A retained record in a window requires the authoritative two-stream merge.
 Archive gaps and earlier retained-only intervals remain eligible. All
 windows feed one global ranking, including its full background population.
 
-A store budgets 160 MiB for prepared text and child selections and at most
-16 MiB per window. Large batches with many distinct texts may keep
+Each store budgets 160 MiB by default for prepared windows, with at most
+16 MiB per window. Economy budgets 32 MiB and skips idle preparation.
+Speed budgets 384 MiB. Explicit memory and idle-work preferences override
+the preset. Zero disables idle work, prepared window retention and result
+page reuse. These budgets exclude live scoring, model and process memory.
+Clearing or changing preferences invalidates prior publications and permits
+the next foreground read or enabled idle pass to prepare again. No policy
+restricts search dates, vector eligibility or the order of candidates. Large batches with many distinct texts may keep
 the feature columns and postings compressed in memory when that saves
 space. Only the current bounded batch needs expansion. The newest fitting prefix is protected during a wide
 scan. Overflow streams immediately. Neither limit restricts the requested

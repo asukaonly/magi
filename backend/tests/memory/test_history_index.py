@@ -288,3 +288,36 @@ async def test_sparse_weeks_share_reads_and_whole_week_removal_invalidates(local
     page = await discover(owner, **clipped)
     assert len(page["candidates"]) == 7
     assert page == await _reference(owner, **clipped)
+
+
+@pytest.mark.parametrize("mode,mib,warm", [("economy", 32, False), ("auto", 160, True), ("speed", 384, True)])
+async def test_capacity_is_not_a_recall_cutoff(local, mode, mib, warm):
+    from magi.config.memory_models import MemorySettings
+
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    config = MemorySettings(history_performance={"mode": mode})
+    index = memory.history_index = HistoryIndex(config_getter=lambda: config)
+    await _add(memory, "early", 5)
+    await _add(memory, "recent", 100 * _WEEK)
+    assert index.limit == mib * 1024**2
+    assert await memory.history_preparation.prepare(owner)
+    assert bool(index.used) == warm
+    params = dict(query="京都", include_archived=True)
+    page = await discover(owner, **params)
+    assert page == await _reference(owner, **params)
+    assert index.used
+    previous = index.generation
+    config.history_performance.cache_mib = 0
+    config.history_performance.prewarm = True
+    assert index.used == index.limit == 0
+    assert previous is not index.generation
+    assert await memory.history_preparation.prepare(owner)
+    assert await discover(owner, **params) == page
+    assert not index.used and not index.results._pages
+    config.history_performance.cache_mib = 2
+    assert await memory.history_preparation.prepare(owner)
+    assert 0 < index.used <= 2 * 1024**2
+    index.clear()
+    assert not index.used
+    assert await discover(owner, **params) == page
