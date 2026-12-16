@@ -200,7 +200,7 @@ class LinkInput(NamedTuple):
     ref: tuple[str, str] | None
     distinct_source: str | None
     page: bool
-    count: int
+    term_count: int
 
 
 def describe(event: Event, segments: dict[str, list[str]] | None = None) -> tuple[LinkInput, set[str]]:
@@ -240,7 +240,7 @@ def match_pair(
             and a.ref != b.ref and not reasons.intersection({"experience", "episode"})):
         return None
     nearby = abs(a.timestamp - b.timestamp) <= 300
-    overlap = shared / max(1, min(a.count, b.count))
+    overlap = shared / max(1, min(a.term_count, b.term_count))
     lexical = phrase or (shared >= 2 and overlap >= 0.4)
     supported = (nearby and bool(shared)) if a.page and b.page else (bool(shared) or nearby)
     if not (reasons.intersection({"object", "experience", "episode"})

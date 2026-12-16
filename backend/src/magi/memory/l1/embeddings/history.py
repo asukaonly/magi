@@ -113,7 +113,7 @@ async def _score(
     groups: AsyncIterator[dict[str, str]], expected: dict[str, int],
 ) -> Scores | None:
     index = _scorer(host)
-    if index is None or not session.query:
+    if index is None or not (session.query or session.encoded):
         return None
     profile = await local_profile(host, session)
     if profile is None or not profile.dimension or not session.encoded:
@@ -143,7 +143,7 @@ async def _score(
 
 
 class HistoryScoringMixin:
-    """Local-only scoring. The raw read path handles anchors and retained originals."""
+    """Local-only scoring. Pre-encoded local probes and text queries share storage scoring."""
 
     async def history_vector_revision(self) -> tuple[object, ...] | None:
         host = cast(L1EventEmbeddingHostProtocol, self)
@@ -173,7 +173,7 @@ class HistoryScoringMixin:
         """Use compact positions for originals with exactly one verified child each."""
         host = cast(L1EventEmbeddingHostProtocol, self)
         index = host._vector_index
-        if (not session.query or not isinstance(index, OrderedLocalVectorScorer)
+        if (not (session.query or session.encoded) or not isinstance(index, OrderedLocalVectorScorer)
                 or index.local_vector_reads is not True):
             return None
         profile = await local_profile(host, session)

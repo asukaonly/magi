@@ -878,6 +878,15 @@ either direction, an object, membership or five-minute proximity can admit
 a candidate for evidence checking. The speed preset prepares both kinds
 of window when idle. The other presets build link features on demand.
 
+A local single-chunk anchor can use the same bounded provider scorer as
+description search. Only a complete pass for the exact local profile and
+vector revision proves full single-child coverage. Subsequent direct checks
+can score just the admitted candidates until that revision changes. No
+scores are cached. Cross-script reading suggestions still compare against
+the entire eligible population in both directions. Missing children, long
+anchors and unsupported scorers retain the exact raw comparison path.
+Recheck the vector revision before returning compact results.
+
 The normal worker lifecycle schedules local-owner preparation after startup.
 After the initial pass it checks input revisions and evictions once per
 minute. An incomplete or oversized week does not block preparation of

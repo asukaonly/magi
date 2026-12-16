@@ -8,10 +8,13 @@ from heapq import nlargest
 
 import numpy as np
 
+from .history_index import link_blocks
+from .history_links import LinkBlock, score_candidates
+from .history_link_vectors import AnchorVectors
 from .history_ranking import Ranked
 from .history_scan import HistoryScan
 from .history_signals import (
-    NEIGHBOR_LIMIT, Pair, Similarities, Vectors, _neighbor_cutoff, _reading_page, linked_pairs, read_vectors,
+    NEIGHBOR_LIMIT, Pair, Similarities, Vectors, _neighbor_cutoff, _reading_page, describe, linked_pairs, read_vectors,
 )
 from .l1.embeddings.search import HistoryVectorSession
 from .history_relations import AnchorRelations
@@ -50,7 +53,10 @@ class _Neighbors:
     top: dict[str, float] = field(default_factory=dict)
 
     def add(self, vectors: Similarities, origin: str) -> None:
-        scores = vectors.scores(origin)
+        self.add_scores(vectors.scores(origin), origin)
+
+    def add_scores(self, scores: dict[str, float], origin: str) -> None:
+        scores = scores.copy()
         scores.pop(origin, None)
         self.population.extend(scores.values())
         scores.update(self.top)
@@ -104,18 +110,34 @@ async def related_to(
     pairs: dict[str, Pair] = {}
     neighbors = _Neighbors() if _reading_page(anchor) else None
     relations = await AnchorRelations.load(scan, anchor)
-    async for page in scan.batches(origin):
-        rows = [anchor, *(row for row in page if row["event_id"] != origin)]
-        ids = [r["event_id"] for r in rows if not r.get("archived")]
-        links = await relations.links(ids)
-        raw, _, state = await read_vectors(scan.history, rows, session=session)
+    probe, words = describe(anchor)
+    query = None
+    async for page in link_blocks(scan):
+        if isinstance(page, LinkBlock):
+            if query is None:
+                query = await AnchorVectors.load(scan, session, anchor)
+            ids = [row.key for row in page.records]
+            if not anchor.get("archived") and origin not in ids:
+                ids.append(origin)
+            links = await relations.links(ids)
+            selected = await asyncio.to_thread(page.candidates, probe, words, links)
+            candidates = None if neighbors else [row.key for row, _, _ in selected]
+            scores, state = await query.score(scan, session, page, candidates)
+            if neighbors:
+                await asyncio.to_thread(neighbors.add_scores, scores, origin)
+            edges = await asyncio.to_thread(score_candidates, probe, selected, links, relations.rejected, scores)
+        else:
+            # Mixed archive and custom policy scopes require authoritative rows.
+            rows = [anchor, *(row for row in page if row["event_id"] != origin)]
+            links = await relations.links([r["event_id"] for r in rows if not r.get("archived")])
+            raw, _, state = await read_vectors(scan.history, rows, session=session)
+            vectors = await asyncio.to_thread(Similarities.build, raw)
+            if neighbors:
+                await asyncio.to_thread(neighbors.add, vectors, origin)
+            edges = await asyncio.to_thread(
+                linked_pairs, rows, links, vectors, anchors=[origin], unrelated=relations.rejected,
+            )
         coverage.add(state)
-        vectors = await asyncio.to_thread(Similarities.build, raw)
-        if neighbors:
-            await asyncio.to_thread(neighbors.add, vectors, origin)
-        edges = await asyncio.to_thread(
-            linked_pairs, rows, links, vectors, anchors=[origin], unrelated=relations.rejected,
-        )
         pairs.update((edge[1], edge) for edge in edges)
         # Only the best results in each display tier can reach the reader.
         if len(pairs) > limit * 2:
@@ -127,6 +149,8 @@ async def related_to(
         for edge in await _reciprocal(scan, session, anchor, neighbors):
             if tuple(sorted(edge[:2])) not in relations.rejected:
                 pairs.setdefault(edge[1], edge)
+    if query is not None:
+        await query.verify(scan)
     await relations.verify()
     ranked = _matches(sorted(pairs.values(), key=lambda pair: -pair[3]))[:limit]
     return ranked, coverage
