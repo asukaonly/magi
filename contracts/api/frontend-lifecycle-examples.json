@@ -103,6 +103,10 @@
     "record_count": 4,
     "source_name": "chrome_history"
   },
+  "historyCache": {
+    "budget_bytes": 167772160,
+    "used_bytes": 0
+  },
   "importAppend": {
     "added_source_count": 1,
     "duplicate_source_count": 0,
@@ -270,6 +274,32 @@
     "rollback_performed": false,
     "safety_backup_path": null,
     "status": "succeeded"
+  },
+  "memoryStorage": {
+    "cache": {
+      "budget_bytes": 167772160,
+      "used_bytes": 8192
+    },
+    "disk": {
+      "active": 65536,
+      "active_pages": {
+        "full_text": 4096,
+        "other_indexes": 4096,
+        "reusable": 0,
+        "vectors": 8192
+      },
+      "archive_pages": {
+        "full_text": 0,
+        "other_indexes": 0,
+        "reusable": 0,
+        "vectors": 0
+      },
+      "archives": 0,
+      "backups": 0,
+      "models": 0,
+      "resources": 0
+    },
+    "inspected": true
   },
   "operation": {
     "completed_at": null,

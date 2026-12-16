@@ -12,6 +12,7 @@ import { clearAllMemory } from '@/hooks/clearAllMemory';
 import { summarizeMemoryClear } from '@/hooks/memoryClearFeedback';
 import { ClearMemoryDialog } from '@/components/memory/ClearMemoryDialog';
 import { HistoryPerformanceSection } from './HistoryPerformanceSection';
+import { StorageUsageSection } from '@/components/settings/memory-data/StorageUsageSection';
 import { MemoryDataManagementSection } from '@/components/settings/memory-data/MemoryDataManagementSection';
 import { LabeledSelectField, NumberField } from '@/components/settings/form-fields';
 import { Button } from '@/components/ui/button';
@@ -499,6 +500,7 @@ export function MemoryDataSettingsSection() {
       if (feedback.otherWarningsPresent) {
         toast.warning(t('settings.memoryClearCompletedWithWarnings'));
       }
+      setVectorRefreshRevision((revision) => revision + 1);
       setClearDialogOpen(false);
     } catch {
       toast.error(t('settings.memoryClearFailed'));
@@ -509,6 +511,7 @@ export function MemoryDataSettingsSection() {
 
   return (
     <MemorySectionShell className="space-y-0">
+      <StorageUsageSection key={vectorRefreshRevision} />
       <MemoryGroup>
         <VectorMaintenancePanel refreshRevision={vectorRefreshRevision} />
       </MemoryGroup>

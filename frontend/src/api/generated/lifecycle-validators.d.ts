@@ -14,3 +14,5 @@ export declare function validateForgetSourceResponse(value: unknown): value is c
 export declare function validateClearHistoryResponse(value: unknown): value is components['schemas']['ClearHistoryResponse'];
 export declare function validateDeleteMessageResponse(value: unknown): value is components['schemas']['DeleteMessageResponse'];
 export declare function validateDeleteSessionResponse(value: unknown): value is components['schemas']['DeleteSessionResponse'];
+export declare function validateMemoryStorageReport(value: unknown): value is components['schemas']['MemoryStorageReport'];
+export declare function validateHistoryCacheUsage(value: unknown): value is components['schemas']['HistoryCacheUsage'];

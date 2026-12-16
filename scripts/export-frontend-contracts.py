@@ -507,6 +507,7 @@ def build_event_examples() -> dict:
 
 def lifecycle_models_and_routes():
     from magi.api.routers.memory import memory_router
+    from magi.api.routers.memory.storage_routes import MemoryStorageReport, HistoryCacheUsage
     from magi.api.routers.memory.clear import ClearMemoryResponseModel
     from magi.api.routers.memory.history_import_routes import (
         HistoryImportAppendResponse, HistoryImportJobResponse,
@@ -524,6 +525,8 @@ def lifecycle_models_and_routes():
     from magi.memory.portability.operations import MemoryPortabilityOperation
 
     memory_routes = {
+        ("GET", "/storage"): MemoryStorageReport,
+        ("DELETE", "/history-cache"): HistoryCacheUsage,
         ("POST", "/history-imports/markdown/preview"): HistoryImportJobResponse,
         ("POST", "/history-imports/{job_id}/markdown/append"): HistoryImportAppendResponse,
         ("GET", "/history-imports/importers"): list[HistoryImporterResponse],
@@ -553,7 +556,7 @@ def lifecycle_models_and_routes():
         ("DELETE", "/session/{session_id}/message/{message_id}"): DeleteMessageResponse,
         ("DELETE", "/session/{session_id}"): DeleteSessionResponse,
     }
-    models = [HistoryImportAppendResponse, HistoryImportJobResponse, HistoryImporterResponse,
+    models = [MemoryStorageReport, HistoryCacheUsage, HistoryImportAppendResponse, HistoryImportJobResponse, HistoryImporterResponse,
               HistoryImportSourcePreviewResponse, MemoryPortabilityOperation, ClearMemoryResponseModel,
               DeleteL1EventResponse, ForgetEntityResponse, ForgetEpisodeResponse, ForgetSourcePreview, ForgetSourceResponse,
               ClearHistoryResponse, DeleteMessageResponse, DeleteSessionResponse]
@@ -581,6 +584,7 @@ def build_lifecycle_contract() -> dict:
 
 
 def build_lifecycle_examples() -> dict:
+    from magi.api.routers.memory.storage_routes import MemoryStorageReport, HistoryCacheUsage
     from magi.api.routers.memory.clear import ClearMemoryResponseModel, build_clear_memory_response
     from magi.api.routers.memory.history_import_routes import _response, HistoryImportAppendResponse, HistoryImporterResponse, HistoryImportSourcePreviewResponse
     from magi.api.routers.memory.schemas import (
@@ -621,6 +625,13 @@ def build_lifecycle_examples() -> dict:
             "output_path": "/fixture/export.zip", "file_size_bytes": 42, "completed_at": "2026-09-05T00:01:00Z"}).model_dump(mode="json"),
         "inspection": MemoryPortabilityOperation(operation_id="fixture-inspect", kind="inspect", status="succeeded",
             created_at="2026-09-05T00:00:00Z", inspection=inspection).model_dump(mode="json"),
+        "memoryStorage": MemoryStorageReport.model_validate({
+            "disk": {"active": 65536, "archives": 0, "models": 0, "resources": 0, "backups": 0,
+                     "active_pages": {"vectors": 8192, "full_text": 4096, "other_indexes": 4096, "reusable": 0},
+                     "archive_pages": {"vectors": 0, "full_text": 0, "other_indexes": 0, "reusable": 0}},
+            "cache": {"used_bytes": 8192, "budget_bytes": 167772160}, "inspected": True,
+        }).model_dump(mode="json"),
+        "historyCache": HistoryCacheUsage(used_bytes=0, budget_bytes=167772160).model_dump(mode="json"),
         "clearMemory": ClearMemoryResponseModel.model_validate(build_clear_memory_response(
             l0_count=1, l1_count=2, l2_count=3, l3_count=0, l4_count=0, chat_context_count=1)).model_dump(mode="json"),
         "deleteEvent": DeleteL1EventResponse(event_id="fixture-event", deleted=True, deletion_scope="source_event").model_dump(mode="json"),

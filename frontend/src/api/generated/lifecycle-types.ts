@@ -165,6 +165,13 @@ export interface components {
             /** Source Name */
             source_name: string;
         };
+        /** HistoryCacheUsage */
+        HistoryCacheUsage: {
+            /** Budget Bytes */
+            budget_bytes: number;
+            /** Used Bytes */
+            used_bytes: number;
+        };
         /** HistoryImportAppendResponse */
         HistoryImportAppendResponse: {
             /** Added Source Count */
@@ -432,6 +439,13 @@ export interface components {
              */
             status: "pending" | "running" | "succeeded" | "failed";
         };
+        /** MemoryStorageReport */
+        MemoryStorageReport: {
+            cache: components["schemas"]["HistoryCacheUsage"];
+            disk: components["schemas"]["StorageBreakdown"];
+            /** Inspected */
+            inspected: boolean;
+        };
         /**
          * PasswordRequiredMemoryRestoreInspection
          * @description Secret-free result for an encrypted package awaiting a password.
@@ -485,6 +499,38 @@ export interface components {
             state: "ready";
             /** Warnings */
             warnings: string[];
+        };
+        /**
+         * StorageBreakdown
+         * @description File lengths by ownership. Unknown categories are never represented as zero.
+         */
+        StorageBreakdown: {
+            /** Active */
+            active: number | null;
+            active_pages: components["schemas"]["StoragePages"] | null;
+            archive_pages: components["schemas"]["StoragePages"] | null;
+            /** Archives */
+            archives: number | null;
+            /** Backups */
+            backups: number | null;
+            /** Models */
+            models: number | null;
+            /** Resources */
+            resources: number | null;
+        };
+        /**
+         * StoragePages
+         * @description Disjoint subsets of database pages, already included in the file footprint.
+         */
+        StoragePages: {
+            /** Full Text */
+            full_text: number;
+            /** Other Indexes */
+            other_indexes: number;
+            /** Reusable */
+            reusable: number;
+            /** Vectors */
+            vectors: number;
         };
     };
     responses: never;

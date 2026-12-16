@@ -5,6 +5,7 @@ from __future__ import annotations
 from .router import memory_router
 
 # Import route modules for registration side effects.
+from . import storage_routes as _storage_routes  # noqa: F401
 from . import dashboard_routes as _dashboard_routes  # noqa: F401
 from . import maintenance_routes as _maintenance_routes  # noqa: F401
 from . import overview_routes as _overview_routes  # noqa: F401

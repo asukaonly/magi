@@ -60,8 +60,9 @@ export interface SourceCoverageRow {
 export type OverviewTranslateFn = (key: string, options?: Record<string, unknown>) => string;
 
 export const formatBytes = (bytes?: number | null): string => {
-  const value = Number(bytes || 0);
-  if (!Number.isFinite(value) || value <= 0) {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return '—';
+  const value = bytes;
+  if (value === 0) {
     return '0 B';
   }
   const units = ['B', 'KB', 'MB', 'GB'];

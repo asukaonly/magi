@@ -187,6 +187,28 @@ settings unchanged. Unprepared history remains searchable.
 
 Open **Settings → Memory → Data Management** in Quick or Expert mode.
 
+**Check usage** measures files on the connected center on demand. The overview
+shows only active memory databases (including their journals and local indexes).
+The usage panel also lists the selected archive directory's dated databases,
+managed resources and manual-entry assets, downloaded models, and the built-in
+backup directory. External originals, model references and separately saved
+backups are out of scope. These are logical file lengths, not physical free
+space. An external database provider has unknown active usage and can still
+report the other local categories.
+
+**Inspect database indexes** requests a bounded local SQLite page scan. The
+vector and chunk tables, full-text structures, other indexes and reusable
+pages are subsets of their database columns. Counts include owned indexes
+with their table category. SQLite can reuse free pages without giving those
+bytes back to the filesystem. Unsupported, inaccessible and timed-out page
+scans return unknown, independently for active and archived data.
+
+**Clear search cache** drops prepared history windows and result pages in RAM.
+It leaves original and archived data, vectors, models and preferences intact.
+The display shows the current feature cache estimate and its budget. A later
+read or idle preparation may refill it. Vector maintenance below tracks semantic
+index coverage independently.
+
 | Action | What the user sees |
 | --- | --- |
 | Create backup | Writes a version 2 `.magibackup` for restoring the center. Password protection starts enabled. |

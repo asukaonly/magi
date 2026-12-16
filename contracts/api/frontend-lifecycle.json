@@ -351,6 +351,26 @@
         "title": "ForgetSourceResponse",
         "type": "object"
       },
+      "HistoryCacheUsage": {
+        "properties": {
+          "budget_bytes": {
+            "minimum": 0,
+            "title": "Budget Bytes",
+            "type": "integer"
+          },
+          "used_bytes": {
+            "minimum": 0,
+            "title": "Used Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used_bytes",
+          "budget_bytes"
+        ],
+        "title": "HistoryCacheUsage",
+        "type": "object"
+      },
       "HistoryImportAppendResponse": {
         "properties": {
           "added_source_count": {
@@ -1070,6 +1090,27 @@
         "title": "MemoryPortabilityOperation",
         "type": "object"
       },
+      "MemoryStorageReport": {
+        "properties": {
+          "cache": {
+            "$ref": "#/components/schemas/HistoryCacheUsage"
+          },
+          "disk": {
+            "$ref": "#/components/schemas/StorageBreakdown"
+          },
+          "inspected": {
+            "title": "Inspected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disk",
+          "cache",
+          "inspected"
+        ],
+        "title": "MemoryStorageReport",
+        "type": "object"
+      },
       "PasswordRequiredMemoryRestoreInspection": {
         "additionalProperties": false,
         "description": "Secret-free result for an encrypted package awaiting a password.",
@@ -1176,6 +1217,135 @@
           "source_fingerprint"
         ],
         "title": "ReadyMemoryRestoreInspection",
+        "type": "object"
+      },
+      "StorageBreakdown": {
+        "description": "File lengths by ownership. Unknown categories are never represented as zero.",
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "active_pages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoragePages"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archive_pages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoragePages"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archives": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archives"
+          },
+          "backups": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backups"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
+          },
+          "resources": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resources"
+          }
+        },
+        "required": [
+          "active",
+          "archives",
+          "resources",
+          "models",
+          "backups",
+          "active_pages",
+          "archive_pages"
+        ],
+        "title": "StorageBreakdown",
+        "type": "object"
+      },
+      "StoragePages": {
+        "description": "Disjoint subsets of database pages, already included in the file footprint.",
+        "properties": {
+          "full_text": {
+            "minimum": 0,
+            "title": "Full Text",
+            "type": "integer"
+          },
+          "other_indexes": {
+            "minimum": 0,
+            "title": "Other Indexes",
+            "type": "integer"
+          },
+          "reusable": {
+            "minimum": 0,
+            "title": "Reusable",
+            "type": "integer"
+          },
+          "vectors": {
+            "minimum": 0,
+            "title": "Vectors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vectors",
+          "full_text",
+          "other_indexes",
+          "reusable"
+        ],
+        "title": "StoragePages",
         "type": "object"
       }
     }

@@ -2320,6 +2320,33 @@
         "description": "永久清除聊天历史、全部记忆、会话关联的待发通知和过去的诊断日志。模型配置、插件账号和频道偏好不会被清除。",
         "clearButton": "清除全部记忆"
       },
+      "storageUsage": {
+        "title": "存储空间",
+        "measure": "查看占用",
+        "inspect": "分析库内索引",
+        "reportPending": "正在统计文件大小…",
+        "inspectPending": "正在读取数据库页面，大型数据库可能需要一些时间…",
+        "clearPending": "正在清空历史检索缓存…",
+        "active": "活动记忆库",
+        "archives": "归档库",
+        "resources": "托管资源与附件",
+        "models": "已下载模型",
+        "backups": "内置备份目录",
+        "unknown": "未知",
+        "scope": "统计当前服务上的文件大小，数据库包含日志和索引。不含外部原件、外部模型和另存的备份。",
+        "included": "已包含在库内",
+        "vectors": "向量与分块",
+        "full_text": "全文索引",
+        "other_indexes": "其他数据库索引",
+        "reusable": "可复用空页",
+        "pagesHint": "空页可供数据库再次写入，仍占用磁盘。分析超时、无法读取或存储不支持统计时显示未知。",
+        "cache": "历史索引缓存（内存）",
+        "clear": "清空检索缓存",
+        "cacheHint": "只清空内存中的历史检索缓存，保留原件、经历与向量。下次检索或空闲预热会按设置重新生成。",
+        "cleared": "已清空历史检索缓存。",
+        "readFailed": "暂时无法统计存储空间，请重试。",
+        "clearFailed": "未能确认缓存已清空，请刷新占用后重试。"
+      },
       "historyPerformance": {
         "title": "历史检索加速",
         "description": "用内存缓存常用的历史索引。只影响速度和资源占用，不改变保留时间、检索范围或语义搜索设置。",
@@ -3850,7 +3877,7 @@
         "summaries": "回顾与总结",
         "sources": "活跃来源",
         "pending": "待确认",
-        "storage": "占用空间"
+        "storage": "活动记忆库"
       },
       "metricDelta": {
         "today": "今日新增 +{{value}}",
@@ -3914,7 +3941,7 @@
         "error": "记忆概况暂时加载失败。",
         "title": "Magi 还没有可以整理的记忆",
         "body": "添加一个来源，或开始对话后，这里会逐渐形成你的记忆概况。",
-        "storage": "当前占用 {{value}}",
+        "storage": "活动记忆库 {{value}}",
         "sources": "还没有连接来源",
         "sourcesBody": "连接来源后，这里会显示记忆从哪里形成。",
         "pending": "现在没有需要确认的内容。",

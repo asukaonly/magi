@@ -572,6 +572,11 @@
       "surface": "management"
     },
     {
+      "method": "DELETE",
+      "path": "/api/memory/history-cache",
+      "surface": "management"
+    },
+    {
       "method": "GET",
       "path": "/api/memory/history-imports",
       "surface": "management"
@@ -989,6 +994,11 @@
     {
       "method": "GET",
       "path": "/api/memory/statistics",
+      "surface": "management"
+    },
+    {
+      "method": "GET",
+      "path": "/api/memory/storage",
       "surface": "management"
     },
     {

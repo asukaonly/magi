@@ -2321,6 +2321,33 @@
         "description": "Permanently clear chat history, all memory, related pending notifications, and past diagnostic logs. Model settings, plugin accounts, and channel preferences are kept.",
         "clearButton": "Clear All Memory"
       },
+      "storageUsage": {
+        "title": "Storage usage",
+        "measure": "Check usage",
+        "inspect": "Inspect database indexes",
+        "reportPending": "Measuring files…",
+        "inspectPending": "Reading database pages. Large databases may take a while…",
+        "clearPending": "Clearing the history search cache…",
+        "active": "Active memory databases",
+        "archives": "Archives",
+        "resources": "Managed files and attachments",
+        "models": "Downloaded models",
+        "backups": "Built-in backup folder",
+        "unknown": "Unknown",
+        "scope": "File sizes on the connected center include database journals and indexes. External originals, external models and separately saved backups are excluded.",
+        "included": "Included in databases",
+        "vectors": "Vectors and chunks",
+        "full_text": "Full-text indexes",
+        "other_indexes": "Other database indexes",
+        "reusable": "Reusable pages",
+        "pagesHint": "Reusable pages still occupy disk space. Unreadable, timed-out or unsupported measurements are shown as unknown.",
+        "cache": "History index cache (RAM)",
+        "clear": "Clear search cache",
+        "cacheHint": "Clears only the in-memory history cache. Originals, experiences and vectors stay intact. Searches or idle warmup can rebuild the cache according to your settings.",
+        "cleared": "History search cache cleared.",
+        "readFailed": "Could not measure storage. Please retry.",
+        "clearFailed": "Cache release was not confirmed. Check usage and retry."
+      },
       "historyPerformance": {
         "title": "History search performance",
         "description": "Cache history indexes in memory. This changes resource use and speed without changing retention, search scope or semantic search.",
@@ -3851,7 +3878,7 @@
         "summaries": "Reviews & summaries",
         "sources": "Active sources",
         "pending": "Pending",
-        "storage": "Storage"
+        "storage": "Active memory databases"
       },
       "metricDelta": {
         "today": "Today +{{value}}",
@@ -3915,7 +3942,7 @@
         "error": "Memory overview could not load right now.",
         "title": "Magi has no memories to organize yet",
         "body": "Add a source or start a conversation, and your memory overview will begin to take shape here.",
-        "storage": "{{value}} currently in use",
+        "storage": "Active memory databases · {{value}}",
         "sources": "No sources connected yet",
         "sourcesBody": "Connect a source to see where your memories are forming.",
         "pending": "Nothing needs your judgment right now.",

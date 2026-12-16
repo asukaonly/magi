@@ -103,6 +103,8 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/l3/summaries": {"GET"},
         "/dashboard": {"GET"},
         "/maintenance/tasks": {"GET"},
+        "/storage": {"GET"},
+        "/history-cache": {"DELETE"},
         "/quality": {"GET"},
         "/statistics": {"GET"},
         "/embeddings/status": {"GET"},
