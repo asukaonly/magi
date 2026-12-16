@@ -53,11 +53,12 @@ async def _save_group(client):
 
 
 async def test_feedback_between_separate_candidates_does_not_invalidate_the_origin(reader, monkeypatch):
-    client, _ = reader
+    client, memory = reader
     feedback = {"action": "unrelated", "event_ids": ["B", "C"]}
     assert (await client.post("/revisit-feedback", json=feedback)).status_code == 200
     expected = [("B", ["nearby", "terms"]), ("C", ["nearby", "terms"])]
     for size in (1, 2, 3):
+        memory.history_index.clear()
         monkeypatch.setattr(history_scan, "_BATCH_SIZE", size)
         assert await _related(client) == expected
         assert await _related(client, "B") == [("A", ["nearby", "terms"])]
@@ -65,13 +66,14 @@ async def test_feedback_between_separate_candidates_does_not_invalidate_the_orig
 
 
 async def test_authorized_experience_precedes_feedback_ranking_and_limit(reader, monkeypatch):
-    client, _ = reader
+    client, memory = reader
     feedback = {"action": "unrelated", "event_ids": ["A", "B"]}
     assert (await client.post("/revisit-feedback", json=feedback)).status_code == 200
     assert await _related(client) == [("C", ["nearby", "terms"])]
     await _save_group(client)
     expected = [(key, ["experience", "nearby", "terms"]) for key in ("B", "C")]
     for size in (1, 2, 3):
+        memory.history_index.clear()
         monkeypatch.setattr(history_scan, "_BATCH_SIZE", size)
         assert await _related(client) == expected
         assert await _related(client, limit=1) == expected[:1]

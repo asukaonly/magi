@@ -207,17 +207,25 @@ async def test_old_semantic_winner_survives_newer_pages_and_rechecks_scope(reade
 
 
 async def test_search_never_inserts_neighbors_into_direct_or_possible_results(reader, monkeypatch):
-    client, memory = reader
+    client, _ = reader
     client.headers["x-magi-client-id"] = "paired"
-    calls = []
+    draft = (await client.post("/drafts", json={
+        "event_ids": ["web", "noise"], "idempotency_key": "choose-neighbors",
+    })).json()
+    committed = await client.post(f"/drafts/{draft['draft_id']}/commit", json={
+        "expected_revision": draft["revision"], "idempotency_key": "confirm-neighbors",
+    })
+    assert committed.status_code == 200
 
-    def edges(rows, links, vectors, *, anchors, unrelated):
-        calls.append(anchors)
-        return [("web", "noise", ("experience",), .98)]
-
-    monkeypatch.setattr("magi.memory.history_anchor.linked_pairs", edges)
+    related_to = AsyncMock(wraps=history_discovery.related_to)
+    monkeypatch.setattr(history_discovery, "related_to", related_to)
     original = (await client.post("/discover", json={"query": "Learn Japanese"})).json()
-    assert not calls
-    assert "noise" not in {c["event"]["event_id"] for c in original["candidates"]}
-    related = (await client.post("/discover", json={"anchor_event_id": "web"})).json()
-    assert [c["event"]["event_id"] for c in related["candidates"]] == ["noise"]
+    related_to.assert_not_awaited()
+    direct_ids = {c["event"]["event_id"] for c in original["candidates"]}
+    assert "web" in direct_ids and "noise" not in direct_ids
+
+    related = (await client.post("/discover", json={"anchor_event_id": "web", "limit": 1})).json()
+    related_to.assert_awaited_once()
+    [peer] = related["candidates"]
+    assert peer["event"]["event_id"] == "noise"
+    assert "experience" in peer["reasons"] and not peer["can_reject"]
