@@ -14,7 +14,7 @@ from .chat_projections import project_chat_event_to_session, SqliteEventChatProj
 from .event_payloads import L1_EVENT_PAYLOAD_TABLE, SqliteEventPayloadRepository
 from ..embeddings.common import FACT_EVENTS_TABLE, L1_EVENT_EMBEDDING_STATE_TABLE, embedding_status_code
 from ...evidence import L1RetrievalScope
-from ..ports import EventAppend, EventAppendResult, EventSearchOperations, EventVisibility, MemoryEventRecord
+from ..ports import EventAppend, EventAppendResult, EventRetentionOperations, EventSearchOperations, EventVisibility, MemoryEventRecord
 from .source_facets import L1_SOURCE_FACETS_TABLE, SqliteSourceFacets, source_facet_values
 from .event_mapping import event_record_from_mapping
 from .event_queries import SqliteEventQueries
@@ -25,6 +25,7 @@ from .entity_links import SqliteEventEntityLinks
 from .lexical_search import SqliteEventLexicalSearch
 from .embedding_state import SqliteEventEmbeddingState
 from .maintenance import SqliteEventMaintenance
+from .retention import SqliteEventRetention
 
 L1_SESSION_SEQUENCES_TABLE = "l1_session_sequences"
 
@@ -34,6 +35,7 @@ class SqliteMemoryEventRepository(SqliteEventQueries, SqliteEventMaintenanceQuer
         self._db_path = db_path
         self._entity_link_clear_generation: int | None = None
         self._payloads = SqliteEventPayloadRepository(db_path)
+        self.retention: EventRetentionOperations = SqliteEventRetention(db_path)
 
     @property
     def local_history(self) -> SqliteMemoryEventRepository:

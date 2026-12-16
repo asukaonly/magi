@@ -12,7 +12,9 @@ from typing import Any
 
 from magi_plugin_sdk.fs import list_managed_directory_names, path_is_link, remove_managed_file
 
-from ...core.sqlite import sqlite_transaction_async
+from ...core.async_cleanup import finish_cleanup
+from ...core.sqlite import SqliteProfile, sqlite_transaction_async
+from .retirement import discard_partial_transfers, verify_transfer
 from ..embedding.ports import LocalVector
 from .vectors import RetainedVectors
 from .sqlite_vectors import batch_day, encode_blocks, read_local
@@ -38,7 +40,9 @@ class SqliteArchiveRepository(ArchiveReader):
             return
         archive_date = batch_day(archived_at)
         archive_db_path = self._archive_dir / f"{archive_date}.db"
-        async with sqlite_transaction_async(archive_db_path, profile="mixed") as db:
+        if self._archive_dir.is_symlink() or archive_db_path.is_symlink():
+            raise OSError("Archive batch unavailable")
+        async with sqlite_transaction_async(archive_db_path, profile=SqliteProfile(synchronous="FULL")) as db:
             for statement in ARCHIVE_SCHEMA_SQL["archived_l1_events"]:
                 await db.execute(statement)
             blocks = encode_blocks(vectors) if vectors else []
@@ -73,6 +77,12 @@ class SqliteArchiveRepository(ArchiveReader):
                 if not {row[0] for row in blocks}.issubset({event["event_id"] for event in events}):
                     raise ValueError("Vector block has no archived original")
                 await db.executemany("INSERT INTO retained_vectors VALUES (?,?,?,?,?)", blocks)
+
+    async def verify_transfer(self, events: list[dict[str, Any]], *, archived_at: float) -> None:
+        await asyncio.to_thread(verify_transfer, self._archive_dir, events, archived_at)
+
+    async def discard_partial_transfers(self, event_ids: list[str]) -> None:
+        await finish_cleanup(asyncio.to_thread(discard_partial_transfers, self._archive_dir, event_ids))
 
     async def write_summaries(self, payloads: list[dict[str, Any]], *, archived_at: float) -> None:
         if not payloads:

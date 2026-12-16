@@ -36,6 +36,30 @@ guard. The local adapter partitions by UTC archival day. Vault validation
 and the writer use the same schema. An event's occurrence time (including
 Unix epoch zero) is independent of when the event was moved.
 
+The default L1 age is 90 days. This is an eligibility threshold, not a
+capacity limit. The SQLite archive commits with full synchronization, then
+reopens the batch and checks the occurrence, owner, source, ID, payload size
+and content against each transferred original. A missing, unreadable or
+shadowed transfer leaves the active batch in place for retry. If an interrupted
+transfer is followed by a switch to deletion, the writer discards copies of
+those expiring IDs before retiring their active originals.
+
+SQLite retirement checks the original digests again inside the writer
+transaction. It removes the body, media path, non-identity metadata, indexed
+text, chunks, embedding status, pinned payload and source facets. The record
+keeps event and replay keys, source version and connection, owner, time,
+session, turn, and entity references for deduplication and later withdrawal.
+Previously soft-deleted rows do not supply proof of a successful transfer.
+Retention never sweeps them opportunistically. Ordinary deletion and explicit
+forgetting keep their independent ownership and recovery contracts.
+
+Released pages can be reused without decreasing the database file size.
+SQLite attempts a file rewrite when at least 64 MiB and one fifth of the
+database are free pages, sufficient temporary disk space is available and
+the checkpoint can proceed. An unavailable rewrite can be retried by a
+later pass. The maintenance report counts measured file shrinkage separately
+from retired records. It gives no guarantee of forensic erasure.
+
 Owner history uses a temporary SQLite occurrence directory for archived L1
 originals. It resolves the newest physical revision per event ID before
 owner, source, half-open time range or keyset selection. An unreadable batch

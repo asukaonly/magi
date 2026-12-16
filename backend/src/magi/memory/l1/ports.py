@@ -36,10 +36,22 @@ from magi_plugin_sdk.storage_ports.event_search import (
     EventSearchOperations as EventSearchOperations, LocalHistoryReader as LocalHistoryReader,
 )
 from magi_plugin_sdk.storage_ports.events import EventStorageOperations
+from magi_plugin_sdk.storage_ports.event_retention import EventRetentionOperations as EventRetentionOperations
 
 
 class MemoryEventRepository(EventStorageOperations, Protocol):
     """The memory domain consumes the selected session's event services."""
+
+
+@runtime_checkable
+class _RetentionBinding(Protocol):
+    @property
+    def retention(self) -> EventRetentionOperations | None: ...
+
+
+def event_retention_port(repository: MemoryEventRepository) -> EventRetentionOperations | None:
+    """Physical release is an independent, opt-in repository capability."""
+    return repository.retention if isinstance(repository, _RetentionBinding) else None
 
 
 @runtime_checkable

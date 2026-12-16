@@ -541,13 +541,15 @@ class UnifiedMemoryMaintenanceMixin:
         history_behavior: str = "archive",
     ) -> Dict[str, int]:
         """Run L1 retention maintenance."""
+        if history_behavior not in {"archive", "delete"}:
+            raise ValueError("Unknown L1 retention policy")
         removed: Dict[str, int] = {
             "deleted_events": 0,
             "archived_events": 0,
             "pruned_pinned_payloads": 0,
         }
         cutoff = time.time() - (max(int(older_than_days), 0) * 86400)
-        should_archive = str(history_behavior).lower() == "archive"
+        should_archive = history_behavior == "archive"
         archived_at = time.time()
         if self.l1 is not None and self.l3 is not None:
             scan = await load_retention_scan_cursor(self.memory_db_path, "l1")
@@ -576,9 +578,15 @@ class UnifiedMemoryMaintenanceMixin:
                         )
                         archive = [event for event, refs in candidates if governed.isdisjoint(refs)]
                         await self._archive_l1_events(archive, archived_at=archived_at)
+                        await self._archive_storage.verify_transfer(archive, archived_at=archived_at)
                         removed["archived_events"] += len(archive)
+                    elif allowed:
+                        await self._archive_storage.discard_partial_transfers(sorted(allowed))
                     if allowed:
-                        removed["deleted_events"] += await self.l1.mark_deleted_many(sorted(allowed))
+                        retiring = [event for event in active if event["event_id"] in allowed]
+                        removed["deleted_events"] += await self.l1.mark_deleted_many(
+                            sorted(allowed), retention=retiring,
+                        )
             await advance_retention_scan_cursor(
                 self.memory_db_path,
                 layer="l1",
@@ -594,6 +602,7 @@ class UnifiedMemoryMaintenanceMixin:
             removed["pruned_pinned_payloads"] = await self.l1.prune_pinned_payloads(
                 retention_seconds=max(int(older_than_days), 0) * 86400,
             )
+            removed["reclaimed_file_bytes"] = await self.l1.reclaim_retired_space()
         return removed
 
     async def cleanup_l3_data(

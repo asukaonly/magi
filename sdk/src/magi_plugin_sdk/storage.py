@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 StorageDomain = Literal["chat", "memory_events", "channels"]
-StorageCapability = Literal["event_search_v1"]
+StorageCapability = Literal["event_search_v1", "event_retention_v1"]
 
 
 class StorageContract(BaseModel):

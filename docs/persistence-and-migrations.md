@@ -159,6 +159,12 @@ list remains independent, so providers can implement their own query plans
 incrementally. A failed advertised operation propagates as a storage failure.
 It never redirects a read to a different database.
 
+The independent optional `event_retention_v1` capability accepts a bounded
+set of exact active-source digests and retires only matching compressible
+rows. It also provides a separate physical space reclamation operation.
+SQLite offers both. A provider without this capability retains its normal
+identity-preserving soft-delete behavior. See [retention ownership](memory-system/retention.md#retention-ownership).
+
 Within the process, an `event_search_v1` session can also supply a
 `LocalHistoryReader`. The bundled SQLite plugin binds this narrow reader to
 its selected event repository. Every call verifies the live session. The

@@ -13,6 +13,7 @@ from magi_plugin_sdk.storage_ports.event_search import (
     EventSearchOperations, LocalHistoryProvider, LocalHistoryReader,
 )
 from magi_plugin_sdk.storage_ports.events import EventStorageOperations
+from magi_plugin_sdk.storage_ports.event_retention import EventRetentionOperations
 from magi_plugin_sdk.storage_errors import raise_domain_failure
 
 from ..core.persistence_errors import PersistenceConflictError, PersistenceUnavailableError
@@ -67,6 +68,10 @@ class EventRepositoryProxy(RepositoryProxy):
 
     def __init__(self, provider: StorageProvider, opened: StorageOpened) -> None:
         super().__init__(provider, opened.session_id, "events", EventStorageOperations)
+        self.retention: EventRetentionOperations | None = (
+            RepositoryProxy(provider, opened.session_id, "event_retention", EventRetentionOperations)
+            if "event_retention_v1" in opened.capabilities else None
+        )
         self.scoped_search: EventSearchOperations | None = (
             RepositoryProxy(provider, opened.session_id, "event_search", EventSearchOperations)
             if "event_search_v1" in opened.capabilities else None

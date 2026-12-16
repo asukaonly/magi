@@ -8,6 +8,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol, cast
 
+from magi_plugin_sdk.storage_ports.event_retention import retirement_digest
+
+from ...core.persistence_errors import PersistenceUnavailableError
 from ...events.events import EventTypes
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ...utils.calendar_timezone import (
@@ -25,7 +28,7 @@ from ..evidence import (
     resolve_l2_policy,
 )
 from ..event_contracts import MemoryEvent
-from .ports import EventAppend, EventEvidence, MemoryEventRepository
+from .ports import EventAppend, EventEvidence, MemoryEventRepository, event_retention_port
 from .maintenance_contracts import EvidenceAnnotationUpdate, EvidenceBackfillQuery
 from .source_facets import extract_source_facets
 
@@ -356,8 +359,9 @@ class L1EventWriteMixin:
         event_ids: list[str],
         *,
         deleted_at: Optional[float] = None,
+        retention: list[dict[str, Any]] | None = None,
     ) -> int:
-        """Soft-delete a bounded set of active events and return the changed count."""
+        """Retire active events, releasing payloads only for verified retention batches."""
         host = cast(L1EventWriteHostProtocol, self)
         await host.initialize()
         normalized = list(
@@ -370,13 +374,35 @@ class L1EventWriteMixin:
             plan = await host.event_repository.prepare_event_deletion(normalized)
             if not plan.event_ids:
                 return 0
+            owner = event_retention_port(host.event_repository) if retention is not None else None
+            stamps = {event["event_id"]: retirement_digest(event) for event in retention or []}
+            if retention is not None and stamps.keys() != set(plan.event_ids):
+                raise ValueError("Retention batch changed before retirement")
             await _delete_chunk_vectors(host, list(plan.chunk_ids))
-            deleted = await host.event_repository.soft_delete_events(
-                list(plan.event_ids), deleted_at=deleted_timestamp,
-            )
+            if owner is not None:
+                deleted = await owner.retire_events(stamps, deleted_at=deleted_timestamp)
+            else:
+                deleted = await host.event_repository.soft_delete_events(
+                    list(plan.event_ids), deleted_at=deleted_timestamp,
+                )
+            if retention is not None and deleted != len(stamps):
+                raise PersistenceUnavailableError("Event retention did not complete")
             if deleted > 0:
                 host._bump_mutation_version()
             return deleted
+
+    async def reclaim_retired_space(self) -> int:
+        """Allow the storage owner to reclaim files independently of logical retirement."""
+        host = cast(L1EventWriteHostProtocol, self)
+        owner = event_retention_port(host.event_repository)
+        if owner is None:
+            return 0
+        try:
+            async with host.embedding_mutation_guard():
+                return await owner.reclaim_retired_space()
+        except (OSError, PersistenceUnavailableError):
+            logger.warning("Physical storage reclamation deferred", exc_info=True)
+            return 0
 
     async def purge_deleted_events(self, event_ids: list[str]) -> int:
         """Physically remove a bounded set of already-forgotten L1 events.
