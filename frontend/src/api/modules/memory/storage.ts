@@ -12,8 +12,16 @@ export async function getStorageReport(inspectPages: boolean, signal: AbortSigna
   const value = unwrapGatewayPayload(payload);
   if (!validateMemoryStorageReport(value) || value.inspected !== inspectPages ||
       value.cache.used_bytes > value.cache.budget_bytes ||
-      (!inspectPages && (value.disk.active_pages || value.disk.archive_pages))) {
+      (!inspectPages && (value.disk.active_pages || value.disk.archive_pages || value.disk.semantic))) {
     throw new ApiContractError('Invalid memory storage report');
+  }
+  const counts = value.disk.semantic;
+  if (counts && counts.estimated_vector_bytes !== null) {
+    const { active_chunk_floor, archived_chunks, dimension } = counts;
+    if (active_chunk_floor === null || archived_chunks === null || dimension === null ||
+        counts.estimated_vector_bytes !== (active_chunk_floor + archived_chunks) * dimension * 4) {
+      throw new ApiContractError('Inconsistent vector size estimate');
+    }
   }
   return value;
 }

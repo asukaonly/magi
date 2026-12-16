@@ -203,6 +203,21 @@ with their table category. SQLite can reuse free pages without giving those
 bytes back to the filesystem. Unsupported, inaccessible and timed-out page
 scans return unknown, independently for active and archived data.
 
+The same inspection reports **Semantic index size** from stored L1 metadata.
+Active counts include undeleted originals, originals with chunks, and individual
+chunks. Archives count originals per file, originals with structurally valid
+stored vectors, and their vector chunks across models. Chunks can exist before
+encoding. Duplicates across archives, older models, access rules and corrections
+can all make these counts differ from searchable items.
+
+Expand the estimate to see its inputs. The estimate uses four bytes per value
+at the configured local model dimension. It counts existing eligible active
+chunks and one chunk per eligible unchunked original with nonblank text in the
+first 128 characters, plus existing archive vector chunks. Long texts can
+need more chunks. Missing dimensions or counts leave the estimate unknown.
+This describes the vector values alone. Do not add it to measured disk use
+or use it as the extra space needed for a rebuild.
+
 **Clear search cache** drops prepared history windows and result pages in RAM.
 It leaves original and archived data, vectors, models and preferences intact.
 The display shows the current feature cache estimate and its budget. A later

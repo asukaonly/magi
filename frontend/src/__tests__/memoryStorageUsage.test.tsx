@@ -12,7 +12,7 @@ const response = (data: unknown): ApiResponse<unknown> => ({ success: true, mess
 const summary = {
   ...examples.memoryStorage,
   inspected: false,
-  disk: { ...examples.memoryStorage.disk, active: null, active_pages: null, archive_pages: null },
+  disk: { ...examples.memoryStorage.disk, active: null, active_pages: null, archive_pages: null, semantic: null },
 };
 
 beforeEach(async () => { await i18n.changeLanguage('en'); });
@@ -30,15 +30,51 @@ it('inspects indexes only on request and clears only the history cache', async (
   expect(await screen.findByText('Unknown')).toBeVisible();
   expect(screen.getByText('8 KiB / 160 MiB')).toBeVisible();
   expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByText('Semantic index size')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Inspect database indexes' }));
   expect(read).toHaveBeenLastCalledWith('/memory/storage', expect.objectContaining({ params: { inspect_pages: true } }));
   expect(await screen.findByRole('table')).toHaveTextContent('Vectors and chunks');
   expect(screen.getByText('64 KiB')).toBeVisible();
+  expect(screen.getByText('Active · 3 originals · 2 with chunks · 3 chunks')).toBeVisible();
+  expect(screen.getByText('Archives · 0 originals · 0 with vectors · 0 vector chunks')).toBeVisible();
+  await user.click(screen.getByText('Estimated vector values · 8 KiB'));
+  expect(screen.getByText(/4 minimum active chunks .* 512 local model dimensions/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Clear search cache' }));
   expect(clear).toHaveBeenCalledWith('/memory/history-cache');
   expect(await screen.findByText('0 B / 160 MiB')).toBeVisible();
   expect(screen.getByText('64 KiB')).toBeVisible();
   expect(screen.getByRole('table')).toBeVisible();
+});
+
+it('retains physical counts without inferring an embedding dimension or availability', async () => {
+  await i18n.changeLanguage('zh-CN');
+  const user = userEvent.setup();
+  const { disk } = examples.memoryStorage;
+  const semantic = {
+    ...disk.semantic, dimension: null, estimated_vector_bytes: null,
+    archived_events: 7, archived_vector_events: 4, archived_chunks: 6,
+  };
+  vi.spyOn(api, 'get').mockResolvedValueOnce(response(summary)).mockResolvedValueOnce(response({
+    ...examples.memoryStorage, disk: { ...disk, semantic },
+  }));
+  render(<StorageUsageSection />);
+  await user.click(screen.getByRole('button', { name: '查看占用' }));
+  await user.click(await screen.findByRole('button', { name: '分析库内索引' }));
+  expect(await screen.findByText(/归档库.*原件 7 · 含向量原件 4 · 向量分块 6/)).toBeVisible();
+  expect(screen.getByText(/向量数值估算.*未知/)).toBeVisible();
+  expect(screen.getByText(/实际可检索范围还受授权和纠正状态影响/)).toBeVisible();
+});
+
+it('rejects unexpected deep data and a byte estimate unsupported by its inputs', async () => {
+  const { disk } = examples.memoryStorage;
+  vi.spyOn(api, 'get').mockResolvedValueOnce(response({
+    ...summary, disk: { ...summary.disk, semantic: disk.semantic },
+  })).mockResolvedValueOnce(response({
+    ...examples.memoryStorage, disk: { ...disk, semantic: { ...disk.semantic, estimated_vector_bytes: 1 } },
+  }));
+  const signal = new AbortController().signal;
+  await expect(getStorageReport(false, signal)).rejects.toThrow();
+  await expect(getStorageReport(true, signal)).rejects.toThrow();
 });
 
 it('rejects invalid measurements and unconfirmed releases without presenting zero', async () => {

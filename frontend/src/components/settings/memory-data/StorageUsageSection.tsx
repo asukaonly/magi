@@ -18,6 +18,36 @@ function formatSize(bytes: number) {
   return `${Number(size.toFixed(1))} ${units[index]}`;
 }
 
+function SemanticSize({ counts }: { counts: StorageReport['disk']['semantic'] }) {
+  const { t, i18n } = useTranslation('app');
+  const unknown = t('settings.memory.storageUsage.unknown');
+  const number = (value?: number | null) => value?.toLocaleString(i18n.language) ?? unknown;
+  return (
+    <div className="space-y-1 text-xs leading-5 tabular-nums">
+      <h4 className="text-sm font-medium">{t('settings.memory.storageUsage.semantic')}</h4>
+      {counts ? <>
+        <p>{t('settings.memory.storageUsage.activeCounts', {
+          records: number(counts.active_events), split: number(counts.active_chunk_events), chunks: number(counts.active_chunks),
+        })}</p>
+        <p>{t('settings.memory.storageUsage.archivedCounts', {
+          records: number(counts.archived_events), indexed: number(counts.archived_vector_events), chunks: number(counts.archived_chunks),
+        })}</p>
+        <p className="text-muted-foreground">{t('settings.memory.storageUsage.countsHint')}</p>
+        <details>
+          <summary className="cursor-pointer py-1 font-medium">
+            {t('settings.memory.storageUsage.estimate', {
+              size: counts.estimated_vector_bytes === null ? unknown : formatSize(counts.estimated_vector_bytes),
+            })}
+          </summary>
+          <p className="text-muted-foreground">{t('settings.memory.storageUsage.estimateHint', {
+            floor: number(counts.active_chunk_floor), chunks: number(counts.archived_chunks), dimension: number(counts.dimension),
+          })}</p>
+        </details>
+      </> : <p className="text-muted-foreground">{unknown}</p>}
+    </div>
+  );
+}
+
 export function StorageUsageSection() {
   const { t } = useTranslation('app');
   const begin = useRequestOwner();
@@ -116,6 +146,7 @@ export function StorageUsageSection() {
             ))}</tbody>
           </table>
           <p className="text-xs leading-5 text-muted-foreground">{t('settings.memory.storageUsage.pagesHint')}</p>
+          <SemanticSize counts={report.disk.semantic} />
         </>}
       </>}
       <div className="flex flex-wrap items-center justify-between gap-2">
