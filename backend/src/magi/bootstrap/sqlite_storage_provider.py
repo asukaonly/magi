@@ -69,6 +69,9 @@ class _HistoryLease:
     async def history_revisions(self) -> tuple[int, int]:
         return await self._reader().history_revisions()
 
+    async def history_relation_revision(self) -> int:
+        return await self._reader().history_relation_revision()
+
     async def history_segment_revisions(self, scope: EventHistoryQuery) -> list[tuple[int, int]]:
         return await self._reader().history_segment_revisions(_HISTORY_SCOPE.validate_python(scope, strict=True))
 

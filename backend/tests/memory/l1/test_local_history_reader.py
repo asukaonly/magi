@@ -45,7 +45,7 @@ async def test_selected_plugin_exposes_only_live_event_reads(tmp_path, monkeypat
                 assert provider.local_history_reader(session.opened.session_id) is None
         base = events.opened.model_copy(update={"capabilities": frozenset()})
         assert EventRepositoryProxy(provider, base).local_history is None
-        for operation in ("history_revisions", "history_segment_revisions"):
+        for operation in ("history_revisions", "history_relation_revision", "history_segment_revisions"):
             denied = await provider.invoke(StorageCall(
                 session_id=events.opened.session_id, repository="event_search", operation=operation,
             ))
@@ -57,6 +57,7 @@ async def test_selected_plugin_exposes_only_live_event_reads(tmp_path, monkeypat
             async with read_session():
                 assert await local.scan_event_history(scope) == expected
                 assert len(await local.history_revisions()) == 2
+                assert await local.history_relation_revision() == 0
                 assert await local.history_segment_revisions(scope)
                 with pytest.raises(ValidationError):
                     await local.scan_event_history(EventHistoryQuery("owner", 5, source_type=3))
@@ -72,6 +73,8 @@ async def test_selected_plugin_exposes_only_live_event_reads(tmp_path, monkeypat
         await local.scan_event_history(scope)
     with pytest.raises(PersistenceUnavailableError):
         await local.history_revisions()
+    with pytest.raises(PersistenceUnavailableError):
+        await local.history_relation_revision()
     with pytest.raises(PersistenceUnavailableError):
         await local.history_segment_revisions(scope)
 

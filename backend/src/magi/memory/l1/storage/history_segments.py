@@ -19,6 +19,12 @@ class SqliteHistorySegments:
             (row,) = await db.execute_fetchall("SELECT revision, mutations FROM l1_history_clock")
         return int(row[0]), int(row[1])
 
+    async def history_relation_revision(self) -> int:
+        """Fence original-to-original discovery without invalidating text segments."""
+        async with event_connection(self._db_path, profile="readonly") as db:
+            (row,) = await db.execute_fetchall("SELECT relation_revision FROM l1_history_clock")
+        return int(row[0])
+
     async def history_segment_revisions(self, scope: EventHistoryQuery) -> list[tuple[int, int]]:
         """Return overlapping nonempty segment starts and stamps in occurrence order."""
         async with event_connection(self._db_path, profile="readonly") as db:

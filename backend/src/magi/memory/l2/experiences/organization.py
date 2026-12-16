@@ -192,6 +192,12 @@ class OrganizationStore(CurationStore):
             else:
                 raise invalid("Unknown feedback action")
 
+    async def history_relation_revision(self) -> int:
+        """Read the active episode and confirmed experience dependency fence."""
+        async with sqlite_connection_async(self.path, profile="readonly") as db:
+            (row,) = await db.execute_fetchall("SELECT relation_revision FROM history_visibility WHERE singleton_id=1")
+        return int(row[0])
+
     async def unrelated_pairs(self, ids: list[str]) -> set[tuple[str, str]]:
         """Return only pairs whose two endpoints belong to the current authorized scope."""
         if len(ids) < 2:

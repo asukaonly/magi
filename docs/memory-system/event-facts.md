@@ -352,3 +352,8 @@ opaque stamp uses the global input revision in a namespace distinct from
 weekly stamps. It changes even on removal of a whole week. The request's
 exact half-open bounds, visibility filters, byte and child budgets still
 apply. Larger scopes retain independent weekly invalidation.
+
+L1 revision `v11_history_relations` adds a separate transaction counter for
+manual and projected event/entity links. Only local original-to-original
+discovery needs this stamp. Replacing a link does not invalidate the
+text catalogue or advance its input watermark.

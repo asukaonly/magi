@@ -577,3 +577,8 @@ one restriction and adding another with the same count invalidates the
 read. An empty set of applicable barriers allows the reader to skip
 per-batch lineage and omission probes. Owner, device, source, watermark
 and final original checks still apply.
+
+Shared memory revision `v74_history_relations` adds an independent counter
+for episode membership, activation and confirmed experience dependencies.
+These affect direct association evidence, while ordinary description
+search continues to use the visibility counter alone.
