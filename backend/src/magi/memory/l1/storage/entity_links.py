@@ -42,7 +42,7 @@ class SqliteEventEntityLinks:
             )
             await db.commit()
             # Exclude trigger writes to the independent relation clock.
-            return result.rowcount
+            return int(result.rowcount)
 
 
     async def replace_projected_event_entities_batch(
@@ -151,7 +151,7 @@ class SqliteEventEntityLinks:
                 if current_clear_generation != incoming_clear_generation:
                     await db.rollback()
                     return False
-                current_by_event: dict[str, tuple | None] = {}
+                current_by_event: dict[str, int | None] = {}
                 for (
                     normalized_event_id,
                     normalized_revision,
@@ -170,7 +170,7 @@ class SqliteEventEntityLinks:
                         (normalized_event_id,),
                     ) as cursor:
                         current = await cursor.fetchone()
-                    current_by_event[normalized_event_id] = current
+                    current_by_event[normalized_event_id] = int(current[0]) if current is not None else None
                     if current is not None and int(current[0]) == normalized_revision and (
                         str(current[1]) != normalized_lease_token
                         or int(current[2]) != normalized_attempt_count
@@ -189,10 +189,10 @@ class SqliteEventEntityLinks:
                     normalized_mappings,
                     payload_fingerprint,
                 ) in normalized:
-                    current = current_by_event[normalized_event_id]
-                    if current is not None and int(current[0]) >= normalized_revision:
+                    previous_revision = current_by_event[normalized_event_id]
+                    if previous_revision is not None and previous_revision >= normalized_revision:
                         continue
-                    if current is None:
+                    if previous_revision is None:
                         await db.execute(
                             """
                             INSERT INTO l1_event_entity_projection_state(
