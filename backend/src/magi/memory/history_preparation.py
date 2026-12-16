@@ -91,6 +91,9 @@ class HistoryPreparation:
                     if remaining < 512:
                         break
                     async for _ in build_window(scan, index, key, remaining):
+                        # A preference saved during a long idle pass must take
+                        # effect even when there is no foreground reader.
+                        index.configure()
                         if (memory.memory_clear_in_progress() or memory.history_search_slots.locked()
                                 or index.generation is not stamp[0]):
                             return False

@@ -859,7 +859,9 @@ Speed budgets 384 MiB. Explicit memory and idle-work preferences override
 the preset. Zero disables idle work, prepared window retention and result
 page reuse. These budgets exclude live scoring, model and process memory.
 Clearing or changing preferences invalidates prior publications and permits
-the next foreground read or enabled idle pass to prepare again. No policy
+the next foreground read or enabled idle pass to prepare again. An ongoing
+reader verifies the data snapshot and streams remaining windows without
+refilling a new cache generation. No policy
 restricts search dates, vector eligibility or the order of candidates. Large batches with many distinct texts may keep
 the feature columns and postings compressed in memory when that saves
 space. Only the current bounded batch needs expansion. The newest fitting prefix is protected during a wide
@@ -891,7 +893,7 @@ The normal worker lifecycle schedules local-owner preparation after startup.
 After the initial pass it checks input revisions and evictions once per
 minute. An incomplete or oversized week does not block preparation of
 older windows while another full window fits. Work
-yields between bounded batches, pauses during foreground contention and
+rechecks preferences and yields between bounded batches, pauses during foreground contention and
 stops before shutdown. It reads active projections and validates chunk
 membership without encoding or sending queries. Unprepared windows and
 new data participate immediately via the same online read contract.

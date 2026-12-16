@@ -118,3 +118,30 @@ async def test_resource_change_during_scan_finishes_without_refilling(local, cha
     assert not index.used and not index.results._pages
     assert expected == await discover(owner, **params, include_archived=True)
     assert index.used
+
+
+async def test_idle_work_observes_disable_without_foreground_query(local, monkeypatch):
+    from magi.memory import history_index
+
+    memory, *_ = local
+    config = MemorySettings()
+    index = memory.history_index = HistoryIndex(config_getter=lambda: config)
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    for i in range(3):
+        await _add(memory, f"week-{i}", i * _WEEK + 1)
+    prepare = history_index.prepare_block
+    calls = 0
+
+    async def disable(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            config.history_performance.cache_mib = 0
+        return await prepare(*args, **kwargs)
+
+    monkeypatch.setattr(history_index, "prepare_block", disable)
+    assert not await memory.history_preparation.prepare(owner)
+    assert calls == 2
+    assert not index._entries
+    assert await memory.history_preparation.prepare(owner)
+    assert calls == 2
