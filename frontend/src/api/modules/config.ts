@@ -446,6 +446,7 @@ export interface MemoryConfig {
   db_path?: string;
   retention_days: number;
   history_behavior: 'delete' | 'archive';
+  history_performance: components['schemas']['HistoryPerformanceSettings'];
   archive_path?: string | null;
   background_llm_daily_token_budget?: number;
   embedding: EmbeddingConfig;
@@ -693,6 +694,7 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
     },
     retention_days: 90,
     history_behavior: 'archive',
+    history_performance: { mode: 'auto', cache_mib: null, prewarm: null },
     background_llm_daily_token_budget: 0,
     l0: {
       enabled: true,

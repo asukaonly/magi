@@ -2319,6 +2319,22 @@
         "description": "Permanently clear chat history, all memory, related pending notifications, and past diagnostic logs. Model settings, plugin accounts, and channel preferences are kept.",
         "clearButton": "Clear All Memory"
       },
+      "historyPerformance": {
+        "title": "History search performance",
+        "description": "Cache history indexes in memory. This changes resource use and speed without changing retention, search scope or semantic search.",
+        "economy": "Economy · 32 MiB",
+        "auto": "Auto · 160 MiB",
+        "speed": "Speed · 384 MiB",
+        "customize": "Customize caching and warmup",
+        "customized": "Custom settings override this mode",
+        "budget": "Cache budget (MiB)",
+        "inherit": "Follow mode",
+        "prewarm": "Warm up while idle",
+        "on": "On",
+        "off": "Off",
+        "customHelp": "Enter 0 to 1024 or leave blank to follow the mode. Zero disables caching and warmup. Economy loads on demand. Other modes warm up while idle. The budget covers history indexes only.",
+        "reset": "Restore mode defaults"
+      },
       "vector": {
         "title": "Vector maintenance",
         "description": "Review indexed memory vectors and rebuild them after changing the embedding model or local model files.",

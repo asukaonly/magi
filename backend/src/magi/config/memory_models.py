@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Literal, Optional
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class MemoryBackend(str, Enum):
@@ -672,12 +672,23 @@ class VectorStorageSettings(BaseModel):
     reconcile_interval_seconds: float = Field(default=30.0, ge=1.0, le=3600.0)
 
 
+class HistoryPerformanceSettings(BaseModel):
+    """Resource preferences for rebuildable history features, independent of retention."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    mode: Literal["economy", "auto", "speed"] = "auto"
+    cache_mib: int | None = Field(default=None, ge=0, le=1024)
+    prewarm: bool | None = None
+
+
 class MemorySettings(BaseModel):
     """Memory configuration."""
 
     db_path: str = Field(default_factory=lambda: str(get_magi_home() / "data/memory"))
     retention_days: int = Field(default=90, ge=1)
     history_behavior: MemoryHistoryBehavior = Field(default=MemoryHistoryBehavior.ARCHIVE)
+    history_performance: HistoryPerformanceSettings = Field(default_factory=HistoryPerformanceSettings)
     archive_path: str = Field(default_factory=lambda: str(get_magi_home() / "data/memory/archive"))
     background_llm_daily_token_budget: int = Field(
         default=0,
@@ -717,6 +728,7 @@ __all__ = [
     "EmbeddingSettings",
     "EntitySemanticEdgeSettings",
     "GraphSpreadingSettings",
+    "HistoryPerformanceSettings",
     "LocalEmbeddingModelSource",
     "LocalEmbeddingSettings",
     "MemoryBackend",

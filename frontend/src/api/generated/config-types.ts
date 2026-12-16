@@ -325,6 +325,28 @@ export interface components {
              */
             enabled: boolean;
         };
+        /**
+         * HistoryPerformanceSettings
+         * @description Resource preferences for rebuildable history features, independent of retention.
+         */
+        HistoryPerformanceSettings: {
+            /**
+             * Cache Mib
+             * @default null
+             */
+            cache_mib: number | null;
+            /**
+             * Mode
+             * @default auto
+             * @enum {string}
+             */
+            mode: "economy" | "auto" | "speed";
+            /**
+             * Prewarm
+             * @default null
+             */
+            prewarm: boolean | null;
+        };
         /** IdentityCoreModel */
         IdentityCoreModel: {
             /** Attention Biases */
@@ -1014,6 +1036,7 @@ export interface components {
              * @default archive
              */
             history_behavior: string;
+            history_performance: components["schemas"]["HistoryPerformanceSettings"];
             l0: components["schemas"]["MemoryL0ConfigModel"];
             l1: components["schemas"]["MemoryL1ConfigModel"];
             l2: components["schemas"]["MemoryL2ConfigModel"];

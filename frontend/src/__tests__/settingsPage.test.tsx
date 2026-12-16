@@ -1851,6 +1851,18 @@ describe('settings page draft saving', () => {
       screen.queryByRole('button', { name: 'settings.memory.fields.embedding_backend.label' })
     ).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'settings.memory.historyPerformance.title' }));
+    await user.click(screen.getByRole('button', { name: 'settings.memory.historyPerformance.speed' }));
+    await user.click(screen.getByText('settings.memory.historyPerformance.customize'));
+    const cache = screen.getByLabelText('settings.memory.historyPerformance.budget');
+    fireEvent.change(cache, { target: { value: '0' } });
+    expect(screen.getByRole('button', { name: 'settings.memory.historyPerformance.prewarm' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'settings.memory.historyPerformance.reset' }));
+    expect(cache).toHaveValue(null);
+    fireEvent.change(cache, { target: { value: '192' } });
+    await user.click(screen.getByRole('button', { name: 'settings.memory.historyPerformance.prewarm' }));
+    await user.click(screen.getByRole('button', { name: 'settings.memory.historyPerformance.off' }));
+
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryEngine' }));
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memoryEvents' }));
     await screen.findByRole('heading', { name: 'settings.tabs.memoryEvents' });
@@ -1882,6 +1894,7 @@ describe('settings page draft saving', () => {
         expect.objectContaining({
           memory: expect.objectContaining({
             history_behavior: 'archive',
+            history_performance: { mode: 'speed', cache_mib: 192, prewarm: false },
             l1: expect.objectContaining({
               retention_days: 21,
             }),

@@ -169,6 +169,20 @@ The current settings surface should support at least:
 - configure how long L2 waits before refreshing the About You portrait after assertion changes, so repeated updates can be merged
 - enable or disable L3 LLM reflection
 
+### History search performance
+
+Settings → Memory → General configures `agent.memory.history_performance` on
+the connected center. Economy uses a 32 MiB on-demand history feature cache,
+Auto (the default) uses 160 MiB with idle preparation, and Speed uses 384 MiB
+with idle preparation. Optional `cache_mib` (0–1024) and `prewarm` override the
+mode. A blank budget and inherited warmup use the selected defaults. Zero
+disables reuse and preparation, even with an explicit warmup preference.
+
+The budget concerns reusable history features in memory. Working sets,
+model weights and the rest of the service use additional resources. Changing
+the mode leaves retention, archive coverage, user corrections and embedding
+settings unchanged. Unprepared history remains searchable.
+
 ### Memory data management
 
 Open **Settings → Memory → Data Management** in Quick or Expert mode.

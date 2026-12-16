@@ -287,6 +287,38 @@ def test_public_configuration_defaults_preserve_policy_and_ownership(tmp_path, m
     assert "DISLIKES" not in config.timeline.sources.photo_library.edge_whitelist
 
 
+def test_history_performance_settings_round_trip_without_changing_retention():
+    from magi.api.routers.config_response_builders import build_memory_config
+
+    runtime = get_config().model_copy(deep=True)
+    preferences = runtime.agent.memory.history_performance
+    preferences.mode = "speed"
+    preferences.prewarm = False
+    preferences.cache_mib = 0
+    current = SystemConfigModel(memory=build_memory_config({}, runtime))
+    assert current.memory.history_performance.model_dump() == {
+        "mode": "speed", "cache_mib": 0, "prewarm": False,
+    }
+    proposed = current.model_copy(deep=True)
+    proposed.memory.history_performance = SystemConfigModel().memory.history_performance
+    assert _build_update_paths(proposed, current_config=current) == {
+        "agent.memory.history_performance.mode": "auto",
+        "agent.memory.history_performance.cache_mib": None,
+        "agent.memory.history_performance.prewarm": None,
+    }
+
+
+@pytest.mark.parametrize("field,value", [
+    ("cache_mib", -1), ("cache_mib", 1025), ("cache_mib", True), ("prewarm", "no"), ("mode", "recent"),
+])
+def test_public_configuration_rejects_invalid_history_performance(field, value):
+    payload = SystemConfigModel().model_dump(mode="json")
+    payload["memory"]["history_performance"][field] = value
+    response = _config_client().put("/config/", json=payload)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "memory", "history_performance", field]
+
+
 def test_memory_l0_api_config_validates_attention_update_delays():
     config = MemoryL0ConfigModel(
         attention_update_idle_seconds=90,

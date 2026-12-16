@@ -12,6 +12,7 @@ describe('production configuration contracts', () => {
     expect(response.success).toBe(true);
     expect(response.data?.llm.providers.openai.api_key).toBeUndefined();
     expect(response.data?.llm.selections.core.model).toBe('fixture-model');
+    expect(response.data?.memory.history_performance).toEqual({ mode: 'auto', cache_mib: null, prewarm: null });
     expect(response.data?.memory.entity_semantic_edges).toEqual({ enabled: false });
     expect(response.data?.memory.reranker.cross_encoder).not.toHaveProperty('variant');
     expect(parseOnboardingStatusResponse(examples.onboardingStatus).data).toEqual({ completed: false });
@@ -24,6 +25,7 @@ describe('production configuration contracts', () => {
     ['missing required field', { ...examples.config, data: { ...examples.config.data, llm: undefined } }],
     ['wrong nested type', { ...examples.config, data: { ...examples.config.data, network: { ...examples.config.data.network, enabled: 'yes' } } }],
     ['out of range', { ...examples.config, data: { ...examples.config.data, network: { ...examples.config.data.network, port: 70000 } } }],
+    ['invalid cache budget', { ...examples.config, data: { ...examples.config.data, memory: { ...examples.config.data.memory, history_performance: { mode: 'speed', prewarm: true, cache_mib: 1025 } } } }],
     ['invalid enum', { ...examples.config, data: { ...examples.config.data, memory: { ...examples.config.data.memory, history_behavior: 'erase-everything' } } }],
     ['incomplete selections', { ...examples.config, data: { ...examples.config.data, llm: { ...examples.config.data.llm, selections: {} } } }],
     ['invalid situational shift clamp type', { ...examples.config, data: { ...examples.config.data, personality: { ...examples.config.data.personality, situational_shifts: [{ when: 'urgent outage', shift: 'stay direct', serious_clamp: 'yes' }] } } }],

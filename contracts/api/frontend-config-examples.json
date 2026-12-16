@@ -310,6 +310,11 @@
           "enabled": true
         },
         "history_behavior": "archive",
+        "history_performance": {
+          "cache_mib": null,
+          "mode": "auto",
+          "prewarm": null
+        },
         "l0": {
           "attention_update_idle_seconds": 30,
           "attention_update_max_delay_seconds": 90,
@@ -800,6 +805,11 @@
             "enabled": true
           },
           "history_behavior": "archive",
+          "history_performance": {
+            "cache_mib": null,
+            "mode": "auto",
+            "prewarm": null
+          },
           "l0": {
             "attention_update_idle_seconds": 30,
             "attention_update_max_delay_seconds": 90,

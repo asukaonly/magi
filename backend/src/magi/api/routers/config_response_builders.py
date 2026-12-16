@@ -58,6 +58,7 @@ def build_memory_config(raw: Dict[str, Any], runtime_config: Any) -> MemoryConfi
             memory_cfg.history_behavior, "value", str(memory_cfg.history_behavior)
         ),
         archive_path=memory_cfg.archive_path,
+        history_performance=memory_cfg.history_performance.model_copy(),
         background_llm_daily_token_budget=memory_cfg.background_llm_daily_token_budget,
         embedding=_build_memory_embedding_config(memory_cfg),
         reranker=_build_memory_reranker_config(memory_cfg),

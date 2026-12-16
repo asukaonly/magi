@@ -642,6 +642,55 @@
         "title": "GraphSpreadingConfigModel",
         "type": "object"
       },
+      "HistoryPerformanceSettings": {
+        "additionalProperties": false,
+        "description": "Resource preferences for rebuildable history features, independent of retention.",
+        "properties": {
+          "cache_mib": {
+            "anyOf": [
+              {
+                "maximum": 1024,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cache Mib"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "economy",
+              "auto",
+              "speed"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "prewarm": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Prewarm"
+          }
+        },
+        "required": [
+          "mode",
+          "cache_mib",
+          "prewarm"
+        ],
+        "title": "HistoryPerformanceSettings",
+        "type": "object"
+      },
       "IdentityCoreModel": {
         "properties": {
           "attention_biases": {
@@ -2421,6 +2470,9 @@
             "title": "History Behavior",
             "type": "string"
           },
+          "history_performance": {
+            "$ref": "#/components/schemas/HistoryPerformanceSettings"
+          },
           "l0": {
             "$ref": "#/components/schemas/MemoryL0ConfigModel"
           },
@@ -2456,6 +2508,7 @@
           "db_path",
           "retention_days",
           "history_behavior",
+          "history_performance",
           "archive_path",
           "background_llm_daily_token_budget",
           "embedding",

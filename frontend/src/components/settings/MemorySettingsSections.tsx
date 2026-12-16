@@ -11,6 +11,7 @@ import memoryApi from '@/api/modules/memory';
 import { clearAllMemory } from '@/hooks/clearAllMemory';
 import { summarizeMemoryClear } from '@/hooks/memoryClearFeedback';
 import { ClearMemoryDialog } from '@/components/memory/ClearMemoryDialog';
+import { HistoryPerformanceSection } from './HistoryPerformanceSection';
 import { MemoryDataManagementSection } from '@/components/settings/memory-data/MemoryDataManagementSection';
 import { LabeledSelectField, NumberField } from '@/components/settings/form-fields';
 import { Button } from '@/components/ui/button';
@@ -360,6 +361,13 @@ export function MemoryGeneralSettingsSection({
           ) : null}
         </div>
       </MemoryGroup>
+
+      <HistoryPerformanceSection
+        value={draftConfig.memory.history_performance}
+        onChange={(performance) => patchDraftConfig((draft) => {
+          draft.memory.history_performance = performance;
+        })}
+      />
 
       <MemoryGroup>
         <div className="max-w-md py-3">

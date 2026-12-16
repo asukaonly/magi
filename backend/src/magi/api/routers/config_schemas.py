@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ...config.memory_models import (
     DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
     DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
+    HistoryPerformanceSettings,
 )
 from ...config.models import (
     LLMCapabilitiesSettings,
@@ -222,6 +223,7 @@ class MemoryConfigModel(BaseModel):
     db_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "data/memory"))
     retention_days: int = Field(default=90, ge=1)
     history_behavior: str = Field(default="archive")
+    history_performance: HistoryPerformanceSettings = Field(default_factory=HistoryPerformanceSettings)
     archive_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "data/memory/archive"))
     background_llm_daily_token_budget: int = Field(default=0, ge=0)
     embedding: EmbeddingConfigModel = Field(default_factory=EmbeddingConfigModel)
