@@ -77,6 +77,25 @@ async def test_manual_and_projected_links_share_all_entity_queries(tmp_path) -> 
 
 
 @pytest.mark.asyncio
+async def test_reverse_links_deduplicate_before_limiting_by_latest_creation(tmp_path) -> None:
+    store = build_l1_store(db_path=str(tmp_path / "l1.db"), vector_enabled=False)
+    await store.initialize(start_workers=False)
+    try:
+        assert await store.write_event_entities([("a", "topic", None, None), ("b", "topic", None, None)]) == 2
+        with sqlite3.connect(l1_database_path(store)) as db:
+            db.execute("UPDATE l1_event_entities SET created_at=CASE event_id WHEN 'a' THEN 3 ELSE 1 END")
+            db.execute("INSERT INTO l1_event_entity_projection_state VALUES ('b',1,'token',1,'fp',1)")
+            db.execute("INSERT INTO l1_projected_event_entities VALUES ('b','topic',NULL,NULL,1,'token',1,5)")
+        assert await store.get_entity_event_ids(["topic", "absent"], limit_per_entity=1) == {
+            "topic": ["b"], "absent": [],
+        }
+        assert await store.get_entity_event_ids(["topic"]) == {"topic": ["b", "a"]}
+        assert await store.get_event_entity_ids(["b", "absent", "b"]) == {"b": ["topic"], "absent": []}
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_empty_projection_replay_preserves_manual_links_and_satisfies_old_revision(
     tmp_path,
 ) -> None:

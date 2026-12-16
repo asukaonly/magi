@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Dict, List, Optional, Tuple
 
@@ -33,14 +34,15 @@ class SqliteEventEntityLinks:
             return 0
         now = time.time()
         async with event_connection(self._db_path, profile="hot_write") as db:
-            await db.executemany(
+            result = await db.executemany(
                 "INSERT OR IGNORE INTO l1_event_entities"
                 " (event_id, entity_id, entity_type, confidence, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
                 [(eid, entid, etype, conf, now) for eid, entid, etype, conf in mappings],
             )
             await db.commit()
-            return int(db.total_changes)
+            # Exclude trigger writes to the independent relation clock.
+            return result.rowcount
 
 
     async def replace_projected_event_entities_batch(
@@ -326,16 +328,17 @@ class SqliteEventEntityLinks:
         if not entity_ids:
             return {}
         result: Dict[str, List[str]] = {eid: [] for eid in entity_ids}
-        async with event_connection(self._db_path) as db:
+        async with event_connection(self._db_path, profile="readonly") as db:
             for entity_id in entity_ids:
-                async with db.execute(
-                    f"SELECT event_id FROM {_EFFECTIVE_EVENT_ENTITIES}"
-                    " WHERE entity_id = ?"
-                    " ORDER BY created_at DESC"
-                    " LIMIT ?",
-                    (entity_id, limit_per_entity),
-                ) as cursor:
-                    rows = await cursor.fetchall()
+                # Apply the entity predicate on each side before grouping and limiting.
+                rows = await db.execute_fetchall(
+                    """SELECT event_id FROM (
+                           SELECT event_id,created_at FROM l1_event_entities WHERE entity_id=?
+                           UNION ALL
+                           SELECT event_id,created_at FROM l1_projected_event_entities WHERE entity_id=?
+                       ) GROUP BY event_id ORDER BY MAX(created_at) DESC, event_id LIMIT ?""",
+                    (entity_id, entity_id, limit_per_entity),
+                )
                 result[entity_id] = [row[0] for row in rows]
         return result
 
@@ -350,15 +353,19 @@ class SqliteEventEntityLinks:
         if not event_ids:
             return {}
         result: Dict[str, List[str]] = {eid: [] for eid in event_ids}
-        async with event_connection(self._db_path) as db:
-            placeholders = ", ".join("?" for _ in event_ids)
-            async with db.execute(
-                f"SELECT event_id, entity_id FROM {_EFFECTIVE_EVENT_ENTITIES} "
-                f"WHERE event_id IN ({placeholders})",
-                tuple(event_ids),
-            ) as cursor:
-                for row in await cursor.fetchall():
-                    result.setdefault(row[0], []).append(row[1])
+        async with event_connection(self._db_path, profile="readonly") as db:
+            # ID-only reads need no aggregate metadata from the effective view.
+            rows = await db.execute_fetchall(
+                """WITH requested AS (SELECT value FROM json_each(?))
+                   SELECT event_id,entity_id FROM l1_event_entities
+                   WHERE event_id IN (SELECT value FROM requested)
+                   UNION
+                   SELECT event_id,entity_id FROM l1_projected_event_entities
+                   WHERE event_id IN (SELECT value FROM requested)""",
+                (json.dumps(event_ids),),
+            )
+            for event_id, entity_id in rows:
+                result[event_id].append(entity_id)
         return result
 
     async def expand_by_entities(
