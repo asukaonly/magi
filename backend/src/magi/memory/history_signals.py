@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import json
 import re
 import sqlite3
-from typing import Any
+from typing import Any, NamedTuple
 import unicodedata
 
 import numpy as np
@@ -31,26 +31,28 @@ NEIGHBOR_LIMIT = 24
 ESTABLISHED = frozenset({"object", "experience"})
 
 
-def terms(text: str) -> set[str]:
+def terms(text: str, segments: dict[str, list[str]] | None = None) -> set[str]:
     """Use the same language-independent and CJK tokens as recall."""
-    return {word for word in extract_query_tokens(text) if len(word) > 1 and not word.isdecimal()}
+    return {word for word in extract_query_tokens(text, segments=segments) if len(word) > 1 and not word.isdecimal()}
 
 
 def label(event: Event) -> str:
     return compact_source_title(_title(event) or event["content"][:320], event["source"]).casefold()
 
 
-def _content_title(event: Event) -> str:
-    title = label(event)
-    if is_page(event):
+def _content_title(title: str, page: bool) -> str:
+    if page:
         # Search engines and site templates append the same suffix to unrelated pages.
         title = re.split(r"\s+[|·–—-]\s+|[_|｜]", title, maxsplit=1)[0]
     return title
 
 
 def content_terms(event: Event) -> set[str]:
-    title = _content_title(event)
-    words = terms(title)
+    return _words(_content_title(label(event), is_page(event)))
+
+
+def _words(title: str, segments: dict[str, list[str]] | None = None) -> set[str]:
+    words = terms(title, segments)
     # Keep multi-script names intact even if segmentation split them into single characters.
     words.update(re.findall(r"[\u3040-\u30ff\u3400-\u9fff]{3,}", title))
     return words
@@ -142,7 +144,7 @@ def _reading_page(row: Event) -> tuple[str, str, str, str] | None:
         return None
     scripts = Counter(
         unicodedata.name(char, "").partition(" ")[0]
-        for char in _content_title(row) if char.isalpha()
+        for char in _content_title(label(row), True) if char.isalpha()
     )
     if not scripts:
         return None
@@ -189,6 +191,82 @@ def _cross_script_neighbors(
     return peers
 
 
+class LinkInput(NamedTuple):
+    """Scope-independent evidence, without raw metadata, membership or decisions."""
+
+    key: str
+    timestamp: float
+    title: str
+    ref: tuple[str, str] | None
+    distinct_source: str | None
+    page: bool
+    count: int
+
+
+def describe(event: Event, segments: dict[str, list[str]] | None = None) -> tuple[LinkInput, set[str]]:
+    title = label(event)
+    page = is_page(event)
+    words = _words(_content_title(title, page), segments)
+    source = event["source"] if recall_profile(event).get("relation") == "distinct" else None
+    return LinkInput(
+        event["event_id"], event["timestamp"], title, object_ref(event), source, page, len(words),
+    ), words
+
+
+def contains_phrase(words: set[str], title: str) -> bool:
+    return any(len(word) >= 4 and not word.isascii() and word in title for word in words)
+
+
+def match_pair(
+    a: LinkInput, b: LinkInput, links: dict[str, set[tuple[str, str]]],
+    unrelated: set[tuple[str, str]] | None, shared: int, phrase: bool, similar: float,
+    peer: bool = False,
+) -> Pair | None:
+    """Use the same evidence, feedback and scores for streaming and bounded reviews."""
+    reasons: set[str] = set()
+    if a.key in links and b.key in links:
+        # A website entity identifies the host, not the subject of two pages.
+        reasons = {
+            kind for kind, value in links[a.key] & links[b.key]
+            if kind != "entity" or not value.startswith("site:")
+        }
+    if a.ref and a.ref == b.ref:
+        reasons.add("object")
+    if unrelated and ESTABLISHED.isdisjoint(reasons) and (
+        (a.key, b.key) in unrelated or (b.key, a.key) in unrelated
+    ):
+        return None
+    if (a.distinct_source is not None and a.distinct_source == b.distinct_source
+            and a.ref != b.ref and not reasons.intersection({"experience", "episode"})):
+        return None
+    nearby = abs(a.timestamp - b.timestamp) <= 300
+    overlap = shared / max(1, min(a.count, b.count))
+    lexical = phrase or (shared >= 2 and overlap >= 0.4)
+    supported = (nearby and bool(shared)) if a.page and b.page else (bool(shared) or nearby)
+    if not (reasons.intersection({"object", "experience", "episode"})
+            or (lexical and (nearby or similar >= 0.72 or overlap >= 0.65 or phrase))
+            or ("entity" in reasons and (shared or similar >= 0.75))
+            or (similar >= 0.91 and supported)):
+        if not peer:
+            return None
+        reasons.add("possible")
+    if shared or phrase:
+        reasons.add("terms")
+    if similar >= 0.72 or peer:
+        reasons.add("semantic")
+    if nearby:
+        reasons.add("nearby")
+    score = max(
+        1.0 if "object" in reasons else 0.0,
+        0.98 if "experience" in reasons else 0.0,
+        0.86 if "episode" in reasons else 0.0,
+        0.82 if phrase else 0.0,
+        0.80 if lexical and overlap >= 0.65 else 0.0,
+        min(similar, 0.96),
+    )
+    return a.key, b.key, tuple(sorted(reasons)), score
+
+
 def linked_pairs(
     events: list[Event], links: dict[str, set[tuple[str, str]]], vectors: Similarities,
     *, anchors: list[str] | None = None,
@@ -197,9 +275,7 @@ def linked_pairs(
 ) -> list[Pair]:
     """Compare direct edges only. Never close a graph transitively or link by time alone."""
     by_id = {row["event_id"]: row for row in events}
-    objects = {key: object_ref(row) for key, row in by_id.items()}
-    words = {key: content_terms(row) for key, row in by_id.items()}
-    titles = {key: label(row) for key, row in by_id.items()}
+    records = {key: describe(row) for key, row in by_id.items()}
     pairs = []
     keys = list(by_id)
     # A single BLAS operation for small review windows avoids a matrix multiply per event.
@@ -220,58 +296,15 @@ def linked_pairs(
         for right in (keys[index + 1:] if anchors is None else keys):
             if left == right:
                 continue
-            # A website entity identifies the host, not the subject of two pages.
-            reasons = {
-                kind for kind, value in links.get(left, set()) & links.get(right, set())
-                if kind != "entity" or not value.startswith("site:")
-            }
-            if objects[left] and objects[left] == objects[right]:
-                reasons.add("object")
-            if unrelated and ESTABLISHED.isdisjoint(reasons) and (
-                (left, right) in unrelated or (right, left) in unrelated
-            ):
-                continue
-            shared = words[left] & words[right]
-            overlap = len(shared) / max(1, min(len(words[left]), len(words[right])))
-            similar = scores.get(right, 0.0)
-            nearby = abs(by_id[left]["timestamp"] - by_id[right]["timestamp"]) <= 300
-            distinct_objects = (
-                by_id[left]["source"] == by_id[right]["source"]
-                and recall_profile(by_id[left]).get("relation") == "distinct"
-                and recall_profile(by_id[right]).get("relation") == "distinct"
-                and objects[left] != objects[right]
+            a, terms_a = records[left]
+            b, terms_b = records[right]
+            phrase = contains_phrase(terms_a, b.title) or contains_phrase(terms_b, a.title)
+            edge = match_pair(
+                a, b, links, unrelated, len(terms_a & terms_b), phrase,
+                scores.get(right, 0.0), right in peers,
             )
-            if distinct_objects and not reasons.intersection({"experience", "episode"}):
-                continue
-            # A common page template, a shared artist or a busy minute is not evidence.
-            phrase = any(len(word) >= 4 and word in titles[right] for word in words[left] if not word.isascii())
-            phrase |= any(len(word) >= 4 and word in titles[left] for word in words[right] if not word.isascii())
-            lexical = phrase or (len(shared) >= 2 and overlap >= 0.4)
-            browser_pair = is_page(by_id[left]) and is_page(by_id[right])
-            supported = (nearby and bool(shared)) if browser_pair else (bool(shared) or nearby)
-            if not (reasons.intersection({"object", "experience", "episode"})
-                    or (lexical and (nearby or similar >= 0.72 or overlap >= 0.65 or phrase))
-                    or ("entity" in reasons and (shared or similar >= 0.75))
-                    or (similar >= 0.91 and supported)):
-                if right not in peers:
-                    continue
-                # A shared generic token need not corroborate the proposed link.
-                reasons.add("possible")
-            if shared or phrase:
-                reasons.add("terms")
-            if similar >= 0.72 or right in peers:
-                reasons.add("semantic")
-            if nearby:
-                reasons.add("nearby")
-            score = max(
-                1.0 if "object" in reasons else 0.0,
-                0.98 if "experience" in reasons else 0.0,
-                0.86 if "episode" in reasons else 0.0,
-                0.82 if phrase else 0.0,
-                0.80 if lexical and overlap >= 0.65 else 0.0,
-                min(similar, 0.96),
-            )
-            pairs.append((left, right, tuple(sorted(reasons)), score))
+            if edge:
+                pairs.append(edge)
     return sorted(pairs, key=lambda pair: -pair[3])
 
 

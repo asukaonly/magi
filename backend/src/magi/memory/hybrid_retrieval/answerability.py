@@ -141,7 +141,9 @@ def _jieba_cut(text: str) -> list[str]:
         return list(text)
 
 
-def extract_query_tokens(text: str, *, stem_latin: bool = True) -> list[str]:
+def extract_query_tokens(
+    text: str, *, stem_latin: bool = True, segments: dict[str, list[str]] | None = None,
+) -> list[str]:
     """Extract normalized ranking tokens from a query or event body.
 
     Preserve literal names for original-text comparisons by disabling Latin stemming.
@@ -154,7 +156,14 @@ def extract_query_tokens(text: str, *, stem_latin: bool = True) -> list[str]:
             continue
         if _CJK_RANGE.search(segment):
             # CJK segment → jieba word-level tokenization
-            for word in _jieba_cut(segment):
+            # A caller may share exact cuts within one bounded, authorized batch.
+            if segments is None:
+                words = _jieba_cut(segment)
+            else:
+                if segment not in segments:
+                    segments[segment] = _jieba_cut(segment)
+                words = segments[segment]
+            for word in words:
                 word = word.strip()
                 if word:
                     result.append(word)
