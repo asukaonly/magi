@@ -5,6 +5,7 @@ from _shared.memory_stores import build_memory_store
 from pathlib import Path
 from unittest.mock import AsyncMock
 from magi.memory.l1.ports import MemoryEventRepository
+from magi.utils.runtime import RuntimePaths
 
 from magi.config.storage_models import StructuredStorageSettings
 from magi.config.memory_models import VectorStorageSettings
@@ -133,11 +134,7 @@ async def test_memory_store_module_passes_l2_batch_flush_interval(
             )
         )
     )
-    context.core.runtime_paths = SimpleNamespace(
-        l1_memory_db_path=tmp_path / "l1.db",
-        memory_db_path=tmp_path / "memory.db",
-        memory_dir=tmp_path / "memory",
-    )
+    context.core.runtime_paths = RuntimePaths(tmp_path)
     context.llm.scenario_llm_pool = fake_pool
     context.message_bus.message_bus = _FakeMessageBus()
     context.plugins.plugin_projection_service = SimpleNamespace(
@@ -256,11 +253,7 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
             )
         )
     )
-    context.core.runtime_paths = SimpleNamespace(
-        l1_memory_db_path=tmp_path / "l1.db",
-        memory_db_path=tmp_path / "memory.db",
-        memory_dir=tmp_path / "memory",
-    )
+    context.core.runtime_paths = RuntimePaths(tmp_path)
     context.llm.scenario_llm_pool = _FakeScenarioPool()
     context.plugins.plugin_projection_service = SimpleNamespace(
         build_temporal_summary_features=lambda *args, **kwargs: {},
