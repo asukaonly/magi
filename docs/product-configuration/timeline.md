@@ -159,7 +159,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   You choose which records to include. No clue is selected automatically.
 - From an uncorrected original, including an archived one, in Around this time, choose Find
   related records to look beyond the time window. The current source filter
-  still applies. Pair feedback requires two active originals. For long originals the reader keeps the
+  still applies. Surrounding records remain readable while the search runs or
+  after a failure. Cancel a pending search or retry without losing the original
+  and current selection. Pair feedback requires two active originals. For long originals the reader keeps the
   related results and return control in reach. Return to nearby records to browse the
   time window again. Relationships are clues and do not establish that two
   records belong to the same experience.

@@ -982,6 +982,8 @@
       "possible": "可能相关",
       "possibleHint": "线索较少，可以对照原文和当时前后的记录再判断。",
       "relatedHint": "也会查找其他日期的记录。内容相近的记录可能属于不同经历。",
+      "cancelRelated": "取消查找",
+      "discoveringRelated": "还在查找相关记录，可以先看当时前后的内容。",
       "relatedToRecord": "查看相关记录",
       "unrelated": "这两条无关",
       "showNearby": "回到当时前后",

@@ -96,6 +96,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const activeId = nearby?.anchor.event_id;
   const showingRelated = Boolean(related);
   const awaitingRelated = related?.page === 'loading';
+  const showContext = typeof related?.page !== 'object';
   useEffect(() => {
     const row = activeRow.current;
     const area = scrollArea.current;
@@ -231,7 +232,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           onClick={() => void around(record.event_id)}>{t('timeline.find.around')}</button>}
         {action}
         {active && record.correction_status === 'uncorrected' &&
-          <button ref={relatedAction} type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading}
+          <button ref={relatedAction} type="button" className="text-xs text-primary underline-offset-4 hover:underline" disabled={loading && !awaitingRelated}
             aria-expanded={Boolean(related)} onClick={() => {
               if (related) clearRelated();
               else void relate({
@@ -239,7 +240,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
                 source_type: widenNearby.current ? undefined : filter.current?.source_type,
                 include_archived: true,
               }, invalidate);
-            }}>{t(related ? 'timeline.find.showNearby' : 'timeline.find.relatedToRecord')}</button>}
+            }}>{t(awaitingRelated ? 'timeline.find.cancelRelated' : related ? 'timeline.find.showNearby' : 'timeline.find.relatedToRecord')}</button>}
       </div>
     </article>;
   };
@@ -262,7 +263,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const shorter = secondQuery === undefined && results && !events.length && !results.experiences.length && results.coverage === 'complete' && !results.next_cursor
     ? searchClues(query.trim(), i18n.language) : [];
   const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+  return <Dialog open onOpenChange={open => { if (!open) { clearRelated(); onClose(); } }}>
     <DialogContent className="timeline-reading-surface flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
       <DialogHeader className="pr-12">
         <DialogTitle>{t(related ? 'timeline.find.related' : nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
@@ -329,7 +330,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
       <div ref={scrollArea} className="min-h-0 flex-auto space-y-2 overflow-y-auto px-4 pb-4">
         {loading && <p role="status" className="p-3 text-sm text-muted-foreground">{t('common.loading')}</p>}
         {failed && <p role="alert" className="p-3 text-sm">{t('timeline.find.failed')}</p>}
-        {(nearby ? !related && nearby.coverage === 'partial' : (!hasLiteral || !showDiscovery) && results?.coverage === 'partial') && <p role="status" className="p-3 text-sm">{t('timeline.find.partial')}</p>}
+        {(nearby ? showContext && nearby.coverage === 'partial' : (!hasLiteral || !showDiscovery) && results?.coverage === 'partial') && <p role="status" className="p-3 text-sm">{t('timeline.find.partial')}</p>}
         {nearby ? <>
           {results && <Button size="sm" variant="ghost" onClick={() => {begin('read'); clearRelated(); widenNearby.current = false; setLoading(false); setNearby(null);}}>{t('timeline.find.results')}</Button>}
           {initialAnchor && initialAnchor !== activeId && <Button variant="ghost" size="sm" disabled={loading}
@@ -338,12 +339,13 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
             widenNearby.current = true;
             void around(nearby.anchor.event_id);
           }}>{t('timeline.find.clearSource')}</Button>}
-          {!related && nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
-          {!related && nearby.before.map(row => renderRecord(row))}
+          {showContext && nearby.before_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'before', nearby.before_cursor ?? undefined)}>{t('timeline.find.before')}</Button>}
+          {showContext && nearby.before.map(row => renderRecord(row))}
           {renderRecord(nearby.anchor)}
-          {related ? <DiscoveryRecords state={related} invalidate={invalidate} retry={() => void relate(related.request, invalidate)}
-            onFeedback={() => refreshSearch(invalidate)} renderRecord={renderRecord}/> : nearby.after.map(row => renderRecord(row))}
-          {!related && nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
+          {related && <DiscoveryRecords state={related} invalidate={invalidate} retry={() => void relate(related.request, invalidate)}
+            onFeedback={() => refreshSearch(invalidate)} renderRecord={renderRecord}/>}
+          {showContext && nearby.after.map(row => renderRecord(row))}
+          {showContext && nearby.after_cursor && <Button variant="ghost" disabled={loading} onClick={() => void around(nearby.anchor.event_id, 'after', nearby.after_cursor ?? undefined)}>{t('timeline.find.after')}</Button>}
         </> : results && <>
           {results.experience_search === 'unavailable' && <p role="status" className="px-3 text-sm text-muted-foreground">{t('timeline.find.notSearched')}</p>}
           {discovery && !hasLiteral && extraCount > 0 && !onlyPossible &&

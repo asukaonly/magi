@@ -982,6 +982,8 @@
       "possible": "Possible matches",
       "possibleHint": "These clues are less certain. Check the originals and nearby records.",
       "relatedHint": "These records can be from other dates. They may belong to different experiences.",
+      "cancelRelated": "Cancel search",
+      "discoveringRelated": "Still looking for related records. You can read the surrounding records while you wait.",
       "relatedToRecord": "Find related records",
       "unrelated": "These records are unrelated",
       "showNearby": "Back to nearby records",

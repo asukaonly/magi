@@ -124,7 +124,7 @@ export function DiscoveryRecords({state, skip, retry, renderRecord, invalidate, 
   const {t} = useTranslation('app');
   const {page} = state;
   if (page === 'loading') return <p className="p-3 text-sm text-muted-foreground" role="status">
-    {state.slow && 'query' in state.request ? t('timeline.find.discoveringHistory') : t('timeline.find.discovering')}
+    {state.slow ? t('query' in state.request ? 'timeline.find.discoveringHistory' : 'timeline.find.discoveringRelated') : t('timeline.find.discovering')}
   </p>;
   if (page === 'failed') return <p className="p-3 text-sm" role="alert">
     {t('timeline.find.discoveryFailed')}

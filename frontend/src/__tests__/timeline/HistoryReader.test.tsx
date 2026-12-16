@@ -357,6 +357,33 @@ it('supports explicit anchor discovery and preserves selection when returning to
   expect(choose).toHaveBeenCalledWith(['Visit']);
 });
 
+it('keeps both neighbors readable while waiting, cancels the request and retries after failure', async () => {
+  const user = userEvent.setup();
+  transport.get.mockResolvedValue({success:true,data:{
+    anchor:result('Song').data.events[0], before:result('Earlier').data.events, after:result('Later').data.events,
+    coverage:'complete', before_cursor:null, after_cursor:null,
+  }});
+  let finish!: (value: unknown) => void;
+  transport.discover.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockRejectedValueOnce({ status: 500 })
+    .mockResolvedValueOnce(discovery(candidate('Visit')));
+  render(<MemoryRouter><HistoryReader initialAnchor="Song" onClose={vi.fn()}/></MemoryRouter>);
+  await user.click(await screen.findByRole('button', {name:'Find related records'}));
+  expect(screen.getByText('Earlier')).toBeVisible();
+  expect(screen.getByText('Later')).toBeVisible();
+  await user.click(screen.getByRole('button', {name:'Cancel search'}));
+  expect(transport.discover.mock.calls[0][1].signal.aborted).toBe(true);
+  await act(async () => { finish(discovery(candidate('Stale'))); });
+  expect(screen.queryByText('Stale')).toBeNull();
+  await user.click(screen.getByRole('button', {name:'Find related records'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load related/);
+  expect(screen.getByText('Earlier')).toBeVisible();
+  expect(screen.getByText('Later')).toBeVisible();
+  await user.click(screen.getByRole('button', {name:/Retry|Try again/}));
+  expect(await screen.findByText('Visit')).toBeVisible();
+  expect(screen.queryByText('Earlier')).toBeNull();
+});
+
 it.each(['ready', 'empty', 'failed', 'scrolled'])('keeps the related view reachable below a long original (%s)', async outcome => {
   const user = userEvent.setup();
   const anchor = {...result('Note').data.events[0],content:'A long original. '.repeat(500)};
