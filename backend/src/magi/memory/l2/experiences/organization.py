@@ -198,6 +198,18 @@ class OrganizationStore(CurationStore):
             (row,) = await db.execute_fetchall("SELECT relation_revision FROM history_visibility WHERE singleton_id=1")
         return int(row[0])
 
+    async def anchor_rejections(self, origin: str) -> set[tuple[str, str]]:
+        """Build an internal suppression set. No pair may admit or disclose an original."""
+        async with sqlite_connection_async(self.path, profile="readonly") as db:
+            rows = await db.execute_fetchall(
+                """SELECT peer.event_id FROM experience_feedback decision
+                   JOIN experience_feedback peer USING(owner_id,kind)
+                   WHERE decision.owner_id=? AND decision.event_id=?
+                     AND decision.kind GLOB 'unrelated/*' AND peer.event_id!=decision.event_id""",
+                (self.owner, origin),
+            )
+        return {(min(origin, row[0]), max(origin, row[0])) for row in rows}
+
     async def unrelated_pairs(self, ids: list[str]) -> set[tuple[str, str]]:
         """Return only pairs whose two endpoints belong to the current authorized scope."""
         if len(ids) < 2:

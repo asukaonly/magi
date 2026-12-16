@@ -137,6 +137,30 @@ class L2EpisodeMembershipMixin(L2EpisodeStoreBaseMixin):
             members.setdefault(key, []).append(ref)
         return members
 
+    async def direct_episode_members(
+        self, origin: str, *, limit: int | None = None, event_ids: list[str] | None = None,
+    ) -> list[tuple[str, str]]:
+        """Read only active direct peers. A wide group can be probed by work unit."""
+        await self._database.initialize()
+        sql = """
+            SELECT peer.event_id,peer.episode_id FROM episode_events seed
+            JOIN episodes active ON active.episode_id=seed.episode_id
+            JOIN episode_events peer ON peer.episode_id=seed.episode_id
+            WHERE seed.event_id=? AND active.status='active'
+              AND seed.membership_role!='excluded' AND peer.membership_role!='excluded'
+              AND peer.event_id!=seed.event_id
+        """
+        values: list[str | int] = [origin]
+        if event_ids is not None:
+            sql += " AND peer.event_id IN (SELECT value FROM json_each(?))"
+            values.append(json.dumps(event_ids))
+        if limit is not None:
+            sql += " LIMIT ?"
+            values.append(limit)
+        async with sqlite_connection_async(self._database.db_path, profile="readonly") as db:
+            rows = await db.execute_fetchall(sql, values)
+        return [(key, episode) for key, episode in rows]
+
     async def list_episode_events(
         self, *, episode_id: str, limit: int = 500
     ) -> List[Dict[str, Any]]:

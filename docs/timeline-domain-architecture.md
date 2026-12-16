@@ -244,6 +244,23 @@ Only active originals can enter drafts or receive pair feedback. Public find,
 discover and nearby windows include retained originals by default. An explicit
 active-only filter also excludes archived anchors.
 
+Direct discovery resolves only links from the selected original. Rejections
+between two candidates cannot suppress either of their links to that original.
+The reader resolves manual and projected entities and active episode members
+through the existing indexes. If a reverse lookup would exceed its working
+set, each authorized batch probes the same direct memberships exactly.
+The limit on resident links never limits results. SQLite transaction stamps
+fence entity, episode and experience dependency changes separately from
+the visibility revision used for owner feedback.
+
+A confirmed experience contributes evidence only when every member is
+active, authorized, uncorrected and eligible in the selected time, source
+and connection scope. As in ordinary discovery, the explicitly selected
+original is exempt from preview suppression. The complete group is checked
+before applying inferred-pair rejections, comparing evidence or trimming
+a display tier. Dividing the same inputs into different batches cannot
+change the remaining reasons or the ordering of equally ranked peers.
+
 When the owner opens one original, a pair of browser pages with titles
 in different scripts can also appear as a semantic suggestion. Both pages
 must belong to the same browser connection and profile, have a substantive

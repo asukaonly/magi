@@ -100,9 +100,25 @@ class AuthorizedExperience:
     matching_evidence: tuple[dict[str, Any], ...] = ()
 
 
+async def confirmed_anchor_groups(
+    history: PersonalHistory, origin: str, *, in_scope: MemberFilter,
+) -> list[AuthorizedExperience]:
+    """Require every member of a direct association to qualify in the selected scope."""
+    async with sqlite_connection_async(history.memory.l2.db_path, profile="readonly") as db:
+        rows = await db.execute_fetchall(
+            """SELECT e.* FROM experience_members m JOIN experiences e USING(experience_id)
+               WHERE m.member_type='event' AND m.member_id=? AND m.role!='excluded'
+               AND e.status='active' AND e.owner_id=?""", (origin, history.user_id),
+        )
+    return await authorized_experiences(
+        history, [experience_row_to_dict(row) for row in rows], require_each_member=in_scope,
+    )
+
+
 async def authorized_experiences(
     history: PersonalHistory, items: list[dict[str, Any]], *, include_chapters: bool = False,
     member_filter: MemberFilter | None = None, include_matching_evidence: bool = False,
+    require_each_member: MemberFilter | None = None,
 ) -> list[AuthorizedExperience]:
     """Recheck every member, field dependency and revision for a page of candidates."""
     if not items:
@@ -154,6 +170,8 @@ async def authorized_experiences(
         if not members <= originals.keys() or versions.get(key) != (
             item["structure_revision"], item["decision_revision"], item["updated_at"], item["status"],
         ):
+            continue
+        if require_each_member and not all(require_each_member(originals[ref]) for ref in ids):
             continue
         # A single authorized member must satisfy every scope constraint.
         selected: tuple[dict[str, Any], ...] = ()

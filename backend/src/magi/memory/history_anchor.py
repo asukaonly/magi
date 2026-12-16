@@ -11,11 +11,11 @@ import numpy as np
 from .history_ranking import Ranked
 from .history_scan import HistoryScan
 from .history_signals import (
-    NEIGHBOR_LIMIT, Pair, Similarities, Vectors, _neighbor_cutoff, _reading_page, linked_pairs, memberships, read_vectors,
+    NEIGHBOR_LIMIT, Pair, Similarities, Vectors, _neighbor_cutoff, _reading_page, linked_pairs, read_vectors,
 )
 from .l1.embeddings.search import HistoryVectorSession
-from .l2.experiences.authority import experience_cards
-from .personal_history import Event, HistoryChanged
+from .history_relations import AnchorRelations
+from .personal_history import Event
 
 
 def _matches(pairs: list[Pair]) -> Ranked:
@@ -103,24 +103,18 @@ async def related_to(
     coverage: set[str] = set()
     pairs: dict[str, Pair] = {}
     neighbors = _Neighbors() if _reading_page(anchor) else None
-    cards = await experience_cards(scan.history, event_ids=[origin])
-    needed = {key for card in cards for key in card["source_event_ids"]}
-    present = {origin}
-    rejected: set[tuple[str, str]] = set()
+    relations = await AnchorRelations.load(scan, anchor)
     async for page in scan.batches(origin):
         rows = [anchor, *(row for row in page if row["event_id"] != origin)]
         ids = [r["event_id"] for r in rows if not r.get("archived")]
-        present.update(needed.intersection(ids))
-        links = await memberships(scan.history, ids)
-        if scan.store:
-            rejected.update(await scan.store.unrelated_pairs([row["event_id"] for row in rows]))
+        links = await relations.links(ids)
         raw, _, state = await read_vectors(scan.history, rows, session=session)
         coverage.add(state)
         vectors = await asyncio.to_thread(Similarities.build, raw)
         if neighbors:
             await asyncio.to_thread(neighbors.add, vectors, origin)
         edges = await asyncio.to_thread(
-            linked_pairs, rows, links, vectors, anchors=[origin], unrelated=rejected,
+            linked_pairs, rows, links, vectors, anchors=[origin], unrelated=relations.rejected,
         )
         pairs.update((edge[1], edge) for edge in edges)
         # Only the best results in each display tier can reach the reader.
@@ -131,22 +125,8 @@ async def related_to(
 
     if neighbors and neighbors.top and not scan.partial:
         for edge in await _reciprocal(scan, session, anchor, neighbors):
-            if tuple(sorted(edge[:2])) not in rejected:
+            if tuple(sorted(edge[:2])) not in relations.rejected:
                 pairs.setdefault(edge[1], edge)
-    # A saved experience may cross any number of work units.
-    for card in cards:
-        if present.issuperset(card["source_event_ids"]):
-            for key in card["source_event_ids"]:
-                if key == origin:
-                    continue
-                previous = pairs.get(key)
-                reasons = set(previous[2] if previous else ()) - {"possible"}
-                reasons.add("experience")
-                pairs[key] = (origin, key, tuple(sorted(reasons)), max(.98, previous[3] if previous else 0.))
+    await relations.verify()
     ranked = _matches(sorted(pairs.values(), key=lambda pair: -pair[3]))[:limit]
-    if scan.store:
-        selected = {origin, *(key for key, _ in ranked)}
-        current = await scan.store.unrelated_pairs(list(selected))
-        if current != {pair for pair in rejected if selected.issuperset(pair)}:
-            raise HistoryChanged
     return ranked, coverage
