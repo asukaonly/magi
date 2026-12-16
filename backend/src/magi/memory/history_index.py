@@ -9,6 +9,7 @@ import sqlite3
 from typing import Any
 
 from ..core.persistence_errors import PersistenceUnavailableError
+from .history_links import LinkBlock, PackedLinks
 from .history_policy import HistoryPolicy
 from .history_scan import HistoryScan
 from .history_results import HistoryResults
@@ -36,6 +37,7 @@ class Window:
     device: str
     source: str | None
     connection: str | None
+    links: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,10 +53,13 @@ class _PackedBlock:
         return SearchBlock(self.text.expand(), self.children)
 
 
-_StoredBlock = SearchBlock | _PackedBlock
+_StoredBlock = SearchBlock | _PackedBlock | PackedLinks
+_LiveBlock = SearchBlock | LinkBlock
 
 
-async def _store(block: SearchBlock) -> _StoredBlock:
+async def _store(block: _LiveBlock) -> _StoredBlock:
+    if isinstance(block, LinkBlock):
+        return await asyncio.to_thread(block.pack)
     # Keep small inputs and already compact repeated visits directly accessible.
     if block.size < max(16 * 1024, 128 * len(block.text.keys)):
         return block
@@ -180,19 +185,21 @@ async def windows(scan: HistoryScan) -> list[Window]:
     return result
 
 
-async def prepare_block(l1: Any, rows: list[Event]) -> SearchBlock | None:
+async def prepare_block(l1: Any, rows: list[Event], *, links: bool = False) -> _LiveBlock | None:
     try:
         children = await HistoryChildren.prepare(l1, rows)
     except (OSError, RuntimeError, ValueError, sqlite3.Error, PersistenceUnavailableError):
         return None
     if children is None:
         return None
+    if links:
+        return await asyncio.to_thread(LinkBlock.build, rows, children)
     return SearchBlock(await asyncio.to_thread(TextSegment.build, rows), children)
 
 
 async def build_window(
     scan: HistoryScan, index: HistoryIndex, key: Window, remaining: int,
-) -> AsyncIterator[SearchBlock | list[Event]]:
+) -> AsyncIterator[_LiveBlock | list[Event]]:
     """Stream an uncached delta immediately. Never publish a cancelled or partial read."""
     child = replace(scan, scope=replace(scan.scope, start=key.start, end=key.end), archive_revision=None)
     generation = index.generation
@@ -200,7 +207,7 @@ async def build_window(
     blocks: list[_StoredBlock] = []
     complete = True
     async for rows in child.batches():
-        block = await prepare_block(scan.history.memory.l1, rows)
+        block = await prepare_block(scan.history.memory.l1, rows, links=key.links)
         if block is None:
             complete = False
             yield rows
@@ -235,7 +242,7 @@ class _ArchiveStream:
             self.head = await anext(self.rows, None)
 
 
-async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[Event]]:
+async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncIterator[_LiveBlock | list[Event]]:
     """Combine exact live deltas, complete indexed windows and retained originals in order."""
     plan = await windows(scan)
     if not plan:
@@ -250,7 +257,8 @@ async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[E
     remaining = index.limit
     saved = _ArchiveStream(scan)
     saved.head = await anext(saved.rows, None)
-    for key in plan:
+    for window in plan:
+        key = replace(window, links=links)
         if saved.head and saved.head["timestamp"] >= key.start:
             # The active copy can shadow a retained ID even outside the window.
             # Use the existing owner merge for every interval that contains archives.
@@ -265,7 +273,7 @@ async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[E
         if segment is not None:
             remaining -= segment.size
             for block in segment.blocks:
-                yield await asyncio.to_thread(block.expand) if isinstance(block, _PackedBlock) else block
+                yield await asyncio.to_thread(block.expand) if isinstance(block, (_PackedBlock, PackedLinks)) else block
         else:
             async for item in build_window(scan, index, key, remaining):
                 yield item
@@ -277,3 +285,15 @@ async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[E
         async for rows in tail.batches(saved=saved.through(None)):
             yield rows
         scan.partial |= tail.partial
+
+
+async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[Event]]:
+    async for block in history_blocks(scan, links=False):
+        assert not isinstance(block, LinkBlock)
+        yield block
+
+
+async def link_blocks(scan: HistoryScan) -> AsyncIterator[LinkBlock | list[Event]]:
+    async for block in history_blocks(scan, links=True):
+        assert not isinstance(block, SearchBlock)
+        yield block

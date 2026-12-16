@@ -869,6 +869,15 @@ generation, user, device, source, connection, interval and segment revision.
 A stale concurrent build cannot publish into a newer generation. Closing
 or clearing the store discards these derived inputs. They are never exported.
 
+The same window owner budgets compressed direct-link inputs alongside
+description text. These projections have distinct keys. A link block holds
+only authorized occurrence and object identities, labels, exact word
+postings, time and source comparison flags, and verified child counts.
+Membership and feedback stay live. A shared word, a non-ASCII phrase in
+either direction, an object, membership or five-minute proximity can admit
+a candidate for evidence checking. The speed preset prepares both kinds
+of window when idle. The other presets build link features on demand.
+
 The normal worker lifecycle schedules local-owner preparation after startup.
 After the initial pass it checks input revisions and evictions once per
 minute. An incomplete or oversized week does not block preparation of

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+from dataclasses import replace
 import logging
 import sqlite3
 from typing import Any
@@ -60,7 +61,8 @@ class HistoryPreparation:
         if memory.memory_clear_in_progress() or memory.history_search_slots.locked():
             return False
         index: HistoryIndex = memory.history_index
-        if not index.configure().prewarm:
+        policy = index.configure()
+        if not policy.prewarm:
             return True
         async with memory.memory_operation_guard(), memory.history_search_slots, read_session():
             path = getattr(memory.l2, "db_path", None)
@@ -77,6 +79,9 @@ class HistoryPreparation:
             if not plan:
                 return not scan.partial
             index.prune(plan)
+            if policy.prepare_relations:
+                # Interleave both projections, giving the newest weeks first claim.
+                plan = [key for week in plan for key in (week, replace(week, links=True))]
             remaining = index.limit
             for key in plan:
                 if memory.memory_clear_in_progress() or index.generation is not stamp[0]:

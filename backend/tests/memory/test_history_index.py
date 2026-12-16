@@ -134,8 +134,8 @@ async def test_restriction_change_while_building_cannot_poison_a_new_read(local,
     started, resume = asyncio.Event(), asyncio.Event()
     prepare = history_index.prepare_block
 
-    async def delay(l1, rows):
-        result = await prepare(l1, rows)
+    async def delay(l1, rows, **kwargs):
+        result = await prepare(l1, rows, **kwargs)
         if not started.is_set():
             started.set()
             await resume.wait()
