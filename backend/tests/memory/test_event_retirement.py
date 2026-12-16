@@ -153,3 +153,39 @@ async def test_space_reclamation_defers_under_pressure_and_preserves_surviving_o
         assert (await memory.l1.get_event(ids[0]))["content"] == ""
     finally:
         await memory.shutdown()
+
+
+async def test_archive_releases_only_transferred_rows_from_a_mixed_batch(tmp_path, monkeypatch):
+    memory = _memory(tmp_path)
+    await memory.initialize()
+    try:
+        ids = await _seed_events(memory, 4)
+        await _cover_events(memory, ids)
+        path = l1_database_path(memory.l1)
+        source = "source:" + "a" * 64
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE fact_events SET source_item_id=? WHERE event_id=?", (source, ids[1]))
+        with closing(sqlite3.connect(memory.memory_db_path)) as db, db:
+            db.execute(
+                "INSERT INTO memory_source_event_tombstones(event_id, reason, created_at) VALUES (?, 'withdrawn', 1)",
+                (source,),
+            )
+        original = memory.l1.list_compressible_event_page
+
+        async def change_after_selection(**kwargs):
+            page = await original(**kwargs)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE fact_events SET timestamp=? WHERE event_id=?", (kwargs["older_than"], ids[2]))
+                db.execute("UPDATE fact_events SET retention_class=? WHERE event_id=?",
+                           (int(RetentionClass.PERMANENT), ids[3]))
+            return page
+
+        monkeypatch.setattr(memory.l1, "list_compressible_event_page", change_after_selection)
+        report = await memory.cleanup_l1_data()
+        assert report["archived_events"] == report["deleted_events"] == 1
+        with closing(sqlite3.connect(next(memory._archive_dir.glob("*.db")))) as db:
+            assert db.execute("SELECT event_id FROM archived_l1_events").fetchall() == [(ids[0],)]
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("SELECT event_id FROM fact_events WHERE content=''").fetchall() == [(ids[0],)]
+    finally:
+        await memory.shutdown()

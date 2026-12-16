@@ -40,7 +40,11 @@ The default L1 age is 90 days. This is an eligibility threshold, not a
 capacity limit. The SQLite archive commits with full synchronization, then
 reopens the batch and checks the occurrence, owner, source, ID, payload size
 and content against each transferred original. A missing, unreadable or
-shadowed transfer leaves the active batch in place for retry. If an interrupted
+shadowed transfer leaves the active batch in place for retry. The coordinator
+rechecks the age and retention class under its write guard. In archive mode
+only verified rows may release their payloads. Rows blocked by a source,
+projection, claim or time withdrawal stay under the deletion owner's control
+even when other rows in the same batch can move. If an interrupted
 transfer is followed by a switch to deletion, the writer discards copies of
 those expiring IDs before retiring their active originals.
 

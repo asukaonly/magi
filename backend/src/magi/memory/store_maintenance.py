@@ -8,14 +8,14 @@ from typing import Any, Dict
 
 from ..core.sqlite import sqlite_connection_async
 from .archives.ports import ArchiveWriter
+from .event_contracts import RetentionClass
+from .retained_governance import history_references, source_forget_ranges, withdrawn_source_references
 from .retention_scan import (
     RETENTION_SCAN_LIMIT,
     advance_retention_scan_cursor,
     load_retention_scan_cursor,
 )
 from .source_event_governance import (
-    business_source_references,
-    chat_session_source_reference,
     normalize_source_event_ids,
     source_event_tombstone_ids,
 )
@@ -92,29 +92,6 @@ def _summary_metadata(summary: Dict[str, Any]) -> dict[str, Any]:
             return {}
         return decoded if isinstance(decoded, dict) else {}
     return {}
-
-
-def _l1_archive_source_references(event: Dict[str, Any]) -> tuple[str, ...]:
-    references = [
-        str(value).strip()
-        for value in (event.get("event_id"), event.get("turn_id"))
-        if str(value or "").strip()
-    ]
-    user_id = str(event.get("user_id") or "").strip()
-    session_id = str(event.get("session_id") or "").strip()
-    if user_id and session_id:
-        references.append(
-            chat_session_source_reference(user_id=user_id, session_id=session_id)
-        )
-    references.extend(
-        business_source_references(
-            source=str(event.get("source") or ""),
-            event_type=str(event.get("event_type") or ""),
-            source_item_id=event.get("source_item_id"),
-            idempotency_key=event.get("idempotency_key"),
-        )
-    )
-    return normalize_source_event_ids(references)
 
 
 def _l3_archive_source_references(
@@ -509,6 +486,22 @@ class UnifiedMemoryMaintenanceMixin:
             event_id for event_id in normalized_event_ids if event_id not in protected_event_ids
         ]
 
+    async def _archive_eligible_events(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Keep pending withdrawals with their owner until its own cleanup completes."""
+        if not events:
+            return []
+        candidates = [(event, history_references(event)) for event in events]
+        async with sqlite_connection_async(self.memory_db_path) as db:
+            await db.execute("BEGIN")
+            ranges = await source_forget_ranges(db)
+            withdrawn = await withdrawn_source_references(
+                db, tuple(ref for _, refs in candidates for ref in refs),
+            )
+        return [
+            event for event, refs in candidates if "*" not in withdrawn and withdrawn.isdisjoint(refs)
+            and not any(start <= event["timestamp"] <= end for start, end in ranges)
+        ]
+
     async def _governed_archive_references(self, references: set[str]) -> set[str]:
         """Read forgotten references and projection blocks once per bounded archive batch."""
         if not references:
@@ -564,28 +557,25 @@ class UnifiedMemoryMaintenanceMixin:
             deletable_event_ids = await self._filter_l1_retention_candidates(linked_event_ids)
             for batch in _chunked(deletable_event_ids, size=32):
                 async with self._write_lock:
-                    active = await self.l1.get_active_events(batch)
+                    active = [
+                        event for event in await self.l1.get_active_events(batch)
+                        if event["timestamp"] < scan_cutoff
+                        and RetentionClass.from_value(event["retention_class"]) is RetentionClass.COMPRESSIBLE
+                    ]
                     current_ids = [event["event_id"] for event in active]
                     covered = await self.l3.filter_linked_event_ids(current_ids)
                     allowed = set(await self._filter_l1_retention_candidates(covered))
+                    retiring = [event for event in active if event["event_id"] in allowed]
                     if should_archive:
-                        candidates = [
-                            (event, _l1_archive_source_references(event))
-                            for event in active if event["event_id"] in allowed
-                        ]
-                        governed = await self._governed_archive_references(
-                            {ref for _, refs in candidates for ref in refs}
-                        )
-                        archive = [event for event, refs in candidates if governed.isdisjoint(refs)]
-                        await self._archive_l1_events(archive, archived_at=archived_at)
-                        await self._archive_storage.verify_transfer(archive, archived_at=archived_at)
-                        removed["archived_events"] += len(archive)
-                    elif allowed:
+                        retiring = await self._archive_eligible_events(retiring)
+                        await self._archive_l1_events(retiring, archived_at=archived_at)
+                        await self._archive_storage.verify_transfer(retiring, archived_at=archived_at)
+                        removed["archived_events"] += len(retiring)
+                    elif retiring:
                         await self._archive_storage.discard_partial_transfers(sorted(allowed))
-                    if allowed:
-                        retiring = [event for event in active if event["event_id"] in allowed]
+                    if retiring:
                         removed["deleted_events"] += await self.l1.mark_deleted_many(
-                            sorted(allowed), retention=retiring,
+                            sorted(event["event_id"] for event in retiring), retention=retiring,
                         )
             await advance_retention_scan_cursor(
                 self.memory_db_path,
