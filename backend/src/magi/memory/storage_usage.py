@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from pydantic import BaseModel, NonNegativeInt
+from pydantic import BaseModel, NonNegativeInt, PositiveInt
 
 
 class StoragePages(BaseModel):
@@ -12,6 +12,20 @@ class StoragePages(BaseModel):
     full_text: NonNegativeInt
     other_indexes: NonNegativeInt
     reusable: NonNegativeInt
+
+
+class SemanticInventory(BaseModel):
+    """Physical L1 rows and estimated float32 bytes, independent of retrieval quality."""
+
+    active_events: NonNegativeInt | None
+    active_chunk_events: NonNegativeInt | None
+    active_chunks: NonNegativeInt | None
+    active_chunk_floor: NonNegativeInt | None
+    archived_events: NonNegativeInt | None
+    archived_vector_events: NonNegativeInt | None
+    archived_chunks: NonNegativeInt | None
+    dimension: PositiveInt | None
+    estimated_vector_bytes: NonNegativeInt | None
 
 
 class StorageBreakdown(BaseModel):
@@ -24,6 +38,7 @@ class StorageBreakdown(BaseModel):
     backups: NonNegativeInt | None
     active_pages: StoragePages | None
     archive_pages: StoragePages | None
+    semantic: SemanticInventory | None
 
 
 class MemoryStorageUsage(Protocol):

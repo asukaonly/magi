@@ -501,6 +501,30 @@ export interface components {
             warnings: string[];
         };
         /**
+         * SemanticInventory
+         * @description Physical L1 rows and estimated float32 bytes, independent of retrieval quality.
+         */
+        SemanticInventory: {
+            /** Active Chunk Events */
+            active_chunk_events: number | null;
+            /** Active Chunk Floor */
+            active_chunk_floor: number | null;
+            /** Active Chunks */
+            active_chunks: number | null;
+            /** Active Events */
+            active_events: number | null;
+            /** Archived Chunks */
+            archived_chunks: number | null;
+            /** Archived Events */
+            archived_events: number | null;
+            /** Archived Vector Events */
+            archived_vector_events: number | null;
+            /** Dimension */
+            dimension: number | null;
+            /** Estimated Vector Bytes */
+            estimated_vector_bytes: number | null;
+        };
+        /**
          * StorageBreakdown
          * @description File lengths by ownership. Unknown categories are never represented as zero.
          */
@@ -517,6 +541,7 @@ export interface components {
             models: number | null;
             /** Resources */
             resources: number | null;
+            semantic: components["schemas"]["SemanticInventory"] | null;
         };
         /**
          * StoragePages

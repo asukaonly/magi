@@ -34,6 +34,32 @@ reads individual vector rows as immutable float32 views for the current request.
 The L1 vector connection uses an 8 MiB SQLite page cache budget. Results,
 visibility decisions and decoded vectors are never cached between requests.
 
+## On-demand L1 inventory
+
+The deep storage report describes physical rows in the selected local
+databases. It does not assess model recall or current authorization.
+It counts active parents, active parents with chunk rows and their chunks,
+excluding orphans and deleted parents. For an eligible active parent with
+no chunks, visible text in the first 128 characters contributes one to a
+conservative chunk estimate. Long, blank-prefixed or projection-only input
+can require more. The report never re-chunks text or opens an encoder.
+
+Each archive file contributes its own original count, including historical
+revisions in different files. A retained block contributes only when it
+joins to an original and its declared chunk count and dimensions match the
+float32 blob length. No vector values are read. The counts include other
+profiles and cannot prove current-model compatibility or valid vector values.
+An archive without a projection table contributes zero indexed blocks.
+
+The estimate multiplies the active chunk estimate plus existing retained
+chunks by the configured local dimension and four bytes. It excludes
+unindexed archive inputs, registry overhead, other layers and unused pages.
+It is neither additional bytes to allocate nor recoverable disk space.
+Only local model metadata is inspected. Missing dimensions, unavailable
+owners, incompatible schemas and interrupted reads leave affected totals
+unknown. The semantic scan has a six-second sub-budget within the shared
+inspection deadline and returns only aggregated numbers.
+
 ## Retained originals
 
 An L1 rebuild also repairs missing local archive vectors when the index

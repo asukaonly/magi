@@ -30,6 +30,7 @@ async def test_external_storage_has_no_complete_local_measurement(tmp_path, exte
     usage = await reader.breakdown(inspect_pages=False)
     assert usage.active is None
     assert usage.models == 3
+    assert (await reader.breakdown(inspect_pages=True)).semantic is None
 
 
 async def test_local_measurement_includes_separate_vector_database_once(tmp_path):
@@ -132,3 +133,96 @@ async def test_unreadable_pages_are_unknown_and_do_not_hide_other_categories(tmp
     report = await reader.breakdown(inspect_pages=True)
     assert report.active == db.stat().st_size and report.active_pages is None
     assert report.resources is None and report.models == 0
+
+
+def _event_inventory(path):
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE fact_events(id INTEGER PRIMARY KEY,event_id TEXT UNIQUE,memory_domain INTEGER,
+                content TEXT,deleted_at REAL);
+            CREATE TABLE l1_event_chunks(event_id TEXT,chunk_index INTEGER);
+            CREATE INDEX idx_l1_event_chunks_event ON l1_event_chunks(event_id,chunk_index);
+            INSERT INTO fact_events VALUES
+              (1,'a',1,'private-indexed',NULL), (2,'b',2,'private-new',NULL),
+              (3,'c',1,'private-removed',2), (4,'d',4,'system',NULL),
+              (5,'e',3,'telemetry',NULL), (6,'f',5,'    ',NULL);
+            INSERT INTO l1_event_chunks VALUES ('a',0),('a',1),('c',0),('orphan',0);
+        """)
+
+
+async def test_semantic_inventory_is_opt_in_and_estimates_only_known_counts(tmp_path, monkeypatch):
+    paths = RuntimePaths(tmp_path)
+    _event_inventory(paths.l1_memory_db_path)
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    with closing(sqlite3.connect(archive / "2026-12-01.db")) as db, db:
+        db.executescript("""
+            CREATE TABLE archived_l1_events(event_id TEXT PRIMARY KEY);
+            CREATE TABLE retained_vectors(event_id TEXT PRIMARY KEY,profile_id TEXT,dimension INTEGER,
+                chunks INTEGER, embedding BLOB) WITHOUT ROWID;
+            INSERT INTO archived_l1_events VALUES('native'),('broken'),('missing');
+            INSERT INTO retained_vectors VALUES
+                ('native','different-model',3,2,zeroblob(24)),('broken','bad',3,1,zeroblob(2)),
+                ('orphan','orphan',1,1,zeroblob(4));
+        """)
+    with closing(sqlite3.connect(archive / "2026-12-02.db")) as db, db:
+        db.executescript("""
+            CREATE TABLE archived_l1_events(event_id TEXT PRIMARY KEY);
+            INSERT INTO archived_l1_events VALUES ('native');
+        """)
+    with closing(sqlite3.connect(archive / "2026-12-03.db")) as db, db:
+        db.execute("CREATE TABLE archived_l3_summaries(summary_id TEXT PRIMARY KEY)")
+    model = tmp_path / "encoder"
+    model.mkdir()
+    (model / "model.onnx").write_bytes(b"model must not be read")
+    (model / "tokenizer.json").write_text("{}")
+    (model / "config.json").write_text('{"hidden_size": 512}')
+    memory = MemorySettings(archive_path=str(archive))
+    current = memory.model_copy(deep=True)
+    current.embedding = memory.embedding.model_validate({
+        "mode": "local", "local": {"model_source": "external", "model_dir_path": str(model)},
+    })
+    reader = compose_memory_storage_usage(paths, memory, StructuredStorageSettings(), current_memory=lambda: current)
+    with monkeypatch.context() as patch:
+        patch.setattr("magi.memory.local_storage_usage.inspect_semantics", lambda *_: pytest.fail("Deep read"))
+        assert (await reader.breakdown(inspect_pages=False)).semantic is None
+    patch_open = Path.open
+
+    def check_file(self, *args, **kwargs):
+        assert self.suffix != ".onnx"
+        return patch_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", check_file)
+    report = await reader.breakdown(inspect_pages=True)
+    assert report.semantic.model_dump() == {
+        "active_events": 5, "active_chunk_events": 1, "active_chunks": 2, "active_chunk_floor": 3,
+        "archived_events": 4, "archived_vector_events": 1, "archived_chunks": 2,
+        "dimension": 512, "estimated_vector_bytes": 5 * 512 * 4,
+    }
+    assert "private-" not in report.model_dump_json()
+    current = memory
+    detail = (await reader.breakdown(inspect_pages=True)).semantic
+    assert detail.dimension is None and detail.estimated_vector_bytes is None
+    assert detail.archived_vector_events == 1
+
+
+async def test_partial_unknown_storage_never_claims_complete_coverage(tmp_path):
+    from magi.memory.sqlite_semantic_inventory import inspect_semantics
+
+    paths = RuntimePaths(tmp_path)
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    old = archive / "2026-12-11.db"
+    old.write_bytes(b"broken")
+    _event_inventory(paths.l1_memory_db_path)
+    report = inspect_semantics(paths.l1_memory_db_path, archive, [old], 512, lambda: False)
+    assert report.active_chunks == 2 and report.archived_events is None
+    assert report.archived_vector_events is report.archived_chunks is report.estimated_vector_bytes is None
+    old.unlink()
+    with closing(sqlite3.connect(paths.l1_memory_db_path)) as db, db:
+        db.execute("DROP TABLE l1_event_chunks")
+    report = inspect_semantics(paths.l1_memory_db_path, archive, [], 512, lambda: False)
+    assert report.active_events == 5 and report.archived_events == 0
+    assert report.active_chunks is report.active_chunk_floor is report.estimated_vector_bytes is None
+    cancelled = inspect_semantics(paths.l1_memory_db_path, archive, [], 512, lambda: True)
+    assert cancelled.active_events is cancelled.archived_events is cancelled.estimated_vector_bytes is None

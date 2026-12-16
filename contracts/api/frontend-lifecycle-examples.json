@@ -297,7 +297,18 @@
       "archives": 0,
       "backups": 0,
       "models": 0,
-      "resources": 0
+      "resources": 0,
+      "semantic": {
+        "active_chunk_events": 2,
+        "active_chunk_floor": 4,
+        "active_chunks": 3,
+        "active_events": 3,
+        "archived_chunks": 0,
+        "archived_events": 0,
+        "archived_vector_events": 0,
+        "dimension": 512,
+        "estimated_vector_bytes": 8192
+      }
     },
     "inspected": true
   },

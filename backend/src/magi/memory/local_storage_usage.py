@@ -11,6 +11,7 @@ from magi_plugin_sdk.async_cleanup import finish_cleanup
 from magi_plugin_sdk.fs import path_is_link
 
 from .archives.catalogue import ARCHIVE_NAME
+from .sqlite_semantic_inventory import inspect_semantics
 from .sqlite_storage_pages import inspect_database_pages
 from .storage_usage import StorageBreakdown
 
@@ -99,12 +100,15 @@ class LocalMemoryStorageUsage:
     def __init__(
         self, database_paths: tuple[Path, ...] | None, *, archive: Path | None = None,
         resources: tuple[Path, ...] = (), models: tuple[Path, ...] = (), backups: tuple[Path, ...] = (),
+        events: Path | None = None, dimension: Callable[[], int | None] | None = None,
     ) -> None:
         self._paths = database_paths
         self._archive = archive
         self._resources = resources
         self._models = models
         self._backups = backups
+        self._events = events
+        self._dimension = dimension
         self._inspection = asyncio.Lock()
 
     async def measure_bytes(self) -> int | None:
@@ -132,8 +136,19 @@ class LocalMemoryStorageUsage:
         resources = inventory.directories(self._resources)
         models = inventory.directories(self._models)
         backups = inventory.directories(self._backups)
+        semantic = None
+        if inspect_pages and self._events is not None and not inventory.interrupted():
+            # Reserve most of the remaining budget for the page inspection.
+            until = monotonic() + 6
+            semantic = inspect_semantics(
+                self._events if self._events in active_files else None,
+                self._archive if archives is not None else None, archive_files,
+                self._dimension() if self._dimension else None,
+                lambda: inventory.interrupted() or monotonic() >= until,
+            )
         return StorageBreakdown(
             active=active, archives=archives, resources=resources, models=models, backups=backups,
+            semantic=semantic,
             active_pages=inspect_database_pages(active_files, inventory.interrupted)
             if inspect_pages and active is not None else None,
             archive_pages=inspect_database_pages(archive_files, inventory.interrupted)

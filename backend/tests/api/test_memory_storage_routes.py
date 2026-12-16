@@ -51,3 +51,31 @@ def test_missing_store_does_not_claim_zero_usage(monkeypatch):
     client = _client()
     assert client.get("/api/memory/storage").status_code == 503
     assert client.delete("/api/memory/history-cache").status_code == 503
+
+
+def test_semantic_inventory_requires_deep_read_and_never_returns_content(tmp_path, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+
+    @asynccontextmanager
+    async def guarded():
+        yield
+
+    db = tmp_path / "l1.db"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.executescript("""
+            CREATE TABLE fact_events(id INTEGER PRIMARY KEY,event_id TEXT,memory_domain INTEGER,
+                content TEXT,deleted_at REAL);
+            INSERT INTO fact_events VALUES(1,'private-key',1,'private-body',NULL);
+            CREATE TABLE l1_event_chunks(event_id TEXT);
+        """)
+    reader = LocalMemoryStorageUsage((db,), events=db, archive=tmp_path / "archive", dimension=lambda: 768)
+    memory = SimpleNamespace(storage_usage=reader, history_index=HistoryIndex(), memory_operation_guard=guarded)
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
+    client = _client()
+    assert client.get("/api/memory/storage").json()["disk"]["semantic"] is None
+    result = client.get("/api/memory/storage?inspect_pages=true")
+    assert result.status_code == 200 and "private-" not in result.text
+    counts = result.json()["disk"]["semantic"]
+    assert counts["active_events"] == counts["active_chunk_floor"] == 1 and counts["active_chunks"] == 0
+    assert counts["estimated_vector_bytes"] == 768 * 4

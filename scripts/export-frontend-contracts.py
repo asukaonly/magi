@@ -628,6 +628,9 @@ def build_lifecycle_examples() -> dict:
         "memoryStorage": MemoryStorageReport.model_validate({
             "disk": {"active": 65536, "archives": 0, "models": 0, "resources": 0, "backups": 0,
                      "active_pages": {"vectors": 8192, "full_text": 4096, "other_indexes": 4096, "reusable": 0},
+                     "semantic": {"active_events": 3, "active_chunk_events": 2, "active_chunks": 3,
+                                  "active_chunk_floor": 4, "archived_events": 0, "archived_vector_events": 0,
+                                  "archived_chunks": 0, "dimension": 512, "estimated_vector_bytes": 8192},
                      "archive_pages": {"vectors": 0, "full_text": 0, "other_indexes": 0, "reusable": 0}},
             "cache": {"used_bytes": 8192, "budget_bytes": 167772160}, "inspected": True,
         }).model_dump(mode="json"),

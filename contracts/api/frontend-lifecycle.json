@@ -1219,6 +1219,132 @@
         "title": "ReadyMemoryRestoreInspection",
         "type": "object"
       },
+      "SemanticInventory": {
+        "description": "Physical L1 rows and estimated float32 bytes, independent of retrieval quality.",
+        "properties": {
+          "active_chunk_events": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Chunk Events"
+          },
+          "active_chunk_floor": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Chunk Floor"
+          },
+          "active_chunks": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Chunks"
+          },
+          "active_events": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Events"
+          },
+          "archived_chunks": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Chunks"
+          },
+          "archived_events": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Events"
+          },
+          "archived_vector_events": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Vector Events"
+          },
+          "dimension": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimension"
+          },
+          "estimated_vector_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Vector Bytes"
+          }
+        },
+        "required": [
+          "active_events",
+          "active_chunk_events",
+          "active_chunks",
+          "active_chunk_floor",
+          "archived_events",
+          "archived_vector_events",
+          "archived_chunks",
+          "dimension",
+          "estimated_vector_bytes"
+        ],
+        "title": "SemanticInventory",
+        "type": "object"
+      },
       "StorageBreakdown": {
         "description": "File lengths by ownership. Unknown categories are never represented as zero.",
         "properties": {
@@ -1301,6 +1427,16 @@
               }
             ],
             "title": "Resources"
+          },
+          "semantic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SemanticInventory"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1310,7 +1446,8 @@
           "models",
           "backups",
           "active_pages",
-          "archive_pages"
+          "archive_pages",
+          "semantic"
         ],
         "title": "StorageBreakdown",
         "type": "object"

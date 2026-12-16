@@ -142,6 +142,7 @@ class MemoryStoreModule(LifecycleModule):
             storage_usage=compose_memory_storage_usage(
                 runtime_paths, memory_config,
                 require_initialized(self._context.core.config, "configuration").structured_storage,
+                current_memory=lambda: get_config().agent.memory,
             ),
             event_repository=require_initialized(
                 self._context.memory.event_repository, "memory event repository"
