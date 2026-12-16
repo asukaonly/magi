@@ -13,7 +13,7 @@ from magi.config.storage_models import StructuredStorageSettings
 from magi.core.persistence_errors import PersistenceConflictError
 from magi.db.storage_proxy import EventRepositoryProxy
 from magi.memory.event_contracts import RetentionClass
-from magi.memory.l1.storage.retention import SqliteEventRetention
+from magi.memory.l1.storage.retention import SqliteEventRetention, _RETIREMENT_PROBE
 from magi.utils.runtime import RuntimePaths
 from magi_plugin_sdk.storage_ports.event_retention import stored_retirement_digest
 from _shared.memory_stores import l1_database_path
@@ -21,6 +21,21 @@ from _shared.storage_plugins import start, stop
 
 from .l1.test_event_repository import command
 from .test_retention_scan import _cover_events, _memory, _seed_events
+
+
+async def test_retirement_probes_event_ids_before_scanning_a_retention_class(tmp_path):
+    memory = _memory(tmp_path)
+    await memory.initialize()
+    try:
+        ids = await _seed_events(memory, 32)
+        with closing(sqlite3.connect(l1_database_path(memory.l1))) as db:
+            params = (json.dumps(ids), int(RetentionClass.COMPRESSIBLE))
+            plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + _RETIREMENT_PROBE, params)]
+            assert any("SEARCH e " in step and "event_id=?" in step for step in plan)
+            db.row_factory = sqlite3.Row
+            assert {row["event_id"] for row in db.execute(_RETIREMENT_PROBE, params)} == set(ids)
+    finally:
+        await memory.shutdown()
 
 
 async def test_retention_capability_preserves_replay_keys_and_rejects_stale_batches(tmp_path):

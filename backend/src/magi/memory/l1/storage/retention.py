@@ -16,6 +16,13 @@ from .event_deletion import _soft_delete_event_rows
 from .event_mapping import event_record_from_mapping
 
 _MIN_FREE_BYTES = 64 * 1024 * 1024
+# Let the bounded request drive unique ID lookups. Fresh databases may
+# otherwise scan the entire retention class on every small retirement.
+_RETIREMENT_PROBE = """
+    SELECT e.* FROM json_each(?) requested
+    CROSS JOIN fact_events e ON e.event_id=requested.value
+    WHERE e.deleted_at IS NULL AND e.retention_class=?
+"""
 
 
 class SqliteEventRetention:
@@ -30,11 +37,7 @@ class SqliteEventRetention:
         ids = json.dumps(list(expected))
         async with event_connection(self._path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
-            rows = await db.execute_fetchall(
-                """SELECT * FROM fact_events WHERE deleted_at IS NULL AND retention_class=?
-                   AND event_id IN (SELECT value FROM json_each(?))""",
-                (int(RetentionClass.COMPRESSIBLE), ids),
-            )
+            rows = await db.execute_fetchall(_RETIREMENT_PROBE, (ids, int(RetentionClass.COMPRESSIBLE)))
             originals = [event_record_from_mapping(dict(row)) for row in rows]
             if {row.event.event_id: stored_retirement_digest(row) for row in originals} != expected:
                 raise PersistenceConflictError("The original changed during retention")
