@@ -126,7 +126,8 @@ pub fn build_router(state: ApiState) -> Router {
                 let Some(permit) = crate::database_gate::global().enter() else {
                     return (axum::http::StatusCode::SERVICE_UNAVAILABLE, "Runtime maintenance is active").into_response();
                 };
-                let _caller = if matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS) {
+                let discovery = request.method() == axum::http::Method::POST && path == crate::ipc::DISCOVERY_PATH;
+                let _caller = if discovery || matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS) {
                     let (caller, cancellation) = request_lifetime::ReadCancellation::channel();
                     request.extensions_mut().insert(cancellation);
                     Some(caller)

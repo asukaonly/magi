@@ -548,3 +548,33 @@ async def test_execution_deadline_cleans_up_handler_and_reports_write_uncertaint
     reader.feed_eof()
     await connection
     await server.stop()
+
+
+@pytest.mark.asyncio
+async def test_discovery_is_cancellable_without_the_short_deadline(monkeypatch):
+    monkeypatch.setattr(server_module, "IPC_READ_TIMEOUT_SECONDS", 0.01)
+    server = IpcServer(auth_token=TEST_IPC_AUTH_TOKEN)
+    entered, stopped = asyncio.Event(), asyncio.Event()
+
+    async def discover(params):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    server.register("api.forward", discover)
+    reader, writer, connection = await memory_connection(server)
+    try:
+        feed(reader, {"id": "scan", "method": "api.forward",
+                      "params": {"method": "POST", "path": "/api/timeline/discover"}})
+        await asyncio.wait_for(entered.wait(), 1)
+        await asyncio.sleep(0.04)
+        assert not stopped.is_set()
+        feed(reader, {"method": "ipc.cancel", "params": {"id": "scan"}})
+        await asyncio.wait_for(stopped.wait(), 1)
+        assert writer.responses.empty()
+    finally:
+        reader.feed_eof()
+        await connection
+        await server.stop()

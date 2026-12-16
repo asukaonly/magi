@@ -26,11 +26,19 @@ IPC_BUSINESS_LIMIT = 64
 IPC_CONTROL_LIMIT = 8
 IPC_READ_TIMEOUT_SECONDS = 25.0
 IPC_WRITE_TIMEOUT_SECONDS = 300.0
+IPC_DISCOVERY_TIMEOUT_SECONDS = 300.0
 IPC_CONTROL_TIMEOUT_SECONDS = 5.0
 
 
+def _is_discovery(msg: IpcRequest | IpcNotify) -> bool:
+    return (
+        msg.method == "api.forward" and isinstance(msg.params, dict)
+        and msg.params.get("method") == "POST" and msg.params.get("path") == "/api/timeline/discover"
+    )
+
+
 def _is_read(msg: IpcRequest | IpcNotify) -> bool:
-    return msg.method in {"ping", "runtime.ready", "chat.resolve_attachment", "runtime.metrics", "runtime.notifications"} or (
+    return _is_discovery(msg) or msg.method in {"ping", "runtime.ready", "chat.resolve_attachment", "runtime.metrics", "runtime.notifications"} or (
         msg.method == "api.forward" and isinstance(msg.params, dict)
         and msg.params.get("method", "").upper() in {"GET", "HEAD", "OPTIONS"}
     )
@@ -259,6 +267,8 @@ class IpcServer:
         budget = IPC_CONTROL_TIMEOUT_SECONDS if msg.method in {"ping", "runtime.ready", "chat.resolve_attachment"} else (
             IPC_READ_TIMEOUT_SECONDS if read else IPC_WRITE_TIMEOUT_SECONDS
         )
+        if _is_discovery(msg):
+            budget = IPC_DISCOVERY_TIMEOUT_SECONDS
         try:
             if isinstance(msg, IpcNotify):
                 await asyncio.wait_for(self._dispatcher.dispatch_notify(msg), timeout=budget)

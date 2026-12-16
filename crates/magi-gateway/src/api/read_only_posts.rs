@@ -13,6 +13,7 @@ const READ_ONLY_POSTS: &[&str] = &[
     "/api/memory/history-imports/markdown/preview",
     "/api/timeline/context",
     "/api/timeline/find",
+    crate::ipc::DISCOVERY_PATH,
     "/api/mcp/resources/read",
     "/api/chat/preview",
     "/api/system-suggestions/check",

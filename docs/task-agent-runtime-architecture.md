@@ -76,7 +76,10 @@ still report the unavailable runtime. Worker process restart policy belongs to
 the lifecycle owner, not to individual HTTP requests.
 
 HTTP caller cancellation reaches Python-backed reads through a request lifetime
-signal: dropping the proxy's pending IPC read sends `ipc.cancel`. Writes are never
+signal. Dropping the proxy's pending IPC read sends `ipc.cancel`. This includes
+`POST /api/timeline/discover`, which retains the long scan deadline without
+publishing mutation notifications. Other POSTs do not inherit cancellation
+merely by suppressing those notifications. Writes are never
 cancelled or replayed merely because the caller disconnects. Native blocking work
 keeps its database admission permit until execution settles, even after its HTTP
 caller leaves; maintenance cannot mistake a dropped response for completed work.

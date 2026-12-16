@@ -239,7 +239,7 @@ impl IpcClient {
 
     /// Send a request and wait for the response using the default timeout.
     pub async fn request(&self, method: &str, params: Option<Value>) -> Result<Value, IpcError> {
-        let timeout = if is_read_request(method, params.as_ref()) {
+        let timeout = if is_short_read(method, params.as_ref()) {
             default_request_timeout().min(Duration::from_secs(30))
         } else {
             default_request_timeout()
@@ -398,6 +398,15 @@ impl IpcClient {
 }
 
 fn is_read_request(method: &str, params: Option<&Value>) -> bool {
+    is_short_read(method, params)
+        || (method == "api.forward"
+            && params.is_some_and(|p| {
+                p.get("method").and_then(Value::as_str) == Some("POST")
+                    && p.get("path").and_then(Value::as_str) == Some(super::DISCOVERY_PATH)
+            }))
+}
+
+fn is_short_read(method: &str, params: Option<&Value>) -> bool {
     matches!(method, "ping" | "runtime.ready" | "chat.resolve_attachment" | "runtime.metrics" | "runtime.notifications")
         || (method == "api.forward"
             && matches!(
