@@ -15,7 +15,7 @@ from .history_scan import HistoryScan
 from .history_results import HistoryResults
 from .history_text import PackedText, TextSegment
 from .l1.embeddings.history_children import HistoryChildren
-from .personal_history import Event, HistoryChanged
+from .personal_history import Event
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,20 +244,29 @@ class _ArchiveStream:
 
 async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncIterator[_LiveBlock | list[Event]]:
     """Combine exact live deltas, complete indexed windows and retained originals in order."""
+    index: HistoryIndex = scan.history.memory.history_index
+    if scan.reader is not None:
+        index.bind(scan)
+    generation = index.generation
     plan = await windows(scan)
     if not plan:
         async for rows in scan.batches():
             yield rows
         return
-    index: HistoryIndex = scan.history.memory.history_index
-    index.bind(scan)
-    generation = index.generation
-    index.prune(plan)
+    if generation is index.generation:
+        index.prune(plan)
     # Protect the newest prefix from cyclic eviction when the full scope exceeds RAM.
     remaining = index.limit
     saved = _ArchiveStream(scan)
     saved.head = await anext(saved.rows, None)
+    detached = False
     for window in plan:
+        if not detached and generation is not index.generation:
+            # A cache resize or clear is independent of authority. Validate the
+            # snapshot, then finish without consuming or refilling the new cache.
+            await scan.verify()
+            detached = True
+            remaining = 0
         key = replace(window, links=links)
         if saved.head and saved.head["timestamp"] >= key.start:
             # The active copy can shadow a retained ID even outside the window.
@@ -267,9 +276,7 @@ async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncIterator[_Li
                 yield rows
             scan.partial |= child.partial
             continue
-        if generation is not index.generation:
-            raise HistoryChanged
-        segment = index.get(key)
+        segment = None if detached else index.get(key)
         if segment is not None:
             remaining -= segment.size
             for block in segment.blocks:
@@ -277,8 +284,7 @@ async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncIterator[_Li
         else:
             async for item in build_window(scan, index, key, remaining):
                 yield item
-            installed = index.get(key)
-            if installed is not None:
+            if not detached and (installed := index.get(key)) is not None:
                 remaining -= installed.size
     if saved.head:
         tail = replace(scan, scope=replace(scan.scope, end=plan[-1].start))

@@ -83,3 +83,38 @@ async def test_missing_vectors_dont_remove_lexical_matches(local, target):
     assert result == await _reference(owner, **params)
     assert result["vectors"] == "partial"
     assert result["candidates"][0]["reasons"] == ["terms"]
+
+
+@pytest.mark.parametrize("change", ["clear", "resize"])
+@pytest.mark.parametrize("params", [{"query": "京都"}, {"anchor_event_id": "origin"}])
+async def test_resource_change_during_scan_finishes_without_refilling(local, change, params, monkeypatch):
+    from magi.memory import history_index
+
+    memory, *_ = local
+    config = MemorySettings()
+    index = memory.history_index = HistoryIndex(config_getter=lambda: config)
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "origin", 1)
+    await _add(memory, "peer", 2 * _WEEK)
+    expected = await _reference(owner, **params, include_archived=True)
+    prepare = history_index.prepare_block
+    calls = 0
+
+    async def resize_during_read(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        result = await prepare(*args, **kwargs)
+        if calls == 1:
+            if change == "clear":
+                index.clear()
+            else:
+                config.history_performance.mode = "economy"
+                assert index.limit == 32 * 1024**2
+        return result
+
+    monkeypatch.setattr(history_index, "prepare_block", resize_during_read)
+    assert expected == await discover(owner, **params, include_archived=True)
+    assert calls >= 2
+    assert not index.used and not index.results._pages
+    assert expected == await discover(owner, **params, include_archived=True)
+    assert index.used
