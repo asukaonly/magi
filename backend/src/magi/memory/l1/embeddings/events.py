@@ -19,6 +19,7 @@ from ...embedding.embedding_pipeline import (
 from ...event_contracts import MemoryDomain, MemoryEvent
 from ...operation_barrier import optional_operation_guard
 from ..embedding_contracts import EventEmbeddingPublication, EventEmbeddingSource
+from .archive_rebuild import rebuild_retained
 from .chunks import L1EventEmbeddingChunkMixin
 from .common import (
     EMBEDDING_STATUS_DISABLED,
@@ -112,6 +113,7 @@ class L1EventEmbeddingMixin(
                 valid_entity_ids=host.event_repository.visible_embedding_chunk_ids,
                 mutation_guard_factory=host.embedding_mutation_guard,
             )
+            processed = await rebuild_retained(host, processed, progress_callback)
             await verify_active_rebuild_profile(
                 embedding_service=host._embedding_service,
                 vector_index=host._vector_index,

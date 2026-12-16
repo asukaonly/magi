@@ -18,14 +18,18 @@ from .common import EMBEDDING_TEXT_BUILDER_VERSION, L1EventEmbeddingHostProtocol
 _BATCH_SIZE = 16
 
 
+def retained_text(event: dict[str, Any]) -> str:
+    metadata = event.get("metadata_json")
+    projection = metadata.get("projection") if isinstance(metadata, dict) else None
+    text: str = build_l1_projection_text(
+        event["content"], projection if isinstance(projection, dict) else {},
+    )
+    return text
+
+
 def _chunks(events: list[dict[str, Any]]) -> Iterator[tuple[str, str, int]]:
     for event in events:
-        metadata = event.get("metadata_json")
-        projection = metadata.get("projection") if isinstance(metadata, dict) else None
-        text = build_l1_projection_text(
-            event["content"], projection if isinstance(projection, dict) else {},
-        )
-        chunks = chunk_sentences(text)
+        chunks = chunk_sentences(retained_text(event))
         for chunk in chunks:
             yield event["event_id"], chunk.text, len(chunks)
 

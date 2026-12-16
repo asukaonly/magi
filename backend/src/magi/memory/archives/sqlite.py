@@ -7,7 +7,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
 from typing import Any
 
 from magi_plugin_sdk.fs import list_managed_directory_names, path_is_link, remove_managed_file
@@ -16,7 +16,8 @@ from ...core.async_cleanup import finish_cleanup
 from ...core.sqlite import SqliteProfile, sqlite_transaction_async
 from .retirement import discard_partial_transfers, verify_transfer
 from ..embedding.ports import LocalVector
-from .vectors import RetainedVectors
+from .vectors import RetainedSource, RetainedVectors
+from .sqlite_rebuild import projection_batches, publish_retained_vectors
 from .sqlite_vectors import batch_day, encode_blocks, read_local
 from .reader import ArchiveReader
 from .schema import ARCHIVE_SCHEMA_SQL, DEVICE_INDEX_SQL
@@ -32,6 +33,14 @@ class SqliteArchiveRepository(ArchiveReader):
         self, versions: Mapping[str, float], *, profile_id: str, dimension: int,
     ) -> dict[str, list[LocalVector]]:
         return await asyncio.to_thread(read_local, self._archive_dir, versions, profile_id, dimension)
+
+    def projection_batches(self) -> AsyncGenerator[list[RetainedSource], None]:
+        return projection_batches(self._archive_dir, self._memory_db_path)
+
+    async def publish_retained_vectors(
+        self, sources: list[RetainedSource], vectors: RetainedVectors,
+    ) -> None:
+        await publish_retained_vectors(self._archive_dir, self._memory_db_path, sources, vectors)
 
     async def write_events(
         self, events: list[dict[str, Any]], *, archived_at: float, vectors: RetainedVectors | None,

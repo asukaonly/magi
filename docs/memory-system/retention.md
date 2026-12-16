@@ -134,7 +134,10 @@ authorized event IDs and archive revisions, verifies the active profile and
 dimension, and falls back to native document encoding in batches of 16 for
 missing projections. No external adapter receives an archived document.
 An incomplete chunk set cannot stand in for the full document. Device-local
-projections stay out of portable backups and readable exports.
+projections stay out of portable backups and readable exports. After a
+restore, a [local L1 rebuild](vector-indexes.md#retained-originals) can
+recover these blocks from the archived originals. Ordinary recall never
+writes its temporary encodings back to the archive.
 
 Timeline discovery and chat can both reuse these vectors. Chat compares
 indexed records across the lexical window even if the window contains

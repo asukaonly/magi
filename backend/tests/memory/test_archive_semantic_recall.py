@@ -340,3 +340,115 @@ async def test_same_history_keeps_lexical_and_semantic_results_across_placements
         await memory.l1.event_repository.soft_delete_events(ids, deleted_at=time.time())
         assert await snapshot(end) == original
     assert emitted == []
+
+
+async def test_rebuild_repairs_only_missing_local_projections_after_portable_restore(local):
+    import sqlite3
+    from contextlib import closing
+    from magi.memory.portability.storage import _sanitize_archive_snapshot
+
+    memory, old, retrieval, emitted = local
+    stamp = time.time()
+    await memory._archive_l1_event(old, archived_at=stamp)
+    path = next(memory._archive_dir.glob("*.db"))
+    report = AsyncMock()
+    assert await memory.l1.rebuild_embeddings(progress_callback=report) == 1
+    report.assert_awaited_with(1)
+    assert emitted == [_ORIGINAL]
+    assert await memory.l1.rebuild_embeddings() == 1
+    assert emitted == [_ORIGINAL]
+    _sanitize_archive_snapshot(path)
+    assert await memory.l1.rebuild_embeddings() == 1
+    assert emitted == [_ORIGINAL, _ORIGINAL]
+    emitted.clear()
+    result = await retrieval.query(_request())
+    assert [row["event_id"] for row in result.l1_events] == ["old"]
+    assert not emitted
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT event_id FROM retained_vectors").fetchall() == [("old",)]
+    await memory.forget_source_events(["old"])
+    with closing(sqlite3.connect(path)) as db:
+        assert not db.execute("SELECT event_id FROM retained_vectors").fetchall()
+    assert await memory.l1.rebuild_embeddings() == 0
+    assert not emitted
+
+
+async def test_rebuild_skips_shadowed_withdrawn_and_audit_rows_before_encoding(local):
+    memory, old, _, emitted = local
+    stamp = time.time()
+    await memory._archive_l1_events([
+        old, {**old, "event_id": "audit", "l1_retrieval_scope": "audit_only"},
+        {**old, "event_id": "withdrawn"}, {**old, "event_id": "shadowed"},
+    ], archived_at=stamp - 86400)
+    await memory._archive_l1_event({**old, "content": "newest"}, archived_at=stamp)
+    await memory.l1.store(replace(_event("shadowed", content="active", timestamp=_OLD), source="manual_entry"))
+    await memory.forget_source_events(["withdrawn"])
+    await memory._archive_l1_event({**old, "event_id": "withdrawn"}, archived_at=stamp)
+    emitted.clear()
+    assert await memory.l1.rebuild_embeddings() == 2
+    assert emitted == ["active", "newest"]
+
+
+async def test_rebuild_does_not_publish_after_same_stamp_original_replacement(local, monkeypatch):
+    memory, old, _, emitted = local
+    stamp = time.time()
+    await memory._archive_l1_event(old, archived_at=stamp)
+    service = memory.l1._embedding_service
+    original = service.embed_local_documents
+
+    async def replace_during_encoding(texts):
+        result = await original(texts)
+        await memory._archive_l1_event({**old, "content": "replacement"}, archived_at=stamp)
+        return result
+
+    monkeypatch.setattr(service, "embed_local_documents", replace_during_encoding)
+    with pytest.raises(RuntimeError, match="Retained original changed"):
+        await memory.l1.rebuild_embeddings()
+    monkeypatch.setattr(service, "embed_local_documents", original)
+    assert await memory.l1.rebuild_embeddings() == 1
+    assert emitted == [_ORIGINAL, "replacement"]
+
+
+async def test_rebuild_refuses_remote_incomplete_or_stale_local_encodings(local, monkeypatch):
+    memory, old, _, emitted = local
+    await memory._archive_l1_event(old, archived_at=time.time())
+    service = memory.l1._embedding_service
+    remote = AsyncMock()
+    monkeypatch.setattr(service, "_embed_texts_remote", remote)
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "get_active_profile", AsyncMock(return_value=None))
+        assert await memory.l1.rebuild_embeddings() == 0
+        assert not emitted
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "embed_local_documents", AsyncMock(return_value=[]))
+        with pytest.raises(RuntimeError, match="Incomplete retained vector"):
+            await memory.l1.rebuild_embeddings()
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "magi.memory.l1.embeddings.archive_rebuild.get_embedding_execution_generation",
+            iter([0, 1]).__next__,
+        )
+        with pytest.raises(RuntimeError, match="Retained vector profile changed"):
+            await memory.l1.rebuild_embeddings()
+    assert await memory.l1.rebuild_embeddings() == 1
+    assert emitted == [_ORIGINAL, _ORIGINAL]
+    remote.assert_not_awaited()
+
+
+async def test_rebuild_resumes_after_cancellation_without_reencoding_completed_pages(local):
+    import asyncio
+
+    memory, old, _, emitted = local
+    await memory._archive_l1_events([
+        {**old, "event_id": str(i), "content": f"record {i}"} for i in range(35)
+    ], archived_at=time.time())
+
+    async def stop(processed):
+        assert processed == 32
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await memory.l1.rebuild_embeddings(progress_callback=stop)
+    assert len(emitted) == 32
+    assert await memory.l1.rebuild_embeddings() == 35
+    assert len(emitted) == len(set(emitted)) == 35

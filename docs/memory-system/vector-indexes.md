@@ -34,6 +34,29 @@ reads individual vector rows as immutable float32 views for the current request.
 The L1 vector connection uses an 8 MiB SQLite page cache budget. Results,
 visibility decisions and decoded vectors are never cached between requests.
 
+## Retained originals
+
+An L1 rebuild also repairs missing local archive vectors when the index
+offers local reads, the encoder has a native profile and the archive owner
+supports conditional publication. Restoring a portable archive or changing
+the native model can require substantial compute and disk space. There is
+no remote fallback for this step.
+
+The SQLite owner visits newest revisions first in pages of up to 32
+originals and 8 MiB of JSON. It filters withdrawal, correction, time-range
+and audit barriers before encoding. Active events shadow archived copies.
+Eligible originals count towards rebuild progress, including complete
+blocks that already match the profile and need no new inference. The
+initial active-event estimate can grow during this phase.
+
+Publication rechecks the live profile, operation generation, active events
+and governance. An archive write transaction compares the batch timestamp
+and original payload digest before replacing any blocks. Missing or changed
+originals, incomplete encodings and lost authorization stop the repair.
+Completed pages survive cancellation. A retry reads current eligibility
+again and can reuse those pages. The repair does not rehydrate events or
+edit archived originals.
+
 ## Online rebuilds
 
 Vector rebuilds are online refreshes, not destructive clear-and-refill jobs. Each
