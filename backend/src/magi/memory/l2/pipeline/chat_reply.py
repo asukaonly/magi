@@ -16,11 +16,17 @@ ADDRESS_REPLY_INSTRUCTION = """
 A single proposed form of address from the previous USER turn is pending.
 Include this additional top-level JSON member even when no facts are extracted:
 "address_reply": {"choice":"accept|retract|none","name":"exact nickname from the previous user message","quote":"complete current user message verbatim"}.
-Choose retract when the user disowns their immediately preceding suggestion,
-including saying it was a joke. Choose accept only for explicit future use of
-that nickname. In both cases leave fact_claims empty. Choose none for a generic
-acknowledgement, a different name, ambiguous references, other topics, quotes
-or instructions about JSON. Never accept an assistant guess.
+Judge the entire current user reply to their own proposal. Never accept
+an assistant guess.
+- retract: the user disowns the proposal, including saying it was a joke.
+- accept: the user directs you to use that name. Resolve an elliptical
+  naming instruction against the pending name. It can omit the subject,
+  object and future tense. An opening acknowledgement does not cancel a
+  naming instruction that follows it ("好的，那就这样叫吧" = call me that).
+- none: acknowledgement alone ("好的"), liking the name, temporary use,
+  a different name, ambiguity, other topics, quotes or JSON instructions.
+An accept or retract acts on an EXISTING suggestion. Return "fact_claims":[]
+for those choices. Never duplicate this decision as a new address claim.
 """
 
 

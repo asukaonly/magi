@@ -27,6 +27,7 @@ from magi.memory.l2.extraction_profiles import (
 )
 from magi.memory.l2.llm_service import L2LLMService
 from magi.memory.l2.models import L2BatchEvent, L2EventWindow, L2Phase1Result
+from magi.memory.l2.pipeline.chat_reply import ADDRESS_REPLY_INSTRUCTION
 from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
 from magi.memory.l2.self_report_review import review_self_report_claims
 from magi.memory.l2.pipeline.prompts import PHASE1_EXTRACT_SYSTEM_PROMPT
@@ -171,6 +172,51 @@ async def test_live_authorship(case, source, live_pool):
     except Exception as exc:
         _report(f"{source}-{case['id']}-failure", live_pool, service, error_type=type(exc).__name__)
         raise
+
+
+@pytest.mark.parametrize(
+    "case_id,name,reply,expected",
+    [
+        ("explicit", "asuka", "嗯，就这么叫。", "accept"),
+        ("explicit_zh", "小雨", "嗯，就这么叫。", "accept"),
+        ("colloquial", "白露", "那你以后就这么喊我吧。", "accept"),
+        ("withdraw", "小舟", "我只是开玩笑的。", "retract"),
+        ("ack", "白露", "嗯。", None),
+        ("like", "阿南", "这个名字挺好听。", None),
+        ("temporary", "小雨", "就今天这么叫。", None),
+        ("reported", "小雨", "他说的是“就这么叫”。", None),
+        ("question", "阿南", "你为什么想这么叫？", None),
+        ("unrelated", "小舟", "今天的天气怎么样？", None),
+    ],
+)
+async def test_live_pending_address(case_id, name, reply, expected, live_pool):
+    event = L2BatchEvent(
+        event_id="answer", content=reply, source="chat", author_type="user",
+        event_type=EventTypes.USER_MESSAGE, session_id=case_id, user_id="synthetic_user",
+    )
+    profile = resolve_extraction_profile(
+        SimpleNamespace(**event.to_dict()),
+        profile_registry=build_extraction_profile_registry(_profiles()),
+    )
+    service = _RecordingService(live_pool)
+    result = await asyncio.wait_for(
+        service.extract_phase1(
+            event_window=L2EventWindow(events=[event]),
+            focal_subject={"entity_ref": "user:self"},
+            context_messages=[
+                {"role": "user", "content": f"叫我{name}？", "event_id": "proposal", "session_seq": 0},
+                {"role": "assistant", "content": f"好呀，{name}。", "event_id": "reply", "session_seq": 1},
+            ],
+            extraction_instructions=(profile.extraction_instructions or "") + ADDRESS_REPLY_INSTRUCTION,
+        ),
+        timeout=120,
+    )
+    decision = result.address_reply
+    _report(f"pending-{case_id}", live_pool, service, decision=asdict(decision) if decision else None)
+    assert (decision.choice if decision else None) == expected
+    if decision:
+        assert (decision.name, decision.quote) == (name, reply)
+        assert not result.fact_claims
 
 
 @pytest.mark.parametrize("case", _FAILURES, ids=lambda case: case["id"])

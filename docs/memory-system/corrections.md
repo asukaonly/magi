@@ -620,7 +620,10 @@ document must not displace the newer decision.
 A spoken response can resolve one still-pending preferred address. It must
 immediately follow that user's proposal and the assistant reply in the same
 session, within 15 minutes, as a single projected message. The existing
-extractor identifies acceptance, retraction or no decision. The host checks
+extractor identifies acceptance, retraction or no decision. An explicit
+instruction to use that form of address may refer back to the proposal.
+Liking a name or allowing one-time use does not confirm a preference.
+The host checks
 the complete current quote, exact earlier user-supplied name, live source,
 unchanged proposal and projection lease before taking action. A retraction
 archives only that tentative suggestion. Generic acknowledgements, a closed
