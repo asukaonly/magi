@@ -1805,7 +1805,6 @@ describe("OnboardingFlow (linear 5-step)", () => {
       await screen.findByText("llm.providerConfiguration.testSuccess"),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByTestId("llm-setup-advanced-toggle"));
     const modelTrigger = within(screen.getByTestId("llm-setup-core-model")).getByRole("button", {
       name: "llmSetup.coreModelLabel",
     });
@@ -1841,7 +1840,6 @@ describe("OnboardingFlow (linear 5-step)", () => {
       await screen.findByText("llm.providerConfiguration.testSuccess"),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByTestId("llm-setup-advanced-toggle"));
     const fastModelTrigger = within(screen.getByTestId("llm-setup-fast-model")).getByRole("button", {
       name: "llmSetup.fastModelLabel",
     });
@@ -1857,7 +1855,6 @@ describe("OnboardingFlow (linear 5-step)", () => {
     expect(configApi.testLLMProviderConnection).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "actions.previous" }));
 
-    await user.click(await screen.findByTestId("llm-setup-advanced-toggle"));
     const baseUrlInput = await screen.findByTestId("llm-setup-base-url");
     await user.clear(baseUrlInput);
     await user.type(baseUrlInput, "https://relay.example.com/v1");
@@ -1952,6 +1949,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     const keyInput = await screen.findByTestId("llm-setup-api-key");
     await user.clear(keyInput);
     const baseUrlInput = screen.getByTestId("llm-setup-base-url");
+    expect(baseUrlInput).toHaveValue("https://old-chat.example/v1");
     await user.clear(baseUrlInput);
     await user.type(baseUrlInput, "http://127.0.0.1:11434/v1");
     await user.click(

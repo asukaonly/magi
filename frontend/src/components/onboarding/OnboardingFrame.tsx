@@ -12,16 +12,16 @@ interface OnboardingFrameProps {
   onLanguageChange: (language: 'zh' | 'en') => void;
   languageDisabled?: boolean;
   scrollable?: boolean;
-  compact?: boolean;
+  column?: 'workspace' | 'models' | 'sources';
   footer: ReactNode;
 }
 
-export function OnboardingFrame({ children, steps, current, language, onLanguageChange, languageDisabled = false, scrollable = false, compact = false, footer }: OnboardingFrameProps) {
+export function OnboardingFrame({ children, steps, current, language, onLanguageChange, languageDisabled = false, scrollable = false, column = 'workspace', footer }: OnboardingFrameProps) {
   return <div className="absolute inset-0 overflow-hidden bg-[hsl(var(--app-chrome-surface))]">
     <GuidedConfigFrame
       className="h-full"
       layoutClassName="h-full"
-      contentClassName={cn(scrollable ? 'overflow-y-auto' : 'overflow-hidden', compact && 'px-0 sm:px-0 lg:px-0 xl:px-0 [--onboarding-content-width:44rem]')}
+      contentClassName={cn(scrollable ? 'overflow-y-auto' : 'overflow-hidden', column === 'sources' && 'px-0 sm:px-0 lg:px-0 xl:px-0 [--onboarding-content-width:44rem]')}
       sidebar={<div className="flex min-w-max items-center lg:h-full lg:min-w-0 lg:flex-col lg:items-stretch">
         <div className="hidden select-none px-3 pt-1 lg:block" aria-hidden="true"><span className="font-editorial text-2xl font-bold tracking-[0.22em] text-foreground/85">Magi</span></div>
         <div className="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:justify-center"><StepIndicator steps={steps} current={current} /></div>
@@ -29,7 +29,12 @@ export function OnboardingFrame({ children, steps, current, language, onLanguage
       </div>}
       footer={<div className="mx-auto w-full max-w-6xl">{footer}</div>}
     >
-      <div className={cn('mx-auto flex w-full flex-1 flex-col', !compact && 'max-w-6xl', !scrollable && 'min-h-0')}>
+      <div className={cn(
+        'mx-auto flex w-full flex-1 flex-col',
+        column === 'workspace' && 'max-w-6xl',
+        column === 'models' && 'max-w-4xl',
+        !scrollable && 'min-h-0',
+      )}>
         {children}
       </div>
     </GuidedConfigFrame>

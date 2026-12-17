@@ -3,7 +3,6 @@ import {
   Activity,
   ArrowLeft,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Download,
   Eye,
@@ -14,7 +13,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 
-import type { ApiFormat, LLMConfig, TestLLMProviderConnectionResponse } from '@/api/modules/config';
+import type { LLMConfig, TestLLMProviderConnectionResponse } from '@/api/modules/config';
 import { localEmbeddingApi, RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID } from '@/api/modules/local-embedding';
 import { SelectField } from '@/components/config-forms/fields';
 import { LLMProviderTestStatus } from '@/components/config-forms/LLMProviderTestStatus';
@@ -23,7 +22,8 @@ import { cn } from '@/lib/utils';
 import { getMemoryModelStatus } from './memoryModelStatus';
 import { ONBOARDING_FIELD_CLASS, ONBOARDING_SELECTED_SURFACE_CLASS } from './onboardingStyles';
 
-import { isMaskedApiKey, updateCommonBaseUrl, providerRequiresApiKey } from './onboardingProviderConfig';
+import { OnboardingModelFields } from './OnboardingModelFields';
+import { isMaskedApiKey, providerRequiresApiKey } from './onboardingProviderConfig';
 import { getPlanEndpointValue } from '@/components/config-forms/llm-provider-plans';
 import { useOnboardingProviderSelection } from './useOnboardingProviderSelection';
 
@@ -62,7 +62,6 @@ export function LLMSetupStep({
 }: LLMSetupStepProps): JSX.Element {
   const { t } = useTranslation('onboarding');
   const [showApiKey, setShowApiKey] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [localEmbeddingState, setLocalEmbeddingState] = useState<'idle' | 'downloading' | 'ready' | 'failed'>('idle');
   const [localEmbeddingPercent, setLocalEmbeddingPercent] = useState<number | null>(null);
   const localEmbeddingMountedRef = useRef(true);
@@ -269,7 +268,7 @@ export function LLMSetupStep({
               ) : null}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {providerCards.map((card) => {
                 const selected = selectedCardId === card.id || selectedCardId === card.providerType;
                 return (
@@ -338,14 +337,17 @@ export function LLMSetupStep({
                 aria-expanded="false"
                 aria-controls="llm-provider-chooser"
                 className="inline-flex h-9 shrink-0 items-center gap-1 px-0 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:outline-hidden focus-visible:text-foreground focus-visible:underline motion-reduce:transition-none"
-                onClick={() => setProviderChooserOpen(true)}
+                onClick={() => {
+                  setShowApiKey(false);
+                  setProviderChooserOpen(true);
+                }}
               >
                 {t('llmSetup.changeProvider')}
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="space-y-6 pb-1 pt-1">
+            <div className="space-y-4 pb-1">
               <p className="max-w-3xl text-xs leading-5 text-muted-foreground">
                 {activeProvider.provider_type === 'custom'
                   ? t('llmSetup.customRelaySelectedHint')
@@ -392,6 +394,50 @@ export function LLMSetupStep({
                   {t('llmSetup.planLoadFailed')}
                 </div>
               ) : null}
+
+              <OnboardingModelFields
+                provider={activeProvider}
+                defaultBaseUrl={activeProviderMeta?.default_base_url}
+                currentCoreModel={currentCoreModel}
+                currentContextModel={currentContextModel}
+                activeChatModelOptions={activeChatModelOptions}
+                updateActiveProvider={updateActiveProvider}
+              >
+                <div className="space-y-2">
+                  <span className="block text-sm font-medium">
+                    {!providerRequiresApiKey(activeProvider)
+                      ? t('llmSetup.apiKeyOptionalLabel')
+                      : t('llmSetup.apiKeyLabel')}
+                  </span>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1">{renderSecretInput()}</div>
+                    <button
+                      type="button"
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-muted/45 px-3.5 text-sm font-medium text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-muted/70 hover:text-foreground active:translate-y-px focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={connectionTestState.loading}
+                      onClick={() => void onTestConnection(true)}
+                    >
+                      {connectionTestState.loading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Activity className="h-4 w-4" />
+                      )}
+                      <span>
+                        {connectionTestState.loading
+                          ? t('llmSetup.verifyingConnection')
+                          : t('llmSetup.verifyConnection')}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {connectionTestState.error || connectionTestState.result ? (
+                  <LLMProviderTestStatus
+                    error={connectionTestState.error}
+                    result={connectionTestState.result}
+                  />
+                ) : null}
+              </OnboardingModelFields>
 
               {memoryModelStatus === 'missing' ? (
                 <div
@@ -457,236 +503,6 @@ export function LLMSetupStep({
                   </div>
                 </div>
               ) : null}
-
-              {activeProvider.provider_type === 'custom' ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">{t('llmSetup.baseUrlLabel')}</span>
-                    <input
-                      data-testid="llm-setup-base-url"
-                      aria-label={t('llmSetup.baseUrlLabel')}
-                      className={fieldClassName}
-                      value={activeProvider.base_url || activeProvider.services.chat.base_url || ''}
-                      placeholder={t('llmSetup.baseUrlPlaceholder')}
-                      onChange={(event) => {
-                        const baseUrl = event.target.value;
-                        updateActiveProvider((provider) => {
-                          updateCommonBaseUrl(provider, baseUrl);
-                        });
-                      }}
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">{t('llmSetup.coreModelLabel')}</span>
-                    <input
-                      data-testid="llm-setup-custom-model"
-                      aria-label={t('llmSetup.coreModelLabel')}
-                      className={fieldClassName}
-                      value={currentCoreModel}
-                      placeholder={t('llmSetup.coreModelPlaceholder')}
-                      onChange={(event) => {
-                        const model = event.target.value;
-                        updateActiveProvider(
-                          (provider) => {
-                            provider.custom_default_model = model;
-                          },
-                          { core: model, auxiliary: currentContextModel || model }
-                        );
-                      }}
-                    />
-                  </label>
-                </div>
-              ) : null}
-
-              <div className="space-y-2">
-                <span className="text-sm font-medium">
-                  {!providerRequiresApiKey(activeProvider)
-                    ? t('llmSetup.apiKeyOptionalLabel')
-                    : t('llmSetup.apiKeyLabel')}
-                </span>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <div className="min-w-0 flex-1">{renderSecretInput()}</div>
-                  <button
-                    type="button"
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-muted/45 px-3.5 text-sm font-medium text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-muted/70 hover:text-foreground active:translate-y-px focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={connectionTestState.loading}
-                    onClick={() => void onTestConnection(true)}
-                  >
-                    {connectionTestState.loading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Activity className="h-4 w-4" />
-                    )}
-                    <span>
-                      {connectionTestState.loading
-                        ? t('llmSetup.verifyingConnection')
-                        : t('llmSetup.verifyConnection')}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {connectionTestState.error || connectionTestState.result ? (
-                <LLMProviderTestStatus
-                  error={connectionTestState.error}
-                  result={connectionTestState.result}
-                />
-              ) : null}
-
-              <div className="pt-1">
-                <button
-                  type="button"
-                  data-testid="llm-setup-advanced-toggle"
-                  aria-expanded={showAdvanced}
-                  aria-controls="llm-setup-advanced-settings"
-                  className="-ml-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted/45 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
-                  onClick={() => setShowAdvanced((current) => !current)}
-                >
-                  <ChevronDown
-                    className={cn('h-4 w-4 transition-transform duration-200', showAdvanced && 'rotate-180')}
-                    aria-hidden="true"
-                  />
-                  {showAdvanced ? t('llmSetup.hideAdvanced') : t('llmSetup.showAdvanced')}
-                </button>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {showAdvanced ? (
-                  <motion.div
-                    id="llm-setup-advanced-settings"
-                    key="advanced-settings"
-                    initial={shouldReduceMotion ? false : { opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
-                    transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: PROVIDER_TRANSITION_EASE }}
-                    className="grid gap-4 rounded-lg bg-muted/25 p-4 md:grid-cols-2"
-                  >
-                    {activeProvider.provider_type === 'custom' ? (
-                      <label className="flex flex-col gap-2">
-                        <span className="text-sm font-medium">{t('llmSetup.customNameLabel')}</span>
-                        <input
-                          data-testid="llm-setup-custom-name"
-                          aria-label={t('llmSetup.customNameLabel')}
-                          className={fieldClassName}
-                          value={activeProvider.display_name || ''}
-                          onChange={(event) => {
-                            const displayName = event.target.value;
-                            updateActiveProvider((provider) => {
-                              provider.display_name = displayName;
-                            });
-                          }}
-                        />
-                      </label>
-                    ) : null}
-
-                    {activeProvider.provider_type !== 'custom' ? (
-                      <label className="flex flex-col gap-2 md:col-span-2">
-                        <span className="text-sm font-medium">{t('llmSetup.baseUrlOptionalLabel')}</span>
-                        <input
-                          data-testid="llm-setup-base-url"
-                          aria-label={t('llmSetup.baseUrlOptionalLabel')}
-                          className={fieldClassName}
-                          value={activeProvider.base_url || ''}
-                          placeholder={activeProviderMeta?.default_base_url || t('llmSetup.baseUrlDefaultPlaceholder')}
-                          onChange={(event) => {
-                            const baseUrl = event.target.value;
-                            updateActiveProvider((provider) => {
-                              updateCommonBaseUrl(provider, baseUrl);
-                            });
-                          }}
-                        />
-                      </label>
-                    ) : (
-                      <label className="flex flex-col gap-2">
-                        <span className="text-sm font-medium">{t('llmSetup.apiFormatLabel')}</span>
-                        <select
-                          data-testid="llm-setup-api-format"
-                          aria-label={t('llmSetup.apiFormatLabel')}
-                          className={fieldClassName}
-                          value={activeProvider.api_format || 'openai'}
-                          onChange={(event) => {
-                            const apiFormat = event.target.value as ApiFormat;
-                            updateActiveProvider((provider) => {
-                              provider.api_format = apiFormat;
-                            });
-                          }}
-                        >
-                          <option value="openai">{t('llm.apiFormatOptions.openai')}</option>
-                          <option value="anthropic">{t('llm.apiFormatOptions.anthropic')}</option>
-                        </select>
-                      </label>
-                    )}
-
-                    {activeProvider.provider_type !== 'custom' ? (
-                      <label className="flex flex-col gap-2" data-testid="llm-setup-core-model">
-                        <span className="text-sm font-medium">{t('llmSetup.coreModelLabel')}</span>
-                        <SelectField
-                          className="w-full"
-                          triggerClassName={fieldClassName}
-                          value={currentCoreModel}
-                          ariaLabel={t('llmSetup.coreModelLabel')}
-                          allowEmpty={false}
-                          placeholder={t('llmSetup.coreModelPlaceholder')}
-                          searchable
-                          searchThreshold={10}
-                          searchPlaceholder={t('llm.modelSelection.searchPlaceholder')}
-                          noResultsText={t('llm.modelSelection.noSearchResults')}
-                          options={activeChatModelOptions}
-                          onChange={(model) => {
-                            updateActiveProvider(
-                              () => undefined,
-                              { core: model, auxiliary: currentContextModel || model }
-                            );
-                          }}
-                        />
-                      </label>
-                    ) : null}
-
-                    <label
-                      className={cn('flex flex-col gap-2', activeProvider.provider_type === 'custom' && 'md:col-span-2')}
-                      data-testid="llm-setup-fast-model"
-                    >
-                      <span className="text-sm font-medium">{t('llmSetup.fastModelLabel')}</span>
-                      {activeProvider.provider_type === 'custom' ? (
-                        <input
-                          aria-label={t('llmSetup.fastModelLabel')}
-                          className={fieldClassName}
-                          value={currentContextModel}
-                          placeholder={currentCoreModel || t('llmSetup.fastModelPlaceholder')}
-                          onChange={(event) => {
-                            const model = event.target.value;
-                            updateActiveProvider(
-                              () => undefined,
-                              { core: currentCoreModel, auxiliary: model || currentCoreModel }
-                            );
-                          }}
-                        />
-                      ) : (
-                        <SelectField
-                          className="w-full"
-                          triggerClassName={fieldClassName}
-                          value={currentContextModel}
-                          ariaLabel={t('llmSetup.fastModelLabel')}
-                          allowEmpty={false}
-                          placeholder={currentCoreModel || t('llmSetup.fastModelPlaceholder')}
-                          searchable
-                          searchThreshold={10}
-                          searchPlaceholder={t('llm.modelSelection.searchPlaceholder')}
-                          noResultsText={t('llm.modelSelection.noSearchResults')}
-                          options={activeChatModelOptions}
-                          onChange={(model) => {
-                            updateActiveProvider(
-                              () => undefined,
-                              { core: currentCoreModel, auxiliary: model }
-                            );
-                          }}
-                        />
-                      )}
-                    </label>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
             </div>
           </motion.section>
         ) : null}

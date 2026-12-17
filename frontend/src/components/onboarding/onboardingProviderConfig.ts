@@ -127,7 +127,7 @@ export function createCustomProvider(
   return cloneProvider({
     enabled: true,
     provider_type: 'custom',
-    display_name: source?.display_name || displayName,
+    display_name: existing?.display_name || displayName,
     provider_plan: source?.provider_plan || null,
     api_key: apiKey,
     base_url: baseUrl,
@@ -152,6 +152,10 @@ function buildSelection(
   scenario: LLMScenario,
   model: string
 ) {
+  // Clearing a required custom model must not silently select the other input's model.
+  if (provider.provider_type === 'custom' && scenario === 'core' && !model.trim()) {
+    return cloneSelection({ provider_id: providerId, model: '' });
+  }
   const selection = cloneSelection({ provider_id: providerId, model });
   applySelectionDefaults(selection, registry, providerId, provider, scenario);
   if (model && !selection.model) {

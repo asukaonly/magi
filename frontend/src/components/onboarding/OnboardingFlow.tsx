@@ -864,9 +864,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   const renderStepContent = () => {
     if (current === LLM_SETUP_STEP) {
-      // LLMSetupStep delegates to LLMForm, which self-loads the provider
-      // catalog and shows its own loading state — no registry plumbing needed
-      // from OnboardingFlow.
       return (
         <LLMSetupStep
           disabled={saving}
@@ -1027,7 +1024,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       language={onboardingLanguage}
       onLanguageChange={handleLanguageChange}
       languageDisabled={saving || llmConnectionTestState.loading || personaConfirming || finishingRuntime || firstContextStorySubmitting}
-      compact={current === FIRST_CONTEXT_STEP && firstContextProgress.route === "activity"}
+      column={current === LLM_SETUP_STEP ? "models" :
+        current === FIRST_CONTEXT_STEP && firstContextProgress.route === "activity" ? "sources" : "workspace"}
       scrollable={current === LLM_SETUP_STEP}
       footer={
         <div className={`flex items-center gap-3 ${isLastStep ? "justify-end" : "justify-between"}`}>

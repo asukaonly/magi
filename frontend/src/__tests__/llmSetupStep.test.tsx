@@ -294,7 +294,7 @@ describe('LLMSetupStep', () => {
     });
   });
 
-  it('renders flat provider cards and keeps optional settings collapsed', async () => {
+  it('shows the provider picker before displaying connection settings', async () => {
     render(<Harness />);
     expect(await screen.findByTestId('llm-setup-provider-openai')).toBeInTheDocument();
     expect(screen.getByTestId('llm-setup-provider-custom')).toBeInTheDocument();
@@ -493,12 +493,41 @@ describe('LLMSetupStep', () => {
     expect(latest.providers.custom.provider_type).toBe('custom');
     expect(latest.providers.custom.api_key).toBe('');
     expect(latest.providers.custom.base_url).toBe('http://localhost:3000/v1');
-    expect(latest.providers.custom.custom_models).toContain('gpt-4o-mini');
+    expect(latest.providers.custom.custom_models).toEqual(['gpt-4o-mini']);
     expect(latest.selections.core.model).toBe('gpt-4o-mini');
+    expect(latest.selections.auxiliary.model).toBe('gpt-4o-mini');
   });
 
-  it('prioritizes required custom connection fields and defers the display name', async () => {
+  it('keeps a custom fast model independent until cleared, including with a shared prefix', async () => {
     const user = userEvent.setup();
+    const onValid = vi.fn();
+    const onChangeSpy = vi.fn();
+    const latest = () => onChangeSpy.mock.lastCall?.[0] as LLMConfig;
+    render(<Harness onChangeSpy={onChangeSpy} onValid={onValid} />);
+    await user.click(await screen.findByTestId('llm-setup-provider-custom'));
+    await user.type(screen.getByTestId('llm-setup-base-url'), 'http://localhost:3000/v1');
+    const core = screen.getByTestId('llm-setup-custom-model');
+    await user.type(core, 'local');
+    const fast = screen.getByLabelText('llmSetup.fastModelLabel');
+    await user.clear(fast);
+    await user.type(fast, 'local-small');
+    expect(latest().selections.auxiliary.model).toBe('local-small');
+
+    await user.clear(core);
+    expect(core).toHaveValue('');
+    expect(onValid).toHaveBeenLastCalledWith(false);
+    await user.type(core, 'local-pro');
+    expect(latest().providers.custom.custom_models).toEqual(['local-pro', 'local-small']);
+    await user.clear(fast);
+    expect(latest().selections.auxiliary.model).toBe('local-pro');
+    await user.type(core, '-v2');
+    expect(latest().providers.custom.custom_models).toEqual(['local-pro-v2']);
+    expect(latest().selections.auxiliary.model).toBe('local-pro-v2');
+  });
+
+  it('keeps required custom settings visible when optional model settings are hidden', async () => {
+    const user = userEvent.setup();
+    reducedMotionMock.mockReturnValue(true);
     render(<Harness />);
 
     await user.click(await screen.findByTestId('llm-setup-provider-custom'));
@@ -508,14 +537,22 @@ describe('LLMSetupStep', () => {
     const apiKey = screen.getByTestId('llm-setup-api-key');
     expect(baseUrl.compareDocumentPosition(coreModel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(coreModel.compareDocumentPosition(apiKey) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByTestId('llm-setup-custom-name')).not.toBeInTheDocument();
+    expect(screen.getByTestId('llm-setup-custom-name')).toBeVisible();
+    expect(screen.getByTestId('llm-setup-custom-name')).toHaveValue('llmSetup.customRelayTitle');
+    expect(screen.getByTestId('llm-setup-api-format')).toBeVisible();
+    expect(screen.getByTestId('llm-setup-custom-fast-model')).toBeVisible();
 
     const verifyConnection = screen.getByRole('button', { name: 'llmSetup.verifyConnection' });
     expect(verifyConnection).toHaveClass('bg-muted/45');
     expect(verifyConnection).not.toHaveClass('border');
 
     await user.click(screen.getByTestId('llm-setup-advanced-toggle'));
-    expect(screen.getByTestId('llm-setup-custom-name')).toBeInTheDocument();
+    expect(screen.getByTestId('llm-setup-custom-name')).not.toBeVisible();
+    expect(screen.getByTestId('llm-setup-custom-fast-model')).not.toBeVisible();
+    expect(screen.getByTestId('llm-setup-api-format')).toBeVisible();
+    expect(baseUrl).toBeVisible();
+    expect(coreModel).toBeVisible();
+    expect(apiKey).toBeVisible();
   });
 
   it('requires an API key when a custom provider uses the Anthropic format', async () => {
@@ -526,7 +563,6 @@ describe('LLMSetupStep', () => {
     await user.click(await screen.findByTestId('llm-setup-provider-custom'));
     await user.type(screen.getByTestId('llm-setup-base-url'), 'https://anthropic-relay.example.com');
     await user.type(screen.getByTestId('llm-setup-custom-model'), 'claude-local');
-    await user.click(screen.getByTestId('llm-setup-advanced-toggle'));
     await user.selectOptions(screen.getByTestId('llm-setup-api-format'), 'anthropic');
 
     await waitFor(() => {
@@ -541,15 +577,49 @@ describe('LLMSetupStep', () => {
     });
   });
 
-  it('reveals optional model routing fields from the advanced toggle', async () => {
+  it('shows the active models and endpoint by default and preserves edits across collapse', async () => {
+    const user = userEvent.setup();
+    reducedMotionMock.mockReturnValue(true);
+    render(<Harness />);
+    await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+
+    const toggle = screen.getByTestId('llm-setup-advanced-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const core = screen.getByTestId('llm-setup-core-model');
+    const fast = screen.getByTestId('llm-setup-fast-model');
+    const address = screen.getByTestId('llm-setup-base-url');
+    expect(core).toBeVisible();
+    expect(core).toHaveTextContent('gpt-4o');
+    expect(fast).toBeVisible();
+    expect(fast).toHaveTextContent('gpt-4o-mini');
+    expect(address).toBeVisible();
+    expect(address).toHaveValue('https://api.openai.com/v1');
+
+    await user.clear(address);
+    await user.type(address, 'https://relay.example.com/v1');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(core).not.toBeVisible();
+    expect(fast).not.toBeVisible();
+    expect(address).not.toBeVisible();
+    expect(screen.getByTestId('llm-setup-api-key')).toBeVisible();
+    await user.click(toggle);
+    expect(address).toHaveValue('https://relay.example.com/v1');
+    expect(address).toBeVisible();
+  });
+
+  it('starts a different provider expanded and hides its secret', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-
     await user.click(await screen.findByTestId('llm-setup-provider-openai'));
     await user.click(screen.getByTestId('llm-setup-advanced-toggle'));
-
-    expect(screen.getByTestId('llm-setup-core-model')).toBeInTheDocument();
-    expect(screen.getByTestId('llm-setup-fast-model')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'llm.providerConfiguration.showKey' }));
+    expect(screen.getByTestId('llm-setup-api-key')).toHaveAttribute('type', 'text');
+    await user.click(screen.getByTestId('llm-setup-provider-change'));
+    await user.click(await screen.findByTestId('llm-setup-provider-anthropic'));
+    await waitFor(() => expect(screen.getByTestId('llm-setup-base-url')).toHaveValue('https://api.anthropic.com/v1'));
+    expect(screen.getByTestId('llm-setup-advanced-toggle')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('llm-setup-api-key')).toHaveAttribute('type', 'password');
   });
 
   it('switches built-in scenario models through catalog-backed dropdowns', async () => {
@@ -558,7 +628,6 @@ describe('LLMSetupStep', () => {
     render(<Harness onChangeSpy={onChangeSpy} />);
 
     await user.click(await screen.findByTestId('llm-setup-provider-openai'));
-    await user.click(screen.getByTestId('llm-setup-advanced-toggle'));
 
     const coreModelTrigger = within(screen.getByTestId('llm-setup-core-model')).getByRole('button', {
       name: 'llmSetup.coreModelLabel',
@@ -625,7 +694,6 @@ describe('LLMSetupStep', () => {
     await user.click(await screen.findByText('Z.ai CodePlan'));
     await user.click(await screen.findByText('China'));
     await user.click(await screen.findByText('Global'));
-    await user.click(screen.getByTestId('llm-setup-advanced-toggle'));
 
     expect(screen.getByTestId('llm-setup-base-url')).toHaveValue(
       'https://api.z.ai/api/coding/paas/v4'

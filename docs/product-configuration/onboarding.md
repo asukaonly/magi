@@ -71,6 +71,8 @@ maximum workspace width keeps headings and actions aligned on large screens.
 The shared frame is the sole owner of step-content width: connection forms,
 model fields, runtime-location choices, provider and persona pickers, persona
 previews, all first-context routes, and completion panels fill that workspace.
+Model setup uses a centered 56rem content column for its heading, provider
+grid, and fields, with the same footer alignment as the other steps.
 The app-connection route uses a compact frame column shared by its heading,
 search, and list. Its footer retains the same workspace width and action positions
 as every other step, independently of the content column. Its list scrolls across
@@ -86,7 +88,8 @@ centered introduction before the guided steps begin.
 It focuses on:
 
 - device language selection through the welcome screen and guided setup
-- a first-run LLM setup surface that asks for one provider, an API key when the provider requires one, and only the minimal endpoint/model fields needed for OpenAI-compatible relays; local or private OpenAI-compatible custom endpoints may be configured without authentication
+- first-run model setup shows the selected provider's core model, fast model and chat endpoint by default. The user can collapse these settings without changing the draft. A restored chat-specific endpoint takes precedence over the common address, matching connection verification
+- custom providers keep the required endpoint, core model and API format visible. The fast model and provider name start expanded and can be collapsed. An empty fast model follows the entire core model ID until the user supplies a separate ID. Local or private OpenAI-compatible endpoints may be configured without authentication
 - model setup must verify the selected chat model before advancing; a successful manual verification is reused while the provider, API key, endpoint, billing plan, API format, and primary model remain unchanged, and any change to those connection settings requires verification again
 - AI persona selection or lightweight persona creation
 - custom persona creation starts from one sentence and uses a lightweight structured intent-resolution call before full generation; descriptions with no prototype continue automatically, while fictional/public/private references pause for the user to confirm or edit the detected name, work, version, and reference type
