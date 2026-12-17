@@ -19,6 +19,7 @@ import { normalizeRealtimeStreamEvent } from './stream-events';
 import {
   canApplyRealtimeChatProjection,
   isRealtimeChatSessionProjectionAllowed,
+  retireRealtimeChatMessageIds,
 } from './chat-projection-retirement';
 
 export interface RealtimeStoreProjectionMessage {
@@ -234,6 +235,8 @@ export const applyRealtimeStoreProjection = (
       const session = payload.session_summary == null ? null : parseChatSession(payload.session_summary);
       if (session && session.session_id !== sessionId) return false;
       invalidateChatHistorySession(sessionId);
+      // A replacement may still arrive on this turn. Retire just the hidden message.
+      retireRealtimeChatMessageIds(sessionId, [messageId]);
       conversationStore.removeMessage(sessionId, messageId);
       if (session && isRealtimeChatSessionProjectionAllowed(sessionId)) conversationStore.upsertSession(session);
       return true;

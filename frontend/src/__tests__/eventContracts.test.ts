@@ -4,6 +4,7 @@ import { messagesApi } from '@/api/modules/messages';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import examples from '../../../contracts/api/frontend-events-examples.json';
 import { parseChatMessage, parseChatSession, parseBackgroundTask, validateRunEvent, executionControlSchema } from '@/api/event-contract';
+import { resetRealtimeChatProjectionRetirementForTests } from '@/realtime/chat-projection-retirement';
 import { applyRealtimeStoreProjection } from '@/realtime/store-projection';
 import { useConversationStore } from '@/stores/conversation-store';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
@@ -15,6 +16,7 @@ vi.mock('@/api/client', () => ({ api: { get }, unwrapGatewayPayload: (value: unk
 
 beforeEach(() => {
   get.mockReset();
+  resetRealtimeChatProjectionRetirementForTests();
   useConversationStore.getState().reset();
   useBackgroundTaskStore.getState().reset();
 });
@@ -28,9 +30,13 @@ describe('production chat and task serialization contracts', () => {
     expect(executionControlSchema.safeParse(examples.control).success).toBe(true);
     expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: examples.upsert })).toBe(true);
     expect(useConversationStore.getState().messagesBySession['fixture-session'][0].content).toBe('Hello');
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: examples.response })).toBe(true);
     expect(applyRealtimeStoreProjection({ event: 'chat_message_hidden', data: examples.hidden })).toBe(true);
     expect(useConversationStore.getState().messagesBySession['fixture-session']).toEqual([]);
-    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: examples.response })).toBe(true);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: examples.response })).toBe(false);
+    expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: examples.upsert })).toBe(false);
+    expect(useConversationStore.getState().messagesBySession['fixture-session']).toEqual([]);
+    expect(applyRealtimeStoreProjection({ event: 'agent_response', data: { ...examples.response, message_id: 'replacement' } })).toBe(true);
     expect(applyRealtimeStoreProjection({ event: 'agent_response_chunk', data: examples.chunk })).toBe(true);
   });
 
