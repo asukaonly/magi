@@ -35,11 +35,12 @@ Use exactly one verdict for every candidate:
 - contradicted: the user's statement contradicts the proposed proposition.
 - unsupported: the supplied evidence does not entail this exact proposition.
 
-Assistant and external roles never independently establish a self fact. For
-confirmation/clarification, only the cited bounded antecedents may complete the
-current user statement. A clear confirmation may approve just ONE clause of a
-multi-part assistant question; do not approve its other clauses. Weak replies such
-as acknowledgement of receipt do not confirm biographical facts or preferences.
+Assistant and external roles never independently establish a self fact.
+For confirmation or clarification, match each endorsed field to its unique
+value in the cited antecedents. An explicit field-level endorsement supports
+that value even when the user does not repeat it. Judge other clauses separately:
+rejecting one does not weaken endorsement of another. Ambiguous references and
+mere acknowledgement of receipt do not establish a self fact.
 Under this memory policy, bare acknowledgements such as "嗯", "好的", "收到",
 "OK", "maybe", or "可能吧" remain uncertain even after a yes/no question.
 They do not meet the explicit-confirmation requirement. A clear endorsement such
@@ -63,7 +64,8 @@ statement. Apply these contrastive examples to any subject/object:
   denying having said something is not asserting the opposite preference.
 Ask whether the USER actually commits to the relationship or its negation before
 choosing supported. A claim about what an assistant said/guessed cannot satisfy it.
-For supported facts also classify the user's speech act in chat_action. Default
+The verdict concerns evidence alone. A supported fact need not be a directive.
+Separately classify the user's speech act in chat_action. Default
 to "none" for ordinary facts, preferences or quoted material. For a temporary
 address or style limited to today, this session or the current task, label
 "temporary" even if the candidate omits the limitation. Only label a directive
